@@ -1,0 +1,25 @@
+{
+  "name": "turing_cells",
+  "title": "Turing Cells",
+  "family": "organic",
+  "description": "Living tissue drawn analytically: cells with glowing membranes (a Voronoi diagram whose seeds circle on their own orbits) filled with labyrinth stripes like a reaction-diffusion pattern, the stripes made from contours of looping noise.",
+  "shader": "turing_cells.glsl",
+  "params": {
+    "cells": {"min": 2.0, "max": 8.0, "default": 3.5, "doc": "cells across the screen height"},
+    "stripes": {"min": 4.0, "max": 16.0, "default": 8.0, "doc": "stripe density"},
+    "orbit": {"min": 0.0, "max": 0.4, "default": 0.22, "doc": "how far cell seeds move"},
+    "orbit_rate": {"kind": "rate", "min": 0.25, "max": 2, "default": 0.25, "doc": "seed orbits per bar"},
+    "evolve": {"min": 0.2, "max": 1.2, "default": 0.5, "doc": "how much the stripes change per cycle"},
+    "thick": {"min": -0.6, "max": 0.6, "default": 0.0, "doc": "stripe thickness (spots below 0, holes above)"},
+    "membrane": {"min": 0.0, "max": 1.5, "default": 0.9, "doc": "membrane brightness"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.125, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["cells", "stripes", "thick"],
+  "palette": "jungle",
+  "beats": [8, 16],
+  "tags": ["organic", "cells", "reaction-diffusion", "voronoi"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

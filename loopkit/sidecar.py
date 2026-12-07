@@ -1,0 +1,355 @@
+"""The loop sidecar: a small versioned JSON file (<slug>.loop.json) that sits next to each loop video.
+
+Contract (see FORMAT.md for every field). format is "psyloop", version is 1, and readers reject only a HIGHER
+version. Authoritative fields are the video's frames, beats, fps (a rational {"num", "den"}), size and codec.
+bpm and duration_s are derived and are recomputed on every load, never trusted. All file names inside a sidecar
+(video, thumbnail, control_maps values) are bare names relative to the sidecar's own folder: no slashes, only
+[A-Za-z0-9._-], no Windows reserved stem, and the video's extension must match its codec. Unknown top-level keys
+are preserved through validate, load and save so a newer writer's data survives an older tool.
+
+validate() cleans field by field: a bad required field raises ValueError naming the field, a bad optional field is
+dropped or defaulted. It is idempotent: validate(validate(x)) == validate(x). A sidecar file over 256 KB is
+refused before it is parsed. This module never touches the video except fingerprint(), and knows nothing about
+the library folder layout (see library.py).
+"""
+import hashlib
+import json
+import math
+import os
+import re
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional, Tuple
+
+from . import beats as _beats
+from .encode import CODECS, codec_ext
+
+FORMAT = "psyloop"
+VERSION = 1
+MAX_BYTES = 256 * 1024
+MIN_DIM, MAX_DIM, MAX_FRAMES, MAX_BEATS = 4, 16384, 1_000_000, 1_000_000
+CLOSURES = ("exact", "crossfade", "pingpong", "none")
+ALPHAS = ("none", "luma", "channel")
+RANGES = ("full", "limited")
+MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128, 32, 24, 8, 64, 32, 512
+FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
+          "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
+          "video_bytes", "tags", "palette", "cue_points", "control_maps", "thumbnail", "provenance")
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+_SHA = re.compile(r"[0-9a-fA-F]{64}")
+_NAME = re.compile(r"[A-Za-z0-9._-]+")
+_METRIC = re.compile(r"[a-z0-9_]{1,32}")
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+_PROV_STR = ("program", "preset", "code_version", "source_hash", "source_name", "closure_detail")
+_PROV_OBJ = ("extra", "cutout", "control_maps")
+
+
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _int_in(raw: dict, key: str, lo: int, hi: int, default: Any = ...) -> int:
+    v = raw.get(key, default)
+    if v is ...:
+        raise ValueError(f"{key}: required")
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if not (isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi):
+        raise ValueError(f"{key}: must be a whole number from {lo} to {hi}, got {v!r}")
+    return v
+
+
+def reserved_stem(name: str) -> bool:
+    """True if the part of `name` before its first dot is a Windows device name (con, nul, com1 ...)."""
+    return name.split(".", 1)[0].lower() in _RESERVED
+
+
+def clean_name(v: Any, key: str = "name") -> str:
+    """A bare file name: [A-Za-z0-9._-], no slashes, not ending in a dot, no Windows reserved stem."""
+    if not isinstance(v, str) or not v or len(v) > MAX_NAME or not _NAME.fullmatch(v):
+        raise ValueError(f"{key}: must be a bare file name of letters, digits, '.', '_' or '-' "
+                         f"(at most {MAX_NAME} characters), got {v!r}")
+    if v.endswith(".") or reserved_stem(v):
+        raise ValueError(f"{key}: {v!r} is not a safe Windows file name")
+    return v
+
+
+def _enum(raw: dict, key: str, allowed: tuple) -> str:
+    v = raw.get(key)
+    if v not in allowed:
+        raise ValueError(f"{key}: must be one of {allowed}, got {v!r}")
+    return v
+
+
+def clean_tags(raw: Any) -> list:
+    """Tags cleaned the way a sidecar keeps them: stripped, lowercase, at most MAX_TAG_LEN characters, no repeats,
+    at most MAX_TAGS. Anything that is not a list gives []."""
+    v = raw
+    out: list = []
+    for t in v if isinstance(v, list) else []:
+        if isinstance(t, str):
+            t = t.strip().lower()
+            if t and len(t) <= MAX_TAG_LEN and t == t.strip() and t not in out:
+                out.append(t)
+    return out[:MAX_TAGS]
+
+
+_tags = clean_tags       # the old private name, kept so nothing else breaks
+
+
+def _palette(v: Any) -> list:
+    out = [c.lower() for c in v if isinstance(c, str) and _HEX.fullmatch(c)] if isinstance(v, list) else []
+    return out[:MAX_PALETTE]
+
+
+def _cues(v: Any, beats: float) -> list:
+    out = []
+    for c in v if isinstance(v, list) else []:
+        if not isinstance(c, dict):
+            continue
+        n, b = c.get("name"), c.get("beat")
+        if isinstance(n, str) and _num(b) and 0 <= b < beats:
+            n = n.strip()[:32].strip()
+            if n:
+                out.append({"name": n, "beat": b})
+    out.sort(key=lambda c: c["beat"])
+    return out[:MAX_CUES]
+
+
+def _maps(v: Any) -> dict:
+    out = {}
+    for k, p in (v.items() if isinstance(v, dict) else []):
+        if isinstance(k, str):
+            k = k.strip()[:32].strip()
+            if k and len(out) < MAX_MAPS:
+                try:
+                    out[k] = clean_name(p, "control_maps")
+                except ValueError:
+                    pass
+    return out
+
+
+def _prov(v: Any) -> dict:
+    v = v if isinstance(v, dict) else {}
+    out: dict = {k: (v[k] if isinstance(v.get(k), str) and len(v[k]) <= MAX_STR else None) for k in _PROV_STR}
+    s = v.get("seed")
+    out["seed"] = s if (isinstance(s, int) and not isinstance(s, bool)) or (isinstance(s, str) and len(s) <= 64) else None
+    c = v.get("created")
+    try:
+        datetime.fromisoformat(c)
+    except (TypeError, ValueError):
+        c = None
+    out["created"] = c
+    # free-form objects kept only if plain JSON: "extra" (producer data such as a scene name and engine parameters),
+    # "cutout" (how background removal was done) and "control_maps" (per map: the model and settings that made it)
+    for key in _PROV_OBJ:
+        ex = v.get(key)
+        if isinstance(ex, dict):
+            try:
+                out[key] = json.loads(json.dumps(ex, allow_nan=False))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _seam(v: Any) -> Optional[dict]:
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"seam: must be an object or null, got {v!r}")
+    m = v.get("metric")
+    if not (isinstance(m, str) and _METRIC.fullmatch(m)):
+        raise ValueError(f"seam: metric must be a short lowercase name, got {m!r}")
+    out: dict = {"metric": m}
+    for k in ("score", "accel"):
+        x = v.get(k)
+        if x is not None and not (_num(x) and x >= 0):
+            raise ValueError(f"seam: {k} must be a number >= 0 or null, got {x!r}")
+        out[k] = x
+    st = v.get("stall", False)
+    if not isinstance(st, bool):
+        raise ValueError(f"seam: stall must be true or false, got {st!r}")
+    out["stall"] = st
+    return out
+
+
+def _color(v: Any, codec: str) -> dict:
+    out = {"space": "bt709", "range": "limited" if codec == "h264_intra" else "full", "transfer": "srgb"}
+    if v is None:
+        return out
+    if not isinstance(v, dict):
+        raise ValueError(f"color: must be an object, got {v!r}")
+    for k, allowed in (("space", ("bt709",)), ("range", RANGES), ("transfer", ("srgb",))):
+        if k in v:
+            if v[k] not in allowed:
+                raise ValueError(f"color: {k} must be one of {allowed}, got {v[k]!r}")
+            out[k] = v[k]
+    return out
+
+
+def _uuid(raw: dict) -> str:
+    v = raw.get("id")
+    try:
+        return str(uuid.UUID(v))
+    except (AttributeError, TypeError, ValueError):
+        raise ValueError(f"id: must be a UUID string, got {v!r}") from None
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, beats: float, codec: str,
+                loop_closure: str = "exact", alpha: str = "none", alpha_premultiplied: bool = False,
+                seam: Optional[dict] = None, downbeat_frame: int = 0, color: Optional[dict] = None,
+                video_sha256: Optional[str] = None, video_bytes: Optional[int] = None, tags: Optional[list] = None,
+                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None,
+                provenance: Optional[dict] = None, thumbnail: Optional[str] = None,
+                id: Optional[str] = None) -> dict:
+    """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated."""
+    prov = dict(provenance or {})
+    prov.setdefault("created", now_iso())
+    return validate({"format": FORMAT, "version": VERSION, "id": id or str(uuid.uuid4()), "video": video,
+                     "width": width, "height": height, "fps": fps, "frames": frames, "beats": beats,
+                     "downbeat_frame": downbeat_frame, "loop_closure": loop_closure, "seam": seam, "alpha": alpha,
+                     "alpha_premultiplied": alpha_premultiplied, "color": color, "codec": codec,
+                     "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
+                     "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
+                     "thumbnail": thumbnail, "provenance": prov})
+
+
+def _validate(raw: Any) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError("sidecar must be a JSON object")
+    if raw.get("format") != FORMAT:
+        raise ValueError(f"format: expected {FORMAT!r}, got {raw.get('format')!r}")
+    ver = raw.get("version")
+    if not (isinstance(ver, int) and not isinstance(ver, bool) and ver >= 1):
+        raise ValueError(f"version: must be a whole number >= 1, got {ver!r}")
+    if ver > VERSION:
+        raise ValueError(f"version: {ver} is newer than this reader ({VERSION})")
+    out: dict = {"format": FORMAT, "version": ver, "id": _uuid(raw)}
+    codec = raw.get("codec")
+    if codec not in CODECS:
+        raise ValueError(f"codec: must be one of {CODECS}, got {codec!r}")
+    video = clean_name(raw.get("video"), "video")
+    if not video.lower().endswith(codec_ext(codec)):
+        raise ValueError(f"video: {video!r} must end in {codec_ext(codec)} for codec {codec}")
+    out["video"] = video
+    out["width"] = _int_in(raw, "width", MIN_DIM, MAX_DIM)
+    out["height"] = _int_in(raw, "height", MIN_DIM, MAX_DIM)
+    m = 2 if codec == "h264_intra" else 4
+    if out["width"] % m or out["height"] % m:
+        raise ValueError(f"width and height: {codec} needs sizes {'even' if m == 2 else 'divisible by 4'}, "
+                         f"got {out['width']}x{out['height']}")
+    fps = _beats.fps_fraction(raw.get("fps")) if "fps" in raw else None
+    if fps is None:
+        raise ValueError("fps: required")
+    out["fps"] = {"num": fps.numerator, "den": fps.denominator}
+    out["frames"] = _int_in(raw, "frames", 1, MAX_FRAMES)
+    b = raw.get("beats")
+    if not (_num(b) and 0 < b <= MAX_BEATS):
+        raise ValueError(f"beats: must be a positive number up to {MAX_BEATS}, got {b!r}")
+    out["beats"] = int(b) if float(b).is_integer() else b
+    out["bpm"] = round(_beats.derived_bpm(out["frames"], out["beats"], fps), 6)
+    out["duration_s"] = round(float(out["frames"] / fps), 6)
+    out["downbeat_frame"] = _int_in(raw, "downbeat_frame", 0, out["frames"] - 1, 0)
+    out["loop_closure"] = _enum(raw, "loop_closure", CLOSURES)
+    out["seam"] = _seam(raw.get("seam"))
+    out["alpha"] = _enum(raw, "alpha", ALPHAS)
+    apm = raw.get("alpha_premultiplied", False)
+    if not isinstance(apm, bool):
+        raise ValueError(f"alpha_premultiplied: must be true or false, got {apm!r}")
+    out["alpha_premultiplied"] = apm
+    out["color"] = _color(raw.get("color"), codec)
+    out["codec"] = codec
+    h = raw.get("video_sha256")
+    if h is not None and not (isinstance(h, str) and _SHA.fullmatch(h)):
+        raise ValueError(f"video_sha256: must be 64 hex characters or null, got {h!r}")
+    out["video_sha256"] = None if h is None else h.lower()
+    out["video_bytes"] = None if raw.get("video_bytes") is None else _int_in(raw, "video_bytes", 0, 2 ** 53)
+    out["tags"] = _tags(raw.get("tags"))
+    out["palette"] = _palette(raw.get("palette"))
+    out["cue_points"] = _cues(raw.get("cue_points"), out["beats"])
+    out["control_maps"] = _maps(raw.get("control_maps"))
+    th = raw.get("thumbnail")
+    out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
+    out["provenance"] = _prov(raw.get("provenance"))
+    for k, v in raw.items():
+        if k not in FIELDS:
+            if not isinstance(k, str):
+                raise ValueError(f"unknown field name {k!r} must be a string")
+            try:
+                out[k] = json.loads(json.dumps(v, allow_nan=False))
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"{k}: unknown field is not plain JSON ({e})") from None
+    if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
+        raise ValueError(f"sidecar too large (over {MAX_BYTES} bytes)")
+    return out
+
+
+def validate(raw: Any) -> dict:
+    """Return a cleaned copy of `raw`. Raises ValueError (naming the field) on a bad required field."""
+    try:
+        return _validate(raw)
+    except RecursionError:
+        raise ValueError("sidecar is nested too deeply") from None
+
+
+def load(path) -> dict:
+    """Read and validate a sidecar file. Any problem (unreadable, too large, bad JSON, bad field) is a ValueError."""
+    try:
+        if os.path.getsize(path) > MAX_BYTES:
+            raise ValueError(f"{path}: too large (over {MAX_BYTES} bytes)")
+        with open(path, "r", encoding="utf-8-sig") as f:
+            raw = json.load(f)
+        return validate(raw)
+    except ValueError as e:  # includes JSONDecodeError and UnicodeDecodeError
+        raise ValueError(str(e) if str(path) in str(e) else f"{path}: {e}") from None
+    except (OSError, RecursionError, MemoryError) as e:
+        raise ValueError(f"{path}: {type(e).__name__}: {e}") from None
+
+
+def save(path, data: dict) -> dict:
+    """Validate then write atomically (temp file, then os.replace, retried on PermissionError). Returns what was written."""
+    clean = validate(data)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(clean, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        for i in range(10):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if i == 9:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    return clean
+
+
+def fingerprint(path, chunk: int = 1 << 20) -> Tuple[str, int]:
+    """(sha256 hex, size in bytes) of a file, read in chunks."""
+    h, n = hashlib.sha256(), 0
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(chunk)
+            if not b:
+                break
+            h.update(b)
+            n += len(b)
+    return h.hexdigest(), n

@@ -1,0 +1,26 @@
+{
+  "name": "flower_of_life",
+  "title": "Flower of Life",
+  "family": "mandala",
+  "description": "Overlapping circles on a hexagonal lattice inside two bounding rings. Beads of light run around every circle, a wave of brightness rolls outward ring by ring, and the figure turns in steps of its own sixfold symmetry.",
+  "shader": "flower_of_life.glsl",
+  "params": {
+    "rings": {"kind": "whole", "min": 1, "max": 3, "default": 2, "doc": "lattice rings around the centre circle (2 = the classic 19 circles)"},
+    "size": {"min": 0.6, "max": 1.0, "default": 0.9, "doc": "outer radius as a fraction of half the screen height"},
+    "line": {"min": 0.6, "max": 3.0, "default": 1.6, "doc": "line half width in pixels at 720p"},
+    "beads": {"kind": "whole", "min": 1, "max": 6, "default": 3, "doc": "beads of light per circle"},
+    "bead_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.5, "doc": "bead turns per bar"},
+    "spin": {"kind": "rate", "min": -1, "max": 1, "default": 0.125, "doc": "sixth-turns per bar"},
+    "wave": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "outward brightness waves per bar"},
+    "halo": {"min": 0.0, "max": 1.0, "default": 0.5, "doc": "soft glow around the lines"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.125, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["rings", "beads", "halo"],
+  "palette": "gold",
+  "beats": [8, 16],
+  "tags": ["mandala", "sacred-geometry", "flower-of-life", "lines"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

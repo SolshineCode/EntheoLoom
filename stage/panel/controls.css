@@ -1,0 +1,104 @@
+/* REC VIDEO, the macro dials, status badges, GO NOW, folded layer settings and the small notes of the Sound editor.
+   Loaded after panel.css. */
+
+/* ===== REC VIDEO (a pill with a round dot) and REC MOVES (the timeline's square arm button): never alike ===== */
+.recgrp { gap: 0; flex-wrap: nowrap; }
+.btn.recvid { display: inline-flex; align-items: center; gap: 6px; min-width: 112px; padding: 0 12px; border-radius: 20px 0 0 20px; border-color: #a33; color: #ffd0d0; background: #2a1414; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.btn.recvid .recdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #e33; flex: none; }
+.btn.recvid.starting { border-color: var(--orange); color: #ffe2b8; background: #3a2a10; }
+.btn.recvid.starting .recdot { background: var(--orange); animation: recblink .5s steps(2) infinite; }
+.btn.recvid.recording, .btn.recvid.drops { background: #7a1616; border-color: #ff5555; color: #fff; }
+.btn.recvid.recording .recdot, .btn.recvid.drops .recdot { background: #fff; animation: recblink 1.2s steps(2) infinite; }
+.btn.recvid.drops { border-color: var(--orange); }
+.btn.recvid.saving { border-color: var(--line2); color: var(--dim); background: var(--raised); }
+.btn.recvid.saving .recdot { background: var(--dim); }
+.btn.recvid-more { min-width: 34px; width: 34px; padding: 0; border-radius: 0 20px 20px 0; border-left-width: 0; border-color: #a33; background: #2a1414; }
+@keyframes recblink { 50% { opacity: .25; } }
+.tl-bar .tl-b[data-act="rec"] { border-radius: 2px; border-color: #a33; }
+.tl-bar .tl-b[data-act="rec"]::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; background: #e33; border-radius: 1px; }
+.tl-bar .tl-b[data-act="rec"].on::before { background: #fff; }
+.recmenu { width: min(340px, calc(100vw - 32px)); }
+.recopt { min-height: 36px; }
+.reclist { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; }
+.recrow { display: flex; gap: 8px; align-items: baseline; padding: 3px 4px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.recname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reclen, .recsize { flex: none; font-family: var(--mono); color: var(--dim); }
+.toast.sticky .toast-text { font-weight: 600; }
+
+/* ===== the macro dials ===== */
+.app.dials-open { grid-template-rows: minmax(0, 1fr) auto auto minmax(212px, calc(34vh - 28px)) auto; }
+.macrobar { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px 8px; align-items: center; padding: 1px 6px; min-height: 40px; overflow: hidden; }
+.mdial { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 4px; border-radius: 4px; border: 1px solid transparent; }
+.mdial.used { border-color: var(--blue); background: #101c29; }
+.mname { width: 62px; flex: none; min-height: 32px; padding: 0 3px; font-size: 11px; background: transparent; border: 0; border-bottom: 1px dotted var(--line2); color: var(--text); text-overflow: ellipsis; border-radius: 0; }
+.mname:focus { background: var(--bg); }
+.mdial .ctl.bare { flex: 1; min-width: 0; padding: 0; border: 0; }
+.mdial input[type=range] { height: 36px; }
+.dialsn { margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #06192b; font-size: 11px; font-weight: 800; }
+.btn.on .dialsn { background: #cfe6ff; }
+
+/* ===== status badges on the OUTPUT monitor and the grid ===== */
+.flashbadge { position: absolute; right: 4px; top: 3px; z-index: 2; padding: 1px 6px; border-radius: 3px; background: var(--orange); color: #1a1205; font-size: 10px; font-weight: 800; letter-spacing: .05em; }
+.fpsread {  padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .6); color: var(--dim); font: 10px var(--mono); }
+.fpsread.late { background: var(--orange); color: #1a1205; font-weight: 800; }
+.cwarn { position: absolute; left: 3px; bottom: 6px; z-index: 4; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #d63a2f; color: #fff; font-weight: 800; font-size: 13px; line-height: 20px; text-align: center; }
+.cell.cissue { border-color: #d63a2f; }
+.pbadge { position: absolute; left: 3px; bottom: 6px; z-index: 3; padding: 0 6px; border-radius: 8px; background: var(--orange); color: #1a1205; font: 800 11px var(--mono); }
+
+/* ===== GO NOW ===== */
+.gorow .gonow { flex: 0 0 60px; min-height: 56px; padding: 0; font-weight: 800; border-color: var(--orange); color: var(--orange); }
+
+/* ===== folded layer settings (transition, selection) ===== */
+.fold { border-top: 1px solid var(--line); margin-top: 4px; }
+.fold > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--dim); }
+.fold[open] > summary::before { content: "▾"; }
+.fold > summary .sub { margin: 0; }
+.foldsum { margin-left: auto; color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ===== the Sound editor's notes ===== */
+.drv-note { padding: 6px 8px; border: 1px solid var(--blue); border-radius: 4px; background: var(--blue-bg); color: #cfe6ff; font-size: 12px; }
+.drv-hint { grid-column: 1 / -1; padding: 5px 8px; border: 1px solid var(--orange); border-radius: 4px; background: #3a2a10; color: #ffe2b8; font-size: 12px; }
+
+/* ===== the library bar ===== */
+.libbar .fld.grow { flex: 1 1 100px; }
+.libbar .btn.filters.on { border-color: var(--blue); background: var(--blue-bg); color: #cfe6ff; }
+.libfilters { min-width: 200px; }
+
+/* ===== freeze, the sound input picker, the fallback mark, the monitor's status row ===== */
+.btn.freeze { min-width: 78px; border: 2px solid #8cc4ff; background: var(--bg); color: #cfe6ff; font-weight: 800; }
+.btn.freeze.on { background: var(--blue); color: #06192b; }
+.frozenband { position: absolute; left: 0; right: 0; top: 40%; z-index: 3; padding: 4px 0; text-align: center; background: rgba(140, 196, 255, .85); color: #06192b; font-weight: 800; letter-spacing: .3em; font-size: 14px; pointer-events: auto; }
+.meters { cursor: pointer; }
+.meters.inbad { outline: 2px solid var(--danger); }
+.audiomenu { min-width: 260px; max-width: 340px; }
+.audiomenu .btn { text-align: left; justify-content: flex-start; }
+.statrow { position: absolute; right: 4px; bottom: 3px; z-index: 2; display: flex; align-items: center; gap: 4px; }
+.statrow .fpsread { position: static; }
+.membar { display: block; width: 36px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, .6); overflow: hidden; border: 1px solid var(--line2); }
+.membar i { display: block; height: 100%; width: 0; background: var(--ok); }
+.membar.late i { background: var(--orange); } .membar.bad i { background: #ff5555; }
+.fpsread.bad { background: #d63a2f; color: #fff; }
+.lmenu { position: absolute; top: 0; right: 0; width: 36px; height: 36px; border: 0; background: rgba(0, 0, 0, .35); color: var(--text); font-size: 18px; z-index: 2; }
+.fbmark { position: absolute; left: 3px; top: 3px; z-index: 2; padding: 0 5px; border-radius: 3px; background: var(--blue); color: #06192b; font-size: 9px; font-weight: 800; letter-spacing: .05em; }
+.qs-sub { margin: 8px 0 0; font-size: 13px; color: var(--blue); }
+
+/* ===== a 1280 px wide middle bar still fits two rows: tighter labels and padding below 1400 px ===== */
+@media (max-width: 1400px) {
+  .adjust .clabel { display: none; }
+  .btn.black { min-width: 90px; padding: 0 8px; }
+  .btn.freeze { min-width: 66px; padding: 0 8px; }
+  .btn.recvid { min-width: 98px; padding: 0 8px; gap: 4px; }
+  #midbar [data-ui="midbar.undo"] .btn, #midbar .show .btn { min-width: 40px; padding: 0 7px; }
+  #midbar .showname { max-width: 64px; }
+  .phrase { grid-template-columns: repeat(16, 8px); }
+}
+@media (max-width: 1400px) {
+  .meter { width: 27px; }
+  .dot { width: 18px; height: 18px; }
+  .faders { flex: 1 1 170px; min-width: 170px; }
+}
+
+/* the strip's rows: 34 px buttons need the strip's own padding and gaps trimmed to stay inside a 72 px row */
+.strip { padding-top: 1px; padding-bottom: 1px; gap: 0; }

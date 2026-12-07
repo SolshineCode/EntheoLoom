@@ -1,0 +1,1062 @@
+"""Stage, the program: one window that shows the output, and a control panel in the browser.
+
+    python -m stage                      a window on this screen, the panel opens in the browser
+    python -m stage --monitor 1          borderless full screen on the second display (the projector)
+
+What happens each frame, on one thread: the engine applies the panel's commands, advances the clock and the
+transport and returns a plan; the clip cache uploads a few frames of any clip still loading; the compositor
+draws the plan to the window and the cued clips to a small preview target; the window swaps.
+
+Everything else is another thread and never blocks that loop: sound capture feeds the analyser, the HTTP server
+answers the panel, the loader decodes clips, the engine's worker reads and writes show files and asks the library
+for clip paths.
+
+A failure in drawing one frame is logged once and the loop carries on: at a show a wrong frame is better than
+a closed window. A failure while starting up releases whatever was created so far (a stack of cleanup steps, run
+in reverse), prints one line and exits with 1; Ctrl+C is a normal exit. Closing is bounded: a step that hangs is
+left behind after about a second, so the program is gone within about 3 s.
+
+The window system is behind a small backend (`run(args, backend)`) so the wiring can be driven by fakes in tests;
+`GlfwBackend` is the real one.
+
+What this module is not: it holds no show logic and draws nothing itself.
+"""
+import argparse
+import math
+import signal
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+from . import audio as audio_mod
+from . import overlay as overlay_mod
+from . import safety as safety_mod
+from .audio_input import AudioInput
+from .engine import Engine
+from .keys import HELP_LINES, HelpState, key_commands
+from .mapping import multiout as _mo
+from .library import Library
+from .server import StageServer
+from .settings import Settings
+
+LIVE_PREFIX = "live:"                  # clip ids of live video inputs (stage.sources)
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+PREVIEW_SIZE = (640, 360)
+IDLE_WAIT = 0.05                       # seconds to wait for window events when nothing is drawn (minimised)
+CLOSE_BUDGET = 3.0                     # seconds the whole shut-down may take
+STEP_LIMIT = 1.0                       # seconds one close step may take
+REC_CLOSE = 1.0                        # seconds the recorder may take to close its encoder (the MP4 is finished detached)
+DEFAULT_SIZE = "1280x720"
+REMEMBER_EVERY = 2.0                   # seconds between two looks at where the output window sits
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(prog="stage", description="Stage: live loop player")
+    ap.add_argument("--library", default=str(ROOT / "library"), help="the loop library folder")
+    ap.add_argument("--state", default=str(ROOT / "stage_state"), help="where shows and the autosave are kept")
+    ap.add_argument("--port", type=int, default=8770, help="panel port (0 = any free port)")
+    ap.add_argument("--host", default="127.0.0.1", help="panel address; 0.0.0.0 lets a phone or tablet connect")
+    ap.add_argument("--monitor", type=int, default=None, help="show the output full screen on this display (0 = first); remembered for next time")
+    ap.add_argument("--windowed", action="store_true", help="open a window even if the last run was full screen on a display")
+    ap.add_argument("--size", default=None, help="window size when not full screen (default: the remembered size, else 1280x720)")
+    ap.add_argument("--program-size", default="1280x720",
+                    help="size of the program picture that projection mapping warps onto the projector (default 1280x720)")
+    ap.add_argument("--vram", type=int, default=1200, help="graphics memory budget for loaded clips, in MB")
+    ap.add_argument("--no-audio", action="store_true", help="do not capture the laptop's sound")
+    ap.add_argument("--no-midi", action="store_true", help="do not open MIDI controllers")
+    ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
+    ap.add_argument("--no-vsync", action="store_true")
+    ap.add_argument("--hidden", action="store_true", help="no visible window (tests)")
+    ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
+    ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
+                    help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
+    args = ap.parse_args(argv)
+    raw = sys.argv[1:] if argv is None else list(argv)
+    args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
+    return args
+
+
+def program_size(args, saved):
+    """The program picture's size: --program-size when given, else the `program_size` setting, else 1280x720."""
+    if getattr(args, "program_size_given", True) or not saved:
+        return _size(getattr(args, "program_size", None) or "1280x720")
+    return int(saved[0]), int(saved[1])
+
+
+def _size(text):
+    try:
+        w, h = (int(x) for x in text.lower().split("x"))
+        if 160 <= w <= 7680 and 90 <= h <= 4320:
+            return w, h
+    except ValueError:
+        pass
+    raise SystemExit(f"--size must look like 1280x720, not {text!r}")
+
+
+def record_key(key, action, mods, g):
+    """True for the recording key in the output window: Ctrl+R pressed (not held, not with Alt, so AltGr is not it)."""
+    return key == g.KEY_R and action == g.PRESS and bool(mods & g.MOD_CONTROL) and not mods & g.MOD_ALT
+
+
+def tone_capture(hz, amp=0.3, block=480):
+    """A LoopbackSource capture function that 'captures' a sine at hz, paced in real time (tests)."""
+    def capture(device, stop, feed, sample_rate):
+        import numpy as np
+        n, t_next = 0, time.perf_counter()
+        while not stop.is_set():
+            x = amp * np.sin(2.0 * np.pi * hz * (np.arange(n, n + block) / sample_rate))
+            n += block
+            feed(np.repeat(x.astype(np.float32)[:, None], 2, axis=1))
+            t_next += block / sample_rate
+            delay = t_next - time.perf_counter()
+            if delay > 0:
+                stop.wait(delay)
+    return capture
+
+
+def clip_ids(plan):
+    """Every clip the plan draws or previews, and the depth maps its depth selections use: these must stay loaded.
+    Generators ("gen:<name>") have nothing to load."""
+    ids = set()
+    for group in (plan.get("layers") or (), plan.get("preview") or ()):
+        for layer in group:
+            for d in layer.get("draws") or ():
+                cid = d.get("clip_id")
+                if isinstance(cid, str) and not cid.startswith("gen:"):
+                    ids.add(cid)
+    try:
+        from .render.compositor import depth_ids
+        ids |= depth_ids(plan)
+    except Exception:                                   # no GL stack (tests of the loop): clips only
+        pass
+    return ids
+
+
+class Once:
+    """Log a recurring failure the first time and then once a minute, with a count."""
+
+    def __init__(self, log=print):
+        self._log, self._seen = log, {}
+
+    def __call__(self, where, ex):
+        n, t = self._seen.get(where, (0, 0.0))
+        now = time.monotonic()
+        if n == 0 or now - t > 60.0:
+            self._log(f"[stage] {where}: {type(ex).__name__}: {ex}" + (f" (x{n + 1})" if n else ""))
+            t = now
+        self._seen[where] = (n + 1, t)
+
+
+def _say(msg):
+    print(msg, flush=True)
+
+
+def _one_line(ex, limit=200):
+    text = " ".join(f"{type(ex).__name__}: {ex}".split()) if str(ex) else type(ex).__name__
+    return text[:limit]
+
+
+# ---------------------------------------------------------------------------------------------- the output window
+
+def output_mode(args):
+    """How the output window looks: full screen on a chosen display is borderless and floating (it covers the
+    projector and nothing else); anything else is an ordinary window with a title bar and a close button."""
+    fullscreen = args.monitor is not None and not args.hidden
+    return dict(fullscreen=fullscreen, decorated=not fullscreen, floating=fullscreen)
+
+
+def _find_display(infos, remembered):
+    """Index in `infos` ((name, width, height, x, y) each) of the output's display, or None. Found by (name, size) so it
+    survives Windows reordering the displays; a display of the same size under another name (a renamed driver) counts,
+    but never the first one (the laptop's own screen)."""
+    return _mo.find_remembered(infos, remembered)
+
+
+def monitor_action(before, after, remembered):
+    """What to do with the output window when the display list changes: ("park", None) when its display went away,
+    ("restore", info) when it came back, ("move", info) when it is still there but sits elsewhere or has another
+    size, else ("none", None)."""
+    was, now = _find_display(before, remembered), _find_display(after, remembered)
+    if was is not None and now is None:
+        return "park", None
+    if was is None and now is not None:
+        return "restore", after[now]
+    if was is not None and now is not None and tuple(before[was]) != tuple(after[now]):
+        return "move", after[now]
+    return "none", None
+
+
+def _on_a_display(infos, x, y, w):
+    """True when the title bar of a window at (x, y), w wide, lies on one of the displays."""
+    px, py = x + w // 2, y + 12
+    return any(ix <= px < ix + iw and iy <= py < iy + ih for _name, iw, ih, ix, iy in infos)
+
+
+def plan_window(args, remembered, infos):
+    """Where the output window opens. `remembered` holds the settings' `window` {x, y, w, h} and `monitor` {index, name, w, h};
+    `infos` are the displays now, (name, width, height, x, y) each. The command line wins over what was remembered
+    (`--monitor`, `--windowed`, `--size`); a hidden test run ignores it all. Returns {monitor: index or None (windowed),
+    size, pos: (x, y) or None, note: one log line or None}. A remembered display that is not connected gives a windowed
+    output on the primary display and a note; a remembered position that is off every display is dropped."""
+    hidden = bool(getattr(args, "hidden", False))
+    rw, rm = (None, None) if hidden else (remembered.get("window"), remembered.get("monitor"))
+    out0 = None if hidden else remembered.get("output")          # entry 0 of the `outputs` setting, when there is one
+    # --size, then output 1's own size from the outputs setting, then the remembered window, then the default
+    size = _size(args.size) if args.size is not None else (
+        tuple(out0["size"]) if out0 and out0.get("size") else (rw["w"], rw["h"]) if rw else _size(DEFAULT_SIZE))
+    mon, note, at = None, None, None
+    if args.monitor is not None:
+        mon = args.monitor
+    elif out0 and out0.get("display") is not None and not getattr(args, "windowed", False):
+        i = _mo.find_display(infos, out0["display"])
+        if out0.get("mode") == "fullscreen":
+            if i is not None:
+                mon = i
+            else:
+                note = f"output 1's display {out0['display']!r} is not connected: opening windowed on the primary display"
+        elif i is not None:
+            at = (infos[i][3] + 60, infos[i][4] + 60)
+    elif rm and not getattr(args, "windowed", False):
+        i = _find_display(infos, (rm["name"], rm["w"], rm["h"]))
+        if i is not None:
+            mon = i
+        else:
+            note = f"remembered display {rm['name']!r} is not connected: opening windowed on the primary display"
+    pos = at
+    if pos is None and mon is None and rw and note is None and _on_a_display(infos, rw["x"], rw["y"], size[0]):
+        pos = (rw["x"], rw["y"])
+    return dict(monitor=mon, size=size, pos=pos, note=note)
+
+
+_key_warn = None
+_hubs = {}
+
+
+def on_monitors(glfw, fn):
+    """Call fn() whenever the display list changes. glfw has ONE monitor callback; this shares it between the main
+    window and the extra output windows."""
+    hub = _hubs.get(id(glfw))
+    if hub is None or hub[0] is not glfw:
+        listeners = []
+
+        def dispatch(*_a):
+            for f in list(listeners):
+                try:
+                    f()
+                except Exception as ex:
+                    _key_failure(ex)
+        hub = _hubs[id(glfw)] = (glfw, listeners, dispatch)
+        glfw.set_monitor_callback(dispatch)
+    hub[1].append(fn)
+    return fn
+
+
+def _key_failure(ex):
+    global _key_warn
+    if _key_warn is None:
+        _key_warn = Once(log=_say)
+    _key_warn("key", ex)
+
+
+class GlfwWindow:
+    """The output window on glfw. Everything here runs on the render thread."""
+
+    def __init__(self, glfw, win, ctx, renderer, mode, remembered=None):
+        self.glfw, self.win, self.ctx, self.renderer, self.mode = glfw, win, ctx, renderer, mode
+        self.remembered, self._check, self._parked = remembered, False, False
+        self.help = HelpState()                      # the key list drawn over the picture (H)
+        self.monitor_choice = None                   # {index, name, w, h} when the output is full screen on a display
+        self._infos = self._monitor_infos() if remembered is not None else []
+        if remembered is not None:
+            on_monitors(glfw, lambda: setattr(self, "_check", True))
+
+    def _monitor_infos(self):
+        out = []
+        for m in self.glfw.get_monitors():
+            try:
+                vm, (x, y) = self.glfw.get_video_mode(m), self.glfw.get_monitor_pos(m)
+                name = self.glfw.get_monitor_name(m)
+                out.append((name.decode(errors="replace") if isinstance(name, bytes) else str(name), vm.size.width, vm.size.height, x, y))
+            except Exception:
+                pass
+        return out
+
+    def should_close(self):
+        return bool(self.glfw.window_should_close(self.win))
+
+    def framebuffer_size(self):
+        return self.glfw.get_framebuffer_size(self.win)
+
+    def swap(self):
+        self.glfw.swap_buffers(self.win)
+
+    def poll(self, wait=None):
+        if wait:
+            self.glfw.wait_events_timeout(wait)
+        else:
+            self.glfw.poll_events()
+
+    def service(self):
+        """Hot-plug: park the borderless window when its display is unplugged (it must not cover the panel on the
+        laptop screen), put it back when the display returns. The engine and the server keep running throughout."""
+        if not self._check:
+            return
+        self._check = False
+        after = self._monitor_infos()
+        taken = getattr(self, "taken", None)               # displays the extra output windows sit on: never ours
+        try:
+            held = {tuple(i) for i in taken()} if taken is not None else set()
+        except Exception:
+            held = set()
+        action, info = monitor_action([i for i in self._infos if tuple(i) not in held],
+                                      [i for i in after if tuple(i) not in held], self.remembered)
+        self._infos = after
+        g = self.glfw
+        if action == "park":
+            _say("[stage] output display unplugged: output window parked (engine and panel keep running)")
+            g.set_window_attrib(self.win, g.FLOATING, False)
+            g.iconify_window(self.win)
+            self._parked = True
+        elif action in ("restore", "move"):
+            _name, w, h, x, y = info
+            if action == "restore":
+                _say(f"[stage] output display is back: window restored at {x},{y} {w}x{h}")
+                g.restore_window(self.win)
+                g.set_window_attrib(self.win, g.FLOATING, True)
+                self._parked = False
+            g.set_window_pos(self.win, x, y)
+            g.set_window_size(self.win, w, h)
+
+    def geometry(self):
+        """{x, y, w, h} of a windowed output worth remembering, else None (full screen, minimised, parked, no size)."""
+        if self.mode["fullscreen"] or self._parked:
+            return None
+        g = self.glfw
+        if g.get_window_attrib(self.win, g.ICONIFIED):
+            return None
+        (x, y), (w, h) = g.get_window_pos(self.win), g.get_window_size(self.win)
+        return dict(x=int(x), y=int(y), w=int(w), h=int(h)) if w >= 160 and h >= 90 and x > -30000 and y > -30000 else None
+
+    def _install_keys(self):
+        if getattr(self, "_key_cb", None) is None:
+            self._key_cb = self._on_key                     # keep a reference for as long as the window lives
+            self.glfw.set_key_callback(self.win, self._key_cb)
+
+    def on_record_key(self, fn):
+        """Ctrl+R in the output window calls fn() (recording)."""
+        self._rec_fn = fn
+        self._install_keys()
+
+    def on_key_commands(self, submit, deck_info=None):
+        """The other keys of the output window (see stage.keys): each becomes the engine command the panel would send,
+        passed to submit(cmd). deck_info() -> (current deck, number of decks) for the column and deck keys. They work
+        with no browser connected. Esc and every unlisted key do nothing."""
+        self._cmd_fn, self._deck_info = submit, deck_info
+        self._install_keys()
+
+    def _on_key(self, _win, k, _scancode, action, mods):
+        try:
+            self.handle_key(k, action, mods)
+        except Exception as ex:                              # a glfw callback must never raise
+            _key_failure(ex)
+
+    def handle_key(self, k, action, mods):
+        """One key event (what the glfw callback calls; tests call it directly)."""
+        g = self.glfw
+        rec = getattr(self, "_rec_fn", None)
+        if rec is not None and record_key(k, action, mods, g):
+            rec()
+            return
+        help_ = getattr(self, "help", None)
+        if help_ is not None and k == getattr(g, "KEY_H", None) and not mods & (g.MOD_CONTROL | g.MOD_ALT | g.MOD_SUPER):
+            if action == g.PRESS:
+                help_.press()
+            elif action == g.RELEASE:
+                help_.release()
+            return
+        submit = getattr(self, "_cmd_fn", None)
+        if submit is not None:
+            for cmd in key_commands(k, action, mods, g, getattr(self, "_deck_info", None)):
+                submit(cmd)
+
+    def close(self):
+        try:
+            self.glfw.destroy_window(self.win)
+        finally:
+            if getattr(self, "owns_glfw", True):             # an extra output window leaves glfw to the main one
+                _hubs.pop(id(self.glfw), None)
+                self.glfw.terminate()
+
+
+class GlfwPipeline:
+    """Decoding, the clip cache and the compositor, drawing into the output window."""
+
+    def __init__(self, ctx, cache, loader, comp, preview_fbo, preview_tex):
+        self.ctx, self.cache, self.loader, self.comp = ctx, cache, loader, comp
+        self.preview_fbo, self.preview_tex = preview_fbo, preview_tex
+        self.recorder = None
+        self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
+        self._painter = None                 # the help overlay's painter, made at first use
+
+    def capture(self, drawn):
+        """Right after the screen render, before the preview (which may reuse the output's buffers): hand the
+        compositor's final pass to the recorder. drawn False (minimised): no picture, the recorder still keeps time."""
+        if self.recorder is None:
+            return
+        fo = self.comp.final_output if drawn else None
+        self.recorder.frame({"output": fo} if fo is not None else {})
+
+    def pin(self, ids):
+        self.cache.pin(ids)
+
+    def service(self):
+        if getattr(self, "_forget", False):                 # asked for from another thread: done here, on the render thread
+            self._forget = False
+            fn = getattr(self.cache, "forget_failed", None)
+            if fn is not None:
+                fn()
+        self.cache.service()
+
+    def note_dt(self, dt):
+        """This frame's time step (the loop calls it every frame, also while frozen, when render() is skipped)."""
+        self._dt = dt
+
+    # ---- freeze: the last picture is kept in a texture and blitted to the window while the compositor is skipped
+    @property
+    def holding(self):
+        return self._hold is not None
+
+    def _shared(self):
+        m = getattr(self, "mapping", None)
+        return m is not None and bool(getattr(m, "extra_outputs", None))
+
+    def hold(self, fw, fh):
+        """Keep what the window's back buffer holds now (call right after the screen render, before the swap). With
+        several output windows the program texture itself is what a freeze holds (the compositor is skipped), so
+        nothing needs copying."""
+        if self._shared():
+            return
+        self.release_hold()
+        tex = self.ctx.texture((fw, fh), 4)
+        fbo = self.ctx.framebuffer([tex])
+        self.ctx.copy_framebuffer(tex, self.ctx.screen)
+        self._hold = (tex, fbo, (fw, fh))
+
+    def present_held(self, fw, fh):
+        """Draw the held picture into the back buffer. False when there is none. A window that changed size gets the
+        held picture scaled to it (never a live frame: that would leak through the freeze)."""
+        if self._shared():
+            m = self.mapping
+            if not m.program_frames:
+                return False
+            m.redraw(self.ctx.screen, fw, fh, getattr(self, "_dt", 1.0 / 60.0))
+            return True
+        h = self._hold
+        if h is None:
+            return False
+        if h[2] != (fw, fh):
+            from OpenGL import GL as gl
+            gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, h[1].glo)
+            gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, 0)
+            gl.glBlitFramebuffer(0, 0, h[2][0], h[2][1], 0, 0, int(fw), int(fh), gl.GL_COLOR_BUFFER_BIT, gl.GL_LINEAR)
+            self.ctx.screen.use()
+            return True
+        self.ctx.copy_framebuffer(self.ctx.screen, h[1])
+        return True
+
+    def release_hold(self):
+        h, self._hold = self._hold, None
+        for part in (h[1], h[0]) if h else ():
+            try:
+                part.release()
+            except Exception:
+                pass
+
+    def draw_help(self, fw, fh, lines):
+        """The key list over the picture. Called after the recorder and the monitor have their frame: never recorded."""
+        if self._painter is None:
+            self._painter = overlay_mod.OverlayPainter(self.ctx)
+        self._painter.draw(fw, fh, tuple(lines), lambda: overlay_mod.help_image(lines))
+
+    def attach_mapping(self, store, program_size, log=_say, display=None):
+        """Projection mapping (stage.mapping): from now on render() goes through the mapped output stage, which draws
+        exactly as before while the window's output has no surfaces and no edge blend."""
+        from .mapping.output_pass import MappingOutput
+        store.program_size = tuple(program_size)
+        for o in store.outputs:
+            o.set.frame_aspect = program_size[0] / program_size[1]
+        self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
+        self.mapping_display = display
+
+    def render(self, plan, fw, fh, dt):
+        m = getattr(self, "mapping", None)
+        self._dt = dt
+        if m is not None:
+            if getattr(m, "extra_outputs", None):            # several windows: window 0 shows output 0
+                if fw > 0 and fh > 0:
+                    m.store.attach_window(0, (fw, fh))
+            else:
+                m.store.attach_output(self.mapping_display, (fw, fh))
+            m.render(self.comp, plan, self.ctx.screen, fw, fh, dt)
+            return
+        self.ctx.screen.use()
+        self.ctx.viewport = (0, 0, fw, fh)
+        self.comp.render(plan, None, dt=dt)
+
+    def render_preview(self, plan):
+        self.comp.render_preview(plan, self.preview_fbo)
+
+    def monitor_jpeg(self, name):
+        return self.comp.monitor_jpeg(name)
+
+    def forget_failed(self):
+        """Library paths changed (a scan found clips): let clips that failed for want of a path try again. Called from
+        the scan and import threads, so it only raises a flag; service() (render thread) does it: the cache is never
+        touched from two threads."""
+        self._forget = True
+
+    def release(self):
+        parts = [getattr(self, "mapping", None), self.comp, self.cache, self.preview_fbo, self.preview_tex]
+        for part in parts:
+            try:
+                if part is not None:
+                    part.release()
+            except Exception as ex:
+                _say(f"[stage] closing renderer: {_one_line(ex)}")
+        for fn in (self.release_hold, self._painter.release if self._painter is not None else None):
+            try:
+                if fn is not None:
+                    fn()
+            except Exception as ex:
+                _say(f"[stage] closing renderer: {_one_line(ex)}")
+        if self.loader is not None:
+            _bounded(self.loader.close, "decoder", STEP_LIMIT)
+
+
+class StartupError(Exception):
+    """A start-up failure whose message is already fit to show as the one line."""
+
+
+def _glfw_infos(glfw):
+    """(name, width, height, x, y) of every display now."""
+    out = []
+    for m in glfw.get_monitors():
+        try:
+            vm, (x, y), name = glfw.get_video_mode(m), glfw.get_monitor_pos(m), glfw.get_monitor_name(m)
+            out.append((name.decode(errors="replace") if isinstance(name, bytes) else str(name), vm.size.width, vm.size.height, x, y))
+        except Exception:
+            pass
+    return out
+
+
+class GlfwBackend:
+    settings = None                          # a stage.settings.Settings (read at start for the window), set by run()
+
+    def open_window(self, args):
+        import glfw
+        import moderngl
+        if not glfw.init():
+            raise StartupError("could not start the window system (glfw)")
+        win = None
+        try:
+            memory = getattr(self, "settings", None)
+            remembered = dict(window=memory.get("window"), monitor=memory.get("monitor")) if memory is not None else {}
+            if memory is not None:
+                try:
+                    remembered["output"] = _mo.config(memory.get("outputs"))[0] if memory.get("outputs") else None
+                except ValueError:
+                    pass
+            plan = plan_window(args, remembered, _glfw_infos(glfw))
+            if plan["note"]:
+                _say(f"[stage] {plan['note']}")
+            args = argparse.Namespace(**dict(vars(args), monitor=plan["monitor"]))
+            width, height = plan["size"]
+            mode = output_mode(args)
+            glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, 3)
+            glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, 3)
+            glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
+            glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, True)
+            glfw.window_hint(glfw.AUTO_ICONIFY, False)                 # stay up when the panel's window takes the focus
+            if args.hidden:
+                glfw.window_hint(glfw.VISIBLE, False)
+                glfw.window_hint(glfw.FOCUSED, False)
+            remembered, pos, choice = None, None, None
+            if mode["fullscreen"]:
+                monitors = glfw.get_monitors()
+                if not 0 <= args.monitor < len(monitors):
+                    raise StartupError(f"--monitor {args.monitor}: this machine has {len(monitors)} display(s)")
+                mon = monitors[args.monitor]
+                vm = glfw.get_video_mode(mon)
+                width, height = vm.size.width, vm.size.height
+                pos = glfw.get_monitor_pos(mon)
+                name = glfw.get_monitor_name(mon)
+                remembered = (name.decode(errors="replace") if isinstance(name, bytes) else str(name), width, height)
+                choice = dict(index=args.monitor, name=remembered[0], w=width, h=height)
+                glfw.window_hint(glfw.DECORATED, False)
+                glfw.window_hint(glfw.FLOATING, True)
+            win = glfw.create_window(width, height, "Stage output", None, None)
+            if not win:
+                raise StartupError("could not open the output window")
+            if pos is None and not mode["fullscreen"]:
+                pos = plan["pos"]
+            if pos is not None:
+                glfw.set_window_pos(win, *pos)
+            glfw.make_context_current(win)
+            glfw.swap_interval(0 if args.no_vsync or args.hidden else 1)
+            ctx = moderngl.create_context()
+            window = GlfwWindow(glfw, win, ctx, ctx.info.get("GL_RENDERER", "?"), mode, remembered)
+            window.size = (width, height)
+            window.monitor_choice = choice
+            return window
+        except BaseException:
+            if win:
+                glfw.destroy_window(win)
+            glfw.terminate()
+            raise
+
+    def make_pipeline(self, window, args, resolve_path):
+        from .decode.cache import ClipCache
+        from .decode.loader import LoopLoader
+        from .render import Compositor
+        from .sources import SourceCache
+        ctx = window.ctx
+        loader = LoopLoader()
+        cache = comp = None
+        try:
+            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx)   # clips and live sources, one cache
+            comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path)
+            preview_tex = ctx.texture(PREVIEW_SIZE, 4)
+            preview_fbo = ctx.framebuffer([preview_tex])
+        except BaseException:
+            for fn in (comp.release if comp else None, cache.release if cache else None):
+                if fn:
+                    try:
+                        fn()
+                    except Exception:
+                        pass
+            loader.close()
+            raise
+        return GlfwPipeline(ctx, cache, loader, comp, preview_fbo, preview_tex)
+
+    def make_extras(self, window, pipeline, engine, args, submit=None, deck_info=None, rec=None):
+        """The extra output windows (a second and third projector, stage.extra_outputs), opened from the `outputs`
+        setting and kept in step with it live. None without projection mapping (they share its program picture)."""
+        if getattr(pipeline, "mapping", None) is None or getattr(engine, "outputs", None) is None:
+            return None
+        from .extra_outputs import ExtraOutputs
+        ex = ExtraOutputs(window.glfw, window, pipeline, engine.outputs, hidden=bool(args.hidden), log=_say, submit=submit,
+                          deck_info=deck_info, rec=rec, on_monitors=lambda fn: on_monitors(window.glfw, fn))
+        pipeline.extras = ex
+        return ex
+
+    def make_recorder(self, window, pipeline, args, source):
+        """The performance recorder (stage.recorder): files in <state>/recordings/, sound from the analyser's capture
+        (source, or None for silence)."""
+        from .recorder import for_stage
+        rec = for_stage(window.ctx, source, Path(args.state), window.size, log=_say)
+        pipeline.recorder = rec
+        return rec
+
+
+# ---------------------------------------------------------------------------------------------- start and stop
+
+def _bounded(fn, name, limit):
+    """Run fn on a daemon thread and wait at most `limit` seconds. True when it finished."""
+    box = {}
+
+    def work():
+        try:
+            fn()
+        except Exception as ex:
+            box["err"] = ex
+
+    t = threading.Thread(target=work, name=f"stage-close-{name}", daemon=True)
+    t.start()
+    t.join(limit)
+    if t.is_alive():
+        _say(f"[stage] closing {name} took too long: leaving it")
+        return False
+    if "err" in box:
+        _say(f"[stage] closing {name}: {_one_line(box['err'])}")
+    return True
+
+
+def _unwind(stack):
+    """Run the cleanup steps in reverse. Steps marked bounded run on a thread with a time limit; the others touch
+    the window system or GL and must stay on this thread."""
+    deadline = time.monotonic() + CLOSE_BUDGET
+    while stack:
+        name, fn, bounded = stack.pop()
+        try:                                         # a second Ctrl+C here must not skip the steps that are left
+            if bounded:
+                _bounded(fn, name, max(0.3, min(STEP_LIMIT, deadline - time.monotonic())))
+            else:
+                fn()
+        except KeyboardInterrupt:
+            _say(f"[stage] closing {name}: interrupted, going on")
+        except Exception as ex:
+            _say(f"[stage] closing {name}: {_one_line(ex)}")
+
+
+def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None):
+    """Start the panel server. A port that cannot be had (in use, or refused by Windows) falls back to any free port
+    and says so; any other failure raises."""
+    srv = StageServer(engine, library, panel_dir, host=host, port=port, token=token, warn=_say, on_imported=on_imported)
+    try:
+        srv.start()
+    except OSError as ex:
+        if not port:
+            raise
+        _say(f"[stage] port {port} is not available ({_reason(ex)}): using another free port instead")
+        srv = StageServer(engine, library, panel_dir, host=host, port=0, token=token, warn=_say, on_imported=on_imported)
+        srv.start()
+        _say(f"[stage] the panel is on port {srv.port} instead of {port}")
+    return srv
+
+
+def _reason(ex):
+    return " ".join(str(getattr(ex, "strerror", None) or ex).split())[:80]
+
+
+def run(args, backend):
+    """Open everything, run the frame loop, release everything. Returns the exit code (0, or 1 after a failure)."""
+    library_root = Path(args.library)
+    stack, step = [], "start"
+    code = 0
+    try:
+        early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
+        try:
+            backend.settings = early
+        except AttributeError:
+            pass
+        step = "output window"
+        window = backend.open_window(args)
+        stack.append(("window", window.close, False))
+        _say(f"[stage] graphics: {window.renderer}")
+        if "nvidia" not in window.renderer.lower() and "geforce" not in window.renderer.lower():
+            _say("[stage] note: not running on the NVIDIA card. In Windows Settings > Display > Graphics, set python.exe "
+                 "to High performance.")
+        warn = Once(log=_say)
+        step = "library"
+        library = Library(library_root)
+        stack.append(("library", library.close, True))
+        step = "sound"
+        analyzer = audio_mod.Analyzer()
+        source = audio_input = None
+        if getattr(args, "test_tone", None):                       # tests: a generated sine instead of the sound card
+            source = audio_mod.LoopbackSource(analyzer, capture=tone_capture(args.test_tone))
+            stack.append(("sound", source.stop, True))
+            _quiet(source.start, warn, "sound capture")
+        elif not args.no_audio:
+            source = audio_input = AudioInput(analyzer, choice=early.get("audio_input"), log=_say)
+            stack.append(("sound", source.stop, True))
+            _quiet(source.start, warn, "sound capture")
+        step = "engine"
+        engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
+        stack.append(("engine", engine.close, True))
+        if audio_input is not None:                                # the sound input picker: panel command, route and packet
+            engine.audio_input_command = lambda c: audio_input.select(c["device"], c.get("kind"))
+            engine.audio_input_state = audio_input.state
+            engine.audio_devices_fn = audio_input.devices
+        remember = RememberWindow(window, engine, args)
+        stack.append(("window place", remember.save, False))        # before the window goes (it is read from the window)
+        midi = start_midi(engine, Path(args.state), enabled=not getattr(args, "no_midi", False), warn=warn)
+        if midi is not None:
+            stack.append(("midi", midi.close, True))
+
+        def scan():
+            _quiet(library.rescan, warn, "library scan")
+            refresh = getattr(engine, "refresh_paths", None)       # clips the show uses may be known now
+            if refresh is not None:
+                _quiet(refresh, warn, "clip paths")
+
+        threading.Thread(target=scan, daemon=True, name="stage-rescan").start()
+
+        def resolve_path(clip_id):
+            """The clip's video path from the engine's dict (filled off this thread); a miss is asked for again later.
+            A live source id (live:spout:..., live:camera:...) has no file: the id itself goes to the source cache."""
+            if isinstance(clip_id, str) and clip_id.startswith(LIVE_PREFIX):
+                return clip_id
+            path = engine.clip_paths.get(clip_id)
+            if path is None:
+                engine.request_path(clip_id)
+            return path
+
+        step = "renderer"
+        pipeline = backend.make_pipeline(window, args, resolve_path)
+        stack.append(("renderer", pipeline.release, False))
+        engine.monitor_jpeg = pipeline.monitor_jpeg
+        live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
+        if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
+            engine.live_source_ids_fn = lambda: list(live_sources())
+        attach = getattr(pipeline, "attach_mapping", None)        # projection mapping (stage.mapping)
+        store = getattr(engine, "mapping", None)
+        if attach is not None and store is not None:
+            rem = getattr(window, "remembered", None)
+            psize = program_size(args, early.get("program_size"))
+            _quiet(lambda: attach(store, psize, log=lambda m: warn("mapping", RuntimeError(m)), display=rem[0] if rem else None),
+                   warn, "mapping")
+            if getattr(engine, "outputs", None) is not None:
+                engine.outputs.program_size = tuple(psize)
+        guard = make_guard(engine, pipeline, args)
+        if hasattr(pipeline, "forget_failed"):
+            engine.on_paths_changed = pipeline.forget_failed
+        step = "recorder"
+        make_recorder = getattr(backend, "make_recorder", None)
+        recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
+        if recorder is not None:                                   # a recorder that cannot start never stops the show
+            stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
+            engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            on_key = getattr(window, "on_record_key", None)
+            if on_key is not None:
+                on_key(lambda: engine.submit({"cmd": "rec", "op": "toggle"}))
+        keys = getattr(window, "on_key_commands", None)               # B F Space ... work with no browser connected
+        deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
+        if keys is not None and hasattr(engine, "submit"):
+            keys(engine.submit, deck_info)
+        make_extras = getattr(backend, "make_extras", None)          # a second and third projector (the outputs setting)
+        if make_extras is not None and hasattr(engine, "submit"):
+            step = "output windows"
+            rec_key = (lambda: engine.submit({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
+            extras = _quiet(lambda: make_extras(window, pipeline, engine, args, engine.submit, deck_info, rec_key), warn, "output windows")
+            if extras is not None:
+                stack.append(("output windows", extras.close, False))   # GL: on this thread, before the renderer goes
+        if hasattr(engine, "attach_osc"):                             # OSC in and out (off unless asked for)
+            osc_bridge = start_osc(engine, args, deck_info, warn)
+            if osc_bridge is not None:
+                stack.append(("osc", osc_bridge.close, True))
+        step = "control panel"
+        def imported():
+            """Videos were imported and the library rescanned: find their paths and let failed clips try again."""
+            refresh = getattr(engine, "refresh_paths", None)
+            if refresh is not None:
+                refresh()
+            forget = getattr(pipeline, "forget_failed", None)
+            if forget is not None:
+                forget()
+
+        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported)
+        stack.append(("server", server.stop, True))
+        _say(f"[stage] control panel: {server.url}")
+        if not (args.no_browser or args.hidden):
+            _quiet(lambda: webbrowser.open(server.url), warn, "open browser")
+        step = "running"
+        _loop(args, window, engine, pipeline, warn, guard, remember)
+    except KeyboardInterrupt:
+        _say("[stage] stopping (Ctrl+C)")
+    except StartupError as ex:
+        _say(f"[stage] could not start: {ex}")
+        code = 1
+    except Exception as ex:
+        _say(f"[stage] could not start ({step}): {_one_line(ex)}" if step != "running" else f"[stage] stopped by an error: {_one_line(ex)}")
+        code = 1
+    finally:
+        _unwind(stack)
+    return code
+
+
+class RememberWindow:
+    """Saves where the windowed output sits (and which display a full screen one is on) in settings.json, so the next
+    start puts it back. Nothing is saved by a hidden test run or when the engine has no settings. `--monitor` is
+    remembered, `--windowed` forgets it."""
+
+    def __init__(self, window, engine, args, now=time.monotonic):
+        self.window, self.settings, self._now = window, getattr(engine, "settings", None), now
+        self.on = self.settings is not None and not getattr(args, "hidden", False)
+        self._last, self._at = None, -1e9
+        if not self.on:
+            return
+        try:
+            choice = getattr(window, "monitor_choice", None)
+            if choice:
+                self.settings.update(monitor=choice)
+            elif getattr(args, "windowed", False):
+                self.settings.update(monitor=None)
+        except Exception as ex:
+            _say(f"[stage] could not remember the display: {_one_line(ex)}")
+
+    def tick(self):
+        if self.on and self._now() - self._at >= REMEMBER_EVERY:
+            self._at = self._now()
+            self.save()
+
+    def save(self):
+        """Remember the window now (every couple of seconds while running, and once more on the way out)."""
+        if not self.on:
+            return
+        geo = getattr(self.window, "geometry", lambda: None)()
+        if geo is not None and geo != self._last:
+            try:
+                self.settings.update(window=geo)
+                self._last = geo
+            except ValueError:
+                pass
+
+
+def make_guard(engine, pipeline, args):
+    """The frame loop's safety net (fallback clip, clip issues, health, watchdog). The watchdog only runs on a real
+    display with vsync: a hidden or unpaced run has no frame-time worth warning about."""
+    cache = getattr(pipeline, "cache", None)
+    paths = getattr(engine, "clip_paths", None)
+    probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True) \
+        if cache is not None and paths is not None else None
+    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync))
+    return safety_mod.Guard(engine, pipeline, health, probe)
+
+
+def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
+    frames, prev = 0, time.perf_counter()
+    pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
+    while not window.should_close():
+        now = time.perf_counter()
+        raw = max(now - prev, 0.0)
+        dt = min(raw, 0.25)
+        prev = now
+        try:
+            plan = engine.frame(dt)
+        except Exception as ex:                             # the engine promises not to raise; belt and braces
+            warn("engine", ex)
+            plan = dict(beat=0.0, master=0.0, layers=[], preview=[])
+        extras = getattr(pipeline, "extras", None)           # extra output windows (a second and third projector)
+        if extras is not None:
+            _quiet(extras.tick, warn, "output windows")      # opens / closes windows when the outputs setting changed
+        shared = extras is not None and extras.active
+        shown = plan if guard is None else guard.plan(plan)  # a clip that cannot be shown is replaced by the fallback clip
+        try:
+            ids = clip_ids(plan)
+            if shown is not plan:
+                ids |= clip_ids(shown)                      # the broken clip stays pinned so the cache's retry can still work
+            fb = getattr(engine, "fallback_clip", None)
+            if isinstance(fb, str) and fb:
+                ids.add(fb)                                 # loaded and kept before it is needed, never decoded in a hurry
+            pipeline.pin(ids)
+            pipeline.service()
+        except Exception as ex:
+            warn("clip cache", ex)
+        fw, fh = window.framebuffer_size()
+        visible = fw > 0 and fh > 0                         # a minimised window has no size: draw nothing, do not spin
+        capture = getattr(pipeline, "capture", None)
+        frozen = bool(getattr(engine, "frozen", False))     # F: the last picture is held, the engine keeps running
+        if not frozen and getattr(pipeline, "holding", False):
+            _quiet(pipeline.release_hold, warn, "freeze")
+        shown_any = shared and extras.any_visible()          # an extra window shows something (not minimised, not parked)
+        note = getattr(pipeline, "note_dt", None)
+        if note is not None:
+            _quiet(lambda: note(dt), warn, "freeze")        # a frozen frame's aids fade with THIS frame's time step
+        if visible or shown_any:                            # several windows: the program is drawn even if this one is not
+            held = False
+            present = getattr(pipeline, "present_held", None) if frozen else None
+            if present is not None:
+                try:
+                    held = bool(present(fw, fh))
+                except Exception as ex:
+                    warn("freeze", ex)
+            if held:
+                if capture is not None:                     # the recorder keeps time and repeats its last picture
+                    _quiet(lambda: capture(False), warn, "recording")
+            else:
+                drew = True
+                try:
+                    pipeline.render(shown, fw, fh, dt)
+                except Exception as ex:
+                    drew = False
+                    warn("draw", ex)
+                hold = getattr(pipeline, "hold", None) if frozen and drew else None   # never hold a broken frame
+                if hold is not None:
+                    _quiet(lambda: hold(fw, fh), warn, "freeze")
+                if capture is not None:                     # after the screen render, before the preview
+                    _quiet(lambda: capture(True), warn, "recording")
+            try:
+                pipeline.render_preview(plan)
+            except Exception as ex:
+                warn("draw preview", ex)
+            help_ = getattr(window, "help", None)
+            draw_help = getattr(pipeline, "draw_help", None)
+            if visible and draw_help is not None and help_ is not None and help_.visible:
+                _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
+            if shared:
+                _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
+            if visible:
+                window.swap()                                                     # the main window waits for vsync
+        elif capture is not None:                           # no picture: the recorder still keeps time
+            _quiet(lambda: capture(False), warn, "recording")
+        try:
+            window.service()
+        except Exception as ex:
+            warn("display change", ex)
+        if extras is not None:
+            _quiet(extras.service, warn, "display change")
+        if guard is not None:
+            guard.frame(raw, visible and frames > 0)         # the time between two frames, as the audience sees it
+        if remember is not None:
+            _quiet(remember.tick, warn, "window place")      # a glfw error while displays change must not end the show
+        others = shared and not visible and extras.any_visible()   # the main window is minimised, an extra one is not
+        window.poll(None if visible or others else IDLE_WAIT)
+        if (pace and visible) or others:                    # no vsync to wait on: do not spin a whole core
+            time.sleep(max(0.0, (pace or 1.0 / 60.0) - (time.perf_counter() - now)))
+        frames += 1
+        if args.frames and frames >= args.frames:
+            break
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.size is not None:
+        _size(args.size)
+    _size(args.program_size)
+    library_root = Path(args.library)
+    if not library_root.is_dir():
+        raise SystemExit(f"the loop library folder does not exist: {library_root}")
+    if hasattr(signal, "SIGBREAK") and threading.current_thread() is threading.main_thread():
+        def stop(*_):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGBREAK, stop)                 # Ctrl+Break (and a console close) end the show cleanly too
+    return run(args, GlfwBackend())
+
+
+def start_osc(engine, args, deck_info=None, warn=None):
+    """OSC in and out (stage.osc), from the `osc` setting and --osc-in. The bridge is attached even when both are off,
+    so the panel's osc_settings command can switch them on live. None when it could not be made."""
+    try:
+        from .osc import OscBridge
+        bridge = OscBridge(engine.submit, engine.live, settings=getattr(engine, "settings", None), deck_info=deck_info,
+                           in_port_override=getattr(args, "osc_in", None), log=_say)
+        engine.attach_osc(bridge)
+        return bridge
+    except Exception as ex:
+        if warn is not None:
+            warn("osc", ex)
+        return None
+
+
+def start_midi(engine, state_dir, backend=None, enabled=True, warn=None):
+    """Give the engine its MIDI controller: every input port opened and rescanned in the background (a controller plugged
+    in later just works). Without mido and python-rtmidi installed it still starts and says how to install them.
+    Returns the controller, or None when MIDI is switched off or could not start (the program runs without it)."""
+    if not enabled:
+        return None
+    try:
+        from .midi import MidiControl
+        ctl = MidiControl(state_dir, backend=backend)
+        engine.attach_midi(ctl)
+        return ctl
+    except Exception as ex:
+        if warn is not None:
+            warn("midi", ex)
+        return None
+
+
+def _quiet(fn, warn, where):
+    try:
+        return fn()
+    except Exception as ex:
+        warn(where, ex)
+        return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

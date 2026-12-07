@@ -1,0 +1,490 @@
+"""The mapped output stage: what goes to the output window when projection mapping is on.
+
+    mo = MappingOutput(ctx, store, program_size=(1280, 720))
+    mode = mo.render(comp, plan, target, fw, fh, dt)       # "direct" | "mapped" | "fallback" | "skip"
+
+DIRECT (no surfaces and no edge blend on the window's output): the compositor draws the plan straight into the window
+exactly as without mapping (the same calls, so the picture is bit for bit the same; tested), at the window's size.
+
+MAPPED: the compositor draws the plan into the PROGRAM target (an RGBA8 texture at the program size, `--program-size`,
+independent of the projector), then the surface pass (stage.mapping.surface_render) draws every surface onto the
+window at the window's size, and, when an edge blend is set, a blend pass multiplies the edge bands and lifts the
+black level. With blend on and no surfaces, the program picture fills the window as one implicit full-frame surface.
+
+SEVERAL WINDOWS (two or three projectors, stage.extra_outputs): `MappingOutput.extra_outputs` lists the outputs other
+windows show. The program is then rendered ONCE into the program target every frame, the limiter gets one weights row
+per output, a GPU fence is dropped (`take_fence`), and each other window's `OutputView` (made with `for_window` on its
+own context, over the same program texture) waits on it and draws its own output.
+
+Calibration aids come last, over everything, in the window only: the test grid, the black-level bars and the white
+edge-finding frame (one blended full-window pass), then the surface outlines and numbers. They are never in the program
+target, so the preview monitor and the recorder (which take the compositor's final pass) never see them.
+
+Where the flash limiter sits, and why mapping cannot bring flashing back
+--------------------------------------------------------------------------
+The limiter stays where it was: inside the compositor's final pass, on the PROGRAM picture, before mapping. It sees
+the full picture (also the parts no surface shows), and holding the program holds every surface at once.
+
+1. Detection. The limiter's area rule (25 % of the picture) is judged on the program; mapping can magnify a small part
+   of it (a surface whose source is a small rectangle can fill the wall). So the mapped path gives the limiter WEIGHTS
+   (stage.mapping.coverage: the share of the projector each limiter cell covers, overlaps adding up) and the limiter
+   engages when either the plain share of flashing cells OR the weighted share reaches the threshold. Mapping can
+   therefore only make it engage sooner, never later; with no mapping the weights are None and nothing changes.
+2. Holding. Once engaged, the limiter's guarantee is per PIXEL of the program (flashlimit: the held luminance is a
+   slew-limited envelope plus bounded detail). Every mapped pixel is a fixed weighted average of program pixels
+   (bilinear sampling, feather, opacity and premultiplied "over" all have non-negative weights that sum to at most 1)
+   times a fixed gain of at most 1 (brightness is capped at 1.0, the blend factor is at most 1), plus a constant
+   (the black-level lift, applied in LINEAR light as y' = l + (1 - l) y, so it is itself a gain under 1 plus a
+   constant; done in encoded values it stretched dark steps by up to 1.9 times, review round 3, B2). The weights do not change from frame to frame unless the operator edits the mapping. A fixed
+   average of signals that each change slowly and boundedly changes no faster and by no more, and a gain of at most 1
+   only shrinks changes, so a held program stays held on the wall.
+3. What mapping draws by itself is steady: solid colours, the edge glow (fixed colour, no picture or sound in it; its
+   comets pass any point about every 4.5 s), the outlines (no marching), and the aids, whose levels fade and can turn
+   round only after resting at 0 or 1 (stage.mapping.outputs.AidFader: at most about one flash a second however fast
+   they are switched).
+
+What is NOT covered: the operator's own edits (dragging a corner, undo / redo, adding the first surface) change the
+picture at the speed of the hands. A person hammering undo / redo between two very different layouts faster than
+three times a second could make a flash the limiter never sees.
+"""
+import time
+
+import moderngl
+
+from . import coverage as _cov
+from . import outputs as _out
+from . import surfaces as S
+from .surface_render import SurfaceRenderer
+
+FULL_VS = """
+#version 330
+void main(){
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+# Edge blend (and the plain stretch used by the fallback): the picture times the blend factor of each edge band, then
+# the black-level lift outside the bands. Widths are window pixels; edges: left, right, top, bottom (top = high gl y).
+BLEND_FS = """
+#version 330
+uniform sampler2D src;
+uniform vec2 fb;
+uniform vec4 bw;            // band width per edge, px (0 = no band)
+uniform vec4 bg;            // gamma per edge
+uniform vec4 bl;            // black-level lift per edge
+out vec4 f;
+float curve(float x){ x = clamp(x, 0.0, 1.0); return x < 0.5 ? 0.5 * (2.0 * x) * (2.0 * x) : 1.0 - 0.5 * (2.0 - 2.0 * x) * (2.0 - 2.0 * x); }
+float fac(float d, float w, float g){ return w <= 0.0 ? 1.0 : pow(max(curve(d / w), 0.0), 1.0 / g); }
+float inband(float d, float w){ return (w > 0.0 && d < w) ? 1.0 : 0.0; }
+vec3 lin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 enc(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+void main(){
+  vec2 p = gl_FragCoord.xy;
+  vec3 c = texture(src, p / fb).rgb;
+  vec4 d = vec4(p.x, fb.x - p.x, fb.y - p.y, p.y);
+  float k = fac(d.x, bw.x, bg.x) * fac(d.y, bw.y, bg.y) * fac(d.z, bw.z, bg.z) * fac(d.w, bw.w, bg.w);
+  // the lift only where no band is (inside ANY band the overlap supplies the doubled black itself)
+  float band = max(max(inband(d.x, bw.x), inband(d.y, bw.y)), max(inband(d.z, bw.z), inband(d.w, bw.w)));
+  float L = band > 0.0 ? 0.0 : max(max(bl.x, bl.y), max(bl.z, bl.w));
+  c *= k;                                      // a gain of at most 1: it only shrinks luminance steps
+  if (L > 0.0) {
+    // in LINEAR light: y' = y + Ll (1 - y) shrinks every step by (1 - Ll); black lands where it always did (L encoded)
+    float Ll = lin(vec3(L)).x;
+    vec3 y = lin(clamp(c, 0.0, 1.0));
+    c = enc(y + Ll * (1.0 - y));
+  }
+  f = vec4(c, 1.0);
+}
+"""
+
+# Whole-window calibration aids, premultiplied, blended over the picture: black-level bars, the white frame, the grid.
+AIDS_FS = """
+#version 330
+uniform vec2 fb;
+uniform float gridA, blackA, whiteA;
+out vec4 f;
+void over(inout vec3 C, inout float A, vec3 c, float a){ C = c * a + C * (1.0 - a); A = a + A * (1.0 - a); }
+void main(){
+  vec2 p = gl_FragCoord.xy;
+  vec3 C = vec3(0.0); float A = 0.0;
+  if (blackA > 0.0) {                       // 16 bars: top half 0..15 / 255 (near black), bottom half 0..255 in 16 steps
+    float k = floor(clamp(p.x / fb.x, 0.0, 0.99999) * 16.0);
+    float v = p.y >= fb.y * 0.5 ? k / 255.0 : k * 17.0 / 255.0;
+    over(C, A, vec3(v), blackA);
+  }
+  if (whiteA > 0.0) over(C, A, vec3(1.0), whiteA);
+  if (gridA > 0.0) {
+    vec2 c = fb * 0.5;
+    float cell = max(8.0, floor(fb.y / 10.0 + 0.5));
+    vec2 q = abs(p - c);
+    vec2 dl = abs(mod(q + 0.5 * cell, cell) - 0.5 * cell);       // distance to the nearest grid line
+    float g = (min(dl.x, dl.y) < 0.75) ? 1.0 : 0.0;
+    float ring = abs(length(p - c) - 0.45 * fb.y) < 1.0 ? 1.0 : 0.0;
+    float cross_ = (q.x < 1.5 || q.y < 1.5) ? 1.0 : 0.0;
+    float border = min(min(p.x, fb.x - p.x), min(p.y, fb.y - p.y)) < 2.5 ? 1.0 : 0.0;
+    vec3 col = vec3(0.55);
+    float a = g * 0.85;
+    if (ring > 0.0) { col = vec3(0.10, 0.85, 1.0); a = 1.0; }
+    if (cross_ > 0.0) { col = vec3(1.0); a = 1.0; }
+    if (border > 0.0) { col = vec3(1.0, 0.80, 0.10); a = 1.0; }
+    over(C, A, col, a * gridA);
+  }
+  f = vec4(C, A);                            // over() keeps C premultiplied already
+}
+"""
+
+
+def blend_uniforms(o, fw, fh):
+    """(widths, gammas, lifts) as 4-tuples (left, right, top, bottom) in window pixels for output o."""
+    sx, sy = fw / float(o.size[0]), fh / float(o.size[1])
+    b = o.blend
+    w = (b["left"]["width"] * sx, b["right"]["width"] * sx, b["top"]["width"] * sy, b["bottom"]["width"] * sy)
+    g = tuple(b[e]["gamma"] for e in S.EDGES)
+    lift = tuple(b[e]["lift"] for e in S.EDGES)
+    return w, g, lift
+
+
+def make_fence():
+    """A GPU fence after the commands issued so far on the current context, flushed so another context sharing its
+    objects can wait for it (glWaitSync: the wait is on the GPU, the CPU never stalls). None when PyOpenGL cannot."""
+    try:
+        from OpenGL.raw.GL.VERSION.GL_1_0 import glFlush
+        from OpenGL.raw.GL.VERSION.GL_3_2 import glFenceSync
+        f = glFenceSync(0x9117, 0)                         # GL_SYNC_GPU_COMMANDS_COMPLETE
+        glFlush()
+        return f
+    except Exception:
+        return None
+
+
+def _finish(ctx):
+    """No fence could be made: finish the program render on the CPU before another context samples it."""
+    try:
+        ctx.finish()
+    except Exception:
+        pass
+
+
+def wait_fence(f):
+    """On the current (other) context: the GPU waits until the fence has passed before running what follows."""
+    if f is None:
+        return False
+    try:
+        from OpenGL.raw.GL.VERSION.GL_3_2 import glWaitSync
+        glWaitSync(f, 0, 0xFFFFFFFFFFFFFFFF)               # GL_TIMEOUT_IGNORED
+        return True
+    except Exception:
+        return False
+
+
+def delete_fence(f):
+    if f is None:
+        return
+    try:
+        from OpenGL.raw.GL.VERSION.GL_3_2 import glDeleteSync
+        glDeleteSync(f)
+    except Exception:
+        pass
+
+
+class OutputView:
+    """One window's share of the output stage: draws ONE output (its surfaces, edge blend and calibration aids) from a
+    program texture into that window's framebuffer. Everything here belongs to one GL context: the surface pass, the
+    blend and aids programs and their vertex arrays, the intermediate target of the blend. A second window (a second
+    projector) gets its own OutputView on its own context over the SAME program texture (see `for_window`).
+
+        view = OutputView.for_window(ctx2, store, mapping_output, index=1)
+        mode = view.draw(ctx2.screen, fw, fh, dt)          # "mapped" | "stretch" | "fallback" | "skip"
+
+    "stretch": the output has no surfaces and no edge blend, so the whole program picture fills the window.
+    """
+
+    def __init__(self, ctx, store, program_tex, program_size, index=None, log=print, now=time.monotonic):
+        self.ctx, self.store, self.log, self._now = ctx, store, log, now
+        self.index = index                                 # None: the store's active output (the main window)
+        self.program_size = (int(program_size[0]), int(program_size[1]))
+        self.program_tex = program_tex
+        self.surf = SurfaceRenderer(ctx)
+        self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
+        self.aids_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=AIDS_FS)
+        self.blend_vao = ctx.vertex_array(self.blend_prog, [])
+        self.aids_vao = ctx.vertex_array(self.aids_prog, [])
+        self.blend_prog["src"].value = 0
+        self.mapped = None                                 # (size, texture, framebuffer) for the blend's input
+        self.aids = _out.Aids()
+        self.gate = S.OutputGate()
+        self.t = 0.0
+        self._full = None                                  # (size, SurfaceSet): the implicit full-frame surface
+        self._wrapped = None                               # an external texture this view made (for_window)
+        self.last = dict(mode="direct", surfaces=0)
+
+    @classmethod
+    def for_window(cls, ctx, store, owner, index, log=print):
+        """A view on another window's context over `owner`'s program texture (contexts made with share=)."""
+        tex = owner.program_tex
+        ext = ctx.external_texture(tex.glo, tex.size, tex.components, 0, "f1")
+        ext.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        ext.repeat_x = ext.repeat_y = False
+        v = cls(ctx, store, ext, owner.program_size, index=index, log=log)
+        v._wrapped = ext
+        return v
+
+    def output(self):
+        return self.store.output(self.index)
+
+    def draw(self, target, fw, fh, dt):
+        """This view's output from the program texture into `target` (fw x fh). The aids and outlines last."""
+        dt = float(dt) if dt is not None else 1.0 / 60.0
+        self.t += dt
+        o = self.output()
+        levels = self.aids.step(dt, self.store.aids)
+        if fw <= 0 or fh <= 0:
+            return "skip"
+        sset = o.set
+        blend_on = _out.blend_active(o.blend)
+        if sset.surfaces or blend_on:
+            mode = self._draw_mapped(o, target, fw, fh, blend_on, self._now())
+        else:
+            self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
+            mode = "stretch"
+        self._safe_aids(target, fw, fh, levels, sset)
+        self.last = dict(mode=mode, surfaces=len(sset.surfaces))
+        return mode
+
+    def release(self):
+        for obj in (self.surf,):
+            obj.release()
+        if self.mapped is not None:
+            self.mapped[2].release()
+            self.mapped[1].release()
+            self.mapped = None
+        for obj in (self.blend_vao, self.aids_vao, self.blend_prog, self.aids_prog):
+            obj.release()
+        self._wrapped = None                               # never released here: the GL texture is the owner's
+
+    # ------------------------------------------------------------------ parts
+    def _draw_set(self, o):
+        return o.set if o.set.surfaces else self._full_set(o.size)
+
+    def _draw_mapped(self, o, target, fw, fh, blend_on, now):
+        """Surfaces (or the implicit full frame) and the edge blend; a failure draws the stretched picture this frame."""
+        draw_set = self._draw_set(o)
+        try:
+            if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
+                raise _Waiting()
+            if blend_on:
+                tex, fbo = self._mapped_target(fw, fh)
+                self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
+                self._blend(tex, target, fw, fh, blend_uniforms(o, fw, fh))
+            else:
+                self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
+            self.gate.ok()
+            return "mapped"
+        except Exception as ex:
+            if not isinstance(ex, _Waiting):
+                self.log(self.gate.failed(now, f"{type(ex).__name__}: {ex}"))
+            try:                                           # this frame: the program picture, stretched
+                self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
+            except Exception:
+                pass
+            return "fallback"
+
+    def _full_set(self, size):
+        if self._full is None or self._full[0] != tuple(size):
+            st = S.SurfaceSet(size, [S.new_surface(1, size, "Full frame")])
+            st.frame_aspect = self.program_size[0] / self.program_size[1]
+            self._full = (tuple(size), st)
+        return self._full[1]
+
+    def _mapped_target(self, fw, fh):
+        if self.mapped is None or self.mapped[0] != (fw, fh):
+            tex = self.ctx.texture((fw, fh), 4)            # the new one first: a failure leaves the old one usable
+            try:
+                tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+                tex.repeat_x = tex.repeat_y = False
+                fbo = self.ctx.framebuffer([tex])
+            except BaseException:
+                tex.release()
+                raise
+            old, self.mapped = self.mapped, ((fw, fh), tex, fbo)
+            if old is not None:
+                old[2].release()
+                old[1].release()
+        return self.mapped[1], self.mapped[2]
+
+    def _safe_aids(self, target, fw, fh, levels, sset):
+        """The aids and outlines never take the output down (fonts or Pillow missing, a texture refused): logged once
+        per kind of error, the picture under them is already drawn."""
+        try:
+            self._aids(target, fw, fh, levels, sset)
+        except Exception as ex:
+            seen = self.__dict__.setdefault("_aid_errors", set())
+            key = f"{type(ex).__name__}: {ex}"[:120]
+            if key not in seen and len(seen) < 16:
+                seen.add(key)
+                self.log(f"[stage] calibration aids: {key}")
+
+    def _blend(self, tex, target, fw, fh, uni):
+        w, g, lift = uni
+        p = self.blend_prog
+        target.use()
+        self.ctx.viewport = (0, 0, fw, fh)
+        self.ctx.disable(moderngl.BLEND)
+        p["fb"].value = (float(fw), float(fh))
+        p["bw"].value = tuple(float(x) for x in w)
+        p["bg"].value = tuple(float(x) for x in g)
+        p["bl"].value = tuple(float(x) for x in lift)
+        tex.use(0)
+        self.blend_vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def _aids(self, target, fw, fh, levels, sset):
+        if levels["grid"] > 0.0 or levels["black"] > 0.0 or levels["white"] > 0.0:
+            p = self.aids_prog
+            target.use()
+            self.ctx.viewport = (0, 0, fw, fh)
+            p["fb"].value = (float(fw), float(fh))
+            p["gridA"].value = float(levels["grid"])
+            p["blackA"].value = float(levels["black"])
+            p["whiteA"].value = float(levels["white"])
+            self.ctx.enable(moderngl.BLEND)
+            self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
+            try:
+                self.aids_vao.render(moderngl.TRIANGLES, vertices=3)
+            finally:
+                self.ctx.disable(moderngl.BLEND)
+                self.ctx.blend_func = moderngl.DEFAULT_BLENDING
+        if levels["outline"] > 0.0 and sset.surfaces:
+            self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
+
+
+class _Waiting(Exception):
+    """The gate is waiting to retry the mapped pass (after MAX_FAILS failures)."""
+
+
+class MappingOutput(OutputView):
+    """The main window's output stage. It owns the PROGRAM target (the texture every window samples) and the
+    compositor call, and draws the main window's output. With other windows attached (`extra_outputs`: the outputs
+    they show) it always renders the program once into the target, gives the limiter one weights row per output and
+    drops a fence the other contexts wait on before they sample (`take_fence`)."""
+
+    def __init__(self, ctx, store, program_size=(1280, 720), log=print, now=time.monotonic):
+        program_size = (int(program_size[0]), int(program_size[1]))
+        tex = ctx.texture(program_size, 4)
+        tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        tex.repeat_x = tex.repeat_y = False
+        super().__init__(ctx, store, tex, program_size, index=None, log=log, now=now)
+        self.program_fbo = ctx.framebuffer([self.program_tex])
+        self.program_fbo.clear(0.0, 0.0, 0.0, 1.0)
+        self._wkey, self._weights_set = None, False
+        self.extra_outputs = []                            # outputs other windows show (stage.app sets it each frame)
+        self.fence = None
+        self.program_frames = 0                            # how many times the program target was drawn
+
+    # ------------------------------------------------------------------ public
+    def render(self, comp, plan, target, fw, fh, dt):
+        """One frame into `target` (the window's framebuffer; an fbo in tests) of size fw x fh. Returns the path taken."""
+        if self.extra_outputs:
+            return self._render_shared(comp, plan, target, fw, fh, dt)
+        dt = float(dt) if dt is not None else 1.0 / 60.0
+        self.t += dt
+        store = self.store
+        o = store.output()
+        levels = self.aids.step(dt, store.aids)
+        sset = o.set
+        blend_on = _out.blend_active(o.blend)
+        now = self._now()
+        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on, True, now)
+        if path == "skip":
+            return "skip"
+        if path == "mapped":
+            draw_set = self._draw_set(o)
+            self._weights(comp, [draw_set])
+            comp.render(plan, self.program_fbo, dt=dt)       # the limiter runs here, on the program picture
+            self.program_frames += 1
+            mode = self._draw_mapped(o, target, fw, fh, blend_on, now)
+        else:
+            self._weights(comp, None)
+            self._direct(comp, plan, target, fw, fh, dt)
+            mode = self.gate.mode                              # "direct", or "fallback" while the gate waits to retry
+        self._safe_aids(target, fw, fh, levels, sset)
+        store.render_mode = mode
+        self.last = dict(mode=mode, surfaces=len(sset.surfaces))
+        try:
+            target.use()
+        except Exception:
+            pass
+        return mode
+
+    def redraw(self, target, fw, fh, dt):
+        """Several windows, frozen: the main window's output again from the program target as it is (no compositor)."""
+        mode = self.draw(target, fw, fh, dt)
+        self.store.render_mode = mode
+        return mode
+
+    def take_fence(self):
+        f, self.fence = self.fence, None
+        return f
+
+    def release(self):
+        delete_fence(self.take_fence())
+        super().release()
+        for obj in (self.program_fbo, self.program_tex):
+            obj.release()
+
+    # ------------------------------------------------------------------ parts
+    def _render_shared(self, comp, plan, target, fw, fh, dt):
+        """Several windows: the program is rendered ONCE, here, whether or not the main window is visible."""
+        store = self.store
+        sets = [self._draw_set(store.output())]
+        for k in self.extra_outputs:
+            try:
+                sets.append(self._extra_set(k))
+            except ValueError:
+                pass
+        self._weights(comp, sets)
+        comp.render(plan, self.program_fbo, dt=dt)
+        self.program_frames += 1
+        delete_fence(self.fence)
+        self.fence = make_fence()
+        if self.fence is None:
+            _finish(self.ctx)                              # without a fence the others could sample a half-drawn frame
+        mode = self.draw(target, fw, fh, dt)
+        store.render_mode = mode
+        try:
+            target.use()
+        except Exception:
+            pass
+        return mode
+
+    def _extra_set(self, k):
+        o = self.store.output(k)
+        if o.set.surfaces:
+            return o.set
+        st = S.SurfaceSet(o.size, [S.new_surface(1, o.size, "Full frame")])
+        st.frame_aspect = self.program_size[0] / self.program_size[1]
+        return st
+
+    def _direct(self, comp, plan, target, fw, fh, dt):
+        """Exactly what the program does without mapping."""
+        target.use()
+        self.ctx.viewport = (0, 0, fw, fh)
+        comp.render(plan, None if target is self.ctx.screen else target, dt=dt)
+
+    def _weights(self, comp, ssets):
+        """None: the picture is shown as rendered. One set: the old 1-D weights. Several: one row per output."""
+        setter = getattr(comp, "set_limiter_weights", None)
+        if setter is None:
+            return
+        if ssets is None:
+            if self._weights_set:
+                setter(None)
+                self._weights_set, self._wkey = False, None
+            return
+        key = (tuple(_cov.weights_key(s) for s in ssets), self.program_size)
+        if key != self._wkey or not self._weights_set:
+            if len(ssets) == 1:
+                setter(_cov.cell_weights(ssets[0], self.program_size))
+            else:
+                setter(_cov.output_weights(ssets, self.program_size))
+            self._wkey, self._weights_set = key, True

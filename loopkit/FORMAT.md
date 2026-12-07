@@ -1,0 +1,194 @@
+# Loop library format (psyloop, version 1)
+
+The loop library is a folder of clips. Each clip is one video plus one JSON sidecar. Stage and Loop Studio read
+the sidecar and never need to know which program made the clip. The code is in `loopkit/` and the rules below are
+checked by `tests/loopkit/test_loopkit_format_doc.py`, which loads the example at the bottom.
+
+## Folder layout
+
+```
+library/
+  clips/<slug>/
+    <slug>.mov            HAP family (hap, hap_q, hap_alpha), or <slug>.mp4 for the h264_intra fallback
+    <slug>.loop.json      the sidecar
+    <slug>.jpg            thumbnail (optional)
+    <name>.json           control maps (optional, named in the sidecar)
+    <slug>.depth.mov      depth map control video (optional, named in the sidecar as control_maps.depth)
+```
+
+- `<slug>` is lowercase letters, digits and single hyphens, at most 48 characters, and not a Windows device name
+  (con, prn, aux, nul, com1-9, lpt1-9). The folder name, the video stem and the sidecar stem are all the slug.
+- Every file name stored in a sidecar is a bare name relative to the sidecar's own folder. No slashes, no drive
+  letters, no `..`. Characters are `[A-Za-z0-9._-]`, at most 128, not ending in a dot, no Windows reserved stem.
+  The whole library folder can be moved or copied.
+- A finished video appears only by a rename from `<stem>.<pid>.partial<ext>`. Partial files are ignored by scans.
+- `loopkit.library.scan` reports folders with a bad name, case-insensitive duplicates, videos with no sidecar,
+  and anything that resolves outside the library root. Missing thumbnail or control map files are warnings.
+
+## Sidecar fields
+
+Authoritative fields are the truth. Derived fields are written for readers and recomputed on every load. Unknown
+top-level fields are kept as they are when a sidecar is loaded and saved again. A sidecar over 256 KB is refused.
+Readers reject only a higher `version` than they know.
+
+| Field | Type and units | Status | Notes |
+|---|---|---|---|
+| `format` | string, always `"psyloop"` | authoritative | |
+| `version` | whole number, 1 | authoritative | |
+| `id` | UUID string | authoritative | UUID4 made by `new_sidecar`, kept for the life of the clip |
+| `video` | bare file name | authoritative | extension must match `codec` (.mov for hap*, .mp4 for h264_intra); stem equals the slug |
+| `width` | pixels, 4 to 16384 | authoritative | HAP needs a multiple of 4, h264_intra needs an even number |
+| `height` | pixels, 4 to 16384 | authoritative | same rule as width |
+| `fps` | `{"num": n, "den": d}`, frames per second | authoritative | read from an int, a float such as 29.97 (becomes 30000/1001), or "n/d"; always written as the object |
+| `frames` | whole number, 1 to 1000000 | authoritative | |
+| `beats` | number of beats the loop lasts | authoritative | the frame count need not be a whole number of frames per beat |
+| `bpm` | beats per minute | derived | `beats * 60 * fps / frames` |
+| `duration_s` | seconds | derived | `frames / fps` |
+| `downbeat_frame` | frame index, 0 to frames-1 | authoritative | the frame that sits on beat 1; default 0 |
+| `loop_closure` | `exact`, `crossfade`, `pingpong` or `none` | authoritative | how the loop was made to close |
+| `seam` | object or null | measured | `{"metric": "mad_lowres_v1", "score", "accel", "stall"}`, see below |
+| `alpha` | `none`, `luma` or `channel` | authoritative | |
+| `alpha_premultiplied` | true or false | authoritative | default false |
+| `color` | `{"space": "bt709", "range": "full" or "limited", "transfer": "srgb"}` | authoritative | default range is full for HAP, limited for h264_intra |
+| `codec` | `hap`, `hap_q`, `hap_alpha` or `h264_intra` | authoritative | |
+| `video_sha256` | 64 hex characters or null | measured | from `sidecar.fingerprint(path)` |
+| `video_bytes` | bytes or null | measured | from `sidecar.fingerprint(path)` |
+| `tags` | up to 32 lowercase strings, each up to 24 characters | authoritative | deduplicated |
+| `palette` | up to 8 strings like `#ff2a6d` | authoritative | |
+| `cue_points` | list of `{"name", "beat"}` | authoritative | beat is from 0 up to (not including) `beats`; sorted by beat |
+| `control_maps` | map of name to bare file name | authoritative | files live in the clip folder; a map must not name the clip's own video or sidecar; `depth` is defined below |
+| `thumbnail` | bare file name or null | authoritative | |
+| `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it) |
+
+### The seam object
+
+`mad_lowres_v1` turns each frame into luma and box-averages it by 8, then measures mean absolute differences.
+`score` is the last-to-first difference over the median of the first 4 and last 4 neighbouring steps (about 1 is
+a clean loop, large is a visible jump, null is a still clip). `accel` is the same idea for the second difference
+(direction change at the seam). `stall` is true when the closing frame duplicates the opening one. Scores are
+capped at 1e6.
+
+## Still images
+
+`python -m loopkit.ingest picture.png --library library --name buddha --tag image` writes one clip that is a single
+Hap Alpha frame, so the player treats an image like any other clip. A single-frame clip is always legal: nothing in
+the format needs more than one frame, and `frames` and `beats` stay authoritative while `bpm` and `duration_s` are
+derived from them (a 1-frame clip of 4 beats at 0.5 fps is 120 BPM and lasts 2 s).
+
+- `frames` is 1, `beats` is 4 unless asked otherwise, and `fps` is `bpm / (60 * beats)` (1/2 for the defaults) so the
+  derived `bpm` is the tempo asked for. The playhead position of such a clip is meaningless: every position shows the
+  same picture.
+- `codec` is `hap_alpha`, `alpha` is `channel`, `alpha_premultiplied` is false (HAP stores straight alpha),
+  `loop_closure` is `exact` and `seam` is null (there is nothing to measure). `tags` always hold `image` and `ingest`.
+- Sizing: the picture is scaled down (never up) so its longer side is at most `--max-side` (default 2048, at most
+  8192), keeping its aspect ratio, then padded with transparent pixels, centred, to the next multiple of 4 on each
+  side. The original size, the scaled size and the padding are written in `provenance.closure_detail`. `width` and
+  `height` are the padded size.
+- The colour of fully transparent pixels is spread outward from the nearest visible pixels (8 pixels) before
+  encoding, because block compression would otherwise pull the (usually black) colour of the transparent areas into
+  the edges as a dark fringe. `palette` is taken from the mostly opaque pixels only. The thumbnail shows the picture
+  over flat `#202020`.
+- Sources: `.png .webp .jpg .jpeg .tif .tiff .bmp` (any letter case) with exactly one frame. EXIF orientation is
+  applied. An animated WebP is not an image and goes down the video path; a file that cannot be read is a
+  ValueError and leaves the library as it was.
+
+### Cut-outs
+
+`python -m loopkit.ingest picture.jpg --library library --name buddha --cutout` removes the background with a
+local AI model before the sizing, dilation and Hap Alpha encode above (see `loopkit/cutout.py` and
+`loopkit/MODELS.md`). The alpha is soft (no threshold) and the colour of semi-transparent edge pixels is
+re-estimated as foreground only, so no halo of the old background shows. The sidecar gets the tag `cutout` and
+`provenance.cutout` = `{applied, forced, model, version, margin, feather_px, decontaminate, largest_only,
+refine_edges, max_subjects, seconds, device, precision, peak_vram_mb, opaque_fraction, subjects}`. A picture that
+already has real transparency (at least 0.1 percent of pixels below alpha 251) is left alone with
+`provenance.cutout = {applied: false, note}` and no `cutout` tag, unless `--cutout=force`.
+
+## Control maps: depth
+
+`python -m loopkit.depth <slug> --library library` (or `--all`) writes `<slug>.depth.mov` beside the clip and sets
+`control_maps.depth` to that name (see `loopkit/depth.py`).
+
+- Same frame count and frame rate as the clip, so frame i of the depth video belongs to frame i of the clip.
+- Hap (DXT1, codec `hap`) holding grey: R = G = B = depth. 255 (white) is near, 0 (black) is far. Values are
+  relative within the clip (one range for the whole clip, robust 1st to 99th percentile), not metres, and
+  comparable between frames of the same clip but not between clips.
+- Size: 480 pixels wide by default (never wider than the clip), height keeping the aspect, both rounded to a
+  multiple of 4, so the map's aspect can differ from the clip's by under 1 percent. Sample it with the clip's own
+  0..1 texture coordinates, not pixel coordinates.
+- DXT1 keeps the colour end points at 5 bits (red, blue) and 6 bits (green) and interpolates inside each 4x4
+  block, so read the green channel for the finest steps and treat values as accurate to about 1/64 near edges.
+- On an image clip with transparency, the depth of fully transparent pixels means nothing.
+- `provenance.control_maps.depth` records the model, its version, the map size, the smoothing used and timings.
+
+## Example
+
+```json
+{
+  "format": "psyloop",
+  "version": 1,
+  "id": "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b",
+  "video": "kaleido-beads.mov",
+  "width": 1280,
+  "height": 720,
+  "fps": {
+    "num": 30,
+    "den": 1
+  },
+  "frames": 120,
+  "beats": 8,
+  "bpm": 120.0,
+  "duration_s": 4.0,
+  "downbeat_frame": 0,
+  "loop_closure": "exact",
+  "seam": {
+    "metric": "mad_lowres_v1",
+    "score": 1.04,
+    "accel": 0.97,
+    "stall": false
+  },
+  "alpha": "none",
+  "alpha_premultiplied": false,
+  "color": {
+    "space": "bt709",
+    "range": "full",
+    "transfer": "srgb"
+  },
+  "codec": "hap_q",
+  "video_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "video_bytes": 18350080,
+  "tags": [
+    "kaleidoscope",
+    "beadwork",
+    "neon"
+  ],
+  "palette": [
+    "#ff2a6d",
+    "#05d9e8",
+    "#d1f7ff"
+  ],
+  "cue_points": [
+    {
+      "name": "drop",
+      "beat": 0
+    },
+    {
+      "name": "half",
+      "beat": 4
+    }
+  ],
+  "control_maps": {
+    "energy": "kaleido-beads.energy.json"
+  },
+  "thumbnail": "kaleido-beads.jpg",
+  "provenance": {
+    "program": "loopstudio",
+    "preset": "beads_07",
+    "code_version": "abcd123",
+    "source_hash": null,
+    "closure_detail": "periodic time",
+    "source_name": null,
+    "seed": 42,
+    "created": "2026-12-06T12:00:00+00:00"
+  }
+}
+```

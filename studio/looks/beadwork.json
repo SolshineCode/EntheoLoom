@@ -1,0 +1,25 @@
+{
+  "name": "beadwork",
+  "title": "Beadwork",
+  "family": "lines",
+  "description": "A field of glass beads in the manner of Huichol beadwork: eight-pointed star motifs in stepped bands, mirrored tile to tile, with black beads as negative space. Colour bands flow outward through each motif while the field slides diagonally by whole tiles.",
+  "shader": "beadwork.glsl",
+  "params": {
+    "beads": {"min": 24.0, "max": 72.0, "default": 40.0, "doc": "beads across the screen height"},
+    "tile": {"kind": "whole", "min": 8, "max": 24, "default": 16, "doc": "beads per motif tile"},
+    "pan": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "tiles slid per bar"},
+    "flow": {"kind": "rate", "min": -4, "max": 4, "default": 0.5, "doc": "outward colour cycles per bar"},
+    "band": {"min": 1.0, "max": 3.0, "default": 1.5, "doc": "band width in beads"},
+    "gap": {"kind": "whole", "min": 2, "max": 5, "default": 3, "doc": "every gap-th band is black"},
+    "shine": {"min": 0.0, "max": 1.0, "default": 0.6, "doc": "glass highlight"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["tile", "band", "gap"],
+  "palette": "rainbow",
+  "beats": [8, 16],
+  "tags": ["beadwork", "huichol", "pattern", "lines", "tile"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

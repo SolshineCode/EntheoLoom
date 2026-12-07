@@ -1,0 +1,73 @@
+/* Sources tab and the Mapping view. Uses the colour variables of panel.css. */
+
+/* ===== Sources tab ===== */
+.srcpane { display: flex; flex-direction: column; gap: 6px; }
+.srclist { display: flex; flex-direction: column; gap: 4px; }
+.srow { display: flex; flex-direction: column; gap: 1px; min-height: 48px; padding: 6px 10px; border-radius: 4px; border: 2px solid var(--line); background: var(--raised); cursor: pointer; justify-content: center; }
+.srow[draggable="true"] { cursor: grab; }
+.srow.bad { opacity: .65; cursor: default; border-style: dashed; }
+.srow.armed { border-color: var(--blue); background: var(--blue-bg); }
+.srow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow-info { color: var(--dim); font-size: 12px; }
+.src-armed { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--blue); border-radius: 4px; background: var(--blue-bg); }
+.livetag { position: absolute; left: 4px; top: 4px; padding: 1px 8px; border-radius: 8px; background: #d63a2f; color: #fff; font-weight: 800; font-size: 11px; letter-spacing: .08em; z-index: 1; }
+
+/* ===== the view switch: three buttons, two rows, no wider than before plus a little (the legend corner of the grid keeps room for + Layer and + FX layer) ===== */
+.viewsw { display: grid; grid-template-columns: 38px 58px; gap: 1px; width: 97px; }
+.viewsw .btn { padding: 0 2px; font-size: 9px; letter-spacing: .02em; }
+.viewsw .btn[data-view="mapping"] { grid-column: 1 / span 2; }
+.tl-bar { padding-left: 108px; }
+
+/* ===== the Mapping view takes the room of the bottom row as well: its picture wants to be large ===== */
+body.view-mapping .app { grid-template-rows: minmax(0, 1fr) auto auto; }
+body.view-mapping #bottom { display: none; }
+.mapview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; position: relative; }
+.map-top { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 40px; padding-left: 104px; }
+.map-banner { flex: 1 1 260px; margin: 0; padding: 4px 8px; border: 1px solid var(--orange); border-radius: 4px; background: #2a1d0c; color: var(--orange); font-size: 12px; font-weight: 600; }
+.map-saved { flex: none; color: var(--dim); font-size: 12px; min-width: 70px; }
+.map-saved.bad { color: var(--danger); }
+.map-warn { flex: none; margin: 0; padding: 4px 8px; border: 1px solid var(--danger); border-radius: 4px; color: var(--danger); font-size: 12px; }
+.map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.map-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.map-tools { flex: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.map-tools .btn.armed { border-color: var(--danger); color: var(--danger); }
+.map-wrap { flex: 1; min-height: 120px; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #07080b; }
+.map-stage { position: absolute; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.map-back { position: absolute; display: block; object-fit: fill; opacity: .8; pointer-events: none; }
+.map-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.msurf-poly { cursor: move; }
+.msurf-g.off { opacity: .55; }
+.map-handles { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.mhandle { position: absolute; width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: rgba(14, 15, 18, .8); color: #fff; font: 700 13px var(--font); cursor: grab; touch-action: none; }
+.mhandle.mask { border-radius: 4px; transform: rotate(45deg); font-size: 11px; }
+.mhandle.mask::first-line { transform: rotate(-45deg); }
+.mhandle.on { background: var(--white); color: #000; box-shadow: 0 0 0 3px var(--blue); }
+.map-none { margin: 0; padding: 8px; color: var(--dim); }
+.map-none[hidden] { display: none; }
+.map-hint { margin: 0; font-size: 12px; }
+.map-side { flex: none; width: 340px; max-width: 42%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.mcard { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mcard-h { margin: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.mbody { display: flex; flex-direction: column; gap: 6px; }
+.mbody[hidden] { display: none; }
+.msl { display: flex; flex-direction: column; gap: 4px; }
+.msurf { display: flex; gap: 4px; align-items: stretch; }
+.msurf-pick { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 4px; border: 2px solid var(--line); background: var(--panel); color: var(--text); text-align: left; }
+.msurf.on .msurf-pick { border-color: var(--white); background: #2a3442; }
+.msurf.off .msurf-pick { opacity: .6; }
+.msurf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.msurf-tags { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(255,255,255,.5); }
+.msurf-eye { min-width: 52px; font-size: 12px; }
+.mfield { display: grid; grid-template-columns: 78px minmax(0, 1fr) 52px; align-items: center; gap: 6px; }
+.mfield .cval { text-align: right; }
+.mnum { min-width: 0; flex: 1 1 0; }
+.mrect, .mblend { display: flex; gap: 4px; align-items: flex-end; }
+.mblend-edge { flex: none; width: 50px; align-self: center; }
+.mread { margin: 0; font-size: 12px; }
+@media (max-width: 1100px) {
+  .map-body { flex-wrap: wrap; }
+  .map-side { width: 100%; max-width: none; }
+  .map-wrap { min-height: 320px; }
+  .mapview { overflow: visible; }
+}

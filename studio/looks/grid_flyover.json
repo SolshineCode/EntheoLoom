@@ -1,0 +1,95 @@
+{
+  "name": "grid_flyover",
+  "title": "Temple Floor Fly-over",
+  "family": "flyover",
+  "description": "Low flight over an ornate tiled floor receding to a glowing horizon: fine grid lines, a ring and diamond in every tile, jewels that light in rows. Optional mirrored ceiling. True black sky.",
+  "shader": "grid_flyover.glsl",
+  "params": {
+    "speed": {
+      "kind": "rate",
+      "min": 1,
+      "max": 8,
+      "default": 2,
+      "doc": "tiles passed per bar"
+    },
+    "horizon": {
+      "min": -0.2,
+      "max": 0.5,
+      "default": 0.12,
+      "doc": "screen height of the horizon"
+    },
+    "height": {
+      "min": 0.15,
+      "max": 1.0,
+      "default": 0.35,
+      "doc": "camera height"
+    },
+    "mirror": {
+      "kind": "whole",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "doc": "1 adds a mirrored ceiling"
+    },
+    "sway": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.35,
+      "doc": "side to side drift in tiles"
+    },
+    "ornament": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.75,
+      "doc": "brightness of the tile ornaments"
+    },
+    "rows": {
+      "kind": "rate",
+      "min": 0,
+      "max": 4,
+      "default": 1,
+      "doc": "jewel row chases per bar"
+    },
+    "fog": {
+      "min": 0.05,
+      "max": 1.0,
+      "default": 0.25,
+      "doc": "distance fade"
+    },
+    "pal_rate": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.125,
+      "doc": "palette cycles per bar"
+    },
+    "tiles": {
+      "min": 1.0,
+      "max": 8.0,
+      "default": 3.0,
+      "doc": "tiles per unit of ground"
+    }
+  },
+  "variation_axes": [
+    "height",
+    "mirror",
+    "ornament"
+  ],
+  "palette": "sunset",
+  "beats": [
+    4,
+    8,
+    16
+  ],
+  "tags": [
+    "flyover",
+    "floor",
+    "grid",
+    "horizon",
+    "flight"
+  ],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

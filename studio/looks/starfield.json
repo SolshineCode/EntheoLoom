@@ -1,0 +1,89 @@
+{
+  "name": "starfield",
+  "title": "Starfield",
+  "family": "particles",
+  "description": "Depth-layered stars rushing toward the viewer with speed streaks, each layer recycled at a whole number of passes per loop so the field closes. Star placement, colour and twinkle come from the seed.",
+  "shader": "starfield.glsl",
+  "params": {
+    "speed": {
+      "kind": "rate",
+      "min": 0.25,
+      "max": 4,
+      "default": 0.5,
+      "doc": "layer passes per bar"
+    },
+    "layers": {
+      "kind": "whole",
+      "min": 4,
+      "max": 12,
+      "default": 8,
+      "doc": "depth layers"
+    },
+    "density": {
+      "min": 1.0,
+      "max": 6.0,
+      "default": 2.5,
+      "doc": "star grid cells per unit"
+    },
+    "fill_rate": {
+      "min": 0.05,
+      "max": 0.6,
+      "default": 0.3,
+      "doc": "fraction of cells holding a star"
+    },
+    "size": {
+      "min": 0.5,
+      "max": 3.0,
+      "default": 1.8,
+      "doc": "star size"
+    },
+    "streak": {
+      "min": 0.0,
+      "max": 8.0,
+      "default": 3.0,
+      "doc": "speed streak length"
+    },
+    "colour": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.7,
+      "doc": "palette colour versus white"
+    },
+    "spin": {
+      "kind": "rate",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "doc": "whole turns per bar"
+    },
+    "pal_rate": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.125,
+      "doc": "palette cycles per bar"
+    }
+  },
+  "variation_axes": [
+    "density",
+    "streak",
+    "fill_rate"
+  ],
+  "palette": "ice",
+  "beats": [
+    4,
+    8,
+    16
+  ],
+  "tags": [
+    "particles",
+    "stars",
+    "space",
+    "flight",
+    "depth"
+  ],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

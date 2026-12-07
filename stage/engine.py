@@ -1,0 +1,1196 @@
+"""The Stage engine: one object that owns the composition, the transport, the clock and the sound analyser.
+
+Only the render thread touches those objects. Every other thread talks to the engine through `submit`, which
+queues a command dict, and reads results through `structure()` and `live()`, which return snapshots published at
+the end of each `frame`. Show files are read, parsed and written, and the library is asked for clip paths, by a
+worker thread, never by the render thread.
+
+What this module is not: it draws nothing, opens no audio device (the app starts capture) and has no HTTP code
+(that is stage.server). It imports only stage modules and the standard library.
+"""
+import collections
+import contextlib
+import itertools
+import json
+import math
+import os
+import queue
+import re
+import threading
+import time
+from pathlib import Path
+
+from . import model as _md
+from .audio import Analyzer
+from .clock import LAUNCH_UNITS as _LAUNCH_UNITS, TAP_GAP, Clock
+from .transport import Transport
+from . import timeline as _tl
+from .timeline_engine import TL_CMDS, TimelineMixin
+from .looks_engine import LOOK_CMDS, LooksMixin
+from .midi import MIDI_CMDS as _MIDI_CMDS
+from . import safety as _sf
+from .settings import Settings
+
+MAX_PER_FRAME = 64
+MAX_QUEUE = 2000
+MAX_ERRORS = 8
+AUTOSAVE_EVERY = 5.0
+MAX_FILE_BYTES = 4 * 1024 * 1024
+STRUCTURE_EVERY = 0.1                  # seconds: the structure text is rebuilt at most this often
+PATH_RETRY = 2.0                       # seconds between two lookups of a clip path that was not found
+PATHS_TRIED_MAX = 512                  # clip ids remembered as "asked, not found"
+SLUG_MAX = 48
+_RESERVED = {"con", "prn", "aux", "nul", "autosave"} | {f"com{i}" for i in range(10)} | {f"lpt{i}" for i in range(10)}
+_UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.clock)
+LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
+GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
+CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
+
+
+def slugify(name):
+    """A show name -> a safe file stem (lowercase letters, digits, - and _). Raises ValueError for an empty one."""
+    if not isinstance(name, str):
+        raise ValueError("a show name is required")
+    slug = re.sub(r"[^a-z0-9_]+", "-", name.lower()).strip("-_")[:SLUG_MAX].strip("-_")
+    if not slug:
+        raise ValueError("a show name is required")
+    if slug in _RESERVED:
+        slug += "-show"
+    return slug
+
+
+def _num(v, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"{what} must be a number")
+    return float(v)
+
+
+class _Loaded:
+    """A show the worker has read and validated, waiting for the render thread to swap it in."""
+
+    def __init__(self, comp, slug, gen, arr=None):
+        self.comp, self.slug, self.gen, self.arr = comp, slug, gen, arr
+
+
+def _r(v, n=4):
+    return round(float(v), n) if isinstance(v, (int, float)) and math.isfinite(v) else 0.0
+
+
+class Engine(TimelineMixin, LooksMixin):
+    def __init__(self, library_root, state_dir, analyzer=None, clock=None, now=time.monotonic, library=None,
+                 autosave_interval=AUTOSAVE_EVERY):
+        self.library_root, self.state_dir = Path(library_root), Path(state_dir)
+        self.library = library
+        self._now = now
+        self._own_clock = clock is None
+        self.clock = clock if clock is not None else Clock(now=now)
+        self.analyzer = analyzer if analyzer is not None else Analyzer(now=now)
+        self.autosave_interval = float(autosave_interval)
+        self._lock = threading.Lock()              # guards the queue, the id counter and the error list
+        self._q = collections.deque()
+        self._ids = itertools.count(1)
+        self._own_ids = set()                      # ids of queued commands that came from the assistant (under _lock)
+        self._operator_cmds = 0                    # commands applied or rejected that did not come from the assistant
+        self._errors = collections.deque(maxlen=MAX_ERRORS)
+        self._closed = False
+        # render-thread state
+        self.comp = _md.Composition.new(4, 8)
+        self.transport = Transport(self.comp)
+        self._sel_layer_uid = self.comp.layers[0].uid if self.comp.layers else None   # selection follows uids, not indexes
+        self._sel_cell_ref = None
+        self._load_gen = 0                                        # only the newest show_load / show_new may swap in
+        self._struct_wanted, self._values_stale = False, False
+        self._shows_changed = False
+        self._as_lock, self._as_payload, self._as_queued = threading.Lock(), None, False
+        self._no_autosave = False
+        self._own_library = False
+        self.on_paths_changed = None
+        self.sources_lister = None          # tests: fn(busy_cameras, include_cameras, camera_cache_s) -> [dict]; default stage.sources
+        self._sources_lock = threading.Lock()  # one listing at a time: a second panel request gets the cached camera probe
+        self.live_source_ids_fn = None      # set by the app: fn() -> ids of the live sources that are open (cameras in use)
+        self.recorder_command = None        # set by the app: fn(cmd dict) on the render thread, ValueError when malformed
+        self.recorder_state = None          # set by the app: fn() -> the `rec` dict of the live packet
+        self._rec_failed = False
+        self._known_ids = set()
+        self._show = None
+        self._rev, self._last_comp_rev = 0, self.comp.revision     # _rev: structure revision (structural edits only)
+        self._edit = 0                                            # every change of the composition, values included
+        self._clean_edit = 0
+        self._autosaved_edit, self._last_autosave = 0, -math.inf
+        self._struct_last = -math.inf
+        self._vdirty, self._values = True, {}
+        self._values_next, self._last_adj = {}, self.comp.adjust_rev     # NEXT: pending-side values; adjust_rev as last seen
+        self._last_shape = self.comp.adjust_shape
+        self._tap_off, self._tap_last = None, None
+        self.clip_paths = {}                                      # clip id -> video path, filled off the render thread
+        self._paths_pending, self._paths_tried = set(), {}
+        self._paths_lock = threading.Lock()
+        self._lib_lock = threading.Lock()
+        self._shows = set()
+        self._fps, self._last_frame_t = 0.0, None
+        self._plan = None
+        self._last_signals = {}
+        self._structure = (0, "{}")
+        self._live = {}
+        self.midi = None                           # a stage.midi.MidiControl, attached by attach_midi
+        # worker thread for files
+        self._wq = queue.Queue()
+        self._worker = None
+        self._wlock = threading.Lock()
+        self._write_failed = False
+        # show-day safety net (see stage.safety): one blackout / freeze state for the keys, MIDI and the panel
+        self._black = None                         # master level kept by a BLACKOUT, or None
+        self._frozen = False
+        self.clip_issues, self.health = [], None   # set each frame / twice a second by the app (clips that cannot be shown, health)
+        self.audio_input_command = None            # set by the app: fn(cmd dict) -> the new choice, ValueError when refused
+        self.audio_input_state = None              # set by the app: fn() -> {name, kind, ok, error}
+        self.audio_devices_fn = None               # set by the app: fn() -> [{name, kind, default}] (any thread)
+        self.settings = Settings(self.state_dir / "settings.json", schedule=self._post_job)
+        self.fallback_clip = self.settings.get("fallback_clip")
+        self.launch_unit = self.settings.get("launch_unit", "bar")   # what a go / launch with no unit of its own waits for
+        # projection mapping (stage.mapping): the venue's surfaces, kept in mapping.json, never in a show
+        from .mapping.outputs import MappingStore
+        self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
+                                    now=now, log=lambda m: self._err(0, "surf", m))
+        from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
+        self.outputs = OutputsControl(self.settings, self.mapping)
+        self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
+        self._tl_init()
+        self._looks_init()
+        self._scan_shows()
+        self._restore()
+        self._publish_structure()
+        self._tl_publish()
+        self._publish_live()
+        self._queue_paths(set(self._known_ids) | ({self.fallback_clip} if self.fallback_clip else set()))
+
+    # ------------------------------------------------------------------ any thread
+    def submit(self, cmd, source=None):
+        """Queue one command. Never raises. Returns its id. A full queue drops the command and records an error.
+        `source="assistant"` marks the assistant's own commands: every other command counts toward the live packet's
+        `operator_commands`."""
+        try:
+            t = self._now()
+        except Exception:
+            t = None
+        if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
+            cmd = self._resolve_library_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_source":
+            cmd = self._resolve_source_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_generator":
+            cmd = self._resolve_generator_cmd(cmd)
+        with self._lock:
+            cid = next(self._ids)
+            if len(self._q) >= MAX_QUEUE:
+                name = cmd.get("cmd") if isinstance(cmd, dict) else None
+                self._errors.append(dict(id=cid, cmd=str(name)[:32], error="queue full: command dropped"))
+            else:
+                self._q.append((cid, cmd, t))
+                if source == "assistant":
+                    self._own_ids.add(cid)
+        return cid
+
+    def _resolve_library_cmd(self, c):
+        """HTTP thread: look the clip up in the library and turn the command into a `slot_set` the render thread can
+        apply without touching SQLite. A clip that cannot be found keeps the original command, which the render
+        thread then rejects with an error."""
+        try:
+            clip_id = c.get("clip_id")
+            if not isinstance(clip_id, str):
+                return c
+            rec = self._get_library().get(clip_id)
+            if rec is None:
+                return c
+            if not rec.missing:
+                with self._paths_lock:
+                    self.clip_paths[clip_id] = str(rec.video)
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       clip=rec.slot_clip(), _as="slot_from_library")
+            for k in ("g", "target", "adjust"):                  # the gesture id and the LIVE / NEXT choice carry over
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _resolve_source_cmd(self, c):
+        """HTTP thread: validate the live source id with stage.sources.parse and turn the command into a `slot_set` whose
+        clip is the source's clip dict. A live id is never a library clip: nothing is added to `clip_paths`. An id that
+        does not parse keeps the original command, which the render thread rejects (as `slot_from_source`)."""
+        try:
+            from .sources import clip_dict
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       clip=clip_dict(c.get("source_id")), _as="slot_from_source")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _resolve_generator_cmd(self, c):
+        """`slot_from_generator {deck, layer, column, generator}` -> a `slot_set` whose clip is the generator's clip dict
+        (id "gen:<name>", stage.effects.gen_clip). A generator has no file: nothing goes into `clip_paths`. An unknown name
+        keeps the original command, which the render thread rejects (as `slot_from_generator`)."""
+        try:
+            from .effects import gen_clip
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       clip=gen_clip(c.get("generator")), _as="slot_from_generator")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _cmd_slot_from_generator(self, cid, c, ts):
+        """Only reached when the generator name was not known on the submitting thread (a good one arrives as slot_set)."""
+        from .effects import GENERATORS
+        raise ValueError(f"unknown generator {c.get('generator')!r}; known: {', '.join(GENERATORS)}")
+
+    def _cmd_slot_from_source(self, cid, c, ts):
+        """Only reached when the id did not parse on the submitting thread (a good one arrives as slot_set)."""
+        from .sources import parse
+        parse(c.get("source_id"))                      # raises the reason as a ValueError
+        raise ValueError("the live source could not be used")
+
+    def list_sources(self, cameras=False):
+        """Any thread (never the render thread): the live sources on offer, `[{id, name, kind, size, ok, reason?}]`. Spout
+        senders are always listed; cameras only with `cameras=True`, and then at most one probe every CAMERA_PROBE_EVERY
+        seconds (an opened camera lights its LED; the package keeps the last probe). A source that is open and not valid
+        or not ready says why in `reason`. Never raises."""
+        try:
+            fn = self.sources_lister
+            if fn is None:
+                from .sources import list_sources as fn
+            busy = []
+            ids_fn = self.live_source_ids_fn
+            for sid in (ids_fn() if ids_fn is not None else ()):
+                kind, _, name = str(sid)[len(LIVE_PREFIX):].partition(":")
+                if kind == "camera" and name.isascii() and name.isdigit():
+                    busy.append(int(name))
+            # only a camera probe is serialised (it opens devices); a Spout-only listing never waits behind one (M19)
+            with (self._sources_lock if cameras else contextlib.nullcontext()):
+                items = fn(busy_cameras=tuple(sorted(set(busy))), include_cameras=bool(cameras),
+                           camera_cache_s=CAMERA_PROBE_EVERY)
+        except Exception:
+            return []
+        out = []
+        for it in items:
+            try:
+                row = dict(id=it.get("id"), name=str(it.get("name", ""))[:200], kind=it.get("kind"),
+                           size=[int(it["size"][0]), int(it["size"][1])], ok=bool(it.get("ok")))
+                if not row["ok"]:
+                    row["reason"] = str(it.get("error") or "the sender has not sent a picture yet")[:200]
+                out.append(row)
+            except Exception:
+                continue
+        return out
+
+    def request_path(self, clip_id):
+        """Any thread: ask for a clip's video path to be looked up on the worker (at most every PATH_RETRY seconds
+        per clip). The answer appears in `clip_paths`."""
+        if not isinstance(clip_id, str) or clip_id in self.clip_paths or clip_id.startswith((LIVE_PREFIX, GEN_PREFIX)):
+            return
+        t = time.monotonic()
+        with self._paths_lock:
+            if t - self._paths_tried.get(clip_id, -math.inf) < PATH_RETRY:
+                return
+            self._paths_tried.pop(clip_id, None)
+            self._paths_tried[clip_id] = t
+            while len(self._paths_tried) > PATHS_TRIED_MAX:
+                del self._paths_tried[next(iter(self._paths_tried))]
+        self._queue_paths([clip_id])
+
+    def refresh_paths(self):
+        """Any thread: look up again every clip the show uses and every clip that was asked for and not found (call it
+        when a library scan has finished). New paths appear in `clip_paths`, then `on_paths_changed` is called."""
+        with self._paths_lock:
+            ids = [i for i in set(self._known_ids) | set(self._paths_tried) | {self.fallback_clip}
+                   if i and i not in self.clip_paths and not i.startswith((LIVE_PREFIX, GEN_PREFIX))]
+        if ids:
+            self._post_job(lambda: self._lookup_paths(ids, notify=True))
+
+    # ---- safety state (blackout, freeze): read by the app loop and the MIDI controller on the render thread
+    @property
+    def frozen(self):
+        return self._frozen
+
+    def safety_state(self):
+        """{blackout, blackout_restore, frozen}: blackout is true while the master is dark after a BLACKOUT."""
+        try:
+            dark = self._black is not None and float(self.comp.bank.base("master")) <= _sf.DARK
+        except Exception:
+            dark = False
+        return dict(blackout=dark, blackout_restore=round(self._black, 6) if dark else None, frozen=self._frozen)
+
+    def audio_devices(self):
+        """Any thread: the sound inputs on offer (the app registers the lister), [] when there is none."""
+        fn = self.audio_devices_fn
+        if fn is None:
+            return []
+        try:
+            return list(fn())
+        except Exception:
+            return []
+
+    def audio_input(self):
+        """The current sound input as the live packet shows it."""
+        fn = self.audio_input_state
+        if fn is not None:
+            try:
+                return dict(fn())
+            except Exception:
+                pass
+        return dict(name="none", kind="none", ok=True, error=None)
+
+    def want_fresh_structure(self):
+        """Any thread: a client is about to be sent the whole structure. If plain `set` commands have changed values
+        since it was built, it is rebuilt (rate limited) under a new revision, so clients that fetched the old text
+        fetch again and a newly opened panel never keeps stale fader positions."""
+        self._struct_wanted = True
+
+    def pending(self):
+        with self._lock:
+            return len(self._q)
+
+    def structure(self):
+        return self._structure
+
+    def live(self):
+        return self._live
+
+    def flush(self, timeout=5.0):
+        """Wait until queued file writes are done (for tests and shutdown)."""
+        end = time.monotonic() + timeout
+        while self._wq.unfinished_tasks and time.monotonic() < end:
+            time.sleep(0.005)
+        return not self._wq.unfinished_tasks
+
+    def close(self):
+        if self._closed:
+            return
+        try:
+            if self._autosaved_edit != self._edit:
+                self._autosave()
+        except Exception:
+            pass
+        if self._worker is not None:
+            self.flush(2.0)
+        try:
+            self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
+        except Exception:
+            pass
+        if self.midi is not None:
+            try:
+                self.midi.close()
+            except Exception:
+                pass
+        if self.osc is not None:
+            try:
+                self.osc.close()
+            except Exception:
+                pass
+        self._closed = True                             # from here on no new job is accepted
+        if self._worker is not None:
+            self._wq.put(None)
+            self._worker.join(1.0)
+        lib = self.library
+        if self._own_library and lib is not None:
+            try:
+                lib.close()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------ errors
+    def _err(self, cid, cmd, error):
+        e = dict(id=cid, cmd=str(cmd)[:32], error=str(error)[:200])
+        with self._lock:
+            last = self._errors[-1] if self._errors else None
+            if cid == 0 and last is not None and last["cmd"] == e["cmd"] and last["error"] == e["error"]:
+                return
+            self._errors.append(e)
+
+    # ------------------------------------------------------------------ render thread
+    def frame(self, dt):
+        t = self._now()
+        if self.midi is not None:
+            self._midi_frame(t)
+        batch = []
+        with self._lock:
+            while self._q and len(batch) < MAX_PER_FRAME:
+                batch.append(self._q.popleft())
+        for cid, cmd, ts in batch:
+            with self._lock:
+                own = cid in self._own_ids
+                self._own_ids.discard(cid)
+            if not own and not isinstance(cmd, _Loaded):
+                self._operator_cmds += 1
+            name = cmd.get("cmd") if isinstance(cmd, dict) else None
+            try:
+                self._dispatch(cid, cmd, ts)
+            except Exception as ex:                      # ValueError from the model or transport, or anything else
+                label = cmd.get("_as") if isinstance(cmd, dict) and isinstance(cmd.get("_as"), str) else name
+                self._err(cid, label if isinstance(label, str) else "?", f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex)
+            self._sync_rev(name != "set")                # a plain value change is not a structural one
+        try:
+            st = self.clock.update(dt)
+            sig = {}
+            try:
+                sig.update(self.analyzer.features())
+            except Exception as ex:
+                self._err(0, "audio", ex)
+            sig.update(st.signals())
+            self._last_signals = sig
+            self._clock_state = st
+            self._tl_frame(st)
+            clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
+            self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self._plan = self.transport.tick(dt, clk, sig)
+            self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
+            if self.safety_state()["blackout"]:          # dark means dark: a sound source on master cannot lift it
+                self._plan["master"] = 0.0
+        except Exception as ex:
+            self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+            if self._plan is None:
+                self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
+        # fps from the injected clock
+        if self._last_frame_t is not None and t > self._last_frame_t:
+            inst = 1.0 / (t - self._last_frame_t)
+            self._fps = inst if self._fps == 0.0 else self._fps * 0.9 + inst * 0.1
+        self._last_frame_t = t
+        self._sync_rev(True)
+        if self._shows_changed:
+            self._shows_changed = False
+            self._rev += 1
+        if self._struct_wanted:
+            self._struct_wanted = False
+            if self._values_stale and self._structure[0] == self._rev:
+                self._rev += 1
+        if self._structure[0] != self._rev and t - self._struct_last >= STRUCTURE_EVERY:
+            self._publish_structure()
+            self._struct_last = t
+        if self._tl_struct[0] != self._tl_rev and t - self._tl_struct_t >= STRUCTURE_EVERY:
+            self._tl_publish()
+            self._tl_struct_t = t
+        if self._autosaved_edit != self._edit and t - self._last_autosave >= self.autosave_interval:
+            self._autosave(t)
+        try:
+            self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
+        except Exception as ex:
+            self._err(0, "surf", f"{type(ex).__name__}: {ex}")
+        self._settle_blackout()
+        self._publish_live()
+        return self._plan
+
+    # ---- commands
+    def _dispatch(self, cid, c, ts):
+        if isinstance(c, _Loaded):                       # posted by the worker, never by a client
+            if c.gen == self._load_gen:                  # a newer load, show_new or swap has made this one obsolete
+                self._swap(c.comp, c.slug, False, c.arr)
+            return
+        if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
+            raise ValueError("not a command")
+        name = c["cmd"]
+        if name in _MIDI_CMDS:
+            return self._midi_command(c)
+        fn = getattr(self, "_cmd_" + name, None) if name.isidentifier() else None
+        if fn is not None and name in _ENGINE_CMDS:
+            fn(cid, c, ts)
+        else:
+            self.comp.apply(c)
+            if name == "set":
+                self._tl_after_set(c)
+            if name == "slot_set" and isinstance(c.get("clip"), dict):
+                self._queue_paths([c["clip"].get("id")])
+
+    def _cmd_undo(self, cid, c, ts):
+        self.comp.undo()
+
+    def _cmd_redo(self, cid, c, ts):
+        self.comp.redo()
+
+    def _cmd_cue_column(self, cid, c, ts):
+        self.transport.cue_column(c.get("deck"), c.get("column"))
+
+    def _cmd_cue_cell(self, cid, c, ts):
+        self.transport.cue_cell(c.get("deck"), c.get("layer"), c.get("column"))
+
+    def _cmd_go(self, cid, c, ts):
+        """GO: launches what is cued (if anything) on `unit`, else the launch unit setting, and also releases a held
+        timeline section when the timeline is playing and holding."""
+        unit = c.get("unit")                             # None: each cued cell resolves clip, column, then the setting
+        self.transport.launch_unit = self.launch_unit
+        cued = self.transport.state()["cued"] if self.player.playing else None
+        self.transport.go(unit, c.get("transition"))
+        self._tl_hand_go(cued, unit if unit is not None else self.launch_unit)
+        if self.player.playing and self.player.holding():
+            self.player.release_hold()
+
+    def _cmd_cancel(self, cid, c, ts):
+        self.transport.cancel()
+
+    def _cmd_adjust_discard(self, cid, c, ts):
+        self.transport.adjust_discard()
+
+    def _cmd_adjust_commit(self, cid, c, ts):
+        self.transport.adjust_commit(c.get("unit", "now"))
+
+    def _cmd_launch_cell(self, cid, c, ts):
+        self.transport.launch_unit = self.launch_unit
+        unit = self.transport.resolve_unit(c.get("deck"), c.get("layer"), c.get("column"), c.get("unit"))
+        op = c.get("op")                                 # "down" | "up": a pad or key with a gate / toggle clip
+        self.transport.launch_cell(c.get("deck"), c.get("layer"), c.get("column"), unit, c.get("transition"), op=op)
+        if op != "up":
+            self._tl_hand_launch(c.get("layer"), c.get("deck"), c.get("column"), unit)
+
+    def _cmd_stop_layer(self, cid, c, ts):
+        unit = c.get("unit", self.launch_unit)
+        self.transport.stop_layer(c.get("layer"), unit, c.get("transition"))
+        self._tl_hand_stop(c.get("layer"), unit)
+
+    def _cmd_tap(self, cid, c, ts):
+        """Tap tempo. With `t` (the client's performance.now() in ms) the tap is placed at the client's own time plus a
+        clock offset: the smallest (arrival - t) seen in this run of taps, i.e. the arrival that had the least network
+        delay. Without `t` the tap is placed at its arrival."""
+        placed, t = ts, c.get("t")
+        if (isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and abs(t) < 1e12
+                and ts is not None):
+            sec = t / 1000.0
+            if self._tap_last is None or sec - self._tap_last > TAP_GAP or sec < self._tap_last:
+                self._tap_off = None                       # a new run: the offset is measured again
+            self._tap_last = sec
+            d = ts - sec
+            self._tap_off = d if self._tap_off is None else min(self._tap_off, d)
+            placed = sec + self._tap_off
+        self.clock.tap(placed if self._own_clock and placed is not None else None)
+
+    def _cmd_resync(self, cid, c, ts):
+        self.clock.resync()
+
+    def _cmd_nudge(self, cid, c, ts):
+        self.clock.nudge(_num(c.get("rate"), "rate"))
+
+    def _cmd_bpm(self, cid, c, ts):
+        self.clock.set_bpm(_num(c.get("value"), "value"))
+
+    def _cmd_tempo_pause(self, cid, c, ts):
+        """Hold the beat (synced clips, beat drivers and pending launches wait); tempo_resume carries on from there."""
+        self.clock.pause()
+
+    def _cmd_tempo_resume(self, cid, c, ts):
+        self.clock.resume()
+
+    def _cmd_half(self, cid, c, ts):
+        self.clock.half()
+
+    def _cmd_double(self, cid, c, ts):
+        self.clock.double()
+
+    def _cmd_surf(self, cid, c, ts):
+        """Projection mapping: validated and applied by the store (stage.mapping.outputs); refusals raise ValueError."""
+        self.mapping.command(c)
+
+    def mapping_api(self):
+        """Any thread: (revision, json text) of the full mapping for the Mapping tab (`GET /api/mapping`)."""
+        return self.mapping.api()
+
+    def _cmd_output_add(self, cid, c, ts):
+        """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
+        self.outputs.command(c)
+
+    _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_add
+
+    def attach_osc(self, bridge):
+        """Give the engine a stage.osc.OscBridge (or None); the engine closes it."""
+        old, self.osc = self.osc, bridge
+        if old is not None and old is not bridge:
+            old.close()
+
+    def _cmd_osc_settings(self, cid, c, ts):
+        """OSC in and out settings: saved, and applied at once when the app attached a bridge."""
+        if self.osc is not None:
+            return self.osc.command(c)
+        from . import osc as _osc
+        self.settings.update(osc=_osc.merge_settings(self.settings.get("osc"), c))
+
+    def _osc_packet(self):
+        if self.osc is not None:
+            try:
+                return self.osc.packet()
+            except Exception as ex:
+                self._err(0, "osc", f"{type(ex).__name__}: {ex}")
+        from . import osc as _osc
+        return _osc.packet_from_settings(self.settings.get("osc"))
+
+    def _cmd_rec(self, cid, c, ts):
+        """Recording: handed to the recorder the app registered (the engine itself stays GL-free)."""
+        fn = self.recorder_command
+        if fn is None:
+            raise ValueError("recording is not available")
+        fn(c)
+
+    # ---- show-day safety net
+    def _cmd_blackout(self, cid, c, ts):
+        """BLACKOUT with the panel's rule (stage.safety.blackout_step). One state for the keys, MIDI and the panel; any
+        blackout command also releases a freeze, so the picture follows the master again."""
+        op = _sf.safety_op(c.get("op"))
+        new, self._black = _sf.blackout_step(self._black, float(self.comp.bank.base("master")), op,
+                                             level=getattr(self, "_master_out", None))   # driven master counts as lit
+        self._frozen = False
+        if new is not None:
+            cmd = dict(cmd="set", path="comp/master", value=round(new, 6), adjust="live")
+            self.comp.apply(cmd)                                  # master is a performance move: no undo step
+            self._tl_after_set(cmd)
+            self._sync_rev(False)                                 # a plain value change, not a structural one
+
+    def _cmd_freeze(self, cid, c, ts):
+        op = _sf.safety_op(c.get("op"))
+        self._frozen = (not self._frozen) if op == "toggle" else op == "on"
+
+    def _cmd_audio_input(self, cid, c, ts):
+        """Choose the sound input: {device: <name> | "loopback" | "none", kind?}. The app's switcher validates it and moves
+        the capture on a worker thread; the choice is remembered in settings.json."""
+        fn = self.audio_input_command
+        if fn is None:
+            raise ValueError("no sound capture is running (started with --no-audio)")
+        dev = c.get("device")
+        if not isinstance(dev, str) or not dev.strip():
+            raise ValueError("device must be a name, 'loopback' or 'none'")
+        kind = c.get("kind")
+        if kind is not None and kind not in ("loopback", "input", "none"):
+            raise ValueError("kind must be loopback, input or none")
+        choice = fn(dict(cmd="audio_input", device=dev, kind=kind) if kind else dict(cmd="audio_input", device=dev))
+        if isinstance(choice, dict):
+            try:
+                self.settings.update(audio_input=dict(name=choice["name"], kind=choice["kind"]))
+            except (ValueError, KeyError):
+                pass
+
+    def _cmd_autopilot(self, cid, c, ts):
+        """{on: true | false}: the global switch of the clip autopilot (layer_set / slot_opts `autopilot` say what it
+        does). Off at every start and kept off by a show load; never saved."""
+        on = c.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("autopilot: on must be true or false")
+        self.transport.autopilot_on = on
+
+    def _cmd_settings(self, cid, c, ts):
+        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase}: remembered. Every
+        key is checked before any is applied."""
+        keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
+        if not keys:
+            raise ValueError("settings: nothing to set")
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit")]
+        if bad:
+            raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
+        clean = {}
+        if "fallback_clip" in c:
+            clean["fallback_clip"] = c["fallback_clip"]
+        if "launch_unit" in c:
+            if c["launch_unit"] is None:
+                raise ValueError("launch_unit must be one of " + ", ".join(_UNITS))
+            clean["launch_unit"] = c["launch_unit"]
+        self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
+        if "fallback_clip" in clean:
+            self.fallback_clip = clean["fallback_clip"]
+            if self.fallback_clip:
+                self._queue_paths([self.fallback_clip])
+        if "launch_unit" in clean:
+            self.launch_unit = clean["launch_unit"]
+
+    def _settle_blackout(self):
+        """A master lit by anything but the blackout's own restore forgets the stored level, so a later dark master (a
+        fader pulled down by hand) is never 'restored' to an old value."""
+        if self._black is not None and float(self.comp.bank.base("master")) > _sf.DARK:
+            self._black = None
+
+    def _rec_live(self):
+        fn = self.recorder_state
+        if fn is not None:
+            try:
+                return fn()
+            except Exception as ex:
+                if not self._rec_failed:
+                    self._rec_failed = True
+                    self._err(0, "rec", f"{type(ex).__name__}: {ex}")
+        return dict(active=False, starting=False, saving=False, elapsed=0.0, mb=0.0, file=None, dropped=0,
+                    encoder=None, settings=None, notice=None)
+
+    def _get_library(self):
+        with self._lib_lock:
+            if self.library is None:
+                from .library import Library
+                try:
+                    self.library = Library(self.library_root)
+                    self._own_library = True
+                except Exception as ex:
+                    raise ValueError(f"library unavailable: {ex}") from None
+            return self.library
+
+    def _cmd_slot_from_library(self, cid, c, ts):
+        """Only reached when the lookup on the submitting thread found nothing (a found clip arrives as slot_set)."""
+        clip_id = c.get("clip_id")
+        if not isinstance(clip_id, str):
+            raise ValueError("clip_id must be text")
+        raise ValueError(f"no such clip {clip_id[:40]!r}")
+
+    def _comp_clip_ids(self, comp):
+        return {s.clip_id for d in comp.decks for s in d.slots.values()}
+
+    def _queue_paths(self, ids):
+        """Have the worker look these clip ids up in the library and fill `clip_paths` (never a live source id)."""
+        with self._paths_lock:
+            ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX)) and i not in self.clip_paths
+                   and i not in self._paths_pending]
+            self._paths_pending.update(ids)
+        if ids:
+            self._post_job(lambda: self._lookup_paths(ids, notify=True))
+
+    def _lookup_paths(self, ids, notify=False):
+        ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX))]
+        found = False
+        try:
+            lib = self._get_library()
+            for i in ids:
+                try:
+                    rec = lib.get(i)
+                    if rec is not None and not rec.missing:
+                        with self._paths_lock:
+                            if self.clip_paths.get(i) != str(rec.video):
+                                self.clip_paths[i] = str(rec.video)
+                                found = True
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        finally:
+            with self._paths_lock:
+                self._paths_pending.difference_update(ids)
+        cb = self.on_paths_changed
+        if found and notify and cb is not None:
+            try:
+                cb()
+            except Exception:
+                pass
+        return found
+
+    def _cmd_select(self, cid, c, ts):
+        layer_uid, ref = self._sel_layer_uid, self._sel_cell_ref
+        if "layer" in c:
+            v = c["layer"]
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < len(self.comp.layers):
+                raise ValueError("no such layer")
+            layer_uid = self.comp.layers[v].uid
+        if "cell" in c:
+            v = c["cell"]
+            if v is None:
+                ref = None
+            else:
+                if (not isinstance(v, (list, tuple)) or len(v) != 3
+                        or any(isinstance(x, bool) or not isinstance(x, int) for x in v)):
+                    raise ValueError("cell must be [deck, layer, column] or null")
+                d, l, col = v
+                if not (0 <= d < len(self.comp.decks) and 0 <= l < len(self.comp.layers)
+                        and 0 <= col < self.comp.decks[d].columns):
+                    raise ValueError("no such cell")
+                slot = self.comp.decks[d].slots.get((l, col))
+                ref = dict(slot=slot.uid) if slot is not None else dict(deck=d, layer_uid=self.comp.layers[l].uid, col=col)
+        self._sel_layer_uid, self._sel_cell_ref = layer_uid, ref
+        self._vdirty = True
+
+    def _selection(self):
+        """(layer index or None, [deck, layer, column] or None) of the selection now. The selection is kept by layer uid
+        and slot uid, so it follows its layer and clip through moves and removals; a target that is gone gives None."""
+        layer = next((i for i, l in enumerate(self.comp.layers) if l.uid == self._sel_layer_uid), None)
+        ref, cell = self._sel_cell_ref, None
+        if ref is not None:
+            if "slot" in ref:
+                f = self.comp.find_slot(ref["slot"])
+                cell = [f[0], f[1], f[2]] if f is not None else None
+            else:
+                li = next((i for i, l in enumerate(self.comp.layers) if l.uid == ref["layer_uid"]), None)
+                if li is not None and ref["deck"] < len(self.comp.decks) and ref["col"] < self.comp.decks[ref["deck"]].columns:
+                    cell = [ref["deck"], li, ref["col"]]
+        return layer, cell
+
+    # ---- MIDI (stage.midi): the controller object does the work, these are the engine's three doors into it
+    def attach_midi(self, ctl):
+        """Give the engine a stage.midi.MidiControl (or None). Render thread, before or between frames."""
+        from .midi import EngineHost
+        old, self.midi = self.midi, ctl
+        if old is not None and old is not ctl:
+            old.close()
+        if ctl is not None:
+            ctl.host = EngineHost(self)
+
+    def _midi_frame(self, t):
+        """Drain the MIDI queue and run what the controllers did, as the same commands the panel sends."""
+        try:
+            self.midi.frame(self._midi_emit, t)
+        except Exception as ex:
+            self._err(0, "midi", f"{type(ex).__name__}: {ex}")
+
+    def _midi_emit(self, cmd):
+        name = cmd.get("cmd")
+        self._operator_cmds += 1                         # a hand on a controller is the operator, not the assistant
+        try:
+            self._dispatch(0, cmd, self._now())
+        except Exception as ex:
+            self._err(0, name if isinstance(name, str) else "?", ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}")
+        self._sync_rev(name != "set")
+
+    def _midi_command(self, c):
+        if self.midi is None:
+            raise ValueError("MIDI is not available (install mido and python-rtmidi, or start without --no-midi)")
+        self.midi.command(c)
+
+    def midi_api(self):
+        """Any thread: bindings, profiles and targets for the panel's mapping view (`GET /api/midi`)."""
+        if self.midi is None:
+            return dict(available=False, error="MIDI is not available", install_hint="pip install mido python-rtmidi",
+                        settings={}, profiles=[], ports=[], global_bindings=[], targets={}, modes={}, generic_plan={})
+        return self.midi.api()
+
+    def _midi_packet(self):
+        if self.midi is None:
+            return dict(available=False, error="", ports=[], learning=None, setup=None, last=None, clock=False,
+                        adjust="live", blackout=False, follow_clock="auto", launch_unit="bar", notice=None)
+        return self.midi.packet()
+
+    # ---- show files
+    def _shows_dir(self):
+        return self.state_dir / "shows"
+
+    def _scan_shows(self):
+        try:
+            names = set()
+            for p in self._shows_dir().glob("*.json"):
+                try:
+                    if slugify(p.stem) == p.stem:                  # a name `show_load` can open again
+                        names.add(p.stem)
+                except ValueError:
+                    pass
+            self._shows = names
+        except OSError:
+            self._shows = set()
+
+    def _cmd_show_save(self, cid, c, ts):
+        slug = slugify(c.get("name"))
+        self._write(self._shows_dir() / f"{slug}.json", self._show_json(), "show_save", cid, on_ok=lambda: self._listed(slug))
+        self._show = slug
+        self._sync_rev()
+        self._rev += 1                                   # the structure's meta (name, list) changed
+        self._clean_edit = self._edit
+        self._write_failed = False
+
+    def _listed(self, slug):
+        """Worker thread: the show file is on disk, so it may appear in the list of shows."""
+        self._shows = self._shows | {slug}                         # a new set: the render thread may be iterating the old
+        self._shows_changed = True
+
+    def _sync_rev(self, structural=True):
+        """Count composition changes made so far into the edit counter and the values flag. A structural change also
+        moves the structure revision; a plain `set` does not (the panel gets values from the live packet)."""
+        self.comp.pending_count()                                   # forget pending copies whose layer or slot is gone
+        if self.comp.revision != self._last_comp_rev:
+            self._last_comp_rev = self.comp.revision
+            self._edit += 1
+            self._vdirty = True
+            if structural:
+                self._rev += 1
+            else:
+                self._values_stale = True
+        if self.comp.adjust_rev != self._last_adj:                  # pending (NEXT) copies changed: not an edit of the show
+            self._last_adj = self.comp.adjust_rev
+            self._vdirty = True
+            shape, self._last_shape = self.comp.adjust_shape != self._last_shape, self.comp.adjust_shape
+            if structural or shape:
+                self._rev += 1
+            else:
+                self._values_stale = True
+
+    def _read_comp(self, path):
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            raise ValueError("no such show") from None
+        except OSError as ex:
+            raise ValueError(f"corrupt or unreadable show file ({type(ex).__name__})") from None
+        if size > MAX_FILE_BYTES:
+            raise ValueError(f"show file is too large (the limit is {MAX_FILE_BYTES // (1024 * 1024)} MB)")
+        try:
+            data = json.loads(path.read_bytes().decode("utf-8"))
+        except FileNotFoundError:
+            raise ValueError("no such show") from None
+        except (ValueError, OSError) as ex:
+            raise ValueError(f"corrupt or unreadable show file ({type(ex).__name__})") from None
+        if not isinstance(data, dict) or data.get("format") != _md.FORMAT:
+            raise ValueError("not a Stage show file")
+        return _md.Composition.from_json(data), data      # a newer version raises ValueError
+
+    def _prev_sel_index(self):
+        i = self._selection()[0]
+        return 0 if i is None else i
+
+    def _swap(self, comp, show, dirty, arr=None):
+        self._sync_rev()
+        prev_index = self._prev_sel_index()
+        self.comp = comp
+        self.transport = Transport(comp)
+        self._tl_reset(arr if arr is not None else _tl.Arrangement())
+        self._last_comp_rev, self._last_adj, self._last_shape = comp.revision, comp.adjust_rev, comp.adjust_shape
+        self._rev += 1
+        self._edit += 1
+        self._vdirty = True
+        self._show = show
+        self._clean_edit = self._edit if not dirty else -1
+        self._autosaved_edit = -1                        # the autosave must now describe this composition
+        self._last_autosave = -math.inf
+        self._load_gen += 1                                # loads still in flight are now obsolete
+        idx = min(prev_index, len(comp.layers) - 1)
+        self._sel_layer_uid = comp.layers[idx].uid
+        self._sel_cell_ref = None
+        self._known_ids = self._comp_clip_ids(comp)
+        self._black = None                               # a stored blackout level belongs to the old show
+
+    def _cmd_show_load(self, cid, c, ts):
+        slug = slugify(c.get("name"))
+        path = self._shows_dir() / f"{slug}.json"
+        self._load_gen += 1
+        gen = self._load_gen
+        self._post_job(lambda: self._load_job(path, slug, cid, gen))
+
+    def _load_job(self, path, slug, cid, gen):
+        """Worker thread: read, parse and validate a show, then hand it to the render thread to swap in."""
+        try:
+            comp, data = self._read_comp(path)
+            arr = self._read_arr(data)
+            self._lookup_paths([i for i in self._comp_clip_ids(comp) if i not in self.clip_paths], notify=True)
+        except Exception as ex:
+            self._err(cid, "show_load", ex)
+            return
+        with self._lock:
+            self._q.append((cid, _Loaded(comp, slug, gen, arr), None))
+
+    def _cmd_show_new(self, cid, c, ts):
+        self._swap(_md.Composition.new(4, 8), None, False)
+
+    # ---- files: worker thread
+    def _post_job(self, fn):
+        with self._wlock:
+            if self._closed:
+                return
+            if self._worker is None:
+                self._worker = threading.Thread(target=self._work, name="stage-engine-files", daemon=True)
+                self._worker.start()
+        self._wq.put(fn)
+
+    def _write(self, path, data, label, cid, on_ok=None):
+        """Queue an atomic file write. `data` is text, or a dict that the worker serialises."""
+        self._post_job(lambda: self._write_now(path, data, label, cid, on_ok))
+
+    def _write_now(self, path, data, label, cid, on_ok=None):
+        try:
+            text = data if isinstance(data, str) else json.dumps(data)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+            with open(tmp, "wb") as f:
+                f.write(text.encode("utf-8"))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except Exception as ex:
+            self._write_failed = True
+            self._err(cid, label, f"could not write {path.name}: {ex}")
+            return False
+        if on_ok is not None:
+            on_ok()
+        return True
+
+    def _work(self):
+        while True:
+            job = self._wq.get()
+            try:
+                if job is None:
+                    return
+                try:
+                    job()
+                except Exception:
+                    pass
+            finally:
+                self._wq.task_done()
+
+    def _autosave(self, t=None):
+        """Queue an autosave of the composition as it is now. Jobs coalesce: while one waits for the disk only the
+        newest state is kept. `_autosaved_edit` moves only when the file was really written, so a failed write is
+        tried again at the next interval and on close."""
+        self._last_autosave = self._now() if t is None else t
+        if self._no_autosave:
+            return
+        payload = (self._edit, dict(self._show_json(), show=self._show))
+        with self._as_lock:
+            self._as_payload = payload
+            queue_job = not self._as_queued
+            self._as_queued = True
+        if queue_job:
+            self._post_job(self._autosave_job)
+
+    def _autosave_job(self):
+        with self._as_lock:
+            payload, self._as_payload, self._as_queued = self._as_payload, None, False
+        if payload is None:
+            return
+        edit, data = payload
+        self._write_now(self.state_dir / "autosave.json", data, "autosave", 0, on_ok=lambda: self._autosaved(edit))
+
+    def _autosaved(self, edit):
+        if edit > self._autosaved_edit or self._autosaved_edit == -1:
+            self._autosaved_edit = edit
+
+    def _move_aside(self, path):
+        """Rename an autosave that could not be read so the first new autosave does not destroy it."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for n in range(100):
+            dest = path.with_name(f"{path.name}.bak-{stamp}" + (f"-{n}" if n else ""))
+            if not dest.exists():
+                try:
+                    os.replace(path, dest)
+                    return f"the old file was moved aside as {dest.name}"
+                except OSError as ex:
+                    self._no_autosave = True
+                    return f"it could not be moved aside ({type(ex).__name__}), autosave is off"
+        self._no_autosave = True
+        return "it could not be moved aside, autosave is off"
+
+    def _restore(self):
+        path = self.state_dir / "autosave.json"
+        if not path.exists():
+            return
+        try:
+            comp, data = self._read_comp(path)
+            arr = self._read_arr(data)
+        except Exception as ex:
+            self._err(0, "restore", f"{ex}; {self._move_aside(path)}")
+            return
+        self.comp, self.transport = comp, Transport(comp)
+        self._tl_reset(arr)
+        self._last_comp_rev, self._last_adj, self._last_shape = comp.revision, comp.adjust_rev, comp.adjust_shape
+        show = data.get("show")
+        self._show = show if isinstance(show, str) and re.fullmatch(r"[a-z0-9_-]{1,60}", show) else None
+        self._clean_edit = -1                             # restored work counts as unsaved
+        self._autosaved_edit = self._edit
+
+    # ------------------------------------------------------------------ publishing
+    def _publish_structure(self):
+        d = self.comp.to_json()
+        self._values_stale = False
+        self._known_ids = self._comp_clip_ids(self.comp)
+        meta = dict(show=self._show, shows=sorted(self._shows))
+        text = json.dumps(dict(revision=self._rev, comp=dict(d, revision=self._rev), meta=meta, next=self.comp.adjust_json()))
+        self._structure = (self._rev, text)
+
+    def _banks(self, nxt=False):
+        """(path prefix, bank) for the comp, every layer's opacity bank is separate; this yields the banks of the
+        selected layer and the selected clip, including their effects and selections. With `nxt`, a layer or slot
+        that has a pending (NEXT) copy is read from the copy."""
+        out = [("comp", self.comp.bank)]
+        pl = self.comp.pending_layer if nxt else (lambda uid: None)
+        ps = self.comp.pending_slot if nxt else (lambda uid: None)
+
+        def owner(prefix, o):
+            out.append((prefix, o.bank))
+            if hasattr(o, "selection"):
+                out.append((prefix + "/sel", o.selection.bank))
+            if hasattr(o, "motion"):
+                out.append((prefix + "/motion", o.motion.bank))
+            if getattr(o, "gen", None) is not None:                 # a generator slot's own controls
+                out.append((prefix + "/gen", o.gen))
+            for j, e in enumerate(o.effects):
+                out.append((f"{prefix}/fx/{j}", e.bank))
+                out.append((f"{prefix}/fx/{j}/sel", e.selection.bank))
+
+        for j, e in enumerate(getattr(self.comp, "effects", [])):  # the composition's effect chain: always in values
+            out.append((f"comp/fx/{j}", e.bank))
+            out.append((f"comp/fx/{j}/sel", e.selection.bank))
+        try:
+            layer, cell = self._selection()
+            if layer is not None:
+                lyr = self.comp.layers[layer]
+                owner(f"layer/{layer}", pl(lyr.uid) or lyr)
+            if cell is not None:
+                d, l, col = cell
+                slot = self.comp.decks[d].slots.get((l, col))
+                if slot is not None:
+                    owner(f"clip/{d}/{l}/{col}", ps(slot.uid) or slot)
+        except (IndexError, KeyError):
+            pass
+        return out
+
+    def _meters(self):
+        out = {}
+        for prefix, b in self._banks():
+            for name, vals in b.meters().items():
+                out[f"{prefix}/{name}"] = [_r(v, 3) for v in vals]
+        return out
+
+    def _build_values(self, nxt=False):
+        """{path: base value} for the comp controls, every layer's opacity, and every control of the selection. With
+        `nxt` (the values_next of the live packet) pending copies are read where they exist."""
+        out = {}
+        for i, l in enumerate(self.comp.layers):
+            p = self.comp.pending_layer(l.uid) if nxt else None
+            out[f"layer/{i}/opacity"] = round((p or l).bank.base("opacity"), 6)
+        for prefix, b in self._banks(nxt):
+            for n in b.params:
+                out[f"{prefix}/{n}"] = round(b.base(n), 6)
+        return out
+
+    def _publish_live(self):
+        st = getattr(self, "_clock_state", None) or self.clock.state()
+        sig = self._last_signals
+        try:
+            transport = self.transport.state()
+        except Exception as ex:
+            self._err(0, "transport", ex)
+            transport = dict(playing={}, pending=None, cued={}, live_column=None)
+        rec = self._rec_live()
+        with self._lock:
+            errors = list(self._errors)
+        sel = self._selection()
+        if self._vdirty:
+            self._vdirty = False
+            try:
+                self._values = self._build_values()
+                self._values_next = self._build_values(True) if self.comp.pending_count() else self._values
+            except Exception as ex:
+                self._err(0, "values", ex)
+        audio = {k: _r(sig.get(k, 0.0)) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
+        audio["bands"] = [_r(sig.get(f"band{i}", 0.0)) for i in range(8)]
+        audio["input"] = self.audio_input()
+        self._live = dict(
+            revision=self._structure[0],
+            clock=dict(bpm=_r(st.bpm, 3), beat=_r(st.beat, 3), beat_phase=_r(st.beat_phase), bar_phase=_r(st.bar_phase),
+                       phrase_phase=_r(st.phrase_phase), source=st.source, paused=bool(getattr(st, "paused", False))),
+            audio=audio, transport=transport, meters=self._meters(), values=self._values,
+            adjust=dict(pending=self.comp.pending_count()), values_next=self._values_next,
+            selected=dict(layer=sel[0], cell=sel[1]),
+            midi=self._midi_packet(),
+            timeline=self._tl_live(),
+            looks=self._looks_live(),
+            operator_commands=self._operator_cmds, rec=rec,
+            safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
+            settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit),
+            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            mapping=self.mapping.packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
+            fps=_r(self._fps, 1))
+
+
+_ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap",
+                          "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
+                          "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator"])
+# output windows (stage.mapping.multiout) and OSC (stage.osc)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings"])

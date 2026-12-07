@@ -1,0 +1,80 @@
+// OUTPUT and PREVIEW monitors, the GO button and CANCEL.
+import { h, btn, plural, onLongPress, justLongPressed } from './ui.js';
+import { cmd, getBlob } from './api.js';
+import { S, slotAt, withTransition, on } from './state.js';
+
+const boxes = {};
+let goBtn, goSub, cancelBtn;
+
+export function goNow() { cmd(withTransition({ cmd: 'go', unit: S.ui.unit })); }
+export function cancelNow() { cmd({ cmd: 'cancel' }); }
+// GO NOW: launches at once whatever Launch on says (Shift+Space, the NOW button, or holding GO). The middle bar's unit is left alone.
+export function goImmediately() { cmd(withTransition({ cmd: 'go', unit: 'now' })); }
+
+function monitor(name, title, cls) {
+  const img = h('img', { alt: title + ' monitor', hidden: true });
+  const text = h('div', { class: 'mon-text' });
+  const box = h('div', { class: 'monbox ' + cls }, img, text, h('span', { class: 'monlabel ' + cls, text: title }));
+  let url = null, ok = false, timer = null, busy = false;
+  const swap = (next) => { const old = url; url = next; if (next) img.src = next; else img.removeAttribute('src'); if (old) URL.revokeObjectURL(old); };
+  const loop = async () => {
+    timer = null;
+    if (busy) return;
+    if (document.hidden) return;                      // resumes from the visibilitychange handler below
+    busy = true;
+    let delay = 250;
+    if (S.comp) {
+      try {
+        const b = await getBlob('/monitor/' + name + '.jpg');
+        if (b) { swap(URL.createObjectURL(b)); ok = true; }       // the previous frame's URL is revoked as it is replaced
+        else { ok = false; delay = 1500; }
+      } catch { ok = false; delay = 2000; }
+      img.hidden = !ok;
+      text.hidden = ok;
+      if (!ok && url) swap(null);
+    }
+    busy = false;
+    timer = setTimeout(loop, delay);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && timer === null && !busy) loop(); });
+  loop();
+  boxes[name] = { text };
+  return h('div', { class: 'mon' }, box);
+}
+
+export function initMonitors(root) {
+  goSub = h('small', { text: '' });
+  goBtn = h('button', { type: 'button', class: 'go', onclick: () => { if (!justLongPressed(goBtn)) goNow(); }, 'aria-label': 'Go', 'data-ui': 'monitors.go' }, h('b', { text: 'GO' }), goSub);
+  onLongPress(goBtn, goImmediately, 600);          // hold GO: the same as NOW (the click that follows the release is ignored)
+  cancelBtn = btn('CANCEL', cancelNow, 'cancel', { hidden: true });
+  const nowBtn = btn('NOW', goImmediately, 'gonow', { 'aria-label': 'Go now', title: 'GO NOW: launch what is cued at once, whatever Launch on says. Shift+Space or holding GO does the same.', 'data-ui': 'monitors.go_now' });
+  root.append(
+    monitor('output', 'OUTPUT · AUDIENCE', 'out'),
+    monitor('preview', 'PREVIEW · ONLY YOU', 'prev'),
+    h('div', { class: 'gorow' }, goBtn, nowBtn, cancelBtn));
+  on('live', render);
+}
+
+function render(live) {
+  const t = live.transport || {};
+  const playing = Object.values(t.playing || {}).map((p) => p.name).filter(Boolean);
+  const cuedCells = Object.entries(t.cued || {});
+  const namesOf = (cells) => cells.map(([l, c]) => { const s = slotAt(c[0], Number(l), c[1]); return s ? s.name : null; }).filter(Boolean);
+  const cuedNames = namesOf(cuedCells);
+  // during the countdown the cue has moved into the pending launches: the preview keeps showing what is about to go live
+  const pendCells = [];
+  for (const p of (t.pending_all || (t.pending ? [t.pending] : []))) for (const [l, c] of Object.entries(p.cells || {})) if (c) pendCells.push([l, c]);
+  const pendNames = namesOf(pendCells);
+  boxes.output.text.textContent = playing.length ? 'Playing: ' + playing.join(', ') : 'Nothing playing';
+  boxes.preview.text.textContent = cuedNames.length ? 'Cued: ' + cuedNames.join(', ') : pendNames.length ? 'Going live: ' + pendNames.join(', ') : 'Nothing cued';
+  const pend = t.pending;
+  const cols = [...new Set(cuedCells.map(([, c]) => c[1]))];
+  let sub = 'nothing cued';
+  if (pend) sub = pend.unit === 'now' || pend.beats_left <= 0 ? 'launching' : 'in ' + plural(Math.ceil(pend.beats_left), 'beat');
+  else if (cols.length === 1) sub = 'column ' + (cols[0] + 1);
+  else if (cols.length > 1) sub = plural(cuedCells.length, 'clip');
+  if (goSub.textContent !== sub) goSub.textContent = sub;
+  goBtn.classList.toggle('armed', !!pend || cuedCells.length > 0);
+  goBtn.classList.toggle('pending', !!pend);
+  cancelBtn.hidden = !(pend || cuedCells.length);
+}

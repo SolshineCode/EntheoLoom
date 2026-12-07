@@ -1,0 +1,25 @@
+{
+  "name": "polygon_tunnel",
+  "title": "Polygon Tunnel",
+  "family": "tunnel",
+  "description": "A twisting tunnel of polygon frames, each panel carrying a diamond ornament with a jewel, struts along the corners. The tunnel turns by whole polygon steps and the frames light in a running chase.",
+  "shader": "polygon_tunnel.glsl",
+  "params": {
+    "sides": {"kind": "whole", "min": 3, "max": 10, "default": 6, "doc": "polygon sides"},
+    "speed": {"kind": "rate", "min": 1, "max": 8, "default": 2, "doc": "frames passed per bar"},
+    "density": {"min": 0.5, "max": 3.0, "default": 1.0, "doc": "frames per unit of depth"},
+    "twist": {"min": -0.6, "max": 0.6, "default": 0.18, "doc": "turn per unit of depth"},
+    "spin": {"kind": "rate", "min": -1, "max": 1, "default": 0.125, "doc": "polygon steps per bar"},
+    "panels": {"kind": "whole", "min": 1, "max": 4, "default": 2, "doc": "ornament panels per side"},
+    "chase": {"kind": "rate", "min": 0, "max": 4, "default": 1, "doc": "light chases per bar"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.125, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["sides", "twist", "panels"],
+  "palette": "gold",
+  "beats": [4, 8, 16],
+  "tags": ["tunnel", "polygon", "flight", "ornament"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

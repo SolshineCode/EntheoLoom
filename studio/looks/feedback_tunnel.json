@@ -1,0 +1,93 @@
+{
+  "name": "feedback_tunnel",
+  "title": "Feedback Tunnel",
+  "family": "feedback",
+  "description": "Zoom feedback: a turning polygon and a ring of sparks at the centre are drawn over the previous frame enlarged and slightly rotated, so their echoes stream outward as an endless tunnel. Recorded after warm-up passes once the echoes have settled into the loop.",
+  "shader": "feedback_tunnel.glsl",
+  "params": {
+    "sides": {
+      "kind": "whole",
+      "min": 3,
+      "max": 9,
+      "default": 5,
+      "doc": "polygon sides"
+    },
+    "zoom": {
+      "min": 1.05,
+      "max": 2.5,
+      "default": 1.6,
+      "doc": "echo growth per beat"
+    },
+    "twist": {
+      "min": -0.6,
+      "max": 0.6,
+      "default": 0.25,
+      "doc": "echo rotation per beat (radians)"
+    },
+    "decay": {
+      "min": 0.2,
+      "max": 0.85,
+      "default": 0.55,
+      "doc": "echo brightness kept per beat"
+    },
+    "size": {
+      "min": 0.05,
+      "max": 0.3,
+      "default": 0.14,
+      "doc": "polygon radius"
+    },
+    "spin": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.5,
+      "doc": "polygon steps per bar"
+    },
+    "sparks": {
+      "kind": "whole",
+      "min": 0,
+      "max": 12,
+      "default": 6,
+      "doc": "sparks around the polygon"
+    },
+    "line": {
+      "min": 0.8,
+      "max": 4.0,
+      "default": 2.0,
+      "doc": "line half width in 720p pixels"
+    },
+    "pal_rate": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.5,
+      "doc": "palette cycles per bar"
+    },
+    "floor": {
+      "min": 0.0,
+      "max": 0.15,
+      "default": 0.05,
+      "doc": "brightness subtracted per beat so faint echoes go to true black"
+    }
+  },
+  "variation_axes": [
+    "sides",
+    "twist",
+    "zoom"
+  ],
+  "palette": "acid",
+  "beats": [
+    8,
+    16
+  ],
+  "tags": [
+    "feedback",
+    "tunnel",
+    "echo",
+    "polygon"
+  ],
+  "transparent": true,
+  "feedback": true,
+  "supersample": 1,
+  "codec": "hap"
+}

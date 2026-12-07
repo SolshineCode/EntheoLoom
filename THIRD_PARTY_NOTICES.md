@@ -1,0 +1,43 @@
+# Third-party notices
+
+EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
+licences below are as declared by each project when this file was written (December 2026); check the project for
+the current terms before you redistribute anything.
+
+| Package | Used for | Licence |
+|---|---|---|
+| moderngl | OpenGL rendering | MIT |
+| glfw (pyGLFW) and GLFW | windows and input | MIT / zlib |
+| numpy | arrays, the drum classifier | BSD-3-Clause |
+| Pillow | images | MIT-CMU (HPND) |
+| PyAV (`av`) | reading and writing video | BSD-3-Clause |
+| python-snappy | Hap frame decompression | BSD-3-Clause |
+| PyOpenGL | compressed texture uploads | BSD-style |
+| SoundCard | loopback and microphone capture | BSD-3-Clause |
+| mido, python-rtmidi | MIDI | MIT |
+| SpoutGL (optional) | Spout texture sharing on Windows | see the project |
+| opencv-python (optional) | cameras as live sources | Apache-2.0 |
+| pywinpty (optional) | one assistant back end on Windows | MIT |
+| torch, transformers (optional) | cut-outs and depth maps at import | BSD-3-Clause / Apache-2.0 |
+| pytest, playwright (tests only) | test suite | MIT / Apache-2.0 |
+
+## External programs
+
+- **FFmpeg** (LGPL or GPL depending on the build) is called as a separate program for encoding. EntheoLoom needs a
+  build that includes the Hap encoder.
+
+## Formats
+
+- **Hap** is an open video codec by Vidvox (https://hap.video). EntheoLoom contains its own reader for Hap frames,
+  written from the public specification.
+
+## Models downloaded at import time (optional features)
+
+Only fetched if you use cut-outs or depth maps. Details and exact licence quotes: `loopkit/MODELS.md`.
+
+- SAM 2.1 (hiera small), Meta: Apache-2.0.
+- Depth Anything V2 Small: Apache-2.0.
+
+## Data the drum detector was trained on
+
+See `stage/models/README.md`.

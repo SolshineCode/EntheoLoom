@@ -1,0 +1,85 @@
+// Status badges from the engine's live packet. Each one appears by itself when its key is in the packet and stays out of the way
+// when it is not (an older engine):
+//   health.flash_limit.engaged   a FLASH LIMIT badge on the OUTPUT monitor, with a tooltip that says what it is
+//   health.fps, frame_ms_p95     a small readout in the OUTPUT monitor's corner, amber when frames arrive late
+//   clip_issues                  a warning mark on every grid cell whose clip cannot be shown, with the reason
+import { h } from './ui.js';
+import { S, on } from './state.js';
+
+const AMBER_MS = 16.7, RED_MS = 25;          // the frame time (95th percentile) above which the readout turns amber, then red
+const FLASH_TIP = 'FLASH LIMIT: the output is holding back sudden bright flashes, to keep the show safe for people who are sensitive to flashing. '
+  + 'It lets go by itself when the picture calms down. A strobe or a hard flash on the beat will look softer while this shows.';
+
+let flash, fps, mem, memFill, frozen, lastIssues = '', lastGrid = null;
+
+export function initStatus() {
+  const box = document.querySelector('.monbox.out');
+  if (box) {
+    flash = h('span', { class: 'flashbadge', hidden: true, role: 'status', text: 'FLASH LIMIT', title: FLASH_TIP });
+    frozen = h('div', { class: 'frozenband', hidden: true, role: 'status', text: 'FROZEN', title: 'FREEZE is on: the output shows a still picture. Press FREEZE again (or BLACKOUT) to let it go.' });
+    fps = h('span', { class: 'fpsread', hidden: true, role: 'status' });
+    memFill = h('i');
+    mem = h('span', { class: 'membar', hidden: true, role: 'img' }, memFill);
+    box.append(flash, frozen, h('div', { class: 'statrow' }, mem, fps));
+  }
+  on('live', render);
+}
+
+function render(live) {
+  const hl = live.health && typeof live.health === 'object' ? live.health : null;
+  if (frozen) { const f = !!(live.safety && live.safety.frozen); if (frozen.hidden === f) frozen.hidden = !f; }
+  if (flash) {
+    const eng = !!(hl && hl.flash_limit && hl.flash_limit.engaged);
+    if (flash.hidden === eng) flash.hidden = !eng;
+  }
+  if (fps) {
+    const f = hl && Number(hl.fps), ms = hl && Number(hl.frame_ms_p95);
+    if (!hl || !Number.isFinite(f) || f <= 0) { if (!fps.hidden) fps.hidden = true; }
+    else {
+      const bad = Number.isFinite(ms) && ms > RED_MS, late = Number.isFinite(ms) && ms > AMBER_MS;
+      const t = Math.round(f) + ' fps · ' + (Number.isFinite(ms) ? Math.round(ms) + ' ms' : '--');
+      if (fps.hidden) fps.hidden = false;
+      if (fps.textContent !== t) fps.textContent = t;
+      fps.classList.toggle('late', late);
+      fps.classList.toggle('bad', bad);
+      const tip = late ? 'The output is running late: 95% of frames take under ' + Math.round(ms) + ' ms, and it should be under ' + AMBER_MS + ' ms (red above ' + RED_MS + '). Fewer effects, a smaller output or a lighter recording help.'
+        : 'How fast the output draws: frames per second, and the time 95% of frames stay under. It turns amber above ' + AMBER_MS + ' ms and red above ' + RED_MS + ' ms.';
+      if (fps.title !== tip) fps.title = tip;
+    }
+  }
+  if (mem) {
+    const c = hl && hl.cache, used = c && Number(c.vram_mb), budget = c && Number(c.budget_mb);
+    if (!c || !Number.isFinite(used) || !(budget > 0)) { if (!mem.hidden) mem.hidden = true; }
+    else {
+      const share = Math.min(1, used / budget);
+      if (mem.hidden) mem.hidden = false;
+      memFill.style.width = (share * 100).toFixed(0) + '%';
+      mem.classList.toggle('late', share > 0.8);
+      mem.classList.toggle('bad', share > 0.95 || Number(c.failed) > 0);
+      mem.title = 'Video memory for loops: ' + Math.round(used) + ' of ' + Math.round(budget) + ' MB used'
+        + (Number(c.loading) > 0 ? ', ' + c.loading + ' loading' : '') + (Number(c.failed) > 0 ? ', ' + c.failed + ' failed to load' : '') + '.';
+    }
+  }
+  paintIssues(live.clip_issues);
+}
+
+// The cells whose clip cannot be shown get a mark; the mark goes when the clip is fine again or the cell holds another clip.
+function paintIssues(list) {
+  const rows = Array.isArray(list) ? list : [];
+  const why = new Map();
+  for (const r of rows) if (r && typeof r.clip_id === 'string') why.set(r.clip_id, typeof r.reason === 'string' && r.reason ? r.reason : 'cannot be shown');
+  const grid = document.querySelector('.grid');
+  if (grid !== lastGrid) { lastGrid = grid; lastIssues = ''; }          // the grid was rebuilt: its new cells have no marks yet
+  const sig = rows.map((r) => r && r.clip_id + ':' + r.reason).join('|') + '#' + document.querySelectorAll('.cell[data-clip]').length;
+  if (sig === lastIssues) return;
+  lastIssues = sig;
+  for (const el of document.querySelectorAll('.cell[data-clip]')) {
+    const reason = why.get(el.dataset.clip) || null;
+    const mark = el.querySelector('.cwarn');
+    if (!reason) { if (mark) mark.remove(); el.classList.remove('cissue'); continue; }
+    el.classList.add('cissue');
+    const text = 'This clip cannot be shown: ' + reason + '. ' + (S.live && S.live.settings && S.live.settings.fallback_clip ? 'The fallback loop plays instead.' : 'Nothing plays on this layer until it is fixed.');
+    if (mark) { mark.title = text; mark.setAttribute('aria-label', text); }
+    else el.appendChild(h('span', { class: 'cwarn', text: '!', role: 'img', title: text, 'aria-label': text }));
+  }
+}

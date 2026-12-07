@@ -1,0 +1,26 @@
+{
+  "name": "lotus_mandala",
+  "title": "Lotus Mandala",
+  "family": "mandala",
+  "description": "Four layers of filled, outlined petals (8, 12, 16 and 24) with rings of beads between them and a star at the centre. Alternate layers turn in opposite directions by whole petal steps and colour waves run outward through the layers.",
+  "shader": "lotus_mandala.glsl",
+  "params": {
+    "size": {"min": 0.6, "max": 1.0, "default": 0.95, "doc": "outer radius as a fraction of half the screen height"},
+    "line": {"min": 0.5, "max": 2.5, "default": 1.2, "doc": "outline half width in 720p pixels"},
+    "spin": {"kind": "rate", "min": -1, "max": 1, "default": 0.125, "doc": "petal steps per bar (alternate layers reverse)"},
+    "bead_spin": {"kind": "rate", "min": -2, "max": 2, "default": 0.25, "doc": "bead steps per bar"},
+    "wave": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "outward colour waves per bar"},
+    "fill": {"min": 0.0, "max": 1.0, "default": 0.55, "doc": "petal fill brightness"},
+    "veins": {"min": 0.0, "max": 1.0, "default": 0.6, "doc": "inner vein lines"},
+    "star": {"kind": "whole", "min": 5, "max": 12, "default": 8, "doc": "points of the centre star"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.125, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["fill", "veins", "star"],
+  "palette": "neon",
+  "beats": [8, 16],
+  "tags": ["mandala", "lotus", "petals", "kaleidoscope"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

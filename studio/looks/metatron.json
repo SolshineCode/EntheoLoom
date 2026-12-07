@@ -1,0 +1,26 @@
+{
+  "name": "metatron",
+  "title": "Metatron's Cube",
+  "family": "mandala",
+  "description": "Thirteen circles and all 78 lines between their centres on a plane that wobbles in 3D. Pulses of light run out from the middle of every line to both ends while the figure turns in sixth-turns.",
+  "shader": "metatron.glsl",
+  "params": {
+    "size": {"min": 0.6, "max": 1.0, "default": 0.92, "doc": "outer reach as a fraction of half the screen height"},
+    "line": {"min": 0.5, "max": 2.5, "default": 1.1, "doc": "line half width in 720p pixels"},
+    "tilt": {"min": 0.0, "max": 0.7, "default": 0.38, "doc": "3D wobble of the plane in radians"},
+    "wobble": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "wobble turns per bar"},
+    "spin": {"kind": "rate", "min": -1, "max": 1, "default": 0.125, "doc": "sixth-turns per bar"},
+    "flow": {"kind": "rate", "min": -4, "max": 4, "default": 1.0, "doc": "light pulses per bar along the lines"},
+    "pulses": {"kind": "whole", "min": 1, "max": 6, "default": 2, "doc": "pulses per unit of line length"},
+    "halo": {"min": 0.0, "max": 1.0, "default": 0.45, "doc": "glow around lines"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.25, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["tilt", "pulses", "halo"],
+  "palette": "ultraviolet",
+  "beats": [8, 16],
+  "tags": ["mandala", "sacred-geometry", "metatron", "lines", "3d"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

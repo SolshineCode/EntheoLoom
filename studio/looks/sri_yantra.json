@@ -1,0 +1,26 @@
+{
+  "name": "sri_yantra",
+  "title": "Sri Yantra",
+  "family": "mandala",
+  "description": "Nine interlocking triangles, four pointing up and five down, around a bright bindu, inside lotus rings of eight and sixteen petals and a square gate. The triangles light in a slow inward sequence while the petal rings turn against each other.",
+  "shader": "sri_yantra.glsl",
+  "params": {
+    "size": {"min": 0.6, "max": 1.0, "default": 0.95, "doc": "outer square half size as a fraction of half the screen height"},
+    "line": {"min": 0.5, "max": 2.5, "default": 1.2, "doc": "line half width in 720p pixels"},
+    "sequence": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "inward lighting sequences per bar"},
+    "petal_spin": {"kind": "rate", "min": -1, "max": 1, "default": 0.125, "doc": "one-petal steps per bar (opposite for the two rings)"},
+    "breath": {"min": 0.0, "max": 0.06, "default": 0.02, "doc": "size pulse"},
+    "breath_rate": {"kind": "rate", "min": 0, "max": 2, "default": 0.25, "doc": "pulses per bar"},
+    "fill": {"min": 0.0, "max": 0.6, "default": 0.22, "doc": "soft colour fill inside the triangles"},
+    "halo": {"min": 0.0, "max": 1.0, "default": 0.4, "doc": "glow around lines"},
+    "pal_rate": {"kind": "rate", "min": -2, "max": 2, "default": 0.125, "doc": "palette cycles per bar"}
+  },
+  "variation_axes": ["fill", "halo", "breath"],
+  "palette": "sunset",
+  "beats": [8, 16],
+  "tags": ["mandala", "sacred-geometry", "yantra", "triangles", "lines"],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}

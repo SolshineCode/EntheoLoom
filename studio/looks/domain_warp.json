@@ -1,0 +1,73 @@
+{
+  "name": "domain_warp",
+  "title": "Liquid Colour",
+  "family": "organic",
+  "description": "Flowing colour from noise warped by noise warped by noise, every layer looping on a circle through 4D noise. Dark valleys fall to true black so the bright currents stand out and leave room for overlays.",
+  "shader": "domain_warp.glsl",
+  "params": {
+    "scale": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 0.75,
+      "doc": "feature size (larger = smaller features)"
+    },
+    "warp": {
+      "min": 0.5,
+      "max": 4.0,
+      "default": 1.8,
+      "doc": "warp strength"
+    },
+    "evolve": {
+      "min": 0.2,
+      "max": 1.2,
+      "default": 0.45,
+      "doc": "how far the field travels per cycle (radius of the noise circle)"
+    },
+    "cycles": {
+      "kind": "rate",
+      "min": 0.25,
+      "max": 2,
+      "default": 0.25,
+      "doc": "evolution cycles per bar"
+    },
+    "black": {
+      "min": -0.6,
+      "max": 0.2,
+      "default": -0.25,
+      "doc": "level below which the picture is black"
+    },
+    "contrast": {
+      "min": 0.5,
+      "max": 3.0,
+      "default": 1.4,
+      "doc": "brightness curve"
+    },
+    "pal_rate": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.25,
+      "doc": "palette cycles per bar"
+    }
+  },
+  "variation_axes": [
+    "scale",
+    "warp",
+    "evolve"
+  ],
+  "palette": "aurora",
+  "beats": [
+    8,
+    16
+  ],
+  "tags": [
+    "organic",
+    "fluid",
+    "colour",
+    "noise"
+  ],
+  "transparent": false,
+  "feedback": false,
+  "supersample": 1,
+  "codec": "hap_q"
+}

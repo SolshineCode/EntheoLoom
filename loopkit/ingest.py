@@ -1,0 +1,483 @@
+"""Turn an outside video (for example a Google Veo clip) into seamless loop clips in a loop library.
+
+    python -m loopkit.ingest SOURCE --library library [--name X] [--bpm 120] [--beats 4,8,16] [--closure auto]
+                             [--max-clips 3] [--tag veo]
+
+Pipeline: probe, decode a low-resolution copy, plan the best whole-beat windows (ingest_loops.plan_loops), then for
+each window decode full resolution, close the loop (exact, crossfade or ping-pong), encode through LoopWriter,
+write a thumbnail (frame at 25 percent, 320 px wide), a dominant palette, and a sidecar whose provenance records the
+source hash, the source file's base name (never a path) and the closure detail. The sidecar `seam` is measured on the
+final output at full resolution. Control maps (luma matte) are not written: the format has no matte definition yet.
+
+The source is only ever an argument to ffmpeg/ffprobe and a file to hash. If anything fails, every clip folder this
+call reserved is removed, so a failed ingest leaves the library as it was. Memory: the exact and crossfade paths
+stream. A crossfade holds only the overlap's partner frames (default one beat) plus a few frames in flight, and the
+seam check reads the output as it goes to the encoder, keeping only 1/8-scale luma of three frames. Ping-pong holds
+half the loop. Window search runs on 160 px wide decodes, written straight into one preallocated array that is
+kept under im.ANALYSIS_BUDGET (256 MiB): a very long source gets a narrower analysis width, and one too long even
+for that is refused with a clear message. With a pinned start (start_s) only the frames around it are analysed. The
+crossfade overlap is clamped to at most half the loop (ingest_loops.clamp_overlap), so a 1-beat loop works.
+A still image (PNG, WebP, JPEG, TIFF, BMP with one frame) is routed to ingest_image, which writes ONE clip, a
+single-frame Hap Alpha video (see FORMAT.md, "Still images"). An animated WebP stays on the video path.
+With --cutout (and optionally --cutout-at X,Y) a still image first has its background removed by the local model
+in loopkit/cutout.py (FORMAT.md, "Cut-outs"); video cut-outs are loopkit/cutout_video.py.
+Every failure from bad input is a ValueError (a decode failure is a DecodeError, both RuntimeError and ValueError);
+the command line prints one "error: ..." line and exits 1.
+"""
+import argparse
+import shutil
+import sys
+from fractions import Fraction
+from pathlib import Path
+from typing import List, NamedTuple, Optional, Sequence, Tuple
+
+import numpy as np
+
+from . import beats as _beats
+from . import encode as _enc
+from . import ingest_loops as il
+from . import ingest_media as im
+from . import library, seam, sidecar, stills
+from .encode import LoopWriter
+
+CLOSURES = ("auto", "exact", "crossfade", "pingpong")
+PROGRAM = "loopkit.ingest"
+KMEANS_SEED = 0
+
+
+class IngestedClip(NamedTuple):
+    slug: str
+    dir: Path
+    sidecar: dict
+    before: dict  # seam metrics of the raw window (low-resolution analysis)
+    after: dict   # seam metrics of the written loop (full resolution)
+
+
+# ---------------------------------------------------------------- helpers
+
+def parse_beats(text: str) -> Tuple[int, ...]:
+    try:
+        out = tuple(int(p) for p in str(text).replace(" ", "").split(",") if p)
+    except ValueError:
+        raise ValueError(f"beats must be whole numbers like 4,8,16, got {text!r}") from None
+    if not out or any(b <= 0 for b in out):
+        raise ValueError(f"beats must be positive whole numbers, got {text!r}")
+    return out
+
+
+def choose_codec(requested: str, hap_available: bool, width: int, height: int) -> str:
+    """"auto" is hap when a HAP-capable ffmpeg exists and both sides divide by 4, else h264_intra."""
+    if requested == "auto":
+        return "hap" if hap_available and width % 4 == 0 and height % 4 == 0 else "h264_intra"
+    if requested not in _enc.CODECS:
+        raise ValueError(f"unknown codec {requested!r}")
+    return requested
+
+
+def fit_size(codec: str, width: int, height: int) -> Tuple[int, int]:
+    """Largest size not above (width, height) that the codec accepts: multiples of 4 for HAP, of 2 for H.264."""
+    m = 2 if codec == "h264_intra" else 4
+    return width - width % m, height - height % m
+
+
+def dominant_palette(frames: np.ndarray, k: int = 5, iters: int = 20, max_pixels: int = 20000) -> List[str]:
+    """Up to k colours (#rrggbb), biggest share first, by k-means with k-means++ seeding and a fixed seed."""
+    px = np.asarray(frames).reshape(-1, 3)
+    if len(px) > max_pixels:
+        px = px[np.linspace(0, len(px) - 1, max_pixels).astype(np.int64)]
+    px = px.astype(np.float32)
+    rng = np.random.default_rng(KMEANS_SEED)
+    cent = [px[rng.integers(len(px))]]
+    for _ in range(1, k):
+        d = np.min([((px - c) ** 2).sum(1) for c in cent], axis=0)
+        if d.sum() <= 0:
+            break
+        cent.append(px[rng.choice(len(px), p=d / d.sum())])
+    cent = np.array(cent, np.float32)
+    for _ in range(iters):
+        lab = np.argmin(((px[:, None, :] - cent[None]) ** 2).sum(2), axis=1)
+        new = np.array([px[lab == i].mean(0) if np.any(lab == i) else cent[i] for i in range(len(cent))], np.float32)
+        if np.allclose(new, cent):
+            break
+        cent = new
+    lab = np.argmin(((px[:, None, :] - cent[None]) ** 2).sum(2), axis=1)
+    counts = np.bincount(lab, minlength=len(cent))
+    out: List[str] = []
+    for i in np.argsort(-counts, kind="stable"):
+        if counts[i] == 0:
+            continue
+        r, g, b = (int(np.clip(round(v), 0, 255)) for v in cent[i])
+        hx = f"#{r:02x}{g:02x}{b:02x}"
+        if hx not in out:
+            out.append(hx)
+    return out[:k]
+
+
+def _fps_text(fps) -> str:
+    if not isinstance(fps, Fraction):
+        return str(fps)
+    return str(fps.numerator) if fps.denominator == 1 else f"{fps.numerator}/{fps.denominator}"
+
+
+def no_loop_message(beat_lengths, fps, bpm, n: int, frame_rounding: str) -> str:
+    if frame_rounding == "nearest":
+        return (f"no usable loop: none of {tuple(beat_lengths)} beats is at least {il.MIN_NEAREST_FRAMES} frames at "
+                f"{_fps_text(fps)} fps and {bpm} BPM and fits (with its crossfade) in {n} frames")
+    return (f"no usable loop: none of {tuple(beat_lengths)} beats is a whole number of frames at "
+            f"{_fps_text(fps)} fps and {bpm} BPM and fits in {n} frames")
+
+
+def check_args(bpm, overlap_beats, start_s, search_s):
+    """Finite, sane numbers or ValueError. Returns them as floats (start_s may stay None)."""
+    bpm = _beats.finite(bpm, "bpm", positive=True)
+    overlap_beats = _beats.finite(overlap_beats, "overlap_beats", minimum=0.0)
+    if start_s is not None:
+        start_s = _beats.finite(start_s, "start_s", minimum=0.0)
+    search_s = _beats.finite(search_s, "search_s", minimum=0.0)
+    return bpm, overlap_beats, start_s, search_s
+
+
+def _score_text(m: dict) -> str:
+    return "none" if m["score"] is None else f"{m['score']:.2f}"
+
+
+# ---------------------------------------------------------------- ingest
+
+def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, beat_lengths: Sequence[int] = (4, 8, 16),
+           closure: str = "auto", overlap_beats: float = 1, codec: str = "auto", max_clips: int = 3,
+           tags: Sequence[str] = (), ffmpeg: Optional[str] = None, frame_rounding: str = "exact",
+           start_s: Optional[float] = None, search_s: float = 0.0, program: str = PROGRAM,
+           extra_provenance: Optional[dict] = None, detail_note: str = "",
+           max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
+           cutout_points=None) -> List[IngestedClip]:
+    """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
+
+    frame_rounding "nearest" accepts any tempo (window = round-half-up of beats * 60 * fps / bpm frames). start_s
+    pins the window start (or, with search_s, the search range) instead of searching the whole clip.
+
+    A still image is routed to ingest_image (one clip; beats is the first of beat_lengths, max_side applies).
+    `cutout` (True or "force") removes the background of a still image (see apply_cutout); it is refused for a
+    video, whose cut-outs are made by loopkit.cutout_video.
+    """
+    if frame_rounding not in il.ROUNDINGS:
+        raise ValueError(f"frame_rounding must be one of {il.ROUNDINGS}, got {frame_rounding!r}")
+    if closure not in CLOSURES:
+        raise ValueError(f"closure must be one of {CLOSURES}, got {closure!r}")
+    bpm, overlap_beats, start_s, search_s = check_args(bpm, overlap_beats, start_s, search_s)
+    finfo = _enc.find_ffmpeg([ffmpeg] if ffmpeg else None)
+    if not finfo.path:
+        raise RuntimeError("no working ffmpeg found")
+    ff = finfo.path
+    source = Path(source)
+    if stills.has_image_extension(source) and stills.still_info(source, ff) is not None:
+        return [ingest_image(source, library_root, name=name, tags=tags, max_side=max_side,
+                             beats=float(beat_lengths[0]) if beat_lengths else 4.0, bpm=bpm, ffmpeg=ff,
+                             program=program, extra_provenance=extra_provenance, cutout=cutout,
+                             matting=matting, cutout_points=cutout_points)]
+    if cutout:
+        raise ValueError("--cutout works on still images here; for a video use python -m loopkit.cutout_video")
+    info = im.probe(source, ff)
+    a0, count = 0, None
+    if start_s is not None and info.frames is not None:
+        # a pinned start needs only the frames around it, not a decode of the whole (maybe hours long) source
+        rate = float(info.fps)
+        s0, sf = int(round(start_s * rate)), int(round(search_s * rate))
+        ov_w = il.overlap_frames(overlap_beats, bpm, info.fps)
+        longest = 0
+        for b in set(beat_lengths):
+            try:
+                longest = max(longest, il.window_frames(b, bpm, info.fps, frame_rounding))
+            except ValueError:
+                pass
+        a0 = min(max(0, s0 - sf), info.frames)
+        count = max(0, min(info.frames, s0 + sf + longest + ov_w) - a0)
+    analysis = im.read_analysis(source, ff, info=info, start=a0, count=count)
+    if count is None:                                   # n = frames in the whole source
+        n = len(analysis)
+    elif len(analysis) < count:
+        n = a0 + len(analysis)
+    else:
+        n = info.frames
+    cands = il.plan_loops(analysis, info.fps, bpm=bpm, beat_lengths=beat_lengths, max_results=max_clips,
+                          overlap_beats=overlap_beats, frame_rounding=frame_rounding,
+                          start_s=None if start_s is None else start_s - a0 / float(info.fps),
+                          search_s=search_s, closure=closure)
+    cands = [c._replace(start=c.start + a0) for c in cands]
+    if not cands:
+        raise ValueError(no_loop_message(beat_lengths, info.fps, bpm, n, frame_rounding))
+    codec = choose_codec(codec, finfo.hap, info.width, info.height)
+    w2, h2 = fit_size(codec, info.width, info.height)
+    ov = il.overlap_frames(overlap_beats, bpm, info.fps)
+    base = name if name else source.stem
+    all_tags = ["ingest"] + [t for t in tags]
+    src_hash = sidecar.fingerprint(source)[0]
+    made: List[IngestedClip] = []
+    reserved: List[Path] = []
+    try:
+        for c in cands:
+            made.append(_ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base,
+                                    library_root, all_tags, src_hash, analysis, reserved, frame_rounding, start_s,
+                                    search_s, program, extra_provenance, detail_note, a0))
+    except BaseException:
+        for d in reserved:
+            shutil.rmtree(d, ignore_errors=True)
+        raise
+    return made
+
+
+def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base, library_root, tags,
+                src_hash, analysis, reserved, frame_rounding="exact", start_s=None, search_s=0.0, program=PROGRAM,
+                extra=None, note="", a0=0) -> IngestedClip:
+    use = c.closure if closure == "auto" else closure
+    L = c.frames
+    ov_wish, ov = ov, il.clamp_overlap(ov, L)
+    if use == "crossfade" and ov == 0:
+        use = "exact"                                   # nothing to blend: the clip is the plain window
+    x0, y0 = (info.width - w2) // 2, (info.height - h2) // 2
+    cropped = (w2, h2) != (info.width, info.height)
+
+    def src(first, count):  # full-resolution frames, centre-cropped to a size the codec accepts
+        got = 0
+        for f in im.iter_frames(source, ff, start=first, count=count, info=info):
+            got += 1
+            yield f[y0:y0 + h2, x0:x0 + w2] if cropped else f
+        if got != count:
+            raise im.DecodeError(f"decoded {got} of {count} frames from the source")
+
+    mode = ""
+    if use == "crossfade":
+        mode = il.crossfade_mode(n, c.start, L, ov) if ov else "none"
+        frames_out = il.stream_crossfade(src, n, c.start, L, ov)
+    elif use == "pingpong":
+        if L % 2:
+            raise ValueError(f"ping-pong needs an even frame count, {c.beats} beats is {L} frames")
+        k = L // 2 + 1  # ping-pong holds half the loop in memory; it is not the streaming path
+        half = np.stack(list(src(c.start, k)))
+        if len(half) != k:
+            raise RuntimeError(f"decoded {len(half)} frames, expected {k}")
+        frames_out = iter(il.close_pingpong(half, 0, L))
+    else:
+        frames_out = src(c.start, L)
+
+    slug = library.unique_slug(library_root, f"{base}-{c.beats}b")
+    paths = library.clip_paths(library_root, slug, _enc.codec_ext(codec))
+    reserved.append(paths.dir)
+    thumb = {}
+
+    def tee():  # each output frame goes to the encoder as the seam check reads it, so no full loop is ever held
+        for i, f in enumerate(frames_out):
+            wr.write(f)
+            if i == L // 4:
+                thumb["frame"] = np.array(f)
+            yield f
+
+    with LoopWriter(ff, paths.video, (w2, h2), info.fps, codec, L) as wr:
+        after = seam.seam_metrics(tee())  # measured on the full-resolution output (it keeps only 1/8-scale luma)
+    before = {"metric": seam.METRIC, "score": c.score, "accel": c.accel, "stall": c.stall}
+    recorded = use if use != "exact" or il.is_exact(after["score"], after["stall"]) else "none"
+    im.write_thumbnail(thumb["frame"], ff, paths.thumbnail, width=320)
+    palette = dominant_palette(analysis[c.start - a0:c.start - a0 + L])
+    sha, nbytes = sidecar.fingerprint(paths.video)
+    detail = f"{use}"
+    if use == "crossfade":
+        detail += f" overlap={ov} frames ({overlap_beats} beats) cosine ramp, linear light, mode={mode}"
+        if ov != ov_wish:
+            detail += f" (clamped from {ov_wish}: at most half the loop)"
+    elif use == "pingpong":
+        detail += " forward then backward, end frames not repeated"
+    detail += (f"; source frames {c.start}..{c.start + L - 1}; seam before {_score_text(before)} after "
+               f"{_score_text(after)}")
+    if frame_rounding == "nearest":
+        x = c.beats * 60 * float(info.fps) / bpm
+        detail += f"; requested bpm={bpm:g}, frame_rounding=nearest ({x:.4f} -> {L} frames, half up)"
+    if start_s is not None:
+        detail += f"; start_s={start_s:g} search_s={search_s:g} -> start frame {c.start}"
+    if cropped:
+        detail += f"; cropped {info.width}x{info.height}->{w2}x{h2}"
+    if note:
+        detail += f"; {note}"
+    prov = {"program": program, "source_hash": src_hash, "source_name": source.name, "closure_detail": detail[:500]}
+    if extra:
+        prov["extra"] = extra
+    data = sidecar.new_sidecar(
+        video=paths.video_name, width=w2, height=h2, fps=info.fps, frames=L, beats=c.beats, codec=codec,
+        loop_closure=recorded, seam=after, video_sha256=sha, video_bytes=nbytes, tags=list(tags), palette=palette,
+        thumbnail=paths.thumbnail_name, provenance=prov)
+    saved = sidecar.save(paths.sidecar, data)
+    return IngestedClip(slug, paths.dir, saved, before, after)
+
+
+# ---------------------------------------------------------------- still images
+
+def parse_cutout(text) -> object:
+    """The --cutout option: absent -> False, bare flag -> True, "force" -> "force" (even over real transparency)."""
+    if text is None or text is False:
+        return False
+    if text is True or text == "" or str(text).lower() in ("1", "true", "yes", "on"):
+        return True
+    if str(text).lower() == "force":
+        return "force"
+    raise ValueError(f"--cutout takes no value or 'force', got {text!r}")
+
+
+def apply_cutout(rgba: np.ndarray, mode, matting=None, points=None) -> Tuple[np.ndarray, Optional[dict]]:
+    """Background removal for ingest_image. Returns (picture, provenance.cutout record or None when not asked).
+
+    A picture that already has real transparency is left alone (with a printed note) unless mode is "force".
+    The model is loaded here (and freed after) unless a Matting is passed in, which a batch can reuse. `points`
+    ((x, y) fractions of the picture) say where the subject is instead of letting the model choose."""
+    if not mode:
+        return rgba, None
+    from . import cutout as _co
+    if mode != "force" and _co.has_real_alpha(rgba):
+        note = "the image already has real transparency, so the cut-out was skipped (use --cutout=force)"
+        print(f"note: {note}", flush=True)
+        return rgba, {"applied": False, "note": note}
+    own = matting is None
+    m = matting if matting is not None else _co.Matting(points=points)
+    if matting is not None and points:
+        m.points = [tuple(float(v) for v in p) for p in points]
+    try:
+        out = m.cut_out(rgba)
+        rec = {"applied": True, "forced": mode == "force", **m.settings()}
+        st = m.last_stats
+        rec.update({k: st.get(k) for k in ("seconds", "device", "precision", "peak_vram_mb", "opaque_fraction")})
+        rec["subjects"] = len(st["subjects"]) if st.get("subjects") else None
+    finally:
+        if own:
+            m.close()
+    print(f"cut-out: {rec['seconds']:.2f} s on {rec['device']} ({rec['precision'] or 'n/a'}), "
+          f"{100 * rec['opaque_fraction']:.1f}% of pixels opaque", flush=True)
+    return out, rec
+
+
+def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequence[str] = (),
+                 max_side: int = stills.DEFAULT_MAX_SIDE, beats: float = 4.0, bpm: float = 120.0,
+                 ffmpeg: Optional[str] = None, program: str = PROGRAM,
+                 extra_provenance: Optional[dict] = None, cutout=False, matting=None,
+                 cutout_points=None) -> IngestedClip:
+    """Write one library clip from a still image: a single-frame Hap Alpha video with a normal sidecar.
+
+    The picture is decoded to straight RGBA, scaled down (never up) so its longer side is at most `max_side`, and
+    padded with transparent pixels, centred, to a multiple of 4 on each side. The colour of transparent pixels is
+    spread outward from the opaque ones (stills.dilate_transparent) so block compression leaves no fringe.
+    Sidecar: frames 1, `beats` as given, fps chosen so the derived tempo is `bpm` (bpm / (60 * beats), 1/2 for the
+    defaults), alpha "channel" (straight), loop_closure "exact", no seam, tags image + ingest + yours. Any failure
+    from bad input is a ValueError and leaves the library as it was.
+    """
+    max_side = stills.check_max_side(max_side)
+    beats = _beats.finite(beats, "beats", positive=True)
+    bpm = _beats.finite(bpm, "bpm", positive=True)
+    fps = _beats.fps_fraction(Fraction(bpm).limit_denominator(10 ** 4) / (60 * Fraction(beats).limit_denominator(10 ** 4)))
+    finfo = _enc.find_ffmpeg([ffmpeg] if ffmpeg else None)
+    if not finfo.path:
+        raise RuntimeError("no working ffmpeg found")
+    if not finfo.hap:
+        raise RuntimeError("this ffmpeg has no HAP encoder, which still images need (Hap Alpha)")
+    ff = finfo.path
+    source = Path(source)
+    try:
+        info = im.probe(source, ff)
+    except ValueError as e:
+        raise ValueError(f"cannot read {source.name} as an image: {e}") from None
+    if info.frames != 1:
+        raise ValueError(f"{source.name} has {info.frames if info.frames is not None else 'an unknown number of'} "
+                         f"frames, so it is not a still image: ingest it as a video")
+    rgba = stills.decode_still(source, ff, max_side, info)
+    rgba, cut_rec = apply_cutout(rgba, cutout, matting, cutout_points)   # before the slug is reserved: a failure leaves no folder
+    sh, sw = rgba.shape[:2]
+    ow, oh = stills.oriented_source_size(info, sw, sh)
+    canvas = stills.fit_canvas(sw, sh, max_side)._replace(src_w=ow, src_h=oh)
+    canvas = canvas._replace(scaled_w=sw, scaled_h=sh)
+    frame = stills.dilate_transparent(stills.pad_to_canvas(rgba, canvas))
+    px = stills.opaque_pixels(rgba)
+    palette = dominant_palette(px) if px.size else []
+    src_hash = sidecar.fingerprint(source)[0]
+    slug = library.unique_slug(library_root, name if name else source.stem)
+    try:
+        paths = library.clip_paths(library_root, slug, _enc.codec_ext("hap_alpha"))
+        with LoopWriter(ff, paths.video, (canvas.width, canvas.height), fps, "hap_alpha", 1) as wr:
+            wr.write(frame)
+        im.write_thumbnail(stills.composite_on_backdrop(frame), ff, paths.thumbnail, width=320)
+        sha, nbytes = sidecar.fingerprint(paths.video)
+        detail = (f"still image, single frame; source {canvas.src_w}x{canvas.src_h}; scaled "
+                  f"{canvas.scaled_w}x{canvas.scaled_h} (max_side {max_side}); padded with transparent pixels to "
+                  f"{canvas.width}x{canvas.height} (left {canvas.pad_left}, right {canvas.pad_right}, top "
+                  f"{canvas.pad_top}, bottom {canvas.pad_bottom}); transparent colour dilated "
+                  f"{stills.DILATE_PIXELS} px")
+        cut_applied = bool(cut_rec and cut_rec.get("applied"))
+        if cut_applied:
+            detail += f"; background removed ({cut_rec['model']})"
+        prov = {"program": program, "source_hash": src_hash, "source_name": source.name, "closure_detail": detail}
+        if extra_provenance:
+            prov["extra"] = extra_provenance
+        if cut_rec is not None:
+            prov["cutout"] = cut_rec
+        data = sidecar.new_sidecar(
+            video=paths.video_name, width=canvas.width, height=canvas.height, fps=fps, frames=1, beats=beats,
+            codec="hap_alpha", loop_closure="exact", alpha="channel", alpha_premultiplied=False, seam=None,
+            video_sha256=sha, video_bytes=nbytes,
+            tags=["image", "ingest"] + (["cutout"] if cut_applied else []) + [t for t in tags], palette=palette,
+            thumbnail=paths.thumbnail_name, provenance=prov)
+        saved = sidecar.save(paths.sidecar, data)
+    except BaseException:
+        shutil.rmtree(Path(library_root) / library.CLIPS_DIR / slug, ignore_errors=True)
+        raise
+    none = {"metric": seam.METRIC, "score": None, "accel": None, "stall": False}
+    return IngestedClip(slug, paths.dir, saved, none, none)
+
+
+# ---------------------------------------------------------------- command line
+
+def _parse_point(text):
+    from .cutout import parse_point
+    return parse_point(text)
+
+
+def error_line(e: BaseException) -> str:
+    """One line for the console: the message, whitespace collapsed, with the type only for unexpected kinds."""
+    text = " ".join(str(e).split()) or type(e).__name__
+    known = (ValueError, RuntimeError, OSError)
+    return f"error: {text}" if isinstance(e, known) else f"error: {type(e).__name__}: {text}"
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m loopkit.ingest",
+                                 description="Turn a video file into seamless loop clips in a loop library.")
+    ap.add_argument("source")
+    ap.add_argument("--library", default="library")
+    ap.add_argument("--name")
+    ap.add_argument("--bpm", type=float, default=120.0)
+    ap.add_argument("--beats", type=parse_beats, default=(4, 8, 16), help="comma-separated beat lengths")
+    ap.add_argument("--closure", choices=CLOSURES, default="auto")
+    ap.add_argument("--overlap-beats", type=float, default=1.0)
+    ap.add_argument("--codec", default="auto", choices=("auto",) + _enc.CODECS)
+    ap.add_argument("--max-clips", type=int, default=3)
+    ap.add_argument("--tag", action="append", default=[])
+    ap.add_argument("--max-side", type=int, default=stills.DEFAULT_MAX_SIDE,
+                    help="still images only: longest side in pixels (scaled down, never up)")
+    ap.add_argument("--cutout", nargs="?", const="", default=None, metavar="force",
+                    help="still images only: remove the background with the local AI model (--cutout=force also "
+                         "over an image that already has transparency)")
+    ap.add_argument("--cutout-at", action="append", default=[], metavar="X,Y",
+                    help="with --cutout: where the subject is, as fractions of width and height from the top left "
+                         "(repeat for several subjects); without it the model chooses")
+    a = ap.parse_args(argv)
+    try:
+        clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, beat_lengths=a.beats, closure=a.closure,
+                       overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
+                       max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
+                       cutout_points=[_parse_point(t) for t in a.cutout_at] or None)
+    except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
+        print(error_line(e), file=sys.stderr)
+        return 1
+    for c in clips:
+        d = c.sidecar
+        fps = _beats.fps_fraction(d["fps"])
+        print(f"{c.slug} beats={d['beats']} frames={d['frames']} fps={_fps_text(fps)} closure={d['loop_closure']} "
+              f"seam_before={_score_text(c.before)} seam_after={_score_text(c.after)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

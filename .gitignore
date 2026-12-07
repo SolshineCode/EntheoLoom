@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+test_frames/
+/recordings/
+/logs/
+/models/
+/datasets/
+stage_state/
+library/clips/*/
+!library/README.md
+.locks/
+*.partial

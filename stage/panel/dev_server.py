@@ -1,0 +1,1112 @@
+"""A small stand-in for the Stage server, so the panel can be opened and clicked through without the engine.
+
+    python stage/panel/dev_server.py --port 8771
+
+Standard library only, plus the pure-Python stage.model / stage.transport / stage.effects / stage.drivers modules
+(no numpy, no GL, no audio device). The routes, the token handling and every JSON shape follow stage/server.py and
+stage/engine.py: every /api/* request and every POST needs the X-Token header; the stage_token cookie or ?k= is
+honoured only for GET /, /static/*, /thumb/* and /monitor/*. The live packet carries `values` (base values), and a
+plain `set` does not change the structure revision. `--stall-after N` (or `mock.stall = True` in a test) makes every
+API, thumbnail and monitor request hang and never be answered, like a half-open connection. The sound, the clock and the library are fake:
+the clock runs on the wall time, the meters wiggle, a handful of made-up loops stand in for the library.
+Every command that arrives is appended to `mock.log` and printed (use --quiet to stop that).
+Projection mapping is the engine's own pure-Python store (stage.mapping.outputs: surfaces, undo, blend, aids, autosave into a temporary
+folder), so `surf` commands, `GET /api/mapping?rev=N` and the live key `mapping` behave as in Stage. Live sources are made-up rows
+(`mock.sources`, `mock.cameras` only for `?cameras=1`); `slot_from_source` parses the id with the real stage/sources/registry.py.
+The server listens with a backlog of 64 like stage/server.py (see `Httpd`).
+"""
+import argparse
+import collections
+import hmac
+import importlib.util
+import json
+import math
+import re
+import struct
+import sys
+import tempfile
+import threading
+import time
+import types
+import zlib
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+
+from stage import drivers as _dr  # noqa: E402
+from stage import effects as _fx  # noqa: E402
+from stage import model as _md  # noqa: E402
+from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
+from stage import timeline as _tl  # noqa: E402
+from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_op as _safety_op  # noqa: E402
+from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
+from stage.transport import Transport  # noqa: E402
+try:
+    from .dev_looks_midi import LooksMidiMixin  # noqa: E402
+except ImportError:                       # run as a script: this folder is on sys.path
+    from dev_looks_midi import LooksMidiMixin  # noqa: E402
+
+UNITS = ["now", "beat", "bar", "4bars", "phrase"]
+
+
+def _live_registry():
+    """stage/sources/registry.py loaded by its file: the package's __init__ pulls in numpy, the parser and clip_dict need nothing."""
+    spec = importlib.util.spec_from_file_location("stage_dev_sources_registry", HERE.parent / "sources" / "registry.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+COLORS = ["none", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
+ORDERS = ["recent", "name", "stars"]
+MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
+ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
+               "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source"}
+REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
+REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
+REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
+CLIPS = [("neon-city", 4, ["neon", "city"], "loopkit.ingest", 20), ("ocean-waves", 8, ["water", "blue"], "loopkit.ingest", 200),
+         ("tunnel-gates", 4, ["tunnel", "blue"], "loopkit.from_recording", 210), ("ember-ring", 8, ["fire", "ring"], "loopkit.ingest", 25),
+         ("fern-spiral", 8, ["plants", "spiral"], "loopkit.ingest", 120), ("star-gate", 16, ["space", "tunnel"], "loopkit.from_recording", 260),
+         ("mandala-city", 16, ["mandala", "city"], "loopkit.ingest", 280), ("bead-vortex", 8, ["beads", "spiral"], "loopkit.ingest", 330),
+         ("kene-slow", 4, ["kene", "slow"], "loopkit.ingest", 150), ("prism-fall", 4, ["prism"], "loopkit.ingest", 300)]
+
+
+def slugify(name):
+    slug = re.sub(r"[^a-z0-9_]+", "-", str(name).lower()).strip("-_")[:48].strip("-_")
+    if not slug:
+        raise ValueError("a show name is required")
+    return slug
+
+
+def png(hue, w=64, h=40):
+    """A small gradient picture in a hue, as PNG bytes (the real server sends JPEG; browsers do not mind)."""
+    import colorsys
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            r, g, b = colorsys.hsv_to_rgb(hue / 360.0, 0.5, 0.25 + 0.5 * (x / w) * (1 - 0.4 * y / h))
+            row += bytes((int(r * 255), int(g * 255), int(b * 255)))
+        rows.append(bytes(row))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+class Mock(TimelineMixin, LooksMidiMixin):
+    """The fake engine: a real Composition and Transport, a wall-clock beat clock and made-up sound.
+
+    The timeline is the real one: the engine's own `TimelineMixin` (stage.timeline_engine) runs a real Arrangement and
+    Player here, so the `tl_*` commands, the live packet's `timeline` key and `GET /api/timeline` behave as in Stage.
+    """
+
+    def __init__(self, silent=False, monitors=False):
+        self.silent, self.monitors = silent, monitors
+        self._edit, self._vdirty = 0, False
+        self._clock_state = None
+        self.lock = threading.Lock()
+        self.queue = collections.deque()
+        self.errors = collections.deque(maxlen=8)
+        self.log = []
+        self.ids = 0
+        self.clips = []
+        for i, (slug, beats, tags, src, hue) in enumerate(CLIPS):
+            self.clips.append(dict(id=f"clip{i:02d}-{slug}", slug=slug, video=f"{slug}/{slug}.mov", thumbnail=f"{slug}/thumb.jpg",
+                                   width=1920, height=1080, fps=[24, 1], frames=beats * 12, beats=float(beats), bpm=120.0,
+                                   duration_s=beats * 0.5, loop_closure=0.02, alpha=False, codec="hap", tags=list(tags), user_tags=[],
+                                   palette=["#112233"], source=src, source_name=None, stars=i % 4, color="none", missing=False,
+                                   mtime=1000.0 + i, hue=hue))
+        self.comp = _md.Composition.new(4, 8)
+        self.transport = Transport(self.comp)
+        self._sel_layer_uid, self._sel_ref = self.comp.layers[0].uid, None      # kept by uid, like the engine
+        self.show, self.shows = None, {}
+        self.rev, self.last_comp_rev = 1, self.comp.revision
+        self.bpm, self.beat, self.epoch, self.nudge, self.taps = 120.0, 0.0, 0, 0.0, []
+        self.t_last = time.monotonic()
+        self.scan = dict(running=False, result=None, error=None)
+        self.clean_rev = 1
+        self.fps = 60.0
+        self.struct = (0, "{}")
+        self.live = {}
+        self.text_dirty, self.val_dirty = False, False
+        self.hits = collections.Counter()          # requests seen per route (tests count /api/structure)
+        self.stall, self.stall_after, self.requests = False, None, 0
+        self.stall_only = None                     # a tuple of path prefixes: stall only those (None: every route)
+        self.imports, self.import_log = [], []     # fake import jobs (newest last) and what each upload carried
+        self.import_chunk_delay = 0.0              # seconds per 32 KB chunk read, so a test can see the upload progress
+        self.import_error = None                   # an HTTP status to answer the next upload with (429, 507, ...)
+        self.import_steps = (0.6, 1.2)             # seconds queued, seconds running
+        self.no_thumbs = set()                     # clip ids whose thumbnail answers 404 (a thumbnail not generated yet)
+        for layer, col, ci in [(0, 0, 8), (0, 1, 1), (0, 2, 8), (1, 0, 2), (1, 2, 5), (2, 1, 3), (2, 3, 4), (3, 2, 9)]:
+            self.comp.apply(dict(cmd="slot_set", deck=0, layer=layer, column=col, clip=self.slot_clip(self.clips[ci])))
+        self.comp._undo.clear()
+        self.last_comp_rev = self.comp.revision
+        self.rev = 2
+        self.clean_rev = self.rev
+        self.sig = {}
+        # recording, blackout, health: the engine's packet keys (stage.recorder state(), stage.safety). with_safety=False leaves
+        # out `safety`, `health` and `clip_issues`, like an engine from before they existed; a test may change any of them.
+        self.with_safety, self.frozen, self.black_stored = True, False, None
+        self.rec = dict(active=False, starting=False, saving=False, elapsed=0.0, mb=0.0, file=None, dropped=0, encoder="h264_nvenc",
+                        cpu_encode=False, settings=dict(REC_DEFAULTS), notice=None, replay=dict(on=False, ready=False, secs=0))
+        self.rec_start_s, self.rec_save_s, self._rec_t0, self._rec_ready, self._rec_done = 0.4, 0.4, 0.0, 0.0, 0.0
+        self.recordings, self.rec_n = [], 0
+        self.health = dict(fps=60.0, frame_ms_p95=8.0, late_frames=0, cache=dict(clips=10, loading=0, failed=0, vram_mb=120.0, budget_mb=2048.0),
+                           flash_limit=dict(engaged=False, engaged_s=0.0), uptime_s=1.0)
+        self.clip_issues = []
+        self.audio_input = dict(name="Speakers (loopback)", kind="loopback", ok=True, error=None)
+        self.audio_devices = [dict(name="Speakers (loopback)", kind="loopback", default=True), dict(name="Headphones (loopback)", kind="loopback", default=False),
+                              dict(name="Microphone (USB)", kind="input", default=True), dict(name="Line in", kind="input", default=False)]
+        self.fallback_clip = None
+        self.launch_unit = "bar"
+        # projection mapping: the engine's own store (stage.mapping.outputs), saved to a folder of its own
+        self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
+        self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
+        self.mapping.attach_output(None, (1280, 800))
+        self.mapping.publish(force=True)
+        # live sources, the rows of GET /api/sources (the engine's shape: id, name, kind, size, ok, reason?)
+        self.sources = [dict(id="live:spout:Generative Engine", name="Generative Engine", kind="spout", size=[1280, 720], ok=True),
+                        dict(id="live:spout:Resolume Arena", name="Resolume Arena", kind="spout", size=[1920, 1080], ok=True),
+                        dict(id="live:spout:Warming Up", name="Warming Up", kind="spout", size=[0, 0], ok=False,
+                             reason="the sender has not sent a picture yet")]
+        self.cameras = [dict(id="live:camera:0", name="Integrated Camera", kind="camera", size=[1280, 720], ok=True)]
+        self.camera_probes = 0
+        self._registry = _live_registry()
+        self._pub_t = 0.0
+        self.last_adj, self.last_shape = self.comp.adjust_rev, self.comp.adjust_shape
+        self.assistant = MockAssistant(self)
+        self._tl_init()
+        self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
+        self._tl_publish()
+        self.publish_structure()
+        self.publish_live()
+
+    def _err(self, cid, cmd, error):
+        """The name the engine's timeline code uses for reporting a problem."""
+        self.err(cid, cmd, error)
+
+    @property
+    def sel_layer(self):
+        """Index of the selected layer, or None when it is gone (the selection follows its layer through moves and removals)."""
+        return next((i for i, l in enumerate(self.comp.layers) if l.uid == self._sel_layer_uid), None)
+
+    @property
+    def sel_cell(self):
+        """[deck, layer, column] of the selected cell, or None (a cleared or removed clip leaves no selection)."""
+        ref = self._sel_ref
+        if ref is None:
+            return None
+        if "slot" in ref:
+            f = self.comp.find_slot(ref["slot"])
+            return [f[0], f[1], f[2]] if f is not None else None
+        li = next((i for i, l in enumerate(self.comp.layers) if l.uid == ref["layer_uid"]), None)
+        if li is not None and ref["deck"] < len(self.comp.decks) and ref["col"] < self.comp.decks[ref["deck"]].columns:
+            return [ref["deck"], li, ref["col"]]
+        return None
+
+    @staticmethod
+    def slot_clip(rec):
+        return dict(id=rec["id"], name=rec["slug"].replace("-", " ").title(), beats=rec["beats"], frames=rec["frames"], fps=24.0)
+
+    # ---- any thread
+    def submit(self, c):
+        with self.lock:
+            self.ids += 1
+            self.queue.append((self.ids, c))
+            self.log.append(c)
+            return self.ids
+
+    def err(self, cid, name, msg):
+        with self.lock:
+            self.errors.append(dict(id=cid, cmd=str(name)[:32], error=str(msg)[:200]))
+
+    # ---- frame
+    def frame(self):
+        now = time.monotonic()
+        dt = min(0.25, max(0.0, now - self.t_last))
+        self.t_last = now
+        with self.lock:
+            batch = [self.queue.popleft() for _ in range(min(64, len(self.queue)))]
+        for cid, c in batch:
+            name = c.get("cmd") if isinstance(c, dict) else None
+            try:
+                self.dispatch(c)
+            except Exception as ex:
+                self.err(cid, name if isinstance(name, str) else "?", ex)
+        self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
+        b = self.beat
+        k = math.floor(b)
+        s = 0.0 if self.silent else 1.0
+        sig = dict(level=s * (0.55 + 0.3 * math.sin(now * 2.1)), low=s * max(0.0, 1 - (b % 1) * 2.2), mid=s * (0.4 + 0.3 * math.sin(now * 3.3)),
+                   high=s * (0.35 + 0.3 * math.sin(now * 5.1 + 1)), flux=s * 0.3, silence=1.0 if self.silent else 0.0, stale=0.0,
+                   kick=s * max(0.0, 1 - (b % 1) * 6), snare=s * (max(0.0, 1 - (b % 1) * 6) if k % 2 else 0.0),
+                   hat=s * (max(0.0, 1 - ((b + 0.5) % 1) * 8)), onset=0.0,
+                   kick_n=float(k if not self.silent else 0), snare_n=float(k // 2 if not self.silent else 0), hat_n=float(k * 2 if not self.silent else 0),
+                   onset_n=float(k), beats_per_bar=4.0)
+        for i in range(8):
+            sig[f"band{i}"] = s * (0.5 + 0.4 * math.sin(now * (1 + i * 0.7)))
+        sig["beat"], sig["bpm"] = b, self.bpm
+        self.sig = sig
+        st = types.SimpleNamespace(beat=b, bpm=self.bpm, epoch=self.epoch, beats_per_bar=4.0, phrase_beats=16.0)
+        self._clock_state = st
+        self._tl_frame(st)
+        self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
+        self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        if self._tl_struct[0] != self._tl_rev and now - self._tl_struct_t >= 0.1:     # like the engine: at most every 100 ms
+            self._tl_publish()
+            self._tl_struct_t = now
+        self.comp.pending_count()                        # forget copies whose layer or slot is gone
+        if self.comp.revision != self.last_comp_rev:
+            self.last_comp_rev = self.comp.revision
+            self.rev += 1
+        if self.comp.adjust_rev != self.last_adj:       # NEXT copies changed: a new shape moves the revision, a plain value does not
+            self.last_adj = self.comp.adjust_rev
+            if self.comp.adjust_shape != self.last_shape:
+                self.last_shape = self.comp.adjust_shape
+                self.rev += 1
+            else:
+                self.text_dirty = True
+        if self.struct[0] != self.rev or self.text_dirty:
+            self.publish_structure()
+        self.fps = self.fps * 0.9 + (1.0 / dt if dt > 0 else 60.0) * 0.1
+        if self.black_stored is not None and float(self.comp.bank.base("master")) > _DARK:
+            self.black_stored = None                      # a master lit by anything but the restore forgets the stored level
+        self.rec_tick(now)
+        self.mapping.tick(now)
+        if batch or now - self._pub_t >= 0.033:           # 30 packets a second is plenty (the panel polls at 15) and keeps the mock light
+            self._pub_t = now
+            self.publish_live()
+
+    def dispatch(self, c):
+        if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
+            raise ValueError("not a command")
+        name, tr = c["cmd"], self.transport
+        if name in TL_CMDS:
+            getattr(self, "_cmd_" + name)(0, c, None)
+        elif self.lm_dispatch(c):                        # looks, presets and midi_* commands
+            pass
+        elif name == "set":
+            before = self.comp.revision
+            self.comp.apply(c)
+            self._tl_after_set(c)
+            self.last_comp_rev += self.comp.revision - before      # a plain `set` does not change the structure revision
+            self.text_dirty = self.val_dirty = True                 # (the cached text is refreshed at the same revision)
+        elif name not in ENGINE_CMDS:
+            self.comp.apply(c)
+        elif name == "undo":
+            self.comp.undo()
+        elif name == "redo":
+            self.comp.redo()
+        elif name == "cue_column":
+            tr.cue_column(c.get("deck"), c.get("column"))
+        elif name == "cue_cell":
+            tr.cue_cell(c.get("deck"), c.get("layer"), c.get("column"))
+        elif name == "go":
+            cued = tr.state()["cued"] if self.player.playing else None
+            tr.go(c.get("unit", "bar"), c.get("transition"))
+            self._tl_hand_go(cued, c.get("unit", "bar"))
+        elif name == "cancel":
+            tr.cancel()
+        elif name == "adjust_discard":
+            tr.adjust_discard()
+        elif name == "adjust_commit":
+            tr.adjust_commit(c.get("unit", "now"))
+        elif name == "launch_cell":
+            tr.launch_cell(c.get("deck"), c.get("layer"), c.get("column"), c.get("unit", "bar"), c.get("transition"))
+            self._tl_hand_launch(c.get("layer"), c.get("deck"), c.get("column"), c.get("unit", "bar"))
+        elif name == "stop_layer":
+            tr.stop_layer(c.get("layer"), c.get("unit", "bar"), c.get("transition"))
+            self._tl_hand_stop(c.get("layer"), c.get("unit", "bar"))
+        elif name == "tap":
+            t = c.get("t")                  # the panel's own clock in milliseconds: removes the network jitter
+            now = t / 1000.0 if isinstance(t, (int, float)) and not isinstance(t, bool) else time.monotonic()
+            self.taps = [t for t in self.taps if now - t < 2.0] + [now]
+            if len(self.taps) > 1:
+                self.bpm = min(300.0, max(20.0, 60.0 * (len(self.taps) - 1) / (self.taps[-1] - self.taps[0])))
+        elif name == "resync":
+            self.beat, self.epoch = 0.0, self.epoch + 1
+        elif name == "nudge":
+            self.nudge = max(-0.5, min(0.5, float(c.get("rate"))))
+        elif name == "bpm":
+            self.bpm = min(300.0, max(20.0, float(c.get("value"))))
+        elif name == "half":
+            self.bpm = max(20.0, self.bpm / 2)
+        elif name == "double":
+            self.bpm = min(300.0, self.bpm * 2)
+        elif name == "slot_from_library":
+            rec = next((r for r in self.clips if r["id"] == c.get("clip_id")), None)
+            if rec is None:
+                raise ValueError("no such clip")
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=self.slot_clip(rec))
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name == "select":
+            if "layer" in c:
+                v = c["layer"]
+                if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < len(self.comp.layers):
+                    raise ValueError("no such layer")
+                self._sel_layer_uid = self.comp.layers[v].uid
+            if "cell" in c:
+                v = c["cell"]
+                if v is None:
+                    self._sel_ref = None
+                else:
+                    if (not isinstance(v, (list, tuple)) or len(v) != 3 or any(isinstance(x, bool) or not isinstance(x, int) for x in v)):
+                        raise ValueError("cell must be [deck, layer, column] or null")
+                    d, l, col = v
+                    if not (0 <= d < len(self.comp.decks) and 0 <= l < len(self.comp.layers) and 0 <= col < self.comp.decks[d].columns):
+                        raise ValueError("no such cell")
+                    slot = self.comp.decks[d].slots.get((l, col))
+                    self._sel_ref = dict(slot=slot.uid) if slot is not None else dict(deck=d, layer_uid=self.comp.layers[l].uid, col=col)
+        elif name == "rec":
+            self.rec_command(c)
+        elif name == "blackout":
+            op = _safety_op(c.get("op"))                      # the engine's rule (stage.safety), one state for every client
+            new, self.black_stored = _blackout_step(self.black_stored, float(self.comp.bank.base("master")), op)
+            self.frozen = False
+            if new is not None:
+                cmd = dict(cmd="set", path="comp/master", value=round(new, 6), adjust="live")
+                before = self.comp.revision
+                self.comp.apply(cmd)
+                self._tl_after_set(cmd)
+                self.last_comp_rev += self.comp.revision - before
+                self.text_dirty = self.val_dirty = True
+        elif name == "audio_input":
+            dev, kind = c.get("device"), c.get("kind")
+            if not isinstance(dev, str) or not dev.strip():
+                raise ValueError("device must be a name, 'loopback' or 'none'")
+            if dev == "none":
+                self.audio_input = dict(name="none", kind="none", ok=True, error=None)
+            else:
+                hit = next((d for d in self.audio_devices if d["name"] == dev and (kind is None or d["kind"] == kind)), None)
+                if hit is None:
+                    raise ValueError("no such sound input")
+                self.audio_input = dict(name=hit["name"], kind=hit["kind"], ok=True, error=None)
+        elif name == "settings":
+            keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
+            if not keys:
+                raise ValueError("settings: nothing to set")
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit")]
+            if bad:
+                raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
+            if "launch_unit" in c and c["launch_unit"] not in UNITS:        # everything is checked before anything is applied
+                raise ValueError("launch_unit must be one of " + ", ".join(UNITS))
+            if "fallback_clip" in c:
+                clip = c["fallback_clip"]
+                if clip is not None and not any(r["id"] == clip for r in self.clips):
+                    raise ValueError("fallback_clip must be a library clip id or null")
+                self.fallback_clip = clip
+            if "launch_unit" in c:
+                self.launch_unit = c["launch_unit"]
+        elif name == "surf":
+            self.mapping.command(c)
+        elif name == "slot_from_source":
+            reg = self._registry
+            reg.parse(c.get("source_id"))                  # raises the parser's reason, as the engine does
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=reg.clip_dict(c["source_id"]))
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name == "freeze":
+            op = _safety_op(c.get("op"))
+            self.frozen = (not self.frozen) if op == "toggle" else op == "on"
+        elif name == "show_save":
+            slug = slugify(c.get("name"))
+            self.shows[slug] = json.dumps(self.comp.to_json())
+            self.show = slug
+            self.rev += 1
+            self.clean_rev, self.val_dirty = self.rev, False
+        elif name == "show_load":
+            slug = slugify(c.get("name"))
+            if slug not in self.shows:
+                raise ValueError("no such show")
+            self.swap(_md.Composition.from_json(json.loads(self.shows[slug])), slug)
+        elif name == "show_new":
+            self.swap(_md.Composition.new(4, 8), None)
+
+    # ---- recording (the shape of stage.recorder's command and state: the encoder takes a moment to start and to finish)
+    def rec_notice(self, msg, level="info"):
+        self.rec["notice"] = dict(msg=msg, level=level, t=time.time())
+
+    def rec_command(self, c):
+        op = c.get("op")
+        if op not in REC_OPS:
+            raise ValueError("unknown rec op")
+        r, now = self.rec, time.monotonic()
+        if op == "toggle":
+            op = "stop" if r["active"] else "start"
+        if op == "start" and not r["active"]:
+            self.rec_n += 1
+            name = f"stage_20261206_12{self.rec_n:02d}00.mp4"
+            r.update(active=True, starting=True, file=name, elapsed=0.0, mb=0.0, dropped=0)
+            self._rec_t0, self._rec_ready = now, now + self.rec_start_s
+        elif op == "stop" and r["active"]:
+            self.recordings.insert(0, dict(name=r["file"], bytes=int(r["mb"] * 2 ** 20), mb=r["mb"], secs=round(r["elapsed"], 2), mtime=round(time.time(), 3)))
+            r.update(active=False, starting=False, saving=True)
+            self._rec_done = now + self.rec_save_s
+        elif op == "set":
+            new = {}
+            for k, ok in REC_CHOICES.items():
+                if k in c:
+                    if c[k] not in ok:
+                        raise ValueError(f"bad {k}")
+                    new[k] = c[k]
+            if "fps" in c:
+                if isinstance(c["fps"], bool) or c["fps"] not in (30, 60):
+                    raise ValueError("bad fps")
+                new["fps"] = int(c["fps"])
+            r["settings"].update(new)
+        elif op == "open_folder":
+            self.rec_opened = getattr(self, "rec_opened", 0) + 1
+
+    def rec_tick(self, now):
+        r = self.rec
+        if r["starting"] and now >= self._rec_ready:
+            r["starting"] = False
+            self.rec_notice(f"recording {r['file']} ({r['settings']['fps']} fps, {r['settings']['res']}, h264_nvenc)")
+        if r["active"] and not r["starting"]:
+            r["elapsed"] = round(now - self._rec_ready, 1)
+            r["mb"] = round(r["elapsed"] * 0.8, 1)
+        if r["saving"] and now >= self._rec_done:
+            r["saving"] = False
+            self.rec_notice(f"saved {self.recordings[0]['name']}" if self.recordings else "saved")
+
+    def swap(self, comp, show):
+        self.comp, self.transport = comp, Transport(comp)
+        self._tl_reset(_tl.Arrangement())
+        self.last_adj, self.last_shape = comp.adjust_rev, comp.adjust_shape
+        self.last_comp_rev = comp.revision
+        self.rev += 1
+        self.show, self.clean_rev, self.val_dirty = show, self.rev, False
+        self._sel_layer_uid, self._sel_ref = comp.layers[0].uid, None
+
+    # ---- publishing
+    def publish_structure(self):
+        self.text_dirty = False
+        d = self.comp.to_json()
+        self.struct = (self.rev, json.dumps(dict(revision=self.rev, comp=dict(d, revision=self.rev), meta=dict(show=self.show, shows=sorted(self.shows)),
+                                                             next=self.comp.adjust_json())))
+
+    def meters(self):
+        out = {}
+
+        def bank(prefix, b):
+            for name, vals in b.meters().items():
+                out[f"{prefix}/{name}"] = [round(v, 3) for v in vals]
+
+        def owner(prefix, o):
+            bank(prefix, o.bank)
+            if hasattr(o, "selection"):
+                bank(prefix + "/sel", o.selection.bank)
+            if hasattr(o, "motion"):
+                bank(prefix + "/motion", o.motion.bank)
+            for j, e in enumerate(o.effects):
+                bank(f"{prefix}/fx/{j}", e.bank)
+                bank(f"{prefix}/fx/{j}/sel", e.selection.bank)
+        bank("comp", self.comp.bank)
+        try:
+            sl, sc = self.sel_layer, self.sel_cell
+            if sl is not None:
+                owner(f"layer/{sl}", self.comp.layers[sl])
+            if sc is not None:
+                d, l, col = sc
+                slot = self.comp.decks[d].slots.get((l, col))
+                if slot is not None:
+                    owner(f"clip/{d}/{l}/{col}", slot)
+        except (IndexError, KeyError):
+            pass
+        return out
+
+    def values(self, nxt=False):
+        """{path: base value}: the comp controls, every layer's opacity, and every control of the selected layer and clip."""
+        out = {}
+
+        def bank(prefix, b):
+            for name in b.params:
+                out[f"{prefix}/{name}"] = round(float(b.base(name)), 6)
+
+        pl = self.comp.pending_layer if nxt else (lambda uid: None)
+        ps = self.comp.pending_slot if nxt else (lambda uid: None)
+
+        def owner(prefix, o):
+            bank(prefix, o.bank)
+            if hasattr(o, "selection"):
+                bank(prefix + "/sel", o.selection.bank)
+            if hasattr(o, "motion"):
+                bank(prefix + "/motion", o.motion.bank)
+            for j, e in enumerate(o.effects):
+                bank(f"{prefix}/fx/{j}", e.bank)
+                bank(f"{prefix}/fx/{j}/sel", e.selection.bank)
+        bank("comp", self.comp.bank)
+        for i, layer in enumerate(self.comp.layers):
+            out[f"layer/{i}/opacity"] = round(float((pl(layer.uid) or layer).bank.base("opacity")), 6)
+        try:
+            sl, sc = self.sel_layer, self.sel_cell
+            if sl is not None:
+                lyr = self.comp.layers[sl]
+                owner(f"layer/{sl}", pl(lyr.uid) or lyr)
+            if sc is not None:
+                d, l, col = sc
+                slot = self.comp.decks[d].slots.get((l, col))
+                if slot is not None:
+                    owner(f"clip/{d}/{l}/{col}", ps(slot.uid) or slot)
+        except (IndexError, KeyError):
+            pass
+        return out
+
+    def publish_live(self):
+        sig, b = self.sig, self.beat
+        audio = {k: round(float(sig.get(k, 0.0)), 4) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
+        audio["bands"] = [round(float(sig.get(f"band{i}", 0.0)), 4) for i in range(8)]
+        audio["input"] = dict(self.audio_input)
+        with self.lock:
+            errors = list(self.errors)
+        values = self.values()
+        values_next = self.values(True) if self.comp.pending_count() else values
+        self.live = dict(
+            revision=self.struct[0],
+            clock=dict(bpm=round(self.bpm, 3), beat=round(b, 3), beat_phase=round(b % 1.0, 4), bar_phase=round((b % 4) / 4, 4),
+                       phrase_phase=round((b % 16) / 16, 4), source="internal"),
+            audio=audio, transport=self.transport.state(), meters=self.meters(), values=values,
+            adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
+            selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
+            show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
+            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit),
+            mapping=self.mapping.packet())
+        self.live.update(self.lm_live())
+        if self.with_safety:
+            dark = self.black_stored is not None and float(self.comp.bank.base("master")) <= _DARK
+            self.live.update(safety=dict(blackout=dark, blackout_restore=round(self.black_stored, 6) if dark else None, frozen=self.frozen),
+                             clip_issues=list(self.clip_issues)[:8], health=json.loads(json.dumps(self.health)))
+
+    # ---- live sources
+    def list_sources(self, cameras=False):
+        """Spout senders always; the cameras only when asked (the real probe opens each device and lights its LED)."""
+        rows = [dict(r) for r in self.sources]
+        if cameras:
+            self.camera_probes += 1
+            rows += [dict(r) for r in self.cameras]
+        return rows
+
+    # ---- library
+    def search(self, q):
+        text = q.get("text", [""])[0].lower()
+        tags = [t for t in q.get("tags", [""])[0].split(",") if t]
+        beats = q.get("beats", [""])[0]
+        order = q.get("order", ["recent"])[0] or "recent"
+        if order not in ORDERS:
+            raise ValueError(f"unknown order {order!r}")
+        source = q.get("source", [""])[0]
+        out = [r for r in self.clips if (not text or text in r["slug"] or any(text in t for t in r["tags"]))
+               and all(t in r["tags"] for t in tags) and (not source or r["source"] == source) and (not beats or abs(r["beats"] - float(beats)) < 1e-6)]
+        key = {"recent": lambda r: -r["mtime"], "name": lambda r: r["slug"], "stars": lambda r: (-r["stars"], r["slug"])}[order]
+        out.sort(key=key)
+        off, lim = int(q.get("offset", ["0"])[0] or 0), int(q.get("limit", ["200"])[0] or 200)
+        return [{k: v for k, v in r.items() if k != "hue"} for r in out[off:off + lim]], len(out)
+
+    def tags(self):
+        n = collections.Counter(t for r in self.clips for t in r["tags"])
+        return dict(n)
+
+    # ---- fake video import (the contract: POST /api/library/import, GET .../imports, POST .../imports/cancel)
+    def new_job(self, filename, name):
+        with self.lock:
+            job = dict(id=len(self.imports) + 1, filename=filename, name=name, state="uploading", clips=[], lines=[], error=None, seconds=0.0,
+                       made=time.monotonic())
+            self.imports.append(job)
+            return job
+
+    def run_job(self, job, query):
+        """Queued, then running, then done with one fake clip per loop length; every step a timer thread's work."""
+        def work():
+            t_q, t_r = self.import_steps
+            for state, wait in (("queued", t_q), ("running", t_r)):
+                with self.lock:
+                    if job["state"] == "cancelled":
+                        return
+                    job["state"] = state
+                    job["lines"].append("waiting for its turn" if state == "queued" else "cutting loops")
+                time.sleep(wait)
+            with self.lock:
+                if job["state"] == "cancelled":
+                    return
+                base = re.sub(r"[^a-z0-9]+", "-", (job["name"] or job["filename"].rsplit(".", 1)[0]).lower()).strip("-") or "video"
+                tags = [t for t in query.get("tags", [""])[0].split(",") if t]
+                for b in [x for x in query.get("beats", ["4,8,16"])[0].split(",") if x] or ["4"]:
+                    n = len(self.clips)
+                    slug = f"{base}-{b}b"
+                    self.clips.append(dict(id=f"clip{n:02d}-{slug}", slug=slug, video=f"{slug}/{slug}.mov", thumbnail=f"{slug}/thumb.jpg", width=1920,
+                                           height=1080, fps=[24, 1], frames=int(float(b) * 12), beats=float(b), bpm=120.0, duration_s=float(b) * 0.5,
+                                           loop_closure=0.02, alpha=False, codec="hap", tags=tags, user_tags=[], palette=["#112233"],
+                                           source="loopkit.ingest", source_name=job["filename"], stars=0, color="none", missing=False,
+                                           mtime=5000.0 + n, hue=(n * 47) % 360))
+                    job["clips"].append(slug)
+                job["state"] = "done"
+                job["seconds"] = round(time.monotonic() - job["made"], 1)
+        threading.Thread(target=work, daemon=True).start()
+
+    def jobs_json(self):
+        with self.lock:
+            return [{k: v for k, v in j.items() if k != "made"} for j in reversed(self.imports)]
+
+    def start_scan(self):
+        with self.lock:
+            if self.scan["running"]:
+                return
+            self.scan = dict(running=True, result=None, error=None)
+
+        def done():
+            time.sleep(1.2)
+            with self.lock:
+                self.scan = dict(running=False, error=None, result=dict(added=0, updated=0, unchanged=len(self.clips), missing=0,
+                                                                         indexed=len(self.clips), errors=[], warnings=[], problems=[],
+                                                                         db_reset=None, root_missing=False, elapsed_s=1.2))
+        threading.Thread(target=done, daemon=True).start()
+
+    def meta(self):
+        meta = _fx.meta()
+        kinds = {k: _dr.validate(_dr.default_spec(k)) for k in _dr.KINDS}
+        meta.update(drivers=dict(kinds=kinds, modes=list(_dr.MODES), curves=list(_dr.CURVES), audio_sources=list(_dr.AUDIO_SOURCES),
+                                 trigger_sources=list(_dr.TRIGGER_SOURCES), lfo_shapes=list(_dr.LFO_SHAPES), macros=_dr.MACROS, max_per_control=4),
+                    transitions=list(_md.TRANSITIONS), units=list(UNITS), syncs=list(_md.SYNCS), directions=list(_md.DIRECTIONS),
+                    sides=list(_md.SIDES), action_on=list(_md.ACTION_ON), action_do=list(_md.ACTION_DO), colors=COLORS, orders=ORDERS,
+                    limits=dict(commands_per_post=COMMANDS_MAX, body_bytes=BODY_MAX, layers=_md.MAX_LAYERS, columns=_md.MAX_COLUMNS,
+                                decks=_md.MAX_DECKS, effects=_md.MAX_EFFECTS, stars=MAX_STARS, library_page=500))
+        return meta
+
+
+class Reply(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show and the words you type are "
+          "sent to the AI service behind the chosen tool, under your own login. Nothing is sent while it is off.")
+
+
+class MockAssistant:
+    """A stand-in for stage.assistant.Assistant: the same state shape and routes, with canned answers after `think_s` seconds."""
+
+    def __init__(self, mock):
+        self.mock, self.lock = mock, threading.Lock()
+        self.enabled, self.backend = False, None
+        self.asks, self.applied_indexes, self.stops = [], [], 0
+        self.think_s = 0.6
+        self.conv, self.next_id, self.ap, self.ap_stopped = [], 1, None, ""
+
+    def state(self):
+        with self.lock:
+            busy = any(e["status"] == "thinking" for e in self.conv)
+            conv = [dict(e, seconds=0.0, commands=[dict(c) for c in e["commands"]]) for e in self.conv[-20:]]
+            return dict(enabled=self.enabled, backend=self.backend,
+                        backends=[dict(name="claude", label="Claude Code", available=True), dict(name="antigravity", label="Antigravity", available=False)],
+                        busy=busy, notice=NOTICE, conversation=conv, autopilot=dict(self.ap) if self.ap else None, autopilot_stopped=self.ap_stopped,
+                        timeout_s=120.0, target_supported=True,
+                        limits=dict(commands_per_answer=40, commands_per_minute=120, request_chars=1000, repeat_bars_max=64, history=6),
+                        modes=["coach", "suggest", "do"], targets=["next", "live"])
+
+    def route(self, name, d):
+        if name == "settings":
+            if "backend" in d and d["backend"] not in ("claude",):
+                raise Reply(400, "that tool is not available")
+            with self.lock:
+                if "backend" in d:
+                    self.backend = d["backend"]
+                if "enabled" in d:
+                    self.enabled = bool(d["enabled"])
+                    if self.enabled and not self.backend:
+                        self.backend = "claude"
+                    if not self.enabled:
+                        self.ap = None
+            return dict(ok=True, state=self.state())
+        if name == "ask":
+            return dict(ok=True, id=self.ask(d))
+        if name == "apply":
+            return self.apply(d)
+        if name == "stop":
+            return dict(ok=True, stopped=self.stop())
+        raise Reply(404, "not found")
+
+    def ask(self, d):
+        text, mode, target, rep = d.get("text"), d.get("mode", "suggest"), d.get("target", "next"), d.get("repeat_bars")
+        if not self.enabled:
+            raise Reply(409, "The assistant is off. Turn it on first.")
+        if not isinstance(text, str) or not text.strip() or len(text) > 1000:
+            raise Reply(400, "The request must be 1 to 1000 characters.")
+        if mode not in ("coach", "suggest", "do") or target not in ("next", "live"):
+            raise Reply(400, "unknown mode or target")
+        if rep is not None and (mode != "do" or isinstance(rep, bool) or not isinstance(rep, int) or not 1 <= rep <= 64):
+            raise Reply(400, "repeat_bars needs Do it and a whole number from 1 to 64")
+        with self.lock:
+            if any(e["status"] == "thinking" for e in self.conv):
+                raise Reply(409, "The assistant is busy with another request.")
+            rec = dict(id=self.next_id, text=text, mode=mode, target=target, status="thinking", say="", steps=[], highlight=[], notes=[], commands=[])
+            self.next_id += 1
+            self.conv.append(rec)
+            ask = dict(text=text, mode=mode, target=target)
+            if rep is not None:
+                ask["repeat_bars"] = rep
+                self.ap, self.ap_stopped = dict(text=text, repeat_bars=rep, runs=1, target=target), ""
+            self.asks.append(ask)
+        threading.Timer(self.think_s, self.finish, args=(rec["id"],)).start()
+        return rec["id"]
+
+    def finish(self, rid):
+        with self.lock:
+            rec = next((e for e in self.conv if e["id"] == rid), None)
+            if rec is None or rec["status"] != "thinking":
+                return
+            amount = next((k for k, v in _fx.EFFECTS.items() if any(p.name == "amount" for p in v["params"])), None)
+            if rec["mode"] == "coach":
+                rec.update(say="The tempo is the big number in the middle bar. Tap it to type one.",
+                           steps=["Tap TAP in time with the music", "Or tap the BPM number"], highlight=["midbar.tempo", "layer/0/opacity"])
+            else:
+                rec.update(say="Dims layer 1 and adds a glow. <b>This is text, not markup.</b>", steps=["Dim layer 1", "Add the effect and make it follow the kick"])
+                cmds = [dict(cmd="set", path="layer/0/opacity", value=0.5), dict(cmd="fx_add", target="layer/0", type=amount or "tint"),
+                        dict(cmd="driver_add", path=f"layer/0/fx/0/{'amount'}", spec=dict(kind="trigger", source="kick", mode="add", amount=0.5))]
+                rec["commands"] = [dict(cmd=c, status="pending", reason="") for c in cmds]
+                rec["commands"].append(dict(cmd=dict(cmd="mystery", x=1), status="rejected", reason="not allowed: mystery is not a command the assistant may send"))
+                if rec["mode"] == "do":
+                    self._send(rec, range(len(rec["commands"])))
+            rec["status"] = "ready"
+
+    def _send(self, rec, idx):
+        out = []
+        for i in idx:
+            c = rec["commands"][i]
+            if c["status"] != "pending":
+                continue
+            send = dict(c["cmd"], adjust=rec["target"])
+            self.mock.submit(send)
+            c["status"] = "applied"
+            out.append(i)
+        return out
+
+    def apply(self, d):
+        rid, idx = d.get("id"), d.get("indexes")
+        with self.lock:
+            if not self.enabled:
+                raise Reply(409, "The assistant is off.")
+            rec = next((e for e in self.conv if e["id"] == rid), None)
+            if rec is None:
+                raise Reply(404, "no such answer")
+            self.applied_indexes.append(idx)
+            done = self._send(rec, idx if idx is not None else range(len(rec["commands"])))
+            left = sum(1 for c in rec["commands"] if c["status"] == "pending")
+        return dict(ok=True, applied=len(done), rejected=0, remaining=left)
+
+    def stop(self):
+        with self.lock:
+            self.stops += 1
+            was = self.ap is not None or any(e["status"] == "thinking" for e in self.conv)
+            self.ap, self.ap_stopped = None, "you pressed STOP"
+            for e in self.conv:
+                if e["status"] == "thinking":
+                    e["status"] = "stopped"
+            return was
+
+
+class Handler(BaseHTTPRequestHandler):
+    mock = None
+    token = ""
+    quiet = False
+    server_version = "StageDev"
+    sys_version = ""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.serve("GET")
+
+    def do_POST(self):
+        self.serve("POST")
+
+    def send(self, status, ctype, data, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def js(self, obj, status=200):
+        self.send(status, "application/json; charset=utf-8", json.dumps(obj, separators=(",", ":")).encode())
+
+    def authorised(self, method, path, query):
+        """The header for everything; the cookie or ?k= only for GET of the page, /static, /thumb and /monitor."""
+        if hmac.compare_digest((self.headers.get("X-Token") or "").encode(), self.token.encode()):
+            return True
+        if method != "GET" or not (path == "/" or path.startswith(("/static/", "/thumb/", "/monitor/"))):
+            return False
+        given = list(query.get("k", []))
+        try:
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+            if "stage_token" in c:
+                given.append(c["stage_token"].value)
+        except Exception:
+            pass
+        return any(hmac.compare_digest(g.encode(), self.token.encode()) for g in given)
+
+    def do_import(self, m, q):
+        """Raw bytes in the body. The body is counted and thrown away; a job is created and run on a timer."""
+        n = self.headers.get("Content-Length", "")
+        if not n.isdigit():
+            raise Reply(411, "a valid Content-Length is required")
+        size = int(n)
+        name = unquote(self.headers.get("X-Filename") or "")
+        m.import_log.append(dict(query={k: v[0] for k, v in q.items()}, filename=name, length=0, declared=size,
+                                 content_type=self.headers.get("Content-Type"), token=self.headers.get("X-Token")))
+        entry = m.import_log[-1]
+        if size > 2 * 1024 ** 3:
+            raise Reply(413, "that file is too large")
+        refuse = None
+        if not name.lower().endswith((".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")):
+            refuse = (415, "that kind of file cannot be imported")
+        elif m.import_error:
+            refuse = (m.import_error, "refused")
+        elif sum(1 for j in m.imports if j["state"] in ("queued", "running")) >= 4:
+            refuse = (429, "too many videos are waiting")
+        if refuse:
+            if size <= 8 * 1024 * 1024:
+                self.rfile.read(size)                      # a small refused body is read first, so the browser sees the answer
+            self.close_connection = True
+            raise Reply(*refuse)
+        job = m.new_job(name, q.get("name", [""])[0] or None)
+        got = 0
+        while got < size:
+            chunk = self.rfile.read(min(32768, size - got))
+            if not chunk:
+                break
+            got += len(chunk)
+            entry["length"] = got
+            if m.import_chunk_delay:
+                time.sleep(m.import_chunk_delay)
+        if got < size:                                     # the browser gave up: cancelled
+            job["state"] = "cancelled"
+            self.close_connection = True
+            return
+        m.run_job(job, q)
+        self.js(dict(ok=True, job=job["id"]))
+
+    def maybe_stall(self, path):
+        """Hang like a half-open connection: never answer, and never act on the request when it finally ends."""
+        m = self.mock
+        if not path.startswith(("/api/", "/thumb/", "/monitor/")):
+            return False
+        m.requests += 1
+        if m.stall_after is not None and m.requests > m.stall_after:
+            m.stall = True
+        if not m.stall or (m.stall_only is not None and not path.startswith(m.stall_only)):
+            return False
+        end = time.monotonic() + 60
+        while m.stall and time.monotonic() < end:
+            time.sleep(0.05)
+        self.close_connection = True
+        return True
+
+    def serve(self, method):
+        m = self.mock
+        try:
+            parts = urlsplit(self.path)
+            q = parse_qs(parts.query, keep_blank_values=True)
+            if not self.authorised(method, parts.path, q):
+                self.close_connection = True          # never read an unauthorised body: a huge or missing one cannot hold us
+                return self.js({"error": "forbidden"}, 403)
+            path = parts.path
+            m.hits[path.split("?")[0] if path.startswith("/api/") else path.split("/")[1] if path != "/" else "/"] += 1
+            if self.maybe_stall(path):
+                return
+            if path == "/":
+                text = (HERE / "index.html").read_text("utf-8").replace("__STAGE_TOKEN__", self.token)
+                return self.send(200, "text/html; charset=utf-8", text.encode(),
+                                 {"Set-Cookie": f"stage_token={self.token}; Path=/; HttpOnly; SameSite=Strict"})
+            if path.startswith("/static/"):
+                rel = unquote(path[8:])
+                f = (HERE / rel).resolve()
+                kinds = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+                if ".." in rel or f.parent != HERE or f.suffix not in kinds or not f.is_file():
+                    raise Reply(404, "not found")
+                return self.send(200, kinds[f.suffix] + "; charset=utf-8", f.read_bytes())
+            if path.startswith("/thumb/"):
+                rec = next((r for r in m.clips if r["id"] == path[7:]), None)
+                if rec is None or rec["id"] in m.no_thumbs:
+                    raise Reply(404, "not found")
+                return self.send(200, "image/png", png(rec["hue"]), {"Cache-Control": "private, max-age=3600"})
+            if path.startswith("/monitor/"):
+                if not m.monitors or path[9:] not in ("output.jpg", "preview.jpg"):
+                    raise Reply(404, "not found")
+                return self.send(200, "image/png", png(int(m.beat * 20) % 360, 160, 100))
+            if method == "GET" and path == "/api/meta":
+                return self.js(m.meta())
+            if method == "GET" and path == "/api/structure":
+                rev, text = m.struct
+                raw = q.get("rev", [""])[0]
+                if raw and int(raw) == rev:
+                    return self.js({"unchanged": True})
+                return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/timeline":
+                rev, text = m.timeline_structure()
+                raw = q.get("rev", [""])[0]
+                if raw and int(raw) == rev:
+                    return self.js({"unchanged": True})
+                return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/live":
+                return self.js(m.live)
+            if method == "GET" and path == "/api/looks":
+                return self.js(m.looks_json())
+            if method == "GET" and path.startswith("/api/looks/"):
+                try:
+                    return self.js(m.look_one(unquote(path[len("/api/looks/"):])))
+                except Exception as ex:               # a stage.looks.LookError: unknown, damaged or bad id
+                    raise Reply(404, str(ex)[:200])
+            if method == "GET" and path == "/api/midi":
+                return self.js(m.midi_api())
+            if method == "GET" and path == "/api/mapping":
+                rev, text = m.mapping.api()
+                raw = q.get("rev", [""])[0]
+                if raw != "" and not raw.lstrip("-").isdigit():
+                    raise Reply(400, "rev must be a whole number")
+                if raw != "" and int(raw) == rev:
+                    return self.js({"unchanged": True})
+                return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/sources":
+                return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
+            if method == "GET" and path == "/api/audio/devices":
+                return self.js(dict(devices=[dict(d) for d in m.audio_devices], current=dict(m.audio_input)))
+            if method == "GET" and path == "/api/recordings":
+                return self.js(dict(recordings=[dict(r) for r in m.recordings[:20]]))
+            if method == "GET" and path == "/api/assistant":
+                return self.js(m.assistant.state())
+            if method == "GET" and path == "/api/library":
+                clips, total = m.search(q)
+                return self.js(dict(clips=clips, total=total))
+            if method == "GET" and path == "/api/tags":
+                return self.js(m.tags())
+            if method == "GET" and path == "/api/library/imports":
+                return self.js(dict(jobs=m.jobs_json()))
+            if method == "POST" and path == "/api/library/import":
+                return self.do_import(m, q)
+            if method == "GET" and path == "/api/library/status":
+                return self.js(dict(m.scan))
+            if method == "POST":
+                n = self.headers.get("Content-Length", "")
+                if not n.isdigit():
+                    raise Reply(411, "a valid Content-Length is required")
+                if int(n) > BODY_MAX:
+                    raise Reply(413, "body too large")
+                body = self.rfile.read(int(n))
+                if path == "/api/cmd":
+                    cmds = json.loads(body.decode())
+                    if not isinstance(cmds, list) or len(cmds) > COMMANDS_MAX:
+                        raise Reply(400, "body must be a JSON array of at most 64 commands")
+                    for c in cmds:
+                        if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
+                            raise Reply(400, "every command must be an object with a text 'cmd'")
+                    if not self.quiet:
+                        for c in cmds:
+                            print("cmd", json.dumps(c, separators=(",", ":")), flush=True)
+                    return self.js(dict(ok=True, ids=[m.submit(c) for c in cmds]))
+                if path.startswith("/api/assistant/"):
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict):
+                        raise Reply(400, "body must be a JSON object")
+                    return self.js(m.assistant.route(path[len("/api/assistant/"):], d))
+                if path == "/api/library/imports/cancel":
+                    d = json.loads(body.decode())
+                    for j in m.imports:
+                        if j["id"] == d.get("job") and j["state"] in ("uploading", "queued", "running"):
+                            j["state"] = "cancelled"
+                    return self.js(dict(ok=True))
+                if path == "/api/library/rescan":
+                    m.start_scan()
+                    return self.js(dict(ok=True, running=True))
+                if path == "/api/library/user":
+                    d = json.loads(body.decode())
+                    rec = next((r for r in m.clips if r["id"] == d.get("clip_id")), None)
+                    if rec is None:
+                        raise Reply(404, "no such clip")
+                    if d.get("stars") is not None:
+                        rec["stars"] = max(0, min(MAX_STARS, int(d["stars"])))
+                    return self.js(dict(clip={k: v for k, v in rec.items() if k != "hue"}))
+            raise Reply(404, "not found")
+        except Reply as r:
+            self.js({"error": r.message}, r.status)
+        except (ValueError, UnicodeDecodeError) as ex:
+            self.js({"error": str(ex)[:100]}, 400)
+        except (BrokenPipeError, ConnectionError):
+            self.close_connection = True
+
+
+class Httpd(ThreadingHTTPServer):
+    """socketserver listens with a backlog of 5. The panel's page is some forty module files, each a new connection (every
+    answer closes it), and a browser opens several at once; on Windows the ones past the backlog are refused or wait a SYN
+    retry (0.5 to 1.5 s), and one refused module leaves the page empty for good. The real server (stage/server.py) listens
+    with 64; so does the mock."""
+    request_queue_size = 64
+    daemon_threads = True
+
+
+def serve(port=0, token="dev-token", silent=False, monitors=False, quiet=True, stall_after=None):
+    """Start the mock. Returns (httpd, mock, stop). Used by the tests and by main()."""
+    mock = Mock(silent=silent, monitors=monitors)
+    mock.stall_after = stall_after
+    handler = type("H", (Handler,), dict(mock=mock, token=token, quiet=quiet))
+    httpd = Httpd(("127.0.0.1", port), handler)
+    running = threading.Event()
+    running.set()
+
+    def loop():
+        while running.is_set():
+            try:
+                mock.frame()
+            except Exception as ex:
+                mock.err(0, "frame", ex)
+            time.sleep(1 / 60)
+    threading.Thread(target=loop, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs=dict(poll_interval=0.1), daemon=True).start()
+
+    def stop():
+        running.clear()
+        httpd.shutdown()
+        httpd.server_close()
+        mock.mapping.flush()
+        try:
+            mock._map_dir.cleanup()
+        except OSError:
+            pass
+    return httpd, mock, stop
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--port", type=int, default=8771)
+    ap.add_argument("--token", default="dev-token")
+    ap.add_argument("--silent", action="store_true", help="fake input with no sound (shows the NO SOUND state)")
+    ap.add_argument("--monitors", action="store_true", help="serve fake monitor frames (default: 404, like no renderer)")
+    ap.add_argument("--stall-after", type=int, default=None, metavar="N", help="after N API requests, hang every further request (a half-open connection)")
+    ap.add_argument("--quiet", action="store_true", help="do not print every command")
+    a = ap.parse_args()
+    httpd, mock, stop = serve(a.port, a.token, a.silent, a.monitors, a.quiet, a.stall_after)
+    print(f"Stage dev server: http://127.0.0.1:{httpd.server_address[1]}/?k={a.token}", flush=True)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        stop()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1439 @@
+# Stage: design and module contracts
+
+Stage is the live performance program: pick loops from the library, layer them, attach effects, make any
+control follow the sound, cue columns ahead and fire them on the beat, send the result to the projectors.
+Screen layout: the "show screen" wireframe (monitors left, clip grid top right, middle bar with decks / tempo /
+crossfader, then Layer panel, Clip panel and a Library / Effects / Sources browser).
+
+Stage is a new program. It imports `loopkit` (the loop library contract) and nothing from the existing engine.
+Pieces copied from the engine carry a header line naming the source file and date.
+
+## Rule that shapes everything: every control is a parameter, and every parameter can be driven
+
+A layer's opacity, a clip's speed or playhead, a transform, an effect amount, a colour shift: each is a `Param`
+with a base value and a list of `Driver`s (audio band, kick / snare / hat onset, beat-synced LFO, step
+sequencer, envelope over the clip position, random, macro dial). Nothing in the renderer reads a raw slider; it
+reads the evaluated value. That is how "any video can be audio reactive": the reaction is attached to a control,
+and controls exist per clip, per layer, per effect and for the whole composition.
+
+Beyond Resolume: several drivers per control, a response curve and attack / release per driver, onset-fired
+actions on the playhead (jump, restart, reverse), and (later) per-pixel control maps (depth, motion, matte)
+so a driver can act on part of a picture.
+
+## Modules
+
+| Module | What | GL | Owner |
+|---|---|---|---|
+| `stage/params.py` | `Param` definitions, validation, value evaluation | no | lead |
+| `stage/drivers.py` | driver specs, per-driver runtime (followers, LFO, steps, triggers) | no | lead |
+| `stage/model.py` | composition, decks, layers, columns, clip slots, effects, undo | no | lead |
+| `stage/cue.py` | cueing: armed column, quantised launch, countdown, crossfader | no | lead |
+| `stage/audio.py` | sound analysis: bands, followers, onsets | no | agent |
+| `stage/clock.py` | beat clock: tap, resync, nudge, MIDI clock, Link | no | agent |
+| `stage/library.py` | SQLite index over loopkit sidecars, search, tags | no | agent |
+| `stage/decode/` | loop playback backends (chosen after the playback benchmark) | yes | later |
+| `stage/render/` | compositor, blend modes, effects, transitions, outputs | yes | lead |
+| `stage/server.py`, `stage/panel/` | control surface in the browser | no | lead |
+| `stage/app.py` | the main loop | yes | lead |
+
+Tests: `tests/stage/test_stage_<module>.py` (unique file names; add the repo root to `sys.path` as the loopkit
+tests do; no `__init__.py` in the tests folder).
+
+## Contracts between modules
+
+All signal values are floats in 0..1 unless stated. All beat positions are floats in beats; a bar is 4 beats;
+a phrase is 16 beats (configurable later).
+
+### `stage.audio`
+
+```python
+an = Analyzer(sample_rate=48000, block=1024)       # pure numpy; no device access in this class
+an.feed(samples)                                    # mono or (n, channels) float32 in -1..1, any length
+f = an.features()                                   # dict[str, float], safe to call every frame
+```
+
+`features()` is read-only and may be called by any number of readers at any rate; it never waits on analysis
+(results are published as an atomic snapshot) and never consumes anything. Keys (always present): `level`,
+`low`, `mid`, `high` (smoothed band energies after automatic gain), `band0`..`band7` (eight log-spaced bands,
+40 Hz to 16 kHz; a band above Nyquist reads 0), `flux`, `silence`, `stale`, onset counters `kick_n`, `snare_n`,
+`hat_n`, `onset_n`, and onset pulses `kick`, `snare`, `hat`, `onset`. The counters are floats holding whole
+numbers that never decrease; a consumer compares each with the value it saw last time to detect onsets.
+`onset_count(name)` returns the same numbers as ints. The pulses are for meters only: 1.0 at the onset,
+falling to 0 over about 120 ms of wall time. Everything else is a float in 0..1. After 150 ms without samples
+`stale` is 1.0 and bands, level, flux and pulses decay toward 0; after 2 s without samples, or 2 s of input
+below the noise floor, `silence` is 1.0 and all band values are 0. One `feed` analyses at most about 100 ms of
+the newest audio; older backlog is dropped and counted in `an.dropped`. `an.spectrum()` returns 64 log-spaced
+values in 0..1 for the UI meter. Device capture is `LoopbackSource` in the same file: it feeds the analyzer
+from its own thread and restarts a failed capture with a backoff, including when the default output device
+changes.
+
+Tempo assist (added 2026-12-06): `tempo` (BPM, 0.0 while there is no estimate; the one key not in 0..1),
+`tempo_confidence` (0..1) and `beat_phase_est` (0..1, 0 on the estimated beat) come from the autocorrelation of
+the onset classifier's output over the last 8 s, updated about once a second. They are a suggestion to show next
+to the tapped tempo, never a driver of `stage.clock`. `Analyzer(tempo=False)` turns it off.
+
+Onset detector (reworked 2026-12-06): every 5.3 ms a 1024-point FFT gives log-compressed spectral flux, band
+contrast and adaptively normalised flux in 14 bands; a small trained classifier decides kick / snare / hat from
+the joint shape of the last four frames, and each class fires on a threshold crossing with hysteresis and
+`min_gap`. Constructor knobs: `kick_threshold`, `snare_threshold`, `hat_threshold`, `min_gap`. It is measured
+against annotated recordings (MDB Drums full mixes, IDMT-SMT-Drums loops under synthesised backings) with
+`python -m stage.tools.drumeval eval`, and retrained with `drumeval train --write`; datasets and licences are in
+`datasets/README.md`; club music is measured on a synthetic house / techno / trance proxy
+(`stage/tools/edm_proxy.py`: long 909 / 808 kicks, claps on kicks, rolling sidechained bass, supersaw pads, a
+loud limiter, drum-free breakdowns and snare-roll builds). Once the tempo estimate is confident and kicks are
+coming, `beat_prior` lowers the kick threshold near expected beats when the low end shows an onset; it never
+creates a kick and switches off in a breakdown. Known limits: see the measured table in the drumeval docstring
+(hats in dense mixes are the weakest class; jazz brushes and rides are mostly missed or called hats; abrupt pad
+chord changes in a breakdown can fire a kick).
+
+### `stage.clock`
+
+```python
+ck = Clock(bpm=120.0, now=time.monotonic)
+state = ck.update(dt)        # ClockState(bpm, beat, beat_phase, bar_phase, phrase_phase, source, epoch,
+                             #            beats_per_bar, phrase_beats); state.signals() -> the numeric keys
+                             # the beat follows the monotonic clock, not dt, so a stalled frame loses nothing
+ck.tap(); ck.resync(); ck.nudge(+0.02); ck.set_bpm(128.0); ck.half(); ck.double()
+ck.next_boundary(unit)       # unit in clock.UNITS (beat, quarter, half, bar, 2bars, 4bars, 8bars, phrase) -> next boundary
+ck.pause(); ck.resume()      # tempo_pause / tempo_resume: the internal beat holds, then carries on (no epoch change)
+ck.beats_until(unit)         # float beats from now to that boundary (for the GO countdown)
+```
+
+TAP sets tempo (average of the last taps, reset after 2 s), RESYNC sets the phase so "now" is beat 1 of a
+phrase without changing tempo, NUDGE shifts the phase temporarily while held and never changes tempo.
+External sources (MIDI clock, Ableton Link) are optional and override the internal clock when present.
+
+### `stage.library`
+
+```python
+lib = Library(library_root, db_path=None)      # db_path None -> <library_root>/.stage/index.sqlite
+lib.rescan()                                    # uses loopkit.library.scan; returns counts and problems
+lib.search(text="", tags=(), any_tags=(), beats=None, source=None, limit=200, offset=0) -> list[ClipRecord]
+lib.get(clip_id) -> ClipRecord | None           # clip_id = the sidecar's `id` (UUID), stable across renames
+lib.set_user(clip_id, stars=None, add_tags=(), remove_tags=(), color=None)   # user data lives in the DB only
+```
+
+`ClipRecord`: id, slug, video path, thumbnail path, width, height, fps (num, den), frames, beats, bpm,
+duration_s, loop_closure, alpha, codec, tags (sidecar tags + user tags), palette, source (the provenance
+program: "loopkit.ingest", "loopkit.from_recording", ...), stars, color, missing (True when the video file is
+gone), mtime. The sidecars are the source of truth; the DB is a cache plus user data and can be rebuilt.
+
+### `stage.params` / `stage.drivers` (lead)
+
+```python
+value = evaluate(param, base, driver_values)    # clamped to the param's range
+rt = DriverRuntime(spec)                         # spec = validated dict
+x = rt.step(dt, signals)                         # 0..1 (or -1..1 for bipolar drivers)
+```
+
+`signals`: the audio features above, plus `beat`, `beat_phase`, `bar_phase`, `phrase_phase`, `bpm`,
+`clip_pos` (0..1 position inside the clip the param belongs to), `macro0`..`macro7`.
+
+## Selections: making part of a picture react
+
+Resolume has no idea which pixels of a flat video are "the sky" or "the neon lines". Its users isolate the
+pixels first (a luma or chroma key on a duplicate layer, a mask image, a depth slice, or separately rendered
+alpha layers) and then bind sound to controls on that isolated piece only. (Source: notes supplied by the user
+on 2026-12-06 describing five Resolume techniques; the built-in AI segmentation and depth effects it attributes
+to Resolume 7.28 / 7.29 have not been checked against Resolume's own documentation.)
+
+Stage makes that a first-class part of every effect instead of a layer-stacking trick:
+
+- Every effect has an optional **selection**: a 0..1 mask computed per pixel in the same shader pass, and the
+  effect's result is mixed in by that mask. No duplicate layer is needed.
+- Selection kinds: `all` (default), `luma` (a brightness band with soft edges), `hue` (a colour band, with a
+  saturation floor), `radial` (a ring or disc around a centre), `band` (a horizontal / vertical / angled
+  stripe), `matte` (a control map from the clip's sidecar or any other clip / layer used as a mask), and `depth`
+  (a slice of the clip's precomputed depth map; built 2026-12-06, see "Renderer additions").
+- A selection's own numbers (the brightness threshold, the hue centre, the ring radius, the depth plane) are
+  ordinary params, so they can be driven too: a depth plane that sweeps on the bar, a ring that opens on the
+  kick.
+- A layer also has a selection, used as its transparency (this is the luma key / chroma key case).
+- Pre-split multi-layer clips need nothing special: they are several clips launched together in one column.
+
+So "only the bright lines pulse on the kick" is: effect = glow, selection = luma above 0.6, driver on the glow
+amount = trigger on kick.
+
+## Recording a performance
+
+Stage records what it shows together with the sound it is reacting to: the composed output (before or after
+projector mapping) and the same audio stream the analyser hears, in one video file with the two in sync.
+(Requested 2026-12-06.) The existing engine's `recorder.py` already does exactly this for the engine (async GPU
+readback, constant frame rate, NVENC with CPU fallback, laptop-audio loopback or microphone, A/V sync tested
+over ten minutes, crash recovery, a replay buffer); Stage gets a copy of it with its tests rather than a new
+recorder. One audio capture feeds both the analyser and the recorder, so what is heard in the file is what the
+picture reacted to.
+
+As built (`stage/recorder.py`, a copy of the root `recorder.py` dated 2026-12-06; tests in
+`tests/stage/test_stage_recorder.py`):
+
+- What is recorded: the compositor's final pass (after the master fader and the output flash limiter), drawn once
+  more into the recorder's own RGBA8 target at the recording size (`res native`: the output's size, rounded down to
+  even numbers; `res 1080p`: 1920 x 1080, letterboxed and scaled on the GPU) and read back through the fenced ring
+  (`stage.render.readback`). The compositor exposes the pass as `Compositor.final_output = (draw(fbo, size), (w, h))`,
+  valid until the next `render` or `render_preview`, so the app captures right after the screen render and before
+  the preview. A copy the GPU has not finished stays in the ring; a full ring skips the frame (counted in `dropped`).
+- Sound: `LoopbackSource.taps` (in `stage.audio`) is a list of `fn(block, t)` called on the capture thread with every
+  captured block and its `time.perf_counter()` arrival time; the recorder subscribes there (`audio input`), so there is
+  one capture for both. With `--no-audio` the track is silence; the recorder never opens a device of its own.
+- Start: the starter thread writes one black frame and waits (at most 5 s) for the MP4 header, which ffmpeg writes
+  once the encoder is open, so the encoder's start-up (about a second for NVENC) drops nothing; the black frame is
+  slot 0. An encoder that fails to open falls back to the next working one (NVENC, libx264, Media Foundation).
+- Files: `<state_dir>/recordings/stage_YYYYmmdd_HHMMSS.mp4`; parts of an interrupted take are finished at the next
+  start; on exit a detached `python -m stage.recorder --finalize <parts>` finishes the MP4.
+- Command `{"cmd": "rec", "op": "toggle" | "start" | "stop" | "set" | "save_replay" | "open_folder", ...}`; `set` takes
+  any of `fps` 30 | 60, `res` native | 1080p, `quality` draft | standard | high, `audio` off | input, `source` output,
+  `replay` bool, `replay_s` 5..120 (settings persist in `recordings/.settings.json`). Toggles closer than 0.5 s are
+  one bounce. The engine hands the command to `engine.recorder_command` (set by the app); with no recorder, or a
+  malformed command, it is a rejected command in `errors`. Ctrl+R in the output window sends `toggle`.
+- Live packet key `rec`: `{active, starting, saving, elapsed, mb, file, dropped, encoder, cpu_encode, settings,
+  notice: {msg, level: info | warn | error, t} | null, replay: {on, ready, secs}}` (no recorder: `active` false and
+  `settings` null).
+- `GET /api/recordings` -> `{"recordings": [{name, bytes, mb, secs, mtime}]}`, the last 20 files, newest first (`secs`
+  null for a file the index does not know).
+
+Loops are the opposite case: they are recorded with no sound and no sound reactions (the engine's Record loop
+feeds its sound input as zeros during a take), because reactions are added live in Stage.
+
+## Not in the first version
+
+Multiple physical outputs, edge blending, MIDI learn with LED feedback, timeline / cue list, Spout input,
+control maps. They are in the plan (Phase 7).
+
+(2026-12-06: projection mapping, the output list and edge blending are built: see "Projection mapping: the Mapping tab".
+A second and third output window (two or three projectors) are built too: see "Several output windows".)
+
+## Engine, server and panel (contract)
+
+### `stage.engine` (pure Python, no GL)
+
+(Also: the selection is kept by layer uid and slot uid and translated to indexes for each packet, so it follows its
+layer and clip through moves and removals; `selected.layer` and `selected.cell` are `null` when the target is gone.
+An unreadable or newer-version `autosave.json` is moved aside as `autosave.json.bak-<time>` with a line in the errors
+list; a failed autosave is retried at the next interval and on close; a show is listed only once its file is
+written; a `show_load` that is overtaken by a later `show_load` or `show_new` is dropped; `meters` also covers
+`comp/*` controls with drivers.)
+
+One object owns the composition, the transport, the clock and the analyser. Only the render thread touches
+them; every other thread talks to the engine through a queue.
+
+```python
+eng = Engine(library_root, state_dir, analyzer=None, clock=None, now=time.monotonic)
+cid = eng.submit(cmd)        # any thread. Queues one command dict, returns an id (int). Never raises.
+plan = eng.frame(dt)         # render thread, once per frame: apply up to 64 queued commands, update the clock,
+                             # read the sound features, tick the transport. Returns the transport's plan.
+eng.structure()              # any thread: (revision, json_text) of the composition + meta, the last published pair
+eng.clip_paths               # dict, clip id -> video path, filled off the render thread (the compositor reads only this)
+eng.request_path(clip_id)    # any thread: ask the worker to look a clip's path up (retried at most every 2 s)
+eng.live()                   # any thread: the small per-frame packet below (a dict, safe to json.dumps)
+eng.close()
+```
+
+Commands (`{"cmd": name, ...}`):
+
+- every `stage.model.Composition.apply` command, unchanged (`set`, `driver_add`, `slot_set`, `layer_set`,
+  `fx_add`, ... see model.py), plus `undo`, `redo`;
+- transport: `cue_column {deck, column}`, `cue_cell {deck, layer, column}`, `go {unit, transition?}`,
+  `cancel`, `launch_cell {deck, layer, column, unit, transition?, op?}`, `stop_layer {layer, unit}`
+  (`unit` in `stage.clock.LAUNCH_UNITS`: `now | beat | quarter | half | bar | 2bars | 4bars | 8bars | phrase`; see "Clip and
+  layer launch options"), `autopilot {on}`;
+- clock: `tap`, `resync`, `nudge {rate}`, `bpm {value}` (20..500), `half`, `double`, `tempo_pause`, `tempo_resume`;
+- `slot_from_library {deck, layer, column, clip_id}`: `submit` (the HTTP thread) looks the clip up in the library,
+  rewrites the command into a `slot_set` with the clip dict and remembers the video path in `clip_paths`; a clip that
+  is not found stays a `slot_from_library` and is rejected on the render thread. The render thread never reads SQLite;
+- show files: `show_save {name}`, `show_load {name}`, `show_new` (files in `<state_dir>/shows/<slug>.json`, at most
+  4 MB, atomic writes; the composition also autosaves to `<state_dir>/autosave.json` at most every 5 s after a
+  change and is restored at start). `show_load` is read, parsed and validated on the worker thread, which also fills
+  `clip_paths` for every slot; the render thread only swaps the finished composition in;
+- `tap` may carry `t`, the client's `performance.now()` in milliseconds. The engine keeps, per tap run (a gap over
+  2 s on the client clock starts a new one), the smallest `arrival - t/1000` as the clock offset and places each tap
+  at `t/1000 + offset`; without `t`, or with a `t` that is not a finite number, the tap is placed at its arrival.
+  The clock keeps a tap inside the frame it arrived in, so the correction is at most about one frame.
+
+A rejected command never raises on the render thread: its error goes into the live packet.
+
+Two counters. The **structure revision** moves on every structural change (everything except a plain `set`: slots,
+layers, effects, drivers, undo, show load, ...). A plain `set` (fader, macro, master) does not move it; it only
+changes the **values** in the live packet. The structure text is rebuilt on the render thread at most once every
+100 ms (a dirty flag checked at the end of `frame`, never twice in a frame, the first change after a quiet spell goes
+out at once), so `structure()` can trail a structural edit by up to 100 ms and its base values are only as fresh as
+its last build: for a base value the panel reads `values`, not the structure.
+
+Live packet (`eng.live()`), kept small because the panel polls it many times a second:
+
+```
+{"revision": int,                       # of the published structure; the panel refetches it when it changes
+ "clock": {bpm, beat, beat_phase, bar_phase, phrase_phase, source},
+ "audio": {level, low, mid, high, bands: [8], kick, snare, hat, stale, silence},
+ "transport": Transport.state(),        # playing, pending (with beats_left), cued, live_column
+ "meters": {path: [driver outputs]},    # only for controls that have drivers, on the selected layer and clip
+ "values": {path: base_value},          # see below
+ "selected": {"layer": int, "cell": [deck, layer, column] | null},   # set with cmd `select {...}`
+ "errors": [{"id": int, "cmd": str, "error": str}],                  # the last 8 rejected commands
+ "show": {"name": str | null, "dirty": bool},
+ "fps": float}
+```
+
+`values` holds the base value (what a fader shows, not the driven output) of `comp/master`, `comp/crossfade`,
+`comp/macro0` to `comp/macro7`, `layer/<i>/opacity` for every layer, and every control of the selected layer and the
+selected clip, with the same path scheme as `meters`: `layer/<i>/<control>`, `layer/<i>/sel/<control>`,
+`layer/<i>/fx/<j>/<control>`, `layer/<i>/fx/<j>/sel/<control>` and `clip/<d>/<l>/<c>/...` likewise. Numbers are
+rounded to 6 places. The dict is rebuilt only when a value, the selection or the structure changed since the last
+packet, otherwise the previous dict is reused (so it is the same object between packets). The whole packet stays
+under 16 KB, also with a selected layer that has 4 effects.
+
+### `stage.server` (standard library HTTP, no GL)
+
+Binds to 127.0.0.1 by default (any other address prints a two-line warning: the panel is reachable by anyone on the
+network who has the link, and the link travels unencrypted). Auth, in this order:
+
+1. `Host` must be an address this server answers on (`127.0.0.1`, `localhost`, plus this machine's own addresses
+   when bound to `0.0.0.0`; the port, when given, must be ours), else 403 (DNS rebinding);
+2. a request that carries an `Origin` header is refused with 403 unless it is `http://<such a host>:<our port>`
+   (so `Origin: null` and every other site are refused, with or without a token);
+3. the token, compared in constant time. The `X-Token` header is required for every `/api/*` route and for every
+   POST; the cookie and `?k=` are accepted only for `GET /`, `/static/*`, `/thumb/*` and `/monitor/*`. The cookie
+   holds a different random value from the API token (it can never open `/api/*`), and `GET /?k=<token>` answers
+   `302 Location: /` with the cookie set, so the token leaves the address bar.
+
+Every answer carries `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a Content-Security-Policy that
+allows only the server's own scripts, styles, images, `blob:` and `data:` images, and no framing. `HEAD` is answered
+like `GET`. A `Host` may be an IPv6 literal in brackets; when bound to all interfaces the machine's addresses are
+read again on a `Host` miss (at most every 10 s).
+
+The timeout (10 s) is a deadline for the WHOLE request (request line, headers, body, answer), not for each read, so
+a client that trickles bytes is cut off; an idle socket is dropped the same way. At most 32 connections are open at
+once, a quarter of them reserved for connections from 127.0.0.1; the rest get an immediate 503. A request refused
+for its token is answered after discarding only what the client has already sent. A port that is already in use
+is an error at start (on Windows the server does not share it); the program then falls back to a free port and says
+which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
+
+| Route | What |
+|---|---|
+| `GET /` | the panel (`stage/panel/index.html`), with the token already in the page |
+| `GET /static/<file>` | files from `stage/panel/` (no path traversal; a fixed list of extensions) |
+| `GET /api/meta` | effect, selection and blend registries (`effects.meta()`), driver kinds with `default_spec`, the driver source lists, transition kinds, launch units, limits |
+| `GET /api/structure?rev=N` | `{"unchanged": true}` when N is current, else `{"revision", "comp"}`. A full answer also tells the engine a client is catching up: if plain `set` commands changed values since the text was built, the structure is rebuilt (rate limited) under a new revision, so a newly opened panel is never left with stale fader positions |
+| `GET /api/live` | the live packet (including `values`) |
+| `POST /api/cmd` | a JSON array of commands -> `{"ok": true, "ids": [...]}` (queued, not yet applied) |
+| `GET /api/library?text=&tags=a,b&beats=8&source=&order=&limit=&offset=` | `{"clips": [ClipRecord.as_dict()], "total": int}` |
+| `GET /api/tags` | `{tag: count}` |
+| `POST /api/library/import?name=&tags=&beats=&bpm=&closure=` | upload a video, see "Importing videos" below |
+| `GET /api/library/imports` | the import jobs, newest first, the last 20 |
+| `POST /api/library/imports/cancel` | `{"job": id}` |
+| `POST /api/library/rescan` | start a rescan on a worker thread; its result appears in `GET /api/library/status` |
+| `POST /api/library/user` | `{clip_id, stars?, add_tags?, remove_tags?, color?}` |
+| `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
+| `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
+| `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
+| `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
+
+### `stage/panel/` (browser, no build step)
+
+Plain HTML, CSS and JavaScript modules served as static files. Layout: the "show screen" wireframe. The panel
+polls `/api/live` about 15 times a second, takes fader positions from `values`, refetches `/api/structure` when the revision changes, and sends
+commands in small batches (a fader drag sends at most 30 commands a second, the latest value winning, all
+with one gesture id `g` so the drag is one undo step).
+
+### Importing videos (`stage/importer.py`, the two library import routes)
+
+`POST /api/library/import?name=<optional>&tags=<comma list>&beats=<comma list, default 4,8,16>&bpm=<default 120>&closure=<auto|crossfade|pingpong|exact, default auto>`
+with the raw file bytes as the body (`Content-Type: application/octet-stream`) and the header
+`X-Filename: <original name, percent-encoded UTF-8>`. `X-Token` is required. The 256 KB JSON cap does not apply: the
+route has its own 2 GB cap and needs a `Content-Length` (411 without, 413 over the cap, 400 for an empty body, all
+before a body byte is read). The body is streamed in 1 MB chunks to `<state_dir>/imports/<random>.<ext>`; the
+upload is dropped after 30 s without progress (not a total deadline). Answers: `200 {"ok": true, "job": <int>}`,
+`400` (bad file name: a path separator or control character, bad parameter), `415` (extension not one of .mp4 .mov
+.m4v .mkv .webm .avi), `429` (8 jobs already waiting), `507` (free space under three times the file plus 1 GB).
+Beats may only be 1, 2, 4, 8, 16, 32 (else 400); bpm is clamped to 20..400; the name defaults to the file's stem,
+cleaned (letters, digits, space, - and _, 48 characters); tags are cleaned and every import gets `imported`.
+
+`GET /api/library/imports` -> `{"jobs": [{"id", "filename", "name", "state", "clips", "lines", "error", "seconds"}]}`;
+`state` is `uploading | queued | running | done | failed | cancelled`, `clips` the slugs written, `lines` the tool's
+output lines (`<slug> beats=... frames=...`), `error` text or null.
+`POST /api/library/imports/cancel` with `{"job": id}` -> `{"ok": true, "state": ...}` (404 unknown id): a queued job is
+dropped, a running one is killed.
+
+Jobs run one at a time, each as `python -m loopkit.ingest <temp file> --library <root> --name=<name> --tag=<tag>... --beats
+<list> --bpm <n> --closure <c>` with no console window and a 30 minute limit; the temporary file is deleted when the job
+ends either way (and leftovers are deleted at start-up). When a job succeeds the server rescans the library and then
+calls the app's callback, which refreshes the engine's clip paths and the clip cache's failed list.
+
+### `stage.app` (the program)
+
+`run(args, backend)` wires everything on a stack of cleanup steps released in reverse order (server, renderer,
+engine, sound, library, window); any start-up failure releases what exists, prints one `[stage] could not start ...`
+line and returns 1. Ctrl+C (and Ctrl+Break on Windows) is a normal exit. Close steps that can block (server, engine,
+sound, library, decoder) run on daemon threads with a 1 s limit so the program is gone within about 3 s. A
+minimised output window (framebuffer size 0) draws nothing and waits for window events 50 ms at a time instead of
+spinning. A busy `--port` falls back to a free port. The clip path the compositor needs comes from
+`engine.clip_paths` only (a miss returns `None` and asks the worker to look it up; nothing caches a miss). Clip
+paths are looked up again, on the worker, when a library scan finishes, when a show is loaded or restored, and when a
+video import finishes; when new paths appear the clip cache's `forget_failed()` is called.
+
+The output window is either full screen (`--monitor N`: borderless, floating, sized to that display) or an ordinary
+decorated window whose close button shuts the program down; no key (not Esc) closes it. In full screen, when that
+display disappears the window drops its floating attribute and iconifies (the engine and the panel keep running,
+one log line), and when a display with the same name and size returns it is restored, moved and resized to it
+(`monitor_action(before, after, remembered)` is the pure decision).
+
+## Floaters: images and objects that travel through the scene
+
+Requested 2026-12-06: float a specific image or object (a Buddha, a symbol) through the picture, from any
+direction, or from the centre as if it comes toward the viewer and passes through.
+
+Two parts, both built on what exists:
+
+1. **Images become clips.** `loopkit.ingest` accepts a still image (PNG, WebP, JPEG, TIFF) and writes a
+   one-frame Hap Alpha clip with a normal sidecar (`alpha: "channel"`, tag `image`). A PNG with transparency
+   keeps it; an image without transparency can be keyed in Stage with a layer selection (brightness or colour).
+   A one-frame clip costs almost no graphics memory. The panel's Add video button takes images as well.
+2. **Any clip can have a motion.** A slot gains `motion`: a kind plus a bank of drivable controls, addressed as
+   `clip/<deck>/<layer>/<column>/motion/<control>`, set with the command `slot_motion {deck, layer, column, kind}`.
+   The transport advances the motion's phase with the beat clock (so speed can be driven by sound) and the plan's
+   draw carries `motion: {kind, values, phase}`. The compositor draws the clip as `count` instances, far to near.
+
+Motion kinds (registry `effects.MOTIONS`):
+
+| Kind | What it does | Controls |
+|---|---|---|
+| `none` | the clip fills the frame as today | |
+| `pass` | crosses the picture in a straight line from any direction | `angle` (direction of travel), `speed` (crossings per 4 beats), `count`, `spread` (how far apart the lanes are), `size`, `spin`, `bob` (gentle sideways drift), `seed` |
+| `approach` | starts as a point at the vanishing point, grows as it comes toward the viewer, and passes through or beside the camera | `speed`, `count`, `x`, `y` (the vanishing point), `spread` (how far off-axis instances travel; 0 = straight through the viewer), `size`, `spin`, `far_fade` (fade in from the distance), `near_fade` (fade out as it fills the view), `seed` |
+| `recede` | the reverse of approach: from around the viewer into the distance | as approach |
+| `orbit` | circles a centre, passing in front and behind (size and brightness follow depth) | `speed`, `count`, `x`, `y`, `radius`, `tilt`, `size`, `spin`, `seed` |
+| `drift` | wanders slowly with no fixed path | `speed`, `count`, `range`, `size`, `spin`, `seed` |
+
+`approach` uses true perspective: each instance has a fixed lane (a seeded offset from the axis) and a depth z
+that runs from far to behind the camera; its screen position is the vanishing point plus lane / z and its size is
+`size / z`, so objects accelerate toward the edges as they near, the way things do when you fly through them.
+Instances are spread evenly in depth and wrap, so the stream never pops. Each instance keeps the clip's own
+effects and selection; the layer's blend applies to the group. `count` is capped (32) and the cap is per layer.
+
+Contract (implemented in `model.py`, `effects.py`, `transport.py`):
+
+- `ClipSlot.motion` is a kind plus a `ParamBank`, saved in the show file as `motion: {kind, params}` (a file without it,
+  or with a broken one, loads as `none`). `slot_motion {deck, layer, column, kind}` sets the kind and resets every
+  control to its default; the undo scope is the slot. Controls are `clip/<d>/<l>/<c>/motion/<control>` and work with
+  `set` and the driver commands. `effects.meta()["motions"]` lists kinds and controls like `effects` and `selections`.
+- Each playing clip keeps a **phase** in cycles: `phase += speed * dbeat / 4` (so speed 1 is one cycle per 4 beats, a
+  negative speed runs backwards), on the beat clock in every sync mode. It is frozen on the launch frame except for the
+  time since the launch line (like a playhead), realigned to `beat * speed / 4` when the clock jumps (a resync), and
+  restarts at 0 when a cell is launched again. It is kept modulo `transport.MOTION_PERIOD` = 1024 cycles, a power of
+  two, so the wrap is exact and precision holds for hours (1024 cycles is over an hour at 120 bpm and speed 1). The
+  phase is an ordinary position inside the period: a renderer places instance `i` of `n` at `fract(phase + i / n)` and
+  seeds each lap from `floor(phase + i / n)` taken modulo 1024, and then nothing shows at the wrap.
+- Every draw in the plan, live and preview, carries `motion: {kind, values, phase}`: `values` is the evaluated bank
+  (drivers applied; the preview reads it with `peek()`), `kind` is `"none"` with `values: {}` and `phase: 0.0` when the
+  clip has no motion. The preview's phase counts from the moment the clip was cued.
+- The live packet's `values` and `meters` also cover `clip/<d>/<l>/<c>/motion/<control>` for the selected clip.
+
+A floater layer is normally blended with `alpha` so the object covers what is behind it; `add` makes it a ghost.
+
+## Adjust target: LIVE or NEXT
+
+Requested 2026-12-06: every adjuster can be switched, all together, between controlling what is live and
+controlling what is cued in the preview.
+
+One switch in the middle bar, `ADJUST: LIVE | NEXT`, and the panel's control areas are tinted orange (live) or
+blue (next) so the state cannot be mistaken. Keyboard: `Tab` flips it.
+
+- **LIVE** (default): adjusters change the output at once, as they did before the switch existed. The Clip panel
+  follows the clip that is playing on the selected layer.
+- **NEXT**: adjusters change only what the PREVIEW shows. Nothing on the output moves until GO.
+  - The Clip panel follows the cued clip of the selected layer. A cued clip is its own slot, so its controls,
+    effects, motion and drivers are already separate from the playing clip's. If the cued slot is the very slot
+    that is playing (re-launching the same cell), edits go to a pending copy of it.
+  - Layer adjusters (opacity, blend, selection, layer effects, transition) go to a pending copy of that layer's
+    settings, made on the first edit. The preview draws layers with their pending copies.
+  - At GO, when a layer launches, its pending copy becomes the live settings in the same instant as its clip
+    (through the layer's transition); pending copies of layers that are not part of the launch are applied at the
+    same boundary too, so "set up the next look, then GO" changes everything together.
+  - CANCEL discards the cue and all pending copies. A small badge on the switch counts pending changes, with a
+    Discard button.
+- **Always live, whatever the switch says**: master, BLACKOUT, the crossfader, tempo and tap, GO and CANCEL.
+  Panic controls must never be redirected.
+
+Engine side: commands carry `"target": "next"` (default `"live"`). The model keeps pending copies outside the
+show file and outside undo; the transport's preview plan reads them; a launch commits them. The live packet
+gains `adjust: {pending: int}` and `values_next` (the same keys as `values`, for the pending side).
+
+Contract (implemented in `model.py`, `transport.py`, `engine.py`):
+
+- **The key.** `target` is `"live"` or `"next"`. Effect commands (`fx_add`, `fx_remove`, `fx_move`, `fx_set`,
+  `fx_select`) already use `target` for the effect's owner path (`"layer/2"`, `"clip/0/1/3"`), so they carry the choice
+  as `adjust` instead; `adjust` is accepted on every command and wins over `target`. Anything else is an error.
+- **Routing, in `Composition.apply`.** A control path or slot command on a slot that is not on the output (not playing
+  and not fading out) simply applies to that slot, as an ordinary undoable edit: a cued slot is already separate. On a
+  slot that is on the output it applies to a pending copy of the slot (made on first use, same uid). The model learns
+  which slots are on the output through `comp.live_probe`, a callable the transport installs in its constructor, so the
+  answer is always current (a launch earlier in the same frame is seen). A command for a layer (`layer/<i>/...`,
+  `layer_set`, `layer_select`, `fx_*` on a layer) applies to a pending copy of that layer's settings: blend,
+  transition, selection, effects and the opacity bank. `comp/...` paths, `deck_select`, `deck_rename`, cueing, launching
+  and tempo ignore the target. `layer_set` with `name`, `bypass`, `solo` or `side` is refused on NEXT (those are never
+  staged). Structural commands (`layer_add/remove/move`, `column_add/remove`, `deck_add`) are refused on NEXT, and so
+  are `slot_set` / `slot_clear` / `slot_from_library` on a slot that is on the output; filling any other cell is
+  allowed and goes straight to the grid. A refused or failing command changes nothing and leaves no stray copy.
+- **Copies.** `Composition.pending_layer(uid)`, `pending_slot(uid)`, `pending_count()`, `adjust_discard()`,
+  `adjust_commit()`, `adjust_json()`. They are not in `to_json()` or `state()`, not undo steps and do not move
+  `revision` (a separate `adjust_rev` counts their changes, `adjust_shape` the ones that change which copies exist). A
+  copy is dropped when its layer or slot is removed, or when its slot is replaced by another clip. Undo and unrelated
+  live edits leave them alone. A live edit of a control on a layer that has a pending copy is overwritten at commit
+  (the copy is the whole next look of that layer).
+- **Commit.** `adjust_commit()` writes every copy into the live layer or slot in place: it keeps uid, name and place, and
+  every effect, selection and control that did not change keeps its object and its driver runtimes (matched by the
+  effect each copy was made from), so unchanged controls are continuous. It is not an undo step. The transport commits
+  when any launch fires (`go`, `launch_cell`, `stop_layer`), before the launch itself, for every layer and slot with a
+  copy, and on the `adjust_commit {unit}` command (`now` or the next beat, bar, 4bars, phrase; `cancel` drops a
+  scheduled one). `cancel` discards the cue, the scheduled launches and commits, and every copy;
+  `adjust_discard` drops only the copies.
+- **Preview.** A cued cell is previewed with its pending slot copy if it has one (the same slot relaunched) and its
+  layer's pending copy. A layer that has a pending copy (or whose playing slot has one) and nothing cued is previewed
+  with the clip it is playing, so the preview is the next look. Layers with no pending change and no cue are not in
+  the preview. Pending copies show the live drivers' last outputs for every control whose drivers are unchanged.
+- **Engine.** `adjust_discard` and `adjust_commit {unit}` are engine commands. The live packet has
+  `adjust: {pending: <number of copies>}` and `values_next`: the same paths as `values`, read from the copies where they
+  exist (so a copy with an added effect has extra `layer/<i>/fx/<j>/...` paths), and the very same dict as `values` when
+  nothing is pending. `structure()` stays LIVE and gains a top-level `next` section:
+  `{layers: [{layer, uid, blend, transition, selection, effects, params}], slots: [{cell: [d, l, c], uid, slot}]}`
+  (`slot` is the copy's file shape), empty lists when nothing is pending. It is rebuilt when a copy is made, dropped,
+  committed or edited by anything but a plain `set`; the base values inside it follow `values_next`. NEXT edits never mark
+  the show dirty or trigger an autosave.
+
+## Effect layers and launching a clip that is not in the grid
+
+Layers: `fx_layer` (boolean, default false, saved in the show file, carried by `Composition.state()` and by every layer
+entry of the transport's plan, live and preview). Set by `layer_set {layer, fx_layer: true|false}` (a real boolean only) and
+by `layer_add {fx_layer: true}`. LIVE only: refused on the NEXT adjust target. An effect layer never plays clips: `launch_cell`,
+`cue_cell`, `cue_column` and the grid's column launches skip its cells without an error (its row is inert), `slot_set` on it is
+refused, and turning the flag on for a layer that is playing stops the clip through the layer's transition.
+
+Transport: `launch_clip(layer, clip, unit="bar", transition=None, at=None)` plays a clip dict (as `model.clean_clip` takes it)
+through a transient slot owned by the transport (uids -1, -2, ...; default controls, no effects). It follows its layer by uid
+and ends on the next launch or stop of that layer. `state()["playing"][layer]` reports it with `cell: null` and its name; a
+pending one shows `cells[layer] = [null, null]`. `launch_cell`, `launch_clip` and `stop_layer` take `at=<beat>`: the launch is
+scheduled for exactly that beat (`unit` is then only validated); an `at` not after the current beat fires on the next tick with
+the playhead offset by the time since `at`, as a late boundary launch does. The timeline uses `at=` for every event and
+`launch_clip` for blocks that carry their own clip.
+
+Live packet: `operator_commands` (int, never decreases) counts commands applied or rejected that did not come from the assistant
+(`Engine.submit(cmd, source="assistant")` marks the assistant's own; the worker's show swap and the timeline's own launches are
+not counted).
+
+## Timeline view (arrangements)
+
+Requested 2026-12-06. The grid is for playing by hand; the timeline is for arranging: the same layers shown as
+horizontal tracks against bars, with things placed on them. The panel's top-right region switches between
+GRID and TIMELINE; everything else (monitors, middle bar, panels, browser) stays.
+
+What can be placed (`stage/timeline.py`, pure Python):
+
+- **Clip blocks** on a layer's track: a library clip from a start bar for a length in beats, with its own
+  transition in, and optionally a reference to a grid slot (so the block plays that slot with all its controls,
+  effects, motion and drivers) or a clip of its own.
+- **Column cues** on a cue track at the top: "launch column N of deck D here" (with an optional transition),
+  so an arrangement can be nothing more than a list of scene changes on the bar.
+- **Automation lanes** under a track: for any control path, a curve of points over time (the same control paths
+  the model uses). While the timeline plays, an automated control's base value follows the curve; touching the
+  control by hand takes over until the next block or until RELEASE is pressed.
+- **Markers and sections**: named regions (Intro, Build, Drop). A section can be set to HOLD: the playhead loops
+  inside it until GO, then carries on. That is how a prepared arrangement follows a DJ who is not following you.
+
+Transport: PLAY / STOP, the playhead in bars and beats driven by the beat clock (so tap, resync and nudge move
+it), jump to a marker (quantised like any launch), loop a region, and FOLLOW (the view scrolls with the
+playhead). The timeline drives the SAME transport as the grid: a block or cue becomes an ordinary launch on its
+bar line, so transitions, the LIVE / NEXT switch and the flash limiter all apply. Playing by hand over a running
+timeline is allowed: a hand launch on a layer wins until that layer's next block.
+
+Recording an arrangement: with REC armed while the timeline plays, hand launches and control moves are written
+as blocks, cues and automation points (quantised to the grid setting), so a jam can be captured and edited.
+
+Commands (through the engine queue): `tl_play`, `tl_stop`, `tl_seek {beat}`, `tl_jump {marker}`,
+`tl_loop {start, end} | null`, `tl_rec {on}`, `tl_release {path?}`, and edits `tl_add`, `tl_move`, `tl_resize`,
+`tl_remove`, `tl_set` for blocks, cues, automation points and markers, each addressed by a stable id. The
+arrangement is part of the show file. Live packet: `timeline: {playing, beat, bar, section, holding, rec,
+upcoming: [next few events]}`. `GET /api/timeline?rev=N` returns the arrangement (its own revision).
+
+## Assistant (AI that knows every control)
+
+Requested 2026-12-06: type what you want; an AI that knows the whole program does it, proposes it, or shows you
+where the control is.
+
+`stage/assistant.py` (pure, with the AI call injected) and three modes:
+
+- **Coach**: answers "how do I...?" and "where is...?" with steps that name real panel regions and controls, and
+  can make the panel highlight the control it is talking about (`highlight: [control path or UI id]`).
+- **Suggest**: returns a short plan plus the exact commands; the panel shows them as a list with Apply (all or
+  one by one). Nothing changes until Apply.
+- **Do it**: the commands are applied. By default they are applied to NEXT (the preview), so the result can be
+  seen before GO; an explicit "act on LIVE" switch allows live changes. A running "autopilot" request
+  ("keep changing scenes every 8 bars in this style") is a job that can be stopped with one button and stops by
+  itself when the operator touches a control.
+
+What the model is given on every request: a generated manual (every command with its fields, every control
+path with its range and meaning, every effect / selection / motion / blend / transition / driver kind, and a
+map of the panel: which region holds what), the current state in compact form (layers, what is playing and
+cued, the selected layer and clip and their controls, tempo, sound levels, library clips with tags), the last
+few exchanges, and the request. It must answer with JSON matching a schema: `{mode, say, steps[], commands[],
+highlight[]}`. The manual is generated from the registries and the model's command handlers, never written by
+hand, so it cannot go stale.
+
+Back ends, chosen in settings, all running as local command-line tools under the user's own accounts (no API
+keys in Stage): Antigravity CLI (`agy`, through a pseudo-console) and Claude Code (`claude -p`). Calls run in a
+worker process with a time limit; the show never waits on them.
+
+Safety rules, enforced in code, not asked of the model:
+- Every command goes through the same validators as the panel's. Unknown or malformed commands are dropped and
+  reported.
+- The assistant may never: load, save, delete or replace shows; change the adjust target to LIVE by itself;
+  touch master, BLACKOUT, the flash limiter, files or settings; send more than a set number of commands per
+  request or per minute. Text it returns is shown as text only.
+- Clip names, tags and the state summary are sent to the chosen AI service; the Assistant tab says so, and it is
+  off until the user turns it on.
+
+Routes: `POST /api/assistant/ask {text, mode, target}` -> `{id}`; `GET /api/assistant` -> state (enabled, back
+end, busy, the conversation with each answer's steps, commands and their applied / pending status);
+`POST /api/assistant/apply {id, indexes?}`; `POST /api/assistant/stop`; `POST /api/assistant/settings`.
+
+### Assistant: contract as built (`stage/assistant.py`, `stage/assistant_backends.py`)
+
+```python
+a = Assistant(engine, library, backend, now=time.monotonic, backends=None, poll=True)   # OFF until set_settings(enabled=True, backend=name)
+a.set_settings(enabled=None, backend=None, timeout_s=None) -> state      # backend: "claude" | "antigravity" (| "fake" in tests)
+a.ask(text, mode="suggest", target="next", repeat_bars=None) -> id       # returns at once; raises Refused(kind: off | busy | bad)
+a.state() -> dict                  # JSON-safe, see below
+a.apply(id, indexes=None) -> {ok, applied, rejected, remaining}          # raises Refused(kind: off | missing | bad)
+a.stop() -> bool                   # cancels the running request (kills the tool) and any autopilot
+a.tick()                           # autopilot poll (a thread calls it 4 times a second when poll=True)
+build_manual() -> str              # generated, about 28 KB (limit 30 KB since 2026-12-06, tested)
+summarise(structure_text, live_packet, library_sample, request) -> str     # under 6000 characters
+parse_answer(text) -> {ok, error, mode, say, steps, commands, rejected: [{command, reason}], highlight, notes}
+valid_path(path) -> (bool, reason)
+```
+
+State (`GET /api/assistant`): `enabled`, `backend` (name or null), `backends: [{name, label, available}]`, `busy`, `notice` (the
+plain-language "what is sent where" text, always present), `timeout_s`, `target_supported` (the engine's live packet has
+`adjust`), `limits: {commands_per_answer: 40, commands_per_minute: 120, request_chars: 1000, repeat_bars_max: 64, history: 6}`,
+`modes`, `targets`, `autopilot: null | {text, repeat_bars, runs, target}`, `autopilot_stopped` (why the last autopilot ended, or ""),
+`conversation` (the last 20): `{id, text, mode, target, status: thinking | ready | failed | stopped, say, steps, highlight,
+notes, seconds, commands: [{cmd: {...}, status: pending | applied | rejected, reason}]}`. Accepted commands come first, rejected
+ones after them; `apply` indexes count positions in that list. A command the engine itself rejects later (it shows in the live
+packet's `errors` under the id `submit` returned) flips from `applied` to `rejected` with the engine's message. `say`, `steps` and
+`reason` are plain text: the panel must show them with `textContent`, never as HTML.
+
+Routes (all need the `X-Token` header, refuse a foreign `Origin` like every `/api` route; 404 `{"error"}` when the server has no
+assistant): `POST /api/assistant/ask {text, mode?: coach|suggest|do, target?: next|live, repeat_bars?: 1..64 (do only)}` ->
+`{ok: true, id}`; `POST /api/assistant/apply {id, indexes?: [int]}` -> `{ok, applied, rejected, remaining}`;
+`POST /api/assistant/stop {}` -> `{ok: true, stopped: bool}`; `POST /api/assistant/settings {enabled?, backend?, timeout_s?}` ->
+`{ok: true, state}`. Errors: 400 bad input, 404 unknown answer, 409 off or busy; the body is `{"error": text for the operator}`.
+
+Safety rules in code (each has tests): the allowlist is the table `COMMANDS` (default deny: a handler with no entry is refused and
+`test_every_command_handler_has_a_table_entry` fails); show files, `slot_set` (use `slot_from_library`), `tl_rec` and
+settings are never allowed; `comp/master` and anything containing "blackout" or "flash" in a command name, field name, path or
+target is refused; control paths must match the grammar (ASCII digits, no leading zeros, known control names, index ranges);
+every field is typed and range checked, numbers must be finite and below 1e9, unknown fields refuse the command; at most 40
+commands are looked at per answer and 120 are sent per minute; `adjust`, `target` (as a LIVE/NEXT word) and `g` from the model
+are dropped, and the assistant adds `adjust: "next"|"live"` itself to edits (not to `comp/` paths, cueing, clock, select,
+undo) when the live packet has `adjust`; the answer's mode never decides anything, the request's does (coach drops commands,
+suggest applies nothing until `apply`); each command is dry-run against a copy of the composition built from the structure text
+(so a later command sees an earlier one's effect, and a clip id must exist in the library) before it can be `pending`.
+
+Back ends (`run(prompt, timeout_s, cancel_event) -> text`, run as child processes with no console window from
+`<state_dir>/assistant/work/<name>/`, killed with their whole process tree on timeout or cancel):
+
+- `claude -p --output-format json --tools "" --no-session-persistence --disable-slash-commands --strict-mcp-config
+  --setting-sources project --system-prompt <one fixed sentence>`, prompt on stdin, no permission flag. (Without the slimming
+  flags a one word question loaded about 96,000 input tokens of the user's CLAUDE.md, memory and skills; with them about 4,000.)
+- `agy --print "<fixed sentence naming prompt-xxxx.txt>" --output-format json --json-schema answer.schema.json --sandbox` through
+  pywinpty (ConPTY, 50 x 4000). `agy --print` cannot read its prompt from stdin (it insists on an argument), so the prompt is a
+  file in the working folder and the argument names it. `--dangerously-skip-permissions` is not needed (the file read works without
+  it) and is not passed. `--json-schema` works only together with `--output-format json`; the result object carries
+  `structured_output`.
+- `FakeBackend` for tests. `available()` reports whether the tool is installed.
+
+Autopilot (`ask(..., mode="do", repeat_bars=N)`): after each answer is applied the assistant waits 0.5 s for its own commands to
+land, takes a fingerprint, and from then on any change of it ends the autopilot ("you touched a control"). The fingerprint is the
+live packet's `operator_commands` counter when the packet has it (every command that did not come from the assistant, launches,
+cues, GO and selection included; the assistant submits with `source="assistant"`, which the engine does not count). Without the
+counter the fallback is the structure revision, every base value in `values` and the tempo, which cannot see a hand launch or cue.
+The next run starts when the live clock's beat has advanced N bars (4 beats each) past the end of the last run. A failed run,
+`stop()`, disabling the assistant or a new request also end it. An operator command made in the 0.5 s settling window is taken
+as part of the baseline.
+
+## MIDI controllers (`stage/midi.py`)
+
+Requested 2026-12-06: a universal MIDI interface that most controllers can plug into and play. Needs `pip install mido
+python-rtmidi` (both optional: without them Stage runs and `GET /api/midi` and the live packet say how to install them).
+
+- **Ports.** A background reader opens every MIDI input port and rescans every 3 s, so a controller plugged in mid-show
+  works and an unplugged one is dropped quietly. DAW ports, the system synth and "MIDI Through" are never opened. Nothing
+  raises into the caller. Port names are matched without the trailing index (`APC mini mk2 0` = `... 1`).
+- **Inbox.** Continuous controls (cc, pitch bend) are coalesced to the latest value per control (plus the 32 most recent
+  values, for endless encoders); buttons, program changes and clock bytes are kept in order (at most 2048 waiting). A frame
+  looks at at most 8192 messages and sends at most 512 commands.
+- **Bindings** (`<state_dir>/midi.json`, version 1, atomic, tolerant): source (port, type note / cc / pitchbend / program,
+  channel or any, number) -> target + mode. One source has one binding; the binding id is `port|type|ch|num`. Modes: abs
+  (with PICKUP, on by default) or rel (two's complement or offset 64, auto-detected from the first values) for continuous
+  controls; momentary, toggle, trigger for buttons (a note on a continuous control sets its range top, or flips it). A curve
+  (linear / fine) and a lo..hi range apply to abs. Targets: any control path, `selected_layer/...` and `selected_clip/...`
+  (they follow the selection), `macro:<0-7>`, and the actions go cancel tap resync nudge+ nudge- blackout undo redo rec
+  adjust_toggle deck_next deck_prev cue_column:<n> launch_cell:<layer>:<column> stop_layer:<n> select_layer:<n> deck:<n>
+  grid_pad:<n>. Everything runs through the engine's own command path (validation, undo, LIVE / NEXT, adjust rules); a fader
+  sweep is one undo step (one gesture id per control, a new one after 0.75 s without a move). BLACKOUT follows the panel's
+  rules: a press never raises a dark master, only a dark master is restored. `rec` sends `{"cmd": "rec", "op": "toggle"}`.
+- **Profiles**, chosen by port name: APC mini mk2, APC40 mk2, Launchpad (Mini mk3 / X / Pro mk3, programmer layout), Launch
+  Control XL, MIDI Fighter Twister, nanoKONTROL2, LPD8 (mk1), a keyboard, and the generic default. A profile only maps and
+  lights: no profile sends SysEx. Every profile is marked `unverified` (numbers from memory and community references, no
+  maker document is in `research/`) except `generic` (Stage's own convention). Launchpads must be put in Programmer mode by
+  hand. Anything unknown gets the generic default: cc 1-8 on any channel = layer 1-8 opacity (cc 7 = master), notes 36-99 =
+  the clip grid of the current deck row by row.
+- **Touch to assign** (`midi_setup {port}`): controls are assigned in order of first touch, continuous (cc, pitch bend):
+  master, crossfader, opacity of layers 1..N, macros 1..8, then the selected clip's speed, scrub, opacity, scale, x, y,
+  rotate; buttons (notes): GO, CANCEL, TAP, BLACKOUT, then the cells of the current deck row by row. Nothing fires while it
+  runs. It ends by itself after 30 s idle or when the plan is used up, and is saved per port.
+- **LEDs** for profiles with a map (APC mini mk2, Launchpad, Twister rings): pads show empty / filled / cued (blue) /
+  pending (blinking on the beat) / playing (orange); only changes are sent, at most 30 passes a second.
+- **MIDI clock**: ticks from the first port that sends them feed `stage.clock.MidiClock`, attached with `Clock.attach_midi`
+  (setting `follow_clock`: auto / never). Live packet key `midi` and commands `midi_*`: see the module text and `GET /api/midi`.
+
+## Looks and sound presets (`stage/looks.py`, `stage/looks_engine.py`)
+
+Requested 2026-12-06. A LOOK is a named bundle the performer saves from a clip, a layer or one effect and applies later to
+another. A SOUND PRESET is a one-tap recipe that attaches ordinary drivers. Nothing is applied by itself and nothing is
+locked afterwards: a look or preset only emits the same commands the panel would (`set`, `driver_add`, `fx_add`, ...),
+so everything it makes is editable and undoable like anything else.
+
+- **Kinds.** `clip`: the slot's controls and drivers, its effects (controls, drivers, selections, on/off), motion (kind, controls,
+  drivers), sync, direction, onset actions; not the clip, its name or uid. `layer`: blend, opacity with drivers, transition,
+  the layer's selection (with drivers), effects; not the name, bypass, solo, side or `fx_layer`. `effect`: one effect with
+  controls, drivers and selection.
+- **Modes.** `replace`: the target is made to read like the look (a control already right gets no command; drivers that start
+  with the look's are kept running; matching effects are updated in place, the rest removed or added). `add`: the look's
+  effects are appended (as many as fit; a note says what was left out); a control the look drives gets the look's drivers
+  (added where it had none, replaced where it had some, with the look's base value); a clip with no motion takes the look's
+  motion, onset actions are appended; nothing else is touched. An effect look is appended in both modes, unless the target is
+  an effect of the same type (`.../fx/<j>`): then its controls are set.
+- **One undo step.** The commands run as one model `batch`: `{"cmd": "batch", "owner": "layer/<i>" | "clip/<d>/<l>/<c>",
+  "cmds": [...], "adjust": "live" | "next"}`. Compound undo is a model feature added for this: every command must be one of
+  `model.BATCH_CMDS` (`set`, `driver_*`, `fx_*`, `slot_opts`, `slot_motion`, `layer_set`, `layer_select`) and touch only the
+  owner (at most 200), the batch is all or nothing (a failure restores the owner and any pending copies), and the owner's
+  state before the batch is ONE undo entry. With `adjust: "next"` the edits go to the pending copies as any NEXT edit does
+  (not undo steps); a slot that is not on the output is edited live, as for any command, and that part is the undo step.
+- **Presets.** A recipe is `{id, label, description, applies_to: [clip|layer|effect], effects: [types it may add], steps}`; a step is
+  `{find: [candidates], drivers: [specs]}` and a candidate names a control relative to the target: `owner` (a clip's or layer's own
+  control), `motion`, `owner_sel` (the layer's selection, of a `kind`), `effect` (first effect of a `type`), `effect_sel` (first
+  effect whose selection is of a `kind`); `ensure: true` adds the effect when it is missing (`base_on_add` sets its control
+  then), otherwise the step is skipped with a note ("Skipped Fly: tunnel travel: there is no Fly: tunnel effect here.") and the
+  command fails only when nothing at all could be done. Existing effects are used before candidates that would add one. Mode `add`
+  (default) appends the drivers: an identical driver is not added twice, a control already at 4 drivers is skipped with a note,
+  an existing driver is never changed. Mode `replace` first removes the drivers of the controls the preset drives.
+- **Starter set** (`looks.STARTER_PRESETS`): `pulse_kick`, `breathe_bass`, `shimmer_highs`, `sway_bar`, `snare_accent` (labelled
+  "Flash on the snare": amount at most 0.25, decay at least 0.25 beat, a test holds every starter preset to that), `ride_beat`,
+  `zoom_drop`, `tunnel_bass`, `hue_steps`, `open_phrase`.
+- **Look or preset?** A look (role `look`) carries values and drivers and is applied `replace` by default; a user preset (role
+  `preset`, saved with `look_save ... as: "preset"`) carries only the drivers of the owner and the effects they need, as recipe
+  steps (`ensure` on), and is applied additively like a starter preset. Both live in the same folder; `GET /api/looks` lists
+  them apart.
+- **Files.** `<state_dir>/looks/<slug>.json`: `{format: "stage-look", version: 1, id, name, kind, role, tags, created, summary,
+  data}` (at most 256 KB, 500 looks, atomic writes, a newer version or a damaged file is skipped and never crashes a listing),
+  plus `index.json` (`{format: "stage-look-index", looks: [entries]}`, rebuilt from the files when missing, damaged or out of
+  step). Slugs are lowercase letters, digits and single hyphens (never an underscore, so they cannot equal a starter id). Every
+  file is read through the model's own loaders, so unknown pieces drop and numbers clamp.
+- **Engine commands** (queue, render thread; file work on the engine worker; errors go to the live packet's `errors`):
+  `look_save {name, kind, from, tags?, as?: "look"|"preset"}` (`from`: an owner path, `clip/<d>/<l>/<c>`, `layer/<i>` or
+  `.../fx/<j>`, read LIVE), `look_apply {id, to, mode?: "replace"|"add", adjust?: "live"|"next"}`,
+  `preset_apply {id, to, mode?, adjust?}` (default mode `add`; the id must be a preset), `look_delete {id}`,
+  `look_rename {id, name}` (starter presets cannot be deleted or renamed). A look is read on the worker and then planned and
+  applied on the render thread against the composition as it is then.
+- **Live packet** `looks: {notice: null | {seq, what: "saved"|"applied"|"nothing"|"deleted"|"renamed", id, name, level: "info"|"warn",
+  notes: [plain-words lines, at most 8], t}}`: what the last look or preset did, including what it skipped.
+- **Routes.** `GET /api/looks` -> `{"looks": [{id, name, kind, role: "look", tags, created, summary}], "presets": [{id, label,
+  description, applies_to, builtin}]}` (starter presets first, then the user's); `GET /api/looks/<id>` -> the whole look plus
+  `summary_lines` (["Adds Glow on bright parts", "Scale follows the kick"]); 404 `{"error"}` for an unknown, damaged or bad id.
+- **Assistant.** `look_apply` and `preset_apply` are allowed (fields `id`, `to`, `mode`; they get `adjust` like any edit); the
+  commands each would emit are run through `check_command` and a copy of the composition first, so a refused or failing one is
+  shown as rejected. `look_save`, `look_delete`, `look_rename` (and the internal `look_ready`) are never allowed.
+
+## Show-day safety net (keys, freeze, sound input, fallback clip, health)
+
+Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source cannot end a show. Pure logic is in
+`stage/safety.py` (blackout rule, fallback substitution, health), `stage/keys.py` (key table), `stage/settings.py`
+(`<state_dir>/settings.json`), `stage/audio_input.py` (sound input), `stage/overlay.py` (help panel).
+
+- **Keys in the output window** (glfw key callback in `app.py`, no browser needed). Each key submits the engine command the
+  panel would, so every engine rule applies: `B` blackout toggle, `F` freeze toggle, `Space` GO (no unit of its own: the engine's `launch_unit` setting, "bar" until changed), `Backspace`
+  CANCEL, `Enter` GO now, `1`..`9` and `0` cue column 1..10 of the current deck (`cue_column`), `[` / `]` previous / next deck
+  (`deck_select`, wrapping), `T` tap, `R` resync, `H` the key list (held, or toggled by a quick tap). `Ctrl+R` is still
+  record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
+- **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
+  sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
+  next press blacks out again); a press never raises a dark master that has nothing stored. MIDI's blackout action, the keys
+  and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
+  command also releases a freeze. The assistant may never send it.
+- **Freeze**: `{"cmd": "freeze", "op": "toggle" | "on" | "off"}`. The engine, clock, panel and preview keep running. The app
+  loop copies the window's back buffer into a texture on the first frozen frame (after the compositor's render), then skips the
+  compositor and blits that texture into the back buffer and swaps each frame. A window resize while frozen re-takes the
+  picture from one live frame. The recorder keeps time with no new picture (it repeats its last one).
+- **Help overlay**: rendered once with Pillow into a texture and drawn last (after the recorder and the monitor frame are
+  taken), so it is in neither. The recorder draws the compositor's final pass into its own target; the overlay is never part of it.
+- **Sound input**: `{"cmd": "audio_input", "device": <name> | "loopback" | "none", "kind"?: "loopback" | "input"}`;
+  `GET /api/audio/devices` -> `{"devices": [{name, kind: "loopback" | "input", default}], "current": {name, kind, ok, error}}`;
+  live packet `audio.input = {name, kind, ok, error}`. `AudioInput` owns one `LoopbackSource` at a time and swaps it on a worker
+  thread (a later switch wins). `taps` is one list shared with every source, so the recorder's tap survives a switch. A name
+  that is on both lists is the input unless `kind` says loopback. The choice is saved in `settings.json` (`audio_input`).
+- **Fallback loop**: `{"cmd": "settings", "fallback_clip": <library clip id> | null}` (saved). In the app loop, before the compositor
+  sees the plan, a live draw whose file is missing, whose path is unknown, or whose cache entry failed is rewritten to the fallback
+  clip (`clip_id`, `frames`, `frame` from the draw's position; layer, opacity, reveal, effects kept). The engine's plan is never
+  changed. `clip_issues: [{clip_id, name, reason}]` (at most 8) is listed with or without a fallback. A broken clip is asked of
+  the cache again (`want`) so its retry timer still runs. The preview is not substituted. (Review round 3: the fallback clip is pinned
+  in the cache whenever it is set, so it is loaded before it is needed; a clip that failed keeps its fallback while the cache retries
+  it, until it delivers a frame, instead of blinking to black on each retry; the file check runs on a worker thread.)
+- **Health** (live packet `health`, built at most twice a second from the compositor's and cache's `stats()`): `{fps, frame_ms_p95,
+  late_frames, cache: {clips, loading, failed, vram_mb, budget_mb}, flash_limit: {engaged, engaged_s}, uptime_s}`. Frame time is the
+  time between two frames over the last 300 drawn frames; `late_frames` counts frames over 25 ms since start. The watchdog prints one
+  `[stage]` line when the p95 stays above 20 ms for 5 s (again only after a recovery). It is off for `--hidden` and `--no-vsync` runs.
+- **Remembered window**: the windowed output's position and size, and the display a `--monitor` run used, are saved in
+  `settings.json` (every 2 s while it changes, and at exit) and restored at the next start. `--size` overrides the size, `--monitor`
+  the display, `--windowed` ignores and forgets the display. A remembered display that is not connected (matched by name and size, as
+  for hot-plug) gives a windowed output on the primary display and one log line; a remembered position that is off every display is
+  dropped. A hidden run reads and writes none of it.
+- Live packet additions: `safety: {blackout, blackout_restore, frozen}`, `audio.input`, `clip_issues`, `health`, `settings: {fallback_clip}`.
+- `settings.json` is read tolerantly (a damaged file gives the defaults and is kept as `settings.json.bad`, a bad value drops only its
+  key, unknown keys survive a rewrite) and written atomically on the engine's file worker.
+
+## Projection mapping: the Mapping tab (contract)
+
+Requested 2026-12-06: the root program's tested mapping, ported "as an additional tab", for several projectors. Built:
+`stage/mapping/` (model, store, GL passes; tests in `tests/stage/test_stage_mapping.py` and `test_stage_mapping_gl.py`),
+the engine command `surf`, the live key `mapping`, the route `GET /api/mapping`. Not built: the panel tab (this section is
+its contract), the camera-assisted AUTO MAP (`stage/mapping/AUTOMAP_PORT.md` says what a port needs). Several output
+windows: see "Several output windows" below.
+
+### What mapping does to the picture
+
+- The compositor renders the PROGRAM picture: the plan, the master fader and the output flash limiter, as always.
+- **No surfaces and no edge blend on the window's output**: the program picture goes to the window exactly as without mapping
+  (the same calls, bit for bit; tested), at the window's size.
+- **Surfaces (or an edge blend)**: the program picture is rendered into an offscreen target at `--program-size` (default
+  1280x720, independent of the projector), and the surface pass draws each surface onto the window at the window's size.
+  Everything outside the surfaces is black. With a blend set, a blend pass multiplies the edge bands and lifts the black level;
+  a blend with no surfaces shows the program picture filling the window.
+- **Calibration aids** are drawn last, over everything, in the window only: never in the program target, so the preview monitor
+  and the recorder (which take the compositor's final pass) keep showing the unmapped program picture, without aids.
+- A mapping pass that fails five frames running falls back to the unmapped picture and is retried every 2 s (`path: "fallback"`).
+- **The flash limiter stays on the program picture, before mapping.** It sees the full picture, and the mapped path gives it
+  per-cell weights (the share of the projector each limiter cell covers, `stage.mapping.coverage`), so a small flashing area that
+  a surface magnifies onto the whole wall makes it engage. Mapping cannot reintroduce flashing because every mapped pixel is a
+  fixed weighted average of program pixels times a gain of at most 1 (brightness is capped at 1.0) plus a constant, and what
+  mapping draws by itself is steady or fades at a limited rate. The full argument is in `stage/mapping/output_pass.py`; tests run
+  the limiter's flash checks on the mapped output. Not covered: the operator's own edits (undo / redo hammered faster than three
+  times a second between two very different layouts).
+
+### Model
+
+Mapping belongs to the venue, not the show: `<state_dir>/mapping.json`, written atomically 1.5 s after the last edit (a failed
+write is retried 1.5, 3, 6 ... 30 s apart; anything unsaved is written at exit), loaded at start. A corrupt file is moved aside as
+`mapping.json.<time>.bad` and mapping starts empty; a locked one gives no mapping with saving off (`saved: "off"`); a file that held
+more than could be used is copied to `mapping.json.<time>.bak` before the first save.
+
+```
+{"version": 1, "outputs": [{"name": "main", "display": null | <index> | "<display name>", "size": [w, h], "sel": <id> | null,
+                            "surfaces": [<surface>], "blend": {"left" | "right" | "top" | "bottom": {"width", "gamma", "lift"}}}]}
+<surface> = {"id", "name", "order", "enabled", "shape": "quad" | "poly", "corners": [[x, y] x 4],      TL, TR, BR, BL
+             "mask": [[x, y] x 0 or 3..8], "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},
+             "content": "main" | "solid" | "glow" | "black", "color": [r, g, b], "opacity", "brightness", "glow", "feather"}
+```
+
+An OUTPUT is one projector. Positions are projector pixels of the output's `size`, origin top left, y down; corners may sit up to
+half a frame outside it. The window shows the output whose `display` names its display, else the first; an output with no surfaces
+takes the window's size, one with surfaces keeps its own pixel space and is scaled to the window. Surfaces are drawn in list order
+(later = on top). A `poly` surface is its quad's picture cut by the mask polygon (the picture still follows the 4 corners).
+Sources: `full` = the whole program picture stretched to the quad; `rect` = that part of the program picture (0..1, y down);
+`span` = every span-mode surface is a window onto ONE picture laid over the box around all of them at the program's aspect
+ratio, so it runs on from face to face without stretching. Contents: `main` (the picture), `solid` (the colour), `glow` (a steady
+neon frame just inside the edge in the colour, black face), `black`.
+
+Edge blend, per edge: inside the `width` band the picture is multiplied by `curve(d / width) ** (1 / gamma)` (`d` = distance from
+the edge; `curve` the symmetric S-curve, so two overlapping projectors add up in light), and `lift` raises the black OUTSIDE the
+band to match the overlap's doubled black. The lift is applied in LINEAR light (`y' = l + (1 - l) y`, black lands at `lift` encoded as
+before), so it shrinks every luminance step and cannot make a flash out of a dark flicker the limiter let through, and it is zero
+inside ANY edge's band (with lift on two edges it used to leak into the other edge's band). Test it on one projector by setting one edge and looking at
+the ramp.
+
+### Commands
+
+Every command is `{"cmd": "surf", "op": ..., "output"?: 0..7}` (default: the window's output) through `POST /api/cmd`, validated by
+`stage.mapping.surfaces.validate_cmd` (unknown fields dropped). `id` is a surface id, `i` a corner (0 TL, 1 TR, 2 BR, 3 BL) or, with
+`m: true`, a mask point (0..7). `g` (a short gesture id, text or int, at most 24 characters) makes a run of edits one undo step:
+send one per drag. A malformed command, an unknown id or output, a refused edit (it would fold the quad, cross the mask or push a
+point past the overscan), a 65th surface and an empty undo / redo are rejected into the live packet's `errors` (`cmd: "surf"`);
+an edit that changes nothing is not an error and is not an undo step.
+
+| op | fields (ranges) | what |
+|---|---|---|
+| `add` | `name?` (1..40 printable) | a new surface (34 % of the output, cascaded), selected. At most 64 |
+| `dup` | `id` | a copy 24 px down right, its own colour, selected |
+| `remove` | `id` | the last one may go too (no surfaces = unmapped picture) |
+| `clear` | | remove every surface (one undo step) |
+| `rename` | `id`, `name` (1..40) | |
+| `move` | `id`, `to` (0..63) | draw order |
+| `select` | `id` | not an undo step |
+| `set` | `id` and at least one of: `enabled` (bool), `opacity` 0..1, `brightness` 0..1, `glow` 0..1, `feather` 0..200 px, `content`, `shape` (quad, poly), `src` (full, rect, span), `rect` [x, y, w, h] (x, y 0..0.98; w, h 0.02..1, cut to the frame), `color` [r, g, b] 0..1 | numbers are clamped, not refused. `content: "glow"` with glow 0 sets glow 1; `shape: "poly"` with no mask uses the corners |
+| `move_corner` | `id`, `i`, `x`, `y`, `m?` | absolute position (px) |
+| `nudge` | `id`, `i`, `dx`, `dy`, `m?` | relative (px, fractions allowed) |
+| `corners` | `id`, `pts` (4 x [x, y]) | all four at once |
+| `shift` | `id`, `dx`, `dy` | the whole surface, rigidly (refused if any point would pass the overscan) |
+| `mask` | `id`, `pts` (3..8 x [x, y]) | sets the mask, shape becomes poly |
+| `mask_add` | `id`, `i?` | splits edge `i` of the mask (default: the longest); starts from the corners |
+| `mask_del` | `id`, `i` | a mask keeps at least 3 points |
+| `square` | `id`, `level?` (bool) | the nearest rectangle (same centre, area, aspect, tilt; `level` also removes the tilt) |
+| `angle` | `id`, `i` (0..3), `deg` (1..179) | corner `i` slides until its interior angle is `deg` |
+| `edge` | `id`, `i` (0..3), `len` (>= 4 px) | edge `i` (0 top, 1 right, 2 bottom, 3 left) keeps its start corner |
+| `rotate` | `id`, `deg` (-360..360) | absolute tilt, clockwise positive |
+| `reset` | `id` | back to the full frame, plain quad |
+| `replace` | `surfaces` (1..64 surface objects) | paste a whole layout (one undo step) |
+| `undo`, `redo` | | per output, 20 steps |
+| `grid` | `on` (bool) | test grid over the whole output: border, centre cross, circle, lines every tenth of the height |
+| `outline` | `on` (bool), `surface_grid?` (bool) | every surface's outline in its colour, its number and name on a plate, corner dots, a big white dot on corner 1; the selected one tinted with a thicker, lighter outline; `surface_grid` adds an 8 x 8 grid inside each surface |
+| `pattern` | `kind`: none, black, white | `black`: 16 bars, top half 0..15 of 255 (set the black level, see the lift), bottom half 0..255 in steps of 17; `white`: a full-white frame to find the projector's edges |
+| `blend` | `edge` (left, right, top, bottom) and at least one of `width` 0..4096 px (cut to half the output), `gamma` 0.5..4 (default 2.2), `lift` 0..0.25 | edge blend of that edge; not an undo step |
+
+The aids (`grid`, `outline`, `pattern`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
+outline 0.25 s, black bars 0.5 s, white frame 1 s) and can turn round only after resting 0.2 s at full or off, so however fast they
+are switched they cannot flash more than about once a second. The assistant may not send `surf` (its command table says so).
+
+### `GET /api/mapping?rev=N`
+
+`{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail
+the live key's `revision` by up to 0.1 s: refetch until they match):
+
+```
+{"revision": 41, "program": [1280, 720], "active": 0, "window": [1280, 800], "saved": "saved", "status": "loaded",
+ "aids": {"grid": false, "outline": true, "surface_grid": false, "pattern": "none"},
+ "outputs": [{"index": 0, "name": "main", "display": "BenQ MW632ST", "size": [1280, 800], "sel": 2, "undo": 3, "redo": 0,
+              "surfaces": [<surface>, ...],
+              "geometry": {"2": {"px", "pct", "angles", "edges", "rotation", "skew", "aspect", "keystone", "width", "height",
+                                 "area", "center"}},                      readouts per surface id (degrees, px, %)
+              "span_box": [x0, y0, w, h],
+              "blend": {"left": {"width": 0.0, "gamma": 2.2, "lift": 0.0}, "right": {...}, "top": {...}, "bottom": {...}}}],
+ "limits": {"max_surfaces": 64, "max_mask": 8, "max_feather": 200.0, "brightness": [0, 1], "opacity": [0, 1], "glow": [0, 1],
+            "overscan": 0.5, "undo_depth": 20, "max_name": 40, "contents": [...], "sources": [...], "shapes": [...],
+            "patterns": ["none", "black", "white"], "edges": ["left", "right", "top", "bottom"],
+            "blend": {"width": [0, 4096], "gamma": [0.5, 4.0], "lift": [0, 0.25], "default": {...}},
+            "aid_fade_s": {...}, "aid_hold_s": 0.2}}
+```
+
+`saved`: `saved`, `pending` (an edit is waiting for the autosave), `failed` (retrying: show it in warning colour), `off` (the
+file could not be read at start: saving is off). `status`: `empty`, `loaded`, `quarantined`, `unreadable`.
+
+### Live packet key `mapping`
+
+`{revision, active, selected, grid, outline, surface_grid, pattern, outputs: [{name, size, surfaces: <count>, blend: <bool>}],
+undo, redo, saved, path: "direct" | "mapped" | "fallback"}`, a few hundred bytes whatever the number of surfaces. When `revision`
+differs from the last `GET /api/mapping`, fetch it again.
+
+### Recommended tab layout (from the root panel's MAPPING tab, and what the real-wall tests taught)
+
+Four cards, as in the root panel (`panel.html`, "MAPPING"), where they worked:
+
+1. **Surfaces.** + ADD, DUPLICATE, DELETE (tap twice within 2.5 s), CLEAR ALL (tap twice; the root's FULL SCREEN), up / down
+   (draw order). One row per surface: colour swatch, number and name, small tags (glow, part, span, mask), an ON / OFF eye; click
+   selects, double-click renames. UNDO (with its count) / REDO, and the saved state as text. A calibration row: GRID, OUTLINES
+   (+ SURFACE GRID), PATTERN: OFF / BLACK LEVEL / FIND EDGES. Hint text: "Each surface has its own colour and number. Later in the
+   list = drawn on top. Everything outside the surfaces is black. No surfaces: the picture goes to the projector unmapped."
+2. **Projector.** A canvas of the output at its aspect: surfaces as colour-tinted outlines, the selected quad with angle arcs and
+   degrees (green at exactly 90.0), edge lengths, corner handles labelled TL TR BR BL, mask points as diamonds, the span box dashed.
+   Drag a corner (a magnifier 8 x with the projector's pixel grid while dragging; Shift = 1/8 speed; SNAP to other corners, the frame
+   corners, edges and centre lines and whole pixels, Alt switches it off for one drag); drag inside a surface to move it (`shift`).
+   A readout line: tilt, skew, aspect, keystone, size, share of the frame. Arrow keys nudge the selected point by the step (1 / 4 /
+   16 px), Shift + arrow 0.1 px, Ctrl+Z / Ctrl+Y.
+3. **Selected surface.** Name; a table of corners (x, y px, % of the frame, typed angle), edge lengths (typed), tilt (typed), the
+   selected mask point; SQUARE IT UP, LEVEL, FULL FRAME (tap twice); a d-pad that repeats while held (first repeat after 380 ms, then
+   every 90 ms) with the step; Shows: PICTURE / EDGE GLOW / COLOUR / BLACK; Picture source: WHOLE FRAME / SPANNED / OWN PART (+ x y w
+   h in %); sliders Opacity, Brightness (0..1), Edge glow, Soft edge (px); 12 colour swatches; Shape: MASK, + POINT, - POINT.
+4. **Edge blend** (new in Stage): per edge a width (px), gamma and lift, with the hint "two projectors: set the overlap width on the
+   facing edges of both; test on one projector by setting one edge; use BLACK LEVEL to match the lift".
+
+Carry these over from the root panel: edits are applied on the canvas at once and sent as commands (the panel keeps its own copy
+while a drag or a typed field is in progress and takes the engine's state again afterwards); one gesture id per drag and per
+key-repeat run (the same key within 0.8 s keeps it); commands at most 30 a second during a drag; destructive buttons arm on the
+first tap.
+
+Leave out (they belong to the root program): per-surface layers (LayerHub, GIVE EVERY SURFACE A DIFFERENT LOOK), MOUSE ON
+PROJECTOR, NEXT TEXTURE / NEXT CLIP, SAVE (Stage autosaves), and the AUTO MAP card (not ported).
+
+Lessons from the real-wall tests (`docs/IMPROVEMENTS.md`, 2026-11-26), to put in hints and defaults:
+
+- **Balance surfaces by material.** Under locked camera exposure the root needed drywall about 0.65 to 0.75, wood 0.8 to 2.0, dark
+  cloth and foliage 1.0 to 2.0. Stage caps brightness at 1.0 (a gain above 1 would let mapping amplify flicker past the limiter), so
+  keep the ratios instead: the darkest material at 1.0, white drywall around 0.35. Say so next to the slider. Never judge
+  brightness under auto exposure.
+- **The edge glow reads as a hard white wireframe even at 0.05 to 0.1 and doubles up on shared seams** (backlog E4): keep it at 0
+  by default and out of the way.
+- **Start each surface with one clean, high-contrast picture**, get placement and brightness right first, and match each surface's
+  OWN PART crop to the real surface's shape.
+- Asked for and not built: per-surface contrast / gamma and a brightness gradient for unevenly lit angled surfaces.
+
+## Several output windows (two or three projectors; built 2026-12-06)
+
+`stage/mapping/multiout.py` (pure: the setting, the commands, the span geometry, display assignment and parking),
+`stage/mapping/output_pass.py` (`OutputView`: one window's share of the output stage), `stage/extra_outputs.py` (the extra
+windows on the render thread), wired in `stage/app.py`. Tests: `tests/stage/test_stage_multiout.py`, `test_stage_multiout_gl.py`
+(two and three hidden windows sharing objects, read back), `test_stage_outputs_app.py` (the manager with fakes, and the whole
+program in this process with two hidden windows).
+
+### How it draws
+
+- Each extra window is `glfw.create_window(..., share=<main window>)` with its own moderngl context. Textures, buffers and programs
+  are shared; framebuffers and vertex arrays are per context, so each window has its own `OutputView` (surface pass, blend and aids
+  programs and VAOs) over the main window's program texture (wrapped with `ctx.external_texture`, never deleted by the view).
+- With at least one extra window open the compositor renders the program picture ONCE per frame into the program target (whether
+  or not the main window is visible), drops a GPU fence (`glFenceSync` + `glFlush`), and the main window draws its output. The
+  recorder and the monitors take the compositor's final pass as before, so they still get the unmapped program once. Then each
+  extra window: make its context current, `glWaitSync` on the fence (a GPU wait, the CPU never stalls), draw its output, its help
+  overlay, swap with `swap_interval(0)`. The main window is made current again and swaps last, the only one that waits for vsync.
+- Window k shows mapping output k (created in `mapping.json` on first use, named from the setting). With one window the old rule
+  stays (the output whose `display` names the window's display, else the first) and the main window's picture is exactly as
+  before (the direct path, bit for bit). With several windows every window samples the program texture, also an output with no
+  surfaces and no blend (it shows the whole picture stretched: path `stretch`).
+- The flash limiter gets one weights row per output (`coverage.output_weights`, shape (outputs, 576)) and engages when the
+  weighted share of ANY row reaches 25 %: each projector is a region of its own, so a flash that fills a quarter of one projector
+  engages it even when it is a small part of the whole wall (tested: 16 % of a spanned program is 31 % of the left projector).
+  With one window nothing changes (1-D weights or none).
+- Freeze: the compositor is skipped and every window keeps drawing from the program texture as it is, so all outputs hold the same
+  picture. Blackout darkens the program, so it covers every window. Keys (B F Space ... Ctrl+R) work in every window through the
+  same handlers; H shows the key list in the window where it was pressed. An extra window ignores its close button (only the main
+  window's ends the program).
+- Hot-plug: a full screen extra window parks (not floating, iconified) when its display goes and comes back, moved and resized,
+  when it returns. Displays are assigned to windows jointly (`multiout.parking_actions`): the very same display (name, size,
+  place) first, then the same name and size nearest its old place, never one display for two windows, never the main window's.
+  So two projectors of the same model each keep their own window, and unplugging one parks only its window. A full screen extra
+  output whose display is not connected at start opens parked and comes up when it is plugged in.
+- Cost per extra output at 1280 x 800 (GTX 1650 Ti, hidden windows, one cropped full-frame surface with an edge blend, context
+  switch and fence wait included, swap not included): about 0.35 to 0.7 ms a frame (`test_cost_of_an_extra_output_at_1280x800`).
+
+### Setting, commands, live packet
+
+`settings.json` key `outputs` (absent = one output, as before): a list of 1..3 `{name, display, mode, size}`; entry 0 is the main
+window, entries 1 and 2 the extra windows. `name` 1..40 characters (default "main", "output 2", "output 3"); `display` a display
+index (0..15), a display name, or null; `mode` `fullscreen` (borderless and floating on that display) or `windowed` (default);
+`size` [w, h] (160..7680 x 90..4320) or null (1280 x 720 for a window). Entry 0's `display` and `mode` apply when set and neither
+`--monitor` nor `--windowed` is given; null keeps the old behaviour (the remembered window and display). An extra full screen output
+with no display goes to the display with its own number (output 2 on display 1, output 3 on display 2). `program_size` [w, h] is
+used when `--program-size` is not given on the command line. A hidden (`--hidden`) run opens every window hidden and unfocused,
+never full screen.
+
+Commands (engine queue; a bad one is rejected into `errors`, nothing changes):
+
+| cmd | fields | effect |
+|---|---|---|
+| `output_add` | `name?`, `display?`, `mode?`, `size?` | adds an output (at most 3); a window opens at once |
+| `output_remove` | `index` (1..2) | closes that window at once and removes that output's mapping too (the outputs after it move down with their surfaces); output 0 (the main window) cannot be removed |
+| `output_set` | `index` and at least one of `name`, `display`, `mode`, `size` | an extra window is closed and reopened at once; for output 0 only `name` is live, the rest waits for the next start |
+| `output_span` | `overlap` (number), `unit?` `px` (default) or `pct` (of a projector's width, 0..50), `outputs?` 2..3 (default the number configured, at least 2), `program_size?` `"auto"` (default) or [w, h] or null (leave it) | the span helper, below |
+
+Every accepted command sets the live notice `{seq, msg, effect: "live" | "next_start", index}`; `effect` says whether it took
+effect now. Without a running app that can open windows (tests, a failed mapping start) every change says `next_start`.
+
+The span helper: N projectors side by side showing one wide picture, each pair overlapping by `overlap` pixels of each projector.
+Wall width W = sum of the widths - (N - 1) * overlap. Output i gets ONE full-frame surface ("Span i") whose source is `rect`
+[x_i / W, 0, w_i / W, 1] with x_i = sum of (w_j - overlap) for j < i, and an edge blend of `overlap` px on its shared edges (gamma
+2.2, lift 0; the other edges' bands cleared): the overlap strip shows the same part of the picture on both projectors and the two
+ramps add up to one. Missing outputs are added (full screen). One mapping undo step per output. `program_size: "auto"` saves a
+program size with the wall's aspect at 720 lines (two 1280 x 800 with 10 % overlap: 2188 x 720; two 1280 x 720 with none:
+2560 x 720). The program size takes effect at the next start (the notice says so and names both sizes); everything else is live.
+
+Live packet `outputs`:
+
+```
+{"config": [{name, display, mode, size}],             the outputs in use (the setting, or the one default)
+ "windows": [{index, name, open, parked, size: [w, h], display, mode, path}],   path: direct | mapped | stretch | fallback | skip | null
+ "max": 3,
+ "program": {"current": [w, h], "saved": [w, h] | null, "restart": bool},       restart: a saved size waits for the next start
+ "notice": null | {seq, msg, effect: "live" | "next_start", index}}
+```
+
+The live key `mapping` gains `windows: [{window, output, size}]` (window k shows output k). `windows` is empty with one window.
+The assistant may not send any output command.
+
+### Not verified on real hardware (one display here)
+
+Everything above ran with hidden windows on one display. Not verified: full screen placement of an extra window on a real second
+and third display; that only the main window waits for vsync with two real displays (tearing or judder on the extra projector if
+the two displays run at different refresh rates: the loop runs at the main display's rate); parking and return of an extra window
+on a real unplug; two projectors of the same model telling their windows apart after Windows renumbers the displays; the edge blend
+across a real overlap (gamma, lift and the overlap width against the real throw); keys and the help overlay in an extra window that
+really has the focus; the cost of real swaps on two displays. A five-minute checklist for the owner is in the final report of the
+change and here:
+
+1. Connect both projectors, set Windows to "Extend". Start `python -m stage --monitor 1`; in the panel send
+   `{"cmd": "output_span", "overlap": 10, "unit": "pct"}`. Restart Stage (the notice asks for it, for the wide program size).
+2. Projector 2 shows a borderless window; both show one picture. Turn on GRID (`surf grid on`): the grid's lines must run straight
+   from one projector into the other. Adjust the projectors (or `output_span` with another overlap) until the overlap strip
+   lines up.
+3. Pattern WHITE: the overlap strip must not be brighter than the rest; if it is, raise `gamma` on both shared edges
+   (`surf blend edge=right output=0 gamma=...`, `edge=left output=1`); pattern BLACK: match the black with `lift`.
+4. Play a clip: no tear line or stutter on projector 2. Press B, F and H with the mouse on each projector's window: blackout and
+   freeze cover both; H shows the list only on the window you pressed it in.
+5. Unplug projector 2's cable: only its window parks (the console says so); plug it back: it returns on its own display. Do the
+   same with projector 1's.
+
+## OSC in and out (`stage/osc.py`, built 2026-12-06)
+
+Standard library only; OSC 1.0 messages and bundles are encoded and decoded in the module (tested against the specification's
+example byte strings). Bundles are flattened in order and applied as they arrive (time tags are ignored). Indexes (deck, layer,
+column) count from 0, as everywhere in the engine. A trigger address fires on a message with no argument or a non-zero first
+argument; 0 is a button release (TouchOSC and most surfaces send 1 on press and 0 on release) and is ignored.
+
+**OSC in** (off by default; `--osc-in PORT` for one run, not saved; or the setting). It binds 127.0.0.1 unless `in_host` says
+otherwise (0.0.0.0 = every interface: anyone on the network can drive the show, and a line says so). A thread owns the socket,
+decodes, maps addresses to the engine's own commands and hands them to `engine.submit`, so every engine rule applies and nothing
+runs on the render thread. Malformed packets and unknown addresses are counted (`dropped`) and dropped. `/stage/set/...` values are
+coalesced per path (the latest wins, flushed at most 60 times a second) and every command passes a token bucket (500 a second, 200
+at once; the rest is counted in `limited`).
+
+| address | arguments | engine command |
+|---|---|---|
+| `/stage/set/<control path>` | one number, or T / F | `set {path, value}`, e.g. `/stage/set/layer/2/opacity 0.5` |
+| `/stage/go` | none, a unit word, or 1 / 0 | `go` (`unit` when given: now, beat, bar, 4bars, phrase) |
+| `/stage/cancel` | trigger | `cancel` |
+| `/stage/cue/column` | `n` [`deck`] | `cue_column {deck: deck or the current deck, column: n}` |
+| `/stage/cue/column/<n>` | trigger | the same, for buttons |
+| `/stage/launch/<deck>/<layer>/<column>` | trigger, or a unit word | `launch_cell` |
+| `/stage/tap` | trigger | `tap` |
+| `/stage/resync` | trigger | `resync` |
+| `/stage/blackout` | 1 / 0, T / F, or none (toggle) | `blackout {op: on | off | toggle}` |
+| `/stage/freeze` | 1 / 0, T / F, or none (toggle) | `freeze {op: on | off | toggle}` |
+| `/stage/bpm` | one number | `bpm {value}` |
+
+**OSC out** (off by default; `out_host`, `out_port`, `out_rate` 1..60 bundles a second, default 30). A thread reads the live packet
+and sends one bundle per tick:
+
+| address | when | value |
+|---|---|---|
+| `/stage/beat` | once per new beat | int, the beat number from 0 |
+| `/stage/bar` | once per new bar (4 beats) | int, the bar number from 0 |
+| `/stage/clock/beat`, `/stage/clock/beat_phase`, `/stage/clock/bar_phase`, `/stage/clock/bpm` | every bundle | float |
+| `/stage/audio/level`, `low`, `mid`, `high`, `kick`, `snare`, `hat` | every bundle | float 0..1 |
+| `/stage/audio/bands` | every bundle | 8 floats, 40 Hz to 16 kHz |
+| `/stage/layer/<i>/opacity` | every bundle | float, each layer's opacity fader |
+| `/stage/master` | every bundle | float, the master fader |
+
+Setting `osc` in `settings.json`: `{in_enabled: false, in_host: "127.0.0.1", in_port: 9000, out_enabled: false, out_host:
+"127.0.0.1", out_port: 9001, out_rate: 30}` (a bad value falls back to its default). Command `{"cmd": "osc_settings", <any of those
+keys>}`: validated all together (a bad or unknown key changes nothing and is rejected into `errors`), saved, and applied at once
+(sockets and threads restarted as needed). The assistant may not send it.
+
+Live packet `osc`:
+
+```
+{"enabled": bool,                                         in or out is on
+ "in":  {enabled, host, port, listening, received, dropped, limited, last_address, error},
+ "out": {enabled, host, port, rate, sending, sent, error}}
+```
+
+`received` counts messages (a bundle counts each message in it, a packet that does not decode counts once), `dropped` the
+malformed and unknown ones, `error` is text (a busy port) or null.
+
+## Live sources, GO and the launch unit (wired 2026-12-06)
+
+**Live sources** (`stage/sources/`, wired in `stage/app.py`). A Spout sender or a camera sits in a grid cell like a clip, with the
+id `live:spout:<sender name>` or `live:camera:<index or name>` (at most 64 characters in all).
+
+- The compositor and the rest of the pipeline get `SourceCache(ClipCache(...), ctx)`; ids that start with `live:` go to a source, the
+  rest to the clip cache. `resolve_path` returns a live id itself (never a library lookup). A live id is never added to
+  `engine.clip_paths` and never looked up in the library (`request_path`, `refresh_paths`, show load and `slot_set` all skip it).
+- Command `{"cmd": "slot_from_source", deck, layer, column, source_id}`: `submit` (the HTTP thread) parses the id with
+  `stage.sources.parse` and rewrites the command into a `slot_set` whose clip is `clip_dict(source_id)`; `g`, `target` and `adjust` carry
+  over. An id that does not parse stays a `slot_from_source` and is rejected on the render thread with the parser's reason (the errors
+  list names it `slot_from_source`). The assistant may use it only for an id `engine.list_sources()` reports now (Spout senders; it never
+  probes cameras) and only when that row is `ok`.
+- `GET /api/sources` -> `{"sources": [{id, name, kind: "spout" | "camera", size: [w, h], ok, reason?}]}`. The default lists Spout
+  senders only (a shared-memory read, no device is opened). `?cameras=1` adds the cameras: probing opens each device (seconds, and it
+  lights the camera LED), so it runs at most once every 30 s (the package's cache) and one listing at a time; a camera a running source
+  already holds is listed as ok with size [0, 0]. `id` is null and `reason` says why for a sender whose name cannot be an id (too long,
+  control characters); `reason` is also given for a sender that has no picture yet. Computed on the HTTP thread, never the render thread.
+- Health (`live.health`) gains `live_sources`: one `info()` dict per open source, `{id, kind, size, mode, frames_received, service_ms,
+  state: loading | ready | failed, error, warning, detail, frames_ready, retries, retry_in}`, at most 8.
+- Fallback loop: a live draw with no frame yet (state loading, or never asked) is skipped like a loading clip: not replaced, not an
+  issue. A camera that never opened counts as failed after two tries (`camera not found, retrying`; it keeps retrying), so the fallback
+  takes over. A source refused only because 8 are open is asked again once there is room. A failed source is listed in `clip_issues` with a reason (`sender not found`, `camera lost`, else `live source failed: ...`) and
+  is replaced by the fallback clip when one is set, like a clip whose file is gone.
+
+**GO and a held timeline section.** `go` launches what is cued (if anything) and also releases a held section when the timeline is
+playing and holding. `tl_hold_release` stays. A GO sent when nothing is holding does nothing to the timeline, and nothing is remembered
+for a hold met later.
+
+**Launch unit.** Persisted engine setting `launch_unit` (any of `stage.clock.LAUNCH_UNITS`, default `bar`, in `settings.json`;
+clip and column overrides: see "Clip and layer launch options"). Set with
+`{"cmd": "settings", "launch_unit": "phrase"}` (`fallback_clip` may be in the same command; everything is validated before anything is
+applied), read in the live packet as `settings: {fallback_clip, launch_unit}`. A `go`, `launch_cell` or `stop_layer` that carries no `unit`
+uses it; one that carries a `unit` keeps its own. The output window's Space key now sends `go` with no unit (Enter still sends
+`unit: "now"`). MIDI: the `launch_unit` setting of `midi_settings` also accepts `"panel"` ("follow panel"): the launch actions then send no
+unit and the engine's setting decides; the default stays `"bar"`. The panel should send the settings command when its selector changes.
+
+## Clip and layer launch options (built 2026-12-06)
+
+Measured against Resolume Arena 7.29 (`research/resolume_blackbox_study_2026-12-06.md` sections 2 to 6,
+`research/resolume_7_29_vs_stage_2026-12-06.md`). Stage copies Arena where the behaviour is useful and keeps its own design
+where it is better (beat-locked transitions by default, cue then GO, every control drivable, LIVE / NEXT, scoped undo).
+Tests: `tests/stage/test_stage_launch_options.py`. Every new field is validated in `model.py` (an unknown value is refused
+with a message naming it), saved in the show file (a file without it loads the default, so old shows load unchanged),
+undoable with its owner (slot, layer or column), staged by NEXT like the other options of its owner, and present in
+`/api/structure` (it is part of `Composition.to_json()`).
+
+### 1. Play modes (`slot_opts {deck, layer, column, play}`)
+
+`play`: `loop` (default) | `bounce` | `random` | `once_clear` | `once_hold`. The slot's `direction` still says which way the
+playhead starts (`backward` starts at the last frame); the old `direction: "bounce"` still means bounce when `play` is `loop`.
+For a beat-synced clip the loop length is the clip's beats times the sync factor (half 2, double 0.5) divided by the rate
+(section 5), counted on the beat clock, so:
+
+- `loop`: as before; the loop restarts exactly on its beat.
+- `bounce`: a triangle; each leg is one loop length (a 4 beat clip goes forward over 4 beats, back over the next 4), so the
+  turnarounds land on the beat. (Arena: 2 s per leg for a 2 s clip.)
+- `random`: plays normally until a loop boundary; at each boundary the playhead jumps by a whole number of clip beats (one
+  of `round(beats)` places, at least one), chosen by a hash of the transport's seed, the slot uid and the loop number, so the
+  jumps are repeatable for a seed and the picture stays on the beat grid. Arena jumps more often (about every half loop);
+  Stage jumps only on loop boundaries so a jump is always a downbeat.
+- `once_hold`: plays one loop and holds the frame it ended on (the last frame forward, the first backward); the layer keeps
+  playing it. A `restart` onset action, or relaunching the cell, plays it again.
+- `once_clear`: plays one loop, then the layer clears through the layer's transition (never the clip's own one), on the frame
+  the loop ends (a synced clip ends on its beat).
+
+Composition: speed and onset actions move the playhead as before (a once clip is finished when one loop length has been played
+in either direction); a resync realigns `loop`, `bounce` and `random` clips to the clock, and leaves a once clip where it is (what
+it has played does not change). Free clips do the same in seconds. The preview shows once clips holding their last frame.
+
+### 2. Launch units and overrides
+
+One list for the whole program, `stage.clock.LAUNCH_UNITS` = `now, beat, quarter, half, bar, 2bars, 4bars, 8bars, phrase`
+(`quarter` and `half` are a quarter and half of the clock's bar, so one and two beats in 4/4). Every grid shares one origin
+(beat 0), as measured in Arena: a launch fires on the next line of its grid, never the nearest. `clock.unit_beats(unit,
+beats_per_bar, phrase_beats)` gives a unit's length; `Clock.next_boundary` / `beats_until` take every grid unit. The engine's
+`settings.launch_unit`, MIDI's `midi_settings.launch_unit` (plus `panel`), `GET /api/meta` `units` and the assistant all read
+this list.
+
+Overrides: `slot_opts {..., launch_unit: <unit> | null}` on a clip and `column_set {deck, column, launch_unit: <unit> | null}`
+on a column (new model command, LIVE only, undo scope the column; `null` follows the next level). A `launch_cell` or `go` that
+carries no `unit` resolves each cell: the clip's unit, else its column's, else the global setting (`Transport.launch_unit`,
+which the engine keeps equal to `settings.launch_unit`; `Transport.resolve_unit(deck, layer, column, unit)`). A command that
+carries a `unit` keeps it (so Enter and timeline events are unchanged). For the overrides to apply, the panel must send
+launches without `unit` (the global selector is the `settings` command). `go` with no unit schedules each cued cell on its
+own resolved line, so one clip of a column can wait for a longer line than the rest. `stop_layer` with no unit uses the
+global setting. Structure: a deck has `column_opts: {"<column>": {"launch_unit": ...}}` (only columns with a non-default
+option), a slot has `launch_unit`. `column_remove` shifts the options of the columns after it.
+
+### 3. Transition length in seconds, per-clip transition
+
+A transition is `{kind, beats, unit: "beats" | "seconds", seconds, soft, x, y}`; `unit` defaults to `beats` (Stage's
+default, the length follows the tempo) and `seconds` (0..60, default 1) makes it tempo independent, as Arena's is (0..10 s
+there). Both lengths are kept, so the panel can switch the unit without losing either. A seconds transition counts frame time
+`dt`; the time since a late launch line is converted at the current tempo. Progress is linear, as in Arena.
+
+Per clip: `slot_opts {..., transition: {...} | null}`. A launch uses the launch command's transition, else the clip's, else
+the layer's. A stop and a `once_clear` end use the layer's.
+
+### 4. Transition progress as a driver source
+
+Driver kind `transition` (`drivers.KINDS`): `{kind: "transition", source: "layer" | "comp", shape: "ramp" | "peak", mode, ...}`
+(default spec: layer, peak). `layer` reads the transition running on the layer that owns the control (layer, clip, effect
+and selection controls of that layer); `comp` reads the most recent column launch: the least advanced of the running
+transitions of the layers that launch started, so it reaches 1 when the last of them ends. A column launch is a `go` whose
+cued cells are all from one column (a single-cell launch, a timeline cue and `launch_cell` are not). Both read 0 while nothing
+runs. `ramp` is the progress, `peak` is `1 - |2p - 1|` (strongest half way, 0 at both ends). The transport publishes the
+signals `transition` (per layer) and `comp_transition` before any control is evaluated, so comp controls (master, crossfade,
+macros) can follow a column launch. `GET /api/meta` `drivers.transition_sources` and `drivers.transition_shapes`.
+Example, a blur that peaks mid-transition: `driver_add {path: "layer/0/fx/0/amount", spec: {kind: "transition", shape:
+"peak", mode: "range", lo: 0, hi: 1}}`. Not added: the crossfader position as a source (the crossfader is already a control
+and can be driven, not read).
+
+### 5. In / out points and rate
+
+`slot_opts {..., loop_in, loop_out}` (shares of the clip, 0..1, in before out with at least one frame between them) or
+`in_beats`, `out_beats` (clip beats, converted to shares; giving both spellings of one point is refused). The loop runs
+between them and starts at `loop_in` (at `loop_out` backward). Beats per loop scale with the window and the picture keeps
+its speed: a window of 2 of a 4 beat clip's beats loops every 2 clock beats (times the sync factor, divided by the rate), so a
+window that is a whole number of beats stays on the beat; `in_beats` / `out_beats` are the easy way to get one. Bounce
+turns at the window's ends, random jumps land on whole beats inside the window, once modes end at the window's end.
+`rate` (0.1..8, default 1) multiplies the clip's speed: a free clip plays at exactly that rate (0.1x to 8x); a synced clip
+uses the nearest power of two from 1/8 to 8 (`transport.effective_rate`), so its loop still divides the bar (sync half and
+double are the 0.5 and 2 cases). The drivable `speed` control (-4..4) multiplies on top. A broken window in a file loads as
+the whole clip.
+
+### 6. Trigger style
+
+`slot_opts {..., trigger: "normal" | "toggle" | "gate"}` and `launch_cell {..., op: "down" | "up"}` (no `op` = down).
+`normal`: a launch replaces what plays (as before); `up` does nothing. `toggle`: launching the clip that is playing stops the
+layer on the launch's unit; pressing again while that stop (or a launch of this cell) waits takes it back. `gate` (Arena's
+Piano): `down` launches on the unit, `up` stops the layer at once through its transition, or takes back a launch that has not
+fired yet; an `up` for a gate clip that is not playing changes nothing. MIDI: a pad bound to `launch_cell:<l>:<c>` or
+`grid_pad:<n>` in `momentary` mode sends `op: "down"` on press and `op: "up"` on release (trigger mode, the default, sends a
+plain launch on the press only). The output-window number keys cue columns, not cells, so they have no gate role.
+
+**What the panel must send for a grid cell:** on pointer down `{"cmd": "launch_cell", deck, layer, column, "op": "down"}`
+(no `unit`, so clip and column overrides apply), and on pointer up, pointer cancel, or the pointer leaving the cell
+`{"cmd": "launch_cell", deck, layer, column, "op": "up"}`, for every cell (normal and toggle clips ignore the up, so the panel
+does not need to know the style). Keyboard on a focused cell: keydown (not repeat) = down, keyup = up.
+
+### 7. Layer options and tempo
+
+`layer_set {layer, ignore_column: bool, fader_start: bool}`: `ignore_column` makes a column launch skip the layer (`cue_column`
+leaves it out, so `go` does not touch it, and a timeline column cue skips it); a single-cell launch still works.
+`fader_start`: when the layer's opacity base value (the fader, not a driven value) rises from 0, its clip restarts from its
+start on that frame (Arena: Fader Start). Both are staged by NEXT with the rest of the layer.
+
+Tempo: `BPM_MAX` is 500 (Arena's range); tap tempo still ignores taps closer than 0.2 s (so taps top out at 300 bpm, a
+higher tempo is typed or set). Engine commands `tempo_pause` and `tempo_resume` (`Clock.pause()` / `resume()`): the internal
+beat holds, so synced clips, beat drivers, motions and pending launches wait; free clips keep running on frame time; resume
+carries on from the same beat with no epoch change (no jump for the transport). An active MIDI clock or Link session keeps
+driving the beat. Live packet `clock.paused`; `ClockState.paused`.
+
+### 8. Autopilot (deterministic, per layer)
+
+`layer_set {layer, autopilot: {action: "off" | "next" | "prev" | "random" | "first", after: 1..256, unit: "loops" | "bars"}}`
+(default off, 4, loops; a partial object changes only the keys it names) and per clip `slot_opts {..., autopilot: {...} |
+null}` (null follows the layer; `action: "off"` holds that clip). Global switch: engine command `autopilot {on: bool}`, live
+packet `autopilot: {on}`; it is off at every start and after a show load, and is never saved, so it never runs unless switched
+on. When the playing clip is within one launch unit of having played `after` loops (counted on its playhead, so speed and rate
+count) or `after` bars since its launch line, the transport schedules the next / previous (wrapping) / random other / first
+filled cell of that layer's row in the same deck, on the first line of that cell's resolved launch unit at or after the end.
+It shows as a pending launch with a countdown. A layer that already has a launch waiting is left alone (a hand launch wins),
+each play schedules once, random uses the transport's seeded generator. Switching the autopilot off takes back the
+launches it scheduled (never a hand launch), and a resync keeps the bars a clip has played and plans its launch again on
+the new grid. Effect layers and transient clips are never advanced.
+The assistant may send `autopilot {on: true}` only when the operator's own request asks for the autopilot (its command table
+says so, and the code rejects it otherwise: `assistant.asks_for_autopilot`).
+
+### Where Stage deliberately differs from Arena
+
+- Transition length stays in beats by default (Arena: seconds only, default 0 s); seconds are an option.
+- Random play jumps only on loop boundaries and only by whole beats (Arena jumps about every half loop).
+- A synced clip's rate snaps to powers of two (Arena's BPM-sync speed is free 0..16, which drifts off the bar).
+- `once_clear` uses the layer's transition; Arena's "away" modes (restart / continue / relative) are not copied: the API study
+  saw no difference between them.
+- Clip target (active / own / free layer) and the composition and column autopilots are not built; the layer autopilot covers
+  the one-performer case.
+- An explicit `unit` on a launch command wins over the clip and column overrides (Arena has no per-launch unit).
+
+### Panel contract (for `stage/panel/`, not built here)
+
+- `GET /api/meta`: `units` (the nine launch units), `play_modes`, `transition_units`, `triggers`, `trigger_ops`, `rate`
+  [min, max], `drivers.kinds.transition` (default spec), `drivers.transition_sources`, `drivers.transition_shapes`.
+- `GET /api/structure`: each slot has `play`, `launch_unit`, `transition`, `loop_in`, `loop_out`, `rate`, `trigger`, `autopilot`;
+  each layer has `ignore_column`, `fader_start`, `autopilot`, and its `transition` has `unit` and `seconds`; each deck has
+  `column_opts`. The `next` section's layers carry the layer options too.
+- Live packet: `clock.paused`, `autopilot.on`, `settings.launch_unit` (any of the nine units).
+- Clip panel: a play mode selector; a launch unit selector with "follow column / global" (null); a transition override
+  ("layer's" = null, else kind, length and a beats / seconds switch); an in / out range (send `in_beats` / `out_beats` when
+  snapping to beats); rate (0.1..8, show the snapped value for synced clips from `transport.effective_rate`'s rule); trigger
+  style; autopilot override. All through `slot_opts`, one gesture id per drag.
+- Layer panel: Ignore column and Fader start switches, the autopilot (action, after, loops / bars) via `layer_set`.
+- Column header: a launch unit menu via `column_set` (LIVE only: do not send `adjust: "next"`).
+- Middle bar: the Launch on selector lists the nine units (send `settings`); an AUTOPILOT on / off switch (`autopilot`);
+  PAUSE / RESUME next to TAP (`tempo_pause` / `tempo_resume`); a BPM field up to 500.
+- Grid cells: `op` down / up as in section 6, and send launches without `unit`.
+
+Plan fields added for the renderer (all optional to a reader): each live layer entry has `values` (the layer's evaluated
+controls, including `key_threshold` / `key_soft`), each preview layer `values` (peeked); every draw has `gen` (a generator
+slot's evaluated controls, `{}` for a clip; peeked in the preview); the plan has `comp_fx` (the composition's effect chain,
+evaluated like a layer's) and `audio: {level, bands: [8]}`. The live packet's `values` also covers `comp/fx/<i>/...` always and
+`clip/<d>/<l>/<c>/gen/<ctl>` for the selected generator clip.
+
+**Moving a timeline block to another layer.** `tl_move {id, layer: <layer uid>, beat?, slot?}`: a block that references a grid slot and
+moves to a different layer becomes an own-clip block carrying that slot's clip (the transport plays it through `launch_clip`), unless the
+command also gives a `slot` uid that sits on the target layer, which the block then uses. A `slot` that is not on the target layer, or no
+longer exists, is an error and nothing changes. One undo step.
+
+**Encoder probe.** Each start of the recorder used to launch ffmpeg three times in a row (NVENC, x264, Media Foundation), at below-normal
+priority, and keep the answer only in memory. Each launch is a whole process start of a 100 MB full build (2 to 7 s on this machine, more
+under load), so a start could take 14 to 26 s. The probes now run together, at normal priority, a probe that outlives its limit is killed,
+and an answer that includes NVENC is kept in `<state_dir>/recordings/.encoders.json` keyed by the ffmpeg path, size and modification time
+(an answer without NVENC is never kept: a transient failure must not pin the show to the CPU). `loopkit.encode.find_ffmpeg` probes with a
+60 s limit, retries a timeout once and keeps its answer for the process.
+
+## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
+
+What exists is after the Resolume study in `research/` (lists and parameter ranges only); every shader is written from
+published maths (W3C Compositing and Blending Level 1, separable gaussian, Rec. 709 luma, Rodrigues rotation, Gustavson's
+simplex noise). Tests: `tests/stage/test_stage_effects.py` (pixels on a hidden GL context), plus rows in
+`test_stage_render.py`, `test_stage_model.py`, `test_stage_engine.py`, `test_stage_assistant.py`. Sheets:
+`test_frames/stage/blends.png`, `effects.png`, `effect_layers.png` (comp chain rows), `generators.png`, `depth.png`. Cost:
+`python -m stage.render.bench_fx`.
+
+**Blends** (`effects.BLENDS`, 17): the six before, then `darken`, `subtract`, `overlay`, `soft_light`, `hard_light`,
+`color_dodge`, `color_burn`, `exclusion`, `linear_burn` (W3C separable formulas; the layer's own colour is un-premultiplied,
+composited source-over with its coverage, then mixed in by opacity; the layer key is coverage, so it applies), and
+`luma_key` / `luma_key_inv` (the layer's dark / bright parts turn see-through: coverage times a smoothstep of the layer's
+encoded Rec. 709 luma). The luma keys read two layer controls, `layer/<i>/key_threshold` (0..1, 0.15) and
+`layer/<i>/key_soft` (0..1, 0.1), from the plan's optional layer `values` (defaults when absent).
+`effects.KEY_BLENDS` names the blends that use them (`meta()["key_blends"]`): the panel shows the two sliders only then.
+
+**Mix and bypass.** Every effect has `mix` (0..1, default 1, drivable): the result is mixed into the input by mix times
+the selection. Effects that had their own `mix` (kaleidoscope, flights) keep it in place; the rest got it last. mix 0 runs
+no pass. Bypass is the existing `fx_set {target, index, enabled}`: a disabled effect is not in the plan and runs no pass.
+
+**Composition effect chain.** `Composition.effects`, saved in the show file as `effects` (an older file has none). Target
+`comp` in `fx_add`, `fx_remove`, `fx_move`, `fx_set`, `fx_select` (`{"cmd": "fx_add", "target": "comp", "type": "glow"}`);
+control paths `comp/fx/<i>/<ctl>` and `comp/fx/<i>/sel/<ctl>` work with `set` and the driver commands, are undo steps
+(unlike `comp/master`), and ignore the NEXT adjust target (the comp chain is always LIVE). Up to `model.MAX_EFFECTS` (8).
+The plan carries it as an optional top-level `comp_fx` (the same list shape as a layer's `effects`); the compositor runs
+it on the finished mix, before the output stage (master, soft highlights, dither) and before the flash limiter, on the
+output and the preview alike. A depth selection on it acts as the whole picture (no clip).
+
+**New effects** (37 effects in all; controls in `effects.EFFECTS`): `blur` (separable gaussian; sigma = radius x 6 % of the
+height; at most 3 px it runs at full size, above that at 1/2, 1/4 or 1/8 size), `blur_dir`, `blur_radial` (zoom blur,
+streaks away from its centre), `posterize`, `threshold`, `solarize`, `color` (hue, saturation, brightness, contrast),
+`wave` (sine displacement on both axes; drive `phase` with a beat LFO to ride the beat), `tile` (repeat, optionally
+mirrored), `infinite_zoom` (feedback through the trails pool: the last output shrunk toward a centre and lightened under
+the picture), `kaleido_polar` (rings and mirrored slices), `vignette`, `duotone` (two colours as r, g, b controls),
+`chroma_key` (a hue band becomes transparent, with spill), `palette` (luma through up to five colours, `shift` cycles).
+Already present and kept: edge detect (`edges`), pixelate, RGB shift (`rgb_split`), the angular kaleidoscope. Threshold,
+solarize and invert flashing stays behind the output flash limiter (tested at 5 and 12 Hz, also on the comp chain).
+
+**Generators** (`effects.GENERATORS`, 10): `solid`, `gradient`, `radial`, `noise` (value or simplex fbm), `tunnel_lines`,
+`rings`, `grid`, `stripes` (stripes or checker), `starfield`, `spectrum` (bars or a line from the sound packet). A slot holds
+one with the clip id `gen:<name>`; the compositor draws it with its own shader (no clip cache, no file, never in
+`clip_paths`, never a clip issue, never pinned), with the clip's transform, transitions, effects and blend; motions are
+ignored. Controls: `clip/<d>/<l>/<c>/gen/<ctl>` (`ClipSlot.gen`, saved as `gen` in the slot), drivable; `speed` is cycles
+per 4 beats, integrated by the compositor. Plan: each draw may carry `gen: {controls}` (defaults when absent) and the plan
+an optional `audio: {level, bands: [8]}` (zeros when absent). Engine command `slot_from_generator {deck, layer, column,
+generator}` is rewritten on the submitting thread into `slot_set` with `effects.gen_clip(name)` (as `slot_from_source` is);
+an unknown name is rejected under its own name.
+
+**Depth selection.** Selection kind `depth` (`near` 1, `far` 0.5, `soft` 0.05, `invert`): selects depths from far to near
+(1 = near). The compositor finds the map through `resolve_depth(clip_id)` (default `render.compositor.SidecarDepth`: the
+sidecar beside the clip's video, read once, through `loopkit.library.control_map_paths`), loads it with the clip cache as
+`<clip_id>#depth`, samples its green channel frame-locked with the clip, placed by the draw's own transform. `app.clip_ids`
+pins the maps a plan uses (`render.compositor.depth_ids`). No map, a failed map, a generator, a clip with a motion (layer
+level), an effect layer or the comp chain: the selection acts as `all` and the reason is in `Compositor.stats()
+["depth_issues"]` (`[{clip_id, reason}]`, at most 8); a map still loading acts as `all` quietly.
+
+**Cost** (GTX 1650 Ti, 1080p, flash limiter on, `stage.render.bench_fx`): 8 layers with typical effects 9.0 ms mean,
+10.6 ms p95; with a comp chain of blur and palette 10.3 / 11.8 ms. Single effects on a 1080p layer: blur 0.6 (small) to
+1.7 ms, directional blur 1.9, zoom blur 3.1, polar kaleidoscope 2.0, tile 1.8, wave 1.1, infinite zoom 0.9, the rest under
+0.7 ms.
+
+### Panel contract for the additions
+
+- `GET /api/meta` (`effects.meta()`): `blends` (17, in order), `key_blends` (show `key_threshold` / `key_soft` sliders, paths
+  `layer/<i>/key_threshold`, `layer/<i>/key_soft`, only for these), `effects` (every one now lists `mix`), `selections`
+  (now with `depth`; offer it on clips, and say "needs a clip with a depth map" when `live.health`/the compositor reports a
+  depth issue), `generators` (`{name: {label, id: "gen:<name>", params}}`: list them in the Sources tab; dropping one on a
+  cell sends `{"cmd": "slot_from_generator", "deck", "layer", "column", "generator": name}`), `effect_targets`
+  (`["comp", "layer/<i>", "clip/<deck>/<layer>/<column>"]`).
+- Comp chain: a COMPOSITION EFFECTS strip (for example next to the master) using the same effect editor with target
+  `comp`; values at `comp/fx/<i>/...`; the structure's top level has `effects` (the comp chain, same shape as a layer's).
+- Generator slots: the Clip panel shows the `gen` bank (structure `slots[...].gen`) under a GENERATOR heading, paths
+  `clip/<d>/<l>/<c>/gen/<ctl>`; the cell has no thumbnail (draw the generator's label).
+- The engine's live `values` packet does not yet include `comp/fx/...`, `layer/<i>/key_*` or `.../gen/...` paths (engine
+  work, not done here); until then the panel reads their base values from the structure.
+
+### Transport lines this needs (`stage/transport.py`, owned elsewhere; every field is optional and today's plan works)
+
+- Layer values for the luma keys, in `tick` `layers.append(dict(...))`: add `values=lv` (and in `_preview_layer`:
+  `values=layer_now.bank.peek()`).
+- Comp chain, in the `tick` return: `comp_fx=self._effects(self.comp.effects, dt, sig)`.
+- Generators, in `_layer_draws` `out.append(dict(...))`: `gen=slot.gen_values(dt, dict(sig, clip_pos=play.position))`; in
+  `_preview_draw`: `gen=slot.gen_peek()`.
+- Sound for `spectrum`, in the `tick` return: `audio=dict(level=sig.get("level", 0.0), bands=[sig.get(f"band{i}", 0.0) for i in range(8)])`.

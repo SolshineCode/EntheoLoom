@@ -1,0 +1,89 @@
+{
+  "name": "ring_tunnel",
+  "title": "Ring Tunnel",
+  "family": "tunnel",
+  "description": "Flight down a tunnel of fine rings strung with beads, rails running along the walls. Rings take turns of the palette, the beads circle, and the vanishing point drifts on a slow figure of eight.",
+  "shader": "ring_tunnel.glsl",
+  "params": {
+    "speed": {
+      "kind": "rate",
+      "min": 1,
+      "max": 8,
+      "default": 2,
+      "doc": "rings passed per bar"
+    },
+    "density": {
+      "min": 1.5,
+      "max": 6.0,
+      "default": 3.5,
+      "doc": "rings per unit of depth"
+    },
+    "beads": {
+      "kind": "whole",
+      "min": 6,
+      "max": 48,
+      "default": 24,
+      "doc": "beads around each ring"
+    },
+    "spin": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.25,
+      "doc": "bead steps per bar"
+    },
+    "ring_w": {
+      "min": 0.005,
+      "max": 0.08,
+      "default": 0.025,
+      "doc": "ring half width as a fraction of the spacing (shown 0.8 to 4 pixels wide)"
+    },
+    "lattice": {
+      "min": 0.0,
+      "max": 0.8,
+      "default": 0.3,
+      "doc": "brightness of the rails along the walls"
+    },
+    "sway": {
+      "min": 0.0,
+      "max": 0.5,
+      "default": 0.22,
+      "doc": "drift of the vanishing point"
+    },
+    "pal_rate": {
+      "kind": "rate",
+      "min": -2,
+      "max": 2,
+      "default": 0.125,
+      "doc": "palette cycles per bar"
+    },
+    "rails": {
+      "kind": "whole",
+      "min": 0,
+      "max": 32,
+      "default": 12,
+      "doc": "rails along the walls"
+    }
+  },
+  "variation_axes": [
+    "beads",
+    "density",
+    "rails"
+  ],
+  "palette": "neon",
+  "beats": [
+    4,
+    8,
+    16
+  ],
+  "tags": [
+    "tunnel",
+    "rings",
+    "flight",
+    "beads"
+  ],
+  "transparent": true,
+  "feedback": false,
+  "supersample": 2,
+  "codec": "hap"
+}
