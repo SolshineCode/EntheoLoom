@@ -1399,3 +1399,28 @@ def test_a_column_is_a_whole_scene_layers_with_an_empty_cell_stop():
     t.go("now")
     plan = t.tick(1 / 60, clk(0.1), {})
     assert names(plan) == {0: ["a2"], 1: [], 2: ["c"]}, names(plan)
+
+
+def test_the_preview_is_the_picture_after_go_cued_clips_plus_layers_that_keep_playing():
+    """Cue one clip while other layers play: GO changes only that layer, so the preview shows the cued clip together
+    with the layers that will still be playing. Cue a whole column and the layers it leaves empty are not in the
+    preview, because GO stops them. With nothing cued the preview stays empty."""
+    def prev(plan):
+        return {l["layer"]: [d["name"] for d in l["draws"]] for l in plan["preview"]}
+    c, t = setup(cells=((0, 0, "a"), (1, 0, "b"), (2, 0, "c"), (0, 1, "a2")))
+    plan = launch(t, 0)
+    assert prev(plan) == {}, "nothing cued: nothing in the preview"
+    t.cue_cell(0, 0, 1)
+    plan = t.tick(1 / 60, clk(0.5), {})
+    assert prev(plan) == {0: ["a2"], 1: ["b"], 2: ["c"]}, prev(plan)
+    assert names(plan) == {0: ["a"], 1: ["b"], 2: ["c"]}, "the output is untouched until GO"
+    t.go("now")
+    after = t.tick(1 / 60, clk(0.6), {})
+    assert names(after) == {0: ["a2"], 1: ["b"], 2: ["c"]}, "and GO gives what the preview showed"
+    t.cue_column(0, 1)                                                    # a whole scene: layers 1 and 2 will stop
+    plan = t.tick(1 / 60, clk(0.7), {})
+    assert prev(plan) == {0: ["a2"]}, prev(plan)
+    c.apply(dict(cmd="layer_set", layer=2, ignore_column=True))
+    t.cue_column(0, 0)
+    plan = t.tick(1 / 60, clk(0.8), {})
+    assert prev(plan) == {0: ["a"], 1: ["b"], 2: ["c"]}, "a layer that ignores columns stays in the preview"

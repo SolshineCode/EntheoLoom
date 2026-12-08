@@ -879,7 +879,11 @@ class Transport:
             play = st.cur if st is not None else None
             slot = self._slot(play, i) if play is not None else None
             pend_slot = comp.pending_slot(slot.uid) if slot is not None else None
-            if comp.pending_layer(layer.uid) is None and pend_slot is None:
+            cue = self._cued.get(layer.uid)
+            if cue is not None and cue.stop:
+                continue                                                    # a cued column leaves this layer empty: GO stops it
+            keeps = bool(self._cued) and slot is not None                   # something is cued and GO leaves this layer playing
+            if comp.pending_layer(layer.uid) is None and pend_slot is None and not keeps:
                 continue
             draws = [self._preview_draw(pend_slot or slot, play.position, play.mphase, sig)] if slot is not None else []
             out[i] = self._preview_layer(i, layer, draws, sig)
