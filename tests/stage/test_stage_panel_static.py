@@ -853,7 +853,7 @@ def test_browser_preview_and_grid_show_every_pending_launch(browser, fresh):
     cells = page.locator(".cell:not(.empty)")
     page.locator(".cell[data-l='3']:not(.empty)").first.dblclick()
     assert wait_for(lambda: len(mock.transport.state()["pending_all"]) >= 2)
-    n_pending = sum(len(p["cells"]) for p in mock.transport.state()["pending_all"])
+    n_pending = sum(1 for p in mock.transport.state()["pending_all"] for c in p["cells"].values() if c is not None)   # a stop is not a cell
     page.wait_for_timeout(300)
     marked = page.locator(".cell.cued, .cell.pending").count()
     assert marked >= n_pending - 0 and marked >= 2, (marked, n_pending, mock.transport.state()["pending_all"])
