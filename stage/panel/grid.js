@@ -8,6 +8,7 @@ import { thumbInto, tint } from './thumbs.js';
 import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { addLayer, askRemoveColumn, moveLayer } from './actions.js';
 import * as cb from './clipboard.js';
+import { columnUnitGroup } from './layer_opts.js';
 
 const UNIT_WORDS = { beat: 'beat', bar: 'bar', '4bars': '4 bars', phrase: 'phrase' };
 const legend = () => 'Orange: playing. Blue: cued, goes live on GO. Dashed orange: counting down to go live. White: selected. Dimmed row: not showing on the output. Tap a number to cue a column, tap a clip to cue it at once, double-tap launches it '
@@ -104,7 +105,7 @@ function delegate(root) {
   });
   root.addEventListener('dragover', (e) => {
     const t = types(e), el = dropCell(e);
-    if (el && (t.includes('text/x-stage-clip') || t.includes('text/x-stage-source'))) { e.preventDefault(); el.classList.add('drop'); }
+    if (el && (t.includes('text/x-stage-clip') || t.includes('text/x-stage-source') || t.includes('text/x-stage-gen'))) { e.preventDefault(); el.classList.add('drop'); }
     else if (el && t.includes('text/x-stage-cell')) { e.preventDefault(); e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; el.classList.add('drop'); }
     else if (t.includes('text/x-stage-layer')) { const s = dropStrip(e); if (s) { e.preventDefault(); s.classList.add('drop'); } }
   });
@@ -135,10 +136,11 @@ function delegate(root) {
     }
     const id = e.dataTransfer.getData('text/x-stage-clip');
     const source = id ? '' : e.dataTransfer.getData('text/x-stage-source');
-    if (!id && !source) return;
+    const gen = id || source ? '' : e.dataTransfer.getData('text/x-stage-gen');        // a generator from the Sources tab (gen_list.js)
+    if (!id && !source && !gen) return;
     e.preventDefault();
     if (refuseFill(deck, l, c)) return;
-    cmd(source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: source } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: id });
+    cmd(gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: gen } : source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: source } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: id });
     select(l, [deck, l, c]);
   });
   // long press on a cell or a column number opens its menu (touch has no right button)
@@ -226,9 +228,12 @@ function cell(deck, l, c, slot) {
   if (slot) {
     // a live input has no thumbnail to fetch: it shows a LIVE tag, so the cell is not mistaken for a loop
     const live = slot.clip.id.startsWith('live:');
-    const img = live ? h('span', { class: 'livetag', text: 'LIVE', title: 'A live input: it shows what is being sent to Stage right now.' }) : h('img', { class: 'cthumb', alt: '', draggable: 'false' });
+    const gen = slot.clip.id.startsWith('gen:');           // a generator has no file and no thumbnail: a GEN tag and its name
+    const img = live ? h('span', { class: 'livetag', text: 'LIVE', title: 'A live input: it shows what is being sent to Stage right now.' })
+      : gen ? h('span', { class: 'livetag gentag', text: 'GEN', title: 'A generator: a picture made live, with no file. Its controls are in the Clip panel.' })
+        : h('img', { class: 'cthumb', alt: '', draggable: 'false' });
     el.style.background = tint(slot.clip.id);
-    if (!live) thumbInto(img, slot.clip.id);
+    if (!live && !gen) thumbInto(img, slot.clip.id);
     const menu = h('button', { type: 'button', class: 'cmenu', 'aria-label': 'Cell options', title: 'Options for this clip: copy, paste, clear, sync, direction', text: '⋮', 'data-act': 'cmenu', 'data-l': l, 'data-c': c });
     rec.head = h('i', { class: 'phead' });
     rec.pb = h('span', { class: 'pbadge', hidden: true, title: 'Counting down: this clip goes live when the countdown ends.' });
@@ -248,7 +253,7 @@ function cellClick(el, deck, l, c, slot, e) {
   cb.clearMulti();
   if (S.armed) {
     if (refuseFill(deck, l, c)) return;
-    cmd(S.armed.source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: S.armed.id } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: S.armed.id });
+    cmd(S.armed.gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: S.armed.id } : S.armed.source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: S.armed.id } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: S.armed.id });
     S.armed = null; emit('ui');
     select(l, [deck, l, c]);
     return;
@@ -257,10 +262,11 @@ function cellClick(el, deck, l, c, slot, e) {
   const key = l + ':' + c, now = performance.now();
   select(l, [deck, l, c]);
   if (lastTap.has(key) && now - lastTap.get(key) < 350) {
-    // the second tap: the cell launches on the middle bar's unit. The first tap has already cued it (cueing is only a preview),
+    // the second tap: the cell launches on its own launch step if it has one, else the column's, else the middle bar's (the
+    // engine's launch_unit setting, so no unit is named here). The first tap has already cued it (cueing is only a preview),
     // and that cue is simply what the launch replaces.
     lastTap.delete(key);
-    cmd(withTransition({ cmd: 'launch_cell', deck, layer: l, column: c, unit: S.ui.unit }));
+    cmd(withTransition({ cmd: 'launch_cell', deck, layer: l, column: c }));
   } else {
     lastTap.set(key, now);
     cmd({ cmd: 'cue_cell', deck, layer: l, column: c });          // at once: no waiting to see whether a second tap follows
@@ -296,7 +302,8 @@ function openColumnMenu(anchor, deck, c) {
   popover(anchor, h('div', { class: 'menu' },
     btn('Cue this column', done(() => cmd({ cmd: 'cue_column', deck, column: c })), '', { title: 'Cue every clip in this column, then press GO' }),
     btn('Add a column', done(() => cmd({ cmd: 'column_add', deck })), '', { title: 'Add an empty column at the right end' }),
-    btn('Remove column', done(() => askRemoveColumn(deck, c)), 'danger', { title: 'Delete this column and its clips. Asks first, Ctrl+Z brings it back' })));
+    btn('Remove column', done(() => askRemoveColumn(deck, c)), 'danger', { title: 'Delete this column and its clips. Asks first, Ctrl+Z brings it back' }),
+    columnUnitGroup(deck, c)));
 }
 
 // Why a layer does not show on the output right now, or '' when it does. The crossfader and opacity are judged from their

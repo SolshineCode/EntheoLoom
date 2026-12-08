@@ -369,7 +369,7 @@ def test_large_blurs_use_the_half_resolution_path(env):
     one(env, "centre", [fxe("blur", radius=0.15)], uid="bs")
     small = passes(env)
     one(env, "centre", [fxe("blur", radius=0.9)], uid="bl")
-    assert passes(env) == small + 1                                   # downsample + 2 blurs + upsample vs 2 + mix
+    assert passes(env) == small + 2               # halve (one level here) + 2 blurs + upsample vs 1 blur + blur and mix
 
 
 def test_directional_blur_streaks_along_its_angle(env):
@@ -388,9 +388,8 @@ def test_zoom_blur_streaks_toward_its_centre(env):
 
 def test_posterize_quantises_to_its_levels(env):
     out = one(env, "ramp", [fxe("posterize", levels=3)])
-    vals = np.unique(np.round(out[45, :, 0] * 2) / 2)
-    assert set(vals) <= {0.0, 0.5, 1.0} and len(vals) == 3
-    assert np.abs(out[45, :, 0] - np.round(out[45, :, 0] * 2) / 2).max() <= TOL
+    vals = np.unique(np.round(out[45, :, 0] * 255))                 # the output's own 8-bit values, not rounded to 1/2
+    assert len(vals) == 3 and np.abs(vals - np.array([0, 127.5, 255])).max() <= 1.0, vals
 
 
 def test_threshold_and_solarize(env):
@@ -685,3 +684,358 @@ def test_depth_selection_on_the_real_bead_city_clip(ctx):
         comp.release()
         cache.release()
         loader.close()
+
+
+# ================================================================ 7. review findings (round 3), renderer
+def _gen_shot(env, name, vals, beat=0.0, comp=None, uid=None, **dv):
+    p = plan(layer([gdraw(name, vals, **dv)], uid=uid or ("rv_" + name)), beat=beat)
+    return shot(env, p, comp)
+
+
+def test_rings_have_no_phantom_line_in_the_middle_of_a_gap(env):
+    """H1: aa_line took fwidth of x - round(x), which jumps by 1 halfway between lines: a ghost line in every gap."""
+    out = _gen_shot(env, "rings", dict(count=6, width=0.3, speed=0.0))
+    yy, xx = np.mgrid[0:H, 0:W]
+    d = np.hypot(xx + 0.5 - W / 2, yy + 0.5 - H / 2) / (H / 2) * 6 * 0.5          # ring index units
+    far = np.abs(d - np.round(d)) > 0.15 + 2.0 * 6 * 0.5 / (H / 2)                # 2 px clear of every ring
+    assert out[far].max() <= 0.02, np.sort(out[far].max(-1))[-8:]
+
+
+def test_grid_has_no_phantom_line_in_the_middle_of_a_cell(env):
+    out = _gen_shot(env, "grid", dict(cells_x=8, cells_y=4, width=0.1, speed=0.0))
+    # lines every 20 px across and 22.5 px down, 1 and 1.1 px either side: everything 3 px clear must be dark
+    xx = (np.arange(W) + 0.5) / 20.0
+    yy = (np.arange(H) + 0.5) / 22.5
+    fx_ = np.abs(xx - np.round(xx)) * 20.0 > 3.0
+    fy_ = np.abs(yy - np.round(yy)) * 22.5 > 3.0
+    assert out[np.ix_(fy_, fx_)].max() <= 0.02
+
+
+def test_tunnel_lines_have_no_seam_along_the_angle_cut_or_ghost_rings(env):
+    out = _gen_shot(env, "tunnel_lines", dict(count=7, width=0.1, speed=0.0))
+    # 7 spokes (none along the negative x axis, where atan's cut is): the row left of the centre is dark except
+    # where a ring crosses it; a ring is thin, so most of that row stays dark
+    row = out[45, 2:70].max(-1)
+    assert (row <= 0.02).mean() > 0.6, row.round(2)
+
+
+def test_vignette_darkens_and_keeps_the_layer_opaque(env):
+    """H2: vignette scaled alpha too, so an alpha layer over red showed red in its corners instead of darkness."""
+    e = [fxe("vignette", amount=1.0, size=0.5, soft=0.3)]
+    straight_alpha_clip(env["cache"], "white_a", (1.0, 1.0, 1.0), 1.0)     # a clip WITH alpha (fully covered)
+    for blend, cid in (("alpha", "white_a"), ("darken", "white"), ("multiply", "white")):
+        out = shot(env, plan(layer([draw("red")], uid="u"), layer([draw(cid, effects=e)], blend=blend, uid="v")))
+        assert out[1, 1, 0] < 0.2, blend
+
+
+@pytest.mark.parametrize("y0", [270, 271, 272, 273])
+def test_a_large_blur_keeps_a_thin_line_wherever_it_sits(ctx, y0):
+    """H3: a large blur ran its gaussian at 1/4 or 1/8 size straight off the full-size picture, sampling only some
+    rows: a thin line doubled or vanished as it moved by a pixel. Its light must stay the same anywhere."""
+    w, h = 960, 540
+    cache = FakeCache(ctx)
+    a = np.zeros((h, w, 3))
+    a[y0:y0 + 2, :] = 1.0
+    cache.add("line", rgba(a))
+    comp = Compositor(ctx, cache, size=(w, h), flash_limit=False, **EXACT)
+    fbo = ctx.framebuffer([ctx.texture((w, h), 4)])
+    try:
+        comp.render(plan(layer([draw("line", effects=[fxe("blur", radius=1.0)])])), fbo)
+        out = read(fbo)[:, 100:-100]                    # away from the side edges
+        ref = 2.0 * out.shape[1] * 3
+        assert out.sum() == pytest.approx(ref, rel=0.08)
+        prof = out[:, :, 0].mean(1)
+        assert abs((prof * np.arange(h)).sum() / prof.sum() - (y0 + 1.0)) < 2.0          # centred on the line
+    finally:
+        fbo.release()
+        comp.release()
+
+
+def test_no_shader_calls_smoothstep_with_reversed_literal_edges():
+    """H4: GLSL 3.30 leaves smoothstep(e0, e1, x) undefined for e0 >= e1 (NVIDIA happens to give the intended
+    result, so this is checked in the source)."""
+    import re
+    from stage.render import shaders as sh
+    bad = []
+    for name, src in sh.all_fragments("vec4 stage_sample(sampler2DArray t, vec2 u, float f, int m) { return vec4(0.0); }").items():
+        for m in re.finditer(r"smoothstep\(\s*(-?\d+(?:\.\d*)?)\s*,\s*(-?\d+(?:\.\d*)?)\s*,", src):
+            if float(m.group(1)) >= float(m.group(2)):
+                bad.append((name, m.group(0)))
+    assert not bad, sorted(set(bad))
+
+
+@pytest.mark.parametrize("speed", [-1.0, 8.0])
+def test_noise_has_no_cut_when_its_phase_wraps(env, ctx, speed):
+    """H5: the phase wraps (at motion.MOTION_PERIOD cycles); noise drifted by the raw phase, so a negative speed cut on
+    its first step and a positive one every 1024 cycles. Across the wrap the picture must move as little as anywhere."""
+    from stage.render import motion as mo
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False, **EXACT)
+    try:
+        vals = dict(speed=speed, scale=4.0)
+        wrap = mo.MOTION_PERIOD * 4.0 / abs(speed)      # beats to the wrap (beats advance at most 8 a frame)
+        beat = 0.0
+        if speed > 0:
+            while beat + 8.0 < wrap - 0.02:
+                beat += 7.5
+                _gen_shot(env, "noise", vals, beat=beat, comp=comp, uid="nz")
+            beat = wrap - 0.02
+        a = _gen_shot(env, "noise", vals, beat=beat, comp=comp, uid="nz")
+        b = _gen_shot(env, "noise", vals, beat=beat + 0.01, comp=comp, uid="nz")    # just before the wrap
+        c = _gen_shot(env, "noise", vals, beat=beat + 0.03, comp=comp, uid="nz")    # just after it (or the 1st step)
+        d_ref, d_wrap = np.abs(b - a).mean(), np.abs(c - b).mean()
+        assert d_wrap < 0.03 and d_ref < 0.03, (d_ref, d_wrap)
+    finally:
+        comp.release()
+
+
+def test_noise_period_matches_the_phase_wrap():
+    from stage.render import motion as mo
+    from stage.render import shaders as sh
+    assert "NOISE_PERIOD = %r;" % float(mo.MOTION_PERIOD) in sh.GENERATORS["noise"]
+
+
+def _fine_checker(w=W, h=H):
+    yy, xx = np.mgrid[0:h, 0:w]
+    m = ((xx + yy) % 2).astype(float)
+    return rgba(np.repeat(m[..., None], 3, -1))
+
+
+@pytest.mark.parametrize("typ,vals", [("tile", dict(count_x=7, count_y=7, mirror=1)),
+                                      ("tile", dict(count_x=7, count_y=7, mirror=0)),
+                                      ("kaleido_polar", dict(rings=8, parts=8))])
+def test_minifying_tile_and_polar_kaleidoscope_average_instead_of_aliasing(env, typ, vals):
+    """M1: tile and kaleido_polar shrink their source, but were not given mipmaps: a fine checker came out as
+    moire (black and white pixels) instead of its average grey."""
+    env["cache"].add("fine", _fine_checker())
+    out = one(env, "fine", [fxe(typ, **vals)], uid="m1_" + typ + str(vals.get("mirror")))
+    core = out[10:-10, 20:-20, 0]
+    assert core.mean() == pytest.approx(0.5, abs=0.1) and core.std() < 0.15, (core.mean(), core.std())
+
+
+def test_trails_bypassed_and_re_enabled_start_clean(env, ctx):
+    """M2: trails switched off (enabled False) kept their history; switched on again they showed the old picture."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False, **EXACT)
+    try:
+        def go(x, enabled):
+            e = [dict(fxe("trails", amount=0.95), enabled=enabled)]
+            return shot(env, plan(layer([draw("mark", effects=e, x=x)], uid="t")), comp)
+        for _ in range(10):
+            go(0.0, True)                               # history: the marker at (100, 45)
+        for _ in range(3):
+            go(-0.5, False)                             # bypassed while the marker moves 40 px left
+        out = go(-0.5, True)
+        assert out[45, 60].min() > 0.99 and out[45, 100].max() <= 0.02, out[45, 100]
+    finally:
+        comp.release()
+
+
+def test_chroma_key_with_no_saturation_floor_keeps_greys(env):
+    """M3: min_saturation 0 still took a grey (no hue at all; rgb2hsv calls it red) half out under a red key."""
+    e = [fxe("chroma_key", hue=0.0, width=0.1, soft=0.0, min_saturation=0.0, spill=0.0)]
+    out = shot(env, plan(layer([draw("blue")], uid="u"), layer([draw("grey3", effects=e)], blend="alpha", uid="k")))
+    assert out[45, 80] == pytest.approx([0.3, 0.3, 0.3], abs=2 * TOL)   # kept, opaque (a chroma key owns the alpha)
+
+
+def test_a_generator_dims_like_a_clip_in_a_dive_out(env):
+    """M3: a generator's dive_out dimmed its colour but not its alpha, so on an alpha layer it stayed opaque."""
+    env["cache"].add("white2", flat((1, 1, 1)))
+    rv = dict(kind="dive_out", progress=1.0, soft=0.05, x=0.0, y=0.0)
+    clip = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("white2", reveal=rv)], blend="alpha", uid="c")))
+    gen = shot(env, plan(layer([draw("red")], uid="u"),
+                         layer([gdraw("solid", dict(r=1, g=1, b=1), reveal=rv)], blend="alpha", uid="g")))
+    assert np.abs(gen[45, 80] - clip[45, 80]).max() <= 2 * TOL, (gen[45, 80], clip[45, 80])
+
+
+def test_a_draw_whose_frame_count_is_not_finite_still_draws(env):
+    """M3: frames = NaN raised inside frame blending and the whole layer was lost."""
+    env["cache"].add("two", np.stack([flat((1, 1, 1)), flat((1, 1, 1))]))
+    d = draw("two", frame=0)
+    d["frames"] = float("nan")
+    out = shot(env, plan(layer([d], uid="nanf")))
+    assert out[45, 80].min() > 0.99
+
+
+# ================================================================ 8. visual review (contact sheets, 2026-12-06)
+def test_trails_keep_the_colour_of_the_picture_without_hue_drift(env, ctx):
+    """The sheet's trails rows turn copies green: that is the hue_drift control (0.3 x strength there), not a channel
+    fault. With hue_drift 0 a red marker's copies stay pure red."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False, **EXACT)
+    env["cache"].add("redmark", rgba(np.concatenate([marker(40, 45)[..., :1] / 255.0,
+                                                      np.zeros((H, W, 2))], -1)))
+    try:
+        for i in range(10):
+            out = shot(env, plan(layer([draw("redmark", x=0.05 * i, effects=[fxe("trails", amount=0.9)])], uid="tr")), comp)
+        assert out[..., 0].sum() > 3 * 36 and out[..., 1:].max() == 0.0
+        for i in range(10):
+            out = shot(env, plan(layer([draw("redmark", x=0.05 * i, effects=[fxe("trails", amount=0.9, hue_drift=0.5)])],
+                                       uid="tr2")), comp)
+        assert out[..., 1:].max() > 0.1                # with drift the copies turn
+    finally:
+        comp.release()
+
+
+def test_glow_blooms_a_thin_line_and_leaves_a_uniform_field_as_it_was(ctx):
+    """A 1 px bright line (line art) lost most of its light in the glow's averaging pyramid: the halo was invisible.
+    The pyramid's power mean keeps the line's peak; a uniform field is its own average, so it glows exactly as the
+    formula says (no blow-out of full-frame pictures)."""
+    w, h = 640, 360
+    cache = FakeCache(ctx)
+    a = np.zeros((h, w, 3))
+    a[:, w // 2] = 1.0
+    cache.add("line1", rgba(a))
+    cache.add("grey6", flat((0.6, 0.6, 0.6), w, h))
+    comp = Compositor(ctx, cache, size=(w, h), flash_limit=False, **EXACT)
+    fbo = ctx.framebuffer([ctx.texture((w, h), 4)])
+    try:
+        comp.render(plan(layer([draw("line1", effects=[fxe("glow")])])), fbo)       # the defaults
+        out = read(fbo)
+        halo = out[:, w // 2 + 3:w // 2 + 12].mean()
+        print("halo 3..12 px from a 1 px line at the defaults:", halo)
+        assert halo > 0.04                              # (the averaging pyramid gave 0.015)
+        comp.render(plan(layer([draw("grey6", effects=[fxe("glow", amount=1.0, threshold=0.4)])])), fbo)
+        g = read(fbo)[h // 2, w // 2, 0]
+        # luma 0.6, threshold 0.4, knee 0.15: 0.6 * 0.2 / 0.6 = 0.2 of light, times GLOW_GAIN 1.5, screened onto 0.6
+        assert g == pytest.approx(0.6 + 0.3 * 0.4, abs=0.01)
+    finally:
+        fbo.release()
+        comp.release()
+
+
+def test_diagonal_mirror_reflects_without_stretching(env):
+    """mirror mode 3 swapped x and y in screen units (-1..1 both ways), not aspect-corrected: the reflected half was
+    stretched 16:9 into a point. A true reflection across the 45 degree line keeps a square square."""
+    env["cache"].add("ulmark", marker(60, 25))                     # upper left: on the kept side of the diagonal
+    out = one(env, "ulmark", [fxe("mirror", mode=3, offset=0.0)], uid="m3")
+    assert out[22:28, 57:63].min() > 0.99                          # the kept side is untouched
+    m = out[:, 80:130].sum(-1) > 1.5                               # the reflection (beyond it the picture mirrors on)
+    ys, xs = np.nonzero(m)
+    xs = xs + 80
+    # q = (-0.434, 0.433) reflects to (0.433, -0.434): pixel (99.5, 64.5); 6 x 6 pixels, square
+    assert abs(xs.mean() + 0.5 - 99.5) < 1.0 and abs(ys.mean() + 0.5 - 64.5) < 1.0, (xs.mean(), ys.mean())
+    assert abs((xs.max() - xs.min()) - (ys.max() - ys.min())) <= 1, (xs.max() - xs.min(), ys.max() - ys.min())
+
+
+def test_an_opaque_clip_on_an_alpha_layer_is_keyed_after_its_effects(env):
+    """An opaque clip on an alpha layer is keyed by its brightness ("black is clear"). The key was taken at the draw,
+    BEFORE the clip's effects, so effects that change brightness left the old key behind: threshold gave a grey
+    haze, a strobe or vignette painted opaque black, solarize and posterize fringes appeared in faint areas. The key
+    follows the picture the effects produce."""
+    e = [fxe("threshold", level=0.5, soft=0.0)]
+    out = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("halves", effects=e)], blend="alpha", uid="k")))
+    assert out[45, 20] == pytest.approx([1, 0, 0], abs=TOL)            # 0.1 -> black -> clear: red below
+    assert out[45, 140] == pytest.approx([1, 1, 1], abs=TOL)           # 0.9 -> white, opaque
+    v = [fxe("vignette", amount=1.0, size=0.5, soft=0.3)]
+    out = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("white", effects=v)], blend="alpha", uid="v")))
+    assert out[1, 1] == pytest.approx([1, 0, 0], abs=0.05) and out[45, 80] == pytest.approx([1, 1, 1], abs=TOL)
+    g = shot(env, plan(layer([draw("red")], uid="u"),
+                       layer([gdraw("solid", dict(r=0.9, g=0.9, b=0.9), effects=e)], blend="alpha", uid="g")))
+    assert g[45, 80] == pytest.approx([1, 1, 1], abs=TOL)              # a generator: keyed after its effects too
+    plain = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("halves")], blend="alpha", uid="p")))
+    assert plain[45, 20] == pytest.approx([0.1 + 0.9, 0.1, 0.1], abs=TOL)   # no effects: keyed as before
+
+
+def test_strobe_dark_phase_fades_the_layer_out_on_an_alpha_layer(env, ctx):
+    """The strobe's dark phase darkened the colour but kept the alpha: a cut-out became an opaque black silhouette
+    over the layers below. It is an opacity strobe: the dark phase lets the picture below through."""
+    straight_alpha_clip(env["cache"], "white_a2", (1.0, 1.0, 1.0), 1.0)
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False, **EXACT)
+    try:
+        e = [fxe("strobe", amount=1.0, rate_beats=4.0, duty=0.05)]
+        out = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("white_a2", effects=e)], blend="alpha", uid="s"),
+                             beat=1.0), comp)
+        assert out[45, 80] == pytest.approx([1, 0, 0], abs=TOL)
+    finally:
+        comp.release()
+
+
+def test_solarize_is_continuous_and_level_one_is_the_picture(env):
+    """Solarize jumped from `level` to 1 - level at the level: every soft gradient in a clip got a hard, garish contour
+    there. The curve now folds AT the level: unchanged up to it, reflected above it (2 level - x, folding again at
+    black), so it is continuous with slope 1 or -1 and highlights darken without their hue flipping."""
+    ramp = one(env, "ramp", [])
+    out = one(env, "ramp", [fxe("solarize", level=0.7)], uid="sol7")
+    assert np.abs(np.diff(out[45, :, 0])).max() < 0.03                 # no step anywhere along the ramp
+    assert out[45, 80, 0] == pytest.approx(ramp[45, 80, 0], abs=TOL)   # below the level: untouched
+    x = ramp[45, 136, 0]                                               # above it: reflected at the level
+    assert out[45, 136, 0] == pytest.approx(1.4 - x, abs=0.02) and out[45, -1, 0] == pytest.approx(0.4, abs=0.02)
+    low = one(env, "ramp", [fxe("solarize", level=0.3)], uid="sol3")
+    assert np.abs(np.diff(low[45, :, 0])).max() < 0.03 and low[45, -1, 0] <= TOL     # held at black past 2 level
+    same = one(env, "ramp", [fxe("solarize", level=1.0)], uid="sol1")
+    assert np.abs(same - ramp).max() <= TOL
+
+
+@pytest.mark.parametrize("typ,vals", [("blur_dir", dict(amount=1.0, angle=0.0)), ("blur_radial", dict(amount=1.0))])
+def test_long_streak_blurs_are_smooth_not_a_comb_of_copies(ctx, typ, vals):
+    """Directional and zoom blur took at most 48 taps along a streak that is hundreds of pixels long at 1080p, so a
+    thin line became a ladder of separate copies (seen on the sheets as stepped ghosts). Each tap now reads a level
+    of detail as wide as the gap between taps: a smooth streak."""
+    w, h = 960, 540
+    cache = FakeCache(ctx)
+    a = np.zeros((h, w, 3))
+    if typ == "blur_dir":
+        a[:, w // 2:w // 2 + 4] = 1.0                        # a vertical line, streaked sideways
+    else:
+        a[:, w // 2 + 200:w // 2 + 204] = 1.0                # a line right of the centre, streaked toward it
+    cache.add("ln", rgba(a))
+    comp = Compositor(ctx, cache, size=(w, h), flash_limit=False, **EXACT)
+    fbo = ctx.framebuffer([ctx.texture((w, h), 4)])
+    try:
+        comp.render(plan(layer([draw("ln", effects=[fxe(typ, **vals)])])), fbo)
+        row = read(fbo)[h // 2, :, 0]
+        lit = np.nonzero(row > 0.2 * row.max())[0]
+        core = row[lit.min() + (lit.max() - lit.min()) // 5:lit.max() - (lit.max() - lit.min()) // 5]
+        print(typ, "streak", lit.min(), lit.max(), "core min / max", core.min(), core.max())
+        assert lit.max() - lit.min() > 60 and core.min() > 0.5 * core.max()
+    finally:
+        fbo.release()
+        comp.release()
+
+
+def test_pixelate_keeps_a_thin_line_and_its_block_average(env):
+    """pixelate read ONE texel per block (its centre): a thin neon line that missed the centres vanished (sparse line art
+    went nearly black, and shimmered as it moved). A block is now the average of its pixels mixed toward its brightest
+    colour by `peak` (default 0.5): peak 0 the average, peak 1 a neon line stays neon."""
+    a = np.zeros((H, W, 3))
+    a[:, 83] = (0.2, 1.0, 0.6)                                      # one pixel wide, off every block centre (size 8)
+    env["cache"].add("thin", rgba(a))
+    avg = one(env, "thin", [fxe("pixelate", size=8, peak=0.0)], uid="px0")
+    top = one(env, "thin", [fxe("pixelate", size=8, peak=1.0)], uid="px1")
+    dflt = one(env, "thin", [fxe("pixelate", size=8)], uid="pxd")
+    assert avg[45, 80:88, 1] == pytest.approx([1.0 / 8] * 8, abs=0.02)            # the block's mean, all 8 px
+    assert top[45, 80:88] == pytest.approx(np.tile([0.2, 1.0, 0.6], (8, 1)), abs=0.02)
+    assert dflt[45, 84, 1] == pytest.approx((1.0 / 8 + 1.0) / 2, abs=0.03)
+    assert avg[45, 70:78].max() == 0.0 and avg[45, 88:96].max() == 0.0             # other blocks untouched (black)
+
+
+def test_tunnel_lines_fade_to_their_average_where_they_converge(env):
+    """Near the vanishing point the spokes (and the rings flying in) get closer than a pixel: they aliased into moire.
+    Where lines are finer than about a pixel they now fade to their average cover."""
+    out = _gen_shot(env, "tunnel_lines", dict(count=48, width=0.3, speed=0.0))
+    yy, xx = np.mgrid[0:H, 0:W]
+    near = np.hypot(xx + 0.5 - 80, yy + 0.5 - 45) < 7
+    v = out[near].mean(-1)
+    print("centre mean", v.mean(), "std", v.std())
+    assert v.std() < 0.12
+
+
+def test_wide_tunnel_lines_have_soft_edges(env):
+    """At large widths the lines were flat wedges with one-pixel edges (crude): their edges soften with their width."""
+    out = _gen_shot(env, "tunnel_lines", dict(count=6, width=0.8, speed=0.0, r=1.0, g=1.0, b=1.0))
+    ang = np.linspace(0, 2 * np.pi, 1440, endpoint=False)
+    ring = out[(45 + 35 * np.sin(ang)).astype(int), (80 + 35 * np.cos(ang)).astype(int), 0]
+    mid = ((ring > 0.1) & (ring < 0.9)).mean()
+    print("share of the circle in a soft edge:", mid)
+    assert mid > 0.15
+
+
+def test_a_chroma_keyed_opaque_clip_keeps_its_dark_parts_on_an_alpha_layer(env):
+    """An opaque clip on an alpha layer is keyed by its brightness, but one with a chroma key gets its alpha from the
+    key: the green goes, and the dark parts of the subject stay (they vanished too, as if black were green)."""
+    a = np.zeros((H, W, 3))
+    a[:, :W // 2] = (0.05, 0.05, 0.08)                              # a dark subject
+    a[:, W // 2:] = (0.1, 0.85, 0.1)                                # green screen
+    env["cache"].add("gs_dark", rgba(a))
+    e = [fxe("chroma_key", hue=1 / 3, width=0.1, soft=0.0, spill=0.0)]
+    out = shot(env, plan(layer([draw("red")], uid="u"), layer([draw("gs_dark", effects=e)], blend="alpha", uid="ck")))
+    assert out[45, 20] == pytest.approx([0.05, 0.05, 0.08], abs=2 * TOL)    # the dark subject, opaque
+    assert out[45, 140] == pytest.approx([1, 0, 0], abs=TOL)                # the green keyed out

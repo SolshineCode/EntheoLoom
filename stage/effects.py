@@ -35,14 +35,15 @@ EFFECTS = {
                                           _p("hue_drift", 0, 1, 0.0))),
     "rgb_split": dict(label="RGB split", params=(_p("amount", 0, 1, 0.1), _p("angle", 0, 1, 0.0, wrap=True))),
     "edges": dict(label="Edges", params=(_p("amount", 0, 1, 1.0), _p("width", 0.5, 8, 1.5))),
-    "pixelate": dict(label="Pixelate", params=(_p("size", 1, 128, 8, kind="int"),)),
+    "pixelate": dict(label="Pixelate", params=(_p("size", 1, 128, 8, kind="int"), _p("peak", 0, 1, 0.5))),
     "strobe": dict(label="Strobe", params=(_p("amount", 0, 1, 1.0), _p("rate_beats", 0.0625, 4, 0.25), _p("duty", 0.05, 0.95, 0.5))),
     "invert": dict(label="Invert", params=(_p("amount", 0, 1, 1.0),)),
     # Flight: ways to move through a picture instead of just showing it. Every number is a control, so a hand on
     # a knob or stick can steer, and sound can push.
     "fly_tunnel": dict(label="Fly: tunnel", params=(_p("travel", -4, 4, 0.5), _p("twist", -1, 1, 0.0), _p("turn_x", -1, 1, 0.0),
                                                    _p("turn_y", -1, 1, 0.0), _p("radius", 0.2, 4, 1.0), _p("repeat", 1, 16, 4, kind="int"),
-                                                   _p("fog", 0, 1, 0.4), _p("mix", 0, 1, 1.0))),
+                                                   _p("fog", 0, 1, 0.4), _p("mirror", 0, 1, 1, kind="bool"),
+                                                   _p("mix", 0, 1, 1.0))),
     "fly_plane": dict(label="Fly: over a plane", params=(_p("travel", -4, 4, 0.5), _p("heading", 0, 1, 0.0, wrap=True),
                                                         _p("tilt", 0.05, 1, 0.45), _p("height", 0.1, 4, 1.0), _p("roll", -0.5, 0.5, 0.0),
                                                         _p("ceiling", 0, 1, 0, kind="bool"), _p("fog", 0, 1, 0.4),

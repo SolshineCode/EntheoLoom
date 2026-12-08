@@ -7,6 +7,8 @@ import { motionSection, motionOf } from './motion.js';
 import { makeControl } from './control.js';
 import { effectList, effectsSig } from './fxlist.js';
 import { thumbInto, tint } from './thumbs.js';
+import { playbackGroup } from './clip_opts.js';
+import { genSection, isGenId } from './gen_list.js';
 
 const ON_WORD = { kick: 'kick', snare: 'snare', hat: 'hat', onset: 'hit', beat: 'beat', bar: 'bar' };
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -45,7 +47,8 @@ export function initClipPanel(root) {
     name.addEventListener('change', () => { if (name.value.trim()) cmd(opts({ name: name.value.trim() })); });
     const img = h('img', { class: 'thumb', alt: '' });
     img.style.background = tint(s.clip.id);
-    thumbInto(img, s.clip.id);
+    const gen = isGenId(s.clip.id);
+    if (!gen) thumbInto(img, s.clip.id);
     const sync = makeSelect(LISTS.syncs, s.sync, (v) => cmd(opts({ sync: v })));
     bind(sync.el, () => { const x = viewSlot(); if (x) sync.set(x.sync); });
     const dir = makeSelect(LISTS.directions, s.direction, (v) => cmd(opts({ direction: v })));
@@ -76,13 +79,16 @@ export function initClipPanel(root) {
     append(el, head,
       h('div', { class: 'cliptop' }, img, h('div', { class: 'grow' },
         h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
-        image ? h('p', { class: 'imgnote', text: 'Image: one still picture, so it has no playhead, sync or direction.' })
+        gen ? h('p', { class: 'imgnote', text: 'Generator: a picture made live, with no file. Its own controls are under GENERATOR below.' })
+          : image ? h('p', { class: 'imgnote', text: 'Image: one still picture, so it has no playhead, sync or direction.' })
           : h('p', { class: 'dim', text: s.clip.beats + ' beats · ' + s.clip.frames + ' frames' }))),
       image ? null : h('div', { class: 'two' },
         h('label', { class: 'fld', 'data-ui': 'clippanel.sync' }, h('span', { class: 'clabel', text: 'Sync' }), sync.el),
         h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Direction' }), dir.el)),
       h('div', { class: 'ctlgrid' }, paramList('clip').filter((p) => !(image && (p.name === 'scrub' || p.name === 'speed')))
         .map((p) => makeControl({ path: target + '/' + p.name, label: LABELS[p.name] || p.name, p }).el)),
+      genSection(target, s),
+      playbackGroup(c, s),
       motionSection(target, s, c),
       image ? null : h('div', { class: 'sub', 'data-ui': 'clippanel.actions', text: 'ON A HIT' }),
       image ? null : rows,

@@ -1625,8 +1625,11 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         assert max(abs(g - c) for g, c in zip(got, colour)) < 14
         live = jget("/api/live")
         assert live["errors"] == [] and [c for c in live["clip_issues"]] == []
-        srcs = live["health"]["live_sources"] if live["health"] else []
-        assert any(x["id"] == sid and x["state"] == "ready" for x in srcs), srcs
+
+        def source_ready():                                              # the health readout is rebuilt every half second
+            h = jget("/api/live")["health"]
+            return any(x["id"] == sid and x["state"] == "ready" for x in (h["live_sources"] if h else []))
+        wait_for(source_ready, "the health readout to list the live source as ready", 10)
         t0 = time.time()
         proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
         assert proc.wait(timeout=30) == 0 and time.time() - t0 < 20
@@ -1641,3 +1644,21 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         except Exception:                                                # noqa: BLE001
             pass
         gl_ctx.release()
+
+
+def test_a_setting_reaches_the_renderer_once_per_change():
+    """The flash limiter switch: the render loop hands the engine's setting to the pipeline when it changes, not on
+    every frame, and a pipeline without the hook is left alone."""
+    from stage.app import Follow
+    seen = []
+    f = Follow(seen.append)
+    for v in (False, False, True, True, True, False):
+        f(v)
+    assert seen == [False, True, False]
+    Follow(None)(True)                                    # no hook: nothing happens, nothing raises
+
+    def boom(v):
+        raise RuntimeError("driver said no")
+    g = Follow(boom)
+    g(True)
+    g(True)                                               # a failing hook is not retried every frame

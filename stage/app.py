@@ -67,6 +67,8 @@ def parse_args(argv=None):
     ap.add_argument("--vram", type=int, default=1200, help="graphics memory budget for loaded clips, in MB")
     ap.add_argument("--no-audio", action="store_true", help="do not capture the laptop's sound")
     ap.add_argument("--no-midi", action="store_true", help="do not open MIDI controllers")
+    ap.add_argument("--flash-limit", choices=("on", "off"), default=None,
+                    help="the output flash limiter for this run (default: the saved setting, which starts off)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
     ap.add_argument("--no-vsync", action="store_true")
     ap.add_argument("--hidden", action="store_true", help="no visible window (tests)")
@@ -134,6 +136,26 @@ def clip_ids(plan):
     except Exception:                                   # no GL stack (tests of the loop): clips only
         pass
     return ids
+
+
+class Follow:
+    """Hand a value to `fn` when it changes (and once at the start), never every frame. A missing hook does nothing; a
+    hook that raises is logged once per value, not retried each frame."""
+
+    def __init__(self, fn, log=None):
+        self.fn, self.log, self.last = fn, log, object()
+
+    def __call__(self, value):
+        if value == self.last:
+            return
+        self.last = value
+        if self.fn is None:
+            return
+        try:
+            self.fn(value)
+        except Exception as ex:
+            if self.log is not None:
+                self.log(f"stage: a setting could not be applied ({type(ex).__name__}: {ex})")
 
 
 class Once:
@@ -492,6 +514,13 @@ class GlfwPipeline:
         self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
         self.mapping_display = display
 
+    def set_flash_limit(self, on):
+        """The performer's switch for the output flash limiter (a compositor without a live switch keeps the state it
+        was built with)."""
+        fn = getattr(self.comp, "set_flash_limit", None)
+        if fn is not None:
+            fn(bool(on))
+
     def render(self, plan, fw, fh, dt):
         m = getattr(self, "mapping", None)
         self._dt = dt
@@ -628,7 +657,8 @@ class GlfwBackend:
         cache = comp = None
         try:
             cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx)   # clips and live sources, one cache
-            comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path)
+            comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
+                              flash_limit=bool(getattr(args, "flash_limit_start", False)))
             preview_tex = ctx.texture(PREVIEW_SIZE, 4)
             preview_fbo = ctx.framebuffer([preview_tex])
         except BaseException:
@@ -787,6 +817,9 @@ def run(args, backend):
             return path
 
         step = "renderer"
+        if getattr(args, "flash_limit", None) in ("on", "off"):    # this run only; the setting file is not changed
+            engine.flash_limit = args.flash_limit == "on"
+        args.flash_limit_start = bool(getattr(engine, "flash_limit", False))
         pipeline = backend.make_pipeline(window, args, resolve_path)
         stack.append(("renderer", pipeline.release, False))
         engine.monitor_jpeg = pipeline.monitor_jpeg
@@ -909,6 +942,7 @@ def make_guard(engine, pipeline, args):
 
 
 def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
+    follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
     frames, prev = 0, time.perf_counter()
     pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
     while not window.should_close():
@@ -961,6 +995,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             else:
                 drew = True
                 try:
+                    follow_limiter(getattr(engine, "flash_limit", False))
                     pipeline.render(shown, fw, fh, dt)
                 except Exception as ex:
                     drew = False

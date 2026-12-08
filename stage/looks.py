@@ -795,6 +795,9 @@ def driver_phrase(spec):
         return f"steps through {len(spec['steps'])} values, {spec['rate_beats']:g} beat{'s' if spec['rate_beats'] != 1 else ''} each"
     if k == "clip":
         return "follows a curve drawn over the clip"
+    if k == "breath":
+        src = _SOURCES.get(spec["source"], spec["source"].replace("band", "band "))
+        return f"breathes with {src}" + (" and keeps breathing in silence" if spec.get("drift", 0) > 0 else "")
     if k == "transition":
         what = "the column launch" if spec.get("source") == "comp" else "the layer's transition"
         return f"peaks half way through {what}" if spec.get("shape") == "peak" else f"follows {what}"

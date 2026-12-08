@@ -220,7 +220,7 @@ def test_meta(rig):
     assert status == 200
     assert {"blends", "effects", "selections", "drivers", "transitions", "units", "limits"} <= set(m)
     assert "glow" in m["effects"] and "luma" in m["selections"]
-    assert set(m["drivers"]["kinds"]) == {"audio", "trigger", "lfo", "step", "clip", "macro", "transition"}
+    assert set(m["drivers"]["kinds"]) == {"audio", "trigger", "lfo", "step", "clip", "macro", "transition", "breath"}
     assert m["drivers"]["transition_shapes"] == ["ramp", "peak"] and m["play_modes"][0] == "loop"
     assert m["drivers"]["kinds"]["trigger"]["kind"] == "trigger" and "kick" in m["drivers"]["trigger_sources"]
     assert m["units"] == ["now", "beat", "quarter", "half", "bar", "2bars", "4bars", "8bars", "phrase"] and "iris" in m["transitions"]
@@ -1152,7 +1152,7 @@ def test_blackout_freeze_and_settings_commands_work_over_http_and_show_in_the_li
     frame(rig, 2)
     live = req(rig, "/api/live")[2]
     assert live["safety"] == dict(blackout=True, blackout_restore=1.0, frozen=False)       # the blackout released the freeze
-    assert live["settings"] == dict(fallback_clip=rig.ids["neon"], launch_unit="bar") and live["clip_issues"] == [] and live["errors"] == []
+    assert live["settings"] == dict(fallback_clip=rig.ids["neon"], launch_unit="bar", flash_limit=False) and live["clip_issues"] == [] and live["errors"] == []
     st, _, out = req(rig, "/api/cmd", "POST", [dict(cmd="freeze", op="on")])
     frame(rig, 1)
     assert req(rig, "/api/live")[2]["safety"]["frozen"] is True

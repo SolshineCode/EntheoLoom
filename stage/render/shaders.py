@@ -107,6 +107,7 @@ vec4 tex0(sampler2D s, vec2 t) {            // transparent black outside the pic
     return texture(s, t);
 }
 vec2 mirror_uv(vec2 t) { return 1.0 - abs(1.0 - mod(t, 2.0)); }
+vec2 mirror_dir(vec2 t) { return 1.0 - 2.0 * step(1.0, mod(t, 2.0)); }   // d mirror_uv / dt per axis: +1 or -1
 float cov(vec4 c) { return max(c.a, min(1.0, max(c.r, max(c.g, c.b)))); }    // how much picture is here
 vec3 unpm(vec4 c, float a) { return a > 1.0e-4 ? c.rgb / a : vec3(0.0); }
 """
@@ -267,7 +268,11 @@ vec4 effect(vec4 c, vec2 t) {
     float o = u_offset;
     if (m == 0 || m == 2) p.x = o - abs(p.x - o);          // the left side is kept
     if (m == 1 || m == 2) p.y = o + abs(p.y - o);          // the top side is kept
-    if (m == 3 && p.y < p.x - o) p = vec2(p.y + o, p.x - o);   // across the diagonal, upper-left kept
+    if (m == 3) {                                          // across the 45 degree line, upper-left kept: a true
+        vec2 d = to_q(t) - vec2(o * aspect, 0.0);          // reflection (aspect-corrected), and where it lands
+        if (d.y < d.x) d = d.yx;                           // outside the picture the picture mirrors on (no hole)
+        return SRC(mirror_uv(from_q(d + vec2(o * aspect, 0.0))));
+    }
     return tex0s(p * 0.5 + 0.5);
 }""",
     "displace": """
@@ -325,16 +330,34 @@ vec4 effect(vec4 c, vec2 t) {
     float e = clamp(length(vec2(gx, gy)), 0.0, 1.0);
     return mix(c, vec4(vec3(e), max(c.a, e)), u_amount);
 }""",
+    # each block is the average of its pixels (up to 8 x 8 taps: one per pixel up to 8 pixel blocks, each reading a level of detail as wide as its share
+    # of the block) mixed toward the block's brightest tap by `peak`: a thin neon line stays neon instead of vanishing
     "pixelate": """
-uniform float u_size;
+uniform float u_size, u_peak;
 vec4 effect(vec4 c, vec2 t) {
     if (u_size <= 1.0) return c;
     vec2 b = u_size / res;
-    return SRC((floor(t / b) + 0.5) * b);
+    vec2 o = floor(t / b) * b;                               // the block's corner: every tap depends on the block only
+    int n = int(clamp(u_size, 1.0, 8.0));
+    float lod = log2(max(u_size / float(n), 1.0));
+    vec4 sum = vec4(0.0), top = vec4(0.0);
+    float best = -1.0;
+    for (int j = 0; j < 8; j++) {
+        if (j >= n) break;
+        for (int i = 0; i < 8; i++) {
+            if (i >= n) break;
+            vec4 s = SRCL(clamp(o + (vec2(float(i), float(j)) + 0.5) / float(n) * b, 0.0, 1.0), lod);
+            sum += s;
+            float l = luma(s.rgb) + 1.0e-3 * s.a;
+            if (l > best) { best = l; top = s; }
+        }
+    }
+    return mix(sum / float(n * n), top, clamp(u_peak, 0.0, 1.0));
 }""",
     "strobe": """
 uniform float u_amount, u_on;
-vec4 effect(vec4 c, vec2 t) { return u_on > 0.5 ? c : vec4(c.rgb * (1.0 - u_amount), c.a); }""",
+vec4 effect(vec4 c, vec2 t) { return u_on > 0.5 ? c : c * (1.0 - u_amount); }   // an opacity strobe
+""",
     "invert": """
 uniform float u_amount;
 vec4 effect(vec4 c, vec2 t) { return vec4(mix(c.rgb, max(vec3(cov(c)) - c.rgb, 0.0), u_amount), c.a); }""",
@@ -349,7 +372,7 @@ vec4 effect(vec4 c, vec2 t) {
     return vec4(mix(c.rgb, g * a, u_amount), c.a);
 }""",
     "fly_tunnel": """
-uniform float u_twist, u_turn_x, u_turn_y, u_radius, u_repeat, u_fog, phase;
+uniform float u_twist, u_turn_x, u_turn_y, u_radius, u_repeat, u_fog, u_mirror, phase;   // phase: 0..2
 vec4 effect(vec4 c, vec2 t) {
     vec2 q = to_q(t) - vec2(u_turn_x * aspect, u_turn_y) * 0.5;
     float r = max(length(q), 1.0e-4);
@@ -359,8 +382,11 @@ vec4 effect(vec4 c, vec2 t) {
     vec2 gx = dFdx(g), gy = dFdy(g);                       // the footprint of the CONTINUOUS coordinates: no
     gx.x -= u_repeat * round(gx.x / u_repeat);             // seam line where fract() wraps (with mipmaps on)
     gy.x -= u_repeat * round(gy.x / u_repeat);
-    vec2 s = fract(g);
-    vec4 col = SRCG(vec2(s.x, 1.0 - s.y), vec2(gx.x, -gx.y), vec2(gy.x, -gy.y));
+    // mirrored tiles (the default): unlike edges of the clip never meet, so no spokes or rings of seams (an odd
+    // repeat still meets itself once, along the angle's cut, at the left)
+    vec2 s = u_mirror > 0.5 ? mirror_uv(g) : fract(g);
+    vec2 md = (u_mirror > 0.5 ? mirror_dir(g) : vec2(1.0)) * vec2(1.0, -1.0);   // the footprint turns with the lookup
+    vec4 col = SRCG(vec2(s.x, 1.0 - s.y), gx * md, gy * md);
     col *= mix(1.0, exp(-z * 0.35), u_fog);
     return col;
 }""",
@@ -378,7 +404,8 @@ vec4 effect(vec4 c, vec2 t) {
     float edge_aa = clamp(dy / max(fwidth(dy), 1.0e-6), 0.0, 1.0);   // the horizon: one antialiased pixel
     if (dy <= 0.0) return vec4(0.0);
     vec2 s = u_mirror > 0.5 ? mirror_uv(g) : fract(g);         // mirrored tiles: unlike edges never meet
-    vec4 col = SRCG(vec2(s.x, 1.0 - s.y), vec2(gx.x, -gx.y), vec2(gy.x, -gy.y)) * edge_aa;
+    vec2 md = (u_mirror > 0.5 ? mirror_dir(g) : vec2(1.0)) * vec2(1.0, -1.0);   // the footprint turns with the lookup
+    vec4 col = SRCG(vec2(s.x, 1.0 - s.y), gx * md, gy * md) * edge_aa;
     col *= mix(1.0, exp(-z * 0.15), u_fog);
     return col;
 }""",
@@ -446,11 +473,13 @@ uniform float u_amount, u_angle;
 vec4 effect(vec4 c, vec2 t) {
     vec2 d = vec2(cos(u_angle * TAU), sin(u_angle * TAU)) * u_amount * 0.25;      // half length, q units
     vec2 o = vec2(d.x / aspect, d.y) * 0.5;                                       // in texture units
-    int n = int(clamp(ceil(length(o * res)), 2.0, 48.0));
+    float len = 2.0 * length(o * res);                                            // the streak, in pixels
+    int n = int(clamp(ceil(len), 2.0, 64.0));
+    float lod = log2(max(len / float(n), 1.0));    // past 64 taps each tap reads a level as wide as the gap: no comb
     vec4 acc = vec4(0.0);
-    for (int i = 0; i < 48; i++) {
+    for (int i = 0; i < 64; i++) {
         if (i >= n) break;
-        acc += SRC(clamp(t + o * ((float(i) + 0.5) / float(n) * 2.0 - 1.0), 0.0, 1.0));
+        acc += SRCL(clamp(t + o * ((float(i) + 0.5) / float(n) * 2.0 - 1.0), 0.0, 1.0), lod);
     }
     return acc / float(n);
 }""",
@@ -460,11 +489,14 @@ uniform float u_amount, u_x, u_y;
 vec4 effect(vec4 c, vec2 t) {
     vec2 ctr = vec2(u_x * aspect, u_y), q = to_q(t) - ctr;
     float span = 0.5 * u_amount;
-    int n = int(clamp(ceil(length(q) * span * 0.5 * res.y), 2.0, 48.0));
+    float len = length(q) * span * 0.5 * res.y;                                   // the streak, in pixels
+    int n = int(clamp(ceil(len), 2.0, 64.0));
+    float lod = log2(max(len / float(n), 1.0));    // past 64 taps each tap reads a level as wide as the gap: no comb
     vec4 acc = vec4(0.0);
-    for (int i = 0; i < 48; i++) {
+    for (int i = 0; i < 64; i++) {
         if (i >= n) break;
-        acc += tex0s(from_q(ctr + q * (1.0 - span * (float(i) + 0.5) / float(n))));
+        vec2 u = from_q(ctr + q * (1.0 - span * (float(i) + 0.5) / float(n)));
+        acc += (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) ? vec4(0.0) : SRCL(u, lod);
     }
     return acc / float(n);
 }""",
@@ -480,13 +512,16 @@ vec4 effect(vec4 c, vec2 t) {
     float a = cov(c), w = max(u_soft, 1.0e-5);
     return vec4(vec3(smoothstep(u_level - 0.5 * w, u_level + 0.5 * w, luma(unpm(c, a)))) * a, c.a);
 }""",
-    # solarize (the Sabattier look): every channel brighter than the level is turned negative
+    # solarize (the Sabattier look), continuous: every channel up to the level is kept, above it it is reflected at
+    # the level (2 level - x, held at black; level 0.5 is the classic x -> 1 - x above the middle). Level 1 is the picture; the curve never jumps (the old
+    # x -> 1 - x above the level jumped from level to 1 - level: a hard contour in every soft gradient) and its slope
+    # is 1 or -1, so highlights fold darker without their hue flipping (a steeper fall turned cyan red)
     "solarize": """
 uniform float u_level;
 vec4 effect(vec4 c, vec2 t) {
     float a = cov(c);
     vec3 x = clamp(unpm(c, a), 0.0, 1.0);
-    return vec4(mix(x, 1.0 - x, 1.0 - step(x, vec3(u_level))) * a, c.a);
+    return vec4(mix(x, max(2.0 * u_level - x, 0.0), step(vec3(u_level), x)) * a, c.a);
 }""",
     # brightness (added), contrast (about mid grey), saturation (toward Rec. 709 luma), hue (a rotation about the grey
     # axis, Rodrigues' formula: a third of a turn takes red to green exactly)
@@ -516,7 +551,8 @@ uniform float u_count_x, u_count_y, u_mirror;
 vec4 effect(vec4 c, vec2 t) {
     vec2 g = t * vec2(u_count_x, u_count_y);
     vec2 gx = dFdx(g), gy = dFdy(g);                         // the footprint of the continuous coordinates
-    return SRCG(u_mirror > 0.5 ? mirror_uv(g) : fract(g), gx, gy);
+    vec2 md = u_mirror > 0.5 ? mirror_dir(g) : vec2(1.0);     // a mirrored tile reads its source backwards
+    return SRCG(u_mirror > 0.5 ? mirror_uv(g) : fract(g), gx * md, gy * md);
 }""",
     # feedback: the last output, shrunk toward the centre (and turned), screened under the picture; frame-rate
     # independent like trails (the compositor scales amount, zoom and rotate per frame)
@@ -540,8 +576,8 @@ vec4 effect(vec4 c, vec2 t) {
     float per = 2.0 * u_parts;                               // the jump of g.x across the angle's cut
     gx.x -= per * round(gx.x / per);
     gy.x -= per * round(gy.x / per);
-    vec2 s = mirror_uv(g);
-    return SRCG(vec2(s.x, 1.0 - s.y), gx, gy);
+    vec2 s = mirror_uv(g), md = mirror_dir(g) * vec2(1.0, -1.0);   // the footprint follows the flipped lookup
+    return SRCG(vec2(s.x, 1.0 - s.y), gx * md, gy * md);
 }""",
     "vignette": """
 uniform float u_amount, u_size, u_soft, u_roundness;
@@ -549,7 +585,7 @@ vec4 effect(vec4 c, vec2 t) {
     vec2 p = to_p(t);
     float d = length(vec2(p.x * mix(1.0, aspect, u_roundness), p.y));
     float r = mix(0.4, 2.2, u_size), w = max(u_soft * r, 1.0e-3);
-    return c * (1.0 - u_amount * smoothstep(r - w, r, d));
+    return vec4(c.rgb * (1.0 - u_amount * smoothstep(r - w, r, d)), c.a);   // darker, never more transparent
 }""",
     "duotone": """
 uniform float u_dark_r, u_dark_g, u_dark_b, u_light_r, u_light_g, u_light_b, u_contrast;
@@ -567,7 +603,8 @@ vec4 effect(vec4 c, vec2 t) {
     vec3 h = rgb2hsv(x);
     float d = abs(fract(h.x - u_hue + 0.5) - 0.5), s = max(u_soft, 1.0e-5);
     float inkey = (1.0 - smoothstep(u_width - 0.5 * s, u_width + 0.5 * s, d))
-                  * smoothstep(u_min_saturation - 0.02, u_min_saturation + 0.02, h.y);
+                  * smoothstep(max(u_min_saturation - 0.02, 0.0), max(u_min_saturation + 0.02, 0.04), h.y);   // a grey
+                  // has no hue to match (rgb2hsv calls it red): never keyed, even with no saturation floor
     float k = 1.0 - inkey;
     float sp = u_spill * (1.0 - smoothstep(u_width, 2.0 * u_width + s, d)) * h.y;
     x = mix(x, vec3(luma(x)), clamp(sp, 0.0, 1.0));
@@ -620,10 +657,15 @@ GEN_HEAD = """
 uniform float scale, turn, zf, bright, luma_alpha, phase, level;
 uniform vec2 tr, zc;
 uniform float bands[8];
-float aa_line(float d, float half_w) {       // 1 inside a band of half width half_w around d = 0, one pixel soft
-    float f = max(fwidth(d), 1.0e-6);
-    return clamp((half_w - abs(d)) / f + 0.5, 0.0, 1.0);
+float aa_line_fw(float d, float half_w, float fw) {   // 1 inside a band of half width half_w around d = 0, soft over fw
+    return clamp((half_w - abs(d)) / max(fw, 1.0e-6) + 0.5, 0.0, 1.0);
 }
+float aa_line(float d, float half_w) {       // the same, one pixel soft (d must be continuous: never a wrapped value)
+    return aa_line_fw(d, half_w, fwidth(d));
+}
+// A periodic line pattern x - round(x) jumps by 1 halfway between lines: its pixel footprint must come from the
+// continuous x (fwidth of the wrapped value is about 1 there and drew a ghost line in the middle of every gap).
+float aa_lines(float x, float half_w) { return aa_line_fw(x - round(x), half_w, fwidth(x)); }
 vec2 hash22(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
     p3 += dot(p3, p3.yzx + 33.33);
@@ -655,7 +697,7 @@ void main() {
     if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
     float a = luma_alpha > 0.5 ? min(1.0, max(col.r, max(col.g, col.b))) : 1.0;
     if (lin_mode > 0.5) col = dec_x(col);
-    frag = vec4(col * bright, a);
+    frag = vec4(col, a) * bright;                             // premultiplied, as DRAW: a dive_out fades the alpha too
 }
 """
 
@@ -679,16 +721,19 @@ vec3 generate(vec2 q) {
     return mix(vec3(u_r1, u_g1, u_b1), vec3(u_r2, u_g2, u_b2), smoothstep(0.0, 1.0, clamp(d, 0.0, 1.0)));
 }""",
     # fractal sum of octaves (each half the size and half the weight), value or simplex noise, each octave drifting
-    # its own way with the phase
+    # its own way with the phase. The phase wraps (motion.MOTION_PERIOD cycles), so the drift runs round a circle of
+    # that period: one cell of travel per cycle, as a straight drift would, but the same picture either side of the wrap
     "noise": """
 uniform float u_scale, u_octaves, u_kind, u_contrast, u_hue, u_saturation;
+const float NOISE_PERIOD = 1024.0;                                 // stage.render.motion.MOTION_PERIOD
 vec3 generate(vec2 q) {
     vec2 x = q * u_scale * 0.5;
     float sum = 0.0, amp = 0.5, norm = 0.0;
+    float th = TAU * phase / NOISE_PERIOD, rad = NOISE_PERIOD / TAU;
     for (int o = 0; o < 6; o++) {
         if (float(o) >= u_octaves) break;
         float ang = float(o) * 2.39996;                        // the golden angle: every octave drifts another way
-        vec2 drift = vec2(cos(ang), sin(ang)) * phase * (1.0 + 0.5 * float(o));
+        vec2 drift = (vec2(sin(th + ang), -cos(th + ang)) + vec2(-sin(ang), cos(ang))) * rad * (1.0 + 0.5 * float(o));
         vec2 y = x + drift + float(o) * vec2(17.1, 31.7);
         float n = u_kind > 0.5 ? snoise(y) * 0.5 + 0.5 : vnoise(y);
         sum += amp * n;
@@ -706,9 +751,14 @@ vec3 generate(vec2 q) {
     vec2 d = q - vec2(u_x * aspect, u_y);
     float r = max(length(d), 1.0e-3), z = 1.0 / r;
     float a = atan(d.y, d.x) / TAU * u_count + u_twist * z * 0.25;
-    float spoke = aa_line(a - round(a), 0.5 * u_width * 0.5);
+    vec2 ga = vec2(dFdx(a), dFdy(a));                    // the angle's footprint without its cut (a jump of count)
+    ga -= u_count * round(ga / u_count);
+    // wide lines get edges as soft as half their half width (beams of light, not flat wedges); thin ones one pixel
+    float hs = 0.5 * u_width * 0.5;
+    float spoke = aa_line_fw(a - round(a), hs * (1.0 - 0.25 * u_width), max(abs(ga.x) + abs(ga.y), hs * u_width));
     float rz = z * 0.5 - phase;
-    float ring = aa_line(rz - round(rz), 0.25 * u_width * min(z, 1.0));   // thicker as it nears, like the spokes
+    float hr = 0.25 * u_width * min(z, 1.0);              // thicker as it nears, like the spokes
+    float ring = aa_line_fw(rz - round(rz), hr * (1.0 - 0.25 * u_width), max(fwidth(rz), hr * u_width));
     float fade = 1.0 - exp(-r * 4.0);
     return vec3(u_r, u_g, u_b) * max(spoke, ring) * fade;
 }""",
@@ -716,14 +766,13 @@ vec3 generate(vec2 q) {
 uniform float u_count, u_width, u_x, u_y, u_r, u_g, u_b;
 vec3 generate(vec2 q) {
     float d = length(q - vec2(u_x * aspect, u_y)) * u_count * 0.5 - phase;
-    return vec3(u_r, u_g, u_b) * aa_line(d - round(d), 0.5 * u_width);
+    return vec3(u_r, u_g, u_b) * aa_lines(d, 0.5 * u_width);
 }""",
     "grid": """
 uniform float u_cells_x, u_cells_y, u_width, u_r, u_g, u_b;
 vec3 generate(vec2 q) {
     vec2 g = (vec2(q.x / aspect, q.y) * 0.5 + 0.5) * vec2(u_cells_x, u_cells_y) + vec2(phase, 0.0);
-    vec2 f = g - round(g);
-    return vec3(u_r, u_g, u_b) * max(aa_line(f.x, 0.5 * u_width), aa_line(f.y, 0.5 * u_width));
+    return vec3(u_r, u_g, u_b) * max(aa_lines(g.x, 0.5 * u_width), aa_lines(g.y, 0.5 * u_width));
 }""",
     "stripes": """
 uniform float u_count, u_angle, u_duty, u_checker, u_soft, u_r1, u_g1, u_b1, u_r2, u_g2, u_b2;
@@ -759,7 +808,7 @@ vec3 generate(vec2 q) {
         float rad = max(r0, 0.7 * px * zz * 12.0);                // never under a pixel; a sub-pixel star is dimmed instead
         float d = length(f - off) / rad;
         float tw = 1.0 - u_twinkle * (0.5 + 0.5 * sin(TAU * (h.y * 7.0 + phase * 4.0)));
-        float fade = smoothstep(1.0, 0.6, z) * smoothstep(0.0, 0.1, z);
+        float fade = (1.0 - smoothstep(0.6, 1.0, z)) * smoothstep(0.0, 0.1, z);   // (edges in order: GLSL 3.30)
         lum += exp(-d * d * 2.0) * (r0 / rad) * (r0 / rad) * tw * fade;
     }
     return vec3(u_r, u_g, u_b) * min(lum * 1.5, 4.0);
@@ -787,6 +836,40 @@ vec3 generate(vec2 q) {
 }
 
 # Helper passes (not effects): every one starts from COMMON.
+# GLOW_DOWN: one level of the glow's bright pyramid at half the size of its source: per destination texel, the 2 x 2
+# source texels (after the threshold on the first level, where the selection also limits what emits) combined by a
+# POWER MEAN (exponent GLOW_P). A plain average halves a thin line's peak at every level, so a 1 or 2 pixel line (line
+# art: the content a glow should flatter) had almost nothing left at the wide levels; the power mean keeps most of a
+# thin peak, and of a uniform area it is exactly the average (a full-frame picture glows as before).
+GLOW_DOWN = """
+const float GLOW_KNEE = 0.15;
+const float GLOW_P = 6.0;
+uniform sampler2D src;
+uniform float u_threshold, bright_pass;
+vec3 bright(vec4 s4, vec2 t) {               // the light above the threshold, soft knee (threshold: encoded luma)
+    vec4 e = to_enc(s4);
+    float l = luma(e.rgb);
+    float k = clamp(l - u_threshold + GLOW_KNEE, 0.0, 2.0 * GLOW_KNEE);
+    return s4.rgb * max(k * k / (4.0 * GLOW_KNEE), l - u_threshold) / max(l, 1.0e-4) * sel_mask(e, t);
+}
+void main() {
+    ivec2 sz = textureSize(src, 0);
+    ivec2 b = ivec2(gl_FragCoord.xy) * 2;
+    vec3 acc = vec3(0.0);
+    float m = 0.0;
+    vec3 s[4];
+    for (int k = 0; k < 4; k++) {
+        ivec2 p = min(b + ivec2(k & 1, k >> 1), sz - 1);
+        vec4 s4 = texelFetch(src, p, 0);
+        s[k] = max(bright_pass > 0.5 ? bright(s4, (vec2(p) + 0.5) / vec2(sz)) : s4.rgb, 0.0);
+        m = max(m, max(s[k].r, max(s[k].g, s[k].b)));
+    }
+    if (m <= 0.0) { frag = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    for (int k = 0; k < 4; k++) acc += pow(s[k] / m, vec3(GLOW_P));           // scaled by the peak: no overflow
+    frag = vec4(m * pow(acc * 0.25, vec3(1.0 / GLOW_P)), 1.0);
+}
+"""
+
 GLOW_BLUR = """
 const float GLOW_KNEE = 0.15;
 uniform sampler2D src;
@@ -964,8 +1047,36 @@ void main() {
 }
 """
 
+# soup: the long dissolve. Every pixel has its own moment `f` in the transition: early where the picture on screen is
+# dark, late where it is bright, a little earlier where the incoming picture is bright (light floats up out of the
+# dark first), all bent by slow noise that drifts as the transition runs so the boundary moves like liquid, never like
+# a wipe. The incoming picture arrives around `f`; the old one lets go `LAG` later, so for a while both are there and
+# the mix never dips into a grey trough. Exact at progress 0 and 1.
+BLEND_SOUP = """
+uniform sampler2D src;
+uniform sampler2D lay;
+uniform float op, prog, soft;
+const float LAG = 0.18;
+void main() {
+    vec4 o = texture(lay, uv);
+    vec4 n = texture(src, uv) * op;
+    if (prog <= 0.0) { frag = o; return; }
+    if (prog >= 1.0) { frag = n; return; }
+    vec2 q = to_q(uv);
+    vec2 drift = vec2(0.9, 0.5) * prog;
+    float flow = 0.65 * vnoise(q * 1.3 + drift + 11.3) + 0.35 * vnoise(q * 3.1 - drift * 1.7 + 4.1);
+    float lo = clamp(luma(o.rgb), 0.0, 1.0), ln = clamp(luma(n.rgb), 0.0, 1.0);
+    float f = clamp(0.45 * lo + 0.08 * (1.0 - ln) + 0.40 * flow, 0.0, 1.0);
+    float k = 0.5 * soft;
+    float P = prog * (1.0 + 2.0 * k + LAG) - k;              // -k at the start, 1 + k + LAG at the end
+    float w_in = smoothstep(f - k, f + k, P);
+    float w_out = smoothstep(f - k + LAG, f + k + LAG, P);
+    frag = o * (1.0 - w_out) + n * w_in;
+}
+"""
+
 COMPOSITE = {
-    "add": "vec4 b = O + L * op; frag = vec4(b.rgb, 1.0);",
+    "add":"vec4 b = O + L * op; frag = vec4(b.rgb, 1.0);",
     "screen": "vec3 o = clamp(O.rgb, 0.0, 1.0), l = clamp(L.rgb, 0.0, 1.0);"
               " frag = vec4(mix(O.rgb, o + l - o * l, op), 1.0);",
     "alpha": "float a = clamp(L.a, 0.0, 1.0); frag = vec4(O.rgb * (1.0 - a * op) + L.rgb * op, 1.0);",
@@ -1035,6 +1146,18 @@ void main() {
 }
 """
 
+# An opaque clip (or a generator) on an alpha layer is keyed by its brightness, "black is clear". With effects on the
+# draw this runs AFTER them (the draw itself stays opaque), so the key follows the picture the effects make.
+LUMAKEY = """
+uniform sampler2D src;
+void main() {
+    vec4 c = texture(src, uv);
+    float m = max(c.r, max(c.g, c.b));
+    m = lin_mode > 0.5 ? enc_x(vec3(m)).x : m;                // the key follows the ENCODED brightness
+    frag = vec4(c.rgb, clamp(min(m, c.a), 0.0, 1.0));
+}
+"""
+
 KEY = """
 uniform sampler2D src;
 void main() { vec4 c = texture(src, uv); frag = c * sel_mask(to_enc(c), uv); }
@@ -1098,26 +1221,61 @@ void main() {
 }
 """
 
-# Output flash limiter (see stage.render.flashlimit). MEASURE_A: the final picture -> quarter size, per pixel
-# linear luminance and saturated-red energy averaged over 4 x 4 blocks (every pixel counts; .a = covered share).
+# Output flash limiter (see stage.render.flashlimit).
+# FLASH_PX: a flash counter per output PIXEL (the cell means below miss a fine pattern that inverts: a checker or
+# stripes hold as much light as dark in every cell, so no cell mean moves while every pixel flashes). The state
+# (one RGBA16F texel per pixel, ping-ponged; frag) is, for luminance in .xy and saturated-red energy in .zw: the
+# running extreme since the last transition, and dir * (1 + rate), where dir is the direction of the last transition
+# and rate a leaky count of transitions (multiplied by `decay` each frame). 0 = no state yet: it starts as if the last
+# move was a rise (at most the first transition is missed). A transition is the standards' step away from the running
+# extreme, the same rule as flashlimit.FlashCounter (a rise counts when the darker state is below `dark`, a fall when
+# the new value is). The pixel's linear luminance, saturated-red energy and "hot" flag (its own rate at or above
+# px_hot, for either) go to a second target (frag2), which MEASURE_A averages: the per-pixel maths runs once.
+FLASH_PX_OUT = "layout(location = 0) out vec4 frag;\nlayout(location = 1) out vec4 frag2;"
+FLASH_PX = """
+uniform sampler2D src;
+uniform sampler2D aux;            // the previous state
+uniform float master, red_ratio, decay, px_hot, th_y, th_r, dark;
+vec2 step_px(vec2 s, float v, float th, float dk) {
+    if (s.y == 0.0) return vec2(v, 1.0);
+    float dir = sign(s.y), rate = (abs(s.y) - 1.0) * decay, ext = s.x;
+    if (dir > 0.0) {
+        ext = max(ext, v);
+        if (ext - v >= th && v < dk) { dir = -1.0; ext = v; rate += 1.0; }
+    } else {
+        ext = min(ext, v);
+        if (v - ext >= th && ext < dk) { dir = 1.0; ext = v; rate += 1.0; }
+    }
+    return vec2(ext, dir * (1.0 + min(rate, 1000.0)));
+}
+void main() {
+    vec3 l = srgb_lin(out_enc(texture(src, uv).rgb, master));
+    float s = l.r + l.g + l.b;
+    float y = rel_lum(l), r = (s > 1.0e-6 && l.r / s >= red_ratio) ? red_energy(l) : 0.0;
+    vec4 st = texture(aux, uv);
+    if (any(isnan(st)) || any(isinf(st))) st = vec4(0.0);
+    vec2 a = step_px(st.xy, y, th_y, dark), b = step_px(st.zw, r, th_r, 1.0e30);
+    frag = vec4(a, b);
+    frag2 = vec4(y, r, (abs(a.y) - 1.0 >= px_hot || abs(b.y) - 1.0 >= px_hot) ? 1.0 : 0.0, 1.0);
+}
+"""
+
+# MEASURE_A: the pixel measurements (FLASH_PX's second target) -> quarter size, averaged over 4 x 4 blocks (every pixel
+# counts; .a = covered share): mean linear luminance, saturated-red energy and share of hot pixels.
 MEASURE_A = """
 uniform sampler2D src;
-uniform float master;
-uniform float red_ratio;
 void main() {
     ivec2 sz = textureSize(src, 0);
     ivec2 b = ivec2(gl_FragCoord.xy) * 4;
-    float y = 0.0, r = 0.0, n = 0.0;
+    vec3 acc = vec3(0.0);
+    float n = 0.0;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
         ivec2 p = b + ivec2(i, j);
         if (p.x >= sz.x || p.y >= sz.y) continue;
-        vec3 l = srgb_lin(out_enc(texelFetch(src, p, 0).rgb, master));
-        float s = l.r + l.g + l.b;
-        y += rel_lum(l);
-        r += (s > 1.0e-6 && l.r / s >= red_ratio) ? red_energy(l) : 0.0;
+        acc += texelFetch(src, p, 0).rgb;
         n += 1.0;
     }
-    frag = n > 0.0 ? vec4(y / n, r / n, 0.0, n / 16.0) : vec4(0.0);
+    frag = n > 0.0 ? vec4(acc / n, n / 16.0) : vec4(0.0);
 }
 """
 
@@ -1132,16 +1290,16 @@ void main() {
     ivec2 c = ivec2(gl_FragCoord.xy) - ivec2(0, row0);
     ivec2 a = ivec2(floor(vec2(c) * vec2(sz) / grid));
     ivec2 e = max(a + 1, ivec2(floor(vec2(c + 1) * vec2(sz) / grid)));
-    vec3 acc = vec3(0.0);
+    vec4 acc = vec4(0.0);
     for (int j = 0; j < 64; j++) {
         if (a.y + j >= e.y) break;
         for (int i = 0; i < 64; i++) {
             if (a.x + i >= e.x) break;
             vec4 m = texelFetch(src, min(a + ivec2(i, j), sz - 1), 0);
-            acc += vec3(m.r * m.a, m.g * m.a, m.a);
+            acc += vec4(m.r * m.a, m.g * m.a, m.b * m.a, m.a);
         }
     }
-    frag = acc.z > 0.0 ? vec4(acc.x / acc.z, acc.y / acc.z, 0.0, 1.0) : vec4(0.0);
+    frag = acc.w > 0.0 ? vec4(acc.xyz / acc.w, 1.0) : vec4(0.0);     // .b: the share of hot pixels
 }
 """
 
@@ -1192,9 +1350,11 @@ def all_fragments(sample_glsl):
     """{program name: fragment source} for every pass the compositor can run."""
     out = {"draw": fragment(DRAW, sample_glsl), "blend_add": fragment(BLEND_ADD), "blend_iris": fragment(BLEND_IRIS),
            "blur_1d": fragment(BLUR_1D),
-           "blend_morph": fragment(BLEND_MORPH), "glow_blur": fragment(SELECTION + GLOW_BLUR),
-           "key": fragment(SELECTION + KEY), "fxlayer": fragment(SELECTION + FXLAYER),
-           "final": fragment(OUTPUT + FINAL), "measure_a": fragment(OUTPUT + MEASURE_A),
+           "blend_morph": fragment(BLEND_MORPH), "blend_soup": fragment(BLEND_SOUP), "glow_blur": fragment(SELECTION + GLOW_BLUR),
+           "glow_down": fragment(SELECTION + GLOW_DOWN),
+           "key": fragment(SELECTION + KEY), "lumakey": fragment(LUMAKEY), "fxlayer": fragment(SELECTION + FXLAYER),
+           "final": fragment(OUTPUT + FINAL), "measure_a": fragment(MEASURE_A),
+           "flash_px": fragment(OUTPUT + FLASH_PX).replace("out vec4 frag;", FLASH_PX_OUT, 1),
            "measure_b": fragment(MEASURE_B), "limit": fragment(OUTPUT + LIMIT)}
     for name, body in COMPOSITE.items():
         out["comp_" + name] = fragment(COMPOSITE_MAIN % body)

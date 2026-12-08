@@ -38,7 +38,7 @@ DIRECTIONS = ("forward", "backward", "bounce")
 PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold")
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
-TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph")
+TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup")
 TRANSITION_UNITS = ("beats", "seconds")
 ACTION_ON = ("kick", "snare", "hat", "onset", "beat", "bar")
 ACTION_DO = ("jump", "restart", "reverse", "random")  # jump: move the playhead `beats`; random: to a random beat
@@ -134,7 +134,7 @@ def clean_clip(raw):
         fps = num / den if num is not None and den else None
     name = raw.get("name") if isinstance(raw.get("name"), str) and raw.get("name").strip() else raw.get("slug")
     return dict(id=cid, name=_name(name, cid[:8]), beats=_num(raw.get("beats"), 1e-3, 4096, "clip beats"),
-                frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 1, 1000, "clip fps"))
+                frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 0.001, 1000, "clip fps"))    # a still image is under 1
 
 
 def clean_transition(raw):
@@ -146,7 +146,7 @@ def clean_transition(raw):
     return dict(kind=kind, beats=_num(raw.get("beats", 0), 0, 64, "transition beats"),
                 unit=_choice(raw.get("unit", "beats"), TRANSITION_UNITS, "transition unit"),
                 seconds=_num(raw.get("seconds", 1.0), 0, 60, "transition seconds"),
-                soft=_num(raw.get("soft", 0.35 if kind == "aperture" else 0.05), 0, 1, "transition softness"),
+                soft=_num(raw.get("soft", {"aperture": 0.35, "soup": 0.3}.get(kind, 0.05)), 0, 1, "transition softness"),
                 x=_num(raw.get("x", 0.0), -1, 1, "transition centre x"), y=_num(raw.get("y", 0.0), -1, 1, "transition centre y"))
 
 

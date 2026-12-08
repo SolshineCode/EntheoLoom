@@ -23,7 +23,7 @@ from collections.abc import Mapping
 
 from ._strict import finite
 
-KINDS = ("audio", "trigger", "lfo", "step", "clip", "macro", "transition")
+KINDS = ("audio", "trigger", "lfo", "step", "clip", "macro", "transition", "breath")
 MODES = ("add", "scale", "range")
 CURVES = ("lin", "exp", "log", "scurve")
 AUDIO_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i in range(8))
@@ -40,6 +40,13 @@ STEPS_MAX, POINTS_MAX, MACROS = 64, 16, 8
 BEATS_PER_BAR = 4.0
 COUNTER_KEYS = {"kick": "kick_n", "snare": "snare_n", "hat": "hat_n", "onset": "onset_n"}
 TAU = 2.0 * math.pi
+# breath: a weighted follower. The value has mass: it starts from rest, arrives after about `weight_s`, can overshoot a
+# little (`bounce`), lets go `exhale` times more slowly than it takes in, and keeps moving on two slow waves when the
+# music is silent (`drift`, the share of the range that belongs to the waves; their periods are `drift_s` and
+# `drift_s` times the golden ratio, so they do not line up into an obvious repeat).
+BREATH_SETTLE = 3.89          # a critically damped spring covers 90 % of a step after 3.89 / w0 seconds
+BREATH_H = 1.0 / 240.0        # integration step (the result does not depend on the frame rate)
+PHI = (1.0 + math.sqrt(5.0)) / 2.0
 
 
 def _f(v, lo, hi, default):
@@ -61,7 +68,8 @@ def default_spec(kind):
     return {"audio": dict(kind="audio", source="low"), "trigger": dict(kind="trigger", source="kick"),
             "lfo": dict(kind="lfo"), "step": dict(kind="step", steps=[1.0, 0.0, 0.5, 0.0]),
             "clip": dict(kind="clip", points=[[0.0, 0.0], [1.0, 1.0]]), "macro": dict(kind="macro", index=0),
-            "transition": dict(kind="transition", source="layer", shape="peak")}[kind]
+            "transition": dict(kind="transition", source="layer", shape="peak"),
+            "breath": dict(kind="breath", source="low", mode="add", amount=0.3)}[kind]
 
 
 def validate(raw):
@@ -120,6 +128,16 @@ def validate(raw):
     elif kind == "transition":
         out.update(source=_pick(raw.get("source"), TRANSITION_SOURCES, "transition source", "layer"),
                    shape=_pick(raw.get("shape"), TRANSITION_SHAPES, "transition shape", "ramp"))
+    elif kind == "breath":
+        out.update(source=_pick(raw.get("source"), AUDIO_SOURCES, "audio source", "low"),
+                   gain=_f(raw.get("gain"), 0.0, GAIN_MAX, 1.0),
+                   floor=_f(raw.get("floor"), 0.0, 0.95, 0.0),
+                   weight_s=_f(raw.get("weight_s"), 0.1, 4.0, 0.6),      # seconds to cover 90 % of a change
+                   bounce=_f(raw.get("bounce"), 0.0, 1.0, 0.15),         # 0 = no overshoot, 1 = a clear swing past
+                   exhale=_f(raw.get("exhale"), 1.0, 8.0, 2.0),          # falling is this many times slower
+                   drift=_f(raw.get("drift"), 0.0, 1.0, 0.2),            # share of the range that breathes by itself
+                   drift_s=_f(raw.get("drift_s"), 4.0, 120.0, 20.0),     # seconds per slow wave
+                   seed=int(_f(raw.get("seed"), 0, 9999, 0)))
     else:
         idx = raw.get("index")
         if isinstance(idx, bool) or not isinstance(idx, int) or not 0 <= idx < MACROS:
@@ -177,6 +195,8 @@ class DriverRuntime:
         self._free_n = 0                 # lfo: whole cycles run free (never wrapped, so random values keep going)
         self._free_f = 0.0               # lfo: fractional part of the free-running phase
         self.out = 0.0                   # the last output, for the meters
+        self._bx = self._bv = 0.0        # breath: position and speed of the weighted value
+        self._bt = 0.0                   # breath: seconds run (the slow waves; never reset by an edit)
 
     def retune(self, spec):
         """Swap the spec but keep the state when the kind and source are unchanged, so an edit does not make the
@@ -310,6 +330,34 @@ class DriverRuntime:
 
     def _macro(self, dt, signals, s):
         return _sig(signals, f"macro{s['index']}")
+
+    def _breath(self, dt, signals, s):
+        raw = min(_sig(signals, s["source"]) * s["gain"], 1.0) if s["gain"] <= 1.0 else             min(max(_raw(signals, s["source"], 0.0), 0.0) * s["gain"], 1.0)
+        if s["floor"] > 0.0:
+            raw = max(0.0, (raw - s["floor"]) / (1.0 - s["floor"]))
+        # letting go: the level the weight follows falls with its own time, so a fall takes about `exhale` times
+        # the rise (the spring itself stays symmetric, or a bounce would swing far past on the way down)
+        tau = (s["exhale"] - 1.0) * s["weight_s"] / 2.3
+        self.y = raw if raw >= self.y or tau <= 0.0 else self.y + (raw - self.y) * (1.0 - math.exp(-dt / tau))
+        raw = self.y
+        target = raw
+        if s["drift"] > 0.0:
+            self._bt += dt
+            a, b = _hash01(s["seed"], 1), _hash01(s["seed"], 2)          # where each wave starts
+            wave = 0.5 + 0.25 * math.sin(TAU * (self._bt / s["drift_s"] + a))                 + 0.25 * math.sin(TAU * (self._bt / (s["drift_s"] * PHI) + b))
+            target = s["drift"] * wave + (1.0 - s["drift"]) * raw         # sound owns the rest of the range
+        w = BREATH_SETTLE / s["weight_s"]
+        zeta = 1.0 - 0.75 * s["bounce"]
+        x, v, left = self._bx, self._bv, dt
+        while left > 1e-9:                                                # fixed small steps: frame-rate independent
+            h = min(BREATH_H, left)
+            v += (w * w * (target - x) - 2.0 * zeta * w * v) * h          # semi-implicit Euler: stable at this step
+            x += v * h
+            left -= h
+        if not (math.isfinite(x) and math.isfinite(v)) or abs(x) > 4.0:
+            x, v = min(max(target, 0.0), 1.0), 0.0
+        self._bx, self._bv = x, v
+        return x
 
     def _transition(self, dt, signals, s):
         x = _sig(signals, TRANSITION_SIGNALS[s["source"]])

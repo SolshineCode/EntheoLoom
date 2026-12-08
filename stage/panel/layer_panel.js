@@ -7,6 +7,8 @@ import { confirmDialog } from './dialog.js';
 import { askRemoveLayer, moveLayer } from './actions.js';
 import { makeControl, plainSlider } from './control.js';
 import { effectList, effectsSig, selectionBlock } from './fxlist.js';
+import { layerOptions, keyBox } from './layer_opts.js';
+import { blendPicker } from './blend_pick.js';
 
 // The transition and the selection are folded away until wanted (the summary line still says what they are set to); a fold the
 // person opened stays open while the page is open.
@@ -97,9 +99,10 @@ export function initLayerPanel(root) {
     append(el, head, moves, fxToggle, fxNote, emptyNote,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
       h('div', { class: 'two' },
-        h('label', { class: 'fld', 'data-ui': 'layerpanel.blend' }, h('span', { class: 'clabel', text: 'Blend' }), blend.el),
+        h('label', { class: 'fld', 'data-ui': 'layerpanel.blend' }, h('span', { class: 'clabel', text: 'Blend' }), blendPicker(blend.el, i)),
         h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Crossfader side' }), side.el)),
       makeControl({ path: 'layer/' + i + '/opacity', label: 'Opacity', p: paramInfo('layer', 'opacity'), 'data-ui': 'layerpanel.opacity' }).el,
+      keyBox(i),
       fold('transition', 'TRANSITION INTO THIS LAYER', { 'data-ui': 'layerpanel.transition' }, () => {
         const t = (layerView(i) || l).transition || {};
         return (TRANSITION_LABEL[t.kind] || t.kind || '') + (t.kind === 'cut' ? '' : ' ' + beatsWord(t.beats));
@@ -109,6 +112,7 @@ export function initLayerPanel(root) {
         const k = (layerView(i) || l).selection.kind, def = S.meta && S.meta.selections && S.meta.selections[k];
         return (def && def.label) || k;
       }, [selectionBlock(l.selection.kind, 'layer/' + i, (k) => cmd({ cmd: 'layer_select', layer: i, kind: k }))]),
+      layerOptions(i),
       h('div', { class: 'sub', 'data-ui': 'layerpanel.effects', text: 'LAYER EFFECTS' }),
       effectList('layer/' + i, l.effects));
   });

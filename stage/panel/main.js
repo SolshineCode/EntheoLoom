@@ -24,9 +24,16 @@ import { initStatus } from './status.js';
 import { initAudioPick } from './audio_pick.js';
 import { initLooks, lookDialogOpen, closeLookDialog } from './looks.js';
 import { initMidi, midiSheetOpen, closeMidi } from './midi_view.js';
+import { initPlayback } from './clip_opts.js';
+import { initLayerOpts, autopilotButton } from './layer_opts.js';
+import { initOutFx } from './outfx.js';
+import { initGenerators } from './gen_list.js';
+import { initTempoHold } from './tempo_hold.js';
+import { initSetup, setupOpen, closeSetup } from './setup.js';
+import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 
 const $ = (id) => document.getElementById(id);
-const modalOpen = () => driversOpen() || popoverOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen();
+const modalOpen = () => driversOpen() || popoverOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();
 
 initMonitors($('monitors'));
 initGrid(mountTimeline($('grid')));         // the grid draws into a pane inside its region; the timeline is the other pane
@@ -41,6 +48,13 @@ initBrowser($('browser'));
 initMidi($('midbar'));                      // the MIDI button and sheet (midi_view.js)
 initLooks();                                // sound presets, Save look, the Looks tab (looks.js)
 initHelp();
+initPlayback();                             // the Clip panel's PLAYBACK group and hold-to-play cells (clip_opts.js)
+initLayerOpts();
+initOutFx();                                // the Output effects strip and its button under GO (outfx.js)
+initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
+initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
+initSetup();                                // the Setup sheet and its button under GO (setup.js)
+document.querySelector('#midbar .brk').before(autopilotButton());          // AUTOPILOT at the end of the first row (layer_opts.js)
 
 // after the panels have rebuilt themselves, refresh what stays in place
 on('structure', (comp) => { runBinders(comp); refreshControls(); });
@@ -81,7 +95,7 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat) { if (k === ' ' && !modalOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
   if (dialogOpen()) return;                           // a dialog's own buttons and keys
   if (modalOpen()) {                                  // behind a Sound sheet or a menu only Escape works; the rest is the dialog's own
-    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else closePopover(); }
+    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); }
     return;
   }
   const stop = () => { e.preventDefault(); if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); };

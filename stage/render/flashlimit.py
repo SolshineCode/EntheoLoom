@@ -52,6 +52,11 @@ SMOOTH_TAU_S = 0.4                  # (the earlier hold's smoothing; rise_caps s
 ENV_TAU_S = 0.25                    # the per-cell average the held luminance follows
 ENV_RATE = DELTA_Y / RISE_S         # the held envelope moves at most this much luminance per second, either way
 DETAIL_Y = DELTA_Y / 4.0            # held pixels may differ from the envelope by this much (motion stays visible)
+# The per-pixel counter (shaders.FLASH_PX): a leaky count of each pixel's transitions with time constant PX_TAU_S; a
+# pixel is hot at PX_HOT. Steady flashing at f transitions a second settles near f * PX_TAU_S just after a transition:
+# 2 flashes a second (4 transitions, allowed) peaks at 2.5, 3 flashes a second at 3.5; at 10 flashes a second the
+# fourth transition (0.15 s in) reaches it.
+PX_TAU_S, PX_HOT = 0.5, 2.9
 
 
 class FlashCounter:
@@ -125,8 +130,10 @@ class LimiterLogic:
         # larger of the plain share of hot cells and the weighted share, so mapping can only make it engage sooner.
         self.weights = None
 
-    def push(self, t, lum, red):
-        """One measured frame (its own timestamp): per-cell mean luminance and saturated-red energy, linear 0..1."""
+    def push(self, t, lum, red, hot_px=None):
+        """One measured frame (its own timestamp): per-cell mean luminance and saturated-red energy, linear 0..1, and
+        optionally per cell the share of its PIXELS whose own flash rate is too high (the GPU's per-pixel counter:
+        a fine pattern that inverts leaves every cell mean still while each pixel flashes)."""
         if not math.isfinite(t):
             return
         v = np.concatenate([np.asarray(lum, np.float64).ravel()[:self.cells],
@@ -135,14 +142,27 @@ class LimiterLogic:
         hot = self.counter.hot(t)
         hot_y, hot_r = hot[:self.cells], hot[self.cells:]
         cells_hot = hot_y | hot_r
+        px = None
+        if hot_px is not None:
+            px = np.clip(np.nan_to_num(np.asarray(hot_px, np.float64).ravel()[:self.cells], nan=1.0), 0.0, 1.0)
+            if len(px) != self.cells:
+                px = None
+            else:
+                cells_hot = cells_hot | (px >= 0.5)
         self.hot_cells = int(np.count_nonzero(cells_hot))
         frac = max(np.count_nonzero(hot_y), np.count_nonzero(hot_r)) / float(self.cells)
+        if px is not None:
+            frac = max(frac, float(px.mean()))       # the screen area whose pixels flash too fast
         wts = self.weights
-        if wts is not None and len(wts) == self.cells:
+        if wts is not None and getattr(wts, "ndim", 1) == 1 and len(wts) == self.cells:
             frac = max(frac, float(wts[hot_y].sum()), float(wts[hot_r].sum()))
-        elif wts is not None and getattr(wts, "ndim", 1) == 2 and wts.shape[1] == self.cells:
-            # several outputs (one row per projector): the largest share any one of them shows
+            if px is not None:
+                frac = max(frac, float((wts * px).sum()))
+        elif wts is not None and getattr(wts, "ndim", 1) == 2 and wts.shape[1] == self.cells and wts.shape[0] > 0:
+            # several outputs (one row per projector): the largest share any one of them shows. (No rows: no mapping.)
             frac = max(frac, float(wts[:, hot_y].sum(1).max()), float(wts[:, hot_r].sum(1).max()))
+            if px is not None:
+                frac = max(frac, float((wts @ px).max()))
         was = self.engaged
         self.engaged = frac >= (AREA_OFF if was else AREA_ON)
         if self.engaged and not was:
