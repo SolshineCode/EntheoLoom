@@ -211,7 +211,7 @@ _MEAN = {
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
     "folds": "number of mirror wedges", "angle": "direction, one full turn = 0..1", "zoom": "magnification", "mix": "how much of the effect is shown",
     "mode": "style, a whole number", "offset": "shift of the mirror line", "hue_drift": "colour change per frame", "width": "width of the band",
-    "size": "block size in pixels", "rate_beats": "beats per cycle", "duty": "share of each cycle that is lit", "travel": "speed of flight, negative reverses",
+    "size": "block size in pixels", "peak": "pixelate: 0 = block average, 1 = block's brightest colour", "rate_beats": "beats per cycle", "duty": "share of each cycle that is lit", "travel": "speed of flight, negative reverses",
     "twist": "spiral turn", "turn_x": "steer left/right", "turn_y": "steer up/down", "repeat": "how many copies of the picture along the way",
     "fog": "fade with distance", "heading": "compass direction, one full turn = 0..1", "tilt": "camera tilt", "height": "camera height",
     "roll": "camera roll", "ceiling": "also draw a ceiling (0 or 1)", "yaw": "look left/right, one full turn = 0..1", "pitch": "look up/down",
@@ -1023,7 +1023,8 @@ def build_manual():
         own = [f for f in spec if f not in common]
         extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES), "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
-                 "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle"}.get(k, "")
+                 "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
+                 "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
         add(f"- {k}: " + "; ".join(f"{f} {_DRIVER_DOC.get(f, '')}".strip() for f in own) + "." + extra)
     add("example: {\"cmd\":\"driver_add\",\"path\":\"layer/1/fx/0/amount\",\"spec\":{\"kind\":\"trigger\",\"source\":\"kick\",\"mode\":\"add\",\"amount\":0.6,\"decay_beats\":0.5}}")
     add("")

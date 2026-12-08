@@ -103,7 +103,13 @@ def contract_commands():
     # midi_* commands by stage/midi.py (DESIGN.md describes them in prose, not one by one)
     # `rec`, `blackout`, `freeze`, `audio_input` and `settings` are the engine's (DESIGN.md: recording, the show-day safety net)
     # `surf` is the engine's mapping command (DESIGN.md: Projection mapping) and `slot_from_source` its live-source command (Live sources)
-    return handlers | set(ENGINE_COMMANDS) | set(TL_CMDS) | (set(LOOK_CMDS) - {"look_ready"}) | set(MIDI_CMDS) | {"rec", "blackout", "freeze", "audio_input", "settings"} | {"surf", "slot_from_source"}
+    # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
+    # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
+    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings"}
+    design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
+    for c in later:
+        assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
+    return handlers | set(ENGINE_COMMANDS) | set(TL_CMDS) | (set(LOOK_CMDS) - {"look_ready"}) | set(MIDI_CMDS) | {"rec", "blackout", "freeze", "audio_input", "settings"} | {"surf", "slot_from_source"} | later
 
 
 def test_commands_sent_are_in_the_contract():
@@ -787,7 +793,8 @@ def test_browser_double_tap_launches_on_the_unit_and_leaves_no_cue(browser, fres
     cell = page.locator(".cell:not(.empty)").first
     cell.dblclick()
     assert wait_for(lambda: sent(mock, "launch_cell", n0))
-    assert sent(mock, "launch_cell", n0)[0]["unit"] == "beat"
+    assert "unit" not in sent(mock, "launch_cell", n0)[0], "the engine resolves the step: clip, then column, then the setting"
+    assert wait_for(lambda: mock.launch_unit == "beat"), "the Launch on selector is the setting the launch falls back to"
     page.wait_for_timeout(900)                         # past the double-tap window
     # the first tap cues at once (no waiting to see whether a second follows); the launch is the second tap's
     order = [c["cmd"] for c in mock.log[n0:] if c.get("cmd") in ("cue_cell", "launch_cell")]
@@ -846,7 +853,7 @@ def test_browser_preview_and_grid_show_every_pending_launch(browser, fresh):
     cells = page.locator(".cell:not(.empty)")
     page.locator(".cell[data-l='3']:not(.empty)").first.dblclick()
     assert wait_for(lambda: len(mock.transport.state()["pending_all"]) >= 2)
-    n_pending = sum(len(p["cells"]) for p in mock.transport.state()["pending_all"])
+    n_pending = sum(1 for p in mock.transport.state()["pending_all"] for c in p["cells"].values() if c is not None)   # a stop is not a cell
     page.wait_for_timeout(300)
     marked = page.locator(".cell.cued, .cell.pending").count()
     assert marked >= n_pending - 0 and marked >= 2, (marked, n_pending, mock.transport.state()["pending_all"])
@@ -998,7 +1005,7 @@ def test_browser_command_payloads_have_the_keys_the_contract_needs(browser, fres
     page.wait_for_timeout(500)
     num = (int, float)
     shapes = {
-        "cue_column": dict(deck=int, column=int), "cue_cell": dict(deck=int, layer=int, column=int), "go": dict(unit=str),
+        "cue_column": dict(deck=int, column=int), "cue_cell": dict(deck=int, layer=int, column=int), "go": {},
         "tap": dict(t=num), "resync": {}, "set": dict(path=str, value=num), "select": {}, "driver_add": dict(path=str, spec=dict),
     }
     seen = set()
@@ -1009,8 +1016,8 @@ def test_browser_command_payloads_have_the_keys_the_contract_needs(browser, fres
         seen.add(c["cmd"])
         for key, typ in want.items():
             assert key in c and isinstance(c[key], typ) and not isinstance(c[key], bool), c
-        if c["cmd"] == "go":
-            assert c["unit"] in ("now", "beat", "bar", "4bars", "phrase")
+        if c["cmd"] == "go" and "unit" in c:        # plain GO names none (the engine resolves it); GO NOW says "now"
+            assert c["unit"] == "now", c
     assert seen >= {"cue_column", "cue_cell", "go", "tap", "resync", "set", "select", "driver_add"}, seen
     page.close()
 
@@ -3667,10 +3674,10 @@ def test_browser_go_now_shift_space_button_and_hold(browser, fresh):
     page.wait_for_timeout(700)                                        # the click that ends a long press is ignored, and so is one right after it
     n1 = len(mock.log)
     page.locator("button.go").click()
-    assert wait_for(lambda: sent(mock, "go", n1)) and sent(mock, "go", n1)[0]["unit"] == "bar"
+    assert wait_for(lambda: sent(mock, "go", n1)) and "unit" not in sent(mock, "go", n1)[0]
     assert sel.input_value() == "bar", "GO NOW leaves the Launch on setting alone"
     page.keyboard.press("Space")
-    assert wait_for(lambda: len(sent(mock, "go", n1)) == 2) and sent(mock, "go", n1)[1]["unit"] == "bar"
+    assert wait_for(lambda: len(sent(mock, "go", n1)) == 2) and "unit" not in sent(mock, "go", n1)[1]
     page.close()
 
 
@@ -3991,7 +3998,7 @@ def test_browser_launch_on_selector_is_the_engine_setting_and_midi_can_follow_it
     assert sel.input_value() == "beat", "the old packet that is still on its way does not flip the selector back"
     mock.submit(dict(cmd="settings", launch_unit="4bars"))                  # another panel, or a script
     assert wait_for(lambda: sel.input_value() == "4bars"), sel.input_value()
-    # GO still names its unit: the panel's own GO is not left to the setting
+    # GO NOW names its unit; plain GO is left to the setting, so a clip's or a column's own launch step applies
     n1 = len(mock.log)
     page.keyboard.press("Shift+Space")
     assert wait_for(lambda: sent(mock, "go", n1))
@@ -4637,3 +4644,641 @@ def test_browser_mapping_against_the_real_server(browser, tmp_path):
         srv.stop()
         eng.close()
         lib.close()
+
+
+# ---------------------------------------------------------------- panel screens for the launch options, renderer additions, outputs
+
+def select_cell(page, layer=0, column=0):
+    """Tap a filled cell (it is cued and selected) and wait for the Clip panel to show it."""
+    page.locator(f'.cell[data-l="{layer}"][data-c="{column}"]').click()
+    page.wait_for_selector(".p-clip .ctlgrid .ctl")
+
+
+def open_fold(page, key):
+    page.locator(f'details[data-nfold="{key}"] > summary').click()
+    page.wait_for_selector(f'details[data-nfold="{key}"][open]')
+
+
+def last_opts(mock, n0, key):
+    hits = [c for c in sent(mock, "slot_opts", n0) if key in c]
+    return hits[-1] if hits else None
+
+
+def test_browser_clip_playback_options_send_slot_opts(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    select_cell(page, 0, 0)                                # Kene Slow, layer 1 column 1 (deck 0, layer 0, column 0)
+    open_fold(page, "playback")
+    box = page.locator('details[data-nfold="playback"]')
+    n0 = len(mock.log)
+    box.get_by_label("Play mode").select_option("bounce")
+    assert wait_for(lambda: last_opts(mock, n0, "play") and last_opts(mock, n0, "play")["play"] == "bounce")
+    box.get_by_label("Trigger").select_option("gate")
+    assert wait_for(lambda: last_opts(mock, n0, "trigger") and last_opts(mock, n0, "trigger")["trigger"] == "gate")
+    # the launch step: every unit of the engine's list, and "follow" sends null
+    opts = box.get_by_label("Launch on, this clip").locator("option").evaluate_all("(o) => o.map((x) => x.value)")
+    assert opts[0] == "" and set(opts[1:]) == {"now", "beat", "quarter", "half", "bar", "2bars", "4bars", "8bars", "phrase"}, opts
+    box.get_by_label("Launch on, this clip").select_option("beat")
+    assert wait_for(lambda: (last_opts(mock, n0, "launch_unit") or {}).get("launch_unit") == "beat")
+    box.get_by_label("Launch on, this clip").select_option("")
+    assert wait_for(lambda: "launch_unit" in (last_opts(mock, n0, "launch_unit") or {}) and last_opts(mock, n0, "launch_unit")["launch_unit"] is None)
+    # transition override: soup is offered, the length unit switches between beats and seconds, "layer's" sends null
+    kinds = box.get_by_label("Transition, this clip").locator("option").evaluate_all("(o) => o.map((x) => x.value)")
+    assert "soup" in kinds and kinds[0] == "", kinds
+    box.get_by_label("Transition, this clip").select_option("soup")
+    assert wait_for(lambda: ((last_opts(mock, n0, "transition") or {}).get("transition") or {}).get("kind") == "soup")
+    page.wait_for_selector('details[data-nfold="playback"] [data-act="tr-seconds"]')
+    box.locator('[data-act="tr-seconds"]').click()
+    assert wait_for(lambda: ((last_opts(mock, n0, "transition") or {}).get("transition") or {}).get("unit") == "seconds")
+    assert wait_for(lambda: mock.comp.decks[0].slots[(0, 0)].transition and mock.comp.decks[0].slots[(0, 0)].transition["unit"] == "seconds")
+    box.get_by_label("Transition, this clip").select_option("")
+    assert wait_for(lambda: mock.comp.decks[0].slots[(0, 0)].transition is None)
+    # rate
+    rate = box.get_by_label("Rate")
+    rate.fill(str(1.0))                                   # log2 scale: 1 is 2x
+    assert wait_for(lambda: abs(((last_opts(mock, n0, "rate") or {}).get("rate") or 0) - 2.0) < 0.01)
+    # autopilot override
+    box.get_by_label("Autopilot, this clip").select_option("next")
+    assert wait_for(lambda: ((last_opts(mock, n0, "autopilot") or {}).get("autopilot") or {}).get("action") == "next")
+    box.get_by_label("Autopilot, this clip").select_option("")
+    assert wait_for(lambda: mock.comp.decks[0].slots[(0, 0)].autopilot is None)
+    # in and out points: the out handle moves with the keyboard; with Snap to beats it sends out_beats
+    out = box.locator('[role=slider][aria-label="Out point"]')
+    out.focus()
+    page.keyboard.press("ArrowLeft")
+    assert wait_for(lambda: last_opts(mock, n0, "out_beats") is not None), mock.log[n0:]
+    assert wait_for(lambda: mock.comp.decks[0].slots[(0, 0)].loop_out < 1.0)
+    box.locator('[data-act="snap"]').click()              # snapping off: shares of the clip
+    page.keyboard.press("Tab")
+    box.locator('[role=slider][aria-label="In point"]').focus()
+    page.keyboard.press("ArrowRight")
+    assert wait_for(lambda: last_opts(mock, n0, "loop_in") is not None)
+    assert wait_for(lambda: mock.comp.decks[0].slots[(0, 0)].loop_in > 0)
+    # every control in the group explains itself
+    for el in box.locator("select, input, button, [role=slider]").all():
+        assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_hold_to_play_cell_sends_down_and_up(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    mock.submit(dict(cmd="slot_opts", deck=0, layer=0, column=1, trigger="gate"))
+    page, bad = open_panel(browser, d["url"])
+    cell =page.locator('.cell[data-l="0"][data-c="1"]')
+    page.wait_for_selector('.cell[data-l="0"][data-c="1"].gate', timeout=8000)
+    b = cell.bounding_box()
+    n0 = len(mock.log)
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    page.mouse.down()
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n0) if c.get("op") == "down"])
+    down = [c for c in sent(mock, "launch_cell", n0) if c.get("op") == "down"][0]
+    assert "unit" not in down and (down["deck"], down["layer"], down["column"]) == (0, 0, 1), down
+    page.wait_for_timeout(800)                              # held past the long press: no menu over a held cell
+    assert page.locator(".popover").count() == 0
+    page.mouse.up()
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n0) if c.get("op") == "up"])
+    page.wait_for_timeout(300)
+    assert not sent(mock, "cue_cell", n0), "a hold-to-play cell is not cued by the tap that holds it"
+    # leaving the cell while held lets go too
+    n1 = len(mock.log)
+    page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    page.mouse.down()
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n1) if c.get("op") == "down"])
+    page.mouse.move(b["x"] - 200, b["y"] + b["height"] + 200, steps=4)
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n1) if c.get("op") == "up"])
+    page.mouse.up()
+    # the keyboard: Enter held on the focused cell
+    n2 = len(mock.log)
+    cell.focus()
+    page.keyboard.down("Enter")
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n2) if c.get("op") == "down"])
+    page.keyboard.up("Enter")
+    assert wait_for(lambda: [c for c in sent(mock, "launch_cell", n2) if c.get("op") == "up"])
+    # an ordinary cell still cues on a tap
+    n3 = len(mock.log)
+    page.locator('.cell[data-l="0"][data-c="0"]').click()
+    assert wait_for(lambda: sent(mock, "cue_cell", n3))
+    assert not [c for c in sent(mock, "launch_cell", n3) if c.get("op")]
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_layer_options_autopilot_switch_and_column_launch_step(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    n0 = len(mock.log)
+    # layer options, folded under LAUNCH OPTIONS
+    open_fold(page, "layeropts")
+    box = page.locator('details[data-nfold="layeropts"]')
+    box.get_by_role("button", name="Ignore column launches").click()
+    assert wait_for(lambda: [c for c in sent(mock, "layer_set", n0) if c.get("ignore_column") is True and c.get("layer") == 0])
+    assert wait_for(lambda: mock.comp.layers[0].ignore_column is True)
+    page.wait_for_selector('details[data-nfold="layeropts"] button[aria-label="Ignore column launches"][aria-pressed="true"]')
+    box.get_by_role("button", name="Fader start").click()
+    assert wait_for(lambda: mock.comp.layers[0].fader_start is True)
+    box.get_by_label("Autopilot, this layer").select_option("random")
+    assert wait_for(lambda: mock.comp.layers[0].autopilot["action"] == "random")
+    page.wait_for_selector('details[data-nfold="layeropts"] input[aria-label="Autopilot after, this layer"]', state="visible")
+    box.get_by_label("Autopilot after, this layer").fill("8")
+    box.get_by_label("Autopilot after, this layer").press("Enter")
+    assert wait_for(lambda: mock.comp.layers[0].autopilot["after"] == 8)
+    box.get_by_label("Autopilot counts, this layer").select_option("bars")
+    assert wait_for(lambda: mock.comp.layers[0].autopilot["unit"] == "bars")
+    # the luma key sliders only for the key blends
+    assert page.locator('.p-layer [data-path="layer/0/key_threshold"]').is_hidden()
+    mock.submit(dict(cmd="layer_set", layer=0, blend="luma_key"))
+    page.wait_for_selector('.p-layer [data-path="layer/0/key_threshold"]', state="visible", timeout=8000)
+    page.wait_for_selector('.p-layer [data-path="layer/0/key_soft"]', state="visible")
+    n1 = len(mock.log)
+    page.locator('.p-layer [data-path="layer/0/key_threshold"] input[type=range]').fill("0.4")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "layer/0/key_threshold"])
+    mock.submit(dict(cmd="layer_set", layer=0, blend="screen"))
+    page.wait_for_selector('.p-layer [data-path="layer/0/key_threshold"]', state="hidden", timeout=8000)
+    # the global AUTOPILOT switch: off at the start, lit while on
+    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    assert ap.get_attribute("aria-pressed") == "false"
+    n2 = len(mock.log)
+    ap.click()
+    assert wait_for(lambda: [c for c in sent(mock, "autopilot", n2) if c.get("on") is True])
+    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"].on[aria-pressed="true"]', timeout=5000)
+    ap.click()
+    assert wait_for(lambda: [c for c in sent(mock, "autopilot", n2) if c.get("on") is False])
+    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
+    # a column's own launch step, from its header menu; LIVE only, so never adjust: next
+    n3 = len(mock.log)
+    page.locator(".colhead").nth(1).click(button="right")
+    pop = page.locator(".popover")
+    pop.get_by_role("button", name="Next beat").click()
+    assert wait_for(lambda: sent(mock, "column_set", n3))
+    c = sent(mock, "column_set", n3)[-1]
+    assert c == {"cmd": "column_set", "deck": 0, "column": 1, "launch_unit": "beat"}, c
+    page.wait_for_selector(".colhead.has-unit[data-c='1']", timeout=5000)
+    assert "Next beat" in page.locator(".colhead[data-c='1']").get_attribute("title")
+    page.locator(".colhead").nth(1).click(button="right")
+    page.locator(".popover").get_by_role("button", name="Follow the middle bar").click()
+    assert wait_for(lambda: len(sent(mock, "column_set", n3)) == 2 and sent(mock, "column_set", n3)[-1]["launch_unit"] is None)
+    page.wait_for_selector(".colhead.has-unit", state="detached", timeout=5000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_blend_picker_groups_all_blends_with_swatches(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    blends = gj(d["port"], "/api/meta")["blends"]
+    assert len(blends) == 17
+    sel = page.locator(".p-layer .fld").filter(has_text="Blend").locator("select")
+    groups = sel.locator("optgroup").evaluate_all("(g) => g.map((x) => x.label)")
+    assert groups == ["Normal", "Lighten", "Darken", "Contrast", "Key"], groups
+    assert sorted(sel.locator("option").evaluate_all("(o) => o.map((x) => x.value)")) == sorted(blends)
+    page.locator('.p-layer button[aria-label="Pick a blend"]').click()
+    pop = page.locator(".popover .blendpick")
+    pop.wait_for()
+    assert pop.locator(".bp-group").count() == 5
+    items = pop.locator("button[data-blend]")
+    assert items.count() == 17
+    for el in items.all():
+        assert (el.get_attribute("title") or "").strip() and el.locator(".bswatch").count() == 1
+    n0 = len(mock.log)
+    pop.locator('button[data-blend="overlay"]').click()
+    assert wait_for(lambda: [c for c in sent(mock, "layer_set", n0) if c.get("blend") == "overlay"])
+    assert wait_for(lambda: mock.comp.layers[0].blend == "overlay")
+    assert page.locator(".popover").count() == 0
+    page.wait_for_selector('.p-layer button[aria-label="Pick a blend"] .bswatch[data-blend="overlay"]', timeout=5000)
+    # the plain list still works and the picker follows it
+    sel.select_option("luma_key")
+    assert wait_for(lambda: mock.comp.layers[0].blend == "luma_key")
+    page.wait_for_selector('.p-layer button[aria-label="Pick a blend"] .bswatch[data-blend="luma_key"]', timeout=5000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_add_effect_sheet_is_grouped_searchable_and_mix_comes_first(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    effects = gj(d["port"], "/api/meta")["effects"]
+    page.locator(".p-layer .fx-add").get_by_role("button", name="Add effect").click()
+    sheet = page.locator(".fxsheet")
+    sheet.wait_for()
+    heads = sheet.locator(".fxs-group > .clabel").evaluate_all("(g) => g.map((x) => x.textContent)")
+    assert heads == ["Colour", "Blur", "Distort", "Geometry", "Flight", "Time", "Keying", "Stylise"], heads
+    rows = sheet.locator("button.fxs-row")
+    assert rows.count() == len(effects)
+    assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.type)")) == sorted(effects)
+    for r in rows.all():
+        assert r.locator(".fxs-mean").inner_text().strip() and (r.get_attribute("title") or "").strip()
+    search = sheet.get_by_role("searchbox", name="Search effects")
+    search.fill("kaleid")
+    page.wait_for_timeout(100)
+    shown = sheet.locator("button.fxs-row:visible").evaluate_all("(r) => r.map((x) => x.dataset.type)")
+    assert sorted(shown) == ["kaleido_polar", "kaleidoscope"], shown
+    search.fill("zoom blur")
+    page.wait_for_timeout(100)
+    assert sheet.locator("button.fxs-row:visible").evaluate_all("(r) => r.map((x) => x.dataset.type)") == ["blur_radial"]
+    n0 = len(mock.log)
+    sheet.locator('button.fxs-row[data-type="blur_radial"]').click()
+    assert wait_for(lambda: [c for c in sent(mock, "fx_add", n0) if c == {"cmd": "fx_add", "target": "layer/0", "type": "blur_radial"}]), mock.log[n0:]
+    assert page.locator(".fxsheet").count() == 0
+    page.wait_for_selector(".p-layer .fx .ctl[data-path]", timeout=8000)
+    paths = page.locator(".p-layer .fx").first.locator(".ctl[data-path]").evaluate_all("(c) => c.map((x) => x.dataset.path)")
+    assert paths[0] == "layer/0/fx/0/mix" and len(paths) >= 4, paths       # mix first, also for effects that list it in the middle
+    # Escape closes the sheet without adding anything
+    page.locator(".p-layer .fx-add").get_by_role("button", name="Add effect").click()
+    page.locator(".fxsheet").wait_for()
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".fxsheet", state="detached", timeout=3000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_output_effects_strip_edits_the_comp_chain(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    tog = page.locator('button[data-ui="outfx.toggle"]')
+    assert tog.get_attribute("aria-pressed") == "false" and (tog.get_attribute("title") or "").strip()
+    tog.click()
+    strip = page.locator(".outfx")
+    strip.wait_for()
+    assert "OUTPUT EFFECTS" in strip.inner_text().upper()
+    strip.get_by_role("button", name="Add effect").click()
+    page.locator(".fxsheet").wait_for()
+    n0 = len(mock.log)
+    page.locator('.fxsheet button.fxs-row[data-type="glow"]').click()
+    assert wait_for(lambda: [c for c in sent(mock, "fx_add", n0) if c.get("target") == "comp" and c.get("type") == "glow"])
+    assert wait_for(lambda: len(mock.comp.effects) == 1)
+    page.wait_for_selector('.outfx .ctl[data-path="comp/fx/0/mix"]', timeout=8000)
+    assert page.locator(".outfx .ctl[data-path]").first.get_attribute("data-path") == "comp/fx/0/mix"
+    page.wait_for_function("document.querySelector('button[data-ui=\"outfx.toggle\"]').textContent.includes('1')", timeout=5000)
+    # a control of the comp chain is set by its comp/fx path and never staged on NEXT
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.body.classList.contains('adj-next')", timeout=3000)
+    n1 = len(mock.log)
+    page.locator('.outfx .ctl[data-path="comp/fx/0/amount"] input[type=range]').fill("0.8")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "comp/fx/0/amount"])
+    assert all("adjust" not in c for c in sent(mock, "set", n1) if c["path"].startswith("comp/"))
+    assert wait_for(lambda: abs(mock.comp.effects[0].bank.base("amount") - 0.8) < 1e-6)
+    page.keyboard.press("Tab")
+    # its Sound button opens the driver editor on that path, which stays open
+    page.locator('.outfx .ctl[data-path="comp/fx/0/amount"] .btn.sound').click()
+    page.wait_for_selector(".drv-sheet", timeout=5000)
+    page.wait_for_timeout(600)
+    assert page.locator(".drv-sheet").count() == 1
+    page.get_by_role("button", name="Done").click()
+    # switch it off and remove it from the strip
+    n2 = len(mock.log)
+    page.locator(".outfx .fx-head .btn.toggle").click()
+    assert wait_for(lambda: [c for c in sent(mock, "fx_set", n2) if c.get("target") == "comp" and c.get("enabled") is False])
+    page.locator(".outfx .fx-head").get_by_role("button", name="Remove").click()
+    assert wait_for(lambda: len(mock.comp.effects) == 0)
+    tog.click()
+    page.wait_for_selector(".outfx", state="hidden", timeout=3000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    gens = gj(d["port"], "/api/meta")["generators"]
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    rows = page.locator(".genlist .genrow")
+    rows.first.wait_for()
+    assert rows.count() == len(gens) == 10
+    assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
+    for r in rows.all():
+        assert (r.get_attribute("title") or "").strip()
+    # an empty cell selected first: tapping a generator fills it
+    cell_at(page, 3, 0).click()
+    n0 = len(mock.log)
+    page.locator('.genrow[data-gen="noise"]').click()
+    assert wait_for(lambda: sent(mock, "slot_from_generator", n0))
+    assert sent(mock, "slot_from_generator", n0)[0] == {"cmd": "slot_from_generator", "deck": 0, "layer": 3, "column": 0, "generator": "noise"}
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "gen:noise")
+    page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
+    # the Clip panel: GENERATOR and its own controls, each with a Sound button
+    page.wait_for_selector('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/scale"]', timeout=8000)
+    ctls = page.locator(".p-clip .genbank .ctl[data-path]")
+    assert ctls.count() == len(gens["noise"]["params"])
+    assert page.locator(".p-clip .genbank .btn.sound").count() == ctls.count()
+    assert "GENERATOR" in page.locator(".p-clip .genbank").inner_text()
+    n1 = len(mock.log)
+    page.locator('.p-clip .ctl[data-path="clip/0/3/0/gen/scale"] input[type=range]').fill("8")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "clip/0/3/0/gen/scale"])
+    assert wait_for(lambda: abs(slot_of(mock, 3, 0).gen.base("scale") - 8) < 0.05)        # the slider steps in 1/2000 of its range
+    # tap a generator with a filled cell selected: it waits, the next tapped cell gets it
+    n2 = len(mock.log)
+    page.locator('.genrow[data-gen="rings"]').click()
+    page.wait_for_selector('.genrow[data-gen="rings"].armed')
+    cell_at(page, 3, 1).click()
+    assert wait_for(lambda: [c for c in sent(mock, "slot_from_generator", n2) if c["generator"] == "rings" and c["column"] == 1])
+    # drag onto a cell
+    n3 = len(mock.log)
+    drag_to(page.locator('.genrow[data-gen="starfield"]'), cell_at(page, 3, 3))
+    assert wait_for(lambda: [c for c in sent(mock, "slot_from_generator", n3) if c["generator"] == "starfield" and c["column"] == 3 and c["layer"] == 3])
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_depth_selection_controls_and_the_no_depth_map_note(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    mock.submit(dict(cmd="fx_add", target="clip/0/0/0", type="blur"))
+    mock.submit(dict(cmd="fx_add", target="comp", type="glow"))
+    page, bad = open_panel(browser, d["url"])
+    select_cell(page, 0, 0)
+    fx = page.locator(".p-clip .fx").first
+    fx.wait_for()
+    applies = fx.locator(".selblock select")
+    assert "depth" in applies.locator("option").evaluate_all("(o) => o.map((x) => x.value)")
+    n0 = len(mock.log)
+    applies.select_option("depth")
+    assert wait_for(lambda: [c for c in sent(mock, "fx_select", n0) if c.get("kind") == "depth" and c.get("target") == "clip/0/0/0"])
+    for ctl in ("near", "far", "soft", "invert"):
+        page.wait_for_selector(f'.p-clip .ctl[data-path="clip/0/0/0/fx/0/sel/{ctl}"]', timeout=8000)
+    note = page.locator(".p-clip .depthnote")
+    assert "depth map" in note.inner_text()
+    assert "warn" not in (note.get_attribute("class") or "")
+    # the back end reports that this clip has no map: the note says the whole picture is used
+    cid = slot_of(mock, 0, 0).clip_id
+    mock.health["depth_issues"] = [dict(clip_id=cid, reason="no depth map")]
+    page.wait_for_selector(".p-clip .depthnote.warn", timeout=5000)
+    assert "whole picture" in page.locator(".p-clip .depthnote").inner_text()
+    mock.health["depth_issues"] = []
+    page.wait_for_selector(".p-clip .depthnote:not(.warn)", timeout=5000)
+    # the output chain has no clip, so it does not offer a depth slice
+    page.locator('button[data-ui="outfx.toggle"]').click()
+    page.locator(".outfx .fx").first.wait_for()
+    assert "depth" not in page.locator(".outfx .selblock select").first.locator("option").evaluate_all("(o) => o.map((x) => x.value)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_sound_sheet_offers_transition_as_a_source(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('.p-layer .ctl[data-path="layer/0/opacity"] .btn.sound').click()
+    page.wait_for_selector(".drv-sheet")
+    add = page.locator(".drv-add").get_by_role("button", name="Transition", exact=True)
+    assert "transition" in (add.get_attribute("title") or "").lower()
+    n0 = len(mock.log)
+    add.click()
+    assert wait_for(lambda: sent(mock, "driver_add", n0))
+    spec = sent(mock, "driver_add", n0)[0]["spec"]
+    assert spec["kind"] == "transition" and spec["source"] == "layer" and spec["shape"] == "peak", spec
+    card = page.locator(".drv-card").first
+    card.wait_for()
+    src = card.get_by_label("Follows")
+    assert src.locator("option").evaluate_all("(o) => o.map((x) => x.value)") == ["layer", "comp"]
+    assert (src.get_attribute("title") or "").strip()
+    src.select_option("comp")
+    assert wait_for(lambda: [c for c in sent(mock, "driver_update", n0) if c["spec"].get("source") == "comp"])
+    card.get_by_label("Shape", exact=True).select_option("ramp")
+    assert wait_for(lambda: [c for c in sent(mock, "driver_update", n0) if c["spec"].get("shape") == "ramp"])
+    assert wait_for(lambda: mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][0].get("shape") == "ramp")
+    assert not bad, bad
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1280, 720)])
+def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=size)
+    tap = page.locator('#midbar [data-ui="midbar.tap"]')
+    pause = page.locator('#midbar button[data-ui="midbar.pause"]')
+    tb, pb = tap.bounding_box(), pause.bounding_box()
+    assert abs(tb["y"] - pb["y"]) < 4 and 0 < pb["x"] - (tb["x"] + tb["width"]) < 12, (tb, pb)       # right after TAP
+    assert pb["width"] >= 34 and pb["height"] >= 34
+    assert pause.get_attribute("aria-label") == "Pause the beat" and (pause.get_attribute("title") or "").strip()
+    n0 = len(mock.log)
+    pause.click()
+    assert wait_for(lambda: sent(mock, "tempo_pause", n0))
+    page.wait_for_selector('#midbar button[data-ui="midbar.pause"].on[aria-label="Resume the beat"]', timeout=5000)
+    page.wait_for_selector("#midbar .tempo.paused", timeout=5000)
+    b0 = mock.beat
+    page.wait_for_timeout(400)
+    assert mock.beat == b0, "the mock's beat holds while paused"
+    pause.click()
+    assert wait_for(lambda: sent(mock, "tempo_resume", n0))
+    page.wait_for_selector('#midbar button[data-ui="midbar.pause"]:not(.on)[aria-label="Pause the beat"]', timeout=5000)
+    page.wait_for_selector("#midbar .tempo:not(.paused)", timeout=5000)
+    r = page.evaluate("""() => { const m = document.querySelector('#midbar'); return { h: m.getBoundingClientRect().height, over: m.scrollWidth - m.clientWidth }; }""")
+    assert r["h"] <= 112 and r["over"] <= 1, r
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_flash_limiter_switch(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    sheet = page.locator(".setup-sheet[role=dialog]")
+    sheet.wait_for()
+    sw = sheet.locator('button[aria-label="Flash limiter"]')
+    assert sw.get_attribute("aria-pressed") == "false"
+    tip = (sw.get_attribute("title") or "").lower()
+    assert "three" in tip and "off" in tip and "flash" in tip, tip
+    n0 = len(mock.log)
+    sw.click()
+    assert wait_for(lambda: [c for c in sent(mock, "settings", n0) if c == {"cmd": "settings", "flash_limit": True}])
+    assert wait_for(lambda: mock.flash_limit is True)
+    page.wait_for_selector('.setup-sheet button[aria-label="Flash limiter"][aria-pressed="true"]', timeout=5000)
+    sw.click()
+    assert wait_for(lambda: mock.flash_limit is False)
+    page.wait_for_selector('.setup-sheet button[aria-label="Flash limiter"][aria-pressed="false"]', timeout=5000)
+    # another client switches it: the switch follows the live packet
+    mock.submit(dict(cmd="settings", flash_limit=True))
+    page.wait_for_selector('.setup-sheet button[aria-label="Flash limiter"][aria-pressed="true"]', timeout=5000)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".setup-sheet", state="detached", timeout=3000)
+    n1 = len(mock.log)
+    page.keyboard.press("Escape")                       # with the sheet gone, Escape cancels the cue again
+    assert wait_for(lambda: sent(mock, "cancel", n1))
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_sound_sheet_breath_driver_fields(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('.p-layer .ctl[data-path="layer/0/opacity"] .btn.sound').click()
+    page.wait_for_selector(".drv-sheet")
+    add = page.locator(".drv-add").get_by_role("button", name="Breath", exact=True)
+    assert "breath" in (add.get_attribute("title") or "").lower()
+    n0 = len(mock.log)
+    add.click()
+    assert wait_for(lambda: sent(mock, "driver_add", n0))
+    assert sent(mock, "driver_add", n0)[0]["spec"]["kind"] == "breath"
+    card = page.locator(".drv-card").first
+    card.wait_for()
+    labels = ["Strength", "Ignore quiet sound", "Weight (seconds)", "Bounce", "Slow exhale", "Wander", "Wander time (seconds)", "Wander pattern"]
+    for lab in labels:
+        inp = card.locator(f'input[type=range][aria-label="{lab}"]')
+        assert inp.count() == 1, lab
+        assert (inp.get_attribute("title") or "").strip() and "drag to change" not in inp.get_attribute("title"), lab
+    src = card.get_by_label("Listens to")
+    assert "low" in src.locator("option").evaluate_all("(o) => o.map((x) => x.value)") and (src.get_attribute("title") or "").strip()
+    # the ranges are the back end's (stage/drivers.py validate)
+    rng = {lab: card.locator(f'input[type=range][aria-label="{lab}"]').evaluate("(e) => [Number(e.min), Number(e.max)]") for lab in labels}
+    assert rng["Weight (seconds)"] == [0.1, 4] and rng["Slow exhale"] == [1, 8] and rng["Wander time (seconds)"] == [4, 120] and rng["Strength"] == [0, 8], rng
+    card.locator('input[type=range][aria-label="Slow exhale"]').fill("4")
+    assert wait_for(lambda: [c for c in sent(mock, "driver_update", n0) if abs(c["spec"].get("exhale", 0) - 4) < 0.05])
+    card.locator('input[type=range][aria-label="Wander time (seconds)"]').fill("60")
+    assert wait_for(lambda: [c for c in sent(mock, "driver_update", n0) if abs(c["spec"].get("drift_s", 0) - 60) < 0.5])
+    src.select_option("mid")
+    assert wait_for(lambda: mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][0]["source"] == "mid")
+    drv = mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][0]
+    assert abs(drv["exhale"] - 4) < 0.05 and abs(drv["drift_s"] - 60) < 0.5, drv
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_soup_is_offered_wherever_a_transition_is_chosen(browser, fresh):
+    d = fresh()
+    page, bad = open_panel(browser, d["url"])
+    vals = lambda loc: loc.locator("option").evaluate_all("(o) => o.map((x) => x.value)")       # noqa: E731
+    assert "soup" in vals(page.locator('#midbar [data-ui="midbar.transition"] select'))
+    page.locator("details[data-fold=transition] summary").click()
+    assert "soup" in vals(page.locator('details[data-fold=transition] select').first)
+    select_cell(page, 0, 0)
+    open_fold(page, "playback")
+    assert "soup" in vals(page.locator('details[data-nfold="playback"]').get_by_label("Transition, this clip"))
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_outputs_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Outputs"]')
+    card.wait_for()
+    rows = card.locator(".out-row")
+    assert rows.count() == 1 and rows.first.get_by_role("button", name="Remove").count() == 0     # the main window stays
+    n0 = len(mock.log)
+    card.get_by_role("button", name="Add output").click()
+    assert wait_for(lambda: sent(mock, "output_add", n0))
+    page.wait_for_function("document.querySelectorAll('.setup-card[aria-label=\"Outputs\"] .out-row').length === 2", timeout=5000)
+    page.wait_for_selector('.setup-card[aria-label="Outputs"] .out-notice.next', timeout=5000)
+    assert "next start" in card.locator(".out-notice").inner_text().lower()
+    row = rows.nth(1)
+    row.get_by_label("Name of output 2").fill("Left wall")
+    row.get_by_label("Name of output 2").press("Enter")
+    assert wait_for(lambda: [c for c in sent(mock, "output_set", n0) if c == {"cmd": "output_set", "index": 1, "name": "Left wall"}])
+    row.get_by_label("Mode of output 2").select_option("fullscreen")
+    assert wait_for(lambda: [c for c in sent(mock, "output_set", n0) if c.get("mode") == "fullscreen" and c["index"] == 1])
+    row.get_by_label("Display of output 2").fill("1")
+    row.get_by_label("Display of output 2").press("Enter")
+    assert wait_for(lambda: [c for c in sent(mock, "output_set", n0) if c.get("display") == 1 and c["index"] == 1])
+    row.get_by_label("Width of output 2").fill("1280")
+    row.get_by_label("Height of output 2").fill("800")
+    row.get_by_label("Height of output 2").press("Enter")
+    assert wait_for(lambda: [c for c in sent(mock, "output_set", n0) if c.get("size") == [1280, 800] and c["index"] == 1])
+    assert wait_for(lambda: mock.outputs.config()[1] == {"name": "Left wall", "display": 1, "mode": "fullscreen", "size": [1280, 800]})
+    # two projectors side by side
+    span = card.locator(".out-span")
+    span.get_by_label("Overlap").fill("10")
+    n1 = len(mock.log)
+    span.get_by_role("button", name="Span the picture").click()
+    assert wait_for(lambda: sent(mock, "output_span", n1))
+    c = sent(mock, "output_span", n1)[0]
+    assert c["unit"] == "pct" and abs(c["overlap"] - 10) < 0.01 and c["outputs"] == 2, c
+    page.wait_for_function("document.querySelector('.setup-card[aria-label=\"Outputs\"] .out-program').textContent.includes('next start')", timeout=5000)
+    # removing an output asks first (its mapping goes with it)
+    n2 = len(mock.log)
+    rows.nth(1).get_by_role("button", name="Remove").click()
+    page.wait_for_selector(".dlg")
+    assert not sent(mock, "output_remove", n2)
+    dialog_ok(page)
+    assert wait_for(lambda: [c for c in sent(mock, "output_remove", n2) if c == {"cmd": "output_remove", "index": 1}])
+    page.wait_for_function("document.querySelectorAll('.setup-card[aria-label=\"Outputs\"] .out-row').length === 1", timeout=5000)
+    for el in card.locator("input, select, button").all():
+        assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_osc_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="OSC"]')
+    card.wait_for()
+    n0 = len(mock.log)
+    card.locator('button[aria-label="OSC in"]').click()
+    assert wait_for(lambda: [c for c in sent(mock, "osc_settings", n0) if c == {"cmd": "osc_settings", "in_enabled": True}])
+    page.wait_for_selector('.setup-card[aria-label="OSC"] button[aria-label="OSC in"][aria-pressed="true"]', timeout=5000)
+    card.get_by_label("OSC in port").fill("9100")
+    card.get_by_label("OSC in port").press("Enter")
+    assert wait_for(lambda: (mock.dev_settings.get("osc") or {}).get("in_port") == 9100)
+    assert card.locator(".osc-warn").is_hidden()
+    card.get_by_label("Listen on").select_option("0.0.0.0")
+    assert wait_for(lambda: (mock.dev_settings.get("osc") or {}).get("in_host") == "0.0.0.0")
+    page.wait_for_selector('.setup-card[aria-label="OSC"] .osc-warn', state="visible", timeout=5000)
+    assert "network" in card.locator(".osc-warn").inner_text().lower()
+    mock.osc_in_state.update(listening=True, received=12, dropped=3, last_address="/stage/go")
+    page.wait_for_function("document.querySelector('.setup-card[aria-label=\"OSC\"] .osc-in-stats').textContent.includes('12')", timeout=5000)
+    stats = card.locator(".osc-in-stats").inner_text()
+    assert "3" in stats and "/stage/go" in stats, stats
+    card.locator('button[aria-label="OSC out"]').click()
+    assert wait_for(lambda: (mock.dev_settings.get("osc") or {}).get("out_enabled") is True)
+    card.get_by_label("OSC out host").fill("192.168.1.20")
+    card.get_by_label("OSC out host").press("Enter")
+    card.get_by_label("OSC out port").fill("9002")
+    card.get_by_label("OSC out port").press("Enter")
+    card.get_by_label("OSC out rate").fill("20")
+    card.get_by_label("OSC out rate").press("Enter")
+    assert wait_for(lambda: {k: (mock.dev_settings.get("osc") or {}).get(k) for k in ("out_host", "out_port", "out_rate")} == {"out_host": "192.168.1.20", "out_port": 9002, "out_rate": 20})
+    # a bad port is not sent (the field says what is allowed)
+    n1 = len(mock.log)
+    card.get_by_label("OSC out port").fill("70000")
+    card.get_by_label("OSC out port").press("Enter")
+    page.wait_for_timeout(300)
+    assert not [c for c in sent(mock, "osc_settings", n1) if c.get("out_port") == 70000]
+    for el in card.locator("input, select, button").all():
+        assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_clips_own_launch_step_applies_to_double_tap_and_go(browser, fresh):
+    """A clip with its own launch step waits for that step when it is double-tapped or sent with GO from the panel,
+    whatever the middle bar's Launch on says: the panel names no unit, the engine resolves clip, column, setting."""
+    d = fresh()
+    mock = d["mock"]
+    mock.submit(dict(cmd="settings", launch_unit="beat"))
+    mock.submit(dict(cmd="slot_opts", deck=0, layer=0, column=0, launch_unit="4bars"))
+    mock.submit(dict(cmd="slot_opts", deck=0, layer=0, column=1, launch_unit="4bars"))   # for GO: a cell that is not playing
+    page, bad = open_panel(browser, d["url"])
+    cell = page.locator('.cell[data-l="0"][data-c="0"]').first
+    if cell.count() == 0:
+        cell = page.locator(".cell:not(.empty)").first
+    n0 = len(mock.log)
+    cell.dblclick()
+    assert wait_for(lambda: sent(mock, "launch_cell", n0))
+    c = sent(mock, "launch_cell", n0)[0]
+    assert (c["layer"], c["column"]) == (0, 0) and "unit" not in c, c
+    assert wait_for(lambda: any(p["unit"] == "4bars" for p in mock.transport.state()["pending_all"])), mock.transport.state()["pending_all"]
+    mock.submit(dict(cmd="cancel"))
+    page.wait_for_timeout(900)
+    mock.submit(dict(cmd="cue_cell", deck=0, layer=0, column=1))
+    page.wait_for_timeout(300)
+    n1 = len(mock.log)
+    page.locator("button.go").click()
+    assert wait_for(lambda: sent(mock, "go", n1)) and "unit" not in sent(mock, "go", n1)[0]
+    assert wait_for(lambda: any(p["unit"] == "4bars" for p in mock.transport.state()["pending_all"])), (mock.transport.state(), mock.log[n1:])
+    assert bad == [], bad
+    page.close()

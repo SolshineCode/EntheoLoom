@@ -71,10 +71,11 @@ MAX_DEPTH_ISSUES = 8
 BLUR_SIGMA = 0.06                   # blur radius 1 = a gaussian sigma of 6 % of the picture height
 BLUR_FULL_MAX = 3.0                 # sigma in output pixels up to which the blur runs at full resolution
 BLUR_LEVEL_MAX = 12.0               # above that, the smallest pyramid level where sigma is at most this many texels
-HIST_EFFECTS = ("trails", "infinite_zoom")    # effects that feed back their last output (the trails pool)
+HIST_EFFECTS = ("trails", "infinite_zoom")
+KEYING_EFFECTS = ("chroma_key",)    # effects that make the clip's alpha themselves (no brightness key on an alpha layer)    # effects that feed back their last output (the trails pool)
 KEY_PARAMS = tuple(p for p in _md.LAYER_PARAMS if p.name in ("key_threshold", "key_soft"))
 KEY_DEFAULTS = dict(key_threshold=0.15, key_soft=0.1)
-REVEALS = ("iris", "dive", "dive_out", "morph")
+REVEALS = ("iris", "dive", "dive_out", "morph", "soup")
 DEFAULT_FORMAT_ID = {"hap": 0, "hap_alpha": 1, "hap_q": 2}
 CLIP_PARAMS = {p.name: p for p in _md.CLIP_PARAMS if p.name in ("scale", "x", "y", "rotate")}
 DIVE_IN_FROM, DIVE_OUT_TO, DIVE_OUT_DIM = 0.35, 3.0, 0.6
@@ -104,6 +105,9 @@ NEUTRAL = {                         # effect -> values -> True when the effect r
 MINIFYING = {                       # effect -> values -> True when it samples its source minified (mipmaps help)
     "fly_tunnel": lambda v: True, "fly_plane": lambda v: True, "fly_into": lambda v: True,
     "kaleidoscope": lambda v: v["zoom"] < 1.0, "zoom": lambda v: v["amount"] < 0.0,
+    "tile": lambda v: v["count_x"] > 1.0 or v["count_y"] > 1.0, "kaleido_polar": lambda v: True,   # (its centre)
+    "blur_dir": lambda v: True, "blur_radial": lambda v: True,      # long streaks: each tap reads a wider level
+    "pixelate": lambda v: v["size"] > 8.0,                          # big blocks: each tap reads a wider level
 }
 MOTION_KINDS = ("pass", "approach", "recede", "orbit", "drift")
 MOTION_MIPS = 8                     # mip levels of the clip picture for small motion instances (no shimmer)
@@ -147,6 +151,7 @@ class _Targets:
             size = (max(1, w >> (k + 1)), max(1, h >> (k + 1)))
             self._add("G%da" % k, size, "f2")
             self._add("G%db" % k, size, "f2")
+            self._add("G%dc" % k, size, "f2")         # the glow's bright pyramid (shaders.GLOW_DOWN), unblurred
             self.glow.append(size)
         self.limiter = False
 
@@ -167,6 +172,14 @@ class _Targets:
             self._add("S1", (w, h), "f2")
             self.fbo["S0"].clear(0.0, 0.0, 0.0, 1.0)
             self.fbo["S1"].clear(0.0, 0.0, 0.0, 1.0)
+            for n in ("P0", "P1", "PY"):              # the per-pixel flash counter's state (shaders.FLASH_PX) and
+                self._add(n, (w, h), "f2")            # each pixel's measurements
+                self.tex[n].filter = (moderngl.NEAREST, moderngl.NEAREST)
+                self.fbo[n].clear(0.0, 0.0, 0.0, 0.0)
+            for k in (0, 1):                          # FLASH_PX writes the next state and the measurements at once
+                self.fbo["PX%d" % k] = self.ctx.framebuffer([self.tex["P%d" % k], self.tex["PY"]])
+                self.created["target"] += 1
+            self.px = 0                               # which of P0 / P1 holds the current state
             self.limiter = True
         return self
 
@@ -245,7 +258,8 @@ def depth_ids(plan):
             sel = lay.get("selection")
             whole = _uses_depth(lay.get("effects")) or (isinstance(sel, dict) and sel.get("kind") == "depth")
             for d in lay["draws"]:
-                if isinstance(d, dict) and isinstance(d.get("clip_id"), str) and not d["clip_id"].startswith(_fx.GEN_PREFIX):
+                if (isinstance(d, dict) and isinstance(d.get("clip_id"), str)
+                        and not d["clip_id"].startswith((_fx.GEN_PREFIX, "live:"))):     # no depth map for a generator or a live source
                     if whole or _uses_depth(d.get("effects")):
                         out.add(d["clip_id"] + DEPTH_SUFFIX)
     return out
@@ -378,23 +392,11 @@ class Compositor:
         self._targets = OrderedDict()
         self.flash_limit = bool(flash_limit)
         self._lim = _fl.LimiterLogic()
-        self._lim_t = 0.0                              # the limiter's clock: seconds of screen output
-        self._lim_live = False                         # the held state holds a picture
-        self._lim_s = 0                                # which of S0 / S1 holds it
-        self._lim_ms = None
-        self._lim_tags = []                            # timestamps of the grids in the atlas not yet read back
-        self._env = _fl.Envelope()                     # the held luminance per cell (see flashlimit)
+        self._lim_gen = 0                              # a switch-on starts a new generation: older readbacks are dropped
+        self._grid = self._lim_rb = self._env_tex = None
+        self._lim_reset()
         if self.flash_limit:
-            atlas = (_fl.GRID[0], _fl.GRID[1] * LIMIT_BATCH)
-            gt = ctx.texture(atlas, 4, dtype="f4")
-            gt.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            self._grid = (gt, ctx.framebuffer([gt]))
-            self._lim_rb = Readback(ctx, self.created, atlas, dtype="f4", ring=4)
-            et = ctx.texture(_fl.GRID, 1, dtype="f4")  # the envelope, one texel per cell, interpolated smoothly
-            et.filter = (moderngl.LINEAR, moderngl.LINEAR)
-            et.repeat_x = et.repeat_y = False
-            self._env_tex = et
-            self.created["limiter"] += 3
+            self._limiter_objects()
         self._get_targets(*self.size).with_limiter() if self.flash_limit else self._get_targets(*self.size)
         self._state = {}                             # per effect instance: phase, strobe state, trails history
         self._hist_free, self._hist_total = [], 0
@@ -462,6 +464,52 @@ class Compositor:
                              for d in ds) if isinstance(ds, list) else None)
         return tuple(out)
 
+    def set_flash_limit(self, on):
+        """Switch the output flash limiter on or off between frames (no restart). Switched on, it makes its GL objects
+        the first time and starts from a clean state (no old measurements, hold or per-pixel history); switched off,
+        the output is exactly that of a compositor built with flash_limit=False and nothing is released (a later
+        switch-on reuses it). The limiter weights (projection mapping, extra outputs) are kept either way."""
+        on = bool(on)
+        if on == self.flash_limit:
+            return
+        self._lim_reset()
+        if on:
+            self._limiter_objects()
+            for t in self._targets.values():           # the per-pixel counters start empty
+                if t.limiter:
+                    for n in ("P0", "P1", "PY"):
+                        t.fbo[n].clear(0.0, 0.0, 0.0, 0.0)
+        self.flash_limit = on
+
+    def _lim_reset(self):
+        """A clean limiter state (the weights are kept); readbacks still in flight belong to the old generation."""
+        w = self._lim.weights
+        self._lim = _fl.LimiterLogic()
+        self._lim.weights = w
+        self._lim_gen += 1
+        self._lim_t = 0.0                              # the limiter's clock: seconds of screen output
+        self._lim_live = False                         # the held state holds a picture
+        self._lim_s = 0                                # which of S0 / S1 holds it
+        self._lim_ms = None
+        self._lim_tags = []                            # timestamps of the grids in the atlas not yet read back
+        self._env = _fl.Envelope()                     # the held luminance per cell (see flashlimit)
+
+    def _limiter_objects(self):
+        """The limiter's own GL objects (made once, the first time it is on)."""
+        if self._grid is not None:
+            return
+        ctx = self.ctx
+        atlas = (_fl.GRID[0], _fl.GRID[1] * LIMIT_BATCH)
+        gt = ctx.texture(atlas, 4, dtype="f4")
+        gt.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        self._grid = (gt, ctx.framebuffer([gt]))
+        self._lim_rb = Readback(ctx, self.created, atlas, dtype="f4", ring=4)
+        et = ctx.texture(_fl.GRID, 1, dtype="f4")      # the envelope, one texel per cell, interpolated smoothly
+        et.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        et.repeat_x = et.repeat_y = False
+        self._env_tex = et
+        self.created["limiter"] += 3
+
     def set_limiter_weights(self, weights):
         """Projection mapping (stage.mapping.output_pass): the share of the projector each limiter cell covers once the
         picture rendered here is mapped, or None when it is shown as rendered. See flashlimit.LimiterLogic.weights."""
@@ -494,7 +542,7 @@ class Compositor:
         self._released = True
         self.monitor.release()
         self.timer.release()
-        if self.flash_limit:
+        if self._grid is not None:
             self._lim_rb.release()
             self._grid[1].release()
             self._grid[0].release()
@@ -664,18 +712,30 @@ class Compositor:
         """The output flash limiter for this frame. Returns (hold strength, held texture or None)."""
         lim = self._lim
         self._lim_t += dt
-        for tags, data in self._lim_rb.poll():        # batches of earlier frames, oldest first
+        for (gen, tags), data in self._lim_rb.poll():  # batches of earlier frames, oldest first
+            if gen != self._lim_gen:
+                continue                              # measured before the last switch-on
             g = np.frombuffer(data, np.float32).reshape(LIMIT_BATCH, _fl.CELLS, 4)
             for k, t in enumerate(tags):
-                lim.push(t, g[k, :, 0], g[k, :, 1])
+                lim.push(t, g[k, :, 0], g[k, :, 1], g[k, :, 2])
                 self._env.push(t, g[k, :, 0])
                 self._lim_ms = (self._lim_t - t) * 1000.0  # how old the newest measurement is
         held_before = self._lim.strength > 0.0
         s = lim.step(dt)
         env = self._env.step(dt, holding=held_before and s > 0.0)
-        self._set("measure_a", "master", master)
-        self._set("measure_a", "red_ratio", _fl.RED_RATIO)
-        self._pass("measure_a", tg.fbo["MA"], ((0, out_tex),), tg.tex["MA"].size)
+        # every pixel's own flash counter (a fine pattern that inverts leaves the cell means still), then the grid
+        p_cur = "P%d" % tg.px
+        f = "flash_px"
+        self._set(f, "master", master)
+        self._set(f, "red_ratio", _fl.RED_RATIO)
+        self._set(f, "decay", math.exp(-max(dt, 0.0) / _fl.PX_TAU_S))
+        self._set(f, "px_hot", _fl.PX_HOT)
+        self._set(f, "th_y", _fl.DELTA_Y)
+        self._set(f, "th_r", _fl.DELTA_RED)
+        self._set(f, "dark", _fl.DARK_MAX)
+        self._pass(f, tg.fbo["PX%d" % (1 - tg.px)], ((0, out_tex), (1, tg.tex[p_cur])), tg.size)
+        tg.px = 1 - tg.px
+        self._pass("measure_a", tg.fbo["MA"], ((0, tg.tex["PY"]),), tg.tex["MA"].size)
         k = len(self._lim_tags)
         self._set("measure_b", "grid", (float(_fl.GRID[0]), float(_fl.GRID[1])))
         self._set("measure_b", "row0", k * _fl.GRID[1])
@@ -684,7 +744,7 @@ class Compositor:
         self._lim_tags.append(self._lim_t)
         if len(self._lim_tags) == LIMIT_BATCH:
             self._grid[1].viewport = (0, 0) + self._grid[0].size
-            if not self._lim_rb.start(self._grid[1], tuple(self._lim_tags)):
+            if not self._lim_rb.start(self._grid[1], (self._lim_gen, tuple(self._lim_tags))):
                 self._notes["limiter_readback_full"] += 1
             self._lim_tags = []
         if s <= 0.0:
@@ -1073,8 +1133,11 @@ class Compositor:
             s("draw", "zc", zc)
             s("draw", "zf", zf)
             s("draw", "bright", bright)
-            s("draw", "luma_alpha", 1.0 if lay["blend"] == "alpha" and not clip_alpha else 0.0)
+            luma_key = lay["blend"] == "alpha" and not clip_alpha and not self._keys_itself(d)
+            late_key = luma_key and self._has_effects(d)       # keyed after the draw's effects (see LUMAKEY)
+            s("draw", "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         else:                       # the whole picture, once, untransformed: the instances carry the transform
+            late_key = False
             s("draw", "fit", 1.0)
             s("draw", "tr", (0.0, 0.0))
             s("draw", "scale", 1.0)
@@ -1097,6 +1160,8 @@ class Compositor:
         self._depth_ctx = dctx
         lay["depth"] = dctx if mo is None else dict(cid=cid, reason="the clip travels with a motion")
         ci = self._chain(d.get("effects"), "C", 0, (fs["name"], uid, cid), fs)
+        if late_key:
+            ci = self._lumakey(ci, tg)
         if mo is not None:
             ci = self._instances(mo, ci, h.width / float(h.height), tv, zc, zf, bright, fs)
         return self._finish_draw(ci, lay, fs, op, reveal, additive)
@@ -1131,14 +1196,36 @@ class Compositor:
         s(prog, "zc", zc)
         s(prog, "zf", zf)
         s(prog, "bright", bright)
-        s(prog, "luma_alpha", 1.0 if lay["blend"] == "alpha" else 0.0)
+        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d)
+        late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
+        s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         tg = fs["tg"]
         self._pass(prog, tg.fbo["C0"], (), tg.size)
         self._fs["draws"] += 1
         self._depth_ctx = dict(cid=cid, reason="a generator has no depth map")
         lay["depth"] = self._depth_ctx
         ci = self._chain(d.get("effects"), "C", 0, (fs["name"], uid, cid), fs)
+        if late_key:
+            ci = self._lumakey(ci, tg)
         return self._finish_draw(ci, lay, fs, op, reveal, additive)
+
+    @staticmethod
+    def _has_effects(d):
+        e = d.get("effects")
+        return isinstance(e, list) and any(isinstance(x, dict) and x.get("enabled", True) is not False for x in e)
+
+    @staticmethod
+    def _keys_itself(d):
+        """A draw whose effects include a chroma key gets its alpha from that key, not from its brightness (else the
+        dark parts of a keyed subject would vanish with the green)."""
+        e = d.get("effects")
+        return isinstance(e, list) and any(isinstance(x, dict) and x.get("enabled", True) is not False
+                                           and x.get("type") in KEYING_EFFECTS for x in e)
+
+    def _lumakey(self, ci, tg):
+        """The brightness key of an opaque picture on an alpha layer, after its effects: C<ci> -> C<1 - ci>."""
+        self._pass("lumakey", tg.fbo["C%d" % (1 - ci)], ((0, tg.tex["C%d" % ci]),), tg.size)
+        return 1 - ci
 
     def _finish_draw(self, ci, lay, fs, op, reveal, additive):
         """Hand the finished clip picture in C<ci> to its layer: directly (see _layer) or through its reveal."""
@@ -1158,6 +1245,11 @@ class Compositor:
             s("blend_morph", "prog", p)
             s("blend_morph", "amp", 0.03 * math.sin(math.pi * p) if 0.0 < p < 1.0 else 0.0)
             self._pass("blend_morph", dst, texs, tg.size)
+        elif reveal["kind"] == "soup":
+            s("blend_soup", "op", op)
+            s("blend_soup", "prog", reveal["progress"])
+            s("blend_soup", "soft", min(max(float(reveal.get("soft", 0.3)), 0.02), 1.0))
+            self._pass("blend_soup", dst, texs, tg.size)
         else:
             radius, width = self._iris(reveal, fs)
             s("blend_iris", "op", op)
@@ -1176,7 +1268,8 @@ class Compositor:
         if not self.frame_blend or total < 2:
             return f, 0.0
         pos, n = _finite(d.get("position")), d.get("frames")
-        if pos is None or isinstance(n, bool) or not isinstance(n, (int, float)) or int(n) != total:
+        n = None if isinstance(n, bool) else _finite(n)          # NaN or inf frames: no blending, never a raise
+        if pos is None or n is None or abs(n) > 1.0e9 or int(n) != total:
             return f, 0.0
         x = (pos % 1.0) * total
         i0 = int(math.floor(x))
@@ -1321,6 +1414,8 @@ class Compositor:
                 self._skip("too_many_effects")
                 break
             if isinstance(e, dict) and e.get("enabled", True) is False:
+                if e.get("type") in HIST_EFFECTS and (key + (n,)) in self._state:
+                    self._state[key + (n,)]["stale"] = True       # bypassed: its history stops following the picture
                 continue
             try:
                 if self._effect(e, pair, i, key + (n,), fs, src if not self._chain_ran else None):
@@ -1352,8 +1447,8 @@ class Compositor:
             vals["on"] = self._strobe(self._st(key, fs["name"]), vals, fs)
         elif typ in ("fly_tunnel", "fly_into"):
             st = self._st(key, fs["name"])
-            if self._once(st, fs):
-                st["phase"] = (st["phase"] + vals["travel"] * fs["dbeat"]) % 1.0
+            if self._once(st, fs):                    # fly_tunnel: two tiles (the period of mirrored tiling)
+                st["phase"] = (st["phase"] + vals["travel"] * fs["dbeat"]) % (2.0 if typ == "fly_tunnel" else 1.0)
             self._set(prog, "phase", st["phase"])
         elif typ == "fly_plane":
             st = self._st(key, fs["name"])
@@ -1388,18 +1483,21 @@ class Compositor:
             return False
         if typ == "glow":
             # a pyramid: each level is the previous one at half size, blurred with taps one texel apart (no gaps)
-            g = "glow_blur"
-            self._set(g, "u_threshold", vals["threshold"])
-            self._set_selection(g, sel)                                # the selection limits what EMITS light
+            # the bright pyramid (each level the power mean of the one above, so thin lines keep their peak), then
+            # each level blurred with taps one texel apart (no gaps)
+            g, gd = "glow_blur", "glow_down"
+            self._set(gd, "u_threshold", vals["threshold"])
+            self._set_selection(gd, sel)                               # the selection limits what EMITS light
+            self._set(g, "bright_pass", 0.0)
             prev = src_tex
             for k, size in enumerate(tg.glow):
-                self._set(g, "bright_pass", 1.0 if k == 0 else 0.0)
+                self._set(gd, "bright_pass", 1.0 if k == 0 else 0.0)
+                self._pass(gd, tg.fbo["G%dc" % k], ((0, prev),), size)
+                prev = tg.tex["G%dc" % k]
                 self._set(g, "dir", (1.0, 0.0))
                 self._pass(g, tg.fbo["G%da" % k], ((0, prev),), size)
-                self._set(g, "bright_pass", 0.0)
                 self._set(g, "dir", (0.0, 1.0))
                 self._pass(g, tg.fbo["G%db" % k], ((0, tg.tex["G%da" % k]),), size)
-                prev = tg.tex["G%db" % k]
             centre = vals["radius"] * (GLOW_LEVELS - 1)
             gw = [math.exp(-((k - centre) ** 2) / 0.7) for k in range(GLOW_LEVELS)]
             self._set(prog, "gw", tuple(x / sum(gw) for x in gw))
@@ -1471,12 +1569,20 @@ class Compositor:
         while k < GLOW_LEVELS - 1 and sigma / (1 << k) > BLUR_LEVEL_MAX:
             k += 1
         size = tg.glow[k - 1]
+        # halve the picture step by step down to that level first (one bilinear tap per texel is the 2 x 2 average):
+        # straight from full size, the gaussian's taps would land on some source rows only, and a thin line would
+        # double or vanish as it moved by a pixel
+        self._set(b, "ntaps", 0)
+        prev = src_tex
+        for j in range(k):
+            self._pass(b, tg.fbo["G%db" % j], ((0, prev),), tg.glow[j])
+            prev = tg.tex["G%db" % j]
         sl = sigma * size[1] / float(h)                 # sigma in texels of that level
         taps = int(min(math.ceil(3.0 * sl), 64))
         self._set(b, "sigma", sl)
         self._set(b, "ntaps", taps)
         self._set(b, "dir", (1.0 / size[0], 0.0))
-        self._pass(b, tg.fbo["G%da" % (k - 1)], ((0, src_tex),), size)
+        self._pass(b, tg.fbo["G%da" % (k - 1)], ((0, prev),), size)
         self._set(b, "dir", (0.0, 1.0 / size[1]))
         self._pass(b, tg.fbo["G%db" % (k - 1)], ((0, tg.tex["G%da" % (k - 1)]),), size)
         self._set(prog, "blur_v", 0.0)

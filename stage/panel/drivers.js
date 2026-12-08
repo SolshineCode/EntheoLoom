@@ -3,6 +3,7 @@ import { h, btn, makeSelect, clone, clamp } from './ui.js';
 import { sender, newGesture, cmd } from './api.js';
 import { S, bankOf, baseOf, describePath, pushNotice, on } from './state.js';
 import { plainSlider } from './control.js';
+import { KIND_FIELDS, KIND_TIP } from './driver_kinds.js';
 
 const FALLBACK = {
   kinds: ['audio', 'trigger', 'lfo', 'step', 'clip', 'macro'],
@@ -21,7 +22,7 @@ const list = (key, fb) => { const m = dm(); return Array.isArray(m[key]) && m[ke
 const KINDS = () => { const k = dm().kinds; return Array.isArray(k) && k.length ? k : (k && typeof k === 'object' && Object.keys(k).length ? Object.keys(k) : FALLBACK.kinds); };
 const defaultSpec = (k) => { const m = dm().kinds; return clone((m && !Array.isArray(m) && m[k]) || (dm().default_spec && dm().default_spec[k]) || FALLBACK.defaults[k]); };
 
-const KIND_LABEL = { audio: 'Sound band', trigger: 'Hit', lfo: 'Wave', step: 'Steps', clip: 'Clip curve', macro: 'Dial' };
+const KIND_LABEL = { audio: 'Sound band', trigger: 'Hit', lfo: 'Wave', step: 'Steps', clip: 'Clip curve', macro: 'Dial', transition: 'Transition', breath: 'Breath' };
 const SRC_LABEL = { level: 'Level', low: 'Low', mid: 'Mid', high: 'High', flux: 'Change', kick: 'Kick', snare: 'Snare', hat: 'Hat', onset: 'Any hit', beat: 'Every beat', bar: 'Every bar' };
 const srcLabel = (s) => SRC_LABEL[s] || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
 const MODE_LABEL = { add: 'Add to the slider', scale: 'Scale the slider', range: 'Own a range' };
@@ -128,7 +129,7 @@ function render() {
       const spec = defaultSpec(k), said = tuneSpec(spec, cur.path, cur.p);
       cur.note.textContent = said; cur.note.hidden = !said;
       cmd({ cmd: 'driver_add', path: cur.path, spec });
-    }, '', { disabled: cur.specs.length >= limit }))));
+    }, '', { disabled: cur.specs.length >= limit, title: KIND_TIP[k] }))));
 }
 
 // A new structure arrived: close if the target moved, else refresh the fields (not while one is being dragged).
@@ -236,6 +237,8 @@ function fieldsFor(spec, commit, redraw, path, p) {
     out.push(pointsEditor(spec, commit));
   } else if (spec.kind === 'macro') {
     out.push(sel('Dial', Array.from({ length: 8 }, (_, i) => [i, 'Dial ' + (i + 1)]), spec.index, (v) => { spec.index = Number(v); commit(); }));
+  } else if (KIND_FIELDS[spec.kind]) {
+    out.push(...KIND_FIELDS[spec.kind](spec, commit, redraw));          // transition, breath (driver_kinds.js)
   }
   out.push(h('div', { class: 'drv-sep' }));
   out.push(sel('Effect on the control', opt(list('modes', FALLBACK.modes), (m) => MODE_LABEL[m] || m), spec.mode, set('mode', true)));

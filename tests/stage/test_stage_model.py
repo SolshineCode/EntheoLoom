@@ -713,3 +713,15 @@ def test_a_next_edit_of_a_playing_generator_commits_its_controls():
     assert c.slot(0, 0, 0).gen.base("count") == 10 and c.pending_slot(uid).gen.base("count") == 20
     c.adjust_commit()
     assert c.slot(0, 0, 0).gen.base("count") == 20
+
+
+def test_a_still_image_clip_with_less_than_one_frame_a_second_is_accepted():
+    """A still image in the library is one frame held for the whole loop (1 frame over 4 beats at 120 bpm is half a
+    frame a second). It must go into a cell like any clip; the playhead follows the beat clock, not the frame rate."""
+    from stage import model as md
+    c = md.clean_clip(dict(id="still-1", name="Eagles", beats=4, frames=1, fps=dict(num=1, den=2)))
+    assert c["fps"] == 0.5 and c["frames"] == 1
+    assert md.clean_clip(dict(id="still-2", name="Slow", beats=64, frames=1, fps=[1, 128]))["fps"] == 1 / 128
+    for bad in (0, -1, [1, 0], float("nan"), 5000):
+        with pytest.raises(ValueError):
+            md.clean_clip(dict(id="x", name="X", beats=4, frames=1, fps=bad))

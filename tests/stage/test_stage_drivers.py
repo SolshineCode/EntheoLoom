@@ -525,3 +525,96 @@ def test_values_can_evaluate_a_subset_of_controls_and_steps_each_driver_once():
     rest = b.values(0.0, dict(beat=1.0), names=[n for n in b.params if n != "opacity"])
     assert set(rest) == {"scale", "folds"} and b.meters()["scale"][0] != 0.0
     assert set(b.values(0.0, dict(beat=1.0))) == set(b.params)
+
+
+# ------------------------------------------------------------------ breath: a weighted, breathing follower
+# (after the research on Johnathan Singer's ambient sets: sound moves the picture like breath, never like a twitch,
+# and the picture keeps breathing when the music is silent)
+def breath(**kw):
+    return dr.validate(dict(dict(kind="breath", source="low", drift=0.0), **kw))
+
+
+def follow(spec, level, seconds, fps=60, rt=None):
+    rt = rt or dr.DriverRuntime(spec)
+    out = []
+    for _ in range(int(round(seconds * fps))):
+        out.append(rt.step(1 / fps, sig(low=level)))
+    return out, rt
+
+
+def test_breath_validates_with_defaults_and_is_idempotent():
+    s = dr.validate(dict(kind="breath"))
+    assert s["source"] == "low" and 0.1 <= s["weight_s"] <= 4.0 and 0.0 <= s["bounce"] <= 1.0
+    assert s["exhale"] >= 1.0 and 0.0 <= s["drift"] <= 1.0 and s["drift_s"] >= 4.0
+    assert dr.validate(s) == s
+    assert dr.validate(dr.default_spec("breath"))["kind"] == "breath"
+    wild = dr.validate(dict(kind="breath", weight_s=1e9, bounce=-3, exhale=float("nan"), drift=7, drift_s=0, seed="x"))
+    assert wild["weight_s"] == 4.0 and wild["bounce"] == 0.0 and wild["drift"] == 1.0 and wild["drift_s"] == 4.0
+    with pytest.raises(ValueError):
+        dr.validate(dict(kind="breath", source="kick"))
+
+
+def test_breath_starts_from_rest_and_arrives_in_its_weight():
+    """A sudden loud bass does not snap the picture: the first frame barely moves (no jump in speed), the rise is
+    smooth, and about 90 % of the way is covered after `weight_s`."""
+    out, _ = follow(breath(weight_s=0.6, bounce=0.0), 1.0, 1.2)
+    assert out[0] < 0.02                                         # an audio follower with no attack would be at 1.0
+    steps = [b - a for a, b in zip(out, out[1:])]
+    assert min(steps) >= -1e-9                                   # no overshoot, no wobble with bounce 0
+    assert max(abs(b - a) for a, b in zip(steps, steps[1:])) < 0.015   # the speed itself changes smoothly
+    assert out[35] == pytest.approx(0.9, abs=0.05)               # 0.6 s
+    assert out[-1] > 0.98
+
+
+def test_breath_bounce_overshoots_a_little_and_settles():
+    out, _ = follow(breath(weight_s=0.5, bounce=1.0), 0.5, 4.0)
+    assert 0.53 < max(out) < 0.75
+    assert out[-1] == pytest.approx(0.5, abs=0.01)
+
+
+def test_breath_lets_go_more_slowly_than_it_takes_in():
+    spec = breath(weight_s=0.4, bounce=0.0, exhale=3.0)
+    up, rt = follow(spec, 1.0, 3.0)
+    t_up = next(i for i, v in enumerate(up) if v >= 0.9) / 60
+    down, _ = follow(spec, 0.0, 6.0, rt=rt)
+    t_down = next(i for i, v in enumerate(down) if v <= 0.1) / 60
+    assert t_down > 2.0 * t_up
+    assert min(down) >= 0.0
+
+
+def test_breath_is_frame_rate_independent_and_survives_bad_frames():
+    spec = breath(weight_s=0.7, bounce=0.6)
+    a, _ = follow(spec, 0.8, 1.0, fps=30)
+    b, _ = follow(spec, 0.8, 1.0, fps=120)
+    assert a[-1] == pytest.approx(b[-1], abs=0.02) and a[14] == pytest.approx(b[59], abs=0.03)
+    rt = dr.DriverRuntime(spec)
+    for dt in (float("nan"), -1.0, 1e9, 0.0, 5.0, 1 / 60):
+        v = rt.step(dt, sig(low=1.0))
+        assert math.isfinite(v) and 0.0 <= v <= 1.0
+
+
+def test_breath_keeps_breathing_in_silence_slowly_and_repeatably():
+    spec = breath(drift=0.3, drift_s=12.0, seed=5)
+    out, _ = follow(spec, 0.0, 60.0)
+    assert max(out) <= 0.3 + 1e-6 and min(out) >= 0.0
+    assert max(out) - min(out) > 0.15                            # it really moves
+    calm = out[180:]                                             # after it has risen from rest to the wave
+    assert max(abs(b - a) for a, b in zip(calm, calm[1:])) < 0.003   # never faster than a slow breath
+    again, _ = follow(spec, 0.0, 60.0)
+    assert out == again
+    other, _ = follow(breath(drift=0.3, drift_s=12.0, seed=6), 0.0, 60.0)
+    assert max(abs(a - b) for a, b in zip(out, other)) > 0.05
+    # the two slow waves never line up into an obvious repeat within a few minutes
+    long, _ = follow(spec, 0.0, 240.0, fps=10)
+    first, later = long[:600], long[1200:1800]
+    assert max(abs(a - b) for a, b in zip(first, later)) > 0.05
+
+
+def test_breath_sound_rides_on_top_of_the_drift_and_an_edit_does_not_jump():
+    spec = breath(drift=0.25, weight_s=0.5)
+    quiet, rt = follow(spec, 0.0, 5.0)
+    loud, _ = follow(spec, 1.0, 5.0, rt=rt)
+    assert loud[-1] > 0.75 >= max(quiet)                         # sound owns the upper part of the range
+    before = rt.out
+    rt.retune(dr.validate(dict(spec, weight_s=1.5, bounce=0.4)))
+    assert abs(rt.step(1 / 60, sig(low=1.0)) - before) < 0.02

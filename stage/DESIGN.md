@@ -1414,6 +1414,29 @@ level), an effect layer or the comp chain: the selection acts as `all` and the r
 1.7 ms, directional blur 1.9, zoom blur 3.1, polar kaleidoscope 2.0, tile 1.8, wave 1.1, infinite zoom 0.9, the rest under
 0.7 ms.
 
+**Visual review (2026-12-06, contact sheets on six clip sets: line art, dense video, tunnels, stills, cut-outs, the
+default set; `sheet.py` now also draws every effect on an alpha layer over a checker, every generator on and under an
+alpha layer, and the chroma key on a green screen made from the main clip).** Changes, each with a pixel test:
+- An opaque clip (or a generator) on an alpha layer is keyed by its brightness AFTER its own effects (pass `lumakey`;
+  before, the key was taken at the draw, so threshold, solarize, posterize, vignette and strobe left the old key behind).
+- `strobe` is an opacity strobe (its dark phase fades alpha too); `vignette` darkens colour only (alpha kept).
+- `mirror` mode 3 is a true reflection across the 45 degree line (aspect-corrected; it was stretched 16:9).
+- `solarize` folds at the level (`2 level - x`, held at black): continuous, no hue flip; level 1 is the picture.
+- `pixelate` averages its block (one tap per pixel up to 8 px blocks) mixed toward the block's brightest colour by the
+  new control `peak` (default 0.5); it read one texel per block and lost thin lines.
+- `glow`: its bright pyramid is a power mean (exponent 6) of each 2 x 2, not an average, so thin lines keep their peak
+  (a 1 px line's halo is about 3 x brighter); a uniform area glows exactly as before.
+- `fly_tunnel` mirrors its tiles (new control `mirror`, default 1; phase wraps at 2): no seam spokes or rings.
+- `blur_dir`, `blur_radial`: past 64 taps each tap reads a mip level as wide as the gap (no comb of copies); a large
+  `blur` halves the picture step by step before its reduced-size gaussian (thin lines no longer vanish or double).
+- `tile`, `kaleido_polar` get mipmaps (no moire) and every mirrored lookup passes a correctly signed footprint.
+- Generators: periodic lines take their pixel footprint from the continuous coordinate (no ghost line mid-gap in
+  `rings`, `grid`, `tunnel_lines`); wide tunnel lines have soft edges; `noise` drifts round a closed path whose period
+  is the phase wrap (no cut); a generator's dive_out fades its alpha.
+- The output flash limiter also counts flashes per PIXEL (pass `flash_px`; a fine checker or stripes that invert keep
+  every cell mean still, so the cell counter alone missed them); the share of hot pixels joins the area rule. It is a
+  runtime switch, `Compositor.set_flash_limit(on)` (clean state on each switch-on, weights kept, nothing released).
+
 ### Panel contract for the additions
 
 - `GET /api/meta` (`effects.meta()`): `blends` (17, in order), `key_blends` (show `key_threshold` / `key_soft` sliders, paths

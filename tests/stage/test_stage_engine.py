@@ -1929,7 +1929,7 @@ def test_a_new_show_forgets_a_stored_blackout(env):
 def test_live_packet_carries_input_issues_health_and_settings_defaults(env):
     live = env.live()
     assert live["audio"]["input"] == dict(name="none", kind="none", ok=True, error=None)
-    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar")
+    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar", flash_limit=False)
     env.clip_issues = [dict(clip_id="a", name="A", reason="file missing")] * 12
     env.health = dict(fps=60.0)
     run(env)
@@ -1959,7 +1959,7 @@ def test_audio_input_command_goes_to_the_registered_switcher_and_is_remembered(e
 
 def test_settings_command_sets_and_remembers_the_fallback_clip_and_rejects_bad_input(env):
     send(env, dict(cmd="settings", fallback_clip="clip-a"))
-    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar")
+    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar", flash_limit=False)
     env.settings.flush()
     assert json.loads((env.state_dir / "settings.json").read_text("utf-8"))["fallback_clip"] == "clip-a"
     send(env, dict(cmd="settings", fallback_clip=None))
@@ -1982,7 +1982,7 @@ def test_the_fallback_clip_is_restored_at_start_and_its_path_looked_up(tmp_path)
     lib.rescan()
     eng = se.Engine(root, state, analyzer=FakeAnalyzer(), library=lib)
     try:
-        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar")
+        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar", flash_limit=False)
         eng.flush()
         assert eng.clip_paths.get(cid, "").endswith(".mov") or cid in eng.clip_paths      # looked up on the worker
     finally:
@@ -2316,3 +2316,20 @@ def test_slot_from_generator_rejects_an_unknown_generator_by_name(env, bad):
     assert errors(env)[-1]["id"] == i and errors(env)[-1]["cmd"] == "slot_from_generator"
     assert "unknown generator" in errors(env)[-1]["error"]          # review L1 / H16: the handler's own message
     assert "1:3" not in comp(env)["decks"][0]["slots"]
+
+
+# ------------------------------------------------------------------ the flash limiter is a switch, off by default
+def test_flash_limit_is_off_by_default_and_is_a_remembered_setting(env):
+    assert env.flash_limit is False and env.live()["settings"]["flash_limit"] is False
+    send(env, dict(cmd="settings", flash_limit=True))
+    assert env.flash_limit is True and env.live()["settings"]["flash_limit"] is True
+    assert env.settings.get("flash_limit") is True
+    send(env, dict(cmd="settings", flash_limit=False))
+    assert env.flash_limit is False and env.settings.get("flash_limit") is False
+
+
+@pytest.mark.parametrize("bad", [1, 0, "on", None, [True]])
+def test_flash_limit_takes_only_true_or_false(env, bad):
+    n = len(env.live()["errors"])
+    send(env, dict(cmd="settings", flash_limit=bad))
+    assert env.flash_limit is False and len(env.live()["errors"]) == n + 1

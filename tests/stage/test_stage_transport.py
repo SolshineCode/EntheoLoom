@@ -52,10 +52,10 @@ def test_nothing_plays_until_something_is_launched():
     assert names(t.tick(1 / 60, clk(0.5), {})) == {0: [], 1: [], 2: []}
 
 
-def test_cue_then_go_now_launches_the_column_and_empty_cells_keep_the_layer():
+def test_cue_then_go_now_launches_the_column_and_empty_cells_stop_the_layer():
     c, t = setup(cells=((0, 0, "bg"), (1, 0, "main"), (2, 0, "top"), (0, 1, "bg2")))
     assert names(launch(t, 0)) == {0: ["bg"], 1: ["main"], 2: ["top"]}
-    assert names(launch(t, 1, beat=1.0)) == {0: ["bg2"], 1: ["main"], 2: ["top"]}   # layers 1 and 2 kept playing
+    assert names(launch(t, 1, beat=1.0)) == {0: ["bg2"], 1: [], 2: []}   # a column is a whole scene: layers 1 and 2 stop
 
 
 def test_cueing_alone_changes_nothing_on_the_output_but_feeds_the_preview():
@@ -606,7 +606,7 @@ def test_h5_cued_and_pending_cells_follow_their_slot():
     assert t.state()["cued"] == {"0": [0, 1]}
     t.go("bar")
     c.apply(dict(cmd="column_remove", deck=0, column=0))
-    assert t.state()["pending"]["cells"] == {"0": [0, 0]}
+    assert t.state()["pending"]["cells"] == {"0": [0, 0], "1": None}     # layer 1 had no clip in that column: it will stop
     assert [d["name"] for d in draws(t.tick(1 / 60, clk(4.0), {}), 0)] == ["col2"]
 
 
@@ -1373,3 +1373,29 @@ def test_launching_a_cell_drops_that_layers_cue_and_keeps_the_others():
     t.cue_cell(0, 1, 1)
     t.launch_cell(0, 0, 1, "now")
     assert t.state()["cued"] == {"1": [0, 1]}
+
+
+def test_soup_is_a_reveal_of_the_new_clip_over_the_whole_old_one_with_a_soft_default():
+    c, t = setup(cut=False)
+    c.apply(dict(cmd="layer_set", layer=0, transition=dict(kind="soup", unit="seconds", seconds=12.0)))
+    assert c.layers[0].transition["soft"] == pytest.approx(0.3)
+    launch(t, 0)
+    t.tick(1 / 60, clk(4.0), {})
+    launch(t, 1, beat=4.0)
+    old, new = draws(t.tick(1 / 60, clk(5.0), {}), 0)
+    assert old["reveal"] is None and old["opacity"] == pytest.approx(1.0)
+    assert new["reveal"]["kind"] == "soup" and new["reveal"]["soft"] == pytest.approx(0.3) and new["opacity"] == pytest.approx(1.0)
+
+
+def test_a_column_is_a_whole_scene_layers_with_an_empty_cell_stop():
+    """Cue a column and GO: a layer that has no clip in that column stops, so nothing from the scene before stays on
+    screen. A layer set to ignore columns keeps playing."""
+    c, t = setup(cells=((0, 0, "a"), (1, 0, "b"), (2, 0, "c"), (0, 1, "a2")))
+    plan = launch(t, 0)
+    assert names(plan) == {0: ["a"], 1: ["b"], 2: ["c"]}
+    c.apply(dict(cmd="layer_set", layer=2, ignore_column=True))
+    t.cue_column(0, 1)                                                    # only layer 0 has a clip in column 1
+    assert t.state()["cued"] == {"0": [0, 1]} and t.state()["cued_stops"] == [1], "layer 1 will stop; layer 2 ignores columns"
+    t.go("now")
+    plan = t.tick(1 / 60, clk(0.1), {})
+    assert names(plan) == {0: ["a2"], 1: [], 2: ["c"]}, names(plan)

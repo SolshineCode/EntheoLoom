@@ -148,6 +148,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.settings = Settings(self.state_dir / "settings.json", schedule=self._post_job)
         self.fallback_clip = self.settings.get("fallback_clip")
         self.launch_unit = self.settings.get("launch_unit", "bar")   # what a go / launch with no unit of its own waits for
+        # the output flash limiter is the performer's switch and starts off (the owner's decision, 2026-12-06); the
+        # app's render loop hands it to the compositor. The assistant can never change it (`settings` is refused).
+        self.flash_limit = self.settings.get("flash_limit") is True
         # projection mapping (stage.mapping): the venue's surfaces, kept in mapping.json, never in a show
         from .mapping.outputs import MappingStore
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
@@ -681,7 +684,7 @@ class Engine(TimelineMixin, LooksMixin):
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -691,7 +694,13 @@ class Engine(TimelineMixin, LooksMixin):
             if c["launch_unit"] is None:
                 raise ValueError("launch_unit must be one of " + ", ".join(_UNITS))
             clean["launch_unit"] = c["launch_unit"]
+        if "flash_limit" in c:
+            if not isinstance(c["flash_limit"], bool):
+                raise ValueError("flash_limit must be true or false")
+            clean["flash_limit"] = c["flash_limit"]
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
+        if "flash_limit" in clean:
+            self.flash_limit = clean["flash_limit"]
         if "fallback_clip" in clean:
             self.fallback_clip = clean["fallback_clip"]
             if self.fallback_clip:
@@ -1180,7 +1189,7 @@ class Engine(TimelineMixin, LooksMixin):
             looks=self._looks_live(),
             operator_commands=self._operator_cmds, rec=rec,
             safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
-            settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit),
+            settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit),
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),

@@ -1,0 +1,675 @@
+"""The `entheoloom` command: one front door for the whole project.
+
+    entheoloom                  play (start Stage, the live program)
+    entheoloom make LOOK        render seamless loops with Loop Studio
+    entheoloom import FILE      turn a video or image into loops
+    entheoloom doctor           check that this machine has what it needs
+    entheoloom help             every command
+
+Each command is a thin wrapper: the work is done by the same programs `python -m stage`, `python -m studio.export`
+and `python -m loopkit.ingest` run. What the wrapper adds is one name, the project's own loop library as the default
+from any folder, a note of the running show so `status` and `stop` can find it, and the checks in `doctor`.
+"""
+import difflib
+import importlib
+import importlib.metadata
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Callable, NamedTuple, Optional
+
+from . import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+RUN_FILE = "entheoloom.run.json"
+STOP_FILE = "entheoloom.stop"
+TEST_FOLDERS = ("stage", "loopkit", "studio", "entheoloom")
+
+
+def default_library() -> Path:
+    return ROOT / "library"
+
+
+def default_state() -> Path:
+    return ROOT / "stage_state"
+
+
+# ---------------------------------------------------------------------------------------------------- small helpers
+def _say(text=""):
+    print(text)
+
+
+def _err(text):
+    print(text, file=sys.stderr)
+
+
+def _has_option(argv, name):
+    return any(a == name or a.startswith(name + "=") for a in argv)
+
+
+def play_option(argv, name, default):
+    """The value of `--name VALUE` or `--name=VALUE` in argv, else the default."""
+    for i, a in enumerate(argv):
+        if a == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return default
+
+
+def _with_library(argv):
+    """argv with the project's own library added, unless the caller named one or only asked for help."""
+    argv = list(argv)
+    if _has_option(argv, "--library") or "-h" in argv or "--help" in argv:
+        return argv
+    return argv + ["--library", str(default_library())]
+
+
+def _run_target(target, argv):
+    """Run another program of the project in this process: its main(argv), and its exit code."""
+    mod = importlib.import_module(target)
+    try:
+        if target == "stage.render.sheet":                # this one reads sys.argv itself
+            old = sys.argv
+            sys.argv = ["entheoloom preview effects"] + list(argv)
+            try:
+                code = mod.main()
+            finally:
+                sys.argv = old
+        else:
+            code = mod.main(list(argv))
+    except SystemExit as ex:
+        code = ex.code
+    if code is None:
+        return 0
+    return code if isinstance(code, int) else 1
+
+
+# ------------------------------------------------------------------------------------------- the note of a running show
+def read_run(state):
+    """The note the playing program left in its state folder ({pid, port, host, started}), or None."""
+    try:
+        d = json.loads((Path(state) / RUN_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) and isinstance(d.get("pid"), int) else None
+    except (OSError, ValueError):
+        return None
+
+
+def write_run(state, port, host):
+    state = Path(state)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / RUN_FILE).write_text(json.dumps(dict(pid=os.getpid(), port=port, host=host, started=time.time())), encoding="utf-8")
+
+
+def clear_run(state):
+    try:
+        (Path(state) / RUN_FILE).unlink()
+    except OSError:
+        pass
+
+
+def _task_image(pid):
+    """Windows: the image name of a running pid ("python.exe"), or "" when no such process."""
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+    for line in out.splitlines():
+        cells = [c.strip('"') for c in line.split('","')]
+        if len(cells) >= 2 and cells[1].strip('"') == str(int(pid)):
+            return cells[0].strip('"').lower()
+    return ""
+
+
+def alive(pid):
+    if os.name == "nt":
+        return bool(_task_image(pid))
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def is_ours(pid):
+    """True when that pid is a Python process running this program. A pid is reused by the system after its process
+    ends, so a note left by a crashed run can point at something else: never close what is not ours."""
+    try:
+        import psutil
+        words = " ".join(psutil.Process(int(pid)).cmdline()).lower()
+        return "python" in words and ("entheoloom" in words or "-m stage" in words)
+    except ImportError:
+        pass
+    except Exception:                                                        # noqa: BLE001  gone, or not ours to read
+        return False
+    if os.name == "nt":
+        return _task_image(pid).startswith("python")
+    return alive(pid)
+
+
+def _end_now(pid):
+    """End that process at once, with no chance to save."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, text=True, timeout=30)
+    else:
+        import signal
+        os.kill(int(pid), signal.SIGKILL)
+
+
+def _ask_to_close(state, pid, force):
+    """Ask the playing program to close. The polite way is a stop note in its state folder, which the program itself
+    watches for and answers by ending as it does for Ctrl+Break (so the show is saved). `force` ends it at once."""
+    if force:
+        _end_now(pid)
+    else:
+        (Path(state) / STOP_FILE).write_text(str(int(pid)), encoding="utf-8")
+
+
+def _clear_stop(state):
+    try:
+        (Path(state) / STOP_FILE).unlink()
+    except OSError:
+        pass
+
+
+def _break_main():
+    """End the show from another thread the way Ctrl+Break does: Stage turns that into a clean exit."""
+    import signal
+    signal.raise_signal(getattr(signal, "SIGBREAK", signal.SIGINT))
+
+
+def watch_for_stop(state, on_stop=_break_main, every=0.25, done=None):
+    """A background thread that calls on_stop once when a stop note appears in the state folder. `done` (an Event)
+    ends the watch without stopping anything."""
+    import threading
+    done = done or threading.Event()
+    note = Path(state) / STOP_FILE
+
+    def watch():
+        while not done.wait(every):
+            if note.exists():
+                _clear_stop(state)
+                on_stop()
+                return
+    t = threading.Thread(target=watch, name="entheoloom-stop-watch", daemon=True)
+    t.start()
+    return done
+
+
+def _running(state):
+    """(note, True) for a live show of ours in that state folder; a stale note is removed and (None, False) returned."""
+    run = read_run(state)
+    if run is None:
+        clear_run(state) if (Path(state) / RUN_FILE).exists() else None
+        return None, False
+    if alive(run["pid"]) and is_ours(run["pid"]):
+        return run, True
+    clear_run(state)
+    return None, False
+
+
+# ------------------------------------------------------------------------------------------------------- commands
+def _play(argv):
+    """Start Stage in this process. Relative folders are taken from where the command was typed."""
+    argv = list(argv)
+    if "-h" in argv or "--help" in argv:
+        return _run_target("stage.app", argv)
+    for name in ("--library", "--state"):
+        for i, a in enumerate(argv):
+            if a == name and i + 1 < len(argv):
+                argv[i + 1] = str(Path(argv[i + 1]).resolve())
+            elif a.startswith(name + "="):
+                argv[i] = name + "=" + str(Path(a.split("=", 1)[1]).resolve())
+    state = Path(play_option(argv, "--state", str(default_state())))
+    run, live = _running(state)
+    if live and run["pid"] != os.getpid():
+        _say(f"EntheoLoom is already playing (process {run['pid']}, panel port {run.get('port')}).")
+        _say("Stop it first with:  entheoloom stop")
+        return 1
+    os.chdir(ROOT)
+    write_run(state, port=play_option(argv, "--port", "8770"), host=play_option(argv, "--host", "127.0.0.1"))
+    _clear_stop(state)                                    # a note left over from an earlier run is not for this one
+    done = watch_for_stop(state)
+    try:
+        return _run_target("stage.app", argv)
+    except KeyboardInterrupt:                             # a stop that arrived before Stage was ready to catch it
+        return 0
+    finally:
+        done.set()
+        mine = read_run(state)
+        if mine is None or mine.get("pid") == os.getpid():
+            clear_run(state)
+
+
+def cmd_play(argv):
+    return _play(argv)
+
+
+def _wrap(target, library=False):
+    def run(argv):
+        return _run_target(target, _with_library(argv) if library else list(argv))
+    return run
+
+
+def cmd_preview(argv):
+    kinds = {"looks": "studio.sheet", "effects": "stage.render.sheet"}
+    if not argv or argv[0] not in kinds:
+        _err("Say what to preview:  entheoloom preview looks [LOOK ...]   or   entheoloom preview effects [--clips a,b,c,d]")
+        return 2
+    return _run_target(kinds[argv[0]], argv[1:])
+
+
+def cmd_looks(argv):
+    import studio.looks as lk
+    import studio.palettes as pal
+    looks = []
+    for name in lk.names():
+        try:
+            look = lk.load(name)
+            looks.append(dict(name=name, title=look.title, family=look.family, palette=look.palette, beats=look.beats,
+                              description=look.description))
+        except Exception as ex:                                              # noqa: BLE001  one bad look must not hide the rest
+            looks.append(dict(name=name, title="(could not be read)", family="", palette="", beats=None, description=str(ex)))
+    if "--json" in argv:
+        _say(json.dumps(dict(looks=looks, palettes=pal.names()), indent=2))
+        return 0
+    _say(f"Looks ({len(looks)}): make one with  entheoloom make NAME")
+    width = max((len(x["name"]) for x in looks), default=4)
+    for x in looks:
+        _say(f"  {x['name']:<{width}}  {x['title']}  [{x['family']}, palette {x['palette']}]")
+        if "--long" in argv and x["description"]:
+            _say(f"  {'':<{width}}  {x['description']}")
+    _say("")
+    _say(f"Palettes ({len(pal.names())}): use with  --palettes a,b")
+    _say("  " + ", ".join(pal.names()))
+    if "--long" not in argv:
+        _say("")
+        _say("Add --long for a description of each look, --json for a list a program can read.")
+    return 0
+
+
+def clip_row(slug, data):
+    """One line of the library list from a clip's sidecar data."""
+    w, h = data.get("width"), data.get("height")
+    maps = data.get("control_maps") if isinstance(data.get("control_maps"), dict) else {}
+    size = data.get("video_bytes")
+    return dict(name=slug, beats=data.get("beats"), bpm=data.get("bpm"), size=f"{w}x{h}" if w and h else "?",
+                codec=data.get("codec") or "?", alpha=data.get("alpha") not in (None, "none"), depth="depth" in maps,
+                mb=round(size / 1048576.0, 1) if isinstance(size, (int, float)) else None,
+                tags=list(data.get("tags") or []))
+
+
+def cmd_library(argv):
+    lib = Path(play_option(argv, "--library", str(default_library())))
+    as_json = "--json" in argv
+    if not lib.is_dir():
+        if as_json:
+            _say(json.dumps(dict(library=str(lib), clips=[], errors=[["", "no such folder"]], warnings=[]), indent=2))
+        else:
+            _say(f"There is no loop library at {lib}.")
+            _say("Make some loops:   entheoloom make metatron --palettes gold,ultraviolet")
+            _say("or import a video: entheoloom import path\\to\\video.mp4")
+        return 1
+    from loopkit import library as _lib
+    res = _lib.scan(lib)
+    rows = [clip_row(c.slug, c.data) for c in res.clips]
+    if as_json:
+        _say(json.dumps(dict(library=str(lib), clips=rows, errors=[list(e) for e in res.errors],
+                             warnings=[list(w) for w in res.warnings]), indent=2))
+        return 0
+    if not rows:
+        _say(f"No loops in {lib} yet.")
+        _say("Make some:  entheoloom make metatron     or     entheoloom import path\\to\\video.mp4")
+    else:
+        width = max(len(r["name"]) for r in rows)
+        _say(f"{len(rows)} loops in {lib}")
+        _say(f"  {'name':<{width}}  beats    bpm  size        codec      extras        MB  tags")
+        for r in sorted(rows, key=lambda r: r["name"]):
+            extras = " ".join(x for x in ("alpha" if r["alpha"] else "", "depth" if r["depth"] else "") if x) or "-"
+            bpm = f"{r['bpm']:.0f}" if isinstance(r["bpm"], (int, float)) else "?"
+            mb = f"{r['mb']:.1f}" if r["mb"] is not None else "?"
+            _say(f"  {r['name']:<{width}}  {str(r['beats'] or '?'):>5}  {bpm:>5}  {r['size']:<10}  {r['codec']:<9}  {extras:<11} {mb:>5}  "
+                 + ", ".join(r["tags"]))
+        total = sum(r["mb"] or 0 for r in rows)
+        _say(f"  {total:.0f} MB in all")
+    for title, items in (("could not be read", res.errors), ("warnings", res.warnings)):
+        if items:
+            _say("")
+            _say(f"{len(items)} {title}:" if "--check" in argv else f"{len(items)} {title} (add --check to list them)")
+            if "--check" in argv:
+                for where, what in items:
+                    _say(f"  {where}: {what}")
+    return 0
+
+
+def _version_of(dist):
+    try:
+        return importlib.metadata.version(dist)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"), ("av", "av"),
+            ("snappy", "python-snappy"), ("OpenGL", "PyOpenGL"), ("soundcard", "SoundCard"))
+OPTIONAL = (("mido", "mido", "MIDI controllers"), ("rtmidi", "python-rtmidi", "MIDI controllers"),
+            ("SpoutGL", "SpoutGL", "Spout sources (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
+            ("torch", "torch", "cut-outs and depth maps"), ("transformers", "transformers", "cut-outs and depth maps"),
+            ("pytest", "pytest", "running the tests"), ("playwright", "playwright", "the panel's browser tests"))
+
+
+def _has_module(mod):
+    try:
+        return importlib.util.find_spec(mod) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def doctor_checks(library):
+    """[{name, ok, need: "required" | "optional", detail, fix?}]: what this machine has, checked by trying it."""
+    import importlib.util                                                    # noqa: F401  (find_spec)
+    rows = []
+    v = sys.version_info
+    rows.append(dict(name="Python", ok=v[:2] >= (3, 11), need="required", detail=f"{v[0]}.{v[1]}.{v[2]}",
+                     fix="EntheoLoom is written for Python 3.11 or newer."))
+    for mod, dist in REQUIRED:
+        ok = _has_module(mod)
+        rows.append(dict(name=mod if mod != "PIL" else "pillow", ok=ok, need="required", detail=_version_of(dist) or ("installed" if ok else "missing"),
+                         fix=f"pip install {dist}"))
+    for mod, dist, what in OPTIONAL:
+        ok = _has_module(mod)
+        rows.append(dict(name=mod, ok=ok, need="optional", detail=(_version_of(dist) or "installed") if ok else f"missing: no {what}",
+                         fix=f"pip install {dist}"))
+    exe = shutil.which("ffmpeg")
+    hap, detail = False, "ffmpeg is not on your PATH"
+    if exe:
+        try:
+            out = subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30).stdout
+            hap = any(line.split()[1:2] == ["hap"] for line in out.splitlines() if line.strip())
+            detail = exe if hap else f"{exe} has no Hap encoder"
+        except (OSError, subprocess.SubprocessError) as ex:
+            detail = f"{exe} could not be run: {ex}"
+    rows.append(dict(name="ffmpeg with Hap", ok=hap, need="required", detail=detail,
+                     fix="Install a full ffmpeg build that includes the Hap encoder (the gyan.dev full build does) and put it on your PATH. "
+                         "Playing loops works without it; making and importing them does not."))
+    ok, detail = False, "moderngl is missing"
+    if _has_module("moderngl"):
+        try:
+            import moderngl
+            ctx = moderngl.create_standalone_context(require=330)
+            detail = f"{ctx.info.get('GL_RENDERER', '?')} (OpenGL {ctx.info.get('GL_VERSION', '?')})"
+            ctx.release()
+            ok = True
+        except Exception as ex:                                              # noqa: BLE001
+            detail = f"no OpenGL 3.3 context: {ex}"
+    rows.append(dict(name="OpenGL 3.3", ok=ok, need="required", detail=detail, fix="Update the graphics driver."))
+    lib = Path(library)
+    n = 0
+    if lib.is_dir():
+        try:
+            from loopkit import library as _lib
+            n = len(_lib.scan(lib).clips)
+        except Exception:                                                    # noqa: BLE001
+            n = 0
+    rows.append(dict(name="Loop library", ok=n > 0, need="optional", detail=f"{n} loops in {lib}" if lib.is_dir() else f"no folder at {lib}",
+                     fix="entheoloom make metatron --palettes gold,ultraviolet"))
+    ok, detail = False, "not found: the Kick, Snare and Hat triggers stay quiet"
+    try:
+        from stage import audio as _audio
+        model = getattr(_audio, "LIVE_ONSET_MODEL", None)
+        if model:
+            ok, detail = True, "loaded"
+    except Exception as ex:                                                  # noqa: BLE001
+        detail = f"stage.audio could not be read: {ex}"
+    rows.append(dict(name="Drum detector weights", ok=ok, need="optional", detail=detail, fix="See stage/models/README.md."))
+    try:
+        from stage.audio_input import list_audio_devices
+        devs = list_audio_devices()
+    except Exception:                                                        # noqa: BLE001
+        devs = []
+    rows.append(dict(name="Sound capture", ok=bool(devs), need="optional",
+                     detail=f"{sum(d['kind'] == 'loopback' for d in devs)} outputs to listen to, {sum(d['kind'] == 'input' for d in devs)} inputs"
+                     if devs else "no sound devices found: sound-driven controls stay still",
+                     fix="Check the sound devices in Windows, then run: entheoloom devices"))
+    return rows
+
+
+def cmd_doctor(argv):
+    lib = Path(play_option(argv, "--library", str(default_library())))
+    rows = doctor_checks(lib)
+    bad = [r for r in rows if not r["ok"] and r["need"] == "required"]
+    if "--json" in argv:
+        _say(json.dumps(dict(ok=not bad, checks=rows), indent=2))
+        return 1 if bad else 0
+    width = max(len(r["name"]) for r in rows)
+    for r in rows:
+        mark = "ok     " if r["ok"] else ("MISSING" if r["need"] == "required" else "absent ")
+        need = "" if r["need"] == "required" else " (optional)"
+        _say(f"  {mark}  {r['name']:<{width}}  {r['detail']}{need}")
+        if not r["ok"] and r.get("fix"):
+            _say(f"           {'':<{width}}  -> {r['fix']}")
+    _say("")
+    _say("Something required is missing: see the arrows above." if bad else "Ready. Start with:  entheoloom")
+    return 1 if bad else 0
+
+
+def cmd_devices(argv):
+    out = dict(audio=[], displays=[], midi_in=[], midi_out=[])
+    try:
+        from stage.audio_input import list_audio_devices
+        out["audio"] = list_audio_devices()
+    except Exception:                                                        # noqa: BLE001
+        pass
+    try:
+        import glfw
+        if glfw.init():
+            for i, m in enumerate(glfw.get_monitors()):
+                mode = glfw.get_video_mode(m)
+                name = glfw.get_monitor_name(m)
+                out["displays"].append(dict(index=i, name=name.decode() if isinstance(name, bytes) else str(name),
+                                            size=f"{mode.size.width}x{mode.size.height}", hz=mode.refresh_rate))
+            glfw.terminate()
+    except Exception:                                                        # noqa: BLE001
+        pass
+    try:
+        import mido
+        out["midi_in"], out["midi_out"] = list(mido.get_input_names()), list(mido.get_output_names())
+    except Exception:                                                        # noqa: BLE001
+        pass
+    if "--json" in argv:
+        _say(json.dumps(out, indent=2))
+        return 0
+    _say("Displays (use the number with  entheoloom --monitor N):")
+    for d in out["displays"] or []:
+        _say(f"  {d['index']}  {d['name']}  {d['size']} at {d['hz']} Hz")
+    if not out["displays"]:
+        _say("  none found")
+    _say("")
+    _say("Sound (pick one in the panel's status row):")
+    for d in out["audio"]:
+        what = "what this output plays" if d["kind"] == "loopback" else "input"
+        _say(f"  {what:<22}  {d['name']}{'  (default)' if d.get('default') else ''}")
+    if not out["audio"]:
+        _say("  none found")
+    _say("")
+    _say("MIDI in:  " + (", ".join(out["midi_in"]) or "none"))
+    _say("MIDI out: " + (", ".join(out["midi_out"]) or "none"))
+    return 0
+
+
+def cmd_status(argv):
+    state = Path(play_option(argv, "--state", str(default_state())))
+    run, live = _running(state)
+    if "--json" in argv:
+        _say(json.dumps(dict(running=live, **(run or {}))))
+        return 0 if live else 1
+    if not live:
+        _say("EntheoLoom is not running.")
+        return 1
+    mins = max(0.0, time.time() - float(run.get("started") or time.time())) / 60.0
+    _say(f"EntheoLoom is playing: process {run['pid']}, panel on {run.get('host')} port {run.get('port')}, up {mins:.0f} min.")
+    _say("The panel address with its key is printed in the window where it was started.")
+    return 0
+
+
+def cmd_stop(argv):
+    state = Path(play_option(argv, "--state", str(default_state())))
+    force = "--force" in argv
+    run, live = _running(state)
+    if not live:
+        _say("EntheoLoom is not running.")
+        return 0
+    pid = run["pid"]
+    _ask_to_close(state, pid, force)
+    end = time.time() + (5.0 if force else 20.0)
+    while time.time() < end and alive(pid):
+        time.sleep(0.25)
+    _clear_stop(state)
+    if alive(pid):
+        _say(f"Process {pid} has not closed yet." + ("" if force else " To end it at once:  entheoloom stop --force"))
+        return 1
+    clear_run(state)
+    _say("EntheoLoom stopped.")
+    return 0
+
+
+def _pytest(args):
+    return subprocess.run([sys.executable, "-m", "pytest"] + list(args), cwd=str(ROOT)).returncode
+
+
+def cmd_test(argv):
+    argv = list(argv)
+    names_a_path = any((ROOT / a.split("::")[0]).exists() or Path(a.split("::")[0]).exists() for a in argv if not a.startswith("-"))
+    if names_a_path:
+        return _pytest(["-q"] + argv)
+    folders = [str(Path("tests") / f) for f in TEST_FOLDERS if (ROOT / "tests" / f).is_dir()]
+    return _pytest(["-q"] + folders + argv)
+
+
+def cmd_version(argv):
+    _say(f"EntheoLoom {__version__}")
+    _say(f"Python {sys.version.split()[0]} at {sys.executable}")
+    _say(f"Installed at {ROOT}")
+    return 0
+
+
+class Command(NamedTuple):
+    group: str
+    usage: str
+    summary: str
+    run: Callable
+    detail: Optional[str] = None
+
+
+COMMANDS = {
+    "play": Command("Perform", "entheoloom [play] [options]", "Start the live program (the default when no command is given).", cmd_play,
+                    "Opens the output and prints the address of the control panel. Options, all optional:\n"
+                    "  --windowed             output in a window on this screen\n"
+                    "  --monitor N            full screen on display N (see: entheoloom devices); remembered for next time\n"
+                    "  --library FOLDER       a different loop library\n"
+                    "  --state FOLDER         where shows and the autosave are kept\n"
+                    "  --program-size WxH     size of the picture that mapping warps onto the projector\n"
+                    "  --host 0.0.0.0         let a phone or tablet on the network open the panel\n"
+                    "  --port N               panel port (default 8770)\n"
+                    "  --no-audio  --no-midi  --no-browser\n"
+                    "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
+                    "  --osc-in PORT          listen for OSC for this run\n"
+                    "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
+                    "T tap tempo, H key list. Other names for this command: start, stage."),
+    "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
+    "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
+                    "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),
+    "looks": Command("Make loops", "entheoloom looks [--long] [--json]", "List the Loop Studio looks and colour palettes.", cmd_looks),
+    "make": Command("Make loops", "entheoloom make LOOK [options]", "Render seamless loops of a look into the library.", _wrap("studio.export", True),
+                    "  --beats 8  --bpm 120          loop length\n"
+                    "  --seeds 1,2,3                  one loop per seed (each seed is a different variation)\n"
+                    "  --palettes gold,ultraviolet    one loop per palette (see: entheoloom looks)\n"
+                    "  --size 1280x720  --fps 30  --alpha  --codec hap|hap_q  --supersample 1|2|3\n"
+                    "Example:  entheoloom make metatron --palettes gold,ultraviolet --seeds 1,2"),
+    "import": Command("Make loops", "entheoloom import FILE [options]", "Turn a video or image into seamless loops in the library.",
+                      _wrap("loopkit.ingest", True),
+                      "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut\n"
+                      "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
+                      "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "Run  entheoloom import --help  for every option."),
+    "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
+                              _wrap("loopkit.from_recording", True)),
+    "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
+                      _wrap("loopkit.cutout_video", True)),
+    "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
+    "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library),
+    "preview": Command("Make loops", "entheoloom preview looks|effects [...]", "Render contact sheets of looks or of every effect.", cmd_preview,
+                       "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
+                       "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
+    "doctor": Command("Set up and check", "entheoloom doctor [--json]", "Check that this machine has everything EntheoLoom needs.", cmd_doctor),
+    "devices": Command("Set up and check", "entheoloom devices [--json]", "List displays, sound devices and MIDI ports.", cmd_devices),
+    "test": Command("Set up and check", "entheoloom test [pytest options]", "Run the test suite (about 20 minutes in full).", cmd_test,
+                    "With no folder named it runs every suite. Examples:\n"
+                    "  entheoloom test -k soup\n"
+                    "  entheoloom test tests/studio"),
+    "bench": Command("Set up and check", "entheoloom bench [...]", "Time how fast Loop Studio renders on this machine.", _wrap("studio.bench")),
+    "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
+    "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
+                          _wrap("stage.tools.soundcheck")),
+    "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
+    "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
+}
+ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor"}
+
+
+def cmd_help(argv):
+    if argv:
+        name = ALIASES.get(argv[0], argv[0])
+        c = COMMANDS.get(name)
+        if c is None:
+            _err(f"There is no command called {argv[0]!r}. Run:  entheoloom help")
+            return 2
+        _say(c.usage)
+        _say("  " + c.summary)
+        if c.detail:
+            _say("")
+            _say(c.detail)
+        return 0
+    _say(f"EntheoLoom {__version__}: a live visual instrument for projection at music events.")
+    _say("")
+    _say("  entheoloom                  start playing")
+    _say("  entheoloom COMMAND ...      one of the commands below")
+    _say("  entheoloom help COMMAND     details of one command")
+    width = max(len(n) for n in COMMANDS)
+    groups = []
+    for c in COMMANDS.values():
+        if c.group not in groups:
+            groups.append(c.group)
+    for g in groups:
+        _say("")
+        _say(g)
+        for name, c in COMMANDS.items():
+            if c.group == g:
+                _say(f"  {name:<{width}}  {c.summary}")
+    _say("")
+    _say("Loop commands use this project's own library unless you pass --library FOLDER.")
+    return 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        return cmd_play([])
+    first = argv[0]
+    if first in ("-h", "--help"):
+        return cmd_help([])
+    if first in ("-V", "--version"):
+        return cmd_version([])
+    if first.startswith("-"):                             # options with no command: they are for play
+        return cmd_play(argv)
+    name = ALIASES.get(first, first)
+    c = COMMANDS.get(name)
+    if c is None:
+        near = difflib.get_close_matches(first, list(COMMANDS) + list(ALIASES), n=1)
+        _err(f"There is no command called {first!r}." + (f" Did you mean {near[0]!r}?" if near else ""))
+        _err("Run:  entheoloom help")
+        return 2
+    return c.run(argv[1:])

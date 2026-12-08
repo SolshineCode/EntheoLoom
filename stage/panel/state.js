@@ -44,7 +44,7 @@ const LABELS = {
   jump: 'Jump', restart: 'Restart', reverse: 'Reverse', random: 'Random spot',
 };
 const FALL = {
-  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph'],
+  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph', 'soup'],
   syncs: ['tempo', 'half', 'double', 'free'], directions: ['forward', 'backward', 'bounce'], sides: ['a', 'b', 'both'],
   action_on: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar'], action_do: ['jump', 'restart', 'reverse', 'random'],
 };
@@ -54,8 +54,10 @@ function pairs(key, labels) {
   return m.map((v) => [v, (labels && labels[v]) || LABELS[v] || (v[0].toUpperCase() + v.slice(1))]);
 }
 const ON_LABELS = { beat: 'Beat', bar: 'Bar' };
+// the four launch units added to the engine's list (`half` is also a sync word, 'Half time', so the units get their own words)
+const UNIT_LABELS = { quarter: '1/4 bar', half: '1/2 bar', '2bars': '2 bars', '8bars': '8 bars' };
 export const LISTS = {
-  get units() { return pairs('units'); },
+  get units() { return pairs('units', UNIT_LABELS); },
   get transitions() { return (S.meta && Array.isArray(S.meta.transitions) && S.meta.transitions.length ? S.meta.transitions : FALL.transitions); },
   get syncs() { return pairs('syncs'); },
   get directions() { return pairs('directions'); },
@@ -63,7 +65,7 @@ export const LISTS = {
   get actionOn() { return pairs('action_on', ON_LABELS); },
   get actionDo() { return pairs('action_do'); },
 };
-export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph' };
+export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph', soup: 'Soup' };
 export const limit = (key, fallback) => (S.meta && S.meta.limits && S.meta.limits[key]) || fallback;
 
 export const slotKey = (layer, col) => layer + ':' + col;
@@ -82,7 +84,8 @@ export function layerView(i) {
   const l = S.comp && S.comp.layers[i];
   if (!l || !S.adjust.next) return l || null;
   const p = S.next.layers.find((e) => e.uid === l.uid);
-  return p ? Object.assign({}, l, { blend: p.blend, transition: p.transition, selection: p.selection, effects: p.effects, params: p.params }) : l;
+  return p ? Object.assign({}, l, { blend: p.blend, transition: p.transition, selection: p.selection, effects: p.effects, params: p.params },
+    'autopilot' in p ? { ignore_column: p.ignore_column, fader_start: p.fader_start, autopilot: p.autopilot } : {}) : l;      // the layer options are staged too
 }
 export function slotView(deck, layer, col) {
   const s = slotAt(deck, layer, col);
@@ -132,6 +135,11 @@ export function bankOf(path) {
   const comp = S.comp;
   if (!comp) return null;
   const p = path.split('/');
+  if (p[0] === 'comp' && p[1] === 'fx') {                 // the composition's effect chain: comp/fx/<i>/<ctl> and comp/fx/<i>/sel/<ctl>
+    const e = (comp.effects || [])[+p[2]];
+    if (!e) return null;
+    return p[3] === 'sel' ? (e.selection ? e.selection.params[p[4]] || null : null) : (e.params ? e.params[p[3]] || null : null);
+  }
   if (p[0] === 'comp') return comp.params[p[1]] || null;
   let owner, rest;
   if (p[0] === 'layer') { owner = layerView(+p[1]); rest = p.slice(2); }
@@ -139,6 +147,7 @@ export function bankOf(path) {
   else return null;
   if (!owner) return null;
   if (rest[0] === 'motion') return owner.motion && owner.motion.params ? owner.motion.params[rest[1]] || null : null;
+  if (rest[0] === 'gen') return owner.gen ? owner.gen[rest[1]] || null : null;       // a generator slot's own controls
   if (rest[0] === 'fx') {
     owner = owner.effects[+rest[1]];
     rest = rest.slice(2);
@@ -169,6 +178,7 @@ export function describePath(path) {
   // who owns the control: a layer or a clip slot is told apart by its uid, so a layer that shifted into this index is another owner
   const who = p[0] === 'layer' ? 'layer' + (owner && owner.uid) : p[0] === 'clip' ? 'slot' + (owner && owner.uid) + ':' + (owner && owner.clip && owner.clip.id) : 'comp';
   if (owner && rest && rest[0] === 'fx') { const e = owner.effects[+rest[1]]; return e ? { fx: e.type, owner: who } : null; }
+  if (p[0] === 'comp' && p[1] === 'fx') { const e = (S.comp.effects || [])[+p[2]]; return e ? { fx: e.type, owner: who } : null; }
   return { fx: null, owner: who };
 }
 

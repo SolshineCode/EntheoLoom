@@ -41,6 +41,8 @@ from stage import drivers as _dr  # noqa: E402
 from stage import effects as _fx  # noqa: E402
 from stage import model as _md  # noqa: E402
 from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
+from stage.mapping.multiout import OUTPUT_CMDS, OutputsControl  # noqa: E402     the engine's output windows door (pure)
+from stage import osc as _osc  # noqa: E402     OSC settings and the live packet's `osc` key (standard library only)
 from stage import timeline as _tl  # noqa: E402
 from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_op as _safety_op  # noqa: E402
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
@@ -50,7 +52,8 @@ try:
 except ImportError:                       # run as a script: this folder is on sys.path
     from dev_looks_midi import LooksMidiMixin  # noqa: E402
 
-UNITS = ["now", "beat", "bar", "4bars", "phrase"]
+from stage.clock import LAUNCH_UNITS as _LAUNCH_UNITS  # noqa: E402
+UNITS = list(_LAUNCH_UNITS)              # the nine launch units, as stage/server.py lists them
 
 
 def _live_registry():
@@ -64,7 +67,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source"}
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -97,6 +100,19 @@ def png(hue, w=64, h=40):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+class _DevSettings:
+    """The few calls the engine's settings object answers for OutputsControl and OSC: get and update, in memory."""
+
+    def __init__(self):
+        self.data = {}
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def update(self, **kw):
+        self.data.update(json.loads(json.dumps(kw)))
 
 
 class Mock(TimelineMixin, LooksMidiMixin):
@@ -165,11 +181,18 @@ class Mock(TimelineMixin, LooksMidiMixin):
                               dict(name="Microphone (USB)", kind="input", default=True), dict(name="Line in", kind="input", default=False)]
         self.fallback_clip = None
         self.launch_unit = "bar"
+        self.paused = False                              # tempo_pause / tempo_resume
+        self.flash_limit = False                         # settings.flash_limit
         # projection mapping: the engine's own store (stage.mapping.outputs), saved to a folder of its own
         self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
         self.mapping.attach_output(None, (1280, 800))
         self.mapping.publish(force=True)
+        # output windows and OSC: the engine's own pure parts over a settings dict of the mock's (no window opens here, so
+        # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
+        self.dev_settings = _DevSettings()
+        self.outputs = OutputsControl(self.dev_settings, self.mapping, program_size=(1280, 720))
+        self.osc_in_state, self.osc_out_state = {}, {}
         # live sources, the rows of GET /api/sources (the engine's shape: id, name, kind, size, ok, reason?)
         self.sources = [dict(id="live:spout:Generative Engine", name="Generative Engine", kind="spout", size=[1280, 720], ok=True),
                         dict(id="live:spout:Resolume Arena", name="Resolume Arena", kind="spout", size=[1920, 1080], ok=True),
@@ -239,7 +262,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.dispatch(c)
             except Exception as ex:
                 self.err(cid, name if isinstance(name, str) else "?", ex)
-        self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
+        if not self.paused:                              # tempo_pause holds the beat (stage.clock.Clock.pause)
+            self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
         b = self.beat
         k = math.floor(b)
         s = 0.0 if self.silent else 1.0
@@ -309,17 +333,21 @@ class Mock(TimelineMixin, LooksMidiMixin):
             tr.cue_cell(c.get("deck"), c.get("layer"), c.get("column"))
         elif name == "go":
             cued = tr.state()["cued"] if self.player.playing else None
-            tr.go(c.get("unit", "bar"), c.get("transition"))
-            self._tl_hand_go(cued, c.get("unit", "bar"))
+            tr.launch_unit = self.launch_unit                    # as stage/engine.py: no unit = each cued cell resolves its own
+            tr.go(c.get("unit"), c.get("transition"))
+            self._tl_hand_go(cued, c.get("unit") if c.get("unit") is not None else self.launch_unit)
         elif name == "cancel":
             tr.cancel()
         elif name == "adjust_discard":
             tr.adjust_discard()
         elif name == "adjust_commit":
             tr.adjust_commit(c.get("unit", "now"))
-        elif name == "launch_cell":
-            tr.launch_cell(c.get("deck"), c.get("layer"), c.get("column"), c.get("unit", "bar"), c.get("transition"))
-            self._tl_hand_launch(c.get("layer"), c.get("deck"), c.get("column"), c.get("unit", "bar"))
+        elif name == "launch_cell":                    # as stage/engine.py: no unit = the clip's, else its column's, else the setting
+            tr.launch_unit = self.launch_unit
+            unit = tr.resolve_unit(c.get("deck"), c.get("layer"), c.get("column"), c.get("unit"))
+            tr.launch_cell(c.get("deck"), c.get("layer"), c.get("column"), unit, c.get("transition"), op=c.get("op"))
+            if c.get("op") != "up":
+                self._tl_hand_launch(c.get("layer"), c.get("deck"), c.get("column"), unit)
         elif name == "stop_layer":
             tr.stop_layer(c.get("layer"), c.get("unit", "bar"), c.get("transition"))
             self._tl_hand_stop(c.get("layer"), c.get("unit", "bar"))
@@ -394,11 +422,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
                 raise ValueError("settings: nothing to set")
-            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit")]
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit")]
             if bad:
                 raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
             if "launch_unit" in c and c["launch_unit"] not in UNITS:        # everything is checked before anything is applied
                 raise ValueError("launch_unit must be one of " + ", ".join(UNITS))
+            if "flash_limit" in c and not isinstance(c["flash_limit"], bool):
+                raise ValueError("flash_limit must be true or false")
             if "fallback_clip" in c:
                 clip = c["fallback_clip"]
                 if clip is not None and not any(r["id"] == clip for r in self.clips):
@@ -406,6 +436,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.fallback_clip = clip
             if "launch_unit" in c:
                 self.launch_unit = c["launch_unit"]
+            if "flash_limit" in c:                         # the output flash limiter switch (off by default, kept between runs)
+                self.flash_limit = c["flash_limit"]
         elif name == "surf":
             self.mapping.command(c)
         elif name == "slot_from_source":
@@ -416,6 +448,22 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "slot_from_generator":             # as stage/engine.py: a slot_set whose clip is the generator's clip dict
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=_fx.gen_clip(c.get("generator")))
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name in ("tempo_pause", "tempo_resume"):
+            self.paused = name == "tempo_pause"
+        elif name in OUTPUT_CMDS:
+            self.outputs.command(c)
+        elif name == "osc_settings":
+            self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
+        elif name == "autopilot":                       # the engine's global switch (off at every start, never saved)
+            if not isinstance(c.get("on"), bool):
+                raise ValueError("autopilot: on must be true or false")
+            tr.autopilot_on = c["on"]
         elif name == "freeze":
             op = _safety_op(c.get("op"))
             self.frozen = (not self.frozen) if op == "toggle" else op == "on"
@@ -509,10 +557,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 bank(prefix + "/sel", o.selection.bank)
             if hasattr(o, "motion"):
                 bank(prefix + "/motion", o.motion.bank)
+            if getattr(o, "gen", None) is not None:          # a generator slot's own controls
+                bank(prefix + "/gen", o.gen)
             for j, e in enumerate(o.effects):
                 bank(f"{prefix}/fx/{j}", e.bank)
                 bank(f"{prefix}/fx/{j}/sel", e.selection.bank)
         bank("comp", self.comp.bank)
+        for j, e in enumerate(self.comp.effects):             # the composition's effect chain (comp/fx/...), always
+            bank(f"comp/fx/{j}", e.bank)
+            bank(f"comp/fx/{j}/sel", e.selection.bank)
         try:
             sl, sc = self.sel_layer, self.sel_cell
             if sl is not None:
@@ -543,10 +596,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 bank(prefix + "/sel", o.selection.bank)
             if hasattr(o, "motion"):
                 bank(prefix + "/motion", o.motion.bank)
+            if getattr(o, "gen", None) is not None:          # a generator slot's own controls
+                bank(prefix + "/gen", o.gen)
             for j, e in enumerate(o.effects):
                 bank(f"{prefix}/fx/{j}", e.bank)
                 bank(f"{prefix}/fx/{j}/sel", e.selection.bank)
         bank("comp", self.comp.bank)
+        for j, e in enumerate(self.comp.effects):             # the composition's effect chain (comp/fx/...), always
+            bank(f"comp/fx/{j}", e.bank)
+            bank(f"comp/fx/{j}/sel", e.selection.bank)
         for i, layer in enumerate(self.comp.layers):
             out[f"layer/{i}/opacity"] = round(float((pl(layer.uid) or layer).bank.base("opacity")), 6)
         try:
@@ -575,13 +633,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.live = dict(
             revision=self.struct[0],
             clock=dict(bpm=round(self.bpm, 3), beat=round(b, 3), beat_phase=round(b % 1.0, 4), bar_phase=round((b % 4) / 4, 4),
-                       phrase_phase=round((b % 16) / 16, 4), source="internal"),
+                       phrase_phase=round((b % 16) / 16, 4), source="internal", paused=self.paused),
             audio=audio, transport=self.transport.state(), meters=self.meters(), values=values,
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
-            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit),
-            mapping=self.mapping.packet())
+            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit),
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)),
+            outputs=json.loads(json.dumps(self.outputs.packet())),
+            osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
         if self.with_safety:
             dark = self.black_stored is not None and float(self.comp.bank.base("master")) <= _DARK
@@ -681,6 +741,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     sides=list(_md.SIDES), action_on=list(_md.ACTION_ON), action_do=list(_md.ACTION_DO), colors=COLORS, orders=ORDERS,
                     limits=dict(commands_per_post=COMMANDS_MAX, body_bytes=BODY_MAX, layers=_md.MAX_LAYERS, columns=_md.MAX_COLUMNS,
                                 decks=_md.MAX_DECKS, effects=_md.MAX_EFFECTS, stars=MAX_STARS, library_page=500))
+        # the launch options and the transition driver lists, as stage/server.py adds them (meta_extra and drivers)
+        meta["drivers"].update(transition_sources=list(_dr.TRANSITION_SOURCES), transition_shapes=list(_dr.TRANSITION_SHAPES))
+        meta.update(play_modes=list(_md.PLAYS), transition_units=list(_md.TRANSITION_UNITS), triggers=list(_md.TRIGGERS),
+                    trigger_ops=["down", "up"], rate=[_md.RATE_MIN, _md.RATE_MAX])
         return meta
 
 

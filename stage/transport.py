@@ -117,6 +117,7 @@ class _Cell:
     def __init__(self, deck, column, uid):
         self.deck, self.column, self.uid = deck, column, uid
         self.slot = None                 # a transient slot (launch_clip) that is not in the grid; deck and column are None then
+        self.stop = False                # cued from a column whose cell here is empty: GO stops the layer
 
 
 class _Play(_Cell):
@@ -201,9 +202,14 @@ class Transport:
     # ---------------------------------------------------------------- cueing
     def cue_column(self, deck, column):
         d = self._check_cell(deck, column)
-        self._cued = {l.uid: _Cell(deck, column, d.slots[(i, column)].uid)
+        # A column is a whole scene: a layer whose cell in it is empty is cued to stop, so nothing from the scene before
+        # stays on screen unasked (Arena does the same). A layer set to ignore columns keeps what it plays.
+        self._cued = {l.uid: _Cell(deck, column, d.slots[(i, column)].uid if (i, column) in d.slots else None)
                       for i, l in enumerate(self.comp.layers)
-                      if (i, column) in d.slots and not l.fx_layer and not getattr(l, "ignore_column", False)}
+                      if not l.fx_layer and not getattr(l, "ignore_column", False)}
+        for i, l in enumerate(self.comp.layers):
+            if l.uid in self._cued and (i, column) not in d.slots:
+                self._cued[l.uid].stop = True
         self._cue_beat = self.beat
 
     def cue_cell(self, deck, layer, column):
@@ -322,11 +328,13 @@ class Transport:
         for uid, cell in self._cued.items():
             u = unit
             if u is None:
-                if uid in index_of:
+                if uid in index_of and not cell.stop:
                     self._slot(cell, index_of[uid])                         # follow the clip if its column moved (M5)
                     u = self.resolve_unit(cell.deck, index_of[uid], cell.column)
                 else:
                     u = self.launch_unit
+            if cell.stop:
+                cell = None                                                 # the column had no clip here: the layer stops
             groups.setdefault(u, {})[uid] = cell
         self._go_seq += 1
         for u, cells in groups.items():
@@ -917,9 +925,14 @@ class Transport:
                                                    name=slot.name if slot is not None else None)
         # pending: the earliest launch (what the panel counts down to); pending_all: every launch, earliest first
         pend_all = [self._pending_state(p, index_of) for p in sorted(self._pending, key=lambda q: q["target"])]
-        cued = {}
+        cued, cued_stops = {}, []
         for u, c in self._cued.items():
-            if u in index_of and (c.uid is None or self._slot(c, index_of[u]) is not None):
+            if u not in index_of:
+                continue
+            if c.stop:                                                      # a cued column's empty cell: GO stops this layer
+                cued_stops.append(index_of[u])
+            elif c.uid is None or self._slot(c, index_of[u]) is not None:
                 cued[str(index_of[u])] = [c.deck, c.column]
         return dict(playing=playing, pending=pend_all[0] if pend_all else None, pending_all=pend_all, cued=cued,
+                    cued_stops=sorted(cued_stops),
                     live_column=list(self._live_column) if self._live_column is not None else None)

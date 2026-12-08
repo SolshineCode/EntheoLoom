@@ -2471,3 +2471,236 @@ def test_fly_plane_mirrors_its_tiles_so_unlike_edges_make_no_seam(env, ctx):
         assert worst_step(True) < 0.1                        # none
     finally:
         comp.release()
+
+
+# ---------------------------------------------------------------- review B1: fine patterns flashing per pixel
+def _checker(period, inv=False, red=False, w=LW, h=LH):
+    """A checker of period-pixel squares (white on black, or saturated red on black), or its inverse."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    m = (((xx // period + yy // period) % 2) == (1 if inv else 0)).astype(float)
+    a = np.zeros((h, w, 3))
+    a[..., 0] = m * (0.6 if red else 1.0)
+    if not red:
+        a[..., 1] = a[..., 2] = m
+    return rgba(a)
+
+
+def pixel_flash_share(frames, th, dark, measure=fl.luminance, start_s=0.35):
+    """The share of PIXELS that make more than 6 transitions (3 flashes) inside some one-second window from start_s."""
+    v = measure(frames).reshape(len(frames), -1)
+    c = fl.FlashCounter(v.shape[1], th, dark)
+    tr = np.stack([c.push(i / FPS, v[i]) for i in range(len(v))]).astype(np.int32)
+    cs = np.concatenate([np.zeros((1, v.shape[1]), np.int32), np.cumsum(tr, 0)])
+    s, win = int(start_s * FPS), int(FPS)
+    counts = cs[s + win:] - cs[s:len(v) + 1 - win]
+    return float((counts.max(0) > 6).mean())
+
+
+@pytest.mark.parametrize("period,red", [(1, False), (3, False), (2, True)])
+def test_limiter_holds_a_fine_pattern_that_inverts_while_cell_means_stay_still(lenv, period, red):
+    """Review B1: a checker and its inverse alternating at 10 Hz. Every pixel flashes 10 times a second, but each
+    grid cell holds as much light as dark, so its MEAN never moves: the cell counter alone saw nothing."""
+    lenv["cache"].add("chk", _checker(period, red=red))
+    lenv["cache"].add("chk_inv", _checker(period, True, red=red))
+    p = lambda i, t: lp(plain("chk" if square(t, 10.0) else "chk_inv"))          # noqa: E731
+    th, dark, meas = (fl.DELTA_RED, np.inf, fl.red_energy) if red else (fl.DELTA_Y, fl.DARK_MAX, fl.luminance)
+    ref, _ = sequence(lenv, p, limit=False)
+    assert pixel_flash_share(ref, th, dark, meas) > 0.9                          # the hazard is real
+    frames, st = sequence(lenv, p)
+    print("pixel flash share held:", pixel_flash_share(frames, th, dark, meas), st["flash_limit"])
+    assert st["flash_limit"]["engaged_s"] > 1.0
+    assert pixel_flash_share(frames, th, dark, meas) <= 0.25
+
+
+def test_limiter_leaves_a_still_or_slowly_moving_fine_pattern_alone(lenv):
+    lenv["cache"].add("chk1", _checker(1))
+    for p in (lambda i, t: lp(plain("chk1")),
+              lambda i, t: lp(layer([draw("chk1", x=0.02 * math.sin(t))]))):
+        frames, st = sequence(lenv, p, seconds=3.0)
+        ref, _ = sequence(lenv, p, seconds=3.0, limit=False)
+        assert st["flash_limit"]["engaged_s"] == 0.0 and np.abs(frames - ref).max() <= 1 / 255
+
+
+def test_logic_survives_weights_with_no_rows():
+    """Review B6: (0, CELLS) weights (no outputs) must not raise inside render; they mean 'no mapping'."""
+    lg = fl.LimiterLogic()
+    lg.weights = np.zeros((0, fl.CELLS))
+    for i in range(30):
+        lg.push(i / FPS, np.full(fl.CELLS, square(i / FPS, 10.0)), np.zeros(fl.CELLS))
+    assert lg.engaged
+
+
+def test_compositor_survives_limiter_weights_with_no_rows(lenv):
+    comp = Compositor(lenv["ctx"], lenv["cache"], size=(LW, LH), **EXACT)
+    try:
+        comp.set_limiter_weights(np.zeros((0, fl.CELLS)))
+        for i in range(30):
+            comp.render(lp(plain("white")) if square(i / FPS, 10.0) else lp(), lenv["fbo"], dt=1 / FPS)
+        assert comp.stats()["flash_limit"]["engaged"]
+    finally:
+        comp.release()
+
+
+def test_fly_tunnel_mirrors_its_tiles_so_unlike_edges_make_no_seam(env, ctx):
+    """Seen on the sheets as a dark cross through the centre: fly_tunnel tiled with fract, so a clip's left and right
+    edges met on `repeat` spokes and its top and bottom on rings. Mirrored tiling (the default) has no step."""
+    a = np.zeros((H, W, 3))
+    a[...] = (np.linspace(0.0, 1.0, W)[None, :, None] + np.linspace(0.0, 1.0, H)[:, None, None]) * 0.5
+    env["cache"].add("ramp2", rgba(a))
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False, **EXACT)
+    try:
+        def worst(mirror):
+            e = [fxe("fly_tunnel", travel=0.0, repeat=4, radius=1.0, fog=0.0, mirror=mirror, mix=1.0)]
+            out = shot(env, plan(layer([draw("ramp2", effects=e)]), beat=0.0), comp)[..., 0]
+            ang = np.linspace(0, 2 * np.pi, 720, endpoint=False)          # a circle 30 px round the centre
+            ring = out[(45 + 30 * np.sin(ang)).astype(int), (80 + 30 * np.cos(ang)).astype(int)]
+            ray = out[45, 92:158]                         # a ray out to the right from 12 px: the depth seams
+            return max(np.abs(np.diff(np.append(ring, ring[0]))).max(), np.abs(np.diff(ray)).max())
+        assert worst(0) > 0.3                            # the seams
+        assert worst(1) < 0.12                           # none
+    finally:
+        comp.release()
+
+
+def test_fly_tunnel_mirrored_is_seamless_when_the_phase_wraps(env, ctx):
+    e = [fxe("fly_tunnel", travel=1.0, twist=0.3, mix=1.0)]
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    try:
+        a = shot(env, plan(layer([draw("pat", effects=e)]), beat=10.0), comp)
+        for b in (10.5, 11.0, 11.5):
+            shot(env, plan(layer([draw("pat", effects=e)]), beat=b), comp)
+        b = shot(env, plan(layer([draw("pat", effects=e)]), beat=12.0), comp)         # two whole periods on
+        assert np.abs(a - b).max() <= 3 / 255
+    finally:
+        comp.release()
+
+
+# ---------------------------------------------------------------- soup: the new world rises out of the dark of the old
+def _half_dark(w=W, h=H):
+    a = np.zeros((h, w, 3))
+    a[:, w // 2:] = 0.8
+    return rgba(a)
+
+
+def test_soup_ends_exact_and_the_new_picture_comes_up_in_the_dark_first(env):
+    """After the long dissolves of Johnathan Singer's sets: the incoming picture appears inside the dark areas of the
+    one on screen, and the bright structure of the old picture is the last thing to go."""
+    env["cache"].add("halfdark", _half_dark())
+    old, new = src(_half_dark()), src(flat((0, 0, 1)))
+
+    def at(p, soft=0.3):
+        return shot(env, plan(layer([draw("halfdark"), draw("blue", reveal=iris(p, soft=soft, kind="soup"))])))
+    assert np.abs(at(0.0) - old).max() <= TOL and np.abs(at(1.0) - new).max() <= TOL
+    series = [at(p) for p in (0.15, 0.3, 0.45, 0.6, 0.75, 0.9)]
+    dark = [s[:, :W // 2 - 4, 2].mean() for s in series]              # blue arriving where the old picture is black
+    bright_old = [s[:, W // 2 + 4:, 0].mean() for s in series]         # the old grey still standing (its red channel)
+    assert dark[1] > 0.4 and bright_old[1] > 0.6                       # early: blue is well into the dark, the grey is whole
+    assert dark[3] > 0.9 and bright_old[3] > 0.25                      # later: the grey is still going
+    assert all(b >= a - 0.01 for a, b in zip(dark, dark[1:]))           # one direction only, no flicker
+    assert all(b <= a + 0.01 for a, b in zip(bright_old, bright_old[1:]))
+
+
+def test_soup_never_dips_darker_than_both_pictures_on_the_way(env):
+    """No grey trough half way: where both pictures are bright the mix stays bright (the old one lingers while the
+    new one is already there)."""
+    env["cache"].add("warm", flat((0.8, 0.6, 0.2)))
+    env["cache"].add("cool", flat((0.2, 0.6, 0.8)))
+    for p in (0.2, 0.4, 0.5, 0.6, 0.8):
+        out = shot(env, plan(layer([draw("warm"), draw("cool", reveal=iris(p, soft=0.3, kind="soup"))])))
+        lum = out @ np.array([0.2126, 0.7152, 0.0722])
+        assert lum.min() >= 0.52                                      # both pictures have luminance about 0.61
+
+
+def test_soup_edge_is_soft_and_moves_like_liquid_not_a_wipe(env):
+    """On two flat pictures the only structure is the flowing noise: the boundary must be gradual (no hard line) and
+    must not be a straight wipe."""
+    # two dark pictures: the dissolve is early by design (darkness goes first), so look a third of the way in
+    out = shot(env, plan(layer([draw("red"), draw("blue", reveal=iris(0.35, soft=0.3, kind="soup"))])))
+    b = out[..., 2]
+    assert 0.2 < b.mean() < 0.8 and b.std() > 0.05                      # patches, not one flat mix
+    assert np.abs(np.diff(b, axis=1)).max() < 0.12 and np.abs(np.diff(b, axis=0)).max() < 0.12
+    cols, rows = b.mean(axis=0), b.mean(axis=1)
+    assert cols.std() < 0.3 and rows.std() < 0.3                         # not a left-to-right or top-to-bottom wipe
+
+
+# ---------------------------------------------------------------- the flash limiter as a runtime switch (off by default
+# in the app; the constructor's default is unchanged and the app passes the setting)
+def _flashing(t):
+    return lp(plain("white")) if square(t, 10.0) else lp()
+
+
+def test_flash_limit_switch_off_on_off(lenv):
+    """Built off, switched on, switched off again between frames: off is bit-identical to a compositor built with
+    flash_limit=False, on holds full-screen flashing, and stats follow the switch."""
+    comp = Compositor(lenv["ctx"], lenv["cache"], size=(LW, LH), flash_limit=False, **EXACT)
+    ref = Compositor(lenv["ctx"], lenv["cache"], size=(LW, LH), flash_limit=False, **EXACT)
+    fbo2 = lenv["ctx"].framebuffer([lenv["ctx"].texture((LW, LH), 4)])
+    try:
+        def run(seconds, t0):
+            out, want = [], []
+            for i in range(int(seconds * FPS)):
+                t = t0 + i / FPS
+                comp.render(_flashing(t), lenv["fbo"], dt=1 / FPS)
+                ref.render(_flashing(t), fbo2, dt=1 / FPS)
+                out.append(read(lenv["fbo"]))
+                want.append(read(fbo2))
+            return np.stack(out), np.stack(want)
+        a, ra = run(0.5, 0.0)
+        assert np.array_equal(a, ra) and comp.stats()["flash_limit"]["enabled"] is False
+        comp.set_flash_limit(True)
+        assert comp.stats()["flash_limit"]["enabled"] is True
+        b, rb = run(2.0, 0.5)
+        assert flashes_ok(b) and not flashes_ok(rb) and comp.stats()["flash_limit"]["engaged_s"] > 1.0
+        comp.set_flash_limit(False)
+        st = comp.stats()["flash_limit"]
+        assert st["enabled"] is False and st["strength"] == 0.0 and not st["engaged"]
+        c, rc = run(0.5, 2.5)
+        assert np.array_equal(c, rc)                    # off again: exactly the unlimited picture from the first frame
+    finally:
+        fbo2.release()
+        ref.release()
+        comp.release()
+
+
+def test_flash_limit_switched_off_mid_hold_and_on_again_starts_clean(lenv):
+    comp = Compositor(lenv["ctx"], lenv["cache"], size=(LW, LH), **EXACT)
+    try:
+        for i in range(60):
+            comp.render(_flashing(i / FPS), lenv["fbo"], dt=1 / FPS)
+        assert comp.stats()["flash_limit"]["strength"] == 1.0          # holding
+        comp.set_flash_limit(False)
+        comp.render(lp(plain("white")), lenv["fbo"], dt=1 / FPS)
+        assert read(lenv["fbo"]).min() > 0.99                           # no held picture left over
+        comp.set_flash_limit(True)
+        st = comp.stats()["flash_limit"]
+        assert st["strength"] == 0.0 and not st["engaged"] and st["engaged_s"] == 0.0 and st["hot_cells"] == 0
+        for k in range(30):                                             # calm content: no hold from old history
+            comp.render(lp(plain("pat")), lenv["fbo"], dt=1 / FPS)
+            assert np.abs(read(lenv["fbo"]) - src(pattern(LW, LH))).max() <= 1 / 255, k
+        for i in range(60):                                             # and it still works
+            comp.render(_flashing(i / FPS), lenv["fbo"], dt=1 / FPS)
+        assert comp.stats()["flash_limit"]["engaged"]
+    finally:
+        comp.release()
+
+
+def test_flash_limit_switch_keeps_the_extra_output_weights(lenv):
+    """The per-output weights (projection mapping, extra outputs) set once survive the switch: a small flash that one
+    output magnifies still engages after off -> on."""
+    comp = Compositor(lenv["ctx"], lenv["cache"], size=(LW, LH), flash_limit=False, **EXACT)
+    try:
+        w = np.zeros((2, fl.CELLS))
+        left = (np.arange(fl.CELLS) % fl.GRID[0]) < 3                    # the grid's left 3 columns (inside box10)
+        w[0, left] = 1.0 / left.sum()                                    # output 0 shows only them, whole
+        w[1, :] = 1.0 / fl.CELLS
+        comp.set_limiter_weights(w)
+        comp.set_flash_limit(True)
+        comp.set_flash_limit(False)
+        comp.set_flash_limit(True)
+        assert np.array_equal(comp._lim.weights, w)
+        p10 = lambda t: lp(plain("box10")) if square(t, 10.0) else lp()     # noqa: E731
+        for i in range(90):
+            comp.render(p10(i / FPS), lenv["fbo"], dt=1 / FPS)
+        assert comp.stats()["flash_limit"]["engaged"]
+    finally:
+        comp.release()

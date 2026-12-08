@@ -79,8 +79,12 @@ class OverlayCache:
     screen is made from the main clip)."""
 
     def __init__(self, base, ctx):
+        from stage.render.compositor import _sample_glsl
         self.base, self.syn = base, RawCache(ctx)
-        self.SAMPLE_GLSL = base.SAMPLE_GLSL
+        self.SAMPLE_GLSL = _sample_glsl(base)
+
+    def __getattr__(self, name):                      # anything else the compositor asks of a cache
+        return getattr(self.base, name)
 
     def want(self, cid, path):
         if self.syn.get(cid) is None:
@@ -231,7 +235,8 @@ def main():
         aperture=lambda p: [draw(A), draw(B, p, reveal=rv("iris", p, 0.35))],          # the plan as sent today
         aperture_with_fade=lambda p: [draw(A), draw(B, reveal=dict(rv("iris", p, 0.35), fade=p))],   # once fixed
         dive=lambda p: [draw(A, reveal=rv("dive_out", p)), draw(B, reveal=rv("dive", p))],
-        morph=lambda p: [draw(A), draw(B, reveal=rv("morph", p))])
+        morph=lambda p: [draw(A), draw(B, reveal=rv("morph", p))],
+        soup=lambda p: [draw(A), draw(B, reveal=rv("soup", p, 0.3))])
     for name, fn in trans.items():
         sh.add(name, [shot(lambda i, u, fn=fn, p=p: [layer(fn(p), u)]) for p in steps])
     written.append(sh.save(OUT / "transitions.png", [f"progress {p}" for p in steps]))
@@ -253,7 +258,8 @@ def main():
         invert=lambda s: dict(amount=s),
         tint=lambda s: dict(amount=s, contrast=1 + 0.5 * s),
         fly_tunnel=lambda s: dict(travel=1.0, twist=0.4 * s, radius=0.5 + s, repeat=4, fog=0.4, mix=1.0),
-        fly_plane=lambda s: dict(travel=1.0, heading=0.05 * s, tilt=0.3 + 0.4 * s, height=1.0, fog=0.4, mix=1.0),
+        fly_plane=lambda s: dict(travel=1.0, heading=0.05 * s, tilt=0.3 + 0.4 * s, height=1.0, fog=0.4, mix=1.0,
+                                 ceiling=1 if s >= 1.0 else 0),
         fly_sphere=lambda s: dict(yaw=0.2 * s, pitch=0.2 * s, roll=0.0, fov=0.8 + s, mix=1.0),
         fly_into=lambda s: dict(travel=1.0, x=0.0, y=0.0, spin=0.3 * s, ratio=2 + 4 * s, mix=1.0),
         # added 2026-12-06
@@ -278,8 +284,17 @@ def main():
     # green with its black keyed out (an alpha layer), a clip with alpha with its own alpha.
     green = dict(clip_id="gen:solid", name="green", position=0.0, frame=0, frames=1, opacity=1.0, reveal=None,
                  values=dict(scale=1.0, x=0.0, y=0.0, rotate=0.0), effects=[], gen=dict(r=0.15, g=0.85, b=0.15))
-    comp.render(plan([layer([green], "gs0"), layer([draw(A)], "gs1", "alpha")]), fbo)
-    gs = np.frombuffer(fbo.read(components=4), np.uint8).reshape(CH, CW, 4)[::-1].copy()
+    ha = cache.get(A)
+    if getattr(ha, "format", "") == "hap_alpha" or getattr(ha, "has_alpha", False):    # its own alpha, over green
+        comp.render(plan([layer([green], "gs0"), layer([draw(A, scale=0.65)], "gs1", "alpha")]), fbo)
+        gs = np.frombuffer(fbo.read(components=4), np.uint8).reshape(CH, CW, 4)[::-1].copy()
+    else:                                             # an opaque clip: a solid picture in the middle, green all round
+        comp.render(plan([layer([draw(A, scale=0.65)], "gs1")]), fbo)
+        pic = np.frombuffer(fbo.read(components=4), np.uint8).reshape(CH, CW, 4)[::-1].copy()
+        gs = np.empty_like(pic)
+        gs[...] = (38, 217, 38, 255)
+        y0, x0 = int(round(CH * 0.175)), int(round(CW * 0.175))
+        gs[y0:CH - y0, x0:CW - x0] = pic[y0:CH - y0, x0:CW - x0]
     gs[..., 3] = 255
     cache.put("greenscreen", gs)
     backdrop = dict(green, name="backdrop", gen=dict(checker=1, count=16, soft=0.0, speed=0.0, r1=0.78, g1=0.78, b1=0.78,
@@ -475,7 +490,7 @@ def main():
                 for s in (dsel(1.0, 0.5), dsel(0.5, 0.0), dsel(1.0, 0.7), dsel(1.0, 0.5, 1))])
         sh.add("clip | glow near | blur far | colour near",
                [shot(lambda i, u: [layer([draw(DEPTH)], u)]),
-                shot(lambda i, u: [layer([draw(DEPTH, effects=[fxe("glow", sel=dsel(1.0, 0.55), amount=1.0, threshold=0.2)])], u)]),
+                shot(lambda i, u: [layer([draw(DEPTH, effects=[fxe("glow", sel=dsel(1.0, 0.55), amount=1.0, radius=0.6, threshold=0.12)])], u)]),
                 shot(lambda i, u: [layer([draw(DEPTH, effects=[fxe("blur", sel=dsel(0.45, 0.0), radius=0.4)])], u)]),
                 shot(lambda i, u: [layer([draw(DEPTH, effects=[fxe("color", sel=dsel(1.0, 0.6), hue=0.5, saturation=1.8)])], u)])])
         written.append(sh.save(OUT / "depth.png"))
@@ -516,7 +531,7 @@ def main():
             prev = a
         img = Image.new("RGB", (CW, CH), (16, 16, 20))
         dr = ImageDraw.Draw(img)
-        top = max(max(bars), 1e-6)
+        top = max(max(bars), 1.0)                     # (a still changes by nothing: no bars, not noise scaled up)
         bw = CW / len(bars)
         for k, b in enumerate(bars):
             hgt = (CH - 30) * b / top

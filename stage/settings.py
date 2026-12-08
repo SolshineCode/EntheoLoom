@@ -53,6 +53,14 @@ def _unit(v):
     return v
 
 
+def _flag(v):
+    if v is None:
+        return None
+    if not isinstance(v, bool):
+        raise ValueError("flash_limit must be true or false")
+    return v
+
+
 def _audio(v):
     if v is None:
         return None
@@ -96,7 +104,7 @@ def _osc(v):
     return clean_settings(v)
 
 
-CLEAN = dict(audio_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit,
+CLEAN = dict(audio_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
              outputs=_outputs, program_size=_program_size, osc=_osc)
 
 

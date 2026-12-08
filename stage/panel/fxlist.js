@@ -4,16 +4,19 @@ import { cmd } from './api.js';
 import { S, emit } from './state.js';
 import { copyFx, pasteFx } from './clipboard.js';
 import { makeControl } from './control.js';
+import { openFxSheet, mixFirst } from './fx_pick.js';
+import { depthNote } from './depth_note.js';
 
 export const pretty = (n) => { const s = n.replace(/_/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 
 export function selectionBlock(kind, prefix, onKind) {
   const sels = (S.meta && S.meta.selections) || {};
-  const opts = Object.entries(sels).map(([k, v]) => [k, v.label || k]);
+  const opts = Object.entries(sels).filter(([k]) => !(k === 'depth' && prefix.startsWith('comp/'))).map(([k, v]) => [k, v.label || k]);     // the output chain has no clip, so no depth map
   const wrap = h('div', { class: 'selblock' });
   wrap.appendChild(h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Applies to' }), makeSelect(opts.length ? opts : [['all', 'Whole picture']], kind, onKind).el));
   const def = sels[kind];
   if (def && def.params.length) wrap.appendChild(h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: prefix + '/sel/' + p.name, label: pretty(p.name), p, compact: true }).el)));
+  if (kind === 'depth') wrap.appendChild(depthNote(prefix));
   return wrap;
 }
 
@@ -32,23 +35,22 @@ export function effectList(target, effects) {
         btn('Up', () => cmd({ cmd: 'fx_move', target, index: j, to: j - 1 }), '', { disabled: j === 0, 'aria-label': 'Move up' }),
         btn('Down', () => cmd({ cmd: 'fx_move', target, index: j, to: j + 1 }), '', { disabled: j === effects.length - 1, 'aria-label': 'Move down' }),
         btn('Remove', () => cmd({ cmd: 'fx_remove', target, index: j }), 'danger')),
-      h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: prefix + '/' + p.name, label: pretty(p.name), p, compact: true }).el)),
+      h('div', { class: 'ctlgrid' }, mixFirst(def.params).map((p) => makeControl({ path: prefix + '/' + p.name, label: pretty(p.name), p, compact: true }).el)),
       selectionBlock(fx.selection ? fx.selection.kind : 'all', prefix, (kind) => cmd({ cmd: 'fx_select', target, index: j, kind }))));
   });
   if (!effects.length) {
     list.appendChild(h('div', { class: 'empty-note' },
-      h('span', { text: 'This ' + (target.startsWith('layer') ? 'layer' : 'clip') + ' has no effects: pick one in the Effects tab.' }),
-      btn('Open Effects tab', () => emit('tab', 'fx'), '', { title: 'Show the list of effects in the browser' })));
+      h('span', { text: target === 'comp' ? 'The output has no effects: press Add effect.' : 'This ' + (target.startsWith('layer') ? 'layer' : 'clip') + ' has no effects: pick one in the Effects tab.' }),
+      target === 'comp' ? null : btn('Open Effects tab', () => emit('tab', 'fx'), '', { title: 'Show the list of effects in the browser' })));
   }
   const opts = Object.entries(reg).map(([k, v]) => [k, v.label || k]);
-  const pick = makeSelect(opts.length ? opts : [['', 'No effects listed']], opts.length ? opts[0][0] : '', () => {});
   const limit = (S.meta && S.meta.limits && S.meta.limits.effects) || 8;
   const paste = btn('Paste effect', () => pasteFx(target), '', { 'aria-label': 'Paste effect' });
   bind(paste, () => {
     paste.disabled = !S.fxClip || effects.length >= limit;
     paste.title = S.fxClip ? 'Paste the copied effect "' + S.fxClip.label + '" here, with its settings' : 'Nothing copied yet: press Copy on an effect first';
   });
-  const add = h('div', { class: 'fx-add' }, pick.el, btn('Add effect', () => cmd({ cmd: 'fx_add', target, type: pick.el.value }), 'primary', { disabled: effects.length >= limit || !opts.length }), paste);
+  const add = h('div', { class: 'fx-add' }, btn('Add effect', (e) => openFxSheet(e.currentTarget, target), 'primary', { disabled: effects.length >= limit || !opts.length, title: 'Add an effect: opens the list of effects, grouped and searchable.' }), paste);
   const box = h('div', { class: 'fxbox' }, list, add);
   box.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-fx')) { e.preventDefault(); box.classList.add('drop'); } });
   box.addEventListener('dragleave', () => box.classList.remove('drop'));

@@ -6,7 +6,9 @@ import { S, slotAt, withTransition, on } from './state.js';
 const boxes = {};
 let goBtn, goSub, cancelBtn;
 
-export function goNow() { cmd(withTransition({ cmd: 'go', unit: S.ui.unit })); }
+// GO names no unit: the engine uses its launch_unit setting (which the Launch on selector sets), so a clip's or a column's own
+// launch step is honoured.
+export function goNow() { cmd(withTransition({ cmd: 'go' })); }
 export function cancelNow() { cmd({ cmd: 'cancel' }); }
 // GO NOW: launches at once whatever Launch on says (Shift+Space, the NOW button, or holding GO). The middle bar's unit is left alone.
 export function goImmediately() { cmd(withTransition({ cmd: 'go', unit: 'now' })); }

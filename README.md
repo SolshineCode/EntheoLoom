@@ -8,9 +8,9 @@ EntheoLoom is the sister project of [EntheoControl](https://github.com/SolshineC
 projection-mapping engine. EntheoControl makes pictures from code and sound. EntheoLoom weaves finished loops,
 generators and live sources into a show. They talk to each other over Spout.
 
-> **Status: pre-alpha, not show-ready.** It runs, it is heavily tested, and it has been demonstrated on a projector,
-> but it was written in a few intense days and has known open issues, including one in the photosensitive flash
-> limiter (see [Known limits](#known-limits)). Do not run it in front of an audience yet.
+> **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector, but it was
+> written in a few intense days and has not yet been played through a whole night or on two real projectors. Read
+> [Known limits](#known-limits) before you trust it with a room.
 
 ![Loop Studio looks](docs/img/loop_studio_looks.jpg)
 
@@ -23,6 +23,7 @@ generators and live sources into a show. They talk to each other over Spout.
 | **Stage** | `stage/` | The live performance program: a grid of clips in layers and columns, a browser control panel, sound analysis, effects, transitions, timeline, MIDI, OSC, recording, projection mapping. |
 | **Loop Studio** | `studio/` | Makes the loops. A look is a shader plus parameters, driven only by loop phase and a seed, so every loop closes exactly. Batch export by seed and palette. Engine and command line only for now. |
 | **loopkit** | `loopkit/` | The loop library both programs share: the clip format, seam checking, and import of any outside video or image (crossfade, ping-pong or exact loops; cut-outs and depth maps). |
+| **`entheoloom`** | `entheoloom/` | One command for all of it: play, make loops, import, list, check the machine, stop. See [The command](#the-command). |
 
 ## Stage
 
@@ -30,8 +31,9 @@ generators and live sources into a show. They talk to each other over Spout.
 
 A clip grid like the ones in professional VJ software, with one rule added: **every control is drivable**. Opacity,
 an effect's amount, a kaleidoscope's angle, a generator's colour: each can follow a sound band, a drum hit, the
-beat, an LFO, a step sequence, a macro dial, the clip's own position, or the progress of a transition. Up to four
-drivers per control, combined in a fixed order.
+beat, an LFO, a step sequence, a macro dial, the clip's own position, the progress of a transition, or **breath**:
+a slow, weighted follower that swells with the music and settles like an exhale, with a little wander of its own so
+a quiet passage never sits dead still. Up to four drivers per control, combined in a fixed order.
 
 ### What it can do today
 
@@ -39,12 +41,14 @@ drivers per control, combined in a fixed order.
   now. Nine launch steps on one shared grid, with a per-clip and per-column override.
 - **LIVE and NEXT.** Flip one switch and every dial edits what is cued instead of what is on screen.
 - **17 blend modes** (the W3C separable set, plus add, luma key and its inverse).
-- **37 effects**, each with a wet/dry mix and a per-pixel **selection** that limits it to part of the picture: by
+- **33 effects**, each with a wet/dry mix and a per-pixel **selection** that limits it to part of the picture: by
   brightness, hue, a radial or band region, another layer as a matte, or the clip's **depth map**.
 - **Flights**: wrap any clip into a tunnel, fly over it as a plane, look around inside it as a sphere, or fall into
   it forever.
 - **10 generators** that need no file: gradients, noise, tunnel lines, rings, grid, stripes, starfield, spectrum.
-- **Transitions**: cut, fade, iris, aperture, dive and morph, in beats or seconds, per layer or per clip.
+- **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
+  along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
+  layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
   hold-to-play triggers. An optional per-layer autopilot that is off at every start.
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
@@ -59,7 +63,8 @@ drivers per control, combined in a fixed order.
 - **Live sources**: Spout senders and cameras in a grid cell.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
-  a health readout, and an output **flash limiter** that holds back full-screen flashing above three per second.
+  and a health readout. An optional output **flash limiter** holds back flashing above three per second; it is
+  **off unless you switch it on** (Setup in the panel, or `--flash-limit on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It
   can never touch master brightness, blackout, the flash limiter, show files, recording or mapping. Enabling it
   sends clip names, tags and a show summary to the AI service you choose.
@@ -82,37 +87,70 @@ git clone https://github.com/SolshineCode/EntheoLoom
 cd EntheoLoom
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
+.\entheoloom doctor
 ```
 
 You also need a full **ffmpeg** build on your PATH that includes the Hap encoder (the gyan.dev "full" build does;
-the one bundled with imageio-ffmpeg does not).
+the one bundled with imageio-ffmpeg does not). `entheoloom doctor` checks this and everything else, and says what
+to do about anything missing.
 
 Make some loops, then play them:
 
 ```powershell
 # 1. render a few seamless loops into the library
-.\.venv\Scripts\python.exe -m studio.export metatron --library library --beats 8 --bpm 120 --palettes gold,ultraviolet
-.\.venv\Scripts\python.exe -m studio.export ring_tunnel --library library --beats 8 --bpm 120 --palettes neon
+.\entheoloom make metatron --palettes gold,ultraviolet
+.\entheoloom make ring_tunnel --palettes neon
 
 # 2. or turn any video or image into loops
-.\.venv\Scripts\python.exe -m loopkit.ingest path\to\video.mp4 --library library --bpm 120 --beats 4,8
+.\entheoloom import path\to\video.mp4 --bpm 120 --beats 4,8
 
 # 3. play
-.\.venv\Scripts\python.exe -m stage --windowed
+.\entheoloom --windowed
 ```
 
-Stage prints the address of its control panel. Open it in a browser on the same machine. Useful options:
+It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
 `--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`,
 `--program-size 1920x1080`.
+
+To type `entheoloom` from any folder, add the EntheoLoom folder to your PATH. The command uses the `.venv` next to
+it when there is one, and `python` otherwise. `python -m entheoloom` does the same on any platform.
 
 Keys in the output window work even if the browser is closed: **B** blackout, **F** freeze, **Space** GO, **Enter**
 GO now, **Backspace** cancel, **1-0** cue a column, **T** tap tempo, **H** show the key list.
 
-Run the tests (the browser tests need Chrome installed):
+Run the tests (the browser tests need Chrome installed; the full run takes about 20 minutes):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests\stage tests\loopkit tests\studio
+.\entheoloom test
 ```
+
+## The command
+
+`entheoloom help` lists everything, and `entheoloom help COMMAND` explains one command.
+
+| Command | What it does |
+|---|---|
+| `entheoloom` or `entheoloom play` | Start the live program. Options such as `--windowed` and `--monitor 1` go straight after it. |
+| `entheoloom status` | Say whether the live program is running. |
+| `entheoloom stop` | Close the running program cleanly, saving the show. `--force` ends it at once. |
+| `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
+| `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. |
+| `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
+| `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
+| `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
+| `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
+| `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
+| `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
+| `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
+| `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
+| `entheoloom bench` | Time how fast Loop Studio renders on this machine. |
+| `entheoloom drums`, `entheoloom soundcheck` | Train and score the drum detector; measure what the sound analysis hears. |
+| `entheoloom version` | Print the version and where it is installed. |
+
+`doctor`, `devices`, `library`, `looks` and `status` take `--json` for scripts. Loop commands use the `library`
+folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
+runs per state folder: a second `entheoloom` says so and stops.
 
 ## How it is built
 
@@ -129,33 +167,37 @@ Run the tests (the browser tests need Chrome installed):
 
 ## Drum detection
 
-The kick / snare / hat detector is a 2,819-weight network that runs in numpy in under a millisecond per audio block.
+The kick / snare / hat detector is a tiny network (about 4,200 weights, 24 hidden units) that runs in numpy in under
+a millisecond per audio block.
 Its weights are **data under their own licence** (CC BY-NC-SA 4.0), kept in `stage/models/` apart from the AGPL
 code, because they were trained on research datasets licensed for non-commercial use. Delete that folder and Stage
-still runs; only the Kick, Snare and Hat triggers go quiet. The model, its training and its honest evaluation are
-described at [huggingface.co/Solshine/tiny-drum-onset-detector](https://huggingface.co/Solshine/tiny-drum-onset-detector).
+still runs; only the Kick, Snare and Hat triggers go quiet. The first version of the model (2,819 weights), its
+training and its honest evaluation are described at
+[huggingface.co/Solshine/tiny-drum-onset-detector](https://huggingface.co/Solshine/tiny-drum-onset-detector). The
+weights here are a later retrain with club-style synthetic data added; that page does not describe them yet.
 
 ## Known limits
 
 Read these before trusting it with a room full of people.
 
-- **Flash limiter gap.** An independent review found that a fine pattern (stripes, a checkerboard) inverting several
-  times a second can pass the limiter, because it measures brightness on a coarse grid. A fix is in progress. Until
-  it lands, treat the limiter as a help, not a guarantee, and do not drive the stripes or checker generators fast.
+- **Flashing.** This is an instrument for strobing, flashing visuals, and the flash limiter is off unless you switch
+  it on. When on, it counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
+  too, but it is a help and not a certified photosensitivity filter. Warn your audience as you would for any strobe.
 - **Kick detection on electronic music is unproven.** The first version caught about one kick in eight on a real
   trance track. A reworked version scores well on a synthetic club-music test set but has not been re-checked on
   real tracks yet, and it fires more false kicks on rock. Until it is, prefer the bass band follower.
 - **Nothing has been verified on two real projectors.** Multi-output and edge blending are tested with hidden
   windows on one display only. A five-minute hardware checklist is in `stage/DESIGN.md`.
 - **No MIDI controller profile has been verified on hardware.**
-- **Many newer features have no control in the panel yet** (clip play modes, the new blends and effects pickers,
-  generators, output effects, OSC and output setup). They work through the command API and are documented in
-  `stage/DESIGN.md`.
+- **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
+  against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
+  effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash
+  limiter. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
+  the panel.
 - **Loop Studio has no screen.** It is an engine and a command line.
 - **Cut-outs** pick the wrong subject in busy scenes; point at the subject by hand.
-- A few timing-sensitive tests fail when the machine is under heavy load and pass when run alone. One test
-  (`test_h17_depth_ids_skip_live_sources`) fails in this snapshot: its fix is part of the renderer round that is
-  still in progress.
+- A few timing-sensitive tests can fail when the machine is under heavy load and pass when run alone.
+- `stage/DESIGN.md` lags the code in places (the effect count, the breath driver, the flash-limiter setting).
 
 ## Credits and how this was made
 
