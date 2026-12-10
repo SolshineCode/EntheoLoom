@@ -137,6 +137,23 @@ def test_look_returns_images(mocks):
     assert "OUTPUT" in text_of(res) and "PREVIEW" in text_of(res)
 
 
+def test_look_waits_for_a_thumbnail_that_is_made_on_request(mocks):
+    """A real Stage makes thumbnails only after someone asks, so the first request answers 404 and the next ones a picture."""
+    hub = make_hub(mocks)
+    real, n = hub._http, {"output": 0}
+
+    def flaky(s, path, *a, **k):
+        if path == "/monitor/output.jpg":
+            n["output"] += 1
+            if n["output"] <= 2:
+                raise ms.StageError("stage main: /monitor/output.jpg answered 404 not found")
+        return real(s, path, *a, **k)
+    hub._http = flaky
+    res = call(hub, "stage_look", {"which": "output"})
+    assert not err(res) and n["output"] == 3
+    assert [c for c in res.content if getattr(c, "type", "") == "image"]
+
+
 def test_look_without_monitors_is_a_tool_error():
     h, m, stop = dev_server.serve(0, TOKEN, quiet=True, monitors=False)
     try:

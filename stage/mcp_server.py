@@ -446,13 +446,25 @@ class Hub:
             out["palette"] = self.palette(s)
         return out
 
+    def _picture(self, s, name, wait=2.0):
+        """One monitor thumbnail. Stage makes them only while someone asks (the first request primes it and answers
+        404), so a missing picture is asked for again for up to `wait` seconds."""
+        end = time.monotonic() + wait
+        while True:
+            try:
+                return self._http(s, f"/monitor/{name}.jpg", raw=True)
+            except StageError as ex:
+                if "404" not in str(ex) or time.monotonic() >= end:
+                    raise
+                time.sleep(0.25)
+
     def palette(self, s, max_age=1.0):
         with s._lock:
             t, p = s._palette
         if p is not None and time.monotonic() - t < max_age:
             return p
         try:
-            data, _ = self._http(s, "/monitor/output.jpg", raw=True)
+            data, _ = self._picture(s, "output", wait=0.6)
         except StageError:
             return None
         p = palette_from_image(data)
@@ -498,7 +510,7 @@ class Hub:
         images, notes = [], []
         for name in (("output", "preview") if which == "both" else (which,)):
             try:
-                data, ctype = self._http(s, f"/monitor/{name}.jpg", raw=True)
+                data, ctype = self._picture(s, name)
             except StageError as ex:
                 notes.append(f"{name}: no picture ({ex})")
                 continue
