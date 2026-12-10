@@ -37,7 +37,8 @@ with music. It is built to be played by a human pilot, by an AI agent pilot, or 
 with the AI sensing intent and helping make the human's expression more immersive. Cameras, generated images and
 video, and real-time AI models are all part of where it is going.
 
-**[Read the vision and roadmap](docs/ROADMAP.md).** Contributions toward it are warmly welcome, and so are new
+**[Read the vision and roadmap](docs/ROADMAP.md).** AI agents can already co-pilot Stage over MCP, on one screen or a
+fleet of them: **[connect your agent](docs/AGENTS.md)**. Contributions toward the vision are warmly welcome, and so are new
 directions of your own: they are merged when they fit the vision and its principles (the performer stays in
 charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
 

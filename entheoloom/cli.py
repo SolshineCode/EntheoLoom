@@ -650,6 +650,16 @@ COMMANDS = {
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
+    "mcp": Command("Perform", "entheoloom mcp --stage NAME=URL#TOKEN [...]",
+                   "Let AI agents see and play Stage over MCP (Model Context Protocol).", _wrap("stage.mcp_server"),
+                   "Runs an MCP server (stdio; --http PORT for streamable HTTP) for one or more running Stages. Options:\n"
+                   "  --stage NAME=URL#TOKEN  a Stage to control, e.g. main=http://127.0.0.1:8770#TOKEN (repeatable)\n"
+                   "  --local --token TOKEN   the Stage running on this machine\n"
+                   "  --fleet NAME=a,b        a named group of stages for broadcasts (repeatable)\n"
+                   "  --allow-live NAME       let agents GO and edit LIVE on that stage (default: PREVIEW and NEXT only)\n"
+                   "  --allow-safety NAME     let agents use blackout and freeze\n"
+                   "  --config FILE           stages and fleets as JSON\n"
+                   "Needs the MCP SDK (pip install mcp). See docs/AGENTS.md."),
     "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
     "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
                     "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),

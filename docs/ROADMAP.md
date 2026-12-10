@@ -65,7 +65,8 @@ Make every possibility reachable by an agent as cleanly as by a hand.
 
 - A documented, versioned **pilot API**: every panel action as a command, every control as a path, the live state as
   a stream, over HTTP, WebSocket and OSC.
-- An **MCP server** for Stage, so any agent framework can see and play the show.
+- An **MCP server** for Stage, so any agent framework can see and play the show. *Started:* `entheoloom mcp`,
+  with fleets of screens and a feed for syncing lights; see [AGENTS.md](AGENTS.md).
 - **Proposal lanes:** several agents (or one agent's several ideas) cue looks side by side in PREVIEW for the human to
   pick, mix or ignore.
 - **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and

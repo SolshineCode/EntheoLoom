@@ -732,6 +732,34 @@ def test_monitor_jpeg(env, ctx):
         comp.release()
 
 
+def test_the_monitor_reads_nothing_back_while_nobody_watches(env, ctx):
+    """Copying the picture back from the GPU costs the show frames: thumbnails are made only while a panel asks for them."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    t = [100.0]
+    comp.monitor.now = lambda: t[0]
+    try:
+        for _ in range(20):
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+        assert comp.monitor.sizes() == {} and comp.monitor.encoded == 0          # never asked: no target, no readback
+        comp.monitor_jpeg("output")                                               # a panel asks
+        deadline = time.monotonic() + 3.0
+        while comp.monitor_jpeg("output") is None and time.monotonic() < deadline:
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+            time.sleep(0.03)
+        assert comp.monitor_jpeg("output") is not None
+        n = comp.monitor.encoded
+        t[0] += 60.0                                                              # the panel went away a minute ago
+        for _ in range(20):
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+        time.sleep(0.3)
+        assert comp.monitor.encoded <= n + 1                                      # at most the copy already in flight
+    finally:
+        comp.release()
+
+
 def test_no_gl_allocation_after_warm_up(env, ctx):
     comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
     try:

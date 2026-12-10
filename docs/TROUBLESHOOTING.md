@@ -132,6 +132,12 @@ line when the frame time stays above 20 ms for a few seconds.
 
 - **Use the graphics card.** On a laptop with two GPUs, set Python to use the high-performance GPU in Windows graphics
   settings, and keep the laptop plugged in. Update the graphics driver.
+- **Put the output on the screen your graphics card drives.** On many laptops the built-in screen is wired to the
+  integrated GPU and the HDMI or DisplayPort socket to the graphics card. A Stage output window on the built-in
+  screen then has to copy every frame between the two, and the frame rate can fall to 6 to 20 frames a second
+  however simple the show is. Put the output on the projector (`--monitor 1`) and keep only the panel on the laptop
+  screen. Measured on a GTX 1650 Ti laptop: about 12 fps in a window on the laptop screen, 60 fps with the same show
+  on the card's own output.
 - **Make the picture smaller.** `--program-size 1280x720` is the default size of the picture that projection mapping
   warps onto the projector. A smaller size is faster.
 - **Use smaller clips.** Big clips (4K) cost more graphics memory and time to draw. Scale big videos down before you import

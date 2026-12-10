@@ -19,6 +19,7 @@ import numpy as np
 from .readback import Readback
 
 WIDTH, QUALITY, RATE = 480, 70, 8.0
+WATCH_S = 3.0                   # thumbnails are made only while someone asked for one in the last WATCH_S seconds
 
 
 def fit(w, h, box=WIDTH):
@@ -35,6 +36,7 @@ class Monitor:
         self._small = {}                           # name -> dict(size, tex, fbo, rb)
         self._last = {}
         self._latest = {}
+        self._asked = {}                           # name -> when a panel last fetched that thumbnail
         self._lock = threading.Lock()
         self._q = queue.Queue(maxsize=4)
         self.dropped = 0
@@ -89,6 +91,8 @@ class Monitor:
         capture now even inside the rate period (the caller already limits how often it draws this picture)."""
         self.collect(name)
         t = self.now()
+        if t - self._asked.get(name, -1e9) > WATCH_S:  # nobody is looking: reading the GPU back would only cost frames
+            return
         if not force and t - self._last.get(name, -1e9) < self.period:
             return
         self._last[name] = t
@@ -101,7 +105,10 @@ class Monitor:
         return False
 
     def jpeg(self, name):
+        """The latest thumbnail, or None. Each call also says "someone is watching": thumbnails are made for the next
+        WATCH_S seconds (the first call after a quiet spell primes them and may return None or an old picture)."""
         with self._lock:
+            self._asked[name] = self.now()
             return self._latest.get(name)
 
     def _run(self):
