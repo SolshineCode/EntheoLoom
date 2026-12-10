@@ -1424,3 +1424,66 @@ def test_the_preview_is_the_picture_after_go_cued_clips_plus_layers_that_keep_pl
     t.cue_column(0, 0)
     plan = t.tick(1 / 60, clk(0.8), {})
     assert prev(plan) == {0: ["a"], 1: ["b"], 2: ["c"]}, "a layer that ignores columns stays in the preview"
+
+
+# ---------------------------------------------------------------- cue only this / take a layer out of the cue
+
+def _preview_names(plan):
+    return {l["layer"]: [d["name"] for d in l["draws"]] for l in plan["preview"]}
+
+
+def test_cue_only_cues_one_cell_and_stops_every_other_layer_on_go():
+    _, t = setup()
+    launch(t, 0)                                                  # bg on layer 0, main on layer 1
+    t.cue_only(0, 1, 1)
+    st = t.state()
+    assert st["cued"] == {"1": [0, 1]} and st["cued_stops"] == [0, 2]
+    assert _preview_names(t.tick(1 / 60, clk(0.5), {})) == {1: ["main2"]}   # the preview is only that clip
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: [], 1: ["main2"], 2: []}
+
+
+def test_cue_only_after_a_column_cue_replaces_it():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_column(0, 1)
+    t.cue_only(0, 0, 1)
+    assert t.state()["cued"] == {"0": [0, 1]} and t.state()["cued_stops"] == [1, 2]
+
+
+def test_cue_only_leaves_ignore_column_layers_playing():
+    c, t = setup()
+    launch(t, 0)
+    c.apply(dict(cmd="layer_set", layer=0, ignore_column=True))
+    t.cue_only(0, 1, 1)
+    assert t.state()["cued_stops"] == [2]
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {}))[0] == ["bg"]
+
+
+def test_uncue_takes_one_layer_out_of_a_column_cue():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_column(0, 1)
+    t.uncue(0)
+    assert t.state()["cued"] == {"1": [0, 1]}
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {}))[0] == ["bg"]
+
+
+def test_uncue_removes_a_cued_stop_too_and_is_harmless_when_nothing_is_cued():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_only(0, 1, 1)
+    t.uncue(0)                                                    # layer 0 no longer stops on GO
+    assert t.state()["cued_stops"] == [2]
+    t.uncue(1)
+    t.uncue(2)
+    assert t.state()["cued"] == {} and t.state()["cued_stops"] == []
+    t.uncue(1)                                                    # nothing cued: no error
+
+
+def test_uncue_rejects_a_bad_layer():
+    _, t = setup()
+    with pytest.raises((ValueError, IndexError)):
+        t.uncue(9)

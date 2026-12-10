@@ -107,7 +107,7 @@ def test_the_filename_header_is_percent_decoded_utf8_and_still_checked():
 def test_only_video_extensions_are_allowed():
     for ok in ("a.mp4", "a.MOV", "a.m4v", "a.mkv", "a.webm", "a.avi"):
         assert imp.extension_of(ok)
-    for bad in ("a.exe", "a", "a.mp4.txt", "a.gif", ".mp4x"):
+    for bad in ("a.exe", "a", "a.mp4.txt", "a.svg", ".mp4x"):
         assert imp.extension_of(bad) is None
 
 
@@ -291,6 +291,41 @@ def test_temp_names_are_made_here_not_taken_from_the_client(mk):
     p = im.new_temp_path(".mov")
     assert p.parent == im.work_dir and p.suffix == ".mov" and len(p.stem) == 16
     assert im.new_temp_path(".exe").suffix == ".bin"
+
+
+# ------------------------------------------------------------------ still images
+
+def test_still_image_extensions_are_allowed_too():
+    from loopkit import stills
+    for e in stills.IMAGE_EXTS:
+        assert e in imp.EXTENSIONS
+        assert imp.extension_of("pic" + e.upper()) == e
+    for e in (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"):
+        assert e in imp.EXTENSIONS
+    assert imp.extension_of("a.GIF") == ".gif" and imp.extension_of("a.svg") is None
+
+
+def test_an_image_job_keeps_its_extension_and_runs_the_same_tool(mk):
+    im = mk()
+    im.fakes.script.append(dict(lines=["buddha-4b beats=4 frames=1 fps=1 closure=exact seam_before=0 seam_after=0"]))
+    path = im.new_temp_path(imp.extension_of("Buddha.PNG"))
+    path.write_bytes(b"png")
+    jid = im.add(path, "Buddha.PNG")
+    assert path.suffix == ".png"                                   # ingest routes stills by extension
+    wait_for(lambda: state(im, jid)["state"] == "done")
+    args = im.fakes.procs[0].args
+    assert args[3] == str(path) and "--name=Buddha" in args
+    assert state(im, jid)["clips"] == ["buddha-4b"]
+
+
+def test_the_upload_route_takes_an_image(web):
+    web.fakes.script.append(dict(lines=["sun-4b beats=4 frames=1 fps=1 closure=exact seam_before=0 seam_after=0"]))
+    s, out = post_video(web, b"i" * 2000, filename="sun.webp", query="?beats=4")
+    assert s == 200, out
+    wait_for(lambda: jobs(web) and jobs(web)[0]["state"] == "done")
+    assert web.fakes.procs[0].args[3].endswith(".webp")
+    s, out = post_video(web, b"i" * 2000, filename="anim.svg")
+    assert s == 415
 
 
 # ------------------------------------------------------------------ the upload routes
@@ -562,3 +597,99 @@ def test_end_to_end_a_real_video_becomes_library_clips(tmp_path):
         srv.stop()
         eng.close()
         lib.close()
+
+
+@pytest.mark.skipif(FF is None or not getattr(FF, "path", None), reason="no ffmpeg")
+def test_end_to_end_a_png_becomes_one_still_clip(tmp_path):
+    import numpy as np
+    from PIL import Image
+    from stage import engine as se
+    rgba = np.zeros((48, 64, 4), np.uint8)
+    rgba[8:40, 16:48] = (255, 200, 40, 255)                     # an opaque square on a transparent field
+    src = tmp_path / "sun.png"
+    Image.fromarray(rgba, "RGBA").save(src)
+    root = tmp_path / "lib"
+    (root / "clips").mkdir(parents=True)
+    lib = sl.Library(root)
+    eng = se.Engine(root, tmp_path / "state", library=lib)
+    panel = tmp_path / "panel"
+    panel.mkdir()
+    srv = ss.StageServer(eng, lib, panel, port=0, token=TOKEN)
+    srv.start()
+    try:
+        w = types.SimpleNamespace(port=srv.port)
+        s, out = call(w, "POST", "/api/library/import?name=Sun%20Disc&tags=test&beats=8,16&bpm=120", src.read_bytes(),
+                      {"X-Filename": "sun.png", "Content-Type": "application/octet-stream"})
+        assert s == 200, out
+        wait_for(lambda: jobs(w) and jobs(w)[0]["state"] in ("done", "failed"), timeout=120)
+        j = jobs(w)[0]
+        assert j["state"] == "done", j
+        assert len(j["clips"]) == 1                                  # a still is one clip, whatever lengths were asked
+        wait_for(lambda: call(w, "GET", "/api/library")[1]["total"] >= 1, timeout=60)
+        clips = {c["slug"]: c for c in call(w, "GET", "/api/library")[1]["clips"]}
+        c = clips[j["clips"][0]]
+        assert c["frames"] == 1 and c["beats"] == 8.0 and c["alpha"]   # the first length asked; transparency kept
+        assert "imported" in c["tags"] and "test" in c["tags"]
+        assert list((tmp_path / "state" / "imports").iterdir()) == []
+    finally:
+        srv.stop()
+        eng.close()
+        lib.close()
+
+
+def _import_e2e(tmp_path, src, query):
+    """Upload `src` through a real server and a real loopkit ingest; returns (job, {slug: clip})."""
+    from stage import engine as se
+    root = tmp_path / "lib"
+    (root / "clips").mkdir(parents=True)
+    lib = sl.Library(root)
+    eng = se.Engine(root, tmp_path / "state", library=lib)
+    panel = tmp_path / "panel"
+    panel.mkdir()
+    srv = ss.StageServer(eng, lib, panel, port=0, token=TOKEN)
+    srv.start()
+    try:
+        w = types.SimpleNamespace(port=srv.port)
+        s, out = call(w, "POST", "/api/library/import?" + query, src.read_bytes(),
+                      {"X-Filename": src.name, "Content-Type": "application/octet-stream"})
+        assert s == 200, out
+        wait_for(lambda: jobs(w) and jobs(w)[0]["state"] in ("done", "failed"), timeout=240)
+        j = jobs(w)[0]
+        assert j["state"] == "done", j
+        wait_for(lambda: call(w, "GET", "/api/library")[1]["total"] >= 1, timeout=60)
+        clips = {c["slug"]: c for c in call(w, "GET", "/api/library")[1]["clips"]}
+        assert list((tmp_path / "state" / "imports").iterdir()) == []
+        return j, clips
+    finally:
+        srv.stop()
+        eng.close()
+        lib.close()
+
+
+@pytest.mark.skipif(FF is None or not getattr(FF, "path", None), reason="no ffmpeg")
+def test_end_to_end_a_still_gif_becomes_one_still_clip_with_its_transparency(tmp_path):
+    from PIL import Image
+    img = Image.new("P", (64, 48), 0)
+    img.putpalette([0, 0, 0, 255, 200, 40] + [0] * 762)
+    img.paste(1, (16, 8, 48, 40))
+    src = tmp_path / "star.gif"
+    img.save(src, transparency=0)
+    j, clips = _import_e2e(tmp_path, src, "name=Star&beats=4&bpm=120")
+    assert len(j["clips"]) == 1
+    c = clips[j["clips"][0]]
+    assert c["frames"] == 1 and c["alpha"]
+
+
+@pytest.mark.skipif(FF is None or not getattr(FF, "path", None), reason="no ffmpeg")
+def test_end_to_end_an_animated_gif_becomes_a_moving_clip(tmp_path):
+    from PIL import Image
+    frames = []
+    for i in range(48):                                           # 2 s at 24 fps: a square sliding across
+        f = Image.new("RGB", (64, 48), (0, 0, 0))
+        f.paste((255, 120, 40), (i, 12, i + 16, 36))
+        frames.append(f)
+    src = tmp_path / "slide.gif"
+    frames[0].save(src, save_all=True, append_images=frames[1:], duration=42, loop=0)
+    j, clips = _import_e2e(tmp_path, src, "name=Slide&beats=4&bpm=120&closure=auto")
+    assert j["clips"]
+    assert all(clips[s]["frames"] > 1 for s in j["clips"])

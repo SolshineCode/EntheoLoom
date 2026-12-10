@@ -233,7 +233,9 @@ Commands (`{"cmd": name, ...}`):
 
 - every `stage.model.Composition.apply` command, unchanged (`set`, `driver_add`, `slot_set`, `layer_set`,
   `fx_add`, ... see model.py), plus `undo`, `redo`;
-- transport: `cue_column {deck, column}`, `cue_cell {deck, layer, column}`, `go {unit, transition?}`,
+- transport: `cue_column {deck, column}`, `cue_cell {deck, layer, column}`, `cue_only {deck, layer, column}` (this cell is
+  the whole next scene: every other layer, except effect and ignore-column layers, is cued to stop), `uncue {layer}` (take one
+  layer out of the cue, clip or stop), `go {unit, transition?}`,
   `cancel`, `launch_cell {deck, layer, column, unit, transition?, op?}`, `stop_layer {layer, unit}`
   (`unit` in `stage.clock.LAUNCH_UNITS`: `now | beat | quarter | half | bar | 2bars | 4bars | 8bars | phrase`; see "Clip and
   layer launch options"), `autopilot {on}`;
@@ -387,7 +389,7 @@ Two parts, both built on what exists:
 1. **Images become clips.** `loopkit.ingest` accepts a still image (PNG, WebP, JPEG, TIFF) and writes a
    one-frame Hap Alpha clip with a normal sidecar (`alpha: "channel"`, tag `image`). A PNG with transparency
    keeps it; an image without transparency can be keyed in Stage with a layer selection (brightness or colour).
-   A one-frame clip costs almost no graphics memory. The panel's Add video button takes images as well.
+   A one-frame clip costs almost no graphics memory. The panel's Add video or image button takes them (a still sends one length, no tempo or closure).
 2. **Any clip can have a motion.** A slot gains `motion`: a kind plus a bank of drivable controls, addressed as
    `clip/<deck>/<layer>/<column>/motion/<control>`, set with the command `slot_motion {deck, layer, column, kind}`.
    The transport advances the motion's phase with the beat clock (so speed can be driven by sound) and the plan's

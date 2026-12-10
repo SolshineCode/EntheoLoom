@@ -68,7 +68,7 @@ function libraryPane() {
   delegateCards(results);
   armedNote = h('div', { class: 'armed-note', hidden: true });
   box.append(
-    // one row: search, Filters (length and sort live in its popover), rescan, add video
+    // one row: search, Filters (length and sort live in its popover), rescan, add video or image
     h('div', { class: 'libbar' }, h('label', { class: 'fld grow' }, input), filtersBtn, btn('↻', rescan, 'sq', { 'aria-label': 'Rescan the library', title: 'Rescan: look again for loops in the library folder.' }), imp.button, imp.input),
     imp.statusEl, imp.listBox, rescanStatus, tagBox, armedNote, results,
     h('p', { class: 'dim hint', text: 'Drag a loop onto a grid cell, or tap a loop and then tap a cell.' }));
@@ -121,7 +121,7 @@ async function search() {
     if (!r.clips.length) {
       const filtered = !!(q.text || q.tags.size || q.beats);
       results.appendChild(h('p', { class: 'dim empty-note', text: filtered ? 'No loops match. Clear the search or the tags to see more.'
-        : 'No clips in the library yet: press Add video to bring a video in, or Rescan if you put loops in the library folder.' }));
+        : 'No clips in the library yet: press Add video or image to bring a video or a picture in, or Rescan if you put loops in the library folder.' }));
     }
     paintArmed();
     paintNew();

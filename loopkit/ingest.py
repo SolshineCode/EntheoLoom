@@ -203,6 +203,16 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
                           start_s=None if start_s is None else start_s - a0 / float(info.fps),
                           search_s=search_s, closure=closure)
     cands = [c._replace(start=c.start + a0) for c in cands]
+    if not cands and source.suffix.lower() == ".gif" and start_s is None:
+        # An animated GIF is usually a short, already-looping clip: when none of the asked lengths fits, keep ONE loop
+        # of the longest length that does (nearest-frame rounding, shorter lengths down to 1 beat).
+        tries = sorted({b for b in (1, 2, 4, 8, 16, 32) if b <= max(beat_lengths, default=4)} | set(beat_lengths), reverse=True)
+        for b in tries:
+            cands = il.plan_loops(analysis, info.fps, bpm=bpm, beat_lengths=(b,), max_results=1,
+                                  overlap_beats=min(overlap_beats, b / 4), frame_rounding="nearest", closure=closure)
+            if cands:
+                frame_rounding, overlap_beats = "nearest", min(overlap_beats, b / 4)
+                break
     if not cands:
         raise ValueError(no_loop_message(beat_lengths, info.fps, bpm, n, frame_rounding))
     codec = choose_codec(codec, finfo.hap, info.width, info.height)
