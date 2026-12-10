@@ -26,6 +26,7 @@ import { initLooks, lookDialogOpen, closeLookDialog } from './looks.js';
 import { initMidi, midiSheetOpen, closeMidi } from './midi_view.js';
 import { initPlayback } from './clip_opts.js';
 import { initLayerOpts, autopilotButton } from './layer_opts.js';
+import { showpilotButton } from './showpilot.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
@@ -54,7 +55,8 @@ initOutFx();                                // the Output effects strip and its 
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initSetup();                                // the Setup sheet and its button under GO (setup.js)
-document.querySelector('#midbar .brk').before(autopilotButton());          // AUTOPILOT at the end of the first row (layer_opts.js)
+// AUTOPILOT (per layer, layer_opts.js) and FULL SHOW (the whole set, showpilot.js), stacked at the end of the first row
+document.querySelector('#midbar .brk').before(h('div', { class: 'apstack', role: 'group', 'aria-label': 'Autopilot modes' }, autopilotButton(), showpilotButton()));
 
 // after the panels have rebuilt themselves, refresh what stays in place
 on('structure', (comp) => { runBinders(comp); refreshControls(); });

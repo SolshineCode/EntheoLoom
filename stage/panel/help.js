@@ -102,6 +102,12 @@ const RULES = [
 
 // by label (aria-label, the label text around the field, or the button's own text)
 const TIPS = {
+  // the Full show (showpilot.js), the autopilot's second mode
+  'Full show': 'FULL SHOW: the autopilot plays the whole set by itself. It changes scenes on the phrase lines (your own columns first), follows the energy of the music and lets the picture breathe. Touch any control and it pauses. Opens its settings.',
+  'Start or stop the full show': 'Start: the Full show plays the set by itself. Stop: it stops and puts back the opacity and mix it was moving. While it is paused because you took the controls, Hand back starts it again.',
+  'Change the scene': 'How often the scene changes, on the phrase lines. A drop in the music can bring a change forward to the next bar.',
+  'Take over again': 'When you touch any control the Full show pauses. Choose whether it takes over again after some bars without a touch.',
+  'Let the AI set direction': 'Every few scenes the Assistant suggests a style and some tags to favour. Needs the Assistant switched on; without it the Full show works on its own.',
   'Layer name': 'Rename this layer. Press Enter to keep the name.',
   'Clip name': 'Rename this clip on the grid. The library name does not change.',
   Name: 'The name shown on the grid.',

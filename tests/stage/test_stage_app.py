@@ -299,9 +299,10 @@ def fakes(monkeypatch, tmp_path):
     class FakeServer:
         ports = []
 
-        def __init__(self, engine, library, panel, host="127.0.0.1", port=8770, token=None, warn=print, on_imported=None):
+        def __init__(self, engine, library, panel, host="127.0.0.1", port=8770, token=None, warn=print, on_imported=None,
+                     assistant=None):
             self.host, self.port, self.url = host, port, f"http://{host}:{port}/?k=t"
-            self.on_imported = on_imported
+            self.on_imported, self.assistant = on_imported, assistant
             FakeServer.last = self
 
         def start(self):
@@ -1662,3 +1663,36 @@ def test_a_setting_reaches_the_renderer_once_per_change():
     g = Follow(boom)
     g(True)
     g(True)                                               # a failing hook is not retried every frame
+
+
+# ---------------------------------------------------------------- the Assistant is part of the real program
+
+def test_the_app_creates_the_assistant_switched_off_and_gives_it_to_the_server(tmp_path):
+    from stage import app as sapp
+    from stage import engine as se
+    from stage import library as sl
+    root = tmp_path / "lib"
+    (root / "clips").mkdir(parents=True)
+    lib = sl.Library(root)
+    eng = se.Engine(root, tmp_path / "state", library=lib)
+    try:
+        a = sapp.make_assistant(eng, lib)
+        assert a is not None
+        st = a.state() if hasattr(a, "state") else {}
+        assert st.get("enabled") is False                       # nothing is sent to any AI until the operator turns it on
+        assert getattr(eng, "showpilot_ai", None) == a.direction    # the Full show's AI box reaches it
+        srv = sapp.start_server(eng, lib, sapp.HERE / "panel", "127.0.0.1", 0, assistant=a)
+        try:
+            assert srv.assistant is a
+        finally:
+            srv.stop()
+        a.close()
+    finally:
+        eng.close()
+        lib.close()
+
+
+def test_run_wires_the_assistant_into_the_server_and_closes_it():
+    src = (Path(__file__).resolve().parents[2] / "stage" / "app.py").read_text("utf-8")
+    assert "make_assistant(engine, library)" in src and "assistant=assistant" in src
+    assert '("assistant", assistant.close' in src

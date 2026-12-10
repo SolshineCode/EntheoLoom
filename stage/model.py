@@ -696,14 +696,15 @@ class Composition:
         return bank, name
 
     # ---------------------------------------------------------------- commands
-    def apply(self, c):
+    def apply(self, c, undo=True):
         """One validated edit. Raises ValueError (and changes nothing) when the command is wrong.
 
         Every handler checks its whole command before it changes anything, so a rejected command costs nothing
         and never disturbs what is playing. Undo keeps only the part a command touches (one control, one slot,
         one layer), so an edit costs the same in a small show and a huge one. Fader drags merge into one undo
         step when the commands carry the same gesture id "g". Performance moves (master, crossfader, macros,
-        deck select) are not undo steps."""
+        deck select) are not undo steps. undo=False (the Full show's small moves) records nothing and keeps the redo
+        list, so Undo always takes back the operator's own last edit."""
         if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
             raise ValueError("not a command")
         if c["cmd"] == "batch":                                       # a compound edit, not a handler of its own
@@ -725,7 +726,7 @@ class Composition:
         except Exception as ex:                                       # a wrong shape inside a command, a huge number
             raise ValueError(f"{c['cmd']}: {type(ex).__name__}: {ex}") from None
         self.revision += 1
-        if scope is not None:
+        if scope is not None and undo:
             g = c.get("g")
             key = (scope, g) if g is not None and isinstance(g, (int, str)) and not isinstance(g, bool) else None
             if key is None or key != self._merge:

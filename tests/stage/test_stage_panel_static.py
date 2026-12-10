@@ -105,7 +105,8 @@ def contract_commands():
     # `surf` is the engine's mapping command (DESIGN.md: Projection mapping) and `slot_from_source` its live-source command (Live sources)
     # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
-    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings"}
+    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
+             "showpilot"}                         # "Full show (show pilot)"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
@@ -5652,5 +5653,82 @@ def test_browser_two_quick_taps_on_autopilot_turn_it_on_then_off(browser, fresh)
     assert wait_for(lambda: len(sent(mock, "autopilot", n0)) >= 2)
     assert [c.get("on") for c in sent(mock, "autopilot", n0)][:2] == [True, False]
     page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
+# ---------------------------------------------------------------- the Full show (DESIGN.md "Full show (show pilot)")
+
+def test_full_show_panel_static():
+    js = (PANEL / "showpilot.js").read_text("utf-8")
+    main = (PANEL / "main.js").read_text("utf-8")
+    hlp = (PANEL / "help.js").read_text("utf-8")
+    assert "from './showpilot.js'" in main and "showpilotButton()" in main
+    assert "autopilotButton()" in main                      # the per-layer AUTOPILOT switch stays
+    assert "cmd: 'showpilot'" in js and "data-ui': 'midbar.showpilot'" in js
+    for label in ("Full show", "Start or stop the full show", "Change the scene", "Take over again", "Let the AI set direction"):
+        assert f"'{label}'" in js and f"'{label}':" in hlp, label
+    for words in ("Calm", "Flow", "Peak", "Paused: you took the controls", "next scene in", "energy "):
+        assert words in js, words
+    assert "innerHTML" not in js
+
+
+def test_dev_server_runs_the_full_show(fresh):
+    d = fresh()
+    mock = d["mock"]
+    assert gj(d["port"], "/api/live")["showpilot"]["on"] is False
+    post(d["port"], "/api/cmd", [dict(cmd="showpilot", on=True, style="peak", scene_bars=4)])
+    assert wait_for(lambda: gj(d["port"], "/api/live")["showpilot"]["on"] is True)
+    live = gj(d["port"], "/api/live")["showpilot"]
+    assert live["style"] == "peak" and live["scene_bars"] == 4 and live["paused_by_operator"] is False
+    post(d["port"], "/api/cmd", [dict(cmd="showpilot", on=True, style="loud")])
+    assert wait_for(lambda: any(e["cmd"] == "showpilot" for e in gj(d["port"], "/api/live")["errors"]))
+
+
+def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=(1280, 720))
+    fs = page.locator('#midbar button[data-ui="midbar.showpilot"]')
+    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    assert fs.is_visible() and ap.is_visible() and fs.get_attribute("aria-pressed") == "false"
+    assert "whole set" in (fs.get_attribute("title") or "")
+    fs.click()
+    pop = page.locator(".sp-pop")
+    pop.wait_for()
+    assert "off" in pop.locator(".sp-status").inner_text().lower()
+    n0 = len(mock.log)
+    pop.get_by_role("button", name="Start or stop the full show").click()
+    assert wait_for(lambda: [c for c in sent(mock, "showpilot", n0) if c.get("on") is True])
+    assert wait_for(lambda: mock.showpilot.on)
+    page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Full show: flow')", timeout=8000)
+    page.wait_for_function("/next scene in \d+ bars?, energy \d\.\d\d/.test(document.querySelector('.sp-status').textContent)", timeout=8000)
+    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"].on[aria-pressed="true"]', timeout=5000)
+    assert ap.get_attribute("aria-pressed") == "false"              # the per-layer autopilot is a separate switch
+    pop.get_by_role("button", name="Peak").click()
+    assert wait_for(lambda: mock.showpilot.style == "peak")
+    page.wait_for_selector('.sp-pop button[data-style="peak"][aria-pressed="true"]', timeout=5000)
+    pop.get_by_label("Change the scene").select_option("4")
+    assert wait_for(lambda: mock.showpilot.scene_bars == 4)
+    pop.get_by_label("Take over again").select_option("16")
+    assert wait_for(lambda: mock.showpilot.resume_after_bars == 16)
+    pop.get_by_label("Let the AI set direction").check()
+    assert wait_for(lambda: mock.showpilot.ai is True)
+    assert wait_for(lambda: mock.transport.state()["playing"], secs=12)       # it launched a scene by itself
+    # the operator touches a control: it pauses and says so
+    post(d["port"], "/api/cmd", [dict(cmd="set", path="layer/0/opacity", value=0.7)])
+    page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Paused: you took the controls')", timeout=8000)
+    assert "16 bars" in pop.locator(".sp-status").inner_text()
+    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"].paused', timeout=5000)
+    assert pop.get_by_role("button", name="Start or stop the full show").inner_text() == "Hand back"
+    pop.get_by_role("button", name="Start or stop the full show").click()
+    assert wait_for(lambda: mock.showpilot.on and not mock.showpilot.paused)
+    page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Full show: peak')", timeout=8000)
+    # Stop
+    n1 = len(mock.log)
+    pop.get_by_role("button", name="Start or stop the full show").click()
+    assert wait_for(lambda: [c for c in sent(mock, "showpilot", n1) if c.get("on") is False])
+    assert wait_for(lambda: not mock.showpilot.on)
+    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"][aria-pressed="false"]', timeout=5000)
+    # every control in the popover has a tooltip
+    bare = page.evaluate("""() => [...document.querySelectorAll('.sp-pop button, .sp-pop input, .sp-pop select')]
+        .filter((e) => !(e.closest('[title]') && e.closest('[title]').getAttribute('title').trim())).map((e) => e.outerHTML.slice(0, 60))""")
+    assert not bare, bare
     assert not bad, bad
     page.close()

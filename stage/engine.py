@@ -30,6 +30,7 @@ from .looks_engine import LOOK_CMDS, LooksMixin
 from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
 from .settings import Settings
+from .showpilot import ShowPilot
 
 MAX_PER_FRAME = 64
 MAX_QUEUE = 2000
@@ -44,6 +45,9 @@ _RESERVED = {"con", "prn", "aux", "nul", "autosave"} | {f"com{i}" for i in range
 _UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.clock)
 LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
 GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
+PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
+PILOT_POOL_MAX = 400                   # library clips the Full show looks at
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 
 
@@ -90,7 +94,14 @@ class Engine(TimelineMixin, LooksMixin):
         self._q = collections.deque()
         self._ids = itertools.count(1)
         self._own_ids = set()                      # ids of queued commands that came from the assistant (under _lock)
+        self._pilot_ids = set()                    # ids of queued commands that came from the Full show (under _lock)
         self._operator_cmds = 0                    # commands applied or rejected that did not come from the assistant
+        self._pilot_ops = 0                        # operator commands as the Full show counts them (no select, no showpilot)
+        # Full show (stage.showpilot): off at every start and after a show load, never saved
+        self.showpilot = ShowPilot(seed=0)
+        self.showpilot_ai = None                   # fn(context, done) -> None, non-blocking; done(direction | None) from any thread
+        self._pilot_pool, self._pilot_pool_t, self._pilot_pool_busy = [], -math.inf, False
+        self._pilot_dirs = collections.deque(maxlen=4)
         self._errors = collections.deque(maxlen=MAX_ERRORS)
         self._closed = False
         # render-thread state
@@ -189,8 +200,10 @@ class Engine(TimelineMixin, LooksMixin):
                 self._errors.append(dict(id=cid, cmd=str(name)[:32], error="queue full: command dropped"))
             else:
                 self._q.append((cid, cmd, t))
-                if source == "assistant":
+                if source in ("assistant", "showpilot"):
                     self._own_ids.add(cid)
+                if source == "showpilot":
+                    self._pilot_ids.add(cid)
         return cid
 
     def _resolve_library_cmd(self, c):
@@ -427,11 +440,18 @@ class Engine(TimelineMixin, LooksMixin):
             with self._lock:
                 own = cid in self._own_ids
                 self._own_ids.discard(cid)
+                pilot = cid in self._pilot_ids
+                self._pilot_ids.discard(cid)
+            name = cmd.get("cmd") if isinstance(cmd, dict) else None
             if not own and not isinstance(cmd, _Loaded):
                 self._operator_cmds += 1
-            name = cmd.get("cmd") if isinstance(cmd, dict) else None
+                if name not in PILOT_NOT_OPERATOR:
+                    self._pilot_ops += 1
             try:
-                self._dispatch(cid, cmd, ts)
+                if pilot and name == "set":
+                    self._dispatch(cid, cmd, ts, undo=False)  # the pilot's small moves are not undo steps
+                else:
+                    self._dispatch(cid, cmd, ts)
             except Exception as ex:                      # ValueError from the model or transport, or anything else
                 label = cmd.get("_as") if isinstance(cmd, dict) and isinstance(cmd.get("_as"), str) else name
                 self._err(cid, label if isinstance(label, str) else "?", f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex)
@@ -450,6 +470,7 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._plan = self.transport.tick(dt, clk, sig)
+            self._showpilot_frame(st, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             if self.safety_state()["blackout"]:          # dark means dark: a sound source on master cannot lift it
                 self._plan["master"] = 0.0
@@ -487,7 +508,7 @@ class Engine(TimelineMixin, LooksMixin):
         return self._plan
 
     # ---- commands
-    def _dispatch(self, cid, c, ts):
+    def _dispatch(self, cid, c, ts, undo=True):
         if isinstance(c, _Loaded):                       # posted by the worker, never by a client
             if c.gen == self._load_gen:                  # a newer load, show_new or swap has made this one obsolete
                 self._swap(c.comp, c.slug, False, c.arr)
@@ -501,7 +522,10 @@ class Engine(TimelineMixin, LooksMixin):
         if fn is not None and name in _ENGINE_CMDS:
             fn(cid, c, ts)
         else:
-            self.comp.apply(c)
+            if undo:
+                self.comp.apply(c)
+            else:
+                self.comp.apply(c, undo=False)
             if name == "set":
                 self._tl_after_set(c)
             if name == "slot_set" and isinstance(c.get("clip"), dict):
@@ -684,6 +708,105 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("autopilot: on must be true or false")
         self.transport.autopilot_on = on
 
+    # ---- Full show (stage.showpilot)
+    def _cmd_showpilot(self, cid, c, ts):
+        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?}: the Full show. Off at every start and after a show
+        load; never saved. Switching it off puts back the values it was varying (unless the operator had taken over)."""
+        was = self.showpilot.on
+        for cmd in self.showpilot.configure(c):          # ValueError: nothing changed
+            self._pilot_submit(cmd)
+        if self.showpilot.on and not was:
+            self._pilot_pool_t = -math.inf
+        if self.showpilot.on:
+            self._pilot_refresh_pool()
+
+    def _showpilot_frame(self, st, sig):
+        """Render thread, every frame: run the pilot and queue what it decided (applied next frame, through the normal
+        path). Directions from the AI arrive here too."""
+        sp = self.showpilot
+        while self._pilot_dirs:
+            sp.set_direction(self._pilot_dirs.popleft())
+        if not sp.on:
+            return
+        self._pilot_refresh_pool()
+        try:
+            cmds = sp.tick(st.beat, st.beats_per_bar, sig, self._showpilot_state, operator_commands=self._pilot_ops)
+        except Exception as ex:
+            self._err(0, "showpilot", f"{type(ex).__name__}: {ex}")
+            return
+        for c in cmds:
+            self._pilot_submit(c)
+        want = sp.wants_direction()
+        hook = self.showpilot_ai
+        if want is not None:
+            if hook is None:
+                sp.set_direction(None)
+            else:
+                try:
+                    hook(want, self._pilot_dirs.append)
+                except Exception as ex:
+                    sp.set_direction(None)
+                    self._err(0, "showpilot", f"AI direction: {type(ex).__name__}: {ex}")
+
+    def _pilot_submit(self, c):
+        """Queue one of the pilot's commands as its own (it never counts as the operator). A library clip is resolved from
+        the pilot's copy of the library, so the render thread never reads SQLite."""
+        if c.get("cmd") == "slot_from_library":
+            rec = next((r for r in self._pilot_pool if r.get("id") == c.get("clip_id")), None)
+            if rec is None:
+                return
+            if rec.get("video"):
+                with self._paths_lock:
+                    self.clip_paths[rec["id"]] = rec["video"]
+            c = dict(cmd="slot_set", deck=c["deck"], layer=c["layer"], column=c["column"], clip=dict(rec["clip"]), _as="slot_from_library")
+        self.submit(c, source="showpilot")
+
+    def _pilot_refresh_pool(self):
+        """Ask the worker for a fresh copy of the library (ids, tags, palette, slot clip, video path), at most every 30 s."""
+        t = self._now()
+        if self._pilot_pool_busy or t - self._pilot_pool_t < PILOT_POOL_EVERY:
+            return
+        self._pilot_pool_busy, self._pilot_pool_t = True, t
+
+        def work():
+            pool = []
+            try:
+                for r in self._get_library().search(limit=PILOT_POOL_MAX):
+                    if getattr(r, "missing", False):
+                        continue
+                    pool.append(dict(id=r.id, tags=list(r.tags), palette=list(r.palette), name=r.slug, clip=r.slot_clip(),
+                                     video=str(r.video)))
+            except Exception:
+                pool = None
+            finally:
+                self._pilot_pool_busy = False
+            if pool is not None:
+                self._pilot_pool = pool
+        self._post_job(work)
+
+    def _showpilot_state(self):
+        """What the pilot reads (built only on the frames it needs it): the current deck's cells, the layers, what plays."""
+        comp = self.comp
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1) if comp.decks else 0
+        d = comp.decks[di] if comp.decks else None
+        layers = []
+        for l in comp.layers:
+            layers.append(dict(fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)), opacity=float(l.bank.base("opacity")),
+                               effects=[dict(kind=e.type, enabled=bool(e.enabled), mix=float(e.bank.base("mix"))) for e in l.effects]))
+        cells = []
+        if d is not None:
+            for (li, col), s in sorted(d.slots.items()):
+                cells.append([li, col, s.clip_id, s.name])
+        playing = {}
+        try:
+            for k, v in self.transport.state()["playing"].items():
+                cell = v.get("cell")
+                playing[k] = cell[1] if cell and cell[0] == di else None
+        except Exception:
+            pass
+        return dict(deck=di, columns=d.columns if d is not None else 0, layers=layers, cells=cells, playing=playing,
+                    library=self._pilot_pool)
+
     def _cmd_settings(self, cid, c, ts):
         """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase}: remembered. Every
         key is checked before any is applied."""
@@ -849,6 +972,7 @@ class Engine(TimelineMixin, LooksMixin):
     def _midi_emit(self, cmd):
         name = cmd.get("cmd")
         self._operator_cmds += 1                         # a hand on a controller is the operator, not the assistant
+        self._pilot_ops += 1
         try:
             self._dispatch(0, cmd, self._now())
         except Exception as ex:
@@ -968,6 +1092,8 @@ class Engine(TimelineMixin, LooksMixin):
         self._sel_cell_ref = None
         self._known_ids = self._comp_clip_ids(comp)
         self._black = None                               # a stored blackout level belongs to the old show
+        if self.showpilot.on:                            # the Full show does not carry over into another show
+            self.showpilot.off("off: a show was loaded")
 
     def _cmd_show_load(self, cid, c, ts):
         slug = slugify(c.get("name"))
@@ -1197,6 +1323,7 @@ class Engine(TimelineMixin, LooksMixin):
             safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
             settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit),
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            showpilot=self.showpilot.packet(),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
@@ -1206,6 +1333,6 @@ class Engine(TimelineMixin, LooksMixin):
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
-    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator"])
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "showpilot"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings"])

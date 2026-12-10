@@ -106,6 +106,7 @@ const TABLE = {
   tempo_pause: () => 'Hold the beat: clips that follow the tempo and launches wait',
   tempo_resume: () => 'Carry on from the held beat',
   autopilot: (c) => (c.on === true ? 'Switch the clip autopilot on' : 'Switch the clip autopilot off'),
+  showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : ' follow the launch unit of the whole show'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   half: () => 'Halve the tempo',
