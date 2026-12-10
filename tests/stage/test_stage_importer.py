@@ -693,3 +693,56 @@ def test_end_to_end_an_animated_gif_becomes_a_moving_clip(tmp_path):
     j, clips = _import_e2e(tmp_path, src, "name=Slide&beats=4&bpm=120&closure=auto")
     assert j["clips"]
     assert all(clips[s]["frames"] > 1 for s in j["clips"])
+
+
+# ------------------------------------------------------------------ where the file is from (origin, credit)
+
+def test_origin_is_one_of_three_or_unknown():
+    assert imp.parse_origin(None) is None and imp.parse_origin("") is None
+    for o in ("made", "owned", "external"):
+        assert imp.parse_origin(o) == o
+    for bad in ("stolen", "MADE", "made ", "-rf"):
+        with pytest.raises(ValueError, match="origin"):
+            imp.parse_origin(bad)
+
+
+def test_credit_is_cleaned_and_capped():
+    assert imp.clean_credit(None) == "" and imp.clean_credit("  ") == ""
+    assert imp.clean_credit(" https://example.org/x\n ") == "https://example.org/x"
+    assert len(imp.clean_credit("y" * 999)) == 200
+
+
+def test_a_job_passes_origin_and_credit_to_the_tool(mk):
+    im = mk()
+    jid, _ = upload(im, "x.mp4", origin="owned", credit="--library=/etc  by me")
+    wait_for(lambda: im.fakes.procs)
+    args = im.fakes.procs[0].args
+    assert "--origin=owned" in args and "--credit=--library=/etc by me" in args
+    assert not any(a == "--library=/etc" for a in args)                  # glued to its option, never its own argument
+
+
+def test_a_job_without_origin_passes_none(mk):
+    im = mk()
+    upload(im, "x.mp4", credit="  ")
+    wait_for(lambda: im.fakes.procs)
+    args = im.fakes.procs[0].args
+    assert not any(a.startswith(("--origin", "--credit")) for a in args)
+
+
+def test_a_bad_origin_is_refused_before_a_job_exists(mk):
+    im = mk()
+    with pytest.raises(ValueError):
+        im.begin("x.mp4", origin="stolen")
+    assert im.jobs() == []
+
+
+def test_the_upload_route_passes_origin_and_credit(web):
+    s, out = post_video(web, query="?origin=made&credit=Ada%20%2F%20phone")
+    assert s == 200, out
+    wait_for(lambda: web.fakes.procs)
+    args = web.fakes.procs[0].args
+    assert "--origin=made" in args and "--credit=Ada / phone" in args
+
+
+def test_the_upload_route_refuses_a_bad_origin(web):
+    assert post_video(web, query="?origin=stolen")[0] == 400

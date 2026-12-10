@@ -174,7 +174,8 @@ def cutout_clip(library_root, slug: str, name: Optional[str] = None, points=None
                "peak_vram_mb": round(peak, 1)}
         prov = {"program": PROGRAM, "source_hash": data.get("video_sha256"), "source_name": data["video"],
                 "closure_detail": f"subject of {slug} cut out with {rec['tracker']}; loop closure as the source "
-                                  f"({data['loop_closure']}); mask seam IoU {seam_iou:.3f}", "cutout": rec}
+                                  f"({data['loop_closure']}); mask seam IoU {seam_iou:.3f}", "cutout": rec,
+                **sidecar.origin_fields(sidecar.origin_of(data), data["provenance"].get("credit"))}  # as its source
         tags = [t for t in data["tags"] if t != "cutout"] + ["cutout"]
         new = sidecar.new_sidecar(
             video=paths.video_name, width=w, height=h, fps=data["fps"], frames=n, beats=data["beats"],

@@ -99,3 +99,12 @@ def test_cutout_clip_refuses_existing_alpha_without_force(tmp_path):
     sc.save(p.sidecar, d)
     with pytest.raises(ValueError, match="force"):
         cv.cutout_clip(tmp_path, "a", matting=co.Matting(model=FakeFirst()), tracker=FakeTracker())
+
+
+@needs_hap
+def test_a_cutout_keeps_where_its_source_came_from(tmp_path):
+    p = make_clip(tmp_path, "src", frames=3)
+    sc.save(p.sidecar, sc.set_origin(sc.load(p.sidecar), "owned", credit="my camera"))
+    d = cv.cutout_clip(tmp_path, "src", matting=co.Matting(model=FakeFirst()), tracker=FakeTracker()).sidecar
+    assert d["provenance"]["origin"] == "owned" and d["provenance"]["credit"] == "my camera"
+    assert "owned" in d["tags"]

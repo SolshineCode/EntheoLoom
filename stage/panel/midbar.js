@@ -2,6 +2,7 @@
 import { h, btn, makeSelect, livePanel, clamp, popover, closePopover } from './ui.js';
 import { cmd, sender } from './api.js';
 import { S, LISTS, TRANSITION_LABEL, paramInfo, on, emit, pushNotice } from './state.js';
+import { masterLevel, DARK } from './darkness.js';
 import { makeControl } from './control.js';
 import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { askSaveShow, askLoadShow, askNewShow } from './actions.js';
@@ -14,7 +15,7 @@ const NUDGE_RATE = 0.08;       // the clock clamps a nudge to +-0.5 (a share of 
 export const tap = () => sender.sendNow({ cmd: 'tap', t: performance.now() });
 export const resync = () => cmd({ cmd: 'resync' });
 
-let bpmEl, bpmIn, phraseCells = [], meterFills = {}, dots = {}, noSound, showEl, blackBtn, freezeBtn;
+let bpmEl, bpmIn, phraseCells = [], meterFills = {}, dots = {}, noSound, showEl, blackBtn, freezeBtn, masterEl;
 
 function holdButton(label, aria, rate) {
   const b = h('button', { type: 'button', class: 'btn sq', text: label, 'aria-label': aria, 'data-ui': 'midbar.nudge' });
@@ -136,7 +137,7 @@ export function initMidbar(root) {
     meters,
     h('div', { class: 'faders' },
       makeControl({ path: 'comp/crossfade', label: 'A / B', p: paramInfo('comp', 'crossfade'), compact: true, 'data-ui': 'midbar.crossfader' }).el,
-      makeControl({ path: 'comp/master', label: 'Master', p: paramInfo('comp', 'master'), compact: true, 'data-ui': 'midbar.master' }).el),
+      (masterEl = makeControl({ path: 'comp/master', label: 'Master', p: paramInfo('comp', 'master'), compact: true, 'data-ui': 'midbar.master' }).el)),
     blackBtn, freezeBtn,
     recGroup(),
     h('div', { class: 'grp', 'data-ui': 'midbar.undo' }, btn('Undo', () => cmd({ cmd: 'undo' }), 'wide'), btn('Redo', () => cmd({ cmd: 'redo' }), 'wide')),
@@ -179,6 +180,13 @@ function paintSafety(live) {
 
 function render(live) {
   paintSafety(live);
+  if (masterEl) {                                     // red while the master is down: the most common reason for a dark show
+    const down = masterLevel() <= DARK;
+    if (masterEl.classList.contains('master-down') !== down) {
+      masterEl.classList.toggle('master-down', down);
+      masterEl.title = down ? 'Master is at 0: the audience sees nothing. Drag it up.' : '';
+    }
+  }
   const ck = live.clock || {}, au = live.audio || {};
   if (typeof ck.bpm === 'number') { const t = ck.bpm.toFixed(1); if (bpmEl.textContent !== t) bpmEl.textContent = t; }
   const idx = clamp(Math.floor((ck.phrase_phase || 0) * 16), 0, 15);

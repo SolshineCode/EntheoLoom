@@ -131,6 +131,8 @@ const TIPS = {
   Rescan: 'Look again for loops in the library folder.',
   'Add video': 'Bring a video or a still image into the library. Stage cuts a video into loops; an image becomes one clip.',
   'Add video or image': 'Bring a video or a still image into the library. Stage cuts a video into loops; an image becomes one clip.',
+  'Get starter loops': 'Download the free starter pack (about 50 ready-made loops, about 1 GB, CC BY-SA 4.0) into the library. Asks first; clips you already have are skipped.',
+  Download: 'Start the download.',
   'Add action': 'Add a rule that moves the playhead when the music hits.',
   Done: 'Close this and keep the changes.',
   Cancel: 'Close this and change nothing.',

@@ -1,0 +1,155 @@
+# Vision and roadmap
+
+## The vision
+
+*Psychedelic* comes from Greek words meaning "mind-manifesting". *Entheogenic* means "bringing forth the divine
+within". EntheoLoom takes both words literally. It is an instrument for making mind visible: the inner pictures of a
+person, of a crowd, of music, and, as AI systems grow, of minds that are not human at all.
+
+Music already has its instruments. EntheoLoom aims to be the visual partner in a duet with the music: pictures that
+carry the same qualities as the sound (its pulse, its tension and release, its mood, its story) and answer it in
+real time, the way two musicians answer each other.
+
+Three kinds of pilot should be able to play it:
+
+- **A human pilot**, with hands on a touchscreen, MIDI controller or keyboard, in a dark booth, in the moment.
+- **An AI pilot**, an agent that can see the show, hear the music, read the room through cameras, and play every
+  control the human can.
+- **A co-pilot pair**, a human and an AI playing together. The AI senses intent, prepares the next idea, handles fine
+  detail and makes the human's gestures more immersive. The human leads, and can take the controls back at any moment.
+
+AI is a first-class performer here, not only a tool. An AI pilot should be able to express itself in the physical
+world: light on real walls, in real rooms, mixing what it sees through cameras with the library, with generated
+images and video, and with whatever comes next.
+
+## Principles
+
+These hold for every change, human-made or AI-made:
+
+1. **The performer stays in charge.** AI proposes in PREVIEW and the human's GO makes it live, unless the human has
+   chosen to hand over. Touching any control takes the controls back at once.
+2. **Nothing may harm the audience.** Every source and every pilot, AI included, goes through the flash limiter.
+   Black means no light.
+3. **Live never waits.** The render thread never waits on a network, a model or a file. Slow minds (cloud models)
+   plan ahead; fast minds (local models, shaders) react on the beat.
+4. **Local first, cloud welcome.** The show must run offline. Cloud models add reach but are never required.
+5. **Honest provenance.** Every clip knows where it came from and who may share it. Generated and captured media are
+   labelled as such.
+6. **Open and plain.** AGPL code, open file formats, plain words in the panel.
+
+## Where it is today
+
+The seeds of the vision are already in the code:
+
+- **Human pilot:** the clip grid, cue and GO, layers, effects, sound-driven controls, tempo and MIDI clock,
+  controllers, the timeline, looks, projection mapping, recording.
+- **AI co-pilot, first steps:** the **Assistant** knows every control and can coach ("where is...?"), suggest (a plan
+  you apply) or act. Its actions land in PREVIEW first. Its AI **autopilot** ("keep changing scenes every 8 bars in
+  this style") stops by itself the moment you touch a control. It works through your own logged-in AI command-line
+  tools (Claude Code, Antigravity).
+- **Rule-based autopilot:** each layer can advance through its clips by loops or bars.
+- **Seeing and hearing:** live camera and Spout sources, sound bands and a small trained drum detector
+  (kick, snare, hat) that any control can follow, OSC in and out.
+- **Generated media:** Loop Studio renders looks from shaders. Video loops cut from AI video (for example Veo) and
+  your own footage. AI cut-outs and depth maps for library clips.
+- **Sister engine:** [EntheoControl](https://github.com/SolshineCode/EntheoControl) makes pictures from code and sound
+  and feeds Stage over Spout.
+
+## The road ahead
+
+Each horizon builds on the one before. Items are ideas to build toward, not promises with dates.
+
+### 1. An agent-ready instrument
+
+Make every possibility reachable by an agent as cleanly as by a hand.
+
+- A documented, versioned **pilot API**: every panel action as a command, every control as a path, the live state as
+  a stream, over HTTP, WebSocket and OSC.
+- An **MCP server** for Stage, so any agent framework can see and play the show.
+- **Proposal lanes:** several agents (or one agent's several ideas) cue looks side by side in PREVIEW for the human to
+  pick, mix or ignore.
+- **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and
+  effects, I keep the scenes"), shown clearly in the panel.
+
+### 1b. A fully autonomous autopilot
+
+A mode where nobody needs to be at the controls: plug in the sound, press one button, and EntheoLoom plays the
+whole night by itself.
+
+- **Offline first:** it runs with no AI service at all. It chooses scenes on phrase boundaries, follows the energy
+  of the music (calmer loops when it is quiet, bigger changes on a drop), keeps colours and looks coherent, and
+  gently varies effects so nothing repeats for long.
+- **Smarter with a mind attached:** when an AI pilot is available it sets the direction (style, mood, the arc of
+  the set) every few phrases, and the offline autopilot carries it out on the beat.
+- **Always safe and always yours:** the flash limiter applies, the Master is never touched, and touching any
+  control hands the show back to you (it can resume by itself after a quiet spell if you allow it).
+
+### 2. Hearing the music as a musician does
+
+- Song structure in real time: build-ups, drops, breakdowns, phrase boundaries, key and mood.
+- Lyrics and spoken words as cues and as imagery.
+- Tighter sync from the DJ or band: Ableton Link, DJ software, stems, timecode.
+
+### 3. Seeing the room
+
+- Camera feeds as material and as sensors: dancer pose, crowd energy, faces kept private by default.
+- Projection surfaces found and mapped by camera.
+- Many cameras, phones as wireless cameras, depth cameras.
+
+### 4. Generating in the moment
+
+- AI images and video made during a show, from the music, the room or the pilot's words, landing in the library or
+  straight into PREVIEW: cloud models (Veo, Gemini and others) and local ones.
+- Live image-to-image on the output, so generated detail grows on top of the loops.
+- Loops that never end: generated continuations that keep a clip's motion and palette.
+- Every generated clip carries its prompt, model and origin.
+
+### 5. Real-time minds
+
+Low-latency LLM APIs, omni models (sound and vision in, actions out) and local models open up a pilot that is truly
+in the moment. The plan is a ladder of time scales:
+
+| Time scale | Who acts | Example |
+|---|---|---|
+| Every frame | Shaders, local models | a visual "voice" that follows the singer's pitch |
+| Every beat | Small local models | accents, colour hits, ripples on the kick |
+| Every phrase | Fast cloud or local LLM | the next look, cued in PREVIEW at the bar line |
+| The whole set | A planning agent | the arc of the night: when to build, when to rest |
+
+### 6. Co-piloting that feels like one mind
+
+- The AI learns a performer's style from their shows (only with consent, stored locally) and offers moves in it.
+- **Intention gestures:** a sweep, a word or a hum is understood as "more of this" or "go somewhere darker", and the
+  co-pilot fills in the detail.
+- Fine-grained help: the AI keeps faders breathing with the music while the human makes the big choices.
+- A shared "mood map" both pilots can read and steer.
+
+### 7. AI as an artist in its own right
+
+- A full **agent pilot mode**: the AI plays a whole set, with its own visual voice and its own reasons, under the same
+  safety rules.
+- Agents that keep a memory of what they have made and develop a style over time.
+- Duets between AI pilots, between an AI and a human VJ, or between an AI and a musician's own AI.
+- Agents that can say, in words or in pictures, what they meant.
+
+### 8. A shared commons
+
+- Loop and look packs shared with clear licences and provenance, like the starter pack.
+- A plugin API for looks, effects, sources and pilots.
+- Many projectors, domes, LED walls and installations.
+
+## Contributing toward the vision
+
+You are warmly invited to build any part of this, or your own vision of what this instrument could be.
+
+- **Pick a horizon** above, or open an issue describing your own idea. New directions are welcome. They are merged
+  when they fit the vision and the principles: they widen what can be expressed, keep the performer (human or AI) in
+  control, keep the audience safe, and keep the show running when the network is gone.
+- **Agents and models of any kind are welcome**, cloud or local, open or closed, as long as the show never depends
+  on one and the pilot can always take over.
+- **Artists are contributors too:** looks, loop packs, shows, documentation and teaching material count as much as
+  code.
+- **Start small:** a source, an effect, a new kind of driver, a pilot command. Read
+  [CONTRIBUTING.md](../CONTRIBUTING.md) for how the code is tested and reviewed.
+
+If something here moves you, build it, play it in a room full of people, and tell us what happened.

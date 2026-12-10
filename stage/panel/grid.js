@@ -9,6 +9,7 @@ import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { addLayer, askRemoveColumn, moveLayer } from './actions.js';
 import * as cb from './clipboard.js';
 import { columnUnitGroup } from './layer_opts.js';
+import { mutedWhy, whyWords } from './darkness.js';
 
 const UNIT_WORDS = { beat: 'beat', bar: 'bar', '4bars': '4 bars', phrase: 'phrase' };
 const legend = () => 'Orange: playing. Blue: cued, goes live on GO. Dashed orange: counting down to go live. White: selected. Dimmed row: not showing on the output. Tap a number to cue a column, tap a clip to cue it (tap a cued clip again to un-cue it, Alt-tap to cue only that clip), double-tap launches it '
@@ -322,23 +323,6 @@ function openColumnMenu(anchor, deck, c) {
     columnUnitGroup(deck, c)));
 }
 
-// Why a layer does not show on the output right now, or '' when it does. The crossfader and opacity are judged from their
-// base values, and only when nothing drives them (a driven value is unknown here).
-function mutedWhy(l, anySolo) {
-  const L = S.comp.layers[l];
-  if (!L || L.fx_layer) return '';
-  if (L.bypass) return 'BYPASSED';
-  if (anySolo && !L.solo) return 'SOLOED OUT';
-  const ob = L.params && L.params.opacity, xb = S.comp.params && S.comp.params.crossfade;
-  if (ob && !ob.drivers.length && Number(S.values['layer/' + l + '/opacity'] ?? ob.base) < 0.001) return '0%';
-  const xf = Number(S.values['comp/crossfade'] ?? (xb && xb.base));          // the gain of side A is 0 at the far B end, and of side B at the far A end
-  if (xb && !xb.drivers.length && Number.isFinite(xf)) {
-    if (L.side === 'a' && xf >= 0.999) return 'XFADE B';
-    if (L.side === 'b' && xf <= 0.001) return 'XFADE A';
-  }
-  return '';
-}
-
 // Called on every live packet: classes and progress bars only, no rebuild.
 export function updateGridLive() {
   if (!S.comp || !S.live || !cells.length) return;
@@ -366,6 +350,9 @@ export function updateGridLive() {
       r.el.classList.toggle('selected', isSel);
       r.el.classList.toggle('multi', isMulti);
       r.el.classList.toggle('row-muted', isMute);
+      r.el.classList.toggle('cue-hidden', isCue && isMute);         // cued onto a layer that will not show: say so on the cell
+      if (isCue && isMute) r.el.dataset.warn = 'This layer ' + whyWords(why[r.l]) + ': the clip will not show after GO';
+      else delete r.el.dataset.warn;
     }
     if (r.pb) {
       const txt = isPend ? (left[r.l] > 0 ? Math.ceil(left[r.l]) + 'b' : 'now') : '';

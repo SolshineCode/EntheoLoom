@@ -2,7 +2,18 @@
 
 # EntheoLoom
 
-**A live visual instrument for projection at music events.** Pick loops from a library, layer them, bend them with
+*An instrument for making mind visible.*
+
+Music has always had its instruments. The visions it calls up never did. They lived behind closed eyes, in the
+space between the beat and the body, and vanished when the song ended.
+
+EntheoLoom is a loom for those visions. It spins light from loops and living cameras, from shaders and generated
+dreams, and throws it onto walls, trees and the people dancing in front of them, moving as the music moves.
+
+It can be played by a human hand, by a machine mind, or by both at once: two kinds of consciousness improvising
+together in the dark, each listening to the music and to each other.
+
+**In plain terms:** a live visual instrument for projection at music events. Pick loops from a library, layer them, bend them with
 effects, and let any control follow the sound, the beat or your hands. Built for one performer with a laptop, a
 projector or two, and a touchscreen, playing psychedelic and visionary visuals in the dark.
 
@@ -17,6 +28,18 @@ generators and live sources into a show. They talk to each other over Spout.
 ![Loop Studio looks](docs/img/loop_studio_looks.jpg)
 
 *Six of the fifteen looks that Loop Studio renders as seamless loops. Every frame above was drawn by this code.*
+
+## Vision
+
+*Psychedelic* means "mind-manifesting" and *entheogenic* means "bringing forth the divine within". EntheoLoom
+takes both literally: an instrument for making mind visible, human and non-human, as the visual half of a duet
+with music. It is built to be played by a human pilot, by an AI agent pilot, or by the two together as co-pilots,
+with the AI sensing intent and helping make the human's expression more immersive. Cameras, generated images and
+video, and real-time AI models are all part of where it is going.
+
+**[Read the vision and roadmap](docs/ROADMAP.md).** Contributions toward it are warmly welcome, and so are new
+directions of your own: they are merged when they fit the vision and its principles (the performer stays in
+charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
 
 ## What is in the box
 
@@ -79,6 +102,17 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 
 *The ten generators, three settings each.*
 
+The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-panel) and shows
+[how to cue and GO](docs/WALKTHROUGH.md#6-cue-then-go).
+
+## Learn it
+
+- **[Your first show](docs/WALKTHROUGH.md)**: install, get loops, start Stage on a projector, cue and GO, layers,
+  effects that follow the sound, importing your own videos, saving, MIDI, mapping and recording, step by step with
+  screenshots.
+- **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
+  imports, sound, MIDI and frame rate.
+
 ## Quick start
 
 Tested on Windows 11 with Python 3.11 and an NVIDIA GTX 1650 Ti (4 GB). Nothing here is Windows-only by design
@@ -96,7 +130,8 @@ You also need a full **ffmpeg** build on your PATH that includes the Hap encoder
 the one bundled with imageio-ffmpeg does not). `entheoloom doctor` checks this and everything else, and says what
 to do about anything missing.
 
-Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, then play them:
+Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, then play them
+([more on getting loops](docs/WALKTHROUGH.md#2-get-some-loops)):
 
 ```powershell
 # 0. download the starter loops (sacred geometry, tunnels, wormholes, kene, flights, show recordings)
@@ -115,13 +150,15 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
 `--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`,
-`--program-size 1920x1080`.
+`--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
+numbers.
 
 To type `entheoloom` from any folder, add the EntheoLoom folder to your PATH. The command uses the `.venv` next to
 it when there is one, and `python` otherwise. `python -m entheoloom` does the same on any platform.
 
 Keys in the output window work even if the browser is closed: **B** blackout, **F** freeze, **Space** GO, **Enter**
-GO now, **Backspace** cancel, **1-0** cue a column, **T** tap tempo, **H** show the key list.
+GO now, **Backspace** cancel, **1-0** cue a column, **T** tap tempo, **H** show the key list. See
+[BLACKOUT, FREEZE and Master](docs/WALKTHROUGH.md#12-blackout-freeze-and-master).
 
 Run the tests (the browser tests need Chrome installed; the full run takes about 20 minutes):
 
@@ -156,7 +193,8 @@ Run the tests (the browser tests need Chrome installed; the full run takes about
 
 `doctor`, `devices`, `library`, `looks` and `status` take `--json` for scripts. Loop commands use the `library`
 folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
-runs per state folder: a second `entheoloom` says so and stops.
+runs per state folder: a second `entheoloom` says so and stops. When something does not work,
+[Troubleshooting](docs/TROUBLESHOOTING.md) starts from `doctor` and `devices`.
 
 ## How it is built
 
@@ -189,6 +227,7 @@ Read these before trusting it with a room full of people.
 - **Flashing.** This is an instrument for strobing, flashing visuals, and the flash limiter is off unless you switch
   it on. When on, it counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
   too, but it is a help and not a certified photosensitivity filter. Warn your audience as you would for any strobe.
+  See [Performing safely](docs/WALKTHROUGH.md#18-performing-safely).
 - **Kick detection on electronic music is unproven.** The first version caught about one kick in eight on a real
   trance track. A reworked version scores well on a synthetic club-music test set but has not been re-checked on
   real tracks yet, and it fires more false kicks on rock. Until it is, prefer the bass band follower.

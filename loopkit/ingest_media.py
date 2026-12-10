@@ -30,6 +30,8 @@ class VideoInfo(NamedTuple):
     frames: Optional[int]
     duration: Optional[float]
     has_audio: bool
+    pix_fmt: Optional[str] = None         # the decoder's pixel format as ffprobe reports it (None if unknown)
+    alpha_decoder: Optional[str] = None   # a decoder to force for the alpha plane (VP8/VP9 WebM with alpha_mode=1)
 
 
 def _rate(text) -> Optional[Fraction]:
@@ -90,7 +92,52 @@ def parse_ffprobe_json(text: str) -> VideoInfo:
         if math.isfinite(x) and x >= 0:
             dur = x
             break
-    return VideoInfo(width, height, fps, frames, dur, any(s.get("codec_type") == "audio" for s in streams))
+    pix = v.get("pix_fmt") if isinstance(v.get("pix_fmt"), str) else None
+    tags = v.get("tags") if isinstance(v.get("tags"), dict) else {}
+    alpha_dec = None
+    if str(tags.get("alpha_mode", tags.get("ALPHA_MODE", ""))).strip() == "1":
+        alpha_dec = {"vp9": "libvpx-vp9", "vp8": "libvpx"}.get(v.get("codec_name"))
+    return VideoInfo(width, height, fps, frames, dur, any(s.get("codec_type") == "audio" for s in streams),
+                     pix, alpha_dec)
+
+
+_ALPHA_PIX = {"rgba", "bgra", "argb", "abgr", "pal8", "ya8", "ya16le", "ya16be"}
+
+
+def alpha_capable(pix_fmt) -> bool:
+    """True for a pixel format that can carry transparency (rgba/bgra/pal8, yuva*, gbrap*, rgba64 ...)."""
+    if not isinstance(pix_fmt, str) or not pix_fmt:
+        return False
+    p = pix_fmt.lower()
+    return p in _ALPHA_PIX or p.startswith(("yuva", "gbrap", "rgba64", "bgra64", "rgbaf", "ayuv"))
+
+
+ALPHA_SAMPLES = 32
+
+
+def has_alpha(path, ffmpeg: str, info: VideoInfo, samples: int = ALPHA_SAMPLES) -> bool:
+    """True when the video really uses transparency: its pixel format can carry alpha (or it is a WebM with an
+    alpha plane) AND some of up to `samples` evenly spread frames, decoded small, have at least 0.1 percent of
+    pixels below alpha 251. An animated GIF always decodes as bgra, so the frames have to be looked at. Any decode
+    trouble answers False (the normal path then reports it)."""
+    if not (alpha_capable(info.pix_fmt) or info.alpha_decoder):
+        return False
+    step = max(1, (info.frames or samples) // samples)
+    w, h = analysis_size(info.width, info.height, min(ANALYSIS_WIDTH, info.width))
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    if info.alpha_decoder:
+        cmd += ["-c:v", info.alpha_decoder]
+    cmd += ["-i", str(path), "-an", "-vf", f"select=not(mod(n\\,{step})),scale={w}:{h}:flags=area",
+            "-fps_mode", "passthrough", "-frames:v", str(samples), "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=300, stdin=subprocess.DEVNULL, **_NOWIN)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    per = w * h * 4
+    if r.returncode != 0 or len(r.stdout) < per:
+        return False
+    a = np.frombuffer(r.stdout[:len(r.stdout) - len(r.stdout) % per], np.uint8).reshape(-1, h, w, 4)[..., 3]
+    return any(float((f <= 250).mean()) >= 0.001 for f in a)
 
 
 _DUR = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -166,8 +213,9 @@ def analysis_size(width: int, height: int, target_width: int = ANALYSIS_WIDTH) -
 
 
 def iter_frames(path, ffmpeg: str, size: Optional[Tuple[int, int]] = None, start: int = 0, count: Optional[int] = None,
-                info: Optional[VideoInfo] = None) -> Iterator[np.ndarray]:
-    """Decode frames `start` .. `start+count-1` (all after start if count is None) as (H, W, 3) uint8 RGB arrays.
+                info: Optional[VideoInfo] = None, pix_fmt: str = "rgb24") -> Iterator[np.ndarray]:
+    """Decode frames `start` .. `start+count-1` (all after start if count is None) as (H, W, 3) uint8 RGB arrays,
+    or (H, W, 4) straight RGBA with pix_fmt "rgba" (then a WebM alpha plane is read through info.alpha_decoder).
 
     `size` is (width, height) to scale to (area averaging). Audio is dropped. Frame timing is passthrough, so frame
     indices are exact. Stops early (and kills ffmpeg) if the consumer stops iterating.
@@ -176,22 +224,26 @@ def iter_frames(path, ffmpeg: str, size: Optional[Tuple[int, int]] = None, start
         raise ValueError("start and count must not be negative")
     if count == 0:
         return
-    if size is None:
+    if pix_fmt not in ("rgb24", "rgba"):
+        raise ValueError(f"pix_fmt must be rgb24 or rgba, got {pix_fmt!r}")
+    if size is None or (pix_fmt == "rgba" and info is None):
         info = info or probe(path, ffmpeg)
-        size = (info.width, info.height)
+        size = size or (info.width, info.height)
     w, h = int(size[0]), int(size[1])
+    ch = 4 if pix_fmt == "rgba" else 3
     vf = []
     if start or count is not None:
         end = f":end_frame={start + count}" if count is not None else ""
         vf.append(f"trim=start_frame={start}{end}")
         vf.append("setpts=PTS-STARTPTS")
     vf.append(f"scale={w}:{h}:flags=area")
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path), "-an", "-vf", ",".join(vf),
-           "-fps_mode", "passthrough"]
+    dec = ["-c:v", info.alpha_decoder] if pix_fmt == "rgba" and info is not None and info.alpha_decoder else []
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"] + dec + ["-i", str(path), "-an", "-vf", ",".join(vf),
+                                                                  "-fps_mode", "passthrough"]
     if count is not None:
         cmd += ["-frames:v", str(count)]
-    cmd += ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    nbytes = w * h * 3
+    cmd += ["-f", "rawvideo", "-pix_fmt", pix_fmt, "-"]
+    nbytes = w * h * ch
     err = tempfile.TemporaryFile()
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, **_NOWIN)
     got = 0
@@ -201,7 +253,7 @@ def iter_frames(path, ffmpeg: str, size: Optional[Tuple[int, int]] = None, start
             if len(buf) < nbytes:
                 break
             got += 1
-            yield np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
+            yield np.frombuffer(buf, np.uint8).reshape(h, w, ch).copy()
         proc.stdout.close()
         rc = proc.wait(timeout=60)
         if rc != 0:  # also after some frames: a corrupt file must not give a silently short result

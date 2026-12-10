@@ -31,6 +31,8 @@ from .clock import LAUNCH_UNITS as _LAUNCH_UNITS
 from . import effects as _fx
 from . import library as _lib
 from . import importer as _imp
+from . import starter_job as _sj
+from entheoloom import starter as _starter
 from . import model as _md
 
 log = logging.getLogger("stage.server")
@@ -186,7 +188,9 @@ class _HTTPD(ThreadingHTTPServer):
 class StageServer:
     def __init__(self, engine, library, panel_dir, host="127.0.0.1", port=8770, token=None,
                  request_timeout=REQUEST_TIMEOUT, max_connections=MAX_CONNECTIONS, warn=print, importer=None,
-                 on_imported=None, assistant=None):
+                 on_imported=None, assistant=None, starter_url=None):
+        self.starter_url = starter_url or _starter.DEFAULT_URL   # the starter pack's manifest (a local one in tests)
+        self._starter = None
         self.assistant = assistant                        # a stage.assistant.Assistant, or None (the routes then answer 404)
         self.engine, self.library, self.panel_dir = engine, library, Path(panel_dir)
         self.host, self.port = host, int(port)
@@ -532,7 +536,8 @@ class StageServer:
             return v
 
         try:
-            jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"))
+            jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"),
+                                      one("origin"), one("credit"))
         except _imp.QueueFull as ex:
             raise _Reply(429, str(ex)) from None
         except ValueError as ex:
@@ -572,6 +577,40 @@ class StageServer:
         except OSError:
             pass
         self.importer.abort(jid, why)
+
+    # ---- the starter pack ("Get starter loops")
+    def _starter_job(self):
+        with self._lock:
+            if self._starter is None:
+                self._starter = _sj.StarterJob(self.library.root, self.starter_url, after=self._rescan_and_wait)
+            self._starter.url = self.starter_url
+            return self._starter
+
+    def _rescan_and_wait(self, timeout=600.0):
+        """Rescan the library (as an import does) and return once that scan has finished."""
+        self.start_rescan()
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            with self._lock:
+                if not self._rescan["running"]:
+                    return
+            time.sleep(0.05)
+
+    def r_starter(self, h, q, body):
+        job = self._starter_job()
+        if q.get("manifest", [""])[0] == "1":
+            try:
+                return self._json(job.check())
+            except Exception as ex:
+                return self._json(dict(error=getattr(ex, "why", str(ex))[:200], offline=bool(getattr(ex, "offline", False))), 502)
+        return self._json(job.state())
+
+    def r_starter_start(self, h, q, body):
+        try:
+            self._starter_job().start()
+        except _sj.Busy as ex:
+            raise _Reply(409, str(ex)) from None
+        return self._json(dict(ok=True))
 
     def r_status(self, h, q, body):
         with self._lock:
@@ -808,7 +847,8 @@ class StageServer:
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
                 "/api/library/user": ("POST", self.r_user), "/api/library/import": ("POST", self.r_import),
-                "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel)}
+                "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
+                "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start)}
 
 
 class _Handler(BaseHTTPRequestHandler):

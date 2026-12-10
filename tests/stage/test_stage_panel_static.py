@@ -1072,6 +1072,44 @@ def test_browser_add_image_sends_one_length_and_no_closure(browser, fresh):
     page.close()
 
 
+def test_import_sheet_asks_where_the_file_is_from():
+    js = (PANEL / "importer.js").read_text("utf-8")
+    assert "Where is this from?" in js and "Credit / source" in js
+    for v, label in (("made", "I made it"), ("owned", "I own it or have rights"), ("external", "From somewhere else")):
+        assert f"['{v}', '{label}']" in js, v
+    assert "q.set('origin'" in js and "q.set('credit'" in js
+    assert re.search(r"localStorage\.(get|set)Item\(ORIGIN_KEY", js)          # the last choice is remembered
+    assert "DEFAULT_ORIGIN = 'external'" in js                                  # the safe default
+    from loopkit.sidecar import MAX_CREDIT
+    assert f"const MAX_CREDIT = {MAX_CREDIT};" in js and "maxlength: MAX_CREDIT" in js
+
+
+def test_browser_import_sends_where_the_file_is_from_and_remembers_it(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    choose(page, {"name": "Buddha.png", "mimeType": "image/png", "buffer": b"p" * 2000})
+    sheet = page.locator(".imp-sheet")
+    pick = sheet.locator("select[aria-label='Where is this from?']")
+    assert pick.input_value() == "external"                                     # the safe default
+    pick.select_option("owned")
+    sheet.locator("input[aria-label='Credit / source']").fill("  https://example.org/buddha ")
+    start(page)
+    assert wait_for(lambda: mock.import_log and mock.imports and mock.imports[-1]["state"] == "done")
+    q = mock.import_log[-1]["query"]
+    assert q["origin"] == "owned" and q["credit"] == "https://example.org/buddha", q
+    choose(page, video("next.mp4"))                                              # a video too, and the choice is remembered
+    sheet = page.locator(".imp-sheet")
+    assert sheet.locator("select[aria-label='Where is this from?']").input_value() == "owned"
+    assert sheet.locator("input[aria-label='Credit / source']").input_value() == ""
+    start(page)
+    assert wait_for(lambda: len(mock.import_log) == 2 and mock.imports[-1]["state"] == "done")
+    q = mock.import_log[-1]["query"]
+    assert q["origin"] == "owned" and "credit" not in q, q
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_add_video_uploads_shows_progress_states_and_new_clips(browser, fresh):
     d = fresh()
     mock = d["mock"]
@@ -1104,7 +1142,7 @@ def test_browser_add_video_uploads_shows_progress_states_and_new_clips(browser, 
         page.wait_for_timeout(40)
     assert any(0 < v < 100 for v in seen), seen
     log = mock.import_log[-1]
-    assert log["query"] == dict(name="My Veo", tags="veo,night", beats="4,8", bpm="100", closure="crossfade"), log
+    assert log["query"] == dict(name="My Veo", tags="veo,night", origin="external", beats="4,8", bpm="100", closure="crossfade"), log   # origin: the safe default
     assert log["filename"] == "veo shot.mp4" and log["token"] == TOKEN and log["content_type"] == "application/octet-stream"
     assert log["length"] == size == log["declared"]
     page.wait_for_function("document.querySelector('.imports').innerText.includes('Waiting')", timeout=6000)
@@ -1655,7 +1693,7 @@ def test_browser_empty_states_say_what_to_do(browser, fresh):
     d["mock"].clips = []
     page, bad = open_panel(browser, d["url"])
     page.wait_for_selector("#browser .empty-note")
-    assert "No clips in the library yet: press Add video" in page.locator("#browser").inner_text()
+    assert "No clips in the library yet: press Get starter loops" in page.locator("#browser").inner_text() and "Add video" in page.locator("#browser").inner_text()
     assert "Tap a clip to see its controls here" in page.locator("#clippanel").inner_text()
     assert "This layer has no effects: pick one in the Effects tab" in page.locator("#layerpanel").inner_text()
     cell_at(page, 0, 0).click()
@@ -5399,3 +5437,220 @@ def test_dev_server_applies_cue_only_and_uncue(dev):
     post(p, "/api/cmd", [dict(cmd="uncue", layer=0)])
     assert wait_for(lambda: "0" not in gj(p, "/api/live")["transport"]["cued"])
     assert not [e for e in gj(p, "/api/live")["errors"] if e.get("cmd") in ("cue_only", "uncue")]
+
+
+# ---------------------------------------------------------------- darkness warnings (darkness.js)
+
+def test_darkness_module_is_the_one_place_that_judges_hidden_layers():
+    dk = (PANEL / "darkness.js").read_text("utf-8")
+    assert "export function mutedWhy" in dk and "export function outputWarning" in dk and "export function previewWarning" in dk
+    grid = (PANEL / "grid.js").read_text("utf-8")
+    assert "function mutedWhy" not in grid and "from './darkness.js'" in grid
+    assert "from './darkness.js'" in (PANEL / "monitors.js").read_text("utf-8")
+    assert "from './darkness.js'" in (PANEL / "midbar.js").read_text("utf-8")
+
+
+def _out_warn(page):
+    return page.evaluate("(() => { const w = document.querySelector('[data-ui=\"monitors.warn_output\"]'); return w && !w.hidden ? w.innerText : ''; })()")
+
+
+def _prev_warn(page):
+    return page.evaluate("(() => { const w = document.querySelector('[data-ui=\"monitors.warn_preview\"]'); return w && !w.hidden ? w.innerText : ''; })()")
+
+
+def test_browser_master_at_zero_warns_on_output_and_one_tap_raises_it(browser, fresh):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    page, bad = open_panel(browser, d["url"])
+    assert _out_warn(page) == ""
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.0)])
+    page.wait_for_function("document.querySelector('[data-ui=\"monitors.warn_output\"]') && !document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=5000)
+    assert "MASTER is at 0" in _out_warn(page)
+    assert page.locator("[data-ui='midbar.master']").evaluate("e => e.classList.contains('master-down')")
+    n0 = len(mock.log)
+    page.locator("[data-ui='monitors.warn_output'] .mw-fix").click()
+    assert wait_for(lambda: abs(master_base(mock) - 1.0) < 1e-6)
+    assert [c for c in sent(mock, "set", n0) if c.get("path") == "comp/master" and c.get("value") == 1]
+    page.wait_for_function("document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=5000)
+    assert not page.locator("[data-ui='midbar.master']").evaluate("e => e.classList.contains('master-down')")
+# ---------------------------------------------------------------- "Get starter loops" (entheoloom.starter from the panel)
+
+
+
+def test_starter_button_is_wired_documented_and_routed():
+    js = (PANEL / "browser.js").read_text("utf-8")
+    assert "Get starter loops" in js and "/api/library/starter" in js
+    assert "entheoloom starter" in js                                       # the offline message names the command line way
+    assert "'Get starter loops'" in (PANEL / "help.js").read_text("utf-8")
+    design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
+    assert "`GET /api/library/starter" in design and "`POST /api/library/starter" in design
+    from stage import server as ss
+    routes = ss.StageServer.routes(ss.StageServer.__new__(ss.StageServer))
+    assert routes["/api/library/starter"][0] == "GET" and routes["/api/library/starter/start"][0] == "POST"
+
+
+def test_dev_server_starter_routes(fresh):
+    d = fresh()
+    p, mock = d["port"], d["mock"]
+    mock.starter_n, mock.starter_step = 3, 0.05
+    s = gj(p, "/api/library/starter")
+    assert s["state"] == "idle" and s["done"] == 0 and s["current"] is None
+    m = gj(p, "/api/library/starter?manifest=1")
+    assert m["clips"] == 3 and m["licence"] == "CC BY-SA 4.0" and m["mb"] > 0
+    n0 = len(mock.clips)
+    assert post(p, "/api/library/starter/start", {})[0] == 200
+    assert post(p, "/api/library/starter/start", {})[0] == 409            # one job at a time
+    assert wait_for(lambda: gj(p, "/api/library/starter")["state"] == "done", 5)
+    s = gj(p, "/api/library/starter")
+    assert s["done"] == s["total"] == 3 and len(s["installed"]) == 3 and len(mock.clips) == n0 + 3
+    mock.starter_offline = True
+    st, body, _ = get(p, "/api/library/starter?manifest=1")
+    assert st == 502 and json.loads(body)["offline"] is True
+
+
+def test_browser_empty_library_get_starter_loops(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    mock.clips.clear()
+    mock.starter_n, mock.starter_step = 4, 0.4
+    page, bad = open_panel(browser, d["url"])
+    note = page.locator("#browser .empty-note")
+    page.wait_for_function("document.querySelector('#browser .empty-note') && document.querySelector('#browser .empty-note').innerText.includes('No clips in the library yet')", timeout=8000)
+    big = note.get_by_role("button", name="Get starter loops")
+    assert big.count() == 1 and big.is_visible()
+    big.click()
+    dlg = page.locator(".dlg")
+    dlg.wait_for(timeout=5000)
+    text = dlg.inner_text()
+    assert "CC BY-SA 4.0" in text and "4 loops" in text and "Clips you already have are skipped" in text, text
+    assert re.search(r"\d+(\.\d+)? (MB|GB)", text), text
+    dlg.locator("[data-ok]").click()
+    strip = page.locator(".starter")
+    page.wait_for_function(r"document.querySelector('.starter') && /Downloading \d+ \/ 4: starter-/.test(document.querySelector('.starter').innerText)", timeout=6000)
+    page.wait_for_function("document.querySelector('.starter').innerText.includes('Starter loops: 4 added')", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#browser .lcard').length === 4", timeout=6000)
+    assert "Get starter loops" not in page.locator("#browser .lib-grid").inner_text()
+    hits = mock.hits["/api/library/starter"]
+    page.wait_for_timeout(2500)
+    assert mock.hits["/api/library/starter"] == hits, "polls only while a download runs"
+    assert strip.is_visible()
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_quick_dip_of_the_master_does_not_flash_the_warning(browser, fresh):
+    d = fresh()
+    port = d["port"]
+    page, bad = open_panel(browser, d["url"])
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.0)])
+    page.wait_for_timeout(250)
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.8)])
+    page.wait_for_timeout(900)
+    assert _out_warn(page) == ""
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_blackout_warns_and_restore_turns_it_off(browser, fresh):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.6)])
+    page, bad = open_panel(browser, d["url"])
+    black_button(page).click()
+    page.wait_for_function("document.querySelector('button.black').textContent === 'RESTORE'", timeout=3000)
+    page.wait_for_function("!document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=3000)
+    assert "BLACKOUT is on" in _out_warn(page)
+    n0 = len(mock.log)
+    page.locator("[data-ui='monitors.warn_output'] .mw-fix").click()
+    assert wait_for(lambda: sent(mock, "blackout", n0)) and sent(mock, "blackout", n0)[0]["op"] == "off"
+    assert wait_for(lambda: abs(master_base(mock) - 0.6) < 1e-6)
+    page.wait_for_function("document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=5000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_playing_clip_on_a_zero_opacity_layer_is_named_on_output(browser, fresh):
+    d = fresh()
+    port = d["port"]
+    page, bad = open_panel(browser, d["url"])
+    post(port, "/api/cmd", [dict(cmd="launch_cell", deck=0, layer=1, column=0, unit="now")])
+    page.wait_for_selector('.cell[data-l="1"][data-c="0"].playing', timeout=8000)
+    post(port, "/api/cmd", [dict(cmd="set", path="layer/1/opacity", value=0.0)])
+    page.wait_for_function("!document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=5000)
+    txt = _out_warn(page)
+    assert "Layer 2" in txt and "0% opacity" in txt
+    post(port, "/api/cmd", [dict(cmd="set", path="layer/1/opacity", value=1.0)])
+    page.wait_for_function("document.querySelector('[data-ui=\"monitors.warn_output\"]').hidden", timeout=5000)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_clip_cued_onto_a_hidden_layer_warns_on_preview_and_marks_the_cell(browser, fresh):
+    d = fresh()
+    port = d["port"]
+    page, bad = open_panel(browser, d["url"])
+    post(port, "/api/cmd", [dict(cmd="set", path="layer/2/opacity", value=0.0)])
+    cell_at(page, 2, 1).click()
+    page.wait_for_selector('.cell[data-l="2"][data-c="1"].cued.cue-hidden', timeout=5000)
+    page.wait_for_function("!document.querySelector('[data-ui=\"monitors.warn_preview\"]').hidden", timeout=5000)
+    assert "will not show after GO" in _prev_warn(page) and "Layer 3" in _prev_warn(page)
+    assert "will not show" in cell_at(page, 2, 1).get_attribute("data-warn")
+    # a cue on a visible layer brings no warning
+    page.keyboard.press("Escape")
+    post(port, "/api/cmd", [dict(cmd="set", path="layer/2/opacity", value=1.0)])
+    page.wait_for_timeout(450)
+    cell_at(page, 2, 1).click()
+    page.wait_for_selector('.cell[data-l="2"][data-c="1"].cued', timeout=5000)
+    page.wait_for_timeout(300)
+    assert _prev_warn(page) == "" and not cell_at(page, 2, 1).evaluate("e => e.classList.contains('cue-hidden')")
+    assert not bad, bad
+    page.close()
+
+
+def test_the_logo_is_in_the_panel_corner_and_the_tab_icon():
+    html = (PANEL / "index.html").read_text("utf-8")
+    assert 'src="/static/logo-96.png"' in html and 'alt="EntheoLoom"' in html
+    assert 'rel="icon" type="image/png" href="/static/logo-64.png"' in html
+    for n in ("logo-96.png", "logo-64.png"):
+        assert (PANEL / n).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    readme = (ROOT / "release" / "entheoloom" / "README.md").read_text("utf-8")
+    assert readme.lstrip().startswith("![EntheoLoom](docs/img/banner.jpg)")       # plain Markdown: the GitHub app drops HTML
+    assert (ROOT / "release" / "entheoloom" / "docs" / "img" / "banner.jpg").is_file()
+
+
+def test_dev_server_serves_the_logo(dev):
+    rq = urllib.request.Request(f"http://127.0.0.1:{dev['port']}/static/logo-96.png?k={TOKEN}")
+    with urllib.request.urlopen(rq) as r:
+        assert r.headers["Content-Type"] == "image/png" and r.read()[:4] == b"\x89PNG"
+def test_browser_starter_offline_says_how_to_get_them_and_filters_offer_the_button(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    mock.starter_offline = True
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser .lcard").first.wait_for(timeout=8000)           # a library with clips: the button is in Filters
+    page.get_by_role("button", name="Filters: length and sort order").click()
+    small = page.locator(".popover").get_by_role("button", name="Get starter loops")
+    assert small.count() == 1
+    small.click()
+    page.wait_for_function("document.querySelector('.starter') && document.querySelector('.starter').innerText.includes('Could not reach the starter pack')", timeout=6000)
+    text = page.locator(".starter").inner_text()
+    assert "Check the internet connection" in text and "entheoloom starter" in text
+    assert page.locator(".dlg").count() == 0
+    assert [b for b in bad if "/api/library/starter" not in b] == [], bad
+    page.close()
+
+
+def test_browser_two_quick_taps_on_autopilot_turn_it_on_then_off(browser, fresh):
+    # the button shows the new state at once; the second tap must follow what it shows, not the last live packet
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    n0 = len(mock.log)
+    ap.click()
+    ap.click()                                                     # before the live packet that says "on" can arrive
+    assert wait_for(lambda: len(sent(mock, "autopilot", n0)) >= 2)
+    assert [c.get("on") for c in sent(mock, "autopilot", n0)][:2] == [True, False]
+    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
+    assert not bad, bad
+    page.close()
