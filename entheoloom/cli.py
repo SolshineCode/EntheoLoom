@@ -303,6 +303,40 @@ def clip_row(slug, data):
                 tags=list(data.get("tags") or []))
 
 
+def cmd_starter(argv):
+    """Download the starter clips into the library (or list them with --list)."""
+    from . import starter as _st
+    lib = Path(play_option(argv, "--library", str(default_library())))
+    url = play_option(argv, "--url", _st.DEFAULT_URL)
+    only = [s for s in play_option(argv, "--only", "").split(",") if s] or None
+    try:
+        m = _st.read_manifest(url)
+    except (OSError, ValueError) as ex:
+        _say(f"Could not read the starter pack: {ex}")
+        return 1
+    if "--list" in argv:
+        _say(f"{len(m['clips'])} clips, {_st.total_mb(m):.0f} MB. Licence: {m.get('licence') or 'see the release page'}")
+        for c in m["clips"]:
+            _say(f"  {c['slug']:<44} {c['bytes'] / 1024 ** 2:6.1f} MB  {', '.join(c.get('tags') or [])}")
+        return 0
+    _say(f"Downloading up to {len(m['clips'])} clips ({_st.total_mb(m):.0f} MB) into {lib / 'clips'} ...")
+    try:
+        res = _st.install(url, lib, only=only, force="--force" in argv,
+                          progress=lambda slug, i, n: _say(f"  [{i}/{n}] {slug}"))
+    except (OSError, ValueError) as ex:
+        _say(f"Could not install the starter pack: {ex}")
+        return 1
+    n = len(res.installed)
+    _say(f"Installed {n} clip{'s' if n != 1 else ''}" + (f", {len(res.skipped)} already there" if res.skipped else "") + ".")
+    for slug, why in res.failed:
+        _say(f"  FAILED {slug}: {why}")
+    for slug in res.unknown:
+        _say(f"  not in the pack: {slug}")
+    if n:
+        _say("If Stage is open, press Rescan in the library to see them.")
+    return 1 if res.failed else 0
+
+
 def cmd_library(argv):
     lib = Path(play_option(argv, "--library", str(default_library())))
     as_json = "--json" in argv
@@ -601,6 +635,13 @@ COMMANDS = {
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
     "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library),
+    "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force]", "Download the free starter loops into the library.",
+                       cmd_starter,
+                       "About 1 GB of ready-made loops (Loop Studio looks, show recordings and video loops), CC BY-SA 4.0.\n"
+                       "Clips already in the library are skipped, so running it again only fetches what is missing.\n"
+                       "  --list            show what is in the pack without downloading\n"
+                       "  --only a,b        just these clips\n"
+                       "  --force           download again over clips you already have"),
     "preview": Command("Make loops", "entheoloom preview looks|effects [...]", "Render contact sheets of looks or of every effect.", cmd_preview,
                        "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
                        "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
