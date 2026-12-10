@@ -93,6 +93,8 @@ const TABLE = {
   fx_select: (c) => 'Make effect ' + n1(c.index) + ' of ' + (typeof c.target === 'string' ? pathWords(c.target).replace(/^the /, '') : 'a layer') + ' act on ' + q(c.kind),
   cue_column: (c) => 'Cue column ' + n1(c.column) + ' of deck ' + n1(c.deck) + ' in the preview',
   cue_cell: (c) => 'Cue the clip at ' + cellOf(c) + ' in the preview',
+  cue_only: (c) => 'Cue only the clip at ' + cellOf(c) + ': every other layer stops on GO',
+  uncue: (c) => 'Take layer ' + n1(c.layer) + ' out of the cue',
   go: (c) => 'Press GO' + unitWords(c.unit),
   cancel: () => 'Cancel the cue and anything waiting to launch',
   launch_cell: (c) => 'Launch the clip at ' + cellOf(c) + unitWords(c.unit || 'bar'),

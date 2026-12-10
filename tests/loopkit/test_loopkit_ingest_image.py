@@ -88,7 +88,7 @@ def clip_rgba(root, clip):
 
 @pytest.mark.parametrize("name,ok", [("a.png", True), ("A.PNG", True), ("a.JpEg", True), ("a.jpg", True),
                                      ("a.webp", True), ("a.tif", True), ("a.TIFF", True), ("a.bmp", True),
-                                     ("a.gif", False), ("a.mp4", False), ("a.mov", False), ("png", False)])
+                                     ("a.gif", True), ("a.mp4", False), ("a.mov", False), ("png", False)])
 def test_image_extension(name, ok):
     assert stills.has_image_extension(name) is ok
 

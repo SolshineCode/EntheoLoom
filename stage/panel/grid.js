@@ -11,7 +11,7 @@ import * as cb from './clipboard.js';
 import { columnUnitGroup } from './layer_opts.js';
 
 const UNIT_WORDS = { beat: 'beat', bar: 'bar', '4bars': '4 bars', phrase: 'phrase' };
-const legend = () => 'Orange: playing. Blue: cued, goes live on GO. Dashed orange: counting down to go live. White: selected. Dimmed row: not showing on the output. Tap a number to cue a column, tap a clip to cue it at once, double-tap launches it '
+const legend = () => 'Orange: playing. Blue: cued, goes live on GO. Dashed orange: counting down to go live. White: selected. Dimmed row: not showing on the output. Tap a number to cue a column, tap a clip to cue it (tap a cued clip again to un-cue it, Alt-tap to cue only that clip), double-tap launches it '
   + (S.ui.unit === 'now' || !UNIT_WORDS[S.ui.unit] ? 'now.' : 'on the next ' + UNIT_WORDS[S.ui.unit] + '.');
 const FX_TEXT = 'FX layer: affects everything below';
 let rootEl = null;
@@ -244,7 +244,13 @@ function cell(deck, l, c, slot) {
 }
 
 const cellTitle = (slot) => slot.name + (slot.clip.name && slot.clip.name !== slot.name ? ' (library name: ' + slot.clip.name + ')' : '')
-  + ', ' + slot.clip.beats + ' beats. Tap to cue it at once, double-tap to launch it, Shift-tap to pick several, drag to move it (Ctrl copies, Alt swaps), right-click or hold for more.';
+  + ', ' + slot.clip.beats + ' beats. Tap to cue it at once (tap again to un-cue), Alt-tap to cue only this clip, double-tap to launch it, Shift-tap to pick several, drag to move it (Ctrl copies, Alt swaps), right-click or hold for more.';
+
+// True when this cell is what layer l has cued (the live packet's transport.cued).
+function isCuedCell(deck, l, c) {
+  const q = S.live && S.live.transport && S.live.transport.cued && S.live.transport.cued[l];
+  return !!q && q[0] === deck && q[1] === c;
+}
 
 function cellClick(el, deck, l, c, slot, e) {
   if (justLongPressed(el)) return;
@@ -261,12 +267,20 @@ function cellClick(el, deck, l, c, slot, e) {
   if (!slot) { select(l, [deck, l, c]); return; }
   const key = l + ':' + c, now = performance.now();
   select(l, [deck, l, c]);
+  if (e && e.altKey) {                                            // Alt-tap: this clip is the whole next scene, every other layer stops on GO
+    lastTap.delete(key);
+    cmd({ cmd: 'cue_only', deck, layer: l, column: c });
+    return;
+  }
   if (lastTap.has(key) && now - lastTap.get(key) < 350) {
     // the second tap: the cell launches on its own launch step if it has one, else the column's, else the middle bar's (the
     // engine's launch_unit setting, so no unit is named here). The first tap has already cued it (cueing is only a preview),
     // and that cue is simply what the launch replaces.
     lastTap.delete(key);
     cmd(withTransition({ cmd: 'launch_cell', deck, layer: l, column: c }));
+  } else if (isCuedCell(deck, l, c)) {
+    lastTap.set(key, now);                                        // a quick second tap still launches it
+    cmd({ cmd: 'uncue', layer: l });                              // a later tap on a cued clip takes it out of the cue again
   } else {
     lastTap.set(key, now);
     cmd({ cmd: 'cue_cell', deck, layer: l, column: c });          // at once: no waiting to see whether a second tap follows
@@ -286,6 +300,8 @@ function openMenu(anchor, deck, l, c) {
   const group = (title, opts, cur, k) => h('div', { class: 'menu-group' }, h('span', { class: 'clabel', text: title }),
     h('div', { class: 'row-inline' }, opts.map(([v, lab]) => btn(lab, () => { cmd(o({ [k]: v })); closePopover(); }, v === cur ? 'on' : ''))));
   popover(anchor, h('div', { class: 'menu' },
+    slot ? btn('Cue only this clip', done(() => cmd({ cmd: 'cue_only', deck, layer: l, column: c })), '', { title: 'Make this clip the whole next scene: every other layer stops on GO (Alt-tap does the same)' }) : null,
+    isCuedCell(deck, l, c) ? btn('Take out of the cue', done(() => cmd({ cmd: 'uncue', layer: l })), '', { title: 'GO leaves this layer as it is' }) : null,
     slot ? btn('Copy', done(() => cb.copyCell(deck, l, c, true)), '', { title: 'Copy this clip with its name, controls, effects and sound settings' }) : null,
     slot ? btn('Copy clip only', done(() => cb.copyCell(deck, l, c, false)), '', { title: 'Copy just the clip, without its settings' }) : null,
     btn(many ? 'Paste into ' + targets.length + ' cells' : 'Paste', done(() => cb.pasteInto(targets)), '', { disabled: !S.cellClip, title: 'Paste the copied clip here' }),
@@ -384,6 +400,7 @@ export function updateGridLive() {
     else if (playing[s.l] && playing[s.l].name) text = 'Playing: ' + playing[s.l].name;
     else if (cued[s.l] && S.comp.decks[cued[s.l][0]] && S.comp.decks[cued[s.l][0]].slots[slotKey(s.l, cued[s.l][1])]) text = 'Cued: ' + S.comp.decks[cued[s.l][0]].slots[slotKey(s.l, cued[s.l][1])].name;
     else text = 'Nothing playing';
+    if (!fx && (t.cued_stops || []).includes(s.l) && playing[s.l]) text += ' · stops on GO';
     const muted = why[s.l] || '';
     if (muted) text = muted + ' · ' + text;
     if (text !== s.text) {

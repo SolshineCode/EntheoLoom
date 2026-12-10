@@ -1171,6 +1171,18 @@ def test_l7_cancel_really_clears_the_cue(env):
     assert env.live()["transport"]["cued"] == {} and env.live()["transport"]["pending"] is None
 
 
+def test_cue_only_and_uncue_reach_the_transport(env):
+    slot_cell(env, 0, 0)
+    slot_cell(env, 1, 0)
+    send(env, dict(cmd="cue_only", deck=0, layer=1, column=0))
+    t = env.live()["transport"]
+    assert t["cued"] == {"1": [0, 0]} and 0 in t["cued_stops"]
+    send(env, dict(cmd="uncue", layer=0))
+    t = env.live()["transport"]
+    assert t["cued"] == {"1": [0, 0]} and 0 not in t["cued_stops"]
+    assert errors(env) == []
+
+
 # ------------------------------------------------------------------ motions
 
 def test_motion_commands_reach_the_model_the_structure_the_values_and_the_plan(env):

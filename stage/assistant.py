@@ -113,6 +113,8 @@ COMMANDS = {
     # cueing and launching
     "cue_column": _e("transport", "arm a whole column in the preview", "deck column"),
     "cue_cell": _e("transport", "arm one cell in the preview", "deck layer column"),
+    "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
+    "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),

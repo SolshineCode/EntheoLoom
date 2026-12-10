@@ -56,7 +56,7 @@ const MAX_BATCH = 64;
 const MAX_AGE_MS = 3000;          // an edit older than this is never sent late
 
 // Timing-sensitive commands: a GO that arrives seconds late fires at the wrong moment, so these are never re-sent.
-export const PERFORMANCE = new Set(['go', 'launch_cell', 'cue_column', 'cue_cell', 'cancel', 'stop_layer', 'tap', 'resync', 'nudge']);
+export const PERFORMANCE = new Set(['go', 'launch_cell', 'cue_column', 'cue_cell', 'cue_only', 'uncue', 'cancel', 'stop_layer', 'tap', 'resync', 'nudge']);
 // Safe to send twice (the same value or the same settings again). Everything else (add, remove, move, undo, ...)
 // could be applied twice if the first POST reached the server and only the answer was lost, so it is not re-sent.
 const RETRY_OK = new Set(['set', 'driver_update', 'layer_set', 'layer_select', 'fx_set', 'fx_select', 'slot_opts', 'select', 'deck_select', 'deck_rename', 'bpm']);

@@ -19,7 +19,7 @@ import numpy as np
 
 from . import ingest_media as im
 
-IMAGE_EXTS = (".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+IMAGE_EXTS = (".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif")   # an animated GIF / WebP is routed as a video (still_info)
 DEFAULT_MAX_SIDE = 2048
 MAX_SIDE = 8192                 # the player accepts at most 8192 on a side
 MIN_SIDE = 4

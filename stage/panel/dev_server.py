@@ -65,7 +65,7 @@ def _live_registry():
 COLORS = ["none", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
 ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
-ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
+ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -331,6 +331,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             tr.cue_column(c.get("deck"), c.get("column"))
         elif name == "cue_cell":
             tr.cue_cell(c.get("deck"), c.get("layer"), c.get("column"))
+        elif name == "cue_only":
+            tr.cue_only(c.get("deck"), c.get("layer"), c.get("column"))
+        elif name == "uncue":
+            tr.uncue(c.get("layer"))
         elif name == "go":
             cued = tr.state()["cued"] if self.player.playing else None
             tr.launch_unit = self.launch_unit                    # as stage/engine.py: no unit = each cued cell resolves its own
@@ -937,7 +941,8 @@ class Handler(BaseHTTPRequestHandler):
         if size > 2 * 1024 ** 3:
             raise Reply(413, "that file is too large")
         refuse = None
-        if not name.lower().endswith((".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")):
+        if not name.lower().endswith((".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi",
+                                      ".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")):
             refuse = (415, "that kind of file cannot be imported")
         elif m.import_error:
             refuse = (m.import_error, "refused")

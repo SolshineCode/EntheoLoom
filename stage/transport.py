@@ -222,6 +222,27 @@ class Transport:
             self._cue_beat = self.beat
         self._cued[uid] = _Cell(deck, column, slot.uid if slot is not None else None)
 
+    def cue_only(self, deck, layer, column):
+        """Cue this one cell as the whole next scene: every other layer is cued to stop on GO, so only this clip is left.
+        Effect layers and layers set to ignore columns are left alone, as with a column cue."""
+        d = self._check_cell(deck, column)
+        layer = _index(layer, len(self.comp.layers), "layer")
+        if self.comp.layers[layer].fx_layer:
+            return
+        slot = d.slots.get((layer, column))
+        self._cued = {}
+        for i, l in enumerate(self.comp.layers):
+            if l.fx_layer or (i != layer and getattr(l, "ignore_column", False)):
+                continue
+            cell = _Cell(deck, column, slot.uid if (i == layer and slot is not None) else None)
+            cell.stop = i != layer
+            self._cued[l.uid] = cell
+        self._cue_beat = self.beat
+
+    def uncue(self, layer):
+        """Take one layer out of the cue (a cued clip or a cued stop): GO leaves that layer as it is."""
+        self._cued.pop(self._uid(layer), None)
+
     def cancel(self):
         """Drop the cue, the scheduled launches and commits, and every pending (NEXT) copy."""
         self._cued, self._pending, self._commits = {}, [], []
@@ -855,7 +876,7 @@ class Transport:
         comp.sync_pending_outputs()
         out = {}
         for uid, cell in self._cued.items():
-            if uid not in index_of:
+            if uid not in index_of or cell.stop:                            # a cued stop: the layer is left out below
                 continue
             i = index_of[uid]
             slot = self._slot(cell, i)
@@ -879,7 +900,11 @@ class Transport:
             play = st.cur if st is not None else None
             slot = self._slot(play, i) if play is not None else None
             pend_slot = comp.pending_slot(slot.uid) if slot is not None else None
-            if comp.pending_layer(layer.uid) is None and pend_slot is None:
+            cue = self._cued.get(layer.uid)
+            if cue is not None and cue.stop:
+                continue                                                    # a cued column leaves this layer empty: GO stops it
+            keeps = bool(self._cued) and slot is not None                   # something is cued and GO leaves this layer playing
+            if comp.pending_layer(layer.uid) is None and pend_slot is None and not keeps:
                 continue
             draws = [self._preview_draw(pend_slot or slot, play.position, play.mphase, sig)] if slot is not None else []
             out[i] = self._preview_layer(i, layer, draws, sig)

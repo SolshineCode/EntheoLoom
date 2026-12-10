@@ -1,4 +1,4 @@
-"""Import a video file into the loop library from the panel: a queue of jobs, each one `python -m loopkit.ingest`.
+"""Import a video or still image into the loop library from the panel: a queue of jobs, each one `python -m loopkit.ingest`.
 
 What it is: `Importer` keeps a short list of jobs. A job starts as "uploading" while the server streams the file to
 a temporary name this module chose, becomes "queued", then "running" while one subprocess runs the ingest tool, and
@@ -20,9 +20,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from loopkit import sidecar as _sc
+from loopkit.stills import IMAGE_EXTS
 
 ROOT = Path(__file__).resolve().parent.parent
-EXTENSIONS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+EXTENSIONS = VIDEO_EXTENSIONS + IMAGE_EXTS   # a still image becomes one clip (loopkit.ingest routes it by extension)
 BEAT_CHOICES = (1, 2, 4, 8, 16, 32)
 DEFAULT_BEATS = (4, 8, 16)
 CLOSURES = ("auto", "crossfade", "pingpong", "exact")

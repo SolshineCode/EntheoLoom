@@ -19,7 +19,7 @@ TOKEN = "panel-test-token"
 
 # Commands the contract defines: every Composition `_c_` handler in stage/model.py, plus the engine commands in
 # DESIGN.md ("Engine, server and panel (contract)") and `select` from the live packet's description.
-ENGINE_COMMANDS = ["undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync",
+ENGINE_COMMANDS = ["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync",
                    "nudge", "bpm", "half", "double", "slot_from_library", "show_save", "show_load", "show_new", "select",
                    "adjust_discard", "adjust_commit"]
 
@@ -1036,6 +1036,40 @@ def choose(page, *files):
 def start(page):
     page.locator(".imp-sheet").get_by_role("button", name="Start").click()
     page.wait_for_selector(".imp-sheet", state="detached")
+
+
+def test_add_video_takes_still_images_too():
+    from loopkit.stills import IMAGE_EXTS
+    js = (PANEL / "importer.js").read_text("utf-8")
+    accept = re.search(r"accept: '([^']+)'", js).group(1).split(",")
+    allowed = re.search(r"const IMAGES = \[([^\]]+)\]", js).group(1)
+    assert "...IMAGES" in re.search(r"const ALLOWED = \[([^\]]+)\]", js).group(1)
+    for e in IMAGE_EXTS:
+        assert e in accept, f"the file chooser does not offer {e}"
+        assert f"'{e}'" in allowed, f"a dropped {e} file would be skipped"
+    assert "video/*" in accept
+    assert "Add video or image" in js
+    assert "image" in (PANEL / "help.js").read_text("utf-8").split("'Add video'", 1)[1].split("\n", 1)[0]
+    assert "image" in (PANEL / "browser.js").read_text("utf-8").split("No clips in the library yet", 1)[1].split("\n", 1)[0]
+
+
+def test_browser_add_image_sends_one_length_and_no_closure(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    choose(page, {"name": "Buddha.png", "mimeType": "image/png", "buffer": b"p" * 2000})
+    sheet = page.locator(".imp-sheet")
+    assert sheet.get_attribute("aria-label") == "Add video or image"
+    assert sheet.locator("input[aria-label='Name']").input_value() == "Buddha"
+    assert sheet.locator("button.toggle").count() == 0 and sheet.locator("select[aria-label='Loop closure']").count() == 0
+    assert "one clip" in sheet.inner_text()
+    start(page)
+    assert wait_for(lambda: mock.import_log and mock.imports and mock.imports[-1]["state"] == "done")
+    log = mock.import_log[-1]
+    assert log["filename"] == "Buddha.png" and log["query"]["beats"] == "4" and "closure" not in log["query"], log
+    page.wait_for_function("document.querySelector('.imports').innerText.includes('Done')", timeout=6000)
+    assert not bad, bad
+    page.close()
 
 
 def test_browser_add_video_uploads_shows_progress_states_and_new_clips(browser, fresh):
@@ -5282,3 +5316,11 @@ def test_browser_a_clips_own_launch_step_applies_to_double_tap_and_go(browser, f
     assert wait_for(lambda: any(p["unit"] == "4bars" for p in mock.transport.state()["pending_all"])), (mock.transport.state(), mock.log[n1:])
     assert bad == [], bad
     page.close()
+
+
+def test_grid_can_cue_only_one_clip_and_take_a_layer_out_of_the_cue():
+    js = (PANEL / "grid.js").read_text(encoding="utf-8")
+    assert "cmd: 'cue_only'" in js and "e.altKey" in js and "'Cue only this clip'" in js
+    assert "cmd: 'uncue'" in js and "'Take out of the cue'" in js and "stops on GO" in js
+    api = (PANEL / "api.js").read_text(encoding="utf-8")
+    assert "'cue_only'" in api and "'uncue'" in api          # performance commands: never refused while adjusting NEXT

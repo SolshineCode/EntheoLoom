@@ -519,6 +519,12 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_cue_cell(self, cid, c, ts):
         self.transport.cue_cell(c.get("deck"), c.get("layer"), c.get("column"))
 
+    def _cmd_cue_only(self, cid, c, ts):
+        self.transport.cue_only(c.get("deck"), c.get("layer"), c.get("column"))
+
+    def _cmd_uncue(self, cid, c, ts):
+        self.transport.uncue(c.get("layer"))
+
     def _cmd_go(self, cid, c, ts):
         """GO: launches what is cued (if anything) on `unit`, else the launch unit setting, and also releases a held
         timeline section when the timeline is playing and holding."""
@@ -1197,7 +1203,7 @@ class Engine(TimelineMixin, LooksMixin):
             fps=_r(self._fps, 1))
 
 
-_ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "go", "cancel", "launch_cell", "stop_layer", "tap",
+_ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator"])

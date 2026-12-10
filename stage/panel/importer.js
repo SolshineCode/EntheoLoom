@@ -1,16 +1,19 @@
-// "Add video": the choose-files sheet, the uploads (XMLHttpRequest, for progress) and the import job list.
-// The server cuts a video into loops; this file only sends it and shows what the server says.
+// "Add video or image": the choose-files sheet, the uploads (XMLHttpRequest, for progress) and the import job list.
+// The server cuts a video into loops, or makes a still image one clip; this file only sends it and shows what the server says.
 import { h, btn, plural } from './ui.js';
 import { TOKEN, getJson, postJson } from './api.js';
 
-const ALLOWED = ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'];
+const VIDEOS = ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'];
+const IMAGES = ['.png', '.webp', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp', '.gif'];      // loopkit.stills.IMAGE_EXTS
+const ALLOWED = [...VIDEOS, ...IMAGES];
 const SUGGEST = ['veo', 'engine', 'phone'];
 const LENGTHS = [4, 8, 16];
 const CLOSURES = [['auto', 'Auto'], ['crossfade', 'Crossfade'], ['pingpong', 'Bounce (ping-pong)'], ['exact', 'None']];
 const MAX_TAGS = 8;
 const ext = (name) => { const i = name.lastIndexOf('.'); return i < 0 ? '' : name.slice(i).toLowerCase(); };
 const stripExt = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(0, i) : name; };
-const isVideo = (f) => ALLOWED.includes(ext(f.name)) || (f.type || '').startsWith('video/');
+const isStill = (f) => IMAGES.includes(ext(f.name));
+const isMedia = (f) => ALLOWED.includes(ext(f.name)) || (f.type || '').startsWith('video/');
 const hasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
 
 let hooks = { onDone() {}, arm() {} };
@@ -25,22 +28,22 @@ export const importSheetOpen = () => !!overlay;
 export function closeImportSheet() { if (overlay) { overlay.remove(); overlay = null; } }
 
 const FRIENDLY = {
-  413: 'That video is too big. The limit is 2 GB.',
-  415: 'Stage cannot read that kind of file. Use .mp4, .mov, .m4v, .mkv, .webm or .avi.',
+  413: 'That file is too big. The limit is 2 GB.',
+  415: 'Stage cannot read that kind of file. Use a video (.mp4, .mov, .m4v, .mkv, .webm, .avi) or an image or GIF (.png, .webp, .jpg, .tif, .bmp, .gif).',
   429: 'Too many videos are waiting. Try again when some have finished.',
-  507: 'The computer has no room left for this video. Free some disk space and add it again.',
+  507: 'The computer has no room left for this file. Free some disk space and add it again.',
 };
 const friendly = (status) => FRIENDLY[status] || ('The server refused the upload (code ' + status + ').');
-const LOST = 'Connection lost. The video was not sent. Add it again when the connection is back.';
+const LOST = 'Connection lost. The file was not sent. Add it again when the connection is back.';
 
 // ---------------------------------------------------------------- building the pieces (the library pane places them)
 export function createImporter(h2) {
   hooks = h2;
-  const input = h('input', { type: 'file', multiple: true, accept: 'video/*,.mkv,.avi,.m4v', class: 'filein', 'aria-label': 'Choose video files', hidden: true });
+  const input = h('input', { type: 'file', multiple: true, accept: 'video/*,.mkv,.avi,.m4v,.png,.webp,.jpg,.jpeg,.tif,.tiff,.bmp,.gif', class: 'filein', 'aria-label': 'Choose video or image files', hidden: true });
   input.addEventListener('change', () => { const files = [...input.files]; input.value = ''; if (files.length) openSheet(files); });
-  const button = btn('Add video', () => input.click(), 'primary', { 'aria-label': 'Add a video' });
+  const button = btn('Add video or image', () => input.click(), 'primary', { 'aria-label': 'Add a video or image' });
   statusEl = h('div', { class: 'imp-status dim', role: 'status', hidden: true });
-  listBox = h('div', { class: 'imports', 'aria-label': 'Video imports' });
+  listBox = h('div', { class: 'imports', 'aria-label': 'Imports' });
   listBox.addEventListener('click', onListClick);
   window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });      // a file dropped off target must not open in the tab
   window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
@@ -49,7 +52,7 @@ export function createImporter(h2) {
   return { button, input, statusEl, listBox };
 }
 
-// Dropping video files from the desktop onto `root` (while `active()`): a highlight, then the sheet. Anything that is not
+// Dropping video or image files from the desktop onto `root` (while `active()`): a highlight, then the sheet. Anything that is not
 // a file (a library clip being dragged to the grid) is left alone.
 export function attachDrop(root, active) {
   let depth = 0;
@@ -62,10 +65,10 @@ export function attachDrop(root, active) {
     e.preventDefault();
     off();
     const files = [...e.dataTransfer.files];
-    const videos = files.filter(isVideo);
-    if (!videos.length) { say('Those are not videos. Drop .mp4, .mov, .m4v, .mkv, .webm or .avi files.'); return; }
-    if (videos.length < files.length) say('Skipped ' + plural(files.length - videos.length, 'file') + ' that ' + (files.length - videos.length === 1 ? 'is' : 'are') + ' not video.');
-    openSheet(videos);
+    const media = files.filter(isMedia);
+    if (!media.length) { say('Those are not videos or images. Drop .mp4, .mov, .m4v, .mkv, .webm, .avi, .png, .webp, .jpg, .tif, .bmp or .gif files.'); return; }
+    if (media.length < files.length) say('Skipped ' + plural(files.length - media.length, 'file') + ' that ' + (files.length - media.length === 1 ? 'is' : 'are') + ' not a video or image.');
+    openSheet(media);
   });
 }
 
@@ -75,12 +78,13 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: 120, closure: 'auto' }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: 120, closure: 'auto' }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
     for (const it of items) {
-      if (!it.name.trim()) return fail(err, 'Every video needs a name.');
+      if (!it.name.trim()) return fail(err, 'Every file needs a name.');
+      if (it.still) continue;                                   // a still image is one clip: no lengths, tempo or closure to check
       if (!it.lengths.size) return fail(err, 'Pick at least one loop length for ' + it.file.name + '.');
       if (!(it.bpm >= 20 && it.bpm <= 300)) return fail(err, 'The tempo must be between 20 and 300.');
     }
@@ -88,18 +92,21 @@ function openSheet(files) {
       const q = new URLSearchParams();
       q.set('name', it.name.trim());
       if (it.tags.length) q.set('tags', it.tags.join(','));
-      q.set('beats', [...it.lengths].sort((a, b) => a - b).join(','));
-      q.set('bpm', String(it.bpm));
-      q.set('closure', it.closure);
+      if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
+      else {
+        q.set('beats', [...it.lengths].sort((a, b) => a - b).join(','));
+        q.set('bpm', String(it.bpm));
+        q.set('closure', it.closure);
+      }
       uploads.push({ id: ++upN, file: it.file, q: q.toString(), state: 'waiting', pct: 0, xhr: null, error: null });
     }
     closeImportSheet();
     render();
     pump();
   };
-  const sheet = h('div', { class: 'imp-sheet', role: 'dialog', 'aria-label': 'Add video' },
-    h('div', { class: 'drv-head' }, h('h2', { text: 'Add video' }), btn('Cancel', closeImportSheet)),
-    h('p', { class: 'dim', text: 'Loops are cut to whole beats at this tempo; Stage stretches them to the live tempo.' }),
+  const sheet = h('div', { class: 'imp-sheet', role: 'dialog', 'aria-label': 'Add video or image' },
+    h('div', { class: 'drv-head' }, h('h2', { text: 'Add video or image' }), btn('Cancel', closeImportSheet)),
+    items.some((it) => !it.still) ? h('p', { class: 'dim', text: 'Loops are cut to whole beats at this tempo; Stage stretches them to the live tempo.' }) : null,
     rows, err,
     h('div', { class: 'row-inline' }, btn('Start', start, 'primary'), btn('Cancel', closeImportSheet)));
   overlay = h('div', { class: 'imp-overlay' }, sheet);
@@ -138,10 +145,14 @@ function itemRow(it) {
   bpm.addEventListener('input', () => { it.bpm = Number(bpm.value); });
   const closure = h('select', { class: 'sel', 'aria-label': 'Loop closure' }, CLOSURES.map(([v, l]) => h('option', { value: v, text: l })));
   closure.addEventListener('change', () => { it.closure = closure.value; });
-  return h('div', { class: 'imp-item' },
-    h('strong', { class: 'imp-file', text: it.file.name }),
+  const head = [h('strong', { class: 'imp-file', text: it.file.name }),
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
-    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tags' }), tagIn, chips),
+    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tags' }), tagIn, chips)];
+  if (it.still) {
+    return h('div', { class: 'imp-item' }, ...head,
+      h('p', { class: 'dim', text: 'A still image becomes one clip that holds its picture. Transparency is kept. An animated GIF becomes a moving loop.' }));
+  }
+  return h('div', { class: 'imp-item' }, ...head,
     h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Loop lengths' }), lengths),
     h('div', { class: 'two' },
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tempo to cut at (BPM)' }), bpm),
