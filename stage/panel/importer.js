@@ -10,6 +10,17 @@ const SUGGEST = ['veo', 'engine', 'phone'];
 const LENGTHS = [4, 8, 16];
 const CLOSURES = [['auto', 'Auto'], ['crossfade', 'Crossfade'], ['pingpong', 'Bounce (ping-pong)'], ['exact', 'None']];
 const MAX_TAGS = 8;
+// Where the file is from (loopkit.sidecar.ORIGINS): written into the clip so public starter packs only take what may be shared.
+const ORIGINS = [['made', 'I made it'], ['owned', 'I own it or have rights'], ['external', 'From somewhere else']];
+const DEFAULT_ORIGIN = 'external';                     // the safe default: not shareable until the user says otherwise
+const ORIGIN_KEY = 'stage.import.origin';
+const MAX_CREDIT = 200;                                // loopkit.sidecar.MAX_CREDIT
+const lastOrigin = () => {
+  let v = null;
+  try { v = localStorage.getItem(ORIGIN_KEY); } catch { /* storage blocked: the default */ }
+  return ORIGINS.some(([o]) => o === v) ? v : DEFAULT_ORIGIN;
+};
+const rememberOrigin = (v) => { try { localStorage.setItem(ORIGIN_KEY, v); } catch { /* storage blocked: not remembered */ } };
 const ext = (name) => { const i = name.lastIndexOf('.'); return i < 0 ? '' : name.slice(i).toLowerCase(); };
 const stripExt = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(0, i) : name; };
 const isStill = (f) => IMAGES.includes(ext(f.name));
@@ -78,7 +89,7 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: 120, closure: 'auto' }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: 120, closure: 'auto', origin: lastOrigin(), credit: '' }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
@@ -92,6 +103,8 @@ function openSheet(files) {
       const q = new URLSearchParams();
       q.set('name', it.name.trim());
       if (it.tags.length) q.set('tags', it.tags.join(','));
+      q.set('origin', it.origin);
+      if (it.credit.trim()) q.set('credit', it.credit.trim().slice(0, MAX_CREDIT));
       if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
       else {
         q.set('beats', [...it.lengths].sort((a, b) => a - b).join(','));
@@ -145,9 +158,19 @@ function itemRow(it) {
   bpm.addEventListener('input', () => { it.bpm = Number(bpm.value); });
   const closure = h('select', { class: 'sel', 'aria-label': 'Loop closure' }, CLOSURES.map(([v, l]) => h('option', { value: v, text: l })));
   closure.addEventListener('change', () => { it.closure = closure.value; });
+  const origin = h('select', { class: 'sel', 'aria-label': 'Where is this from?' },
+    ORIGINS.map(([v, l]) => h('option', { value: v, text: l })));
+  origin.value = it.origin;
+  origin.addEventListener('change', () => { it.origin = origin.value; rememberOrigin(origin.value); });
+  const credit = h('input', { type: 'text', class: 'txt', maxlength: MAX_CREDIT, 'aria-label': 'Credit / source',
+    placeholder: 'Optional: artist name or a link' });
+  credit.addEventListener('input', () => { it.credit = credit.value; });
   const head = [h('strong', { class: 'imp-file', text: it.file.name }),
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
-    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tags' }), tagIn, chips)];
+    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tags' }), tagIn, chips),
+    h('div', { class: 'two' },
+      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Where is this from?' }), origin),
+      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Credit / source' }), credit))];
   if (it.still) {
     return h('div', { class: 'imp-item' }, ...head,
       h('p', { class: 'dim', text: 'A still image becomes one clip that holds its picture. Transparency is kept. An animated GIF becomes a moving loop.' }));

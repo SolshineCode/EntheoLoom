@@ -337,8 +337,45 @@ def cmd_starter(argv):
     return 1 if res.failed else 0
 
 
+def set_origin(lib, argv):
+    """`entheoloom library --set-origin SLUG made|owned|external [--credit TEXT]`: record where a clip came from."""
+    from loopkit import library as _lib
+    from loopkit import sidecar as _sc
+    i = next(i for i, a in enumerate(argv) if a == "--set-origin" or a.startswith("--set-origin="))
+    rest = argv[i + 1:]
+    if argv[i] == "--set-origin":
+        slug, rest = (rest[0] if rest else ""), rest[1:]
+    else:
+        slug = argv[i].split("=", 1)[1]
+    origin = rest[0] if rest else None
+    if origin not in _sc.ORIGINS:
+        _err(f"Say where the clip is from: made, owned or external (got {origin!r}).")
+        _err("  entheoloom library --set-origin SLUG made|owned|external [--credit TEXT]")
+        return 2
+    try:
+        _lib.check_slug(slug)
+        side = next(iter(sorted((lib / _lib.CLIPS_DIR / slug).glob("*.loop.json"))), None)
+    except (ValueError, OSError):
+        side = None
+    if side is None:
+        _err(f"There is no clip called {slug!r} in {lib}. Run:  entheoloom library")
+        return 2
+    credit = play_option(argv, "--credit", None)
+    try:
+        data = _sc.set_origin(_sc.load(side), origin, credit)
+        _sc.save(side, data)
+    except ValueError as e:
+        _err(f"Could not change {slug}: {e}")
+        return 2
+    cr = data["provenance"].get("credit")
+    _say(f"{slug}: origin {origin}" + (f", credit {cr!r}" if cr else ""))
+    return 0
+
+
 def cmd_library(argv):
     lib = Path(play_option(argv, "--library", str(default_library())))
+    if _has_option(argv, "--set-origin"):
+        return set_origin(lib, argv)
     as_json = "--json" in argv
     if not lib.is_dir():
         if as_json:
@@ -634,7 +671,9 @@ COMMANDS = {
     "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
-    "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library),
+    "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library,
+                       "  --set-origin SLUG made|owned|external [--credit TEXT]\n"
+                       "      record where a clip came from (only made and owned clips go into public starter packs)"),
     "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force]", "Download the free starter loops into the library.",
                        cmd_starter,
                        "About 1 GB of ready-made loops (Loop Studio looks, show recordings and video loops), CC BY-SA 4.0.\n"

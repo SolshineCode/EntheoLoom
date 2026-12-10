@@ -108,6 +108,20 @@ def parse_bpm(text):
     return min(max(v, 20.0), 400.0)
 
 
+def parse_origin(text):
+    """Where the file is from: made, owned or external; empty or absent is None (unknown). Else ValueError."""
+    if text is None or str(text) == "":
+        return None
+    if text not in _sc.ORIGINS:
+        raise ValueError(f"origin must be one of {', '.join(_sc.ORIGINS)}")
+    return text
+
+
+def clean_credit(text):
+    """A credit or source line (artist or URL): one line, at most 200 characters (loopkit.sidecar.clean_credit)."""
+    return _sc.clean_credit(text if isinstance(text, str) else "")
+
+
 def parse_closure(text):
     if text is None or str(text).strip() == "":
         return "auto"
@@ -117,9 +131,10 @@ def parse_closure(text):
 
 
 class _Job:
-    def __init__(self, jid, filename, name, tags, beats, bpm, closure):
+    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit=""):
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
+        self.origin, self.credit = origin, credit
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
         self.t0, self.t1 = time.monotonic(), None
@@ -172,12 +187,13 @@ class Importer:
                 pass
 
     # ------------------------------------------------------------------ jobs
-    def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None):
+    def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None):
         """Register an upload in progress and return its job id. Raises QueueFull and ValueError."""
         filename = clean_filename(filename)
         if extension_of(filename) is None:
             raise ValueError("unsupported file type")
-        clean = (clean_name(name, filename), clean_tag_list(tags), parse_beats(beats), parse_bpm(bpm), parse_closure(closure))
+        clean = (clean_name(name, filename), clean_tag_list(tags), parse_beats(beats), parse_bpm(bpm), parse_closure(closure),
+                 parse_origin(origin), clean_credit(credit))
         with self._cond:
             waiting = sum(1 for j in self._jobs.values() if j.state in ("uploading", "queued"))
             if waiting >= self.max_waiting:
@@ -208,9 +224,9 @@ class Importer:
                 job.error = error
                 self._finish(job, "failed")
 
-    def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None):
+    def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None):
         """Queue a file that is already on disk. Returns the job id."""
-        jid = self.begin(filename, name, tags, beats, bpm, closure)
+        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit)
         self.queue(jid, path)
         return jid
 
@@ -302,6 +318,10 @@ class Importer:
                 f"--name={job.name}"]
         argv += [f"--tag={t}" for t in job.tags]
         argv += ["--beats", ",".join(map(str, job.beats)), "--bpm", repr(job.bpm), "--closure", job.closure]
+        if job.origin:
+            argv.append(f"--origin={job.origin}")
+        if job.credit:
+            argv.append(f"--credit={job.credit}")    # glued to its option: a credit starting with '-' stays a value
         return argv
 
     def _run(self, job):

@@ -14,7 +14,8 @@ the raw window, before any closure, and a recommended closure: "exact" if the ra
 
 Blending is done in linear light (sRGB decoded, mixed, encoded again). Mixing sRGB values directly darkens the
 middle of a dissolve; the linear mix keeps mid-fade brightness, which matters on a projector. This treats the
-decoded frames as sRGB, which is close to right for bt709 video. Inputs are never modified.
+decoded frames as sRGB, which is close to right for bt709 video. Inputs are never modified. Frames may also be
+(N, H, W, 4) straight RGBA: alpha then mixes linearly and colour is mixed weighted by alpha (see blend).
 """
 from fractions import Fraction
 from typing import Callable, Iterator, List, NamedTuple, Optional, Sequence
@@ -145,15 +146,35 @@ def _to_srgb8(lin: np.ndarray) -> np.ndarray:
     return np.clip(np.rint(s * 255.0), 0, 255).astype(np.uint8)
 
 
-def blend(a: np.ndarray, b: np.ndarray, w: np.ndarray) -> np.ndarray:
-    """(1 - w) * a + w * b per frame in linear light. a, b are (N, H, W, 3) uint8, w is (N,)."""
+def _blend_rgba(a: np.ndarray, b: np.ndarray, wi: float) -> np.ndarray:
+    """One straight-alpha RGBA frame mix: alpha mixes linearly, colour is mixed premultiplied (in linear light) and
+    divided back out, so the colour hiding under a transparent pixel never shows. Where both are fully transparent
+    the colour is the plain mix."""
+    aa = a[..., 3:4].astype(np.float32) / 255.0 * (1.0 - wi)
+    ab = b[..., 3:4].astype(np.float32) / 255.0 * wi
+    al = aa + ab
+    la, lb = _TO_LIN[a[..., :3]], _TO_LIN[b[..., :3]]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        col = np.where(al > 0, (la * aa + lb * ab) / np.where(al > 0, al, 1.0), la * (1.0 - wi) + lb * wi)
     out = np.empty(a.shape, np.uint8)
+    out[..., :3] = _to_srgb8(col)
+    out[..., 3] = np.clip(np.rint(al[..., 0] * 255.0), 0, 255).astype(np.uint8)
+    return out
+
+
+def blend(a: np.ndarray, b: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """(1 - w) * a + w * b per frame in linear light. a, b are (N, H, W, 3) uint8 RGB or (N, H, W, 4) straight
+    RGBA (see _blend_rgba), w is (N,)."""
+    out = np.empty(a.shape, np.uint8)
+    rgba = a.shape[-1] == 4
     for i in range(len(a)):
         wi = float(w[i])
         if wi <= 0.0:
             out[i] = a[i]
         elif wi >= 1.0:
             out[i] = b[i]
+        elif rgba:
+            out[i] = _blend_rgba(a[i], b[i], wi)
         else:
             out[i] = _to_srgb8(_TO_LIN[a[i]] * (1.0 - wi) + _TO_LIN[b[i]] * wi)
     return out

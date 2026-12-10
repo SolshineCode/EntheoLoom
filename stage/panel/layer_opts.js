@@ -76,7 +76,8 @@ export function autopilotButton() {
     title: 'AUTOPILOT: when on, each layer with an autopilot setting launches its next clip by itself when the playing one has run its time. Off at every start.' },
   h('span', { text: 'AUTO' }), h('span', { text: 'PILOT' }));
   apBtn.addEventListener('click', () => {
-    const on_ = !(S.live && S.live.autopilot && S.live.autopilot.on);
+    // flip what the button SHOWS (it lights at once, before the live packet confirms), so a quick second tap turns it off
+    const on_ = apBtn.getAttribute('aria-pressed') !== 'true';
     apWant = on_; apSentAt = performance.now();
     paintAutopilot();
     cmd({ cmd: 'autopilot', on: on_ });

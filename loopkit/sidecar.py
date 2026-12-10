@@ -45,6 +45,8 @@ _METRIC = re.compile(r"[a-z0-9_]{1,32}")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 _PROV_STR = ("program", "preset", "code_version", "source_hash", "source_name", "closure_detail")
 _PROV_OBJ = ("extra", "cutout", "control_maps")
+ORIGINS = ("made", "owned", "external")   # provenance.origin; absent means unknown. Each is also the clip's tag.
+MAX_CREDIT = 200
 
 
 def _num(v: Any) -> bool:
@@ -132,6 +134,63 @@ def _maps(v: Any) -> dict:
     return out
 
 
+def clean_credit(text: Any) -> str:
+    """A credit or source line (an artist name or a URL): control characters become spaces, whitespace collapsed,
+    at most MAX_CREDIT characters. Anything that is not text gives ""."""
+    if not isinstance(text, str):
+        return ""
+    t = "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in text)
+    return " ".join(t.split())[:MAX_CREDIT].strip()
+
+
+def check_origin(origin: Any) -> str:
+    """One of ORIGINS, or ValueError naming them."""
+    if origin not in ORIGINS:
+        raise ValueError(f"origin must be one of {', '.join(ORIGINS)}, got {origin!r}")
+    return origin
+
+
+def origin_of(data: dict) -> Optional[str]:
+    """provenance.origin of a sidecar dict, None when unknown."""
+    p = data.get("provenance") if isinstance(data, dict) else None
+    o = p.get("origin") if isinstance(p, dict) else None
+    return o if o in ORIGINS else None
+
+
+def origin_fields(origin: Optional[str], credit: Optional[str] = None) -> dict:
+    """The provenance keys for an origin (checked) and a credit (cleaned); {} for neither."""
+    out = {}
+    if origin is not None:
+        out["origin"] = check_origin(origin)
+    cr = clean_credit(credit)
+    if cr:
+        out["credit"] = cr
+    return out
+
+
+def with_origin_tag(tags: list, origin: Optional[str]) -> list:
+    """tags without any origin tag, with `origin` (when given) first, so the tag cap can never drop it."""
+    return ([origin] if origin else []) + [t for t in tags if t not in ORIGINS]
+
+
+def set_origin(data: dict, origin: str, credit: Optional[str] = None) -> dict:
+    """A validated copy of a sidecar with provenance.origin set and exactly one origin tag. credit None keeps the
+    current credit, "" removes it, any other text replaces it. Raises ValueError for an unknown origin."""
+    check_origin(origin)
+    out = validate(data)
+    prov = dict(out["provenance"])
+    prov["origin"] = origin
+    if credit is not None:
+        cr = clean_credit(credit)
+        if cr:
+            prov["credit"] = cr
+        else:
+            prov.pop("credit", None)
+    out["provenance"] = prov
+    out["tags"] = with_origin_tag(out["tags"], origin)
+    return validate(out)
+
+
 def _prov(v: Any) -> dict:
     v = v if isinstance(v, dict) else {}
     out: dict = {k: (v[k] if isinstance(v.get(k), str) and len(v[k]) <= MAX_STR else None) for k in _PROV_STR}
@@ -143,6 +202,12 @@ def _prov(v: Any) -> dict:
     except (TypeError, ValueError):
         c = None
     out["created"] = c
+    # where the clip came from: only a known origin and a non-empty credit are kept, absent stays absent (unknown)
+    if v.get("origin") in ORIGINS:
+        out["origin"] = v["origin"]
+    cr = clean_credit(v.get("credit")) if isinstance(v.get("credit"), str) else ""
+    if cr:
+        out["credit"] = cr
     # free-form objects kept only if plain JSON: "extra" (producer data such as a scene name and engine parameters),
     # "cutout" (how background removal was done) and "control_maps" (per map: the model and settings that made it)
     for key in _PROV_OBJ:

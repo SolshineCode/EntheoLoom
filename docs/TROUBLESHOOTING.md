@@ -1,0 +1,144 @@
+# Troubleshooting
+
+Each section lists what you see, why it happens and what to do. New to EntheoLoom? Start with
+[WALKTHROUGH.md](WALKTHROUGH.md).
+
+Two commands answer most questions:
+
+- `entheoloom doctor` checks Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture,
+  and says what to do about anything missing.
+- `entheoloom devices` lists your displays (with the numbers `--monitor` uses), sound devices and MIDI ports.
+
+Also watch the console Stage runs in. Problems are printed there as lines starting with `[stage]`.
+
+## The projector or output is black
+
+The panel flags most of these on its own: a red bar on OUTPUT says why, with a button to fix it. Check in this order.
+
+| Cause | How to tell | Fix |
+|---|---|---|
+| Master is at 0 | Red bar "MASTER is at 0: the audience sees nothing." The Master fader has a red outline. | Press **Raise master**, or drag Master up. |
+| BLACKOUT is on | Red bar "BLACKOUT is on: the audience sees nothing." The button reads RESTORE. | Press **Restore** on the bar, or RESTORE in the middle bar (Shift+B in the panel, B in the output window). |
+| The playing layer is at 0% opacity | Red bar "... plays on Layer N, which is at 0% opacity: it does not show." The row is dimmed. | Drag that layer's opacity fader up. |
+| The layer is bypassed | The bar says "is bypassed". **B** is lit on the layer strip. | Press **B** again. |
+| Another layer is soloed | The bar says "is hidden by a solo". **S** is lit on another layer. | Press **S** on the soloed layer, or solo this one too. |
+| The crossfader is on the other side | The bar says "is on side A with the crossfader at B" (or the reverse). | Move the **A / B** fader, or set the layer's side button to **A B** (both). |
+| Nothing is playing | OUTPUT shows nothing and no cell is orange. The GO button says "nothing cued". | Cue a clip and press GO. See [Cue, then GO](WALKTHROUGH.md#6-cue-then-go). |
+| FREEZE is on | The picture does not move. FREEZE is lit. | Press FREEZE again (or F in the output window). |
+| The output is on the wrong display | The panel's OUTPUT monitor shows a picture, but the projector does not. | Run `entheoloom devices`, then restart with the projector's number: `entheoloom --monitor 1`. |
+| The window is on the wrong screen | You ran with `--windowed`, or the remembered display is not connected (Stage then opens a window on the main display and prints a line). | Drag the window to the projector, or restart with `--monitor N`. `--windowed` forgets a remembered display. |
+| A clip file is missing or broken | The grid cell of that clip gets a warning mark with the reason. | Fix or re-import the clip. Set a fallback loop (a loop's **⋮** menu, **Use as fallback when a clip fails**) so a broken clip shows something instead of black. |
+
+The panel cannot judge a control that follows the sound. If Master or a layer's opacity has a **Sound** source on it,
+check that the music is reaching Stage (see [Nothing reacts to the music](#nothing-reacts-to-the-music)). A Master that
+follows the sound can also keep BLACKOUT from going fully dark: the panel says so.
+
+## A clip doesn't show when I cue it
+
+Cueing is only a preview. The clip shows in PREVIEW, not on the output, until you press **GO** (or Space). Then:
+
+- **Launch on waits.** With Launch on set to Next bar or Next phrase, GO lands on the next bar or phrase. The cell shows
+  a dashed orange border and the beats left. Press **NOW** (or Shift+Space, or hold GO) to launch at once.
+- **The layer will not show.** If PREVIEW has an amber bar ("... is cued on Layer N, which is at 0% opacity: it will not
+  show after GO") and the cell has a **! hidden layer** badge, the layer is at 0%, bypassed, soloed out or on the far
+  side of the crossfader. Fix it as in the table above.
+- **You tapped it twice.** A tap on a cued clip takes it out of the cue. Tap it once more.
+- **It was cancelled.** CANCEL and Esc drop the whole cue.
+- **A layer above covers it.** Higher layers draw on top. Lower their opacity, change their **Blend** (Add lets the
+  layers below show through), or stop them with **X**.
+
+## Only one of two clips shows
+
+- **One layer is at 0% opacity.** The two clips are on two layers and one layer's fader is all the way down. Its row is
+  dimmed. Drag the fader up.
+- **Both clips are in the same row.** A row is one layer, and a layer plays one clip at a time. The second clip
+  replaces the first. Put the clips in different rows.
+- **The top layer covers the bottom one.** With the Normal blend, an opaque clip hides what is under it. Use Add, Screen
+  or another blend, or lower the top layer's opacity.
+- **Cue only this clip was used.** Alt-tap or **Cue only this clip** stops every other layer on GO. The other layers
+  show "stops on GO" before you press it.
+- **The clip's own Opacity is at 0.** Select the clip and check Opacity in the Clip panel.
+
+## The panel link says 403 or "forbidden"
+
+The link carries a token after `?k=`, and the token is new every time Stage starts. An old bookmark or a link from an
+earlier run is refused.
+
+- Use the address Stage just printed in the console: `[stage] control panel: http://127.0.0.1:8770/?k=...`.
+- If 8770 was busy, Stage picks another port. Use the port in the printed line.
+- To use the panel from a phone or tablet, start Stage with `--host 0.0.0.0` and open the printed address with this
+  computer's network address in place of `127.0.0.1`. The link travels unencrypted, so share it only on a network you
+  trust.
+
+## I can't import a file
+
+- **Wrong kind of file.** Stage takes videos (.mp4, .mov, .m4v, .mkv, .webm, .avi) and images or GIFs (.png, .webp,
+  .jpg, .jpeg, .tif, .tiff, .bmp, .gif). Anything else is refused with "Stage cannot read that kind of file."
+- **Too big.** The limit is 2 GB a file.
+- **No ffmpeg with Hap.** Importing writes Hap video, so it needs a full ffmpeg build with the Hap encoder on your PATH.
+  Run `entheoloom doctor`.
+- **"no usable loop".** The video is too short for the loop lengths you picked at that tempo. Pick shorter lengths
+  (4 beats), a faster tempo, or a longer video. A short animated GIF keeps one loop of the longest length that fits.
+- **The background is not transparent.** Transparency is kept only when the file really has it: PNG, WebP and other
+  images with alpha, animated GIFs, ProRes 4444 and WebM with alpha. An MP4 (H.264) has no transparency. Also check
+  the layer's **Blend**: Normal shows the layers below through the transparent parts.
+- **"The computer has no room left for this file."** Free some disk space.
+- **"Too many videos are waiting."** Let some imports finish first.
+
+## The starter download fails
+
+- **"Could not reach the starter pack."** The computer is offline, or GitHub cannot be reached. Check the connection and
+  try again, from the panel or with `entheoloom starter` in a terminal.
+- **It stopped half way.** Run it again. Clips you already have are skipped, so it only fetches what is missing.
+- **Some clips say FAILED.** Run it again. `entheoloom starter --only name1,name2` fetches just those, and `--force`
+  downloads them again even if they are there.
+- **The clips are not in the panel.** The panel rescans by itself after a download from the panel. After
+  `entheoloom starter` in a terminal, press Rescan (the round arrow) in the Library.
+
+## Nothing reacts to the music
+
+- **Check the meters.** If the Level, Low, Mid and High meters in the middle bar do not move, no sound reaches Stage.
+  **NO SOUND** shows next to them.
+- **Pick the right input.** Tap the meters. Choose "What this laptop is playing" (loopback) when the music plays on this
+  computer, or a microphone or line input when it comes from a mixer. "This input is not working" means that device
+  failed: pick another.
+- **List what Stage sees.** `entheoloom devices` lists the sound devices. Loopback capture has only been tried on Windows.
+- **You started with `--no-audio`.** Restart without it.
+- **The control has no sound source.** A slider only follows the music after you add a source with its **Sound**
+  button.
+- **The K, S, H lights stay dark.** The kick, snare and hat detector needs its weights in `stage/models/`. Kick detection
+  on electronic music is unproven: a **Sound band** on Low is often more reliable.
+
+## My MIDI controller is not detected
+
+- **Install the MIDI packages.** `pip install mido python-rtmidi` (both are in `requirements.txt`). Without them Stage
+  runs, and the MIDI screen says how to install them.
+- **You started with `--no-midi`.** Restart without it.
+- **Check the port.** `entheoloom devices` lists MIDI in and out. If your controller is not there, Windows does not see
+  it: try another cable or USB port, and close other programs that may hold the port.
+- **Give it a few seconds.** Stage looks for new ports every 3 seconds. Press **MIDI** in the middle bar: the dot is lit
+  when a controller is connected.
+- **DAW and "MIDI Through" ports are ignored** on purpose.
+- **It is found, but the pads do the wrong thing.** None of the profiles has been checked on real hardware yet.
+  Launchpads must be put in Programmer mode by hand. Use **Set up by touching** in the MIDI screen to assign controls in
+  your own order.
+- **The tempo jumps.** A controller or app is sending MIDI clock. Set **Follow MIDI clock** to "Never follow it" in the
+  MIDI screen.
+
+## It is slow, or the frame rate is low
+
+The OUTPUT monitor shows the frame rate and frame time in its corner, amber when frames arrive late. The console prints a
+line when the frame time stays above 20 ms for a few seconds.
+
+- **Use the graphics card.** On a laptop with two GPUs, set Python to use the high-performance GPU in Windows graphics
+  settings, and keep the laptop plugged in. Update the graphics driver.
+- **Make the picture smaller.** `--program-size 1280x720` is the default size of the picture that projection mapping
+  warps onto the projector. A smaller size is faster.
+- **Use smaller clips.** Big clips (4K) cost more graphics memory and time to draw. Scale big videos down before you import
+  them.
+- **Use fewer layers and effects.** Each layer and effect draws the full picture again.
+- **Graphics memory.** The small bar next to the frame rate shows how much of the clip budget is in use. `--vram` sets the budget
+  in MB (default 1200). On a 4 GB card, leave room for the rest of the program.
+- **Close other programs** that use the graphics card, such as browsers playing video, games or screen recorders.
+- **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
+  recording.

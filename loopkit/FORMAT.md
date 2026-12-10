@@ -58,7 +58,7 @@ Readers reject only a higher `version` than they know.
 | `cue_points` | list of `{"name", "beat"}` | authoritative | beat is from 0 up to (not including) `beats`; sorted by beat |
 | `control_maps` | map of name to bare file name | authoritative | files live in the clip folder; a map must not name the clip's own video or sidecar; `depth` is defined below |
 | `thumbnail` | bare file name or null | authoritative | |
-| `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it) |
+| `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it), `origin` (optional: `made`, `owned` or `external`, see "Where a clip came from"), `credit` (optional text up to 200 characters) |
 
 ### The seam object
 
@@ -102,6 +102,31 @@ re-estimated as foreground only, so no halo of the old background shows. The sid
 refine_edges, max_subjects, seconds, device, precision, peak_vram_mb, opaque_fraction, subjects}`. A picture that
 already has real transparency (at least 0.1 percent of pixels below alpha 251) is left alone with
 `provenance.cutout = {applied: false, note}` and no `cutout` tag, unless `--cutout=force`.
+
+## Where a clip came from
+
+`provenance.origin` records who may share a clip, so public packs can be built safely: `made` (the user made it),
+`owned` (the user owns it or has the rights) or `external` (from somewhere else). It is optional: a clip without it
+(every clip made before the field existed) has an unknown origin and is treated like `external` when sharing.
+`provenance.credit` is an optional credit or source line (an artist name or a URL): control characters become
+spaces, whitespace is collapsed and it is cut to 200 characters. An unknown origin value or an empty credit is
+dropped on validation (never fatal). The clip also carries the origin as a tag (`made`, `owned` or `external`, one
+of them at most). `python -m loopkit.ingest ... --origin owned --credit "my camera"` writes both (the Stage panel's
+"Where is this from?" choice ends up here), a video cut-out keeps its source clip's origin and credit, and
+`entheoloom library --set-origin SLUG owned [--credit TEXT]` changes them later (`sidecar.set_origin`).
+
+## Videos with transparency
+
+`python -m loopkit.ingest spark.gif --library library` keeps real transparency in a moving source: an animated GIF
+with a see-through background, ProRes 4444 (`yuva444p10le`) or a VP8/VP9 WebM with an alpha plane. A source counts
+when its pixel format can carry alpha and some of up to 32 evenly spread frames have at least 0.1 percent of pixels
+below alpha 251 (an opaque GIF also decodes as `bgra`, so the frames are looked at). Such a clip is written as
+`codec` `hap_alpha`, `alpha` `channel`, `alpha_premultiplied` false, with the tag `alpha`. The size is padded (not
+cropped) with transparent pixels, centred, to a multiple of 4. The crossfade mixes alpha linearly and colour weighted
+by alpha, so the colour hidden under transparent pixels never shows in a dissolve. The colour of fully transparent
+pixels is dilated 8 px before encoding, the thumbnail shows the clip over `#202020`, the palette counts only mostly
+opaque pixels, and the seam is measured on that composite. `--codec hap` or `h264_intra` drops the transparency.
+Without a HAP encoder the clip is made the old way, opaque. `provenance.closure_detail` says "transparency kept".
 
 ## Control maps: depth
 

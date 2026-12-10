@@ -1,6 +1,7 @@
 // The browser: Library, Effects and Sources tabs.
 import { h, btn, debounce, plural, popover, closePopover } from './ui.js';
-import { cmd, getJson, postJson } from './api.js';
+import { cmd, getJson, postJson, TOKEN } from './api.js';
+import { confirmDialog } from './dialog.js';
 import { S, selectedSlot, select, pushError, on, emit, refuseFill } from './state.js';
 import { thumbInto, tint, forgetMissingThumbs } from './thumbs.js';
 import { pretty } from './fxlist.js';
@@ -70,7 +71,7 @@ function libraryPane() {
   box.append(
     // one row: search, Filters (length and sort live in its popover), rescan, add video or image
     h('div', { class: 'libbar' }, h('label', { class: 'fld grow' }, input), filtersBtn, btn('↻', rescan, 'sq', { 'aria-label': 'Rescan the library', title: 'Rescan: look again for loops in the library folder.' }), imp.button, imp.input),
-    imp.statusEl, imp.listBox, rescanStatus, tagBox, armedNote, results,
+    imp.statusEl, imp.listBox, starterStrip(), rescanStatus, tagBox, armedNote, results,
     h('p', { class: 'dim hint', text: 'Drag a loop onto a grid cell, or tap a loop and then tap a cell.' }));
   return box;
 }
@@ -79,7 +80,8 @@ function libraryPane() {
 function openFilters() {
   popover(filtersBtn, h('div', { class: 'menu libfilters' },
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Length' }), filterBeats),
-    h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Sort' }), orderSel)));
+    h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Sort' }), orderSel),
+    starterButton('')));
 }
 
 // A first load that failed is tried again by itself every few seconds until it works (nothing else triggers it).
@@ -120,8 +122,10 @@ async function search() {
     results.replaceChildren(...r.clips.map(card));
     if (!r.clips.length) {
       const filtered = !!(q.text || q.tags.size || q.beats);
-      results.appendChild(h('p', { class: 'dim empty-note', text: filtered ? 'No loops match. Clear the search or the tags to see more.'
-        : 'No clips in the library yet: press Add video or image to bring a video or a picture in, or Rescan if you put loops in the library folder.' }));
+      results.appendChild(filtered ? h('p', { class: 'dim empty-note', text: 'No loops match. Clear the search or the tags to see more.' })
+        : h('div', { class: 'dim empty-note starter-empty' },
+          h('span', { text: 'No clips in the library yet: press Get starter loops for a free set of ready-made loops, Add video or image to bring a video or a picture in, or Rescan if you put loops in the library folder.' }),
+          starterButton('primary')));
     }
     paintArmed();
     paintNew();
@@ -256,6 +260,97 @@ async function rescan() {
     } catch { rescanStatus.textContent = 'Could not read the scan status.'; }
   };
   scanTimer = setTimeout(poll, 600);
+}
+
+// ---------------------------------------------------------------- starter loops
+// "Get starter loops": the server downloads the free starter pack (entheoloom.starter) into the library and rescans it. The
+// confirm sheet shows the size and licence from the pack's manifest; the strip under the imports shows the progress. The state
+// is polled only while a download runs.
+const STARTER_OFFLINE = 'Could not reach the starter pack. Check the internet connection, or run `entheoloom starter` in a terminal on this computer.';
+const st = { box: null, timer: null, watching: false, last: null, asking: false };
+
+function starterButton(cls) {
+  return btn('Get starter loops', () => { closePopover(); getStarter(); }, cls, { 'aria-label': 'Get starter loops', 'data-ui': 'browser.starter' });
+}
+
+function starterStrip() {
+  st.box = h('div', { class: 'starter', role: 'status', 'aria-label': 'Starter loops', hidden: true });
+  st.box.addEventListener('click', (e) => { if (e.target.closest('[data-act="starter-dismiss"]')) { st.watching = false; paintStarter(null); } });
+  pollStarter();                                    // once: a download started earlier (another tab, a reload) shows its progress
+  return st.box;
+}
+
+const sizeText = (mb) => (mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB');
+
+async function starterManifest() {
+  let r, d = {};
+  try {
+    r = await fetch('/api/library/starter?manifest=1', { cache: 'no-store', headers: { 'X-Token': TOKEN }, signal: AbortSignal.timeout(30000) });
+    d = await r.json().catch(() => ({}));
+  } catch { throw Object.assign(new Error('Stage did not answer.'), { offline: false }); }
+  if (!r.ok) throw Object.assign(new Error(d.error || ('code ' + r.status)), { offline: d.offline !== false });
+  return d;
+}
+
+async function getStarter() {
+  if (st.asking || (st.last && st.last.state === 'running')) return;
+  st.asking = true;
+  paintStarter({ state: 'checking' });
+  let m;
+  try { m = await starterManifest(); }
+  catch (err) { st.watching = true; paintStarter({ state: 'failed', offline: err.offline, error: err.message }); return; }
+  finally { st.asking = false; }
+  paintStarter(st.last);
+  confirmDialog({
+    title: 'Get the starter loops',
+    lines: [plural(m.clips, 'loop') + ', about ' + sizeText(m.mb) + ' to download.',
+      'Licence: ' + (m.licence || 'see the release page') + '.' + (/BY-SA/.test(m.licence || '') ? ' You may use, share and change them if you credit the pack and share changes under the same licence.' : ''),
+      'Clips you already have are skipped.'],
+    ok: 'Download', danger: false,
+    onOk: async () => {
+      try { await postJson('/api/library/starter/start', {}); }
+      catch (err) { if (err.status !== 409) { pushError('starter', 'Could not start the download: ' + err.message); return; } }
+      st.watching = true;
+      pollStarter();
+    },
+  });
+}
+
+async function pollStarter() {
+  clearTimeout(st.timer); st.timer = null;
+  let s;
+  try { s = await getJson('/api/library/starter'); }
+  catch { if (st.watching) st.timer = setTimeout(pollStarter, 2000); return; }
+  const was = st.last && st.last.state;
+  st.last = s;
+  if (s.state === 'running') st.watching = true;
+  if (was === 'running' && s.state === 'done') onImported(s.installed || []);
+  paintStarter(st.watching ? s : null);
+  if (s.state === 'running') st.timer = setTimeout(pollStarter, 1000);
+}
+
+function starterText(s) {
+  if (s.state === 'checking') return 'Looking up the starter pack...';
+  if (s.state === 'running') {
+    if (s.current) return 'Downloading ' + Math.min(s.done + 1, s.total) + ' / ' + s.total + ': ' + s.current;
+    return (s.installed || []).length ? 'Adding the loops to the library...' : 'Getting the list of starter loops...';
+  }
+  if (s.state === 'failed') return s.offline ? STARTER_OFFLINE : 'The starter loops could not be downloaded: ' + (s.error || 'something went wrong') + '.';
+  const parts = [(s.installed || []).length + ' added'];
+  if ((s.skipped || []).length) parts.push(s.skipped.length + ' already there');
+  if ((s.failed || []).length) parts.push(s.failed.length + ' failed');
+  return 'Starter loops: ' + parts.join(', ') + '.' + (s.licence ? ' Licence ' + s.licence + ': see STARTER-PACK.txt in the library folder.' : '');
+}
+
+function paintStarter(s) {
+  if (!st.box) return;
+  st.box.hidden = !s || s.state === 'idle';
+  if (st.box.hidden) { st.box.replaceChildren(); return; }
+  const pct = s.state === 'running' && s.total ? Math.round((s.done / s.total) * 100) : 0;
+  st.box.replaceChildren(h('div', { class: 'imp-row starter-row ' + s.state },
+    h('span', { class: 'imp-state' + (s.state === 'failed' ? ' bad' : ''), text: starterText(s) }),
+    s.state === 'running' ? h('span', { class: 'imp-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': 'Starter loops downloaded' }, h('i', { style: 'width:' + pct + '%' })) : null,
+    s.state === 'done' || s.state === 'failed' ? btn('Dismiss', null, 'sq wide', { 'data-act': 'starter-dismiss' }) : null));
 }
 
 // ---------------------------------------------------------------- effects

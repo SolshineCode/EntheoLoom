@@ -398,6 +398,11 @@ html, body { height: 100%; overflow: hidden; }
 .emptynote { font-size: 12px; }
 .empty-note { padding: 8px; border: 1px dashed var(--line2); border-radius: 4px; color: var(--dim); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 p.empty-note { display: block; }
+.lib-grid > .empty-note { grid-column: 1 / -1; }
+.starter-empty > span { flex: 1 1 220px; }
+.starter-empty > .btn { flex: none; }
+.starter { margin: 4px 0; }
+.starter .imp-state { flex: 1 1 auto; }
 .action-sum { flex: 1 0 100%; font-weight: 600; color: var(--text); }
 .actions-empty { font-size: 12px; }
 .layer-actions { margin-bottom: 2px; }
@@ -461,3 +466,23 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 
 .adj-pending { position: absolute; top: calc(100% + 2px); right: 0; z-index: 30; display: flex; gap: 4px; padding: 4px; border-radius: 6px; background: var(--raised); border: 1px solid var(--blue); box-shadow: 0 6px 18px rgba(0,0,0,.6); }
 .adj-pending:has(> [hidden]) { display: none; }
+
+/* darkness warnings (darkness.js): why the audience sees nothing, with a one-tap fix */
+.mon-warn { position: absolute; left: 0; right: 0; top: 20px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 6px;
+  background: rgba(150, 20, 20, .94); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 1.25; }
+.mon-warn .mw-text { flex: 1 1 auto; min-width: 0; }
+.mon-warn .mw-fix { flex: none; margin-left: auto; background: #fff; color: #8b1010; border-color: #fff; font-weight: 700; font-size: 11.5px; padding: 1px 8px; min-height: 0; height: auto; line-height: 1.4; }
+.monbox.warned { border-color: #e03030 !important; }
+.monbox.warned[data-warn="cue"] { border-color: #e09030 !important; }
+.monbox[data-warn="cue"] .mon-warn { background: rgba(150, 90, 10, .92); }
+.master-down { outline: 2px solid #e03030; outline-offset: 1px; border-radius: 4px; background: rgba(224, 48, 48, .18); }
+.cell.cued.cue-hidden { border-style: dashed; border-color: #e09030; }
+.cell.cued.cue-hidden::after { content: '! hidden layer'; position: absolute; left: 3px; bottom: 20px; padding: 0 4px; border-radius: 3px;
+  background: #e09030; color: #111; font-size: 10px; font-weight: 700; pointer-events: none; }
+
+/* the EntheoLoom emblem, small in the top right corner; the grid keeps a strip free so nothing sits under it */
+#app { position: relative; }
+.brand { position: absolute; top: 6px; right: 8px; width: 40px; height: 40px; border-radius: 6px; z-index: 5; pointer-events: none;
+  box-shadow: 0 0 10px rgba(120, 80, 255, .35); }
+@media (min-width: 1400px) { #app .gridwrap { padding-right: 52px; } }
+@media (max-width: 1399px) { .brand { display: none; } }   /* small screens: every pixel for the show */

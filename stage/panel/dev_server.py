@@ -158,6 +158,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.import_chunk_delay = 0.0              # seconds per 32 KB chunk read, so a test can see the upload progress
         self.import_error = None                   # an HTTP status to answer the next upload with (429, 507, ...)
         self.import_steps = (0.6, 1.2)             # seconds queued, seconds running
+        # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
+        self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
+        self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
+        self.starter = self.starter_blank("idle")
         self.no_thumbs = set()                     # clip ids whose thumbnail answers 404 (a thumbnail not generated yet)
         for layer, col, ci in [(0, 0, 8), (0, 1, 1), (0, 2, 8), (1, 0, 2), (1, 2, 5), (2, 1, 3), (2, 3, 4), (3, 2, 9)]:
             self.comp.apply(dict(cmd="slot_set", deck=0, layer=layer, column=col, clip=self.slot_clip(self.clips[ci])))
@@ -722,6 +726,58 @@ class Mock(TimelineMixin, LooksMidiMixin):
         with self.lock:
             return [{k: v for k, v in j.items() if k != "made"} for j in reversed(self.imports)]
 
+    # ---- fake starter pack (the contract: stage/server.py r_starter, r_starter_start; stage/starter_job.py)
+    @staticmethod
+    def starter_blank(state):
+        return dict(state=state, done=0, total=0, current=None, installed=[], skipped=[], failed=[], licence=None,
+                    licence_url=None, mb=None, error=None, offline=False)
+
+    def starter_manifest(self):
+        if self.starter_offline:
+            raise Reply(502, "could not reach the starter pack")
+        return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
+                    licence_url="https://creativecommons.org/licenses/by-sa/4.0/")
+
+    def starter_json(self):
+        with self.lock:
+            return {k: (list(v) if isinstance(v, list) else v) for k, v in self.starter.items()}
+
+    def starter_start(self):
+        with self.lock:
+            if self.starter["state"] == "running":
+                raise Reply(409, "the starter loops are already downloading")
+            self.starter = self.starter_blank("running")
+
+        def work():
+            if self.starter_offline:
+                time.sleep(self.starter_step)
+                with self.lock:
+                    self.starter.update(state="failed", error="could not reach the starter pack", offline=True)
+                return
+            info = self.starter_manifest()
+            with self.lock:
+                self.starter.update(total=info["clips"], mb=info["mb"], licence=info["licence"], licence_url=info["licence_url"])
+            have = {c["slug"] for c in self.clips}
+            for i in range(info["clips"]):
+                slug = f"starter-loop-{i + 1:02d}-8b"
+                if slug in have:
+                    with self.lock:
+                        self.starter["skipped"].append(slug)
+                    continue
+                with self.lock:
+                    self.starter.update(current=slug, done=i)
+                time.sleep(self.starter_step)
+                with self.lock:
+                    n = len(self.clips)
+                    self.clips.append(dict(id=f"clip{n:02d}-{slug}", slug=slug, video=f"{slug}/{slug}.mov", thumbnail=f"{slug}/thumb.jpg", width=1920,
+                                           height=1080, fps=[24, 1], frames=96, beats=8.0, bpm=120.0, duration_s=4.0, loop_closure=0.02, alpha=False,
+                                           codec="hap", tags=["starter"], user_tags=[], palette=["#112233"], source="loopstudio", source_name=None,
+                                           stars=0, color="none", missing=False, mtime=6000.0 + n, hue=(n * 47) % 360))
+                    self.starter["installed"].append(slug)
+            with self.lock:
+                self.starter.update(state="done", current=None, done=info["clips"])
+        threading.Thread(target=work, daemon=True).start()
+
     def start_scan(self):
         with self.lock:
             if self.scan["running"]:
@@ -944,6 +1000,8 @@ class Handler(BaseHTTPRequestHandler):
         if not name.lower().endswith((".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi",
                                       ".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif")):
             refuse = (415, "that kind of file cannot be imported")
+        elif q.get("origin", [""])[0] not in ("", "made", "owned", "external"):
+            refuse = (400, "origin must be one of made, owned, external")   # as stage.importer.parse_origin
         elif m.import_error:
             refuse = (m.import_error, "refused")
         elif sum(1 for j in m.imports if j["state"] in ("queued", "running")) >= 4:
@@ -1005,10 +1063,11 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/static/"):
                 rel = unquote(path[8:])
                 f = (HERE / rel).resolve()
-                kinds = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+                kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+                         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
                 if ".." in rel or f.parent != HERE or f.suffix not in kinds or not f.is_file():
                     raise Reply(404, "not found")
-                return self.send(200, kinds[f.suffix] + "; charset=utf-8", f.read_bytes())
+                return self.send(200, kinds[f.suffix], f.read_bytes())
             if path.startswith("/thumb/"):
                 rec = next((r for r in m.clips if r["id"] == path[7:]), None)
                 if rec is None or rec["id"] in m.no_thumbs:
@@ -1068,6 +1127,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(dict(jobs=m.jobs_json()))
             if method == "POST" and path == "/api/library/import":
                 return self.do_import(m, q)
+            if method == "GET" and path == "/api/library/starter":
+                if q.get("manifest", [""])[0] == "1":
+                    try:
+                        return self.js(m.starter_manifest())
+                    except Reply as r:
+                        return self.js(dict(error=r.message, offline=True), r.status)
+                return self.js(m.starter_json())
             if method == "GET" and path == "/api/library/status":
                 return self.js(dict(m.scan))
             if method == "POST":
@@ -1098,6 +1164,9 @@ class Handler(BaseHTTPRequestHandler):
                     for j in m.imports:
                         if j["id"] == d.get("job") and j["state"] in ("uploading", "queued", "running"):
                             j["state"] = "cancelled"
+                    return self.js(dict(ok=True))
+                if path == "/api/library/starter/start":
+                    m.starter_start()
                     return self.js(dict(ok=True))
                 if path == "/api/library/rescan":
                     m.start_scan()

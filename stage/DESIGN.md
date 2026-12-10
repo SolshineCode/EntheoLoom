@@ -325,6 +325,8 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `POST /api/library/imports/cancel` | `{"job": id}` |
 | `POST /api/library/rescan` | start a rescan on a worker thread; its result appears in `GET /api/library/status` |
 | `POST /api/library/user` | `{clip_id, stars?, add_tags?, remove_tags?, color?}` |
+| `GET /api/library/starter[?manifest=1]` | the starter-pack download's state; with `manifest=1`, the pack's summary for the confirm sheet (see "Starter loops" below) |
+| `POST /api/library/starter/start` | start downloading the starter pack (409 while one runs) |
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
@@ -360,6 +362,22 @@ Jobs run one at a time, each as `python -m loopkit.ingest <temp file> --library 
 <list> --bpm <n> --closure <c>` with no console window and a 30 minute limit; the temporary file is deleted when the job
 ends either way (and leftovers are deleted at start-up). When a job succeeds the server rescans the library and then
 calls the app's callback, which refreshes the engine's clip paths and the clip cache's failed list.
+
+### Starter loops (`stage/starter_job.py`, the panel's "Get starter loops")
+
+The library browser offers "Get starter loops" in its empty state and, smaller, in the Filters popover. It runs
+`entheoloom.starter.install` (the same as `entheoloom starter`) on one worker thread in the server.
+`GET /api/library/starter?manifest=1` reads only the manifest and answers `{"clips", "mb", "licence", "licence_url"}`,
+or `502 {"error", "offline"}` (`offline` true when the pack could not be reached at all, false when it answered with
+something that is not a starter pack); the panel shows these in a confirm sheet before anything is downloaded.
+`POST /api/library/starter/start` -> `{"ok": true}` starts the one job (`409` while it runs).
+`GET /api/library/starter` -> `{"state": "idle|running|done|failed", "done", "total", "current", "installed",
+"skipped", "failed": [[slug, why]], "licence", "licence_url", "mb", "error", "offline"}`: `current` is the slug being
+downloaded. Clips already in the library are skipped. When clips were installed the server rescans the library (as
+after an import, callback included) and reports `done` only once that scan has finished, so the panel lists them
+straight away. The manifest address is `StageServer(starter_url=...)` (default `entheoloom.starter.DEFAULT_URL`).
+The panel polls the state once a second only while a download runs; when the pack cannot be reached it says so and
+names `entheoloom starter` as the other way.
 
 ### `stage.app` (the program)
 

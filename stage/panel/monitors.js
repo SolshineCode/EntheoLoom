@@ -2,6 +2,7 @@
 import { h, btn, plural, onLongPress, justLongPressed } from './ui.js';
 import { cmd, getBlob } from './api.js';
 import { S, slotAt, withTransition, on } from './state.js';
+import { outputWarning, previewWarning } from './darkness.js';
 
 const boxes = {};
 let goBtn, goSub, cancelBtn;
@@ -16,7 +17,11 @@ export function goImmediately() { cmd(withTransition({ cmd: 'go', unit: 'now' })
 function monitor(name, title, cls) {
   const img = h('img', { alt: title + ' monitor', hidden: true });
   const text = h('div', { class: 'mon-text' });
-  const box = h('div', { class: 'monbox ' + cls }, img, text, h('span', { class: 'monlabel ' + cls, text: title }));
+  // the warning bar: why this monitor is (or will be) dark, with a one-tap fix. Sits over the picture, never recorded.
+  const warnText = h('span', { class: 'mw-text' });
+  const warnFix = h('button', { type: 'button', class: 'btn mw-fix', hidden: true });
+  const warn = h('div', { class: 'mon-warn', role: 'alert', hidden: true, 'data-ui': 'monitors.warn_' + name }, warnText, warnFix);
+  const box = h('div', { class: 'monbox ' + cls }, img, text, warn, h('span', { class: 'monlabel ' + cls, text: title }));
   let url = null, ok = false, timer = null, busy = false;
   const swap = (next) => { const old = url; url = next; if (next) img.src = next; else img.removeAttribute('src'); if (old) URL.revokeObjectURL(old); };
   const loop = async () => {
@@ -40,7 +45,7 @@ function monitor(name, title, cls) {
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden && timer === null && !busy) loop(); });
   loop();
-  boxes[name] = { text };
+  boxes[name] = { text, box, warn, warnText, warnFix, sig: '' };
   return h('div', { class: 'mon' }, box);
 }
 
@@ -57,7 +62,25 @@ export function initMonitors(root) {
   on('live', render);
 }
 
+// Show or hide a monitor's warning bar; touches the DOM only when the warning changes.
+function paintWarn(b, w) {
+  const sig = w ? w.kind + '|' + w.text : '';
+  if (sig === b.sig) return;
+  b.sig = sig;
+  b.warn.hidden = !w;
+  b.box.classList.toggle('warned', !!w);
+  b.box.dataset.warn = w ? w.kind : '';
+  b.warnText.textContent = w ? w.text : '';
+  b.warnFix.hidden = !(w && w.fix);
+  if (w && w.fix) {
+    b.warnFix.textContent = w.fix.label;
+    b.warnFix.onclick = () => cmd(w.fix.cmd);
+  }
+}
+
 function render(live) {
+  if (boxes.output) paintWarn(boxes.output, outputWarning());
+  if (boxes.preview) paintWarn(boxes.preview, previewWarning());
   const t = live.transport || {};
   const playing = Object.values(t.playing || {}).map((p) => p.name).filter(Boolean);
   const cuedCells = Object.entries(t.cued || {});

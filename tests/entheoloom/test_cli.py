@@ -252,3 +252,42 @@ def test_stop_asks_politely_then_reports_a_program_that_will_not_close(tmp_path,
     assert not (tmp_path / cli.STOP_FILE).exists(), "the note is not left behind for the next run"
     cli.main(["stop", "--force", "--state", str(tmp_path)])
     assert ended == [os.getpid()]
+
+
+# ---------------------------------------------------------------- library --set-origin
+
+def _clip(root, slug, **prov):
+    from loopkit import library as lib
+    from loopkit import sidecar as sc
+    p = lib.clip_paths(root, slug)
+    p.dir.mkdir(parents=True)
+    p.video.write_bytes(b"v")
+    sc.save(p.sidecar, sc.new_sidecar(video=p.video_name, width=64, height=48, fps=25, frames=10, beats=4, codec="hap",
+                                      tags=["ingest", "imported"], provenance=dict(program="loopkit.ingest", **prov)))
+    return p.sidecar
+
+
+def test_library_set_origin_writes_the_sidecar(tmp_path, capsys):
+    from loopkit import sidecar as sc
+    side = _clip(tmp_path, "deer-4b")
+    assert cli.main(["library", "--library", str(tmp_path), "--set-origin", "deer-4b", "owned",
+                     "--credit", "Ada"]) == 0
+    d = sc.load(side)
+    assert d["provenance"]["origin"] == "owned" and d["provenance"]["credit"] == "Ada" and "owned" in d["tags"]
+    assert "owned" in capsys.readouterr().out
+    assert cli.main(["library", "--library", str(tmp_path), "--set-origin=deer-4b", "external"]) == 0
+    d = sc.load(side)
+    assert d["provenance"]["origin"] == "external" and d["provenance"]["credit"] == "Ada"
+    assert "owned" not in d["tags"] and "external" in d["tags"]
+
+
+@pytest.mark.parametrize("argv, why", [(["--set-origin", "deer-4b", "stolen"], "made, owned or external"),
+                                       (["--set-origin", "deer-4b"], "made, owned or external"),
+                                       (["--set-origin", "nope", "made"], "no clip"),
+                                       (["--set-origin", "../deer-4b", "made"], "no clip")])
+def test_library_set_origin_refuses_bad_input_and_changes_nothing(tmp_path, capsys, argv, why):
+    side = _clip(tmp_path, "deer-4b")
+    before = side.read_bytes()
+    assert cli.main(["library", "--library", str(tmp_path)] + argv) == 2
+    assert why in capsys.readouterr().err
+    assert side.read_bytes() == before
