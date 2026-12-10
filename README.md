@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/logo.jpg" alt="EntheoLoom logo" width="360"></p>
+
 # EntheoLoom
 
 **A live visual instrument for projection at music events.** Pick loops from a library, layer them, bend them with
