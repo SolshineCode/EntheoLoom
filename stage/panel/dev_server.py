@@ -47,6 +47,7 @@ from stage import timeline as _tl  # noqa: E402
 from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_op as _safety_op  # noqa: E402
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
 from stage.transport import Transport  # noqa: E402
+from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
 except ImportError:                       # run as a script: this folder is on sys.path
@@ -67,7 +68,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings"} | OUTPUT_CMDS
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -208,6 +209,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._pub_t = 0.0
         self.last_adj, self.last_shape = self.comp.adjust_rev, self.comp.adjust_shape
         self.assistant = MockAssistant(self)
+        # the Full show: the engine's own pilot over the mock's grid; its commands go straight into the queue, never into the
+        # log, and do not count as the operator (select and showpilot do not either, as in the engine)
+        self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -247,7 +251,23 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select")):
+                self.pilot_ops += 1
             return self.ids
+
+    def pilot_submit(self, c):
+        with self.lock:
+            self.ids += 1
+            self.queue.append((self.ids, c))
+
+    def pilot_state(self):
+        d = self.comp.decks[min(self.comp.deck, len(self.comp.decks) - 1)]
+        di = self.comp.decks.index(d)
+        playing = {k: (v["cell"][1] if v.get("cell") and v["cell"][0] == di else None) for k, v in self.transport.state()["playing"].items()}
+        return dict(deck=di, columns=d.columns, cells=[[l, c, s.clip_id, s.name] for (l, c), s in sorted(d.slots.items())], playing=playing,
+                    layers=[dict(fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)), opacity=float(l.bank.base("opacity")),
+                                 effects=[dict(kind=e.type, enabled=e.enabled, mix=float(e.bank.base("mix"))) for e in l.effects]) for l in self.comp.layers],
+                    library=[dict(id=r["id"], tags=r["tags"], palette=r["palette"], name=r["slug"]) for r in self.clips])
 
     def err(self, cid, name, msg):
         with self.lock:
@@ -286,6 +306,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._tl_frame(st)
         self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
         self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        if self.showpilot.on:
+            for c in self.showpilot.tick(b, 4.0, sig, self.pilot_state, operator_commands=self.pilot_ops):
+                self.pilot_submit(c)
+            if self.showpilot.wants_direction() is not None:      # no AI in the mock: a request is answered with nothing
+                self.showpilot.set_direction(None)
         if self._tl_struct[0] != self._tl_rev and now - self._tl_struct_t >= 0.1:     # like the engine: at most every 100 ms
             self._tl_publish()
             self._tl_struct_t = now
@@ -468,6 +493,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.outputs.command(c)
         elif name == "osc_settings":
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
+        elif name == "showpilot":                       # the Full show (stage.showpilot), off at every start, never saved
+            for c2 in self.showpilot.configure(c):
+                self.pilot_submit(c2)
         elif name == "autopilot":                       # the engine's global switch (off at every start, never saved)
             if not isinstance(c.get("on"), bool):
                 raise ValueError("autopilot: on must be true or false")
@@ -544,6 +572,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.rev += 1
         self.show, self.clean_rev, self.val_dirty = show, self.rev, False
         self._sel_layer_uid, self._sel_ref = comp.layers[0].uid, None
+        if self.showpilot.on:                            # as the engine: the Full show does not carry over into another show
+            self.showpilot.off("off: a show was loaded")
 
     # ---- publishing
     def publish_structure(self):
@@ -647,7 +677,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit),
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)),
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())

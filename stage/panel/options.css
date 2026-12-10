@@ -31,6 +31,20 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 /* the AUTOPILOT switch: two short lines, lit orange while on (it launches clips by itself) */
 .btn.autopilot { display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.05; font-size: 11px; font-weight: 800; padding: 0 6px; min-width: 52px; }
 .btn.autopilot.on { background: var(--orange); border-color: var(--orange); color: #1a1205; }
+/* FULL SHOW, the second autopilot mode: orange while it plays the set, outlined while you have taken the controls */
+/* the two modes share the room of one button: AUTO PILOT on top, FULL SHOW below */
+.apstack { display: flex; flex-direction: column; gap: 2px; height: 40px; }
+.apstack .btn.autopilot { flex-direction: row; gap: 3px; min-height: 0; height: 19px; min-width: 0; padding: 0 4px; font-size: 10px; line-height: 1; }
+.btn.showpilot.paused { border-color: var(--orange); color: var(--orange); }
+.sp-pop { width: min(344px, calc(100vw - 32px)); }
+.sp-pop { display: grid; gap: 8px; box-sizing: border-box; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-head .sp-start.on { background: var(--orange); border-color: var(--orange); color: #1a1205; }
+.sp-intro { margin: 0; font-size: 12px; }
+.sp-row { display: flex; align-items: center; gap: 6px; }
+.sp-row .clabel { min-width: 40px; }
+.sp-ai { gap: 8px; }
+.sp-status { margin: 0; padding: 6px 8px; border-radius: 4px; background: rgba(0,0,0,.25); font-size: 12px; min-height: 2.4em; }
 /* a column with its own launch step: a small mark in the corner of its number */
 .colhead.has-unit { position: relative; }
 .colhead.has-unit::after { content: ''; position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }

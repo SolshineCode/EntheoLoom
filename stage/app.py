@@ -732,17 +732,31 @@ def _unwind(stack):
             _say(f"[stage] closing {name}: {_one_line(ex)}")
 
 
-def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None):
+def make_assistant(engine, library):
+    """The panel's Assistant (stage.assistant). It starts switched off with no back end chosen, so nothing is sent to any
+    AI until the operator turns it on in the Assistant tab. Creating it also gives the Full show its AI direction hook.
+    None if it cannot be made (the show goes on without it)."""
+    try:
+        from .assistant import Assistant
+        return Assistant(engine, library)
+    except Exception as ex:                                   # never let the assistant stop a show from starting
+        _say(f"[stage] the assistant is not available: {_one_line(ex)}")
+        return None
+
+
+def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None, assistant=None):
     """Start the panel server. A port that cannot be had (in use, or refused by Windows) falls back to any free port
     and says so; any other failure raises."""
-    srv = StageServer(engine, library, panel_dir, host=host, port=port, token=token, warn=_say, on_imported=on_imported)
+    srv = StageServer(engine, library, panel_dir, host=host, port=port, token=token, warn=_say, on_imported=on_imported,
+                      assistant=assistant)
     try:
         srv.start()
     except OSError as ex:
         if not port:
             raise
         _say(f"[stage] port {port} is not available ({_reason(ex)}): using another free port instead")
-        srv = StageServer(engine, library, panel_dir, host=host, port=0, token=token, warn=_say, on_imported=on_imported)
+        srv = StageServer(engine, library, panel_dir, host=host, port=0, token=token, warn=_say, on_imported=on_imported,
+                          assistant=assistant)
         srv.start()
         _say(f"[stage] the panel is on port {srv.port} instead of {port}")
     return srv
@@ -872,7 +886,10 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported)
+        assistant = make_assistant(engine, library)
+        if assistant is not None:
+            stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
+        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
         stack.append(("server", server.stop, True))
         _say(f"[stage] control panel: {server.url}")
         if not (args.no_browser or args.hidden):

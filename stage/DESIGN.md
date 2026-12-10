@@ -238,7 +238,7 @@ Commands (`{"cmd": name, ...}`):
   layer out of the cue, clip or stop), `go {unit, transition?}`,
   `cancel`, `launch_cell {deck, layer, column, unit, transition?, op?}`, `stop_layer {layer, unit}`
   (`unit` in `stage.clock.LAUNCH_UNITS`: `now | beat | quarter | half | bar | 2bars | 4bars | 8bars | phrase`; see "Clip and
-  layer launch options"), `autopilot {on}`;
+  layer launch options"), `autopilot {on}`, `showpilot {on, ...}` (see "Full show (show pilot)");
 - clock: `tap`, `resync`, `nudge {rate}`, `bpm {value}` (20..500), `half`, `double`, `tempo_pause`, `tempo_resume`;
 - `slot_from_library {deck, layer, column, clip_id}`: `submit` (the HTTP thread) looks the clip up in the library,
   rewrites the command into a `slot_set` with the clip dict and remembers the video path in `clip_paths`; a clip that
@@ -625,7 +625,7 @@ a.state() -> dict                  # JSON-safe, see below
 a.apply(id, indexes=None) -> {ok, applied, rejected, remaining}          # raises Refused(kind: off | missing | bad)
 a.stop() -> bool                   # cancels the running request (kills the tool) and any autopilot
 a.tick()                           # autopilot poll (a thread calls it 4 times a second when poll=True)
-build_manual() -> str              # generated, about 28 KB (limit 30 KB since 2026-12-06, tested)
+build_manual() -> str              # generated, about 30 KB (limit 31 KB since 2026-12-09, tested)
 summarise(structure_text, live_packet, library_sample, request) -> str     # under 6000 characters
 parse_answer(text) -> {ok, error, mode, say, steps, commands, rejected: [{command, reason}], highlight, notes}
 valid_path(path) -> (bool, reason)
@@ -1371,6 +1371,99 @@ under load), so a start could take 14 to 26 s. The probes now run together, at n
 and an answer that includes NVENC is kept in `<state_dir>/recordings/.encoders.json` keyed by the ffmpeg path, size and modification time
 (an answer without NVENC is never kept: a transient failure must not pin the show to the CPU). `loopkit.encode.find_ffmpeg` probes with a
 60 s limit, retries a timeout once and keeps its answer for the process.
+
+## Full show (show pilot) (built 2026-12-09)
+
+Plug in sound, press one button, and Stage plays the whole set by itself. `stage/showpilot.py` (pure Python: no GL, no
+threads, no file or library access); tests: `tests/stage/test_stage_showpilot.py`. The per-layer autopilot (section 8 above) is
+unchanged; the Full show is the second mode of the same middle-bar control.
+
+**Contract.**
+
+```python
+p = ShowPilot(seed=0)
+p.configure(cmd) -> [commands]     # a `showpilot` command; ValueError (nothing changed) for a bad field. Returns the
+                                   # `set`s that put back what it varied when it is switched off (none when paused).
+p.tick(beat, bar_beats, audio, state, operator_commands=None) -> [commands]   # once per frame while on
+p.packet() -> dict                 # the live packet's `showpilot`
+p.wants_direction() -> dict | None # the AI hook: a context when it would like a direction (at most one outstanding)
+p.set_direction(d | None)          # {style?, mood?: [words], tags?: [words]}, applied from the next scene on
+```
+
+`state` is a dict or a function returning one (called only on the frames that need it): `{deck, columns, layers: [{fx, ignore,
+opacity, effects: [{kind, enabled, mix}]}], cells: [[layer, column, clip_id, name]], playing: {"<layer>": column | null},
+library: [{id, tags, palette, name}]}` (`Engine._showpilot_state`). The pilot never touches the composition: it only returns
+ordinary commands, and every one of them is one of `cue_column`, `cue_cell`, `cue_only`, `uncue`, `go`, `set` (a `layer/<i>/opacity`
+or `layer/<i>/fx/<j>/mix` path only) and `slot_from_library`.
+
+**Engine.** Command `showpilot {on: bool, style?: "calm" | "flow" | "peak", scene_bars?: 4 | 8 | 16 | 32, layers?: [layer
+indexes] | null, resume_after_bars?: 0 | 8 | 16 | 32, ai?: bool}` (`on` required; the other fields keep their value when left
+out, and may be sent while it is off). Off at every start and after a show load or `show_new`; never saved. Live packet
+`showpilot: {on, style, scene_bars, resume_after_bars, layers, ai, phase: off | waiting | calm | groove | build | break | drop,
+next_change_in_bars (float, null while off or paused), energy (0..1), paused_by_operator, reason (plain text), scenes,
+direction (null, or the AI's cleaned direction)}`. Each frame, after the transport's tick, the engine runs the pilot and submits
+what it returns with `submit(cmd, source="showpilot")`: applied on the next frame through the normal path (validation, undo,
+NEXT routing, errors in the packet), and never counted as the operator. A `slot_from_library` from the pilot is resolved from the
+pilot's copy of the library (refreshed on the worker thread at most every 30 s while it is on, at most 400 clips), so the render
+thread never reads SQLite. `operator_commands` in the live packet is unchanged; the pilot reads its own counter, which also leaves
+out `select` and `showpilot` (choosing what the panels show, or changing the Full show's own settings, is not taking over). MIDI
+counts. Assistant commands do not count (the assistant acts for the operator).
+
+**Energy.** Per beat: `raw = 0.65 * mean level + 0.35 * kick density` (kick onsets from the `kick_n` counter, per beat over the
+last bar, capped at 1); `energy` follows `raw` with a per-beat smoothing of 0.3. Build: the bar energies rose over the last 3
+bars by at least 0.08 (the first two bars only warm up). Break: a whole bar without a kick after kicks were there. Drop: `raw`
+jumping 0.18 above the smoothed energy within two bars of a build, or the first kick after a break of at least two bars; drops
+are at least 16 beats apart.
+
+**Timing.** Scenes change on the bar grid every `scene_bars` bars (bar 0 of the clock is a line): the pilot cues the next scene
+during the last bar of the current one and sends `go {unit: "bar", transition}`, so the launch lands on the line. When it starts
+with nothing playing, the first scene comes on the next bar. A drop brings the change forward to the next bar (transition
+`cut`), and the change after it goes back to the grid (at least half a scene later). Transitions: calm fade 4 beats, flow fade 2,
+peak fade 1.
+
+**Scene choice.** Layers it may use: the `layers` list (all when null), never effect layers or ignore-column layers. If the
+current deck has at least two columns with clips on those layers, it picks one of the performer's columns (`cue_column`, or
+`cue_only` + `cue_cell` + `uncue` of the other layers when `layers` is set). Otherwise it composes a scene from single cells
+(`cue_only` for the first, `cue_cell` for the rest), 1 layer for calm, 1 or 2 for flow, 2 or 3 for peak (one more on a drop);
+and when fewer than 4 cells are filled it first places a library clip into the first empty cell of the emptiest allowed row
+(`slot_from_library`, at most 16 per run, never a clip already in the deck) and builds the scene around it. Scoring: closeness of
+the clips' energy (from tags such as calm, water, slow against fire, strobe, neon, and the palette's brightness and saturation;
+no brightness or motion fields exist in the sidecars, so these two are the only metadata) to the style's target (calm
+`0.15 + 0.35 e`, flow `0.2 + 0.6 e`, peak `0.55 + 0.4 e`, plus 0.25 on a drop), coherence with what plays (shared tag words and
+palette hue; on a drop contrast is preferred instead), a bonus for the AI's favoured words, a penalty for the last scenes (a
+window of up to 4, never more than the number of choices less one) and a larger one for what already plays, and a little seeded
+noise. A run is repeatable for a seed.
+
+**Breathing.** Between scenes, at most one `set` per beat (every 2 beats for calm), on one control at a time until it reaches its
+target: a playing layer's opacity within 0.25 below where it was (never below 0.6; a layer the operator has faded below 0.6 is
+left alone), or the mix of one of that layer's effects within 0.3 below (never below 0.3, never strobe, invert, threshold or
+solarize). Steps of at most 0.02 / 0.035 / 0.05 (calm / flow / peak), with the gesture id `"showpilot"` so the moves of one control
+merge into one undo step. Never master, crossfade, macros, the composition's effects, BLACKOUT, the flash limiter or settings.
+
+**Operator hand-back.** Any operator command (panel, MIDI, keys, OSC) pauses it: `paused_by_operator: true`, reason "Paused: you
+took the controls", nothing is sent and what it was varying now belongs to the operator (it is not put back). With
+`resume_after_bars` > 0 it takes over again after that many bars without an operator command (each touch restarts the count);
+with 0 it stays paused until `showpilot {on: true}` is sent again (the panel's Hand back).
+
+**AI direction (`ai: true`).** On the first scene and every 4th after it the pilot asks for a direction through
+`Engine.showpilot_ai(context, done)` (non-blocking; `done(direction | None)` from any thread; the answer is handed to the pilot on
+the next frame). `context = {style, energy, phase, playing_tags, library_tags}`. Without a hook, or when it fails, the request is
+answered with nothing and the Full show carries on alone. A `stage.assistant.Assistant` sets itself as the hook when it is
+created for an engine (`Assistant.direction`): only when the assistant is switched on and not already asking, with a short
+prompt of its own (no manual, no commands; `direction_prompt`, `parse_direction`), on a thread of its own with the assistant's
+time limit. The direction changes only the effective style and the favoured words; the operator's own style stays in `style`.
+(The app does not create an Assistant yet, so in the program today the box has no effect beyond the status line.)
+
+**Assistant rule.** `showpilot` is on the assistant's allowlist with `on`, `style`, `scene_bars`, `resume_after_bars` and `layers`
+(never `ai`); an answer that switches it on is rejected unless the operator's own request asks for the full show or the show pilot
+(`assistant.asks_for_showpilot`), as for the autopilot.
+
+**Panel.** A FULL SHOW button under AUTO PILOT at the end of the middle bar's first row (the two share the room of one button,
+so the bar keeps two rows at 1280 x 720; `data-ui="midbar.showpilot"`, `showpilot.js`): lit orange while it plays, outlined orange
+while paused. It opens a popover: Start / Stop (Hand back while paused), Style (Calm, Flow, Peak), Change
+(every 4, 8, 16, 32 bars), After you touch (never, 8, 16, 32 quiet bars), "Let the AI set direction", and a status line ("Full show:
+flow, next scene in 3 bars, energy 0.62" / "Paused: you took the controls. ..."). Every change sends the whole `showpilot` command.
+The dev server runs the same `ShowPilot` over its mock grid.
 
 ## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
 
