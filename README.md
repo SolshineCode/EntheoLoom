@@ -94,9 +94,12 @@ You also need a full **ffmpeg** build on your PATH that includes the Hap encoder
 the one bundled with imageio-ffmpeg does not). `entheoloom doctor` checks this and everything else, and says what
 to do about anything missing.
 
-Make some loops, then play them:
+Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, then play them:
 
 ```powershell
+# 0. download the starter loops (sacred geometry, tunnels, wormholes, kene, flights, show recordings)
+.\entheoloom starter
+
 # 1. render a few seamless loops into the library
 .\entheoloom make metatron --palettes gold,ultraviolet
 .\entheoloom make ring_tunnel --palettes neon
@@ -135,6 +138,7 @@ Run the tests (the browser tests need Chrome installed; the full run takes about
 | `entheoloom stop` | Close the running program cleanly, saving the show. `--force` ends it at once. |
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
+| `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
 | `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
@@ -215,6 +219,10 @@ interviews are in [`docs/research/`](docs/research/).
   you distribute a changed version, or run one for others over a network, you must share your changes under the
   same licence and keep the attribution notices.
 - **Drum detector weights** (`stage/models/*.json`): CC BY-NC-SA 4.0. See `stage/models/README.md`.
+- **Starter loops** (downloaded by `entheoloom starter` from the
+  [starter-clips-v1 release](https://github.com/SolshineCode/EntheoLoom/releases/tag/starter-clips-v1)):
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Use them in your shows, paid gigs included; credit
+  "EntheoLoom starter loops by SolshineCode" and share changed versions under the same licence.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Copyright (C) 2026 SolshineCode and contributors. See [NOTICE.md](NOTICE.md).

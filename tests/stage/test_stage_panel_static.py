@@ -2093,6 +2093,7 @@ def test_assistant_off_state_privacy_notice_enable_and_backend_chooser(browser, 
     d, page, bad = open_assistant(browser, fresh)
     mock = d["mock"]
     st = gj(d["port"], "/api/assistant")
+    page.wait_for_function("(document.querySelector('.ast-notice') || {}).innerText", timeout=5000)   # filled in after a fetch
     assert page.locator(".ast-notice").inner_text().strip() == st["notice"]
     assert page.locator(".ast-on").count() == 0 or not page.locator(".ast-on").is_visible()
     opts = page.locator("select.ast-backend option")
@@ -5324,3 +5325,77 @@ def test_grid_can_cue_only_one_clip_and_take_a_layer_out_of_the_cue():
     assert "cmd: 'uncue'" in js and "'Take out of the cue'" in js and "stops on GO" in js
     api = (PANEL / "api.js").read_text(encoding="utf-8")
     assert "'cue_only'" in api and "'uncue'" in api          # performance commands: never refused while adjusting NEXT
+
+
+def test_browser_add_gif_goes_through_the_image_sheet(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    choose(page, {"name": "Spiral Dance.GIF", "mimeType": "image/gif", "buffer": b"g" * 3000})
+    sheet = page.locator(".imp-sheet")
+    assert sheet.locator("input[aria-label='Name']").input_value() == "Spiral Dance"
+    assert "animated GIF becomes a moving loop" in sheet.inner_text()
+    start(page)
+    assert wait_for(lambda: mock.import_log and mock.imports and mock.imports[-1]["state"] == "done")
+    assert mock.import_log[-1]["filename"] == "Spiral Dance.GIF"
+    assert not bad, bad
+    page.close()
+
+
+
+
+def test_browser_cue_only_and_uncue_from_the_grid(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    # put something live first: cue column 1 and launch it now
+    page.locator(".colhead").first.click()
+    page.keyboard.press("Space")                                    # GO
+    page.wait_for_selector(".cell.playing", timeout=8000)
+    filled = page.locator(".cell:not(.empty)")
+    pick = None
+    for i in range(filled.count()):
+        c = filled.nth(i)
+        if c.get_attribute("data-c") != "0":
+            pick = c
+            break
+    assert pick is not None, "the demo show needs a clip outside column 1"
+    layer, col = int(pick.get_attribute("data-l")), int(pick.get_attribute("data-c"))
+    n0 = len(mock.log)
+    pick.click(modifiers=["Alt"])                                   # Alt-tap: only this clip
+    assert wait_for(lambda: any(c.get("cmd") == "cue_only" and c.get("layer") == layer and c.get("column") == col
+                                for c in mock.log[n0:])), mock.log[n0:]
+    assert not any(c.get("cmd") in ("cue_cell", "launch_cell") for c in mock.log[n0:])
+    page.wait_for_function(f"document.querySelector(\".cell[data-l='{layer}'][data-c='{col}']\").classList.contains('cued')", timeout=5000)
+    # every other layer that is playing says it stops on GO
+    page.wait_for_function("[...document.querySelectorAll('.snow')].some((e) => e.textContent.includes('stops on GO'))", timeout=5000)
+    # the menu offers both actions on a cued clip
+    pick.click(button="right")
+    menu = page.locator(".menu")
+    assert menu.get_by_role("button", name="Cue only this clip").count() == 1
+    assert menu.get_by_role("button", name="Take out of the cue").count() == 1
+    page.keyboard.press("Escape")
+    # a later tap on the cued clip takes it out of the cue (a quick second tap would launch it instead)
+    page.wait_for_timeout(450)
+    n1 = len(mock.log)
+    pick.click()
+    assert wait_for(lambda: any(c.get("cmd") == "uncue" and c.get("layer") == layer for c in mock.log[n1:])), mock.log[n1:]
+    assert not any(c.get("cmd") == "launch_cell" for c in mock.log[n1:])
+    page.wait_for_function(f"!document.querySelector(\".cell[data-l='{layer}'][data-c='{col}']\").classList.contains('cued')", timeout=5000)
+    # and tapping it once more cues it again
+    page.wait_for_timeout(450)
+    n2 = len(mock.log)
+    pick.click()
+    assert wait_for(lambda: any(c.get("cmd") == "cue_cell" and c.get("layer") == layer for c in mock.log[n2:]))
+    assert not bad, bad
+    page.close()
+
+
+def test_dev_server_applies_cue_only_and_uncue(dev):
+    p = dev["port"]
+    st, r = post(p, "/api/cmd", [dict(cmd="cue_only", deck=0, layer=0, column=0)])
+    assert st == 200 and r["ok"]
+    assert wait_for(lambda: gj(p, "/api/live")["transport"]["cued"].get("0") == [0, 0])
+    post(p, "/api/cmd", [dict(cmd="uncue", layer=0)])
+    assert wait_for(lambda: "0" not in gj(p, "/api/live")["transport"]["cued"])
+    assert not [e for e in gj(p, "/api/live")["errors"] if e.get("cmd") in ("cue_only", "uncue")]

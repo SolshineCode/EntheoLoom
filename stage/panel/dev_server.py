@@ -942,7 +942,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Reply(413, "that file is too large")
         refuse = None
         if not name.lower().endswith((".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi",
-                                      ".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")):
+                                      ".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif")):
             refuse = (415, "that kind of file cannot be imported")
         elif m.import_error:
             refuse = (m.import_error, "refused")

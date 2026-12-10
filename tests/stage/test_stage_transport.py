@@ -1487,3 +1487,81 @@ def test_uncue_rejects_a_bad_layer():
     _, t = setup()
     with pytest.raises((ValueError, IndexError)):
         t.uncue(9)
+
+
+def test_cue_only_on_an_empty_cell_stops_every_layer():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_only(0, 1, 3)                                           # nothing in that cell: the next scene is empty
+    st = t.state()
+    assert st["cued"] == {} and st["cued_stops"] == [0, 1, 2]
+    assert _preview_names(t.tick(1 / 60, clk(0.5), {})) == {}
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: [], 1: [], 2: []}
+
+
+def test_cue_cell_after_cue_only_adds_that_layer_back_into_the_scene():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_only(0, 1, 1)
+    t.cue_cell(0, 0, 1)                                           # build the scene up: layer 0 plays bg2 instead of stopping
+    st = t.state()
+    assert st["cued"] == {"0": [0, 1], "1": [0, 1]} and st["cued_stops"] == [2]
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: ["bg2"], 1: ["main2"], 2: []}
+
+
+def test_cancel_after_cue_only_drops_the_stops_too():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_only(0, 1, 1)
+    t.cancel()
+    assert t.state()["cued"] == {} and t.state()["cued_stops"] == []
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: ["bg"], 1: ["main"], 2: []}
+
+
+def test_cue_only_waits_for_the_launch_unit_like_any_cue():
+    _, t = setup()
+    launch(t, 0)
+    t.tick(1 / 60, clk(1.0), {})
+    t.cue_only(0, 1, 1)
+    t.go("bar")                                                   # 4 beats to a bar: lands on beat 4
+    assert names(t.tick(1 / 60, clk(2.0), {})) == {0: ["bg"], 1: ["main"], 2: []}
+    assert names(t.tick(1 / 60, clk(4.05), {})) == {0: [], 1: ["main2"], 2: []}
+
+
+def test_cue_only_on_an_effect_layer_does_nothing_and_leaves_effect_layers_out():
+    c, t = setup()
+    c.apply(dict(cmd="layer_add", fx_layer=True))                 # layer 3: an effect layer
+    launch(t, 0)
+    t.cue_only(0, 3, 1)
+    assert t.state()["cued"] == {} and t.state()["cued_stops"] == []
+    t.cue_only(0, 1, 1)
+    assert 3 not in t.state()["cued_stops"]
+
+
+def test_cue_only_rejects_a_bad_deck_column_or_layer():
+    _, t = setup()
+    for args in ((5, 0, 0), (0, 0, 99), (0, 9, 0)):
+        with pytest.raises((ValueError, IndexError)):
+            t.cue_only(*args)
+    assert t.state()["cued"] == {}
+
+
+def test_uncue_with_nothing_cued_after_go_changes_nothing():
+    _, t = setup()
+    launch(t, 0)
+    t.uncue(0)
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: ["bg"], 1: ["main"], 2: []}
+
+
+def test_uncue_every_layer_leaves_go_with_nothing_to_do():
+    _, t = setup()
+    launch(t, 0)
+    t.cue_column(0, 1)
+    for i in range(3):
+        t.uncue(i)
+    assert t.state()["cued"] == {} and t.state()["cued_stops"] == []
+    t.go("now")
+    assert names(t.tick(1 / 60, clk(1.0), {})) == {0: ["bg"], 1: ["main"], 2: []}

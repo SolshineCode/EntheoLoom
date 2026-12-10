@@ -235,7 +235,7 @@ class Transport:
             if l.fx_layer or (i != layer and getattr(l, "ignore_column", False)):
                 continue
             cell = _Cell(deck, column, slot.uid if (i == layer and slot is not None) else None)
-            cell.stop = i != layer
+            cell.stop = i != layer or slot is None                        # an empty cell here: the next scene is empty
             self._cued[l.uid] = cell
         self._cue_beat = self.beat
 
