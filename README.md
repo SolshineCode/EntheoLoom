@@ -1,4 +1,4 @@
-![EntheoLoom logo](docs/img/logo.jpg)
+![EntheoLoom](docs/img/banner.jpg)
 
 # EntheoLoom
 
