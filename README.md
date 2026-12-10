@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/img/logo.jpg" alt="EntheoLoom logo" width="360"></p>
+![EntheoLoom logo](docs/img/logo.jpg)
 
 # EntheoLoom
 
