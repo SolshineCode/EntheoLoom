@@ -5,8 +5,8 @@ import { S } from './state.js';
 import { plainSlider } from './control.js';
 
 export const KIND_TIP = {
-  audio: 'Sound band: the control follows how loud one part of the sound is.',
-  trigger: 'Hit: the control jumps on each kick, snare, hat or beat, then falls back.',
+  audio: 'Sound band: the control follows how loud one part of the sound is, a voice in the music, or movement seen by a camera.',
+  trigger: 'Hit: the control jumps on each kick, snare, hat or beat, or when singing starts, then falls back.',
   lfo: 'Wave: the control swings up and down by itself, in time or free.',
   step: 'Steps: the control walks through steps you draw, in time with the beat.',
   clip: 'Clip curve: the control follows a curve over the playing clip.',
@@ -14,8 +14,51 @@ export const KIND_TIP = {
   transition: 'Transition: the control follows a transition as it runs, rising through it or peaking half way.',
   breath: 'Breath: follows a sound band like breathing: it has weight, can swing a little past, lets go slowly and keeps moving gently in silence.',
 };
-const SRC_WORDS = { level: 'Level', low: 'Low', mid: 'Mid', high: 'High', flux: 'Change' };
-const srcWords = (s) => SRC_WORDS[s] || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
+const SRC_WORDS = {
+  level: 'Level', low: 'Low', mid: 'Mid', high: 'High', flux: 'Change', kick: 'Kick', snare: 'Snare', hat: 'Hat', onset: 'Any hit', beat: 'Every beat', bar: 'Every bar',
+  voice: 'Voice (singing or speech)', voice_start: 'Singing starts',
+  'room.motion': 'Room: movement', 'room.crowd': 'Room: crowd energy', 'room.x': 'Room: movement left-right', 'room.y': 'Room: movement up-down',
+  'room.sway': 'Room: sway with the beat', 'room.hands': 'Room: hands up',
+};
+export const srcWords = (s) => SRC_WORDS[s] || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
+export const SOUND_FALLBACK = ['level', 'low', 'mid', 'high', 'flux', 'band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'band7',
+  'voice', 'room.motion', 'room.crowd', 'room.x', 'room.y', 'room.sway', 'room.hands'];
+const SRC_HELP = {
+  voice: 'Voice: rises while someone sings or speaks in the music and falls back between phrases. Drums, pads and noise do not move it.',
+  'room.motion': 'Room movement: how much of the camera picture is moving right now, against the most it has seen lately.',
+  'room.crowd': 'Crowd energy: a slow average of the movement in the room. It rises over a few seconds when people start to dance.',
+  'room.x': 'Left-right: where the movement is in the camera picture. The middle of the range is the centre of the picture.',
+  'room.y': 'Up-down: where the movement is in the camera picture. The middle of the range is the centre of the picture.',
+  'room.sway': 'Sway: rises when the movement in the room repeats in time with the tempo.',
+  'room.hands': 'Hands up: the share of raised hands the pose model sees. Switch on Raised hands in Setup, Senses.',
+};
+const isRoom = (s) => typeof s === 'string' && s.startsWith('room.');
+const roomOn = () => !!(S.live && S.live.room && S.live.room.on);
+const ROOM_HINT = 'Room (camera) sources show here while a camera plays. In the Sources tab press Look for cameras, put the camera in a cell and launch it. '
+  + 'Stage reads only movement from the picture: no frame is kept or sent anywhere.';
+
+// The "Listens to" field of a sound-following driver, with its groups: Sound, Voice, and Room (camera). The Room group is listed while
+// a camera source feeds the room sensing (live.room.on), or when this driver already follows the room. Under it one line of help.
+export function sourceFields(label, tip, sources, spec, dflt, commit, redraw) {
+  const cur = spec.source || dflt;
+  const groups = [['Sound', []], ['Voice', []], ['Room (camera)', []]];
+  const showRoom = roomOn() || isRoom(cur);
+  for (const v of sources) {
+    if (isRoom(v)) { if (showRoom) groups[2][1].push(v); } else groups[v === 'voice' ? 1 : 0][1].push(v);
+  }
+  const el = h('select', { class: 'sel ', 'aria-label': label, title: tip },
+    groups.filter((g) => g[1].length).map(([name, vals]) => h('optgroup', { label: name }, vals.map((v) => h('option', { value: v, text: srcWords(v) })))));
+  el.value = cur;
+  el.addEventListener('change', () => { spec.source = el.value; commit(); if (redraw) redraw(); });
+  const out = [h('label', { class: 'fld' }, h('span', { class: 'clabel', text: label }), el)];
+  const st = S.live && S.live.audio && S.live.audio.voice_status;
+  let help = SRC_HELP[cur] || '';
+  if (cur === 'voice' && st && (st.state === 'unavailable' || st.state === 'disabled')) help += ' Not running: ' + st.detail + '.';
+  if (isRoom(cur) && !roomOn()) help += ' No camera is playing, so it reads 0 for now.';
+  if (help) out.push(h('p', { class: 'drv-help', 'data-ui': 'drv.source_help', text: help }));
+  if (!showRoom && sources.some(isRoom)) out.push(h('p', { class: 'drv-help', 'data-ui': 'drv.room_hint', text: ROOM_HINT }));
+  return out;
+}
 const dm = () => (S.meta && S.meta.drivers) || {};
 const list = (key, fb) => (Array.isArray(dm()[key]) && dm()[key].length ? dm()[key] : fb);
 
@@ -43,9 +86,8 @@ export const KIND_FIELDS = {
       (v) => { spec.shape = v; commit(); }),
     h('p', { class: 'dim small-note', text: 'Nothing moves while no transition runs.' }),
   ],
-  breath: (spec, commit) => [
-    pick('Listens to', 'The part of the sound it breathes with.', list('audio_sources', ['level', 'low', 'mid', 'high']).map((v) => [v, srcWords(v)]), spec.source || 'low',
-      (v) => { spec.source = v; commit(); }),
+  breath: (spec, commit, redraw) => [
+    ...sourceFields('Listens to', 'What it breathes with: a part of the sound, a voice, or movement seen by a camera.', list('audio_sources', SOUND_FALLBACK), spec, 'low', commit, redraw),
     slide('Strength', 'Strength: how much the sound pushes it (0 to 8).', spec, 'gain', 0, 8, 1, commit),
     slide('Ignore quiet sound', 'Sound below this level is ignored.', spec, 'floor', 0, 0.95, 0, commit),
     slide('Weight (seconds)', 'Weight: how long it takes to arrive at a new level, in seconds. Heavier is slower and smoother.', spec, 'weight_s', 0.1, 4, 0.6, commit),

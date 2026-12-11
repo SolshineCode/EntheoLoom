@@ -864,6 +864,43 @@ def test_a_hand_launch_wins_over_the_autopilot():
     assert first_change(walk(t, 3.25, 6.0)) == (4.0, [0, 2])
 
 
+def _ap_waiting(after=1):
+    """Clip 0 plays on layer 0 with the autopilot's launch of column 1 waiting for beat 4."""
+    c, t = setup()
+    ap(c, action="next", after=after)
+    t.autopilot_on = True
+    t.launch_cell(0, 0, 0, "now")
+    walk(t, 0.0, 1.0)
+    assert t.state()["pending"] is not None
+    return c, t
+
+
+def test_autopilot_moves_on_after_cancel():
+    """Review 2026-12-10, finding 3: CANCEL dropped the autopilot's launch and left the play marked as planned."""
+    c, t = _ap_waiting()
+    t.cancel()
+    assert t.state()["pending"] is None and t._auto == {}
+    change = first_change(walk(t, 1.25, 12.0))
+    assert change is not None and change[1] == [0, 1] and change[0] <= 8.0
+
+
+def test_autopilot_moves_on_after_a_toggle_or_gate_takes_its_launch_back():
+    for style, op in (("toggle", None), ("gate", "up")):
+        c, t = _ap_waiting()
+        opts(c, col=1, trigger=style)
+        t.launch_cell(0, 0, 1, "bar", op=op)                 # the second press / the release takes the waiting launch back
+        assert t.state()["pending"] is None, style
+        change = first_change(walk(t, 1.25, 12.0))
+        assert change is not None and change[1] == [0, 1] and change[0] <= 8.0, style
+
+
+def test_autopilot_moves_on_when_its_target_slot_was_cleared_before_the_line():
+    c, t = _ap_waiting()
+    c.apply(dict(cmd="slot_clear", deck=0, layer=0, column=1))
+    change = first_change(walk(t, 1.25, 12.0))
+    assert change is not None and change[1] == [0, 2] and change[0] <= 8.0
+
+
 def test_engine_autopilot_switch_and_the_assistant_rule(tmp_path):
     from stage.engine import Engine
     eng = Engine(tmp_path / "lib", tmp_path / "state", now=lambda: 0.0)
@@ -1294,3 +1331,29 @@ def test_damaged_new_fields_load_as_defaults():
     assert (s.play, s.rate, s.loop_in, s.loop_out, s.trigger, s.transition) == ("loop", 1.0, 0.0, 1.0, "normal", None)
     assert c.layers[0].ignore_column is False and c.layers[0].autopilot["action"] == "off"
     assert c.state()["decks"][0]["column_opts"] == {}
+
+
+# ================================================================ review 2026-12-10, minor findings 6 and 10
+
+def test_a_column_launch_unit_also_times_the_layers_that_column_stops():
+    c, t = setup()                                           # layer 1 has a clip in column 0 only
+    t.launch_unit = "phrase"
+    c.apply(dict(cmd="column_set", deck=0, column=1, launch_unit="now"))
+    t.launch_cell(0, 0, 0, "now")
+    t.launch_cell(0, 1, 0, "now")
+    t.tick(1 / 60, clk(0.5), {})
+    t.cue_column(0, 1)
+    t.go()
+    plan = t.tick(1 / 60, clk(0.6), {})
+    assert [d["name"] for d in draws(plan, 0)] == ["b"] and draws(plan, 1) == []    # one scene change, not two
+    assert t.state()["pending"] is None
+
+
+def test_cueing_an_empty_cell_is_a_cued_stop_like_a_launch_of_it():
+    c, t = setup()
+    t.launch_cell(0, 0, 0, "now")
+    t.tick(1 / 60, clk(0.5), {})
+    t.cue_cell(0, 0, 3)                                      # empty
+    assert t.state()["cued"] == {} and t.state()["cued_stops"] == [0]
+    t.go("now")
+    assert draws(t.tick(1 / 60, clk(0.6), {}), 0) == []      # as launch_cell on an empty cell: the layer is cleared

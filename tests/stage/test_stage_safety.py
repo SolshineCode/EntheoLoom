@@ -282,7 +282,7 @@ def test_input_starts_on_the_remembered_choice_and_reports_it():
     inp.start()
     try:
         assert wait_for(lambda: inp.state()["ok"] and inp.an.fed > 3)
-        assert inp.state() == dict(name="Line In (USB Mixer)", kind="input", ok=True, error=None)
+        assert inp.state() == dict(name="Line In (USB Mixer)", kind="input", ok=True, error=None, discontinuities=0)
         assert inp.caps.started == ["Line In (USB Mixer)"]
     finally:
         inp.stop()
@@ -292,7 +292,7 @@ def test_input_none_captures_nothing_and_is_not_an_error():
     inp = make_input(choice=dict(name="none", kind="none"))
     inp.start()
     time.sleep(0.05)
-    assert inp.state() == dict(name="none", kind="none", ok=True, error=None) and inp.an.fed == 0
+    assert inp.state() == dict(name="none", kind="none", ok=True, error=None, discontinuities=0) and inp.an.fed == 0
     inp.stop()
 
 
@@ -902,3 +902,23 @@ def test_a_generator_is_never_a_clip_issue():
     asked = []
     probe = sf.ClipProbe(FakeCache(), {}.get, request=asked.append)
     assert probe.reason("gen:noise") is None and asked == []
+
+
+def test_the_input_state_counts_capture_glitches_since_the_input_was_chosen():
+    """Review A-1: the sound library's "data discontinuity" warnings are a number in the input's state, not console lines."""
+    total = [7]                                            # glitches of an earlier input
+    inp = make_input(choice=dict(name="Line In (USB Mixer)", kind="input"), discontinuities=lambda: total[0])
+    inp.start()
+    try:
+        assert wait_for(lambda: inp.state()["ok"])
+        assert inp.state()["discontinuities"] == 0
+        total[0] += 3
+        assert inp.state()["discontinuities"] == 3
+        inp.select("loopback")
+        assert inp.state()["discontinuities"] == 0         # a new input starts at zero
+        total[0] += 2
+        assert inp.state()["discontinuities"] == 2
+        inp.select("none")
+        assert inp.state() == dict(name="none", kind="none", ok=True, error=None, discontinuities=0)
+    finally:
+        inp.stop()

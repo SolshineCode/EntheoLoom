@@ -340,7 +340,8 @@ class Health:
                 self._fired = True
                 try:
                     self._log(f"[stage] frame time p95 is {p95:.0f} ms, above 20 ms for {t - self._over:.0f} s: "
-                              "the picture may stutter (close other programs, check the graphics card and clip sizes)")
+                              "the picture may stutter (close other programs, check the graphics card and clip sizes; on a laptop, an output "
+                              "window on the built-in screen can be slow: put it on the projector with --monitor)")
                 except Exception:
                     pass
         else:

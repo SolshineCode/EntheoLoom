@@ -26,7 +26,8 @@ from . import beats as _beats
 from . import seam
 
 MIN_NEAREST_FRAMES = 4  # with frame_rounding="nearest", shorter windows are not offered
-ROUNDINGS = ("exact", "nearest")
+ROUNDINGS = ("exact", "nearest", "auto")
+NEAREST_TOLERANCE = Fraction(1, 100)  # "auto": a rounded length may differ from the exact beat length by at most 1 %
 EXACT_SCORE_MAX = 1.5  # a seam score up to this is already a clean loop (about 1 is perfect; the Veo clip scores 3+)
 _cost = seam._cost
 
@@ -67,13 +68,29 @@ def window_frames(beats: float, bpm: float, fps, rounding: str = "exact") -> int
 
     Half up (not half to even) so the result never depends on the parity of the neighbour: 8 beats at 128 BPM and
     30 fps is exactly 112.5 frames and gives 113 (derived tempo 127.43), not 112.
+    "auto" is the exact count when it is whole, else the nearest count when that is within NEAREST_TOLERANCE (1 %)
+    of the exact length (so the tempo is off by at most about 1 %), else ValueError.
     """
     if rounding == "exact":
         return _beats.beats_to_frames(beats, bpm, fps)
-    if rounding != "nearest":
+    if rounding not in ROUNDINGS:
         raise ValueError(f"frame_rounding must be one of {ROUNDINGS}, got {rounding!r}")
     x = _beats._frac(beats, "beats") * _beats.fps_fraction(fps) * 60 / _beats._frac(bpm, "bpm")
-    return int((x + Fraction(1, 2)).__floor__())
+    n = int((x + Fraction(1, 2)).__floor__())
+    if rounding == "auto" and abs(n - x) > NEAREST_TOLERANCE * x:
+        raise ValueError(f"{beats} beats at {bpm} BPM and {fps} fps is {float(x):.4f} frames, more than "
+                         f"{float(NEAREST_TOLERANCE):.0%} from a whole number")
+    return n
+
+
+def rounding_used(cands, bpm: float, fps) -> str:
+    """"nearest" if any planned window is not the exact beat length (an "auto" plan that had to round), else "exact"."""
+    for c in cands:
+        try:
+            _beats.beats_to_frames(c.beats, bpm, fps)
+        except ValueError:
+            return "nearest"
+    return "exact"
 
 
 def plan_loops(analysis_frames, fps, bpm: float = 120, beat_lengths: Sequence[int] = (4, 8, 16), max_results: int = 3,
@@ -87,7 +104,15 @@ def plan_loops(analysis_frames, fps, bpm: float = 120, beat_lengths: Sequence[in
     frame) when search_s is 0, or at the best seam within +/- search_s of it; the rest of the clip is not searched.
     The crossfade overlap is clamped per length (clamp_overlap). With closure "pingpong" no overlap is needed and
     only even lengths of at least 4 frames are offered.
+    frame_rounding "auto" plans with "exact" and, only when that gives nothing, again with every length rounded to
+    the nearest frame where the error is at most NEAREST_TOLERANCE (1 %): 29.97, 59.94 and 23.976 fps video has no
+    whole-frame beat length at ordinary tempos.
     """
+    if frame_rounding == "auto":
+        found = plan_loops(analysis_frames, fps, bpm, beat_lengths, max_results, overlap_beats, "exact", start_s,
+                           search_s, closure)
+        if found:
+            return found
     frames = np.asarray(analysis_frames)
     n = len(frames)
     rate = _beats.fps_fraction(fps)
@@ -98,7 +123,7 @@ def plan_loops(analysis_frames, fps, bpm: float = 120, beat_lengths: Sequence[in
             length = window_frames(b, bpm, fps, frame_rounding)
         except ValueError:
             continue
-        if length < (MIN_NEAREST_FRAMES if frame_rounding == "nearest" else 3):
+        if length < (3 if frame_rounding == "exact" else MIN_NEAREST_FRAMES):
             continue
         if closure == "pingpong":
             if length < 4 or length % 2:

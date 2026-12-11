@@ -17,12 +17,21 @@ Pipeline (the render thread never waits on the encoder or on the GPU):
                   sample N is always within a few ms of video frame N * 48000 / fps.
   finalize        stop -> pad video + audio to the same length -> mux (ffmpeg -c:v copy, audio -> AAC 192k,
                   +faststart) -> <state_dir>/recordings/stage_YYYYmmdd_HHMMSS.mp4. Runs on its own thread.
+                  The mux writes a temp file of this process's own (<name>.<pid>.muxing.mp4), the file is checked
+                  (not empty; with ffprobe beside ffmpeg: readable and as long as the take) and only then renamed
+                  and the parts removed. One process at a time per take: a lock file with a heartbeat, and a temp
+                  file somebody still writes counts as held.
 
 Why a temp PCM file muxed at stop instead of a second live ffmpeg input (named pipe)? On Windows a named pipe as a
 second ffmpeg input deadlocks easily (ffmpeg reads inputs in lockstep, so a stalled audio pipe stalls the video pipe
-and vice versa). A raw PCM file on disk cannot block anything, survives a crash, and the stop-time mux is a stream
-copy. The video part is fragmented MP4, so even a hard kill leaves a playable file; the next start finalizes
-orphaned parts (Recorder.recover).
+and vice versa). A raw PCM file on disk cannot block anything and survives a crash. At stop the video is a stream
+copy (seconds), but the whole audio track is encoded to AAC then, which is nearly all of the time a finish takes
+(with `-aac_coder fast` roughly 80 s for an hour; see mux_cmd). The video part is fragmented MP4, so even a hard
+kill leaves a playable file; the next start finalizes orphaned parts (Recorder.recover).
+
+Exit (Recorder.close): a stop-time mux that is running gets MUX_WAIT seconds to end; after that it is killed and a
+detached `python -m stage.recorder --finalize` does it again from the parts (the console says so and where the file
+will be). Recovery and replay muxes are killed at exit, their parts stay for the next start.
 
 Audio: ONE capture feeds both the analyser and the recorder. "input" subscribes to the tap list of Stage's
 LoopbackSource (stage.audio), so the file holds exactly the sound the picture reacted to. With no capture running
@@ -312,11 +321,14 @@ def encode_cmd(ffmpeg, size, fps, enc, quality, res, out, segment=None):
 
 
 def mux_cmd(ffmpeg, video, pcm, out, pad=False, concat=False):
+    """The video is copied; the whole audio track is encoded here (PCM -> AAC), which is nearly all of the time a
+    finish takes. `-aac_coder fast` instead of the default two-loop search: measured 3.5 times faster on a 40 minute
+    take (47 to 53 s instead of 181 s), and at 192 kbit/s not a quality risk for a show recording."""
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
     cmd += (["-f", "concat", "-safe", "0", "-i", str(video)] if concat else ["-i", str(video)])
     if pcm:
         cmd += ["-f", "s16le", "-ar", str(SR), "-ac", str(CH), "-i", str(pcm), "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"]
+                "-c:v", "copy", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"]
         if pad:
             cmd += ["-af", "apad", "-shortest"]
     else:
@@ -764,6 +776,7 @@ class FencedCapture:
 
 # ----------------------------------------------------------------------------- parts dir -> finished MP4
 LOCK_NAME, LOCK_STALE = "finalizing.lock", 30.0
+MUX_WAIT = 1.5                                          # s: what an exit waits for a stop-time mux that is running
 
 
 def index_add(folder, name, secs, s):
@@ -779,13 +792,84 @@ def index_add(folder, name, secs, s):
         pass
 
 
-def run_mux(ffmpeg, popen, video, pcm, out, logpath, pad=False, concat=False, procs=None, log=print):
-    """ffmpeg mux into <out>.muxing.mp4, then rename. procs: a list the running process is put in (so an exit can
-    kill it). False on any failure; never touches the inputs."""
+MUX_TMP = ".muxing.mp4"
+_TMP_TAIL = re.compile(r"^(?:[.][0-9]+)?[.]muxing[.]mp4$")
+
+
+def mux_tmp(out):
+    """The temp file THIS process muxes `out` into: two processes on the same take never write the same file."""
+    out = Path(out)
+    return out.with_name(f"{out.stem}.{os.getpid()}{MUX_TMP}")
+
+
+def other_tmps(out):
+    """Temp files for `out` that are not this process's own (another Stage, a detached finisher, an orphaned ffmpeg,
+    or the fixed name used before 2026-12-10)."""
+    out = Path(out)
+    mine, found = mux_tmp(out).name, []
+    try:
+        for p in out.parent.iterdir():
+            if p.name.startswith(out.stem) and p.name != mine and _TMP_TAIL.match(p.name[len(out.stem):]):
+                found.append(p)
+    except OSError:
+        pass
+    return found
+
+
+def _recent(p, now=None):
+    try:
+        return (now or time.time()) - p.stat().st_mtime < LOCK_STALE
+    except OSError:
+        return False
+
+
+def probe_duration(ffmpeg, path):
+    """(checked, seconds): what ffprobe (the one beside this ffmpeg) says about a finished file. (False, None) when it
+    cannot be asked (no ffprobe there, it did not start, it took too long); (True, None) when it ran and could not
+    read the file. Reads the index only: tens of milliseconds, whatever the length."""
+    try:
+        exe = Path(ffmpeg)
+        probe = exe.with_name("ffprobe" + exe.suffix)
+        if not exe.is_absolute() or not probe.is_file():
+            return False, None
+        r = subprocess.run([str(probe), "-v", "error", "-show_entries", "format=duration", "-of",
+                            "default=noprint_wrappers=1:nokey=1", str(path)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, creationflags=_PROBE_FLAGS)
+    except Exception:
+        return False, None
+    try:
+        d = float(r.stdout.decode("ascii", "replace").strip()) if r.returncode == 0 else None
+    except ValueError:
+        d = None
+    return True, (d if d is not None and math.isfinite(d) else None)
+
+
+def check_output(ffmpeg, path, expect=None):
+    """None when the muxed file may be published, else what is wrong with it. Always: it exists and is not empty.
+    With ffprobe: it can be read, has a length, and that length is the expected one (within 1 s or 2 %)."""
+    try:
+        if Path(path).stat().st_size <= 0:
+            return "the file is empty"
+    except OSError:
+        return "no file was written"
+    checked, secs = probe_duration(ffmpeg, path)
+    if not checked:
+        return None
+    if secs is None or secs <= 0.0:
+        return "the file cannot be read back"
+    if expect and abs(secs - expect) > max(1.0, 0.02 * expect):
+        return f"the file is {secs:.1f} s long, the recording was {expect:.1f} s"
+    return None
+
+
+def run_mux(ffmpeg, popen, video, pcm, out, logpath, pad=False, concat=False, procs=None, log=print, expect=None):
+    """ffmpeg mux into this process's own temp file (mux_tmp), check it (check_output; expect: the length in seconds,
+    when known), then rename. procs: a list the running process is put in (so an exit can kill it). False on any
+    failure; never touches the inputs."""
     if not ffmpeg:
         return False
     out = Path(out)
-    tmp = out.with_name(out.stem + ".muxing.mp4")
+    tmp = mux_tmp(out)
     try:
         with open(logpath, "ab") as lg:
             p = popen(mux_cmd(ffmpeg, video, pcm, tmp, pad=pad, concat=concat), stdin=subprocess.DEVNULL,
@@ -797,9 +881,12 @@ def run_mux(ffmpeg, popen, video, pcm, out, logpath, pad=False, concat=False, pr
             finally:
                 if procs is not None and p in procs:
                     procs.remove(p)
-        if rc == 0 and tmp.exists() and tmp.stat().st_size > 0:
-            os.replace(tmp, out)
-            return True
+        if rc == 0:
+            bad = check_output(ffmpeg, tmp, expect)
+            if bad is None:
+                os.replace(tmp, out)
+                return True
+            log(f"[rec] {out.name} not published: {bad}")
     except Exception as ex:
         log(f"[rec] mux error: {ex}")
     try:
@@ -810,10 +897,23 @@ def run_mux(ffmpeg, popen, video, pcm, out, logpath, pad=False, concat=False, pr
 
 
 def _lock_fresh(d):
+    return _recent(Path(d) / LOCK_NAME)
+
+
+def _take_lock(lock):
+    """Create the lock file; False when another process made it first. A lock that cannot be written at all (a
+    read-only folder) does not stop the work, as before."""
     try:
-        return time.time() - (Path(d) / LOCK_NAME).stat().st_mtime < LOCK_STALE
-    except OSError:
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
         return False
+    except OSError:
+        return True
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+    finally:
+        os.close(fd)
+    return True
 
 
 _SAFE_MP4 = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,150}[.]mp4$", re.I)
@@ -838,16 +938,11 @@ def safe_output_name(name, fallback, folder):
 def finalize_parts(parts, ffmpeg, popen=subprocess.Popen, disk_free=None, log=print, procs=None, wait_lock=0.0):
     """Turn one sealed (or crash-left) parts dir into recordings/<name>.mp4. Returns (status, message, secs).
 
-    status: "ok" (the MP4 is written, the parts dir removed), "busy" (another process is finalizing it), "nospace"
+    status: "ok" (the MP4 is written and checked, the parts dir removed), "busy" (another process is finalizing it), "nospace"
     (the mux needs a full extra copy: parts kept), "failed" (parts kept, retried at the next start), "empty" (nothing
     worth keeping, dir removed). Audio is never deleted unless it made it into an MP4."""
     parts = Path(parts)
     folder = parts.parent.parent
-    end = time.time() + wait_lock
-    while _lock_fresh(parts):
-        if time.time() >= end:
-            return "busy", f"{parts.name} is being finalized by another process", 0.0
-        time.sleep(0.5)
     try:
         meta = json.loads((parts / "meta.json").read_text(encoding="utf-8"))
     except Exception:
@@ -858,6 +953,13 @@ def finalize_parts(parts, ffmpeg, popen=subprocess.Popen, disk_free=None, log=pr
         if not isinstance(meta.get(k), (int, float)) or isinstance(meta.get(k), bool) or not meta[k] == meta[k] or meta[k] < 0:
             meta.pop(k, None)
     name = safe_output_name(meta.get("name"), f"{parts.name}.mp4", folder)
+    end = time.time() + wait_lock
+    # Held: a fresh lock (its owner's heartbeat), or a temp file for this take that somebody wrote to lately (an
+    # ffmpeg that outlived its Stage has no heartbeat, but its file still grows).
+    while _lock_fresh(parts) or any(_recent(p) for p in other_tmps(folder / name)):
+        if time.time() >= end:
+            return "busy", f"{parts.name} is being finalized by another process", 0.0
+        time.sleep(min(0.5, max(0.05, end - time.time())))
     video, pcm = parts / "video.mp4", parts / "audio.pcm"
     vsize = video.stat().st_size if video.exists() else 0
     asize = pcm.stat().st_size if pcm.exists() else 0
@@ -884,9 +986,11 @@ def finalize_parts(parts, ffmpeg, popen=subprocess.Popen, disk_free=None, log=pr
             except OSError:
                 pass
     try:
-        lock.write_text(str(os.getpid()), encoding="utf-8")
+        lock.unlink()                                       # a stale one (checked above): its owner is gone
     except OSError:
         pass
+    if not _take_lock(lock):
+        return "busy", f"{parts.name} is being finalized by another process", 0.0
     th = threading.Thread(target=beat, daemon=True)
     th.start()
     try:
@@ -894,9 +998,14 @@ def finalize_parts(parts, ffmpeg, popen=subprocess.Popen, disk_free=None, log=pr
         secs = (meta["frames"] / fps) if meta.get("frames") else 0.0
         use_pcm = pcm if meta.get("audio", asize > 0) and asize > 0 else None
         out = folder / name
+        for p in other_tmps(out):                           # nobody writes them any more and nobody will use them
+            try:
+                p.unlink()
+            except OSError:
+                pass
         ok = run_mux(ffmpeg, popen, video, use_pcm, out, parts / "ffmpeg.log", pad=not meta.get("sealed"),
-                     procs=procs, log=log)
-        if ok:
+                     procs=procs, log=log, expect=secs or None)
+        if ok:                                              # only now (the MP4 was checked) may the parts go
             stop.set()
             shutil.rmtree(parts, ignore_errors=True)
             index_add(folder, name, secs, meta)
@@ -936,7 +1045,7 @@ def list_recordings(folder, n=20):
     rows = []
     try:
         for p in folder.glob("*.mp4"):
-            if p.name.endswith(".muxing.mp4"):
+            if p.name.endswith(MUX_TMP):
                 continue
             try:
                 st = p.stat()
@@ -1257,6 +1366,9 @@ class Session:
         except Exception as ex:
             rec.notice(f"finalize failed: {ex} (parts kept in {self.parts})", "error")
         finally:
+            w = self.writer
+            if w is not None and not w.is_alive():
+                w.last = None                              # a whole raw frame (33 MB at 4K): not kept with the session
             self.done = True
 
 
@@ -1280,6 +1392,8 @@ class Recorder:
         self.rec = self.replay = None
         self.finishing = []
         self.bg = []
+        self.muxes = []                                       # running ffmpeg muxes that are not a take's own stop-time
+        self._closing = threading.Event()                     # mux (recovery, replay save): close() kills them
         self._notice = None
         self._sizes = {}
         self._disk_t = -1e9
@@ -1352,7 +1466,8 @@ class Recorder:
                 pass
 
     def _mux(self, video, pcm, out, logpath, pad=False, concat=False):
-        return run_mux(self.ffmpeg, self.popen, video, pcm, out, logpath, pad=pad, concat=concat, log=self._log)
+        return run_mux(self.ffmpeg, self.popen, video, pcm, out, logpath, pad=pad, concat=concat, log=self._log,
+                       procs=self.muxes)
 
     def _index_add(self, name, secs, s):
         index_add(self.dir, name, secs, s)
@@ -1528,18 +1643,33 @@ class Recorder:
             base = self.dir / ".parts"
             if not base.is_dir():
                 return
-            live = {s.parts for s in [self.rec, self.replay] + self.finishing if s is not None and not s.done}
-            for d in sorted(base.iterdir()):
-                if not d.is_dir() or d in live or d.name.startswith("replay_"):
-                    continue
-                try:
-                    status, msg, _ = finalize_parts(d, self.ffmpeg, self.popen, self.disk_free, self._log)
-                    if status == "ok":
-                        self.notice(f"recovered an interrupted recording: {msg}", "warn")
-                    elif status in ("failed", "nospace"):
-                        self.notice(msg, "warn")
-                except Exception as ex:
-                    self._log(f"[rec] could not recover {d.name}: {ex}")
+            todo, again = sorted(base.iterdir()), []
+            for attempt in (0, 1):
+                for d in todo:
+                    live = {s.parts for s in [self.rec, self.replay] + self.finishing if s is not None and not s.done}
+                    if self._closing.is_set():
+                        return
+                    if not d.is_dir() or d in live or d.name.startswith("replay_"):
+                        continue
+                    try:
+                        status, msg, _ = finalize_parts(d, self.ffmpeg, self.popen, self.disk_free, self._log,
+                                                        procs=self.muxes)
+                        if self._closing.is_set() and status != "ok":
+                            self._log(f"[rec] {d.name}: not finished before Stage closed; finished at the next start")
+                            return                          # close() killed the mux: not a failure, the parts stay
+                        if status == "ok":
+                            self.notice(f"recovered an interrupted recording: {msg}", "warn")
+                        elif status in ("failed", "nospace"):
+                            self.notice(msg, "warn")
+                        elif status == "busy":
+                            again.append(d)
+                    except Exception as ex:
+                        self._log(f"[rec] could not recover {d.name}: {ex}")
+                # "busy" may be a Stage that was killed a moment ago (its lock looks fresh for LOCK_STALE seconds):
+                # look once more when it would have gone stale, instead of leaving the take until the next start
+                if attempt or not again or self._closing.wait(LOCK_STALE * 1.2):
+                    break
+                todo, again = again, []
             self._recent_t = -1e9
         if wait:
             work()
@@ -1552,6 +1682,9 @@ class Recorder:
         {"output": (draw, (w, h))}, draw(fbo, size) being the compositor's final pass; pass {} when nothing was drawn.
         A reader with a 0 x 0 size (minimised window) counts as absent: the writer keeps time with the last frame.
         The capture gets ((draw, (w, h)), recording size) and draws the final pass at the recording's own size."""
+        if self.finishing or self.bg:                       # finished takes and threads are let go here (render thread,
+            self.finishing = [s for s in self.finishing if not s.done]      # the one that adds them): nothing else in
+            self.bg = [th for th in self.bg if th.is_alive()]               # Stage calls busy()
         readers = {k: r for k, r in readers.items()
                    if r is not None and int(r[1][0]) > 0 and int(r[1][1]) > 0}
         for src, r in readers.items():
@@ -1634,13 +1767,27 @@ class Recorder:
                               secs=round(min(self.replay.elapsed(), self.settings["replay_s"]), 1) if self.replay_active else 0))
         return st
 
-    def close(self, crash=False, budget=4.0):
-        """Show exit / crash unwinding. Bounded (about `budget` s): the encoder is closed so the fragmented MP4 on
-        disk is complete, the audio file is closed, and nothing is muxed here. Clean exit: a detached process muxes
-        the parts into the final MP4 (the window closes at once). Crash: nothing more; the next start's recover()
-        finishes it. Never blocks on a long mux (H2)."""
-        t_end = time.monotonic() + budget
+    def close(self, crash=False, budget=4.0, mux_wait=MUX_WAIT):
+        """Show exit / crash unwinding. Bounded (about `budget` s, plus `mux_wait` s when a stopped take is still being
+        written): the encoder is closed so the fragmented MP4 on disk is complete, the audio file is closed, and no
+        mux is started here. Clean exit: a stop-time mux that is already running gets `mux_wait` seconds to end (a
+        short take, or a long one that is nearly done, is then simply finished); what is still not written is handed
+        to a detached process that muxes the parts into the final MP4, and the console says so. Crash: nothing more;
+        the next start's recover() finishes it. A recovery or replay mux is killed (no ffmpeg outlives Stage holding a
+        temp file); its parts stay for the next start. Never blocks on a long mux (H2)."""
         self.auto_stop_at = None
+        self._closing.set()
+        for p in list(self.muxes):
+            try:
+                p.kill()
+            except Exception:
+                pass
+        if not crash:
+            end = time.monotonic() + max(0.0, mux_wait)
+            while any(not s.done and s.kind == "file" and s.stopping and s.ready for s in self.finishing) \
+                    and time.monotonic() < end:
+                time.sleep(0.02)
+        t_end = time.monotonic() + budget                 # the budget proper starts after that wait
         for th in list(self.bg):                          # a session that is still starting
             th.join(max(0.0, min(1.0, t_end - time.monotonic())))
         if self.capture is not None and getattr(self.capture, "pending", None) and not crash:
@@ -1700,7 +1847,9 @@ class Recorder:
             if crash:
                 self._log(f"[rec] {s.name}: left in {s.parts}; finished at the next start")
             else:
-                self._log(f"[rec] saving {s.name} in the background (a separate process finishes the MP4)")
+                self._log(f"[rec] {s.name} is not written yet: a separate process is finishing it now and keeps running "
+                          f"after Stage has closed. The file will be {self.dir / s.name} (a long take needs a minute "
+                          f"or two; until then its parts are in {s.parts})")
                 try:
                     self.spawn(s.parts)
                 except Exception as ex:

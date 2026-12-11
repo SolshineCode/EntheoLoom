@@ -1,5 +1,5 @@
 // The Clip panel: the selected clip's settings, controls, onset actions and effects.
-import { h, btn, makeSelect, bind, livePanel, clone, append, plural, isDirty } from './ui.js';
+import { h, btn, makeSelect, bind, livePanel, clone, append, plural, isDirty, tapOnce } from './ui.js';
 import { cmd } from './api.js';
 import { S, LISTS, paramList, viewCell, viewSlot, on } from './state.js';
 import { adjTag } from './adjust.js';
@@ -31,6 +31,7 @@ export function initClipPanel(root) {
     return !c ? 'none' : !s ? 'empty:' + c.join(',') + (S.adjust.next ? 'N' : 'L') : [c.join(','), s.clip.id, effectsSig(s.effects), JSON.stringify(s.actions), S.meta ? 1 : 0, S.adjust.next ? 'N' : 'L', motionOf(s)].join('|');
   }, (el) => {
     const c = viewCell(), s = viewSlot();
+    el.dataset.owner = c && s ? 'clip' + c.join(',') + '|' + s.clip.id : '';       // whose fields these are (ui.js keeps typed text only for the same owner)
     if (!c) { el.appendChild(h('h2', { class: 'ph', text: 'Clip' })); el.appendChild(h('p', { class: 'dim empty-note', text: 'Tap a clip to see its controls here.' })); return; }
     const [d, l, col] = c;
     if (!s) {
@@ -71,7 +72,7 @@ export function initClipPanel(root) {
         h('p', { class: 'action-sum', text: actionSentence(a) }),
         pick('When', LISTS.actionOn, a.on, 'on'), pick('Do', LISTS.actionDo, a.do, 'do'),
         num('beats', -64, 64, 0.25, 'Beats', 1, a.do !== 'jump'), num('chance', 0, 1, 5, 'Chance %', 100, false),
-        btn('Remove', () => { actions.splice(k, 1); send(); }, 'danger', { 'aria-label': 'Remove action ' + (k + 1), title: 'Remove this action' }));
+        btn('Remove', tapOnce(() => { actions.splice(k, 1); send(); }), 'danger', { 'aria-label': 'Remove action ' + (k + 1), title: 'Remove this action' }));
     });
     const image = s.clip.frames === 1;         // a still picture: one frame, so a playhead, sync and direction mean nothing
     const maxActions = (S.meta && S.meta.limits && S.meta.limits.actions) || 8;

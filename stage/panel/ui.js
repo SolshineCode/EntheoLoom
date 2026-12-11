@@ -81,10 +81,13 @@ export function dragState(el, onStart) {
   return st;
 }
 
+// The element is marked data-hold: it has a long press of its own, so the MIDI learn long press leaves it alone (midi_view.js).
 export function onLongPress(el, fn, ms = 550) {
-  let t = null;
-  const stop = () => { clearTimeout(t); t = null; };
-  el.addEventListener('pointerdown', () => { stop(); t = setTimeout(() => { t = null; el.dataset.longpress = String(performance.now()); fn(); }, ms); });
+  let t = null, fired = false;
+  el.dataset.hold = '1';
+  // the release of a press that fired counts as "just long-pressed" too, however long the finger stayed: its click is not a tap
+  const stop = () => { clearTimeout(t); t = null; if (fired) { fired = false; el.dataset.longpress = String(performance.now()); } };
+  el.addEventListener('pointerdown', () => { stop(); t = setTimeout(() => { t = null; fired = true; el.dataset.longpress = String(performance.now()); fn(); }, ms); });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) el.addEventListener(ev, ev === 'pointermove' ? () => {} : stop);
 }
 export function justLongPressed(el) {
@@ -98,6 +101,13 @@ export function makeSelect(options, value, onChange, cls = '') {
   el.value = String(value);
   el.addEventListener('change', () => onChange(el.value));
   return { el, set(v) { if (document.activeElement !== el) el.value = String(v); } };
+}
+
+// For a button that removes something by its position in a list: a second tap on the same button within `ms` does nothing.
+// The list is rebuilt (with new buttons) when the change arrives, so a double tap never removes the item that moved up.
+export function tapOnce(fn, ms = 1200) {
+  let at = -1e9;
+  return (e) => { const now = performance.now(); if (now - at < ms) return; at = now; fn(e); };
 }
 
 export function btn(label, onClick, cls = '', attrs = {}) {
@@ -121,19 +131,32 @@ document.addEventListener('input', (e) => {
   if (t && t.dataset && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'file'].includes(t.type)))) t.dataset.dirty = '1';
 }, true);
 document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && t.dataset.dirty) delete t.dataset.dirty; }, true);
+// A dropdown that was used with a finger or the mouse does not keep the focus (it would take Space and the letter keys of the
+// show); nor does a text field after Enter. A dropdown driven from the keyboard keeps it, so the arrow keys go on working.
+let fieldKey = { el: null, at: -1e9, key: '' };
+document.addEventListener('keydown', (e) => { fieldKey = { el: e.target, at: performance.now(), key: e.key }; }, true);
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t || !t.tagName || t !== document.activeElement) return;
+  const keyed = fieldKey.el === t && performance.now() - fieldKey.at < 80;
+  if (t.tagName === 'SELECT' ? !keyed : (t.tagName === 'INPUT' && keyed && fieldKey.key === 'Enter' && !t.closest('[role="dialog"], [aria-modal]'))) t.blur();
+});
 export const isDirty = (el) => !!(el && el.dataset && el.dataset.dirty === '1');
 
+// Typed text belongs to what the panel showed when it was typed (root.dataset.owner: a clip, a layer). When a rebuild shows
+// another owner, the text is dropped: it must never land in the other clip's or layer's field.
 const typingKey = (el) => (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '') + '|' + (el.type || '');
 function typedFields(root) {
   const out = [];
   for (const el of root.querySelectorAll('input[data-dirty="1"], textarea[data-dirty="1"]')) {
-    out.push({ key: typingKey(el), value: el.value, focus: el === document.activeElement, a: el.selectionStart, b: el.selectionEnd });
+    out.push({ owner: root.dataset.owner || '', key: typingKey(el), value: el.value, focus: el === document.activeElement, a: el.selectionStart, b: el.selectionEnd });
   }
   return out;
 }
 function restoreFields(root, saved) {
   const used = new Set();
   for (const f of saved) {
+    if (f.owner !== (root.dataset.owner || '')) continue;
     const el = [...root.querySelectorAll('input, textarea')].find((x) => !used.has(x) && typingKey(x) === f.key);
     if (!el) continue;
     used.add(el);

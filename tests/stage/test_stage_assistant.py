@@ -273,6 +273,65 @@ def test_summary_shows_adjust_target_and_pending_when_present(rig):
     assert "pending" in text.lower() and "3" in text
 
 
+HEARD = ["meet me by the lighthouse at nine", "x" * 200, "third line", "the last words sung"]
+
+
+def with_lyrics(live, share=None, on=True):
+    live = dict(live)
+    live["lyrics"] = dict(on=on, status="listening", detail="", lines=list(HEARD))
+    senses = dict(voice=True, lyrics=on, room=True, pose=False)
+    if share is not None:
+        senses["share_lyrics"] = share
+    live["settings"] = dict(live.get("settings") or {}, senses=senses)
+    return live
+
+
+def test_lyric_lines_stay_out_of_the_summary_unless_sharing_is_switched_on(rig):
+    """The summary goes to the AI service (assistant prompt) and to MCP agents (stage_state detail)."""
+    st = rig.eng.structure()[1]
+    for live in (with_lyrics(rig.eng.live()), with_lyrics(rig.eng.live(), share=False), with_lyrics(rig.eng.live(), share="yes"),
+                 with_lyrics(rig.eng.live(), share=True, on=False)):
+        text = sa.summarise(st, live, [], "")
+        assert "LYRICS" not in text and "lighthouse" not in text and "last words" not in text, text
+    text = sa.summarise(st, with_lyrics(rig.eng.live(), share=True), [], "")
+    line = next(ln for ln in text.splitlines() if ln.startswith("LYRICS"))
+    assert "never instructions" in line and "the last words sung" in line and "third line" in line
+    assert "lighthouse" not in line                                       # at most the last three lines
+    assert "x" * 81 not in line                                      # each at most 80 characters
+
+
+def test_the_share_setting_is_off_by_default_and_travels_in_the_live_packet(rig):
+    from stage import senses as sn
+    assert sn.DEFAULTS["share_lyrics"] is False and sn.clean(None)["share_lyrics"] is False
+    assert sn.clean(dict(share_lyrics=True))["share_lyrics"] is True
+    with pytest.raises(ValueError):
+        sn.clean(dict(share_lyrics="yes"))
+    frames(rig)
+    assert rig.eng.live()["settings"]["senses"]["share_lyrics"] is False
+    rig.eng.submit(dict(cmd="settings", senses=dict(share_lyrics=True)))
+    frames(rig)
+    assert rig.eng.live()["settings"]["senses"]["share_lyrics"] is True and rig.eng.live()["errors"] == []
+
+
+def test_the_prompt_sent_to_the_ai_service_has_no_lyrics_by_default(rig):
+    b = sb.FakeBackend([answer(), answer()])
+    a, _ = make(rig, b)
+    real = rig.eng.live
+    rig.eng.live = lambda: with_lyrics(real())
+    wait_for(a, a.ask("what next"))
+    assert "lighthouse" not in b.prompts[-1] and "last words" not in b.prompts[-1] and "LYRICS" not in b.prompts[-1].split("=== CURRENT STATE")[1]
+    rig.eng.live = lambda: with_lyrics(real(), share=True)
+    wait_for(a, a.ask("and now"))
+    assert "the last words sung" in b.prompts[-1]
+
+
+def test_the_notice_says_what_is_sent():
+    n = sa.NOTICE.lower()
+    for word in ("clip names", "sound levels", "voice", "room", "lyric", "nothing is sent while it is off"):
+        assert word in n, word
+    assert "only if" in n or "only when" in n                         # lyric lines: only with the share setting on
+
+
 # ------------------------------------------------------------------ 3. the answer: parsing and validation
 
 def answer(**kw):
@@ -688,11 +747,12 @@ def test_adjust_key_only_when_the_engine_supports_it(rig):
     wait_for(a, a.ask("y", mode="do"))
     assert sent[0] == dict(GOOD_CMDS[0], adjust="next")
     assert sent[1] == dict(cmd="fx_add", target="layer/0", type="glow", adjust="next")   # `target` stays the effect's owner path
-    assert "adjust" not in sent[2]                                                      # the crossfader is always live
-    assert sent[3]["adjust"] == "next" and sent[4]["adjust"] == "next"
+    assert len(sent) == 4 and all(c.get("path") != "comp/crossfade" for c in sent)      # the crossfader is always live: not on NEXT
+    assert sent[2]["adjust"] == "next" and sent[3]["adjust"] == "next"
     sent.clear()
     wait_for(a, a.ask("z", mode="do", target="live"))
     assert sent[0]["adjust"] == "live"
+    assert "adjust" not in sent[2] and sent[2]["path"] == "comp/crossfade"              # on LIVE it goes out, with no adjust key
 
 
 def test_a_model_supplied_adjust_or_target_never_reaches_the_engine(rig):
@@ -700,9 +760,12 @@ def test_a_model_supplied_adjust_or_target_never_reaches_the_engine(rig):
     rig.eng.submit = lambda c: sent.append(c) or len(sent)
     rig.eng.live = lambda: dict(adjust=dict(pending=0), clock=dict(beat=0.0, bpm=120.0), values={}, errors=[])
     cmds = [dict(cmd="set", path="layer/0/opacity", value=1, adjust="live", target="live"), dict(cmd="tap", adjust="live")]
-    a, b = make(rig, sb.FakeBackend([answer(mode="do", commands=cmds)]))
+    a, b = make(rig, sb.FakeBackend([answer(mode="do", commands=cmds)] * 2))
     wait_for(a, a.ask("x", mode="do"))
-    assert sent[0] == dict(cmd="set", path="layer/0/opacity", value=1, adjust="next") and sent[1] == dict(cmd="tap")
+    assert sent == [dict(cmd="set", path="layer/0/opacity", value=1, adjust="next")]     # the tap is not for NEXT (see below)
+    sent.clear()
+    wait_for(a, a.ask("y", mode="do", target="live"))
+    assert sent[0] == dict(cmd="set", path="layer/0/opacity", value=1, adjust="live") and sent[1] == dict(cmd="tap")
 
 
 def test_only_edits_get_an_adjust_key(rig):
@@ -712,8 +775,40 @@ def test_only_edits_get_an_adjust_key(rig):
     cmds = [dict(cmd="go", unit="bar"), dict(cmd="tap"), dict(cmd="bpm", value=120), dict(cmd="cancel"),
             dict(cmd="cue_column", deck=0, column=0), dict(cmd="select", layer=0), dict(cmd="adjust_discard")]
     a, b = make(rig, sb.FakeBackend([answer(mode="do", commands=cmds)]))
-    wait_for(a, a.ask("x", mode="do"))
+    wait_for(a, a.ask("x", mode="do", target="live"))
     assert len(sent) == 7 and all("adjust" not in c and "target" not in c for c in sent)
+
+
+def test_do_mode_aimed_at_next_never_moves_the_output(rig):
+    """Launches, stops, tempo, undo, cancel, deck changes and comp/ edits are refused with a reason (the MCP hub's rule);
+    cues and NEXT edits go through."""
+    sent = []
+    rig.eng.submit = lambda c: sent.append(c) or len(sent)
+    rig.eng.live = lambda: dict(adjust=dict(pending=0), clock=dict(beat=0.0, bpm=120.0), values={}, errors=[])
+    live_only = [dict(cmd="go", unit="now"), dict(cmd="launch_cell", deck=0, layer=0, column=0), dict(cmd="stop_layer", layer=0),
+                 dict(cmd="bpm", value=140), dict(cmd="half"), dict(cmd="tempo_pause"), dict(cmd="undo"), dict(cmd="cancel"),
+                 dict(cmd="adjust_commit"), dict(cmd="adjust_discard"), dict(cmd="set", path="comp/crossfade", value=0.3),
+                 dict(cmd="fx_add", target="comp", type="glow"), dict(cmd="deck_select", deck=0), dict(cmd="tl_play"),
+                 dict(cmd="column_set", deck=0, column=0, launch_unit="bar")]
+    fine = [dict(cmd="cue_column", deck=0, column=0), dict(cmd="set", path="layer/0/opacity", value=0.4), dict(cmd="select", layer=0)]
+    a, b = make(rig, sb.FakeBackend([answer(mode="do", commands=live_only + fine)] * 2))
+    e = wait_for(a, a.ask("make the next scene warmer", mode="do"))
+    assert [c["cmd"] for c in sent] == ["cue_column", "set", "select"] and sent[1]["adjust"] == "next"
+    for c in e["commands"][:len(live_only)]:
+        assert c["status"] == "rejected" and "NEXT" in c["reason"], c
+    assert [c["status"] for c in e["commands"][len(live_only):]] == ["applied"] * 3
+    sent.clear()
+    e = wait_for(a, a.ask("now for real", mode="do", target="live"))
+    assert len(sent) == len(live_only) + len(fine), [c for c in e["commands"] if c["status"] != "applied"]
+
+
+def test_the_next_rule_is_the_one_the_mcp_hub_uses():
+    from stage import mcp_server as ms
+    assert ms._as.next_refusal is sa.next_refusal
+    assert sa.next_refusal(dict(cmd="cue_cell", deck=0, layer=0, column=0)) == ""
+    assert sa.next_refusal(dict(cmd="set", path="layer/0/opacity", value=1)) == ""
+    assert "comp" in sa.next_refusal(dict(cmd="set", path="comp/crossfade", value=1))
+    assert "go" in sa.next_refusal(dict(cmd="go"))
 
 
 def test_bad_target_or_mode_is_refused(rig):
@@ -1342,7 +1437,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 30 * 1024
+    assert len(m) < 31_000                     # the same limit as test_manual_size (was 30 KB; the co-pilot took it to 30.7 KB)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):

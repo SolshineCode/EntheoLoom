@@ -17,6 +17,7 @@ from stage import library as sl  # noqa: E402
 from stage.clock import Clock  # noqa: E402
 
 CLIP = {"id": "clip-a", "name": "Clip A", "beats": 4, "frames": 48, "fps": 24}
+SENSES_DEFAULT = dict(voice=True, lyrics=False, room=True, pose=False, share_lyrics=False)     # settings.senses (stage.senses)
 FEATURE_KEYS = ["level", "low", "mid", "high", "flux", "silence", "stale", "kick", "snare", "hat", "onset",
                 "kick_n", "snare_n", "hat_n", "onset_n"] + [f"band{i}" for i in range(8)]
 
@@ -1932,16 +1933,19 @@ def test_freeze_is_one_shared_flag_and_blackout_releases_it(env):
     assert env.live()["clock"]["beat"] > p1
 
 
-def test_a_new_show_forgets_a_stored_blackout(env):
-    send(env, dict(cmd="blackout", op="toggle"))
+def test_a_new_show_forgets_the_old_shows_stored_level_but_stays_dark(env):
+    """Changed 2026-12-10 (review finding 1): this used to assert that show_new ends the blackout (restore None), which
+    lit the output the moment the next show landed. The old show's level is still forgotten; the blackout is not."""
+    send(env, dict(cmd="set", path="comp/master", value=0.7), dict(cmd="blackout", op="toggle"))
+    assert env.live()["safety"]["blackout_restore"] == 0.7
     send(env, dict(cmd="show_new"))
-    assert env.live()["safety"]["blackout_restore"] is None
+    assert env.live()["safety"] == dict(blackout=True, blackout_restore=1.0, frozen=False)
 
 
 def test_live_packet_carries_input_issues_health_and_settings_defaults(env):
     live = env.live()
     assert live["audio"]["input"] == dict(name="none", kind="none", ok=True, error=None)
-    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar", flash_limit=False)
+    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
     env.clip_issues = [dict(clip_id="a", name="A", reason="file missing")] * 12
     env.health = dict(fps=60.0)
     run(env)
@@ -1971,7 +1975,7 @@ def test_audio_input_command_goes_to_the_registered_switcher_and_is_remembered(e
 
 def test_settings_command_sets_and_remembers_the_fallback_clip_and_rejects_bad_input(env):
     send(env, dict(cmd="settings", fallback_clip="clip-a"))
-    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar", flash_limit=False)
+    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
     env.settings.flush()
     assert json.loads((env.state_dir / "settings.json").read_text("utf-8"))["fallback_clip"] == "clip-a"
     send(env, dict(cmd="settings", fallback_clip=None))
@@ -1994,7 +1998,7 @@ def test_the_fallback_clip_is_restored_at_start_and_its_path_looked_up(tmp_path)
     lib.rescan()
     eng = se.Engine(root, state, analyzer=FakeAnalyzer(), library=lib)
     try:
-        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar", flash_limit=False)
+        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
         eng.flush()
         assert eng.clip_paths.get(cid, "").endswith(".mov") or cid in eng.clip_paths      # looked up on the worker
     finally:
@@ -2345,3 +2349,237 @@ def test_flash_limit_takes_only_true_or_false(env, bad):
     n = len(env.live()["errors"])
     send(env, dict(cmd="settings", flash_limit=bad))
     assert env.flash_limit is False and len(env.live()["errors"]) == n + 1
+
+
+# ------------------------------------------------------------------ review 2026-12-10: dark stays dark, and is never saved
+def dark(env):
+    return env.live()["safety"]["blackout"] is True and env._plan["master"] == 0.0
+
+
+def test_a_new_show_while_blacked_out_stays_dark_until_restore(env):
+    send(env, dict(cmd="set", path="comp/master", value=0.7), dict(cmd="blackout", op="on"))
+    send(env, dict(cmd="show_new"), frames=3)
+    assert dark(env) and env.live()["safety"]["blackout_restore"] == 1.0     # the new show's own master level
+    send(env, dict(cmd="blackout", op="toggle"), frames=2)
+    assert env.live()["safety"]["blackout"] is False and env._plan["master"] == 1.0 and errors(env) == []
+
+
+def test_a_show_loaded_while_blacked_out_stays_dark_and_restore_brings_its_master(env):
+    send(env, dict(cmd="set", path="comp/master", value=0.6), dict(cmd="show_save", name="lit"))
+    env.flush()
+    send(env, dict(cmd="set", path="comp/master", value=1.0), dict(cmd="blackout", op="on"))
+    load(env, "lit")
+    run(env, 3)
+    assert dark(env) and env.live()["safety"]["blackout_restore"] == pytest.approx(0.6)
+    send(env, dict(cmd="blackout", op="off"), frames=2)
+    assert env._plan["master"] == pytest.approx(0.6) and env.live()["safety"]["blackout"] is False
+
+
+def test_a_show_loaded_while_lit_is_not_blacked_out(env):
+    send(env, dict(cmd="blackout", op="on"), dict(cmd="blackout", op="off"), dict(cmd="show_new"), frames=2)
+    assert env.live()["safety"] == dict(blackout=False, blackout_restore=None, frozen=False) and env._plan["master"] == 1.0
+
+
+def test_a_timeline_master_lane_cannot_light_a_blackout(env):
+    send(env, dict(cmd="tl_add", kind="point", path="comp/master", beat=0, value=1.0))
+    send(env, dict(cmd="blackout", op="on"))
+    send(env, dict(cmd="tl_play"), frames=30)                        # a first play after the blackout
+    assert dark(env)
+    send(env, dict(cmd="tl_stop"), dict(cmd="tl_play"), frames=30)   # and a stop + play, which forgets hand take-overs
+    assert dark(env)
+    send(env, dict(cmd="blackout", op="off"), frames=5)
+    assert env.live()["safety"]["blackout"] is False and env._plan["master"] == 1.0
+
+
+def test_a_blackout_is_not_recorded_into_the_arrangement(env):
+    send(env, dict(cmd="tl_rec", on=True, snap=1), dict(cmd="tl_play"), frames=10)
+    send(env, dict(cmd="blackout", op="on"), frames=10)
+    send(env, dict(cmd="blackout", op="off"), frames=10)
+    send(env, dict(cmd="tl_stop"), dict(cmd="tl_rec", on=False))
+    assert "comp/master" not in tl_arr(env)["lanes"] and errors(env) == []
+
+
+def test_a_blackout_is_never_saved_the_restore_level_is(env):
+    send(env, dict(cmd="set", path="comp/master", value=0.8), dict(cmd="blackout", op="on"))
+    send(env, dict(cmd="show_save", name="dark"))
+    run(env, 6, dt=1.0)                                              # past the autosave interval
+    env.flush()
+    state = env.tmp / "state"
+    for f in (state / "shows" / "dark.json", state / "autosave.json"):
+        assert json.loads(f.read_text("utf-8"))["params"]["master"]["base"] == pytest.approx(0.8), f.name
+    assert dark(env) and master(env) == 0.0                          # saving changed nothing on stage
+    now2 = FakeNow()
+    eng2 = se.Engine(env.root, state, analyzer=FakeAnalyzer(), clock=Clock(now=now2), now=now2)
+    try:
+        assert eng2.comp.bank.base("master") == pytest.approx(0.8) and eng2.live()["safety"]["blackout"] is False
+    finally:
+        eng2.close()
+
+
+def test_a_show_saved_dark_by_an_older_version_loads_with_a_master_the_panel_can_raise(env):
+    send(env, dict(cmd="set", path="comp/master", value=0.0), dict(cmd="show_save", name="old-dark"))
+    env.flush()
+    send(env, dict(cmd="show_new"))
+    load(env, "old-dark")
+    assert master(env) == 0.0 and env.live()["safety"] == dict(blackout=False, blackout_restore=None, frozen=False)
+    send(env, dict(cmd="blackout", op="toggle"))                     # nothing stored: a press does nothing ...
+    assert master(env) == 0.0
+    send(env, dict(cmd="set", path="comp/master", value=1), frames=2)   # ... and the panel's Raise master works
+    assert env._plan["master"] == 1.0
+    send(env, dict(cmd="blackout", op="on"))                         # the same file loaded while blacked out
+    load(env, "old-dark")
+    send(env, dict(cmd="blackout", op="off"))
+    assert env.live()["safety"]["blackout"] is False
+    send(env, dict(cmd="set", path="comp/master", value=1), frames=2)
+    assert env._plan["master"] == 1.0 and env.live()["safety"]["blackout"] is False
+
+
+# ------------------------------------------------------------------ review 2026-12-10: frame() never raises, blackout is last
+def test_a_malformed_command_does_not_raise_or_drop_the_rest_of_the_batch(env):
+    for bad in (dict(cmd=[]), dict(cmd={}), [], None, 7):
+        env.submit(bad)
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.25))
+    env.submit(dict(cmd="blackout", op="on"))
+    run(env)                                                         # must not raise
+    assert env.comp.layers[0].bank.base("opacity") == 0.25 and dark(env)
+    assert len(errors(env)) == 5 and all("not a command" in e["error"] for e in errors(env))
+
+
+def test_the_publishing_tail_cannot_stop_the_render_loop(env, monkeypatch):
+    send(env, dict(cmd="blackout", op="on"))
+
+    def boom(*a, **k):
+        raise RuntimeError("packet builder broke")
+    for name in ("_publish_live", "_publish_structure", "_tl_publish", "_autosave", "_settle_blackout"):
+        monkeypatch.setattr(env, name, boom)
+    send(env, dict(cmd="layer_add"))                                 # a structural change: structure and autosave are due
+    plan = run(env, 6, dt=1.0)
+    assert isinstance(plan, dict) and plan["master"] == 0.0 and "layers" in plan
+    assert any("packet builder broke" in e["error"] for e in env._errors)
+
+
+def test_the_forced_blackout_is_the_last_word_even_when_a_pilot_raises(env, monkeypatch):
+    send(env, dict(cmd="set", path="comp/master", value=0.8),
+         dict(cmd="driver_add", path="comp/master", spec=dict(kind="lfo", shape="square", rate_beats=1, mode="add", depth=1.0)))
+    send(env, dict(cmd="blackout", op="on"), frames=5)
+
+    def boom(*a, **k):
+        raise RuntimeError("pilot broke")
+    monkeypatch.setattr(env, "_showpilot_frame", boom)
+    monkeypatch.setattr(env, "_copilot_frame", boom)
+    for _ in range(40):                                              # across LFO phases
+        assert run(env)["master"] == 0.0
+    assert any("pilot broke" in e["error"] for e in env._errors)
+
+
+# ------------------------------------------------------------------ the flash limiter is in force while a pilot plays
+def flash(env):
+    return env.live()["flash_limit"]
+
+
+def test_flash_limit_is_in_force_while_the_full_show_plays_whatever_the_setting(env):
+    assert flash(env) == dict(on=False, setting=False, by=None) and env.flash_limit_in_force() is False
+    send(env, dict(cmd="showpilot", on=True))
+    assert flash(env) == dict(on=True, setting=False, by="showpilot") and env.flash_limit_in_force() is True
+    assert env.flash_limit is False and env.settings.get("flash_limit") is not True      # the saved switch is untouched
+    assert env.live()["settings"]["flash_limit"] is False
+    env.showpilot.paused = True                                       # the operator took over: the pilot plays nothing
+    run(env)
+    assert flash(env)["on"] is False
+    env.showpilot.paused = False
+    send(env, dict(cmd="showpilot", on=False))
+    assert flash(env) == dict(on=False, setting=False, by=None)
+
+
+def test_flash_limit_is_in_force_while_the_copilot_is_on(env):
+    send(env, dict(cmd="copilot", on=True))
+    assert flash(env) == dict(on=True, setting=False, by="copilot") and env.flash_limit_in_force() is True
+    send(env, dict(cmd="copilot", on=False))
+    assert flash(env)["on"] is False and env.settings.get("flash_limit") is not True
+
+
+def test_flash_limit_is_in_force_while_the_assistant_or_an_agent_sends_commands(env):
+    for source in ("assistant", "agent"):
+        env.submit(dict(cmd="set", path="layer/0/opacity", value=0.5), source=source)
+        assert env.flash_limit_in_force() is True                    # from the moment it is queued
+        run(env)
+        assert flash(env) == dict(on=True, setting=False, by="assistant")
+        run(env, 2, dt=se.AGENT_FLASH_HOLD / 2 + 1)
+        assert flash(env) == dict(on=False, setting=False, by=None), source
+    send(env, dict(cmd="set", path="layer/0/opacity", value=0.6))    # the operator's own command forces nothing
+    assert flash(env)["on"] is False
+
+
+def test_the_operators_flash_limit_switch_still_works_and_is_reported_beside_the_rule(env):
+    send(env, dict(cmd="settings", flash_limit=True))
+    assert flash(env) == dict(on=True, setting=True, by=None)
+    send(env, dict(cmd="showpilot", on=True), dict(cmd="settings", flash_limit=False))
+    assert flash(env) == dict(on=True, setting=False, by="showpilot") and env.settings.get("flash_limit") is False
+
+
+# ------------------------------------------------------------------ review 2026-12-10: minor findings
+def test_a_rejected_go_does_not_count_the_copilots_idea_as_taken(env, monkeypatch):
+    calls = []
+    env.copilot.proposal = dict(kind="test")
+    monkeypatch.setattr(env.copilot, "went", lambda state: calls.append(state))
+    send(env, dict(cmd="go", unit="fortnight"))
+    assert "unknown launch unit" in errors(env)[-1]["error"] and calls == []
+    send(env, dict(cmd="go", unit="now"))
+    assert len(calls) == 1
+
+
+def test_commands_the_full_show_queued_for_the_old_show_do_not_reach_the_new_one(env):
+    env.submit(dict(cmd="show_new"))
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.3), source="showpilot")
+    run(env, 2)
+    assert env.comp.layers[0].bank.base("opacity") == 1.0 and env.live()["show"]["dirty"] is False
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.3), source="showpilot")    # one for the new show applies
+    run(env)
+    assert env.comp.layers[0].bank.base("opacity") == pytest.approx(0.3)
+
+
+def test_after_a_restart_a_layer_is_selected_even_when_the_first_one_was_removed(env):
+    send(env, dict(cmd="layer_remove", layer=0))
+    assert errors(env) == []
+    env.close()
+    now2 = FakeNow()
+    eng2 = se.Engine(env.root, env.tmp / "state", analyzer=FakeAnalyzer(), clock=Clock(now=now2), now=now2)
+    try:
+        assert eng2.live()["selected"] == dict(layer=0, cell=None)
+    finally:
+        eng2.close()
+
+
+def test_a_timeline_edit_and_a_save_in_one_frame_leave_the_show_clean(env):
+    send(env, dict(cmd="tl_add", kind="point", path="layer/0/opacity", beat=0, value=0.5), dict(cmd="show_save", name="tl"))
+    env.flush()
+    run(env, 2)
+    assert env.live()["show"] == dict(name="tl", dirty=False)
+
+
+def test_the_full_shows_own_set_does_not_take_a_timeline_lane_over_or_get_recorded(env):
+    send(env, dict(cmd="tl_add", kind="point", path="layer/0/opacity", beat=0, value=0.0),
+         dict(cmd="tl_add", kind="point", path="layer/0/opacity", beat=40, value=1.0),
+         dict(cmd="tl_rec", on=True, snap=1), dict(cmd="tl_play"))
+    run(env, 30)
+    env.submit(dict(cmd="set", path="layer/1/opacity", value=0.4), source="showpilot")
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.9), source="showpilot")
+    run(env, 10)
+    assert env.live()["timeline"]["suspended"] == []
+    send(env, dict(cmd="tl_stop"), dict(cmd="tl_rec", on=False))
+    assert "layer/1/opacity" not in tl_arr(env)["lanes"] and errors(env) == []
+
+
+def test_no_class_in_stage_defines_a_method_twice():
+    """Two branches each added `Engine._show_json`; after the merge the second silently replaced the first."""
+    import ast
+    import collections
+    bad = []
+    for f in sorted((Path(se.__file__).parent).rglob("*.py")):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            plain = [x.name for x in node.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and not x.decorator_list]
+            bad += [f"{f.name}:{node.name}.{k}" for k, v in collections.Counter(plain).items() if v > 1]
+    assert bad == []

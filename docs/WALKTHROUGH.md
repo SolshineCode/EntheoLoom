@@ -74,7 +74,7 @@ Stage opens the control panel in your browser. The console also prints the addre
 `[stage] control panel: http://127.0.0.1:8770/?k=...`. The part after `?k=` is a token that is new every time Stage
 starts, so an old bookmark will not work. Use the new address.
 
-The first time, the panel shows a six-step quick start. Press **?** in the bottom bar to open it again. Point at any
+The first time, the panel shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
 control and the hint bar at the bottom of the screen says what it does.
 
 ## 4. A tour of the panel
@@ -178,6 +178,57 @@ Up to four sources per control. The sound meters in the middle bar (Level, Low, 
 kick, snare and hat) show what Stage hears. **Tap the meters** to choose the sound input: "What this laptop is playing"
 (loopback) or a microphone or line input.
 
+### A voice in the music
+
+A Sound band or Breath source can listen to **Voice (singing or speech)** instead of a band: it rises while someone
+sings or speaks and falls back between phrases, and drums or pads do not move it. A Hit can fire on **Singing starts**.
+The Full show uses the same signal to leave room for a singer (calmer, less busy scene changes while it hears vocals).
+
+Voice is **on by default**. It needs `onnxruntime` (in `requirements.txt`) and one more step for the model file:
+`pip install --no-deps silero-vad` (`--no-deps` keeps pip from fetching torch, which Stage does not need for this).
+Without them the source reads 0 and Setup says what is missing. It runs on this computer; no sound is saved or sent
+anywhere. To switch it off: **Setup**, **Senses**, **Voice**.
+
+**Lyrics (experimental, off by default).** In **Setup**, under **Senses**, switch on **Lyrics** to turn finished sung
+phrases into text, shown in that card. It needs `pip install faster-whisper`, which downloads a small speech model
+the first time. The sound never leaves this computer and only the last few lines are kept, in memory.
+
+The text stays on this computer too, unless you say otherwise. The Assistant's AI service and connected AI agents
+get the lyric lines only when **Share lyrics with AI** is on (Setup, Senses). It is off by default. With a microphone as
+the sound input, the lines can hold whatever was said near it, so leave sharing off unless you want that.
+
+### The Senses settings
+
+**Setup** (under the GO row) has a **Senses** card with four switches:
+
+| Switch | At first start | What it does |
+|---|---|---|
+| Voice | on | listens for singing or speech in the music |
+| Lyrics (experimental) | off | turns sung phrases into text; needs Voice |
+| Room | on | reads movement from a camera while that camera plays |
+| Raised hands (experimental) | off | looks for raised hands in the camera picture; needs Room |
+| Share lyrics with AI | off | lets the Assistant and AI agents read the last lyric lines; needs Lyrics |
+
+Your choices are remembered.
+
+What leaves the computer: sound and camera pictures never do. The numbers (sound levels, "a voice is heard", the
+room's movement and crowd) are part of the show summary. That summary is sent to the AI service each time you ask
+the Assistant something, and a connected AI agent can read it. With the Assistant off and no agent connected,
+nothing is sent.
+
+### The room, through a camera
+
+While a camera plays in the grid (Sources tab, **Look for cameras**, put it in a cell and launch it), the Sound sheet
+offers a **Room (camera)** group: **Room: movement**, **Room: crowd energy** (a slow average), **Room: movement
+left-right** and **up-down**, and **Room: sway with the beat**. Let a glow follow the crowd, or slide a picture toward
+where people move. The Full show blends a little crowd energy into its own.
+
+Room is **on by default** and does nothing until a camera plays. To switch it off: **Setup**, **Senses**, **Room**.
+Stage reads only numbers from the picture, about ten times a second: no frame is stored or sent anywhere. The
+numbers are part of the show summary (see "The Senses settings" above). Point the camera at the people, not at the
+projection, or the projection's own light counts as movement. **Raised hands** is an experimental extra (Setup,
+Senses) that needs a pose model file; Setup says where to put it.
+
 ## 10. Tempo
 
 ![The middle bar: tempo, Launch on, meters, crossfader, Master, BLACKOUT, FREEZE, recording and show files](img/walkthrough_midbar.jpg)
@@ -217,8 +268,8 @@ Files can be up to 2 GB. Importing needs ffmpeg with Hap (step 1).
 - **Master** is the brightness of the whole output.
 
 The output window has its own keys that work even if the browser is closed: **B** blackout, **F** freeze, **Space**
-GO, **Enter** GO now, **Backspace** cancel, **1 to 9, 0** cue column 1 to 10, **T** tap, **R** resync, **H** show the
-key list.
+GO, **Enter** GO now, **Backspace** cancel, **1 to 9, 0** cue column 1 to 10, **[** and **]** previous and next deck,
+**T** tap, **R** resync, **H** show the key list.
 
 ## 13. When the audience sees nothing
 
@@ -244,7 +295,8 @@ row is dimmed. Raise the opacity, un-bypass, change the solo or move the crossfa
 
 Press **Save** in the middle bar and type a name. A star after the show name means unsaved changes. **Load** opens a
 saved show and **New** starts an empty one. Both ask first. Stage also keeps its own backup while you work, and
-`entheoloom stop` saves the show when it closes Stage.
+`entheoloom stop` writes that backup when it closes Stage. The backup is not the named show: press **Save** to keep
+your changes under the show's name.
 
 ## 15. MIDI controllers
 
@@ -252,8 +304,8 @@ Plug in a controller. It shows up within a few seconds. Press **MIDI** in the mi
 
 - Profiles are included for the APC mini mk2, APC40 mk2, Launchpad (Mini mk3, X, Pro mk3, in Programmer mode),
   Launch Control XL, MIDI Fighter Twister, nanoKONTROL2 and LPD8. None has been checked on real hardware yet.
-- A controller Stage does not know gets a default: knobs 1 to 8 are layer opacities, knob 7 is master, and pads launch
-  clips row by row.
+- A controller Stage does not know gets a default: CC 1 to 8 are the opacities of layers 1 to 8, except CC 7, which is
+  master (so layer 7 has no knob), and pads launch clips row by row.
 - **Set up by touching** assigns controls in the order you touch them: knobs and faders first (master, crossfader,
   layer opacities, dials), then pads (GO, CANCEL, TAP, BLACKOUT, then the grid).
 - **Learn MIDI**: right-click a slider, or right-click (or hold) a button such as GO, CANCEL or TAP, and choose **Learn
@@ -276,10 +328,83 @@ Press **REC VIDEO** in the middle bar, or Ctrl+R in the output window. Stage rec
 reacted to. The arrow next to it has the video settings, the list of recordings and **Open folder**. Recordings go to
 `stage_state/recordings/`.
 
-## 18. Performing safely
+When you stop, Stage joins the picture and the sound into one file. For a long recording this takes a while (about
+half a minute for 20 minutes of video on the test laptop). You can close Stage meanwhile: the file is finished in
+the background. Do not end the process by force from Task Manager while it saves. The Full show keeps playing when
+a recording starts or stops.
+
+## 18. Play with a co-pilot
+
+The co-pilot proposes the next look while you play. You stay in charge: it only ever puts an idea into **PREVIEW**,
+never onto the audience's screen, and never over a cue you made yourself.
+
+1. Put a few clips on the grid (two or more filled columns work best) and start the music.
+2. In the middle bar, press **CO-PILOT** (beside AUTO PILOT and FULL SHOW).
+3. Choose **Propose: every 4 bars** (or 8, 16, 32), **From: Pilot**, **Expires: after 4 bars**, then **Switch on**.
+4. Watch **PREVIEW**. On the next bar line a blue bar appears at the bottom: **Co-pilot suggests: Column 3: ...**,
+   with a short reason and how many bars it stays.
+5. To take it, press **GO** (Space, or **Take (GO)** on the bar). It launches on the beat chosen in Launch on.
+6. Not this one? **Next idea** (key N) gives another at once. **Skip** (key X) clears it.
+7. Or just keep playing: the idea goes away by itself when it expires, and a new one comes before the next phrase.
+
+If you cue something yourself, your cue stays: the co-pilot's idea shows as grey words only ("your cue stays") and
+waits until your cue is gone. If you change its cue, the cue is yours and the co-pilot leaves it alone. Let several
+three ideas go in a row and it proposes half as often (up to every 32 bars); take one and it goes back to your
+setting. The popover counts what you took and what you let go. While the Full show plays, the co-pilot waits
+("waiting: the Full show is playing").
+
+The co-pilot's keys, in the panel: **Space** takes the idea (GO), **N** asks for the next idea, **X** skips it.
+
+**From: AI** lets the Assistant pick among the pilot's best ideas and say why; **Both** lets the AI set the mood while
+the pilot proposes. Both need the Assistant switched on (browser, Assistant tab). Without it the co-pilot uses its
+own ideas and says so. With AI or Both, each request sends the sound energy, the tags of what plays and the names of
+the looks to choose from to the AI service. MIDI: learn the actions `copilot_skip` and `copilot_next` to a pad.
+
+## 19. Full show
+
+The Full show plays the whole set by itself. It needs no AI service and no network.
+
+What it needs: clips on the grid and sound coming in. Two or more filled columns work best: it then plays your own
+columns as scenes. With fewer, it builds scenes from single cells, and on a sparse deck it puts library clips into
+empty cells. It launches only what can be seen (not bypassed layers, not layers at 0).
+
+A layer whose opacity only opens with the sound (a low slider with a **Sound** source on it) is an accent layer. A
+scene made only of accent layers is a sparse, pulsing picture, so the Full show keeps those for the quiet parts:
+intros, breaks and calm passages, and only while the sound that opens the layer is there. In loud parts and on a drop
+it picks scenes with a layer that always shows.
+
+1. In the middle bar, press **FULL SHOW** (beside AUTO PILOT and CO-PILOT).
+2. Press **Start**. The line below says what it is doing: the style, bars until the next scene, the energy it hears.
+3. Leave it, or play along.
+
+The four settings:
+
+- **Style**: **Calm** (one layer at a time, quiet clips, long fades), **Flow** (follows the music, one or two layers,
+  medium fades) or **Peak** (two or three layers, lively clips, short fades).
+- **Change**: a new scene every 4, 8, 16 or 32 bars, on the phrase line. A drop in the music brings the change
+  forward. After about two bars without sound the line says **No sound: slow changes** and scenes change four
+  times slower; a new scene comes in on the next bar when the sound is back. If the line says no clip would show,
+  every clip is on a layer that is at 0, bypassed, soloed out or on the far side of the crossfader: raise a layer.
+- **After you touch**: what happens when you take the controls (below).
+- **Let the AI set direction**: every few phrases the Assistant's AI picks the style, a mood and tags to favour, and
+  the Full show carries it out. This needs the Assistant switched on, and sends the sound energy and the tags of what
+  plays and of the library to the AI service. Without it the Full show runs fully offline.
+
+Taking the controls back: touch any control and the Full show stops acting at once. The
+line says **Paused: you took the controls**. Press **Hand back** when you are done, or set **After you touch** to
+8, 16 or 32 bars and it takes over again after that long without a touch. **Stop** switches it off and puts back the
+values it had changed.
+
+It never touches Master or BLACKOUT. Between scenes it moves a layer's opacity or an effect's mix a little, never
+below 60 % opacity, and never a strobe, invert, threshold or solarize effect. The flash limiter is
+always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+
+While the Full show plays, the co-pilot (step 18) waits. Pause or stop the Full show to get its ideas again.
+
+## 20. Performing safely
 
 EntheoLoom can strobe and flash hard. The **flash limiter** holds back full-screen flashing above three flashes a
-second. It is **off unless you switch it on**: open **Setup** and switch on **Flash limiter**, or start Stage with
+second. It is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup: open **Setup** and switch on **Flash limiter**, or start Stage with
 `--flash-limit on`. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. It helps, but it is not a
 certified photosensitivity filter. Warn your audience as you would for any strobe.
 

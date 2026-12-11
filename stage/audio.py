@@ -21,6 +21,10 @@ Contract of `Analyzer.features()`:
     time.monotonic). After 150 ms without samples `stale` is 1.0 and every band, level, flux, pulse and the tempo
     confidence decays toward 0 (time constant about 200 ms); after 2 s without samples `silence` is 1.0.
   * While `silence` is 1.0 all band values are 0 (automatic gain would otherwise amplify hiss).
+  * `voice` (0..1), `voice_on` (0 or 1), `voice_start` (a meter pulse) and `voice_start_n` (a counter like the onset
+    counters) come from an attached `stage.voice.VoiceDetector` (`Analyzer(voice=...)` or `analyzer.voice = ...`).
+    `feed` hands it each mono block with one queue append; the model runs on the detector's own thread. With no
+    detector, or when its model is not installed, the four keys are 0.
 
 Input rules for `feed`: mono 1-D, or 2-D with channels averaged. For 2-D the longer axis is time, so (n, ch) and
 (ch, n) both work; if the axes are equal length the first axis is time. Integer dtypes are scaled to -1..1 by
@@ -75,8 +79,10 @@ import numpy as np
 
 COUNTER_KEYS = ["kick_n", "snare_n", "hat_n", "onset_n"]
 TEMPO_KEYS = ["tempo", "tempo_confidence", "beat_phase_est"]
+# voice (stage.voice.VoiceDetector, optional): all 0 when no detector is attached or its model is not installed
+VOICE_KEYS = ["voice", "voice_on", "voice_start", "voice_start_n"]
 FEATURE_KEYS = (["level", "low", "mid", "high"] + [f"band{i}" for i in range(8)]
-                + ["kick", "snare", "hat", "onset", "flux", "silence", "stale"] + COUNTER_KEYS + TEMPO_KEYS)
+                + ["kick", "snare", "hat", "onset", "flux", "silence", "stale"] + COUNTER_KEYS + TEMPO_KEYS + VOICE_KEYS)
 ONSET_NAMES = ("kick", "snare", "hat", "onset")
 DRUMS = ("kick", "snare", "hat")
 BAND_KEYS = ["low", "mid", "high"] + [f"band{i}" for i in range(8)]
@@ -387,8 +393,9 @@ class Analyzer:
                  gain_window=10.0, gain_floor=0.005, noise_floor=0.002, silence_time=2.0,
                  min_gap=0.06, kick_threshold=None, snare_threshold=None, hat_threshold=None, tempo=True,
                  beat_prior=0.6, beat_prior_conf=0.6,
-                 pulse_time=0.12, stale_after=0.15, stale_tau=0.2, max_feed=0.1, now=time.monotonic):
+                 pulse_time=0.12, stale_after=0.15, stale_tau=0.2, max_feed=0.1, now=time.monotonic, voice=None):
         self.sample_rate = int(sample_rate)
+        self.voice = voice                               # a stage.voice.VoiceDetector, or None
         self.block = int(block)
         self.hop = max(1, min(int(hop), self.block))
         self.attack, self.release, self.gain_window = float(attack), float(release), float(gain_window)
@@ -507,6 +514,12 @@ class Analyzer:
         if x.size == 0:
             return
         t = float(self._now())
+        v = self.voice
+        if v is not None:
+            try:
+                v.push(x, self.sample_rate)              # one queue append: the voice model runs on its own thread
+            except Exception:   # noqa: BLE001
+                pass
         with self._lock:
             pend = np.concatenate((self._pend, x)) if self._pend.size else x
             if pend.size > self._max_pend:
@@ -654,10 +667,20 @@ class Analyzer:
         out["tempo_confidence"] = 0.0 if silence else s.tconf * fade
         out["beat_phase_est"] = ((s.phase + idle * s.tempo / 60.0) % 1.0) if s.tempo else 0.0
         res = {k: float(min(1.0, max(0.0, out[k]))) if np.isfinite(out[k]) else 0.0
-               for k in FEATURE_KEYS if k not in COUNTER_KEYS and k != "tempo"}
+               for k in FEATURE_KEYS if k not in COUNTER_KEYS and k != "tempo" and k not in VOICE_KEYS}
         res["tempo"] = float(s.tempo) if np.isfinite(s.tempo) else 0.0
         for n in ONSET_NAMES:
             res[f"{n}_n"] = float(s.counts[n])
+        v = self.voice
+        try:
+            vf = v.features() if v is not None else None
+        except Exception:   # noqa: BLE001
+            vf = None
+        for k in VOICE_KEYS:
+            x = vf.get(k, 0.0) if vf else 0.0
+            res[k] = float(x) if isinstance(x, (int, float)) and np.isfinite(x) else 0.0
+        if silence:                                       # no sound, no voice (the start counter keeps its number)
+            res["voice"] = res["voice_on"] = 0.0
         return res
 
     def onset_count(self, name):
@@ -676,10 +699,45 @@ class Analyzer:
 
 # ---- device capture (thin, not unit tested against hardware) -----------------
 
-def _import_soundcard():
+_DISCONTINUITIES = [0]
+
+
+def discontinuities():
+    """How many times the sound library has reported "data discontinuity in recording" since the program started: the
+    reader came too late and the device dropped a few milliseconds, or the stream restarted. (All captures together;
+    stage.audio_input shows the number for the current input.)"""
+    return _DISCONTINUITIES[0]
+
+
+def _count_soundcard_warnings(sc):
+    """Count the sound library's discontinuity warnings instead of printing them (one night: 11,149 of them).
+
+    soundcard puts an `always` filter for its own warning class in front of every other filter WHEN IT IS IMPORTED,
+    so an `ignore` set before the import never worked, and one set after it by a later import worked only from then
+    on. This runs after the import: the `always` filter stays in front (every warning arrives) and the place
+    warnings are shown from, `warnings.showwarning`, counts the discontinuities and passes everything else on. No
+    warning state is touched per block and nothing here is specific to a thread."""
     import warnings
-    warnings.filterwarnings("ignore", module="soundcard")
+    cat = getattr(sc, "SoundcardRuntimeWarning", None)
+    if not (isinstance(cat, type) and issubclass(cat, Warning)):
+        return
+    warnings.simplefilter("always", cat)                  # (a filter that is already there is moved, not added)
+    prev = warnings.showwarning
+    if getattr(prev, "_stage_counts", None) is cat:
+        return
+
+    def showwarning(message, category, filename, lineno, file=None, line=None):
+        if isinstance(category, type) and issubclass(category, cat) and "discontinuity" in str(message):
+            _DISCONTINUITIES[0] += 1
+            return
+        return prev(message, category, filename, lineno, file, line)
+    showwarning._stage_counts = cat
+    warnings.showwarning = showwarning
+
+
+def _import_soundcard():
     import soundcard as sc
+    _count_soundcard_warnings(sc)
     return sc
 
 

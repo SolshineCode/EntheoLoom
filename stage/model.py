@@ -516,6 +516,21 @@ def _merge_owner(live, pend):
     live.effects = out
 
 
+def _owner_banks(prefix, o):
+    """{control path prefix: bank} for every bank of a layer or slot, as Composition._control addresses them."""
+    out = {prefix: o.bank}
+    if hasattr(o, "selection"):
+        out[prefix + "/sel"] = o.selection.bank
+    if hasattr(o, "motion"):
+        out[prefix + "/motion"] = o.motion.bank
+    if getattr(o, "gen", None) is not None:
+        out[prefix + "/gen"] = o.gen
+    for j, e in enumerate(o.effects):
+        out[f"{prefix}/fx/{j}"] = e.bank
+        out[f"{prefix}/fx/{j}/sel"] = e.selection.bank
+    return out
+
+
 def _mirror_bank(live, pend):
     for name in pend.params:
         if name in live.params and live._specs[name] == pend._specs[name]:
@@ -990,9 +1005,11 @@ class Composition:
         self._prune_adjust()
         if not self._adj_layers and not self._adj_slots:
             return False
-        for l in self.layers:
+        owners = []                                        # (undo scope, path prefix, owner, its banks before the commit)
+        for i, l in enumerate(self.layers):
             p = self._adj_layers.get(l.uid)
             if p is not None:
+                owners.append((("layer", i), f"layer/{i}", l, _owner_banks(f"layer/{i}", l)))
                 l.blend, l.transition = p.blend, dict(p.transition)
                 for k in LAYER_OPTS:
                     setattr(l, k, copy.deepcopy(getattr(p, k)))
@@ -1000,6 +1017,8 @@ class Composition:
         for u, p in self._adj_slots.items():
             hit = self.find_slot(u)
             s = hit[3]
+            prefix = f"clip/{hit[0]}/{hit[1]}/{hit[2]}"
+            owners.append((("slot", hit[0], hit[1], hit[2]), prefix, s, _owner_banks(prefix, s)))
             s.name, s.sync, s.direction, s.actions = p.name, p.sync, p.direction, copy.deepcopy(p.actions)
             for k in SLOT_OPTS:
                 setattr(s, k, copy.deepcopy(getattr(p, k)))
@@ -1011,11 +1030,45 @@ class Composition:
                 _merge_bank(s.gen, p.gen)
             _merge_owner(s, p)
         self._adj_layers, self._adj_slots = {}, {}
+        self._undo_follow(owners)
         self.revision += 1
         self.adjust_rev += 1
         self.adjust_shape += 1
         self._merge = None
         return True
+
+    def _undo_follow(self, owners):
+        """After a commit: undo and redo steps address controls by path, and the commit may have moved, removed or
+        replaced effects (and selections, motions) outside the undo stack. A control step follows its bank to the path it
+        has now, or is dropped when the bank is gone, so Undo never changes a different control. Steps under a whole
+        snapshot of the same layer or slot (or of the composition) are left alone: their paths are right again once that
+        snapshot has been put back."""
+        moved, prefixes = {}, {}
+        for scope, prefix, o, before in owners:
+            prefixes[scope] = prefix
+            now = {id(b): p for p, b in _owner_banks(prefix, o).items()}
+            for p, b in before.items():
+                if now.get(id(b)) != p:
+                    moved[p] = now.get(id(b))
+        if not moved:
+            return
+        for stack in (self._undo, self._redo):
+            kept, barred, done = [], [], False
+            for scope, snap in reversed(stack):                # newest first
+                if done:
+                    pass
+                elif scope[0] == "all":
+                    done = True
+                elif scope in prefixes:
+                    barred.append(prefixes[scope])
+                elif scope[0] == "control":
+                    head, _, name = scope[1].rpartition("/")
+                    if head in moved and not any(head == b or head.startswith(b + "/") for b in barred):
+                        if moved[head] is None:
+                            continue                           # its effect is gone: the step goes with it
+                        scope = ("control", f"{moved[head]}/{name}")
+                kept.append((scope, snap))
+            stack[:] = kept[::-1]
 
     def sync_pending_outputs(self):
         """Copy the live drivers' last outputs into the pending copies' matching drivers, so a preview of the next
@@ -1136,14 +1189,18 @@ class Composition:
         self._slot_seq = max(self._slot_seq, other._slot_seq)
 
     def _step(self, src, dst):
-        if not src:
-            return False
-        scope, snap = src.pop()
-        dst.append((scope, self._snap(scope)))
-        self._put(scope, snap)
-        self._merge = None
-        self.revision += 1
-        return True
+        while src:
+            scope, snap = src.pop()
+            try:
+                now = self._snap(scope)
+            except (ValueError, IndexError, KeyError):         # its target is gone: the step is dropped, the next one is tried
+                continue
+            dst.append((scope, now))
+            self._put(scope, snap)
+            self._merge = None
+            self.revision += 1
+            return True
+        return False
 
     def undo(self):
         return self._step(self._undo, self._redo)

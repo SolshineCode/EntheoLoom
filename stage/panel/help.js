@@ -108,6 +108,14 @@ const TIPS = {
   'Change the scene': 'How often the scene changes, on the phrase lines. A drop in the music can bring a change forward to the next bar.',
   'Take over again': 'When you touch any control the Full show pauses. Choose whether it takes over again after some bars without a touch.',
   'Let the AI set direction': 'Every few scenes the Assistant suggests a style and some tags to favour. Needs the Assistant switched on; without it the Full show works on its own.',
+  // the co-pilot (copilot.js): proposals in PREVIEW
+  'Co-pilot': 'CO-PILOT: once per phrase it proposes the next look into PREVIEW, labelled on the PREVIEW monitor. GO takes it; keep playing and it goes away by itself. It never touches the output and never replaces a cue you made. Opens its settings.',
+  'Switch the co-pilot on or off': 'Switch on: an idea comes on the next bar line, then one in the last bar before every phrase line. Switch off: its idea is taken back (a cue you changed stays).',
+  'Propose an idea': 'How often an idea comes, in bars. If you let several go in a row it proposes less often; taking one brings it back to this.',
+  'Idea expires': 'How long an idea stays in PREVIEW before it is taken back by itself.',
+  'Take the idea': 'Take it: the same as GO (Space). It launches on the beat chosen in Launch on.',
+  'Skip the idea': 'Skip it: the idea leaves PREVIEW and the next ones stay away from it. Key: X.',
+  'Next idea': 'Another idea now, in place of this one. Key: N.',
   'Layer name': 'Rename this layer. Press Enter to keep the name.',
   'Clip name': 'Rename this clip on the grid. The library name does not change.',
   Name: 'The name shown on the grid.',
@@ -237,7 +245,7 @@ const KEYS = [
   ['Space', 'GO: launch what is cued on the beat chosen in Launch on'], ['Esc', 'cancel the cue, or close a menu'], ['T', 'tap the tempo'], ['R', 'resync: this moment is beat 1'],
   ['Tab', 'flip ADJUST between LIVE and NEXT'], ['1 to 9', 'cue column 1 to 9'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+C / Ctrl+V', 'copy / paste the selected cell'],
   ['Ctrl+X', 'cut the selected cell'], ['Ctrl+S', 'save the show'], ['Shift+B', 'BLACKOUT / RESTORE'], ['Shift+Space', 'GO NOW: launch at once, whatever Launch on says'], ['Delete', 'clear the selected cell or cells'], ['Shift + tap', 'pick several cells'],
-  ['G / M', 'switch the grid area between the grid, the timeline (G) and projection mapping (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['?', 'this quick start'],
+  ['G / M', 'switch the grid area between the grid, the timeline (G) and projection mapping (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'], ['?', 'this quick start'],
 ];
 
 const OUT_KEYS = [['B', 'blackout, press again to restore'], ['F', 'freeze the picture, press again to let it go'], ['Space', 'GO on the next bar'],

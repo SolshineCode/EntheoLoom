@@ -802,6 +802,18 @@ def run(args, backend):
         step = "engine"
         engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
         stack.append(("engine", engine.close, True))
+        # the optional senses: a voice in the music (fed by the Analyzer), lyrics, and movement seen by a camera source
+        from .senses import Senses
+        from .sources.camera import CameraSource
+        attach_senses = getattr(engine, "attach_senses", None)
+        if attach_senses is not None:
+            senses = Senses(early.get("senses"), state_dir=args.state)
+            stack.append(("senses", senses.close, True))
+            if hasattr(analyzer, "feed"):
+                analyzer.voice = senses.voice
+            CameraSource.room = senses.room
+            stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
+            _quiet(lambda: attach_senses(senses), warn, "senses")
         if audio_input is not None:                                # the sound input picker: panel command, route and packet
             engine.audio_input_command = lambda c: audio_input.select(c["device"], c.get("kind"))
             engine.audio_input_state = audio_input.state
@@ -1012,7 +1024,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             else:
                 drew = True
                 try:
-                    follow_limiter(getattr(engine, "flash_limit", False))
+                    in_force = getattr(engine, "flash_limit_in_force", None)   # the saved switch, or a pilot playing
+                    follow_limiter(in_force() if in_force is not None else getattr(engine, "flash_limit", False))
                     pipeline.render(shown, fw, fh, dt)
                 except Exception as ex:
                     drew = False

@@ -1206,6 +1206,31 @@ def test_freeze_skips_the_compositor_and_holds_the_last_picture_until_released(f
     assert p.previews == 14                                                    # the preview keeps running (the operator can prepare)
 
 
+def test_the_renderer_follows_the_flash_limiter_in_force_not_only_the_saved_switch(fakes, monkeypatch):
+    """While a pilot plays the engine says the limiter is in force although the saved switch is off: the loop hands
+    that to the pipeline (review 2026-12-10, docs finding A2)."""
+    backend = FakeBackend(fakes, closes_after=8)
+    seen = []
+
+    class Limited(Counting):
+        def set_flash_limit(self, on):
+            seen.append(on)
+
+    def make(window, args, rp):
+        backend.pipeline = Limited(fakes)
+        backend.resolve_path = rp
+        return backend.pipeline
+    backend.make_pipeline = make
+
+    class PilotEngine(ScriptedEngine):
+        flash_limit = False                                                     # the saved switch stays off
+
+        def flash_limit_in_force(self):
+            return self.n >= 4
+    assert run_loop(fakes, monkeypatch, PilotEngine, backend) == 0
+    assert seen == [False, True]
+
+
 def test_a_pipeline_that_cannot_hold_just_keeps_drawing(fakes, monkeypatch):
     backend = FakeBackend(fakes, closes_after=6)
     cls = lambda *a, **k: ScriptedEngine(*a, freeze=range(0, 10), **k)          # noqa: E731

@@ -419,6 +419,8 @@ class StageServer:
         for c in cmds:
             if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
                 raise _bad("every command must be an object with a text 'cmd'")
+        if h.headers.get("X-Agent"):                     # the MCP server says so: an AI sent these, not a hand
+            return self._json(dict(ok=True, ids=[self.engine.submit(c, source="agent") for c in cmds]))
         return self._json(dict(ok=True, ids=[self.engine.submit(c) for c in cmds]))
 
     def r_library(self, h, q, body):

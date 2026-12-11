@@ -31,6 +31,7 @@ export function initLayerPanel(root) {
     return !l ? 'none' : [i, comp.layers.length, l.uid, l.selection.kind, l.fx_layer ? 'fx' : '', effectsSig(l.effects), S.meta ? 1 : 0, S.fxClip ? S.fxClip.label : '', S.adjust.next ? 'N' : 'L'].join('|');
   }, (el, comp) => {
     const i = S.sel.layer, l = layerView(i);
+    el.dataset.owner = l ? 'layer' + l.uid : '';
     if (!l) { el.appendChild(h('p', { class: 'dim', text: 'No layer selected.' })); return; }
     const head = h('h2', { class: 'ph layer' });
     bind(head, (c) => { const L = (c || S.comp).layers[i]; if (L) head.replaceChildren(adjTag(), 'Layer ' + (i + 1) + ' · ' + L.name); });

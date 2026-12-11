@@ -1,16 +1,16 @@
 // The driver ("Sound") editor: a sheet that lists the drivers on one control and edits every field of each kind.
-import { h, btn, makeSelect, clone, clamp } from './ui.js';
+import { h, btn, makeSelect, clone, clamp, tapOnce } from './ui.js';
 import { sender, newGesture, cmd } from './api.js';
 import { S, bankOf, baseOf, describePath, pushNotice, on } from './state.js';
 import { plainSlider } from './control.js';
-import { KIND_FIELDS, KIND_TIP } from './driver_kinds.js';
+import { KIND_FIELDS, KIND_TIP, srcWords, sourceFields, SOUND_FALLBACK } from './driver_kinds.js';
 
 const FALLBACK = {
   kinds: ['audio', 'trigger', 'lfo', 'step', 'clip', 'macro'],
   modes: ['add', 'scale', 'range'],
   curves: ['lin', 'exp', 'log', 'scurve'],
-  audio: ['level', 'low', 'mid', 'high', 'flux', 'band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'band7'],
-  trigger: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar'],
+  audio: SOUND_FALLBACK,
+  trigger: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar', 'voice_start'],
   shapes: ['sine', 'triangle', 'saw', 'ramp', 'square', 'random', 'noise'],
   defaults: {
     audio: { kind: 'audio', source: 'low' }, trigger: { kind: 'trigger', source: 'kick' }, lfo: { kind: 'lfo' },
@@ -23,8 +23,7 @@ const KINDS = () => { const k = dm().kinds; return Array.isArray(k) && k.length 
 const defaultSpec = (k) => { const m = dm().kinds; return clone((m && !Array.isArray(m) && m[k]) || (dm().default_spec && dm().default_spec[k]) || FALLBACK.defaults[k]); };
 
 const KIND_LABEL = { audio: 'Sound band', trigger: 'Hit', lfo: 'Wave', step: 'Steps', clip: 'Clip curve', macro: 'Dial', transition: 'Transition', breath: 'Breath' };
-const SRC_LABEL = { level: 'Level', low: 'Low', mid: 'Mid', high: 'High', flux: 'Change', kick: 'Kick', snare: 'Snare', hat: 'Hat', onset: 'Any hit', beat: 'Every beat', bar: 'Every bar' };
-const srcLabel = (s) => SRC_LABEL[s] || (s.startsWith('band') ? 'Band ' + (Number(s.slice(4)) + 1) : s);
+const srcLabel = srcWords;                    // one list of words for every source (driver_kinds.js)
 const MODE_LABEL = { add: 'Add to the slider', scale: 'Scale the slider', range: 'Own a range' };
 const CURVE_LABEL = { lin: 'Straight', exp: 'Slow start', log: 'Fast start', scurve: 'S shape' };
 const SHAPE_LABEL = { sine: 'Sine', triangle: 'Triangle', saw: 'Saw up', ramp: 'Saw down', square: 'Square', random: 'Random steps', noise: 'Smooth random' };
@@ -192,7 +191,7 @@ function card(spec, index) {
       h('strong', { text: (index + 1) + '. ' + (KIND_LABEL[spec.kind] || spec.kind) }),
       h('span', { class: 'livebars inline' }, h('span', { class: 'lb' }, bar)),
       enabled,
-      btn('Remove', () => { if (!cur || !intact(index)) { bail(); return; } cur.lastEdit.clear(); cur.lastAny = performance.now(); cmd({ cmd: 'driver_remove', path, index }); }, 'danger')),
+      btn('Remove', tapOnce(() => { if (!cur || !intact(index)) { bail(); return; } cur.lastEdit.clear(); cur.lastAny = performance.now(); cmd({ cmd: 'driver_remove', path, index }); }), 'danger')),
     fields);
 }
 
@@ -212,7 +211,8 @@ function fieldsFor(spec, commit, redraw, path, p) {
   const out = [];
   const set = (k, redo) => (v) => { spec[k] = v; commit(); if (redo) redraw(); };
   if (spec.kind === 'audio') {
-    out.push(sel('Listens to', opt(list('audio_sources', FALLBACK.audio), srcLabel), spec.source, set('source')));
+    out.push(...sourceFields('Listens to', 'What the control follows: a part of the sound, a voice in the music, or movement seen by a camera.',
+      list('audio_sources', FALLBACK.audio), spec, 'low', commit, redraw));
     out.push(sld('Gain', spec, 'gain', 0, 8, commit, { format: (x) => x.toFixed(2) }));
     out.push(sld('Floor (ignore quiet sound)', spec, 'floor', 0, 0.95, commit));
     out.push(sld('Attack (ms)', spec, 'attack_ms', 0, 2000, commit, { step: 1, format: (x) => Math.round(x) + '' }));

@@ -1,5 +1,5 @@
 // Wires the modules together: panels, toasts, the connection banner and the keyboard.
-import { h } from './ui.js';
+import { h, btn } from './ui.js';
 import { runBinders, isTyping, popoverOpen, closePopover } from './ui.js';
 import { cmd } from './api.js';
 import { S, on, emit, startPolling } from './state.js';
@@ -27,6 +27,7 @@ import { initMidi, midiSheetOpen, closeMidi } from './midi_view.js';
 import { initPlayback } from './clip_opts.js';
 import { initLayerOpts, autopilotButton } from './layer_opts.js';
 import { showpilotButton } from './showpilot.js';
+import { copilotButton, copilotKey } from './copilot.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
@@ -34,7 +35,8 @@ import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 
 const $ = (id) => document.getElementById(id);
-const modalOpen = () => driversOpen() || popoverOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();
+const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();
+const modalOpen = () => sheetOpen() || popoverOpen();
 
 initMonitors($('monitors'));
 initGrid(mountTimeline($('grid')));         // the grid draws into a pane inside its region; the timeline is the other pane
@@ -55,16 +57,37 @@ initOutFx();                                // the Output effects strip and its 
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initSetup();                                // the Setup sheet and its button under GO (setup.js)
-// AUTOPILOT (per layer, layer_opts.js) and FULL SHOW (the whole set, showpilot.js), stacked at the end of the first row
-document.querySelector('#midbar .brk').before(h('div', { class: 'apstack', role: 'group', 'aria-label': 'Autopilot modes' }, autopilotButton(), showpilotButton()));
+// AUTOPILOT (per layer, layer_opts.js), FULL SHOW (the whole set, showpilot.js) and CO-PILOT (proposals in PREVIEW, copilot.js),
+// side by side at the end of the first row, each a full-height button (three thin rows in one button's room could not be hit by a finger)
+document.querySelector('#midbar .brk').before(h('div', { class: 'apstack', role: 'group', 'aria-label': 'Autopilot modes' },
+  autopilotButton(), showpilotButton(), copilotButton()));
 
 // after the panels have rebuilt themselves, refresh what stays in place
 on('structure', (comp) => { runBinders(comp); refreshControls(); });
 on('live', (live) => { liveControls(live); updateGridLive(); toastErrors(live.errors || []); });
 on('errors', () => toastErrors(S.localErrors));
 
+// The banner: a lost connection is tried again by itself. A 403 is not a lost connection: Stage was restarted and gave out a
+// new link, so no retry from this page can work; say so, and offer Reload (which works when Stage kept its link).
 const banner = $('banner');
-on('conn', () => { banner.hidden = S.conn.ok; });
+const LOST = banner.textContent;
+const RESTARTED = 'Stage was restarted and this page can no longer reach it. Open the new link Stage gave when it started, or press Reload.';
+const bannerText = h('span', { text: LOST });
+let reloadFailed = false;
+const reloadBtn = btn('Reload', async () => {
+  let ok = false;
+  try { ok = (await fetch('/', { cache: 'no-store' })).ok; } catch { ok = false; }
+  if (ok) { location.reload(); return; }
+  reloadFailed = true;                       // reloading would only replace the panel with an error page
+  bannerText.textContent = 'Reloading did not work. Open the new link Stage gave when it started.';
+}, '', { hidden: true, title: 'Load this page again' });
+banner.replaceChildren(bannerText, reloadBtn);
+on('conn', () => {
+  banner.hidden = S.conn.ok;
+  if (S.conn.ok || !S.conn.denied) reloadFailed = false;
+  reloadBtn.hidden = !S.conn.denied;
+  if (!reloadFailed) bannerText.textContent = S.conn.denied ? RESTARTED : LOST;
+});
 
 // ---------------------------------------------------------------- toasts
 const seen = new Set();          // the ids of the last 64 toasts shown (the server only ever lists its last 8)
@@ -87,20 +110,27 @@ function toastErrors(errors) {
 const textSelected = () => { const g = window.getSelection && window.getSelection(); return !!g && String(g).length > 0; };
 const selCell = () => (S.sel.cell && S.comp ? S.sel.cell : null);
 
+// Shift+B by the Shift key itself: with Caps Lock on a plain b arrives as 'B' (and Shift+B as 'b'), so the letter's case says nothing
+const blackoutKey = (e) => e.shiftKey && !e.ctrlKey && (e.key === 'B' || e.key === 'b');
+// The keys of the show itself: GO, BLACKOUT, TAP, RESYNC and the co-pilot's N / X. They keep their meaning while a menu is open.
+const showKey = (e) => !e.ctrlKey && (e.key === ' ' || blackoutKey(e) || /^[tTrRnNxX]$/.test(e.key));
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && dialogOpen()) { e.preventDefault(); closeDialog(); return; }       // also while a dialog's text field has the focus
   if (e.altKey || e.metaKey) return;
   if (helpOpen()) { if (helpKey(e)) e.preventDefault(); return; }
-  if (isTyping(e)) return;
+  // a focused dropdown takes its own keys (letters pick an entry), but never Space or Shift+B: those stay GO and BLACKOUT
+  const onSelect = !!e.target && e.target.tagName === 'SELECT';
+  if (isTyping(e) && !(onSelect && !e.ctrlKey && (e.key === ' ' || blackoutKey(e)))) return;
   const k = e.key;
   if (mappingKey(e, modalOpen())) { e.preventDefault(); return; }       // the Mapping view's arrow keys repeat when held, and its Ctrl+Z is its own
-  if (e.repeat) { if (k === ' ' && !modalOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
+  if (e.repeat) { if (k === ' ' && !sheetOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
   if (dialogOpen()) return;                           // a dialog's own buttons and keys
   if (modalOpen()) {                                  // behind a Sound sheet or a menu only Escape works; the rest is the dialog's own
-    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); }
-    return;
+    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); return; }
+    if (sheetOpen() || !showKey(e)) return;           // a menu is not a sheet: the show keys go on (Space must never press the menu's focused button)
   }
-  const stop = () => { e.preventDefault(); if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); };
+  const stop = () => { e.preventDefault(); const a = document.activeElement; if (a && (a.tagName === 'BUTTON' || a.tagName === 'SELECT')) a.blur(); };
   if (timelineKey(e)) { e.preventDefault(); return; }        // G switches the view; in the timeline P, Delete, Ctrl+Z and others are its own
   if (e.ctrlKey) {
     if (k === 'z' || k === 'Z') { e.preventDefault(); if (e.shiftKey) cmd({ cmd: 'redo' }); else cmd({ cmd: 'undo' }); }
@@ -124,7 +154,8 @@ document.addEventListener('keydown', (e) => {
     else if (popoverOpen()) closePopover();
     else cancelNow();
   }
-  else if (k === 'B') toggleBlackout();                // Shift+B only: a plain b must never darken the show by accident
+  else if (copilotKey(k)) e.preventDefault();          // N next idea, X skip: only while a co-pilot idea is shown
+  else if (blackoutKey(e)) { stop(); toggleBlackout(); }       // Shift+B only: a plain b must never darken the show by accident
   else if (k === 't' || k === 'T') tap();
   else if (k === 'r' || k === 'R') resync();
   else if (k === '?') { e.preventDefault(); emit('help'); }

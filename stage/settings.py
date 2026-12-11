@@ -8,6 +8,8 @@
     monitor        {index, name, w, h}        the display the output was full screen on
     outputs        [{name, display, mode, size}] | null   output windows (stage.mapping.multiout); null = one, as before
     program_size   [w, h] | null              the program picture's size when --program-size is not given
+    senses         {voice, lyrics, room, pose}   which optional senses run (stage.senses; lyrics and pose are off
+                                              unless switched on)
     osc            {in_enabled, in_host, in_port, out_enabled, out_host, out_port, out_rate}   (stage.osc)
 
 Reading is tolerant: a missing file gives the defaults, an unreadable or odd file gives the defaults and is kept
@@ -104,7 +106,14 @@ def _osc(v):
     return clean_settings(v)
 
 
-CLEAN = dict(audio_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
+def _senses(v):
+    if v is None:
+        return None
+    from .senses import clean
+    return clean(v)
+
+
+CLEAN = dict(senses=_senses, audio_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
              outputs=_outputs, program_size=_program_size, osc=_osc)
 
 

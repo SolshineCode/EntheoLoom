@@ -16,10 +16,11 @@ let wantOn = null, wantAt = -1e9;
 const pk = () => (S.live && S.live.showpilot && typeof S.live.showpilot === 'object' ? S.live.showpilot : null);
 const isOn = () => (performance.now() - wantAt < 1500 && wantOn !== null ? wantOn : !!(pk() && pk().on));
 
+// Only the field that changed, with `on` as it is (the engine keeps the others): two quick changes never undo each other
+// before the packet catches up. While the show is paused a setting change never hands control back: only the Hand back
+// button does (it adds `resume`).
 function send(fields) {
-  const p = pk() || {};
-  cmd(Object.assign({ cmd: 'showpilot', on: isOn(), style: p.style || 'flow', scene_bars: p.scene_bars || 8, resume_after_bars: p.resume_after_bars || 0,
-    ai: !!p.ai }, fields));
+  cmd(Object.assign({ cmd: 'showpilot', on: isOn() }, fields));
 }
 
 // The status line: what it is doing now, in plain words.
@@ -28,11 +29,12 @@ export function statusText(p) {
   if (p.paused_by_operator) {
     return 'Paused: you took the controls. ' + (p.resume_after_bars ? 'It takes over again after ' + p.resume_after_bars + ' bars without a touch.' : 'Press Hand back when you are done.');
   }
-  if (/^nothing to play|^no layer/.test(p.reason || '')) return 'Full show: ' + p.reason;
+  if (/^nothing to play|^no layer|^no clip would show|^nothing that would show/.test(p.reason || '')) return 'Full show: ' + p.reason;
+  if (p.quiet) return 'Full show: no sound, so scenes change slowly. It picks up when the music is back.';
   const n = typeof p.next_change_in_bars === 'number' ? Math.max(1, Math.ceil(p.next_change_in_bars - 1e-6)) : null;
   const style = (p.direction && p.direction.style) || p.style;
   return 'Full show: ' + style + (n !== null ? ', next scene in ' + n + (n === 1 ? ' bar' : ' bars') : '') +
-    ', energy ' + (Number(p.energy) || 0).toFixed(2) + (p.direction && p.direction.mood ? ' (AI: ' + p.direction.mood.join(', ') + ')' : '');
+    ', energy ' + (Number(p.energy) || 0).toFixed(2) + (p.vocal ? ', vocals' : '') + (p.direction && p.direction.mood ? ' (AI: ' + p.direction.mood.join(', ') + ')' : '');
 }
 
 function paint() {
@@ -66,9 +68,10 @@ function openPop() {
   statusEl = h('p', { class: 'sp-status', role: 'status', 'aria-live': 'polite', text: statusText(p) });
   startBtn = btn('Start', () => {
     const p2 = pk();
-    const next = !(isOn() && !(p2 && p2.paused_by_operator));      // Start, Stop, or (paused) Hand back = on again
+    const paused = !!(p2 && p2.on && p2.paused_by_operator);
+    const next = !(isOn() && !paused);                             // Start, Stop, or (paused) Hand back = on again
     wantOn = next; wantAt = performance.now();
-    send({ on: next });
+    send(paused ? { on: true, resume: true } : { on: next });
     paint();
   }, 'sp-start wide', { 'aria-label': 'Start or stop the full show' });
   styleBtns = STYLES.map(([v, l]) => btn(l, () => { send({ style: v }); }, 'sp-style', { 'data-style': v, 'aria-pressed': 'false',

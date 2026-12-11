@@ -106,7 +106,8 @@ def contract_commands():
     # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
     later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
-             "showpilot"}                         # "Full show (show pilot)"
+             "showpilot",                         # "Full show (show pilot)"
+             "copilot", "copilot_skip", "copilot_next"}   # "Co-pilot (proposals in PREVIEW)"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
@@ -812,7 +813,8 @@ def test_browser_double_tap_launches_on_the_unit_and_leaves_no_cue(browser, fres
 
 
 def test_browser_shortcuts_are_ignored_while_a_sheet_or_menu_is_open(browser, fresh):
-    """M8: only Escape does anything while the Sound sheet or a menu is open."""
+    """M8: only Escape does anything while the Sound sheet is open. A menu also keeps the editing keys out, but lets the show
+    keys (Space, T, R, Shift+B, N, X) through: see test_browser_show_keys_keep_their_meaning_while_a_menu_is_open."""
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
@@ -824,7 +826,7 @@ def test_browser_shortcuts_are_ignored_while_a_sheet_or_menu_is_open(browser, fr
             page.get_by_role("button", name="Load").click()
             page.wait_for_selector(".popover")
         n0 = len(mock.log)
-        for key in ("t", "r", "1", "Space", "Control+z", "Control+y"):
+        for key in (("t", "r", "1", "Space", "Control+z", "Control+y") if opener == "sheet" else ("1", "Control+z", "Control+y")):
             page.keyboard.press(key)
         page.wait_for_timeout(500)
         shortcut = [c for c in mock.log[n0:] if c.get("cmd") in ("tap", "resync", "cue_column", "go", "undo", "redo")]
@@ -2806,7 +2808,7 @@ def test_browser_timeline_transport_loop_range_section_cue_snap_zoom(browser, fr
     lp = tl_wait_cmd(mock, "tl_loop", n1)
     assert lp["start"] == 8.0 and lp["end"] == 16.0, lp
     page.wait_for_selector('.tl-b[data-act="loop"].on')
-    assert page.locator(".tl-loopshade").is_visible()
+    page.wait_for_selector(".tl-loopshade", state="visible")                    # drawn with the next live packet, not with the button
     n2 = len(mock.log)
     page.locator('.tl-b[data-act="loop"]').click()
     off = tl_wait_cmd(mock, "tl_loop", n2)
@@ -3791,7 +3793,7 @@ def test_browser_blackout_uses_the_engine_command_and_restore_is_not_a_white_gla
     btn = black_button(page)
     n0 = len(mock.log)
     btn.click()
-    assert wait_for(lambda: sent(mock, "blackout", n0)) and sent(mock, "blackout", n0)[0]["op"] == "toggle"
+    assert wait_for(lambda: sent(mock, "blackout", n0)) and sent(mock, "blackout", n0)[0]["op"] == "on"      # what the button shows, never a toggle
     assert not [c for c in sent(mock, "set", n0) if c.get("path") == "comp/master"], "the engine does the darkening, the panel sends no set"
     page.wait_for_function("document.querySelector('button.black').textContent === 'RESTORE'", timeout=3000)
     assert master_base(mock) == 0
@@ -5151,6 +5153,25 @@ def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
     page.close()
 
 
+def test_browser_setup_sheet_says_the_flash_limiter_is_on_while_a_pilot_plays(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    sheet = page.locator(".setup-sheet[role=dialog]")
+    sheet.wait_for()
+    note = sheet.locator(".flash-forced")
+    assert note.is_hidden()
+    mock.submit(dict(cmd="showpilot", on=True))
+    note.wait_for(state="visible", timeout=5000)
+    assert "on while the pilot plays" in note.inner_text()
+    assert sheet.locator('button[aria-label="Flash limiter"]').get_attribute("aria-pressed") == "false"   # the switch is yours
+    assert mock.flash_limit is False
+    mock.submit(dict(cmd="showpilot", on=False))
+    note.wait_for(state="hidden", timeout=5000)
+    assert not bad, bad
+
+
 def test_browser_setup_sheet_flash_limiter_switch(browser, fresh):
     d = fresh()
     mock = d["mock"]
@@ -5614,9 +5635,11 @@ def test_the_logo_is_in_the_panel_corner_and_the_tab_icon():
     assert 'rel="icon" type="image/png" href="/static/logo-64.png"' in html
     for n in ("logo-96.png", "logo-64.png"):
         assert (PANEL / n).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    readme = (ROOT / "release" / "entheoloom" / "README.md").read_text("utf-8")
+    pub = ROOT / "release" / "entheoloom"                           # the published tree has these at its root
+    pub = pub if pub.is_dir() else ROOT
+    readme = (pub / "README.md").read_text("utf-8")
     assert readme.lstrip().startswith("![EntheoLoom](docs/img/banner.jpg)")       # plain Markdown: the GitHub app drops HTML
-    assert (ROOT / "release" / "entheoloom" / "docs" / "img" / "banner.jpg").is_file()
+    assert (pub / "docs" / "img" / "banner.jpg").is_file()
 
 
 def test_dev_server_serves_the_logo(dev):
@@ -5662,6 +5685,7 @@ def test_full_show_panel_static():
     assert "from './showpilot.js'" in main and "showpilotButton()" in main
     assert "autopilotButton()" in main                      # the per-layer AUTOPILOT switch stays
     assert "cmd: 'showpilot'" in js and "data-ui': 'midbar.showpilot'" in js
+    assert js.count("resume: true") == 1                    # only Hand back hands back: a setting change while paused does not
     for label in ("Full show", "Start or stop the full show", "Change the scene", "Take over again", "Let the AI set direction"):
         assert f"'{label}'" in js and f"'{label}':" in hlp, label
     for words in ("Calm", "Flow", "Peak", "Paused: you took the controls", "next scene in", "energy "):
@@ -5717,9 +5741,17 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     assert "16 bars" in pop.locator(".sp-status").inner_text()
     page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"].paused', timeout=5000)
     assert pop.get_by_role("button", name="Start or stop the full show").inner_text() == "Hand back"
+    pop.get_by_role("button", name="Calm").click()                  # a setting change while paused does not hand back
+    assert wait_for(lambda: mock.showpilot.style == "calm")
+    pop.get_by_label("Change the scene").select_option("8")
+    assert wait_for(lambda: mock.showpilot.scene_bars == 8)
+    assert mock.showpilot.on and mock.showpilot.paused and mock.showpilot.style == "calm"   # and two quick changes both hold
+    assert pop.get_by_role("button", name="Start or stop the full show").inner_text() == "Hand back"
+    n2 = len(mock.log)
     pop.get_by_role("button", name="Start or stop the full show").click()
     assert wait_for(lambda: mock.showpilot.on and not mock.showpilot.paused)
-    page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Full show: peak')", timeout=8000)
+    assert [c for c in sent(mock, "showpilot", n2) if c.get("resume") is True]
+    page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Full show: calm')", timeout=8000)
     # Stop
     n1 = len(mock.log)
     pop.get_by_role("button", name="Start or stop the full show").click()
@@ -5731,4 +5763,564 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
         .filter((e) => !(e.closest('[title]') && e.closest('[title]').getAttribute('title').trim())).map((e) => e.outerHTML.slice(0, 60))""")
     assert not bare, bare
     assert not bad, bad
+    page.close()
+
+
+# ---------------------------------------------------------------- senses: voice and room sources, the Senses card (stage.senses)
+
+def test_mock_carries_voice_room_and_lyrics_like_the_engine(fresh):
+    from stage import drivers as dr
+    from stage import senses as sn
+    d = fresh()
+    mock = d["mock"]
+    meta = json.loads(get(d["port"], "/api/meta")[1])
+    assert meta["drivers"]["audio_sources"] == list(dr.AUDIO_SOURCES) and "voice" in dr.AUDIO_SOURCES and "room.motion" in dr.AUDIO_SOURCES
+    assert "voice_start" in meta["drivers"]["trigger_sources"]
+    assert wait_for(lambda: mock.live and "room" in mock.live)
+    live = mock.live
+    assert live["settings"]["senses"] == sn.DEFAULTS
+    assert live["room"]["on"] is False and live["room"]["motion"] == 0.0 and live["lyrics"] == dict(on=False, status="off", detail="", lines=[])
+    assert isinstance(live["audio"]["voice_on"], bool) and 0.0 <= live["audio"]["voice"] <= 1.0 and live["audio"]["voice_status"]["state"] == "ready"
+    mock.submit(dict(cmd="slot_from_source", deck=0, layer=0, column=7, source_id="live:camera:0"))
+    assert wait_for(lambda: mock.live["room"]["on"] is True and mock.live["room"]["motion"] > 0.0)
+    n = len(mock.live["errors"])
+    mock.submit(dict(cmd="settings", senses=dict(lyrics=True)))
+    assert wait_for(lambda: mock.live["lyrics"]["on"] is True and len(mock.live["lyrics"]["lines"]) == 2)
+    mock.submit(dict(cmd="settings", senses=dict(room=False)))
+    assert wait_for(lambda: mock.live["room"]["on"] is False and mock.live["room"]["enabled"] is False)
+    assert mock.live["settings"]["senses"] == dict(voice=True, lyrics=True, room=False, pose=False, share_lyrics=False)
+    for bad in (dict(), dict(lyrics=1), dict(nope=True)):
+        mock.submit(dict(cmd="settings", senses=bad))
+    assert wait_for(lambda: len(mock.live["errors"]) >= min(8, n + 3))
+    assert mock.live["settings"]["senses"] == dict(voice=True, lyrics=True, room=False, pose=False, share_lyrics=False)
+
+
+def test_browser_sound_sheet_offers_voice_and_the_room_group_only_with_a_camera(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('.p-layer .ctl[data-path="layer/0/opacity"] .btn.sound').click()
+    page.wait_for_selector(".drv-sheet")
+    n0 = len(mock.log)
+    page.locator(".drv-add").get_by_role("button", name="Sound band", exact=True).click()
+    assert wait_for(lambda: sent(mock, "driver_add", n0))
+    card = page.locator(".drv-card").first
+    card.wait_for()
+    src = card.get_by_label("Listens to")
+    groups = lambda: src.locator("optgroup").evaluate_all("(g) => g.map((x) => [x.label, Array.from(x.children).map((o) => [o.value, o.textContent])])")   # noqa: E731
+    g = dict(groups())
+    assert list(g) == ["Sound", "Voice"], g                                     # no camera plays: the Room group is not offered
+    assert g["Voice"] == [["voice", "Voice (singing or speech)"]] and ["low", "Low"] in g["Sound"]
+    hint = card.locator('[data-ui="drv.room_hint"]')
+    assert "Room (camera)" in hint.inner_text() and "Look for cameras" in hint.inner_text() and "no frame is kept" in hint.inner_text()
+    src.select_option("voice")
+    assert wait_for(lambda: mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][0]["source"] == "voice")
+    helped = card.locator('[data-ui="drv.source_help"]')
+    helped.wait_for()
+    assert "sings or speaks" in helped.inner_text()
+    page.locator(".drv-sheet").get_by_role("button", name="Done").click()
+    page.wait_for_selector(".drv-sheet", state="detached")
+    # a camera source goes into the grid: the room has something to see
+    mock.submit(dict(cmd="slot_from_source", deck=0, layer=0, column=7, source_id="live:camera:0"))
+    assert wait_for(lambda: mock.live["room"]["on"] is True)
+    page.wait_for_timeout(400)
+    page.locator('.p-layer .ctl[data-path="layer/0/opacity"] .btn.sound').click()
+    page.wait_for_selector(".drv-sheet")
+    card = page.locator(".drv-card").first
+    src = card.get_by_label("Listens to")
+    g = dict(groups())
+    assert list(g) == ["Sound", "Voice", "Room (camera)"], g
+    words = dict(g["Room (camera)"])
+    assert words["room.motion"] == "Room: movement" and words["room.crowd"] == "Room: crowd energy" and words["room.x"] == "Room: movement left-right"
+    assert set(words) == {"room.motion", "room.crowd", "room.x", "room.y", "room.sway", "room.hands"}
+    assert card.locator('[data-ui="drv.room_hint"]').count() == 0
+    src.select_option("room.motion")
+    assert wait_for(lambda: mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][0]["source"] == "room.motion")
+    assert "camera picture" in card.locator('[data-ui="drv.source_help"]').inner_text()
+    assert wait_for(lambda: (mock.live["meters"].get("layer/0/opacity") or [0])[0] > 0.05)       # the control follows the room
+    # a hit can fire when singing starts
+    n1 = len(mock.log)
+    page.locator(".drv-add").get_by_role("button", name="Hit", exact=True).click()
+    assert wait_for(lambda: sent(mock, "driver_add", n1))
+    page.locator(".drv-card").nth(1).wait_for(timeout=8000)
+    fires = page.locator(".drv-card").nth(1).get_by_label("Fires on")
+    assert ["voice_start", "Singing starts"] in fires.locator("option").evaluate_all("(o) => o.map((x) => [x.value, x.textContent])")
+    fires.select_option("voice_start")
+    assert wait_for(lambda: mock.comp.layers[0].bank.to_json()["opacity"]["drivers"][1]["source"] == "voice_start")
+    assert not bad, bad
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1280, 720)])
+def test_browser_setup_sheet_senses_card(browser, fresh, size):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=size)
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Senses"]')
+    card.wait_for()
+    sw = lambda name: card.locator(f'button[aria-label="{name}"]')              # noqa: E731
+    page.wait_for_selector('.setup-card[aria-label="Senses"] button[aria-label="Voice"][aria-pressed="true"]', timeout=5000)
+    assert [sw(n).get_attribute("aria-pressed") for n in ("Voice", "Lyrics (experimental)", "Room", "Raised hands (experimental)")] == ["true", "false", "true", "false"]
+    text = card.inner_text()
+    assert "never saved or sent" in text and "on this computer" in text
+    tip = sw("Lyrics (experimental)").get_attribute("title")
+    assert "experimental" in tip and "never leaves this computer" in tip
+    assert "no picture is kept" in sw("Room").get_attribute("title")
+    assert card.locator('[data-ui="setup.senses_lyrics"]').is_hidden()
+    assert "no camera is playing" in card.locator('[data-ui="setup.senses_status"]').inner_text()
+    n0 = len(mock.log)
+    sw("Lyrics (experimental)").click()
+    assert wait_for(lambda: [c for c in sent(mock, "settings", n0) if c == {"cmd": "settings", "senses": {"lyrics": True}}])
+    assert wait_for(lambda: mock.senses["lyrics"] is True)
+    page.wait_for_selector('.setup-card[aria-label="Senses"] button[aria-label="Lyrics (experimental)"][aria-pressed="true"]', timeout=5000)
+    lines = card.locator('[data-ui="setup.senses_lyrics"]')
+    lines.wait_for(state="visible", timeout=5000)
+    assert "a made-up first line" in lines.inner_text()
+    sw("Voice").click()                                                          # lyrics need the voice: both go quiet
+    assert wait_for(lambda: mock.senses["voice"] is False)
+    lines.wait_for(state="hidden", timeout=5000)
+    mock.submit(dict(cmd="settings", senses=dict(voice=True, lyrics=False, pose=True)))      # another client: the switches follow
+    page.wait_for_selector('.setup-card[aria-label="Senses"] button[aria-label="Raised hands (experimental)"][aria-pressed="true"]', timeout=5000)
+    page.wait_for_selector('.setup-card[aria-label="Senses"] button[aria-label="Lyrics (experimental)"][aria-pressed="false"]', timeout=5000)
+    # layout: the card sits inside the sheet, nothing spills sideways, every switch is big enough to hit
+    r = page.evaluate("""() => {
+        const sheet = document.querySelector('.setup-sheet').getBoundingClientRect();
+        const body = document.querySelector('.setup-body');
+        const c = document.querySelector('.setup-card[aria-label="Senses"]');
+        const cr = c.getBoundingClientRect();
+        const btns = Array.from(c.querySelectorAll('button')).map((b) => { const q = b.getBoundingClientRect(); return [q.width, q.height, q.left >= cr.left - 1 && q.right <= cr.right + 1]; });
+        return {sheet: [sheet.left, sheet.top, sheet.right, sheet.bottom], card: [cr.left, cr.top, cr.right, cr.bottom], spill: c.scrollWidth - c.clientWidth,
+                bodySpill: body.scrollWidth - body.clientWidth, btns, w: window.innerWidth, h: window.innerHeight,
+                page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight]};
+    }""")
+    assert r["card"][0] >= r["sheet"][0] - 1 and r["card"][2] <= r["sheet"][2] + 1, r
+    assert r["spill"] <= 1 and r["bodySpill"] <= 1, r
+    assert r["sheet"][2] <= r["w"] + 1 and r["sheet"][3] <= r["h"] + 1 and r["page"][0] <= r["w"] and r["page"][1] <= r["h"], r
+    assert all(w >= 60 and h >= 28 and inside for w, h, inside in r["btns"]), r["btns"]
+    assert not bad, bad
+    page.close()
+
+
+def test_full_show_in_the_mock_hears_the_made_up_vocals_and_the_status_line_can_say_so(fresh):
+    d = fresh()
+    mock = d["mock"]
+    mock.submit(dict(cmd="showpilot", on=True))
+    assert wait_for(lambda: mock.live and mock.live["showpilot"]["on"] is True and "vocal" in mock.live["showpilot"])
+    assert wait_for(lambda: mock.live["showpilot"]["vocal"] is True, secs=14)   # the mock sings in the second half of every four bars
+    assert "p.vocal ? ', vocals' : ''" in (PANEL / "showpilot.js").read_text("utf-8")
+# ---------------------------------------------------------------- the co-pilot (DESIGN.md "Co-pilot (proposals in PREVIEW)")
+
+def test_copilot_panel_static():
+    js = (PANEL / "copilot.js").read_text("utf-8")
+    main = (PANEL / "main.js").read_text("utf-8")
+    mon = (PANEL / "monitors.js").read_text("utf-8")
+    hlp = (PANEL / "help.js").read_text("utf-8")
+    assert "from './copilot.js'" in main and "copilotButton()" in main and "showpilotButton()" in main and "autopilotButton()" in main
+    assert "copilotKey(k)" in main and "copilotBar()" in mon
+    assert "cmd: 'copilot'" in js and "cmd: 'copilot_skip'" in js and "cmd: 'copilot_next'" in js and "cmd: 'go'" in js
+    assert "data-ui': 'midbar.copilot'" in js and "data-ui': 'monitors.copilot'" in js
+    for label in ("Co-pilot", "Switch the co-pilot on or off", "Propose an idea", "Idea expires", "Take the idea", "Skip the idea", "Next idea"):
+        assert f"'{label}'" in js and f"'{label}':" in hlp, label
+    for words in ("Co-pilot suggests: ", "your cue stays", "Take (GO)", "Skip", "Next idea", "asking the AI"):
+        assert words in js, words
+    assert "innerHTML" not in js and "textContent" in js
+    assert "'N / X'" in hlp
+
+
+def test_dev_server_runs_the_copilot(fresh):
+    d = fresh()
+    mock = d["mock"]
+    post(d["port"], "/api/cmd", [dict(cmd="cue_column", deck=0, column=0), dict(cmd="cancel")])
+    assert gj(d["port"], "/api/live")["copilot"]["on"] is False
+    post(d["port"], "/api/cmd", [dict(cmd="copilot", on=True, every_bars=4, source="pilot", expire_bars=8)])
+    assert wait_for(lambda: (gj(d["port"], "/api/live")["copilot"]["proposal"] or {}).get("state") == "cued", secs=12)
+    assert gj(d["port"], "/api/live")["transport"]["cued"]
+    post(d["port"], "/api/cmd", [dict(cmd="copilot", on=True, every_bars=5)])
+    assert wait_for(lambda: any(e["cmd"] == "copilot" for e in gj(d["port"], "/api/live")["errors"]))
+    assert mock.copilot.on
+
+
+def test_browser_copilot_proposes_in_preview_skip_next_and_take(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=(1280, 720))
+    cpb = page.locator('#midbar button[data-ui="midbar.copilot"]')
+    assert cpb.is_visible() and cpb.get_attribute("aria-pressed") == "false"
+    assert page.locator('#midbar button[data-ui="midbar.showpilot"]').is_visible()
+    assert "PREVIEW" in (cpb.get_attribute("title") or "")
+    cpb.click()
+    pop = page.locator(".cp-pop")
+    pop.wait_for()
+    assert "off" in pop.locator(".cp-status").inner_text().lower()
+    pop.get_by_label("Propose an idea").select_option("4")
+    pop.get_by_label("Idea expires").select_option("16")
+    pop.get_by_role("button", name="Switch the co-pilot on or off").click()
+    assert wait_for(lambda: mock.copilot.on and mock.copilot.every_bars == 4 and mock.copilot.expire_bars == 16)
+    page.wait_for_selector('#midbar button[data-ui="midbar.copilot"].on[aria-pressed="true"]', timeout=5000)
+    page.keyboard.press("Escape")
+    bar = page.locator('[data-ui="monitors.copilot"]')
+    bar.wait_for(state="visible", timeout=12000)
+    assert bar.inner_text().startswith("Co-pilot suggests: ")
+    first = mock.copilot.proposal["id"]
+    bar.get_by_role("button", name="Next idea").click()
+    assert wait_for(lambda: mock.copilot.nexts == 1 and mock.copilot.proposal and mock.copilot.proposal["id"] != first)
+    bar.get_by_role("button", name="Skip the idea").click()
+    assert wait_for(lambda: mock.copilot.skipped == 1)
+    page.wait_for_selector('[data-ui="monitors.copilot"]', state="hidden", timeout=5000)
+    assert mock.transport.state()["cued"] == {}
+    bar.wait_for(state="visible", timeout=15000)              # the next idea comes in the last bar before a phrase line
+    assert wait_for(lambda: mock.copilot.proposal and mock.copilot.proposal["state"] == "cued")
+    page.keyboard.press("n")                                   # N: next idea from the keyboard
+    assert wait_for(lambda: mock.copilot.nexts == 2)
+    bar.get_by_role("button", name="Take the idea").click()
+    assert wait_for(lambda: mock.copilot.taken == 1)
+    assert wait_for(lambda: mock.transport.state()["playing"], secs=8)    # GO launched it
+    cpb.click()
+    page.wait_for_function("/Taken 1, ignored 1/.test(document.querySelector('.cp-status').textContent)", timeout=5000)
+    bare = page.evaluate("""() => [...document.querySelectorAll('.cp-pop button, .cp-pop select, .cp-bar button')]
+        .filter((e) => !(e.closest('[title]') && e.closest('[title]').getAttribute('title').trim())).map((e) => e.outerHTML.slice(0, 60))""")
+    assert not bare, bare
+    assert not bad, bad
+    page.close()
+
+
+# ---------------------------------------------------------------- review of 2026-12-10 (logs/review_20261210/panel.md)
+
+def key_event(page, key, shift=False, code=None):
+    """A keydown as the browser sends it, with the key text and the Shift state given apart (Caps Lock cannot be pressed here)."""
+    page.evaluate("([k, s, c]) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: c || '', shiftKey: s, bubbles: true, cancelable: true }))",
+                  [key, shift, code])
+
+
+def test_browser_show_keys_keep_their_meaning_while_a_menu_is_open(browser, fresh):
+    """Review 1: with the co-pilot menu open and its Switch button focused, Space is GO (it does not press the button),
+    Shift+B is BLACKOUT, N and X are the co-pilot's keys."""
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('#midbar button[data-ui="midbar.copilot"]').click()
+    pop = page.locator(".cp-pop")
+    pop.wait_for()
+    pop.get_by_label("Propose an idea").select_option("4")
+    pop.get_by_role("button", name="Switch the co-pilot on or off").click()      # the button keeps the focus, the menu stays open
+    assert wait_for(lambda: mock.copilot.on)
+    post(d["port"], "/api/cmd", [dict(cmd="cue_column", deck=0, column=2)])
+    page.wait_for_selector("button.go.armed")
+    n0 = len(mock.log)
+    page.keyboard.press("Space")
+    assert wait_for(lambda: sent(mock, "go", n0)), mock.log[n0:]
+    page.wait_for_timeout(300)
+    assert not sent(mock, "copilot", n0) and mock.copilot.on, "Space pressed the focused menu button"
+    assert pop.is_visible()
+    page.keyboard.press("t")
+    assert wait_for(lambda: sent(mock, "tap", n0))
+    page.keyboard.press("1")                                   # the other keys stay the menu's own
+    page.wait_for_timeout(300)
+    assert not sent(mock, "cue_column", n0)
+    page.locator('[data-ui="monitors.copilot"]').wait_for(state="visible", timeout=15000)
+    assert wait_for(lambda: mock.copilot.proposal and mock.copilot.proposal["state"] == "cued")
+    page.keyboard.press("n")
+    assert wait_for(lambda: mock.copilot.nexts == 1)
+    page.keyboard.press("x")
+    assert wait_for(lambda: mock.copilot.skipped == 1)
+    page.keyboard.press("Shift+B")
+    assert wait_for(lambda: sent(mock, "blackout", n0))
+    # Full show: Start keeps the focus too; Space must not stop it again
+    page.keyboard.press("Escape")
+    page.locator('#midbar button[data-ui="midbar.showpilot"]').click()
+    page.locator(".sp-pop").get_by_role("button", name="Start or stop the full show").click()
+    assert wait_for(lambda: sent(mock, "showpilot", n0))
+    n1 = len(mock.log)
+    page.keyboard.press("Space")
+    assert wait_for(lambda: sent(mock, "go", n1))
+    page.wait_for_timeout(300)
+    assert not sent(mock, "showpilot", n1), "Space pressed Start / Stop"
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_show_keys_work_after_a_dropdown_was_used(browser, fresh):
+    """Review 2: a select does not keep the focus after a choice, and a focused select never swallows Space or Shift+B;
+    a letter typed on a focused select is the select's own and is no shortcut."""
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    sel = page.locator("label:has-text('Launch on') select")
+    sel.focus()
+    sel.select_option("beat")
+    assert wait_for(lambda: mock.launch_unit == "beat")
+    assert page.evaluate("document.activeElement.tagName") != "SELECT", "the dropdown kept the focus after the choice"
+    post(d["port"], "/api/cmd", [dict(cmd="cue_column", deck=0, column=1)])
+    page.wait_for_selector("button.go.armed")
+    n0 = len(mock.log)
+    page.keyboard.press("Space")
+    assert wait_for(lambda: sent(mock, "go", n0)), mock.log[n0:]
+    page.keyboard.press("b")
+    page.wait_for_timeout(400)
+    assert mock.launch_unit == "beat" and not sent(mock, "settings", n0) and not sent(mock, "blackout", n0)
+    # focus is on a select (opened and closed without a choice, or reached with the keyboard)
+    sel.focus()
+    post(d["port"], "/api/cmd", [dict(cmd="cue_column", deck=0, column=2)])
+    page.wait_for_selector("button.go.armed")
+    n1 = len(mock.log)
+    page.keyboard.press("Space")
+    assert wait_for(lambda: sent(mock, "go", n1)), mock.log[n1:]
+    sel.focus()
+    page.keyboard.press("Shift+B")
+    assert wait_for(lambda: sent(mock, "blackout", n1))
+    page.wait_for_timeout(300)
+    assert mock.launch_unit == "beat" and sel.input_value() == "beat", "Shift+B also moved the dropdown"
+    sel.focus()
+    n2 = len(mock.log)
+    page.keyboard.press("t")                                   # a letter on a focused select belongs to the select: no TAP
+    page.wait_for_timeout(300)
+    assert not sent(mock, "tap", n2)
+    # Enter in a text field hands the keys back as well
+    name = page.locator(".p-layer input[aria-label='Layer name']")
+    name.fill("Sky")
+    name.press("Enter")
+    assert wait_for(lambda: mock.comp.layers[0].name == "Sky")
+    assert page.evaluate("document.activeElement.tagName") != "INPUT"
+    assert not bad, bad
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1280, 720)])
+def test_browser_pilot_buttons_are_touch_targets(browser, fresh, size):
+    """Review 3: AUTO PILOT, FULL SHOW and CO-PILOT are each at least 40 px tall, do not overlap, and the bar still fits."""
+    d = fresh()
+    page, bad = open_panel(browser, d["url"], size=size)
+    r = page.evaluate("""() => { const b = (s) => { const e = document.querySelector('#midbar button[data-ui="midbar.' + s + '"]').getBoundingClientRect(); return [e.left, e.top, e.right, e.bottom]; };
+        const m = document.querySelector('#midbar');
+        return { ap: b('autopilot'), sp: b('showpilot'), cp: b('copilot'), h: m.getBoundingClientRect().height, over: m.scrollWidth - m.clientWidth,
+                 pageW: document.documentElement.scrollWidth, pageH: document.documentElement.scrollHeight, w: window.innerWidth, ht: window.innerHeight,
+                 bar: [m.getBoundingClientRect().left, m.getBoundingClientRect().right] }; }""")
+    boxes = [r["ap"], r["sp"], r["cp"]]
+    for left, top, right, bottom in boxes:
+        assert bottom - top >= 40 and right - left >= 40, r
+        assert left >= r["bar"][0] and right <= r["bar"][1] + 1, r
+    for a in range(3):
+        for b in range(a + 1, 3):
+            (l1, t1, r1, b1), (l2, t2, r2, b2) = boxes[a], boxes[b]
+            assert r1 <= l2 + 0.5 or r2 <= l1 + 0.5 or b1 <= t2 + 0.5 or b2 <= t1 + 0.5, ("overlap", boxes[a], boxes[b])
+    assert r["over"] <= 1 and r["pageW"] <= r["w"] + 1 and r["pageH"] <= r["ht"] + 1, r
+    if size == (1280, 720):
+        assert r["h"] <= 112, r
+    page.close()
+
+
+TOUCH_HOLD = """([sel, ms]) => new Promise((done) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, pointerId: 5, pointerType: 'touch', isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    el.dispatchEvent(new PointerEvent('pointerdown', o));
+    setTimeout(() => { el.dispatchEvent(new PointerEvent('pointerup', o)); el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); done(true); }, ms); })"""
+
+
+def test_browser_touch_hold_on_go_is_go_now_only(browser, fresh):
+    """Review 4 and 16: a finger held on GO launches now and opens no MIDI menu; a long hold sends no second GO at the release.
+    The other buttons keep their long press for MIDI learn, and GO keeps it on the right button."""
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    post(d["port"], "/api/cmd", [dict(cmd="cue_column", deck=0, column=1)])
+    page.wait_for_selector("button.go.armed")
+    n0 = len(mock.log)
+    page.evaluate(TOUCH_HOLD, ["button.go", 1500])
+    page.wait_for_timeout(400)
+    gos = sent(mock, "go", n0)
+    assert len(gos) == 1 and gos[0].get("unit") == "now", gos
+    assert page.locator(".popover").count() == 0, "holding GO also opened the MIDI menu"
+    page.evaluate(TOUCH_HOLD, ["#midbar [data-ui='midbar.tap']", 800])      # TAP has no hold of its own: MIDI learn stays
+    page.wait_for_selector(".midi-menu")
+    page.keyboard.press("Escape")
+    page.locator("button.go").click(button="right")
+    page.wait_for_selector(".midi-menu:has-text('MIDI for')")
+    assert len(sent(mock, "go", n0)) == 1
+    page.close()
+
+
+def test_browser_copilot_idea_never_moves_the_clip_panel(browser, fresh):
+    """Review 5: on ADJUST NEXT the Clip panel follows the operator's own cue, never the co-pilot's; text half typed for one
+    clip is never carried into another clip's field."""
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    page, bad = open_panel(browser, d["url"])
+    cell_at(page, 0, 0).click()
+    page.wait_for_timeout(700)
+    post(port, "/api/cmd", [dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now")])
+    page.wait_for_function("document.querySelector('#clippanel .ph').textContent.includes('Kene Slow')", timeout=5000)
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.body.classList.contains('adj-next')", timeout=3000)
+    post(port, "/api/cmd", [dict(cmd="copilot", on=True, every_bars=4, source="pilot", expire_bars=16)])
+
+    def idea_on_layer_0():
+        p = mock.copilot.proposal
+        return bool(p and p["state"] == "cued" and any(l == 0 and c != 0 for l, c in p["cells"]) and "0" in {str(k) for k in mock.transport.state()["cued"]})
+    for _ in range(12):
+        assert wait_for(lambda: mock.copilot.proposal and mock.copilot.proposal["state"] == "cued", secs=20)
+        if idea_on_layer_0():
+            break
+        post(port, "/api/cmd", [dict(cmd="copilot_next")])
+        time.sleep(0.4)
+    assert idea_on_layer_0(), mock.copilot.proposal
+    name = page.locator("#clippanel input[aria-label='Clip name']")
+    name.click()
+    name.press("End")
+    page.keyboard.type(" X")
+    page.wait_for_timeout(1900)                                # longer than the 1.5 s the selection is held
+    assert "Kene Slow" in page.locator("#clippanel .ph").inner_text(), "the co-pilot's cue moved the Clip panel"
+    assert name.input_value() == "Kene Slow X"
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Clip name"
+    n0 = len(mock.log)
+    # the operator's own cue on the layer does move the panel (as before); the typed text does not travel with it
+    post(port, "/api/cmd", [dict(cmd="copilot", on=False), dict(cmd="cue_cell", deck=0, layer=0, column=1)])
+    page.wait_for_function("document.querySelector('#clippanel .ph').textContent.includes('Ocean Waves')", timeout=6000)
+    assert page.locator("#clippanel input[aria-label='Clip name']").input_value() == "Ocean Waves"
+    page.keyboard.type("Z")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(500)
+    assert not [c for c in sent(mock, "slot_opts", n0) if c.get("column") == 1 and "name" in c], sent(mock, "slot_opts", n0)
+    assert slot_of(mock, 0, 1).name == "Ocean Waves"
+    page.close()
+
+
+def test_browser_sound_driven_master_at_zero_gives_no_false_warning(browser, fresh):
+    """Review 6: master fader at 0 with a Sound source on it is a normal sound-reactive set-up, not a dark show."""
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    spec = gj(port, "/api/meta")["drivers"]["kinds"]["audio"]
+    post(port, "/api/cmd", [dict(cmd="driver_add", path="comp/master", spec=spec), dict(cmd="set", path="comp/master", value=0)])
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_function("Number(document.querySelectorAll('.faders input[type=range]')[1].value) < 0.01")
+    page.wait_for_timeout(1200)                                # longer than the warning's hold time
+    assert page.locator('[data-ui="monitors.warn_output"]').is_hidden(), page.locator('[data-ui="monitors.warn_output"]').inner_text()
+    assert page.locator(".master-down").count() == 0
+    # the Sound source switched off: now the master really is at 0
+    post(port, "/api/cmd", [dict(cmd="driver_update", path="comp/master", index=0, spec=dict(spec, enabled=False))])
+    page.wait_for_selector('[data-ui="monitors.warn_output"]:not([hidden])', timeout=5000)
+    assert "MASTER is at 0" in page.locator('[data-ui="monitors.warn_output"]').inner_text()
+    page.wait_for_selector(".master-down")
+    page.close()
+
+
+def test_browser_double_tap_on_remove_removes_one(browser, fresh):
+    """Review 7: two quick taps on Remove (an effect, a Sound source, an action) remove one item."""
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    t1, t2 = two_fx_types(port)
+    spec = gj(port, "/api/meta")["drivers"]["kinds"]["lfo"]
+    post(port, "/api/cmd", [dict(cmd="fx_add", target="layer/0", type=t1), dict(cmd="fx_add", target="layer/0", type=t2), dict(cmd="fx_add", target="layer/0", type=t1)]
+         + [dict(cmd="driver_add", path="comp/crossfade", spec=spec)] * 3)
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_function("document.querySelectorAll('.p-layer .fx').length === 3")
+    n0 = len(mock.log)
+    page.evaluate("() => { const b = [...document.querySelectorAll('.p-layer .fx')[0].querySelectorAll('button')].find((x) => x.textContent === 'Remove'); b.click(); b.click(); }")
+    page.wait_for_function("document.querySelectorAll('.p-layer .fx').length === 2", timeout=5000)
+    page.wait_for_timeout(500)
+    assert len(sent(mock, "fx_remove", n0)) == 1 and len(mock.comp.layers[0].effects) == 2, sent(mock, "fx_remove", n0)
+    page.locator(".p-layer .fx").nth(0).get_by_role("button", name="Remove", exact=True).click()      # the next one is a new button: no wait needed
+    page.wait_for_function("document.querySelectorAll('.p-layer .fx').length === 1", timeout=5000)
+    # Sound sources
+    page.locator(".faders .btn.sound").first.click()
+    page.wait_for_function("document.querySelectorAll('.drv-card').length === 3", timeout=5000)
+    n1 = len(mock.log)
+    page.evaluate("() => { const b = [...document.querySelectorAll('.drv-card')[0].querySelectorAll('button')].find((x) => x.textContent === 'Remove'); b.click(); b.click(); }")
+    page.wait_for_function("document.querySelectorAll('.drv-card').length === 2", timeout=5000)
+    page.wait_for_timeout(500)
+    assert len(sent(mock, "driver_remove", n1)) == 1, sent(mock, "driver_remove", n1)
+    page.keyboard.press("Escape")
+    # actions of a clip
+    cell_at(page, 0, 0).click()
+    page.wait_for_selector("#clippanel input[aria-label='Clip name']")
+    post(port, "/api/cmd", [dict(cmd="slot_opts", deck=0, layer=0, column=0, actions=[dict(on="kick", do="jump", beats=1, chance=1), dict(on="snare", do="restart", beats=1, chance=1),
+                                                                                    dict(on="hat", do="reverse", beats=1, chance=1)])])
+    page.wait_for_function("document.querySelectorAll('#clippanel .action').length === 3", timeout=5000)
+    page.evaluate("() => { const b = document.querySelector('#clippanel .action button[aria-label=\"Remove action 1\"]'); b.click(); b.click(); }")
+    page.wait_for_function("document.querySelectorAll('#clippanel .action').length === 2", timeout=5000)
+    page.wait_for_timeout(500)
+    assert len(slot_of(mock, 0, 0).actions) == 2
+    page.close()
+
+
+def test_browser_engine_restart_reloads_the_show_or_says_what_to_do(browser):
+    """Review 8: Stage restarted on the same address. With the same link the panel reconnects and loads the new state; with a
+    new link (the usual case) the banner stops promising a retry and says what to do, with a button."""
+    import socket
+    from stage.panel import dev_server
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    httpd, mock, stop = dev_server.serve(port, TOKEN, quiet=True)
+    stops = [stop]
+    try:
+        page, bad = open_panel(browser, f"http://127.0.0.1:{port}/?k={TOKEN}")
+        assert page.locator("#banner").is_hidden()
+        stop()
+        page.wait_for_selector("#banner:not([hidden])", timeout=10000)
+        assert "Trying again" in page.locator("#banner").inner_text()
+        httpd, mock2, stop2 = dev_server.serve(port, TOKEN, quiet=True)          # the same link: a fresh engine with another show
+        stops.append(stop2)
+        post(port, "/api/cmd", [dict(cmd="layer_set", layer=0, name="After restart")])
+        page.wait_for_selector("#banner[hidden]", state="attached", timeout=10000)
+        page.wait_for_function("document.querySelector('.strip') && document.body.innerText.includes('After restart')", timeout=6000)
+        stop2()
+        page.wait_for_selector("#banner:not([hidden])", timeout=10000)
+        httpd, mock3, stop3 = dev_server.serve(port, "another-token", quiet=True)   # a new link: the page's token is dead
+        stops.append(stop3)
+        page.wait_for_function("document.querySelector('#banner').innerText.includes('Stage was restarted')", timeout=10000)
+        text = page.locator("#banner").inner_text()
+        assert "Trying again" not in text and "new link" in text, text
+        page.locator("#banner").get_by_role("button", name="Reload").click()      # reloading cannot work here: it says so, and leaves the page up
+        page.wait_for_function("document.querySelector('#banner').innerText.includes('Reloading did not work')", timeout=6000)
+        assert page.locator(".grid .colhead").count() > 0
+        page.close()
+    finally:
+        for st in stops:
+            try:
+                st()
+            except Exception:
+                pass
+
+
+def test_browser_blackout_is_sent_as_on_or_off_and_caps_lock_is_no_shift(browser, fresh):
+    """Review 9: the button sends what it shows (BLACKOUT -> on, RESTORE -> off), so two quick taps stay dark; the keyboard
+    shortcut is Shift+B by the Shift key itself, whatever Caps Lock makes of the letter."""
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    n0 = len(mock.log)
+    page.evaluate("() => { const b = document.querySelector('button.black'); b.click(); b.click(); }")
+    assert wait_for(lambda: len(sent(mock, "blackout", n0)) == 2)
+    assert [c["op"] for c in sent(mock, "blackout", n0)] == ["on", "on"]
+    page.wait_for_function("document.querySelector('button.black').textContent === 'RESTORE'", timeout=3000)
+    assert master_base(mock) == 0
+    n1 = len(mock.log)
+    black_button(page).click()
+    assert wait_for(lambda: sent(mock, "blackout", n1)) and sent(mock, "blackout", n1)[0]["op"] == "off"
+    page.wait_for_function("document.querySelector('button.black').textContent === 'BLACKOUT'", timeout=3000)
+    n2 = len(mock.log)
+    key_event(page, "B", shift=False, code="KeyB")             # Caps Lock on, no Shift: a plain b
+    page.wait_for_timeout(400)
+    assert not sent(mock, "blackout", n2), "Caps Lock made a plain B a blackout"
+    key_event(page, "b", shift=True, code="KeyB")              # Caps Lock on, with Shift
+    assert wait_for(lambda: sent(mock, "blackout", n2)) and sent(mock, "blackout", n2)[0]["op"] == "on"
+    page.close()
+
+
+def test_browser_review_minor_fixes_darkness_and_full_show_fields(browser, fresh):
+    """Review 11 and 15: a switched-off Sound source does not hide the "0% opacity" warning; the Full show menu sends only the
+    field that changed."""
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    spec = gj(port, "/api/meta")["drivers"]["kinds"]["lfo"]
+    post(port, "/api/cmd", [dict(cmd="driver_add", path="layer/0/opacity", spec=dict(spec, enabled=False)), dict(cmd="set", path="layer/0/opacity", value=0),
+                            dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now")])
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_selector('[data-ui="monitors.warn_output"]:not([hidden])', timeout=6000)
+    assert "0% opacity" in page.locator('[data-ui="monitors.warn_output"]').inner_text()
+    page.locator('#midbar button[data-ui="midbar.showpilot"]').click()
+    n0 = len(mock.log)
+    page.locator(".sp-pop .sp-style[data-style='peak']").click()
+    assert wait_for(lambda: sent(mock, "showpilot", n0))
+    assert set(sent(mock, "showpilot", n0)[0]) == {"cmd", "on", "style"}, sent(mock, "showpilot", n0)
     page.close()

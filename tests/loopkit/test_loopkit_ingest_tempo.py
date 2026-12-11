@@ -2,6 +2,7 @@
 import gc
 import sys
 import weakref
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -132,3 +133,56 @@ def test_sidecar_keeps_provenance_extra_object():
     d2 = sc.new_sidecar(video="a.mp4", width=160, height=96, fps=24, frames=48, beats=4, codec="h264_intra",
                         provenance={"extra": "not an object"})
     assert "extra" not in d2["provenance"]
+
+
+# ---------------------------------------------------------------- "auto" rounding: camera rates (29.97, 59.94, 23.976)
+
+@pytest.mark.parametrize("fps,bpm,want", [
+    ("30000/1001", 120, {4: 60, 8: 120, 16: 240}),      # 59.94, 119.88, 239.76 frames
+    ("30000/1001", 128, {4: 56, 8: 112, 16: 225}),      # 56.19, 112.39, 224.78
+    ("60000/1001", 120, {4: 120, 8: 240, 16: 480}),
+    ("60000/1001", 128, {4: 112, 8: 225, 16: 450}),
+    ("24000/1001", 120, {4: 48, 8: 96, 16: 192}),
+    ("24000/1001", 128, {4: 45, 8: 90, 16: 180}),
+])
+def test_auto_rounding_plans_ordinary_camera_rates(fps, bpm, want):
+    f = pan(max(want.values()) + 80, speed=1)
+    assert il.plan_loops(f, fps, bpm=bpm) == []                      # exact: nothing is a whole number of frames
+    got = il.plan_loops(f, fps, bpm=bpm, frame_rounding="auto")
+    assert {c.beats: c.frames for c in got} == want
+    for c in got:                                                    # the tempo is off by well under 1 %
+        assert abs(bt.derived_bpm(c.frames, c.beats, fps) - bpm) / bpm < 0.01
+
+
+def test_auto_rounding_keeps_exact_when_an_exact_window_exists():
+    f = pan(400, speed=1)
+    assert il.plan_loops(f, 24, bpm=120, frame_rounding="auto") == il.plan_loops(f, 24, bpm=120)
+    # 30 fps and 128 BPM: 16 beats is exactly 225 frames, so 4 and 8 beats (56.25, 112.5) are not rounded
+    got = il.plan_loops(f, 30, bpm=128, frame_rounding="auto")
+    assert [(c.beats, c.frames) for c in got] == [(16, 225)]
+    # ... unless the exact one does not fit in the clip: then the nearest lengths are used
+    got = il.plan_loops(pan(200), 30, bpm=128, frame_rounding="auto")
+    assert {c.beats: c.frames for c in got} == {4: 56, 8: 113}
+
+
+def test_auto_rounding_refuses_a_large_error():
+    # 1 beat at 174 BPM and 30 fps is 10.34 frames: 10 frames would be 3.4 % off, more than NEAREST_TOLERANCE (1 %)
+    assert il.NEAREST_TOLERANCE == Fraction(1, 100)
+    assert il.plan_loops(pan(200), 30, bpm=174, beat_lengths=(1,), frame_rounding="auto") == []
+    assert il.plan_loops(pan(200), 30, bpm=174, beat_lengths=(1,), frame_rounding="nearest")[0].frames == 10
+    with pytest.raises(ValueError):
+        il.window_frames(1, 174, 30, "auto")
+    assert il.window_frames(4, 128, "30000/1001", "auto") == 56
+    assert il.window_frames(8, 120, 24, "auto") == 96
+    assert il.rounding_used([], 128, 30) == "exact"
+    assert il.rounding_used(il.plan_loops(pan(200), 30, bpm=128, frame_rounding="auto"), 128, 30) == "nearest"
+    assert il.rounding_used(il.plan_loops(pan(200), 24, bpm=120, frame_rounding="auto"), 120, 24) == "exact"
+
+
+def test_ingest_default_rounding_is_auto_and_the_message_says_the_tolerance():
+    import inspect
+    from loopkit import ingest as ing
+    assert inspect.signature(ing.ingest).parameters["frame_rounding"].default == "auto"
+    assert "auto" in il.ROUNDINGS
+    msg = ing.no_loop_message((1,), 30, 174, 300, "auto")
+    assert "1 %" in msg and "whole number" in msg

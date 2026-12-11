@@ -99,10 +99,35 @@ def read_run(state):
         return None
 
 
-def write_run(state, port, host):
+def write_run(state, port, host, started=None):
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
-    (state / RUN_FILE).write_text(json.dumps(dict(pid=os.getpid(), port=port, host=host, started=time.time())), encoding="utf-8")
+    try:
+        port = int(port)                                  # a number, whether it came from the command line or the server
+    except (TypeError, ValueError):
+        pass
+    note = dict(pid=os.getpid(), port=port, host=host, started=time.time() if started is None else started)
+    (state / RUN_FILE).write_text(json.dumps(note), encoding="utf-8")
+
+
+def _note_bound_port(state, host):
+    """Stage may bind another port than the one asked for (taken, or --port 0). Wrap its start_server so the run note
+    is written again with the port the panel really has. Returns a function that takes the wrap off."""
+    app = importlib.import_module("stage.app")
+    real = getattr(app, "start_server", None)
+    if real is None:
+        return lambda: None
+
+    def start_server(*a, **k):
+        srv = real(*a, **k)
+        try:
+            old = read_run(state) or {}
+            write_run(state, port=srv.port, host=host, started=old.get("started"))
+        except Exception:                                 # noqa: BLE001  the note is a convenience: never stop the show for it
+            pass
+        return srv
+    app.start_server = start_server
+    return lambda: setattr(app, "start_server", real)
 
 
 def clear_run(state):
@@ -234,11 +259,13 @@ def _play(argv):
     write_run(state, port=play_option(argv, "--port", "8770"), host=play_option(argv, "--host", "127.0.0.1"))
     _clear_stop(state)                                    # a note left over from an earlier run is not for this one
     done = watch_for_stop(state)
+    unwrap = _note_bound_port(state, play_option(argv, "--host", "127.0.0.1"))
     try:
         return _run_target("stage.app", argv)
     except KeyboardInterrupt:                             # a stop that arrived before Stage was ready to catch it
         return 0
     finally:
+        unwrap()
         done.set()
         mine = read_run(state)
         if mine is None or mine.get("pid") == os.getpid():
@@ -650,6 +677,22 @@ COMMANDS = {
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
+    "mcp": Command("Perform", "entheoloom mcp --stage NAME=URL#TOKEN [...]",
+                   "Let AI agents see and play Stage over MCP (Model Context Protocol).", _wrap("stage.mcp_server"),
+                   "Runs an MCP server (stdio by default) for one or more running Stages. Options:\n"
+                   "  --stage NAME=URL#TOKEN  a Stage to control, e.g. main=http://127.0.0.1:8770#TOKEN (repeatable)\n"
+                   "  --local --token=TOKEN   the Stage running on this machine (or set ENTHEOLOOM_TOKEN); --state FOLDER\n"
+                   "  --fleet NAME=a,b        a named group of stages for broadcasts (repeatable)\n"
+                   "  --allow-live NAME       let agents GO and edit LIVE on that stage (default: PREVIEW and NEXT only)\n"
+                   "  --allow-safety NAME     let agents use blackout and freeze\n"
+                   "  --allow-camera NAME     let agents use camera sources\n"
+                   "  --config FILE           stages and fleets as JSON\n"
+                   "  --http PORT             streamable HTTP on this computer instead of stdio; every request needs the\n"
+                   "                          bearer token printed at start (or --http-token=TOKEN, ENTHEOLOOM_MCP_TOKEN)\n"
+                   "  --host ADDR --allow-remote   let other computers reach --http (not encrypted: trusted networks only)\n"
+                   "The limits bind what goes through this server: an agent with shell or file access on this computer\n"
+                   "could reach the panel directly.\n"
+                   "Needs the MCP SDK (pip install mcp). See docs/AGENTS.md."),
     "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
     "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
                     "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),

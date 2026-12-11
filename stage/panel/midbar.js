@@ -2,7 +2,7 @@
 import { h, btn, makeSelect, livePanel, clamp, popover, closePopover } from './ui.js';
 import { cmd, sender } from './api.js';
 import { S, LISTS, TRANSITION_LABEL, paramInfo, on, emit, pushNotice } from './state.js';
-import { masterLevel, DARK } from './darkness.js';
+import { masterDark } from './darkness.js';
 import { makeControl } from './control.js';
 import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { askSaveShow, askLoadShow, askNewShow } from './actions.js';
@@ -164,7 +164,7 @@ function blackout() {
   const m = S.comp && S.comp.params && S.comp.params.master;
   // the engine sets the master's own level to 0, and a Sound source on the master adds to it: say so instead of failing quietly
   if (!dark && m && m.drivers && m.drivers.some((d) => d.enabled !== false)) pushNotice('The master follows sound, so BLACKOUT may not go fully dark. Switch off or remove the Sound on Master.');
-  cmd({ cmd: 'blackout', op: 'toggle' });
+  cmd({ cmd: 'blackout', op: dark ? 'off' : 'on' });       // what the button shows, never a toggle: a second quick tap or a re-sent command cannot undo it
 }
 const freeze = () => cmd({ cmd: 'freeze', op: 'toggle' });
 export const toggleBlackout = blackout;
@@ -181,7 +181,7 @@ function paintSafety(live) {
 function render(live) {
   paintSafety(live);
   if (masterEl) {                                     // red while the master is down: the most common reason for a dark show
-    const down = masterLevel() <= DARK;
+    const down = masterDark();
     if (masterEl.classList.contains('master-down') !== down) {
       masterEl.classList.toggle('master-down', down);
       masterEl.title = down ? 'Master is at 0: the audience sees nothing. Drag it up.' : '';

@@ -12,7 +12,7 @@ export const S = {
   cellClip: null,                 // the copied cell: {snap, full, name}
   fxClip: null,                   // the copied effect: {fx, label}
   edit: null,                     // a name being edited in place: {kind: 'layer' | 'deck', id, text, fresh}
-  conn: { ok: true, fails: 0 },
+  conn: { ok: true, fails: 0, denied: false },      // denied: the server answers 403 (it was restarted, this page's token is dead)
   localErrors: [], shows: [],
 };
 
@@ -94,14 +94,20 @@ export function slotView(deck, layer, col) {
   return p ? p.slot : s;
 }
 const isPlayingCell = (c) => { const t = S.live && S.live.transport; const p = t && t.playing && t.playing[String(c[1])]; return !!p && Array.isArray(p.cell) && p.cell[0] === c[0] && p.cell[1] === c[2]; };
+// A cue the co-pilot made is a proposal, not the person's choice: [layer, column] pairs of the idea shown in PREVIEW.
+function copilotCued(layer, q) {
+  const p = S.live && S.live.copilot && S.live.copilot.on ? S.live.copilot.proposal : null;
+  return !!p && p.state === 'cued' && Array.isArray(p.cells) && p.cells.some((x) => Array.isArray(x) && x[0] === layer && x[1] === q[1]);
+}
 // The cell the Clip panel shows: LIVE, the selected cell. NEXT, the CUED clip of the selected layer (the selected cell
-// when nothing is cued there, or when it is an empty cell the person is about to fill).
+// when nothing is cued there, or when it is an empty cell the person is about to fill). Only the person's own cue moves it:
+// an idea of the co-pilot never retargets the panel (a field being typed in or a slider being dragged would change owner).
 export function viewCell() {
   const c = S.sel.cell;
   if (!S.adjust.next) return c;
   const t = S.live && S.live.transport;
   const q = t && t.cued && S.sel.layer !== null ? t.cued[String(S.sel.layer)] : null;
-  if (!q) return c;
+  if (!q || copilotCued(S.sel.layer, q)) return c;
   if (c && c[1] === S.sel.layer && !slotAt(c[0], c[1], c[2])) return c;
   return [q[0], S.sel.layer, q[1]];
 }
@@ -249,9 +255,12 @@ async function tick() {
   try {
     // The first round: meta, live and the structure are asked for together (they used to follow each other, three round trips
     // before the first picture), and each gets the long timeout, because a busy machine answers slowly at the start.
-    const first = !S.meta || S.live === null;
-    const pm = !S.meta ? settle(getJson('/api/meta', BULK_TIMEOUT_MS)) : null;
-    const ps = S.rev < 0 ? settle(getJson('/api/structure?rev=-1', BULK_TIMEOUT_MS)) : null;
+    // Back after an outage: it may be another engine (Stage restarted) whose revision numbers mean nothing here, so meta and
+    // the whole structure are asked for again.
+    const lost = !S.conn.ok;
+    const first = !S.meta || S.live === null || lost;
+    const pm = !S.meta || lost ? settle(getJson('/api/meta', BULK_TIMEOUT_MS)) : null;
+    const ps = S.rev < 0 || lost ? settle(getJson('/api/structure?rev=-1', BULK_TIMEOUT_MS)) : null;
     const pl = settle(getJson('/api/live', first ? BULK_TIMEOUT_MS : undefined));
     if (pm) { S.meta = got(await pm); emit('meta'); }
     const live = got(await pl);
@@ -261,15 +270,16 @@ async function tick() {
     S.valuesNext = (live.values_next && typeof live.values_next === 'object') ? live.values_next : S.values;
     S.pending = live.adjust && Number.isFinite(live.adjust.pending) ? live.adjust.pending : 0;
     if (live.revision !== S.rev) await loadStructure();
-    if (!S.conn.ok || S.conn.fails) { S.conn = { ok: true, fails: 0 }; emit('conn'); }
+    if (!S.conn.ok || S.conn.fails) { S.conn = { ok: true, fails: 0, denied: false }; emit('conn'); }
     adoptSelection(live);
     emit('live', live);
     delay = Math.max(0, delay - (performance.now() - t0));
   } catch (err) {
     S.conn.fails += 1;
-    if (S.conn.ok && S.conn.fails >= 2) { S.conn.ok = false; emit('conn'); }
+    const denied = err instanceof HttpError && err.status === 403;
+    if ((S.conn.ok && S.conn.fails >= 2) || denied !== S.conn.denied) { S.conn.ok = S.conn.ok && S.conn.fails < 2 && !denied; S.conn.denied = denied; emit('conn'); }
     delay = Math.min(3000, 100 * 2 ** Math.min(S.conn.fails, 5));
-    if (err instanceof HttpError && err.status === 403) delay = 3000;
+    if (denied) delay = 3000;
   }
   if (!polling) return;
   if (document.hidden) parked = true; else setTimeout(tick, delay);

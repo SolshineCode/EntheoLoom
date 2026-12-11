@@ -86,8 +86,9 @@ function outRow(i) {
   const ht = field('Height of output ' + n, 'Height in pixels (90 to 4320). Leave both empty for the automatic size.', { type: 'number', min: 90, max: 4320, step: 1, placeholder: 'auto' }, () => sendSize());
   function sendSize() {
     const a = w.value.trim(), b = ht.value.trim();
-    if (a === '' && b === '') { cmd({ cmd: 'output_set', index: i, size: null }); return; }
+    if (a === '' && b === '') { w.classList.remove('bad'); ht.classList.remove('bad'); cmd({ cmd: 'output_set', index: i, size: null }); return; }
     const x = intIn(a, 160, 7680), y = intIn(b, 90, 4320);
+    w.classList.toggle('bad', x === null); ht.classList.toggle('bad', y === null);       // out of range: marked, nothing is sent
     if (x !== null && y !== null) cmd({ cmd: 'output_set', index: i, size: [x, y] });
   }
   const state = h('span', { class: 'out-state dim' });

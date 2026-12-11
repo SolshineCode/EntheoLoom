@@ -37,7 +37,8 @@ with music. It is built to be played by a human pilot, by an AI agent pilot, or 
 with the AI sensing intent and helping make the human's expression more immersive. Cameras, generated images and
 video, and real-time AI models are all part of where it is going.
 
-**[Read the vision and roadmap](docs/ROADMAP.md).** Contributions toward it are warmly welcome, and so are new
+**[Read the vision and roadmap](docs/ROADMAP.md).** AI agents can already co-pilot Stage over MCP, on one screen or a
+fleet of them: **[connect your agent](docs/AGENTS.md)**. Contributions toward the vision are warmly welcome, and so are new
 directions of your own: they are merged when they fit the vision and its principles (the performer stays in
 charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
 
@@ -76,6 +77,11 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
   hold-to-play triggers. An optional per-layer autopilot that is off at every start.
+- **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
+  energy of the music and hands the controls back the moment you touch one. It needs no AI service.
+- **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.
+- **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
+  control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
 - **Timeline**: arrange clips, column cues, automation lanes, markers and hold sections, and record your moves.
 - **Sound**: loopback or microphone capture, eight bands, a tempo estimate, and kick / snare / hat detection by a
@@ -88,11 +94,30 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Live sources**: Spout senders and cameras in a grid cell.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
-  and a health readout. An optional output **flash limiter** holds back flashing above three per second; it is
-  **off unless you switch it on** (Setup in the panel, or `--flash-limit on`).
+  and a health readout. An output **flash limiter** holds back flashing above three per second. It is
+  always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup (or start with `--flash-limit on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It
-  can never touch master brightness, blackout, the flash limiter, show files, recording or mapping. Enabling it
-  sends clip names, tags and a show summary to the AI service you choose.
+  can never touch master brightness, blackout, the flash limiter, show files, recording or mapping.
+- **AI agents over MCP**: Claude Code, Hermes, agy or your own client can see the show and cue into PREVIEW
+  (`entheoloom mcp`, see [docs/AGENTS.md](docs/AGENTS.md)).
+
+### What leaves your computer
+
+Nothing, while the Assistant is off, the co-pilot and Full show do not use the AI, and no MCP agent is connected.
+The show runs offline.
+
+- **Each time you ask the Assistant something**, this is sent to the AI service behind the tool you chose (Claude
+  Code or Antigravity), under your own login: the words you type, the names and tags of up to 40 library clips, and
+  a summary of the show. The summary holds the names of layers, decks and clips, effects and control values, the
+  tempo, the sound levels, whether a voice is heard, and, while a camera plays, the room's movement and crowd
+  numbers.
+- **The co-pilot set to AI or Both, and Full show with "Let the AI set direction"**, send a short note when they
+  ask for an idea: the sound energy, tags of what plays and of the library, and the names of the looks to choose from.
+- **An MCP agent** you connect can read the same summary and can look at small pictures of the output and the
+  preview. If a camera is on the output, the agent sees that picture.
+- **Lyric lines** (the experimental Lyrics sense) are shown in the panel. They are sent to the AI service, or given
+  to an MCP agent, only if you switch on **Share lyrics with AI** in Setup, under Senses. It is off by default.
+- **Sound and camera pictures** are never saved and never sent by Stage.
 
 ![Effects on a mandala](docs/img/effects_on_a_mandala.jpg)
 
@@ -157,10 +182,12 @@ To type `entheoloom` from any folder, add the EntheoLoom folder to your PATH. Th
 it when there is one, and `python` otherwise. `python -m entheoloom` does the same on any platform.
 
 Keys in the output window work even if the browser is closed: **B** blackout, **F** freeze, **Space** GO, **Enter**
-GO now, **Backspace** cancel, **1-0** cue a column, **T** tap tempo, **H** show the key list. See
+GO now, **Backspace** cancel, **1-0** cue a column, **[** and **]** previous and next deck, **T** tap tempo, **H**
+show the key list. See
 [BLACKOUT, FREEZE and Master](docs/WALKTHROUGH.md#12-blackout-freeze-and-master).
 
-Run the tests (the browser tests need Chrome installed; the full run takes about 20 minutes):
+Run the tests (the browser tests need Chrome, Edge or Playwright's Chromium, and are skipped without one; the full
+run takes about 20 minutes):
 
 ```powershell
 .\entheoloom test
@@ -174,11 +201,12 @@ Run the tests (the browser tests need Chrome installed; the full run takes about
 |---|---|
 | `entheoloom` or `entheoloom play` | Start the live program. Options such as `--windowed` and `--monitor 1` go straight after it. |
 | `entheoloom status` | Say whether the live program is running. |
-| `entheoloom stop` | Close the running program cleanly, saving the show. `--force` ends it at once. |
+| `entheoloom stop` | Close the running program cleanly. It writes the automatic backup; press Save first to keep the show under its name. `--force` ends it at once. |
+| `entheoloom mcp` | Let AI agents see and play Stage over MCP. See [docs/AGENTS.md](docs/AGENTS.md). |
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
-| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
 | `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
@@ -224,10 +252,11 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 Read these before trusting it with a room full of people.
 
-- **Flashing.** This is an instrument for strobing, flashing visuals, and the flash limiter is off unless you switch
-  it on. When on, it counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
+- **Flashing.** This is an instrument for strobing, flashing visuals. The flash limiter is always in force while
+  Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup. When on, it
+  counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
   too, but it is a help and not a certified photosensitivity filter. Warn your audience as you would for any strobe.
-  See [Performing safely](docs/WALKTHROUGH.md#18-performing-safely).
+  See [Performing safely](docs/WALKTHROUGH.md#20-performing-safely).
 - **Kick detection on electronic music is unproven.** The first version caught about one kick in eight on a real
   trance track. A reworked version scores well on a synthetic club-music test set but has not been re-checked on
   real tracks yet, and it fires more false kicks on rock. Until it is, prefer the bass band follower.

@@ -23,7 +23,6 @@ from .clock import LAUNCH_UNITS as _LAUNCH_UNITS, unit_beats as _unit_beats
 TL_CMDS = frozenset(["tl_play", "tl_stop", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release",
                      "tl_add", "tl_move", "tl_resize", "tl_remove", "tl_set", "tl_undo", "tl_redo"])
 _META = ("cmd", "g", "snap", "_as")
-_UNITS = ("now", "beat", "bar", "4bars", "phrase")
 
 
 def _snapped(c, beat):
@@ -201,6 +200,10 @@ class TimelineMixin:
                 pl.last_error = None
         except Exception as ex:
             self._err(0, "timeline", f"{type(ex).__name__}: {ex}")
+        self._tl_count_edit()
+
+    def _tl_count_edit(self):
+        """Count an arrangement change made since the last look into the timeline revision and the show's edit counter."""
         if self.arr.revision != self._tl_seen:
             self._tl_seen = self.arr.revision
             self._tl_rev += 1
@@ -246,8 +249,10 @@ class TimelineMixin:
         pl = self.player
         if not pl.playing:
             return
-        memo = self._tl_applied
+        memo, skip = self._tl_applied, self._tl_skip_paths()
         for path, v in pl.values_at().items():
+            if path in skip:
+                continue
             try:
                 bank, name = self.comp._control(path)
             except ValueError as ex:
@@ -269,14 +274,18 @@ class TimelineMixin:
         except (IndexError, ValueError, TypeError):
             return None
 
-    def _tl_after_set(self, c):
-        """A hand `set` went through: take over the lane, and record it."""
+    def _tl_skip_paths(self):
+        """Control paths no lane may write this frame (the engine: master while blacked out)."""
+        return ()
+
+    def _tl_after_set(self, c, record=True):
+        """A hand `set` went through: take over the lane, and record it (`record=False`: a blackout is never recorded)."""
         pl = self.player
         if not pl.playing:
             return
         path, v = c.get("path"), c.get("value")
         pl.touched(path, self._tl_path_layer(path))
-        if pl.rec and isinstance(v, (int, float)):
+        if record and pl.rec and isinstance(v, (int, float)):
             pl.record_value(path, float(v), pl.pos)
 
     def _tl_delay(self, unit):

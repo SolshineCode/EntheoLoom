@@ -9,19 +9,36 @@ measured on pixels whose R / (R + G + B) is 0.8 or more.
 
 What it is: `FlashCounter` follows many series at once (each grid cell's mean luminance and mean saturated-red
 energy) and timestamps their opposing transitions. `LimiterLogic` turns those into a hold strength 0..1: a cell is
-"hot" when it flashes faster than the rule allows, and when hot cells cover AREA_ON of the grid the strength rises
-to 1 within RAMP_ON_S; when they fall under AREA_OFF it releases over RELEASE_S.
+"hot" when it flashes faster than the rule allows, and when hot cells cover AREA_ON of the grid the strength is 1
+on that very frame (no ramp: every frame of a ramp was one more flash shown); when they fall under AREA_OFF it
+releases over RELEASE_S.
 
 `Envelope` keeps, per cell, a slow average of the measured luminance (time constant ENV_TAU_S) and, while the
 limiter holds, an envelope that follows that average but may move by at most ENV_RATE per second in EITHER
 direction (it snaps to the average whenever nothing is held, so a hold never starts from a stale or a dark strobe
-frame).
+frame). For a cell that is flashing, the average a hold starts from is the mean of its last full flash (one light
+and one dark phase), not the slow average, which still remembers what was shown before the flashing began and made
+the held picture creep for seconds (one more transition on the way).
+
+The onset (review 2026-12-10, F-1). The measurements come back from the GPU late: in batches of two frames, then
+0 to 3 frames of readback. Three transitions make a cell hot, so a strobe that flips on every frame has shown
+4 + lag transitions (3 + lag in the better batch phase) before this module can know, whatever it does afterwards;
+the hold then adds exactly one (the step from the last strobe frame to the held picture) and none after it. That
+is within 3 flashes (6 transitions) a second for a readback 0 or 1 frames late and is 7 or 8 transitions for one 2
+or 3 frames late (it was 9 to 11 with the ramp); strobes at 15 Hz and slower at 60 fps stay within 6 at every lag.
+On the development GPU the readback is 0 frames late: 4 transitions (tests/stage/test_stage_render.py). Closing
+the last gap cannot be done here: the hold would have to be decided where the per-pixel counter already is, on the
+GPU (the limit pass holding a pixel from its own third transition), or the output delayed by the measuring lag;
+both are changes to stage.render.compositor.
 
 What it is not: it draws nothing. stage.render.compositor measures the grid on the GPU (the picture BEFORE the
 limiter, so holding the output never hides the flashing from the detector) and applies the hold: the output is
 blended toward a held picture with the shown picture's colours and detail whose luminance, per pixel, is the
 envelope (interpolated smoothly between cells) plus the pixel's difference from its current cell mean, clamped to
 +/- DETAIL_Y. Its saturated-red energy may rise by at most one red step per RISE_S seconds; falls are free.
+Black ground is the exception (shaders.LIMIT): a pixel that is black while its cell is lit keeps its own black
+until it first shows light in this hold, and is held as above from then on (it adds at most one fall and one rise
+per pixel and hold to the bound below).
 
 The guarantee (per pixel, linear luminance): a transition needs a change of DELTA_Y; the detail can supply at most
 2 * DETAIL_Y = DELTA_Y / 2 of it, so the envelope must move DELTA_Y / 2 the same way, which takes at least
@@ -46,7 +63,7 @@ DETECT_RED = DELTA_RED
 FAST_N, FAST_SPAN_S, FAST_RECENT_S = 3, 0.30, 0.35   # 3 transitions within 0.30 s, the last one recent: hot
 COUNT_N = 6                         # or 6 transitions (3 flashes, the most allowed) inside the last second: hot
 AREA_ON, AREA_OFF = 0.25, 0.125     # fraction of hot cells to engage (the standard's own 25 %) / to let go
-RAMP_ON_S, RELEASE_S = 0.06, 1.5
+RAMP_ON_S, RELEASE_S = 0.0, 1.5      # 0: full strength on the frame it engages (was 0.06 s, 4 more frames of strobe)
 RISE_S = 0.55                       # while held, a full threshold step of rise takes at least this long
 SMOOTH_TAU_S = 0.4                  # (the earlier hold's smoothing; rise_caps still reports it)
 ENV_TAU_S = 0.25                    # the per-cell average the held luminance follows
@@ -173,7 +190,7 @@ class LimiterLogic:
         """Advance the hold strength by dt seconds of output; returns it."""
         dt = min(max(float(dt) if math.isfinite(dt) else 0.0, 0.0), 0.25)
         if self.engaged:
-            self.strength = min(1.0, self.strength + dt / RAMP_ON_S)
+            self.strength = 1.0 if RAMP_ON_S <= 0.0 else min(1.0, self.strength + dt / RAMP_ON_S)
             self.engaged_s += dt
         else:
             self.strength = max(0.0, self.strength - dt / RELEASE_S)
@@ -184,11 +201,21 @@ class Envelope:
     """Per cell: `mean`, the measured luminance smoothed with ENV_TAU_S, and `env`, the luminance the held picture
     is pinned to (see the module notes)."""
 
+    FLASH_RECENT_S, FLASH_PERIOD_S = 0.5, 1.0    # a cell "is flashing": last transition this recent, a full flash this short
+
     def __init__(self, cells=CELLS):
         self.cells = cells
         self.mean = None
         self.env = None
         self.t = None
+        # the mean of each cell's last full flash: the luminance integrated over the half cycle that is running
+        # (_acc, _dur) and over the two that ended last (_half[0] the newer); _n counts the cell's transitions
+        self._counter = FlashCounter(cells, DETECT_Y, DARK_MAX)
+        self._last = None
+        self._acc, self._dur = np.zeros(cells), np.zeros(cells)
+        self._half = np.zeros((2, 2, cells))
+        self._n = np.zeros(cells, np.int64)
+        self._t_tr = np.full(cells, -1.0e30)
 
     def push(self, t, lum):
         """One measured frame (its own timestamp): per-cell mean luminance, linear 0..1."""
@@ -199,14 +226,35 @@ class Envelope:
             self.mean = v.copy()
         else:
             self.mean += (v - self.mean) * (1.0 - math.exp(-max(t - self.t, 0.0) / ENV_TAU_S))
+            d = min(max(t - self.t, 0.0), 0.25)                     # the last measurement stood for this long
+            self._acc += self._last * d
+            self._dur += d
+        tr = self._counter.push(t, v)
+        if tr.any():                                               # a half cycle ended in these cells
+            self._half[1][:, tr] = self._half[0][:, tr]
+            self._half[0][0, tr], self._half[0][1, tr] = self._acc[tr], self._dur[tr]
+            self._acc[tr] = self._dur[tr] = 0.0
+            self._n[tr] += 1
+            self._t_tr[tr] = t
+        self._last = v
         self.t = t
+
+    def _start(self):
+        """What a hold starts from: the slow average, and for a cell that is flashing the mean of its last full flash
+        (which then also is the average it goes on from)."""
+        dur = self._half[0][1] + self._half[1][1]
+        # three transitions: both half cycles lie between transitions (the first one ever "ended" what came before)
+        m = (self._n >= 3) & (self.t - self._t_tr < self.FLASH_RECENT_S) & (dur > 0.0) & (dur <= self.FLASH_PERIOD_S)
+        if m.any():
+            self.mean[m] = np.clip((self._half[0][0, m] + self._half[1][0, m]) / dur[m], 0.0, 1.0)
+        return self.mean.copy()
 
     def step(self, dt, holding):
         """Advance by dt seconds of output; returns the envelope (None before the first measurement)."""
         if self.mean is None:
             return None
         if not holding or self.env is None:
-            self.env = self.mean.copy()
+            self.env = self._start()
         else:
             d = ENV_RATE * min(max(float(dt) if math.isfinite(dt) else 0.0, 0.0), 0.25)
             self.env += np.clip(self.mean - self.env, -d, d)
