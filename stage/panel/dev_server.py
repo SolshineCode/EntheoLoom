@@ -47,7 +47,9 @@ from stage import timeline as _tl  # noqa: E402
 from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_op as _safety_op  # noqa: E402
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
 from stage.transport import Transport  # noqa: E402
+from stage import senses as _senses  # noqa: E402
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
+from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
 except ImportError:                       # run as a script: this folder is on sys.path
@@ -68,7 +70,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot"} | OUTPUT_CMDS
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -188,6 +190,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.launch_unit = "bar"
         self.paused = False                              # tempo_pause / tempo_resume
         self.flash_limit = False                         # settings.flash_limit
+        # the senses (stage.senses): a made-up voice in the second half of every four bars; the room reads as "no camera"
+        # until a camera source is put in a cell (or a test sets mock.room_on); lyrics show two made-up lines when on
+        self.senses = dict(_senses.DEFAULTS)
+        self.room_on = False
         # projection mapping: the engine's own store (stage.mapping.outputs), saved to a folder of its own
         self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
@@ -212,6 +218,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # the Full show: the engine's own pilot over the mock's grid; its commands go straight into the queue, never into the
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
+        self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -251,7 +258,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -259,6 +266,27 @@ class Mock(TimelineMixin, LooksMidiMixin):
         with self.lock:
             self.ids += 1
             self.queue.append((self.ids, c))
+
+    def _flash_limit_state(self):
+        """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
+        by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
+        return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+
+    def copilot_apply(self, cmds):
+        """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
+        for c in cmds:
+            if isinstance(c, dict) and c.get("cmd") in ("cue_column", "cue_cell", "cue_only", "uncue"):
+                try:
+                    self.dispatch(c)
+                except Exception as ex:
+                    self.err(0, "copilot", ex)
+        if self.copilot.proposal is not None:
+            for c in self.copilot.placed(self.transport.state()) or ():   # an empty cue is taken back, as in the engine
+                if isinstance(c, dict) and c.get("cmd") == "uncue":
+                    try:
+                        self.dispatch(c)
+                    except Exception as ex:
+                        self.err(0, "copilot", ex)
 
     def pilot_state(self):
         d = self.comp.decks[min(self.comp.deck, len(self.comp.decks) - 1)]
@@ -299,6 +327,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
                    onset_n=float(k), beats_per_bar=4.0)
         for i in range(8):
             sig[f"band{i}"] = s * (0.5 + 0.4 * math.sin(now * (1 + i * 0.7)))
+        von = s > 0 and self.senses["voice"] and (b % 16) >= 8
+        sig.update(voice=0.85 if von else 0.05 * s, voice_on=1.0 if von else 0.0, voice_start=1.0 if von and (b % 16) < 8.25 else 0.0,
+                   voice_start_n=float(int((b + 8) // 16)) if self.senses["voice"] else 0.0)
+        room = self.room_on and self.senses["room"]
+        m = 0.45 + 0.35 * math.sin(now * 1.3)
+        sig.update({"room.motion": m if room else 0.0, "room.crowd": 0.4 if room else 0.0, "room.x": 0.5 + 0.4 * math.sin(now * 0.7) if room else 0.0,
+                    "room.y": 0.5 if room else 0.0, "room.sway": 0.3 if room else 0.0, "room.hands": 0.0, "room_on": 1.0 if room else 0.0})
         sig["beat"], sig["bpm"] = b, self.bpm
         self.sig = sig
         st = types.SimpleNamespace(beat=b, bpm=self.bpm, epoch=self.epoch, beats_per_bar=4.0, phrase_beats=16.0)
@@ -311,6 +346,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.pilot_submit(c)
             if self.showpilot.wants_direction() is not None:      # no AI in the mock: a request is answered with nothing
                 self.showpilot.set_direction(None)
+        if self.copilot.on:
+            self.copilot_apply(self.copilot.tick(b, 4.0, sig, self.pilot_state, self.transport.state(),
+                                                 full_show=bool(self.showpilot.on and not self.showpilot.paused)))
+            if self.copilot.wants_ai() is not None:              # no AI in the mock: the co-pilot falls back to the pilot
+                self.copilot.set_ai(None)
         if self._tl_struct[0] != self._tl_rev and now - self._tl_struct_t >= 0.1:     # like the engine: at most every 100 ms
             self._tl_publish()
             self._tl_struct_t = now
@@ -365,6 +405,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         elif name == "uncue":
             tr.uncue(c.get("layer"))
         elif name == "go":
+            if self.copilot.proposal is not None:        # as the engine: GO on the co-pilot's own cue takes the idea
+                self.copilot.went(tr.state())
             cued = tr.state()["cued"] if self.player.playing else None
             tr.launch_unit = self.launch_unit                    # as stage/engine.py: no unit = each cued cell resolves its own
             tr.go(c.get("unit"), c.get("transition"))
@@ -455,9 +497,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
                 raise ValueError("settings: nothing to set")
-            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit")]
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses")]
             if bad:
                 raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
+            if "senses" in c:
+                if not isinstance(c["senses"], dict) or not c["senses"]:
+                    raise ValueError("senses must name at least one of voice, lyrics, room, pose")
+                new_senses = _senses.clean(c["senses"], self.senses)
             if "launch_unit" in c and c["launch_unit"] not in UNITS:        # everything is checked before anything is applied
                 raise ValueError("launch_unit must be one of " + ", ".join(UNITS))
             if "flash_limit" in c and not isinstance(c["flash_limit"], bool):
@@ -471,11 +517,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.launch_unit = c["launch_unit"]
             if "flash_limit" in c:                         # the output flash limiter switch (off by default, kept between runs)
                 self.flash_limit = c["flash_limit"]
+            if "senses" in c:
+                self.senses = new_senses
         elif name == "surf":
             self.mapping.command(c)
         elif name == "slot_from_source":
             reg = self._registry
-            reg.parse(c.get("source_id"))                  # raises the parser's reason, as the engine does
+            sid = reg.parse(c.get("source_id"))            # raises the parser's reason, as the engine does
+            if getattr(sid, "kind", None) == "camera":       # a camera in the grid: the room sensing has something to see
+                self.room_on = True
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=reg.clip_dict(c["source_id"]))
             for k in ("g", "target", "adjust"):
                 if k in c:
@@ -493,6 +543,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.outputs.command(c)
         elif name == "osc_settings":
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
+        elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
+            self.copilot_apply(self.copilot.configure(c, tr.state()))
+        elif name == "copilot_skip":
+            self.copilot_apply(self.copilot.skip(tr.state()))
+        elif name == "copilot_next":
+            self.copilot_apply(self.copilot.next_idea(tr.state(), self.pilot_state))
         elif name == "showpilot":                       # the Full show (stage.showpilot), off at every start, never saved
             for c2 in self.showpilot.configure(c):
                 self.pilot_submit(c2)
@@ -574,6 +630,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._sel_layer_uid, self._sel_ref = comp.layers[0].uid, None
         if self.showpilot.on:                            # as the engine: the Full show does not carry over into another show
             self.showpilot.off("off: a show was loaded")
+        self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     # ---- publishing
     def publish_structure(self):
@@ -664,6 +721,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
         audio = {k: round(float(sig.get(k, 0.0)), 4) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
         audio["bands"] = [round(float(sig.get(f"band{i}", 0.0)), 4) for i in range(8)]
         audio["input"] = dict(self.audio_input)
+        sn = self.senses
+        audio["voice"], audio["voice_on"] = round(float(sig.get("voice", 0.0)), 4), bool(sig.get("voice_on", 0.0))
+        audio["voice_status"] = dict(state="ready", detail="listening for a voice") if sn["voice"] else dict(state="disabled", detail="Voice detection is switched off in Setup")
+        ron = bool(sig.get("room_on", 0.0))
+        room = dict(on=ron, enabled=sn["room"], motion=round(float(sig.get("room.motion", 0.0)), 4), motion_x=round(2 * float(sig.get("room.x", 0.5)) - 1, 4) if ron else 0.0,
+                    motion_y=0.0, crowd=float(sig.get("room.crowd", 0.0)), beat_sway=float(sig.get("room.sway", 0.0)), hands_up=0.0,
+                    pose=dict(on=sn["pose"] and sn["room"], status="unavailable" if sn["pose"] else "off", detail="The mock has no pose model" if sn["pose"] else ""))
+        lyr_on = sn["lyrics"] and sn["voice"]
+        lyrics = dict(on=lyr_on, status="listening" if lyr_on else "off", detail="", lines=["a made-up first line", "and a second one"] if lyr_on else [])
         with self.lock:
             errors = list(self.errors)
         values = self.values()
@@ -676,8 +742,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
-            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit),
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(),
+            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
+            flash_limit=self._flash_limit_state(),
+            room=room, lyrics=lyrics,
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())

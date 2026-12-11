@@ -20,6 +20,12 @@ python-rtmidi>=1.5         # MIDI back end
 SpoutGL>=0.1               # Spout sources, Windows only
 opencv-python>=4.9         # cameras as live sources
 pywinpty>=2.0              # one assistant back end on Windows
+mcp>=1.10                  # the MCP server for AI agents (entheoloom mcp, docs/AGENTS.md)
+onnxruntime>=1.17          # "Voice" as a sound source (CPU)
+# silero-vad>=5.1          # the voice model file. Install it by itself: pip install --no-deps silero-vad
+#                            (Stage reads its ONNX file; without --no-deps pip would also fetch torch)
+# faster-whisper>=1.0      # experimental lyrics (downloads a small speech model on first use)
+# mediapipe>=0.10          # experimental raised-hands sensing; needs a pose model file too (see the walkthrough)
 
 # ---- optional: cut-outs and depth maps at import. Install CUDA torch FIRST from https://pytorch.org
 # torch>=2.4

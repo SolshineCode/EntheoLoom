@@ -86,6 +86,12 @@ creates a kick and switches off in a breakdown. Known limits: see the measured t
 (hats in dense mixes are the weakest class; jazz brushes and rides are mostly missed or called hats; abrupt pad
 chord changes in a breakdown can fire a kick).
 
+Voice: `features()` also carries `voice` (0..1), `voice_on` (0 or 1), `voice_start` (a meter pulse) and
+`voice_start_n` (a counter, like `kick_n`). They come from an optional `stage.voice.VoiceDetector` attached as
+`Analyzer(voice=...)` / `analyzer.voice`; `feed` hands it each mono block with one queue append and the model
+runs on the detector's own thread. With no detector, or without its packages, the four keys are 0. See
+"Senses: voice, lyrics and the room" below.
+
 ### `stage.clock`
 
 ```python
@@ -127,7 +133,12 @@ x = rt.step(dt, signals)                         # 0..1 (or -1..1 for bipolar dr
 ```
 
 `signals`: the audio features above, plus `beat`, `beat_phase`, `bar_phase`, `phrase_phase`, `bpm`,
-`clip_pos` (0..1 position inside the clip the param belongs to), `macro0`..`macro7`.
+`clip_pos` (0..1 position inside the clip the param belongs to), `macro0`..`macro7`, and the room signals
+`room.motion`, `room.crowd`, `room.x`, `room.y`, `room.sway`, `room.hands` (all 0..1, all 0 with no camera) and
+`room_on` (1 while a camera feeds the room sensing).
+
+Sources: `AUDIO_SOURCES` = the sound bands (`SOUND_SOURCES`) + `voice` + the six room sources (`ROOM_SOURCES`), for the
+`audio` and `breath` kinds. `TRIGGER_SOURCES` has `voice_start` (fires on the `voice_start_n` counter).
 
 ## Selections: making part of a picture react
 
@@ -181,6 +192,17 @@ As built (`stage/recorder.py`, a copy of the root `recorder.py` dated 2026-12-06
   slot 0. An encoder that fails to open falls back to the next working one (NVENC, libx264, Media Foundation).
 - Files: `<state_dir>/recordings/stage_YYYYmmdd_HHMMSS.mp4`; parts of an interrupted take are finished at the next
   start; on exit a detached `python -m stage.recorder --finalize <parts>` finishes the MP4.
+- Finishing a take (review 2026-12-10): the video is copied, the whole audio track is encoded to AAC at stop
+  (`-aac_coder fast`; that encode is nearly all of the finish time, roughly 80 s for an hour), and `rec.saving` is true
+  until the file is written. The mux writes `<name>.<pid>.muxing.mp4` (one temp file per process), the result is
+  checked (`check_output`: not empty; with ffprobe beside ffmpeg also readable and within 1 s or 2 % of the take's
+  length) and only then renamed and the parts deleted. One process per take: `finalizing.lock` is created exclusively
+  and kept fresh by a heartbeat, and a temp file for the take that was written to in the last 30 s counts as held too
+  (an ffmpeg that outlived its Stage). Recovery looks once more, 36 s later, at a take that was held.
+- Exit: a stop-time mux that is running gets 1.5 s (`MUX_WAIT`) to end; if it does not, it is killed, a detached
+  process muxes the parts again from the start, and the console names the file and says that a separate process is
+  writing it. Recovery and replay muxes are killed at exit (parts kept, finished at the next start). Finished takes
+  leave `Recorder.finishing` on the next frame and give up their last raw frame.
 - Command `{"cmd": "rec", "op": "toggle" | "start" | "stop" | "set" | "save_replay" | "open_folder", ...}`; `set` takes
   any of `fps` 30 | 60, `res` native | 1080p, `quality` draft | standard | high, `audio` off | input, `source` output,
   `replay` bool, `replay_s` 5..120 (settings persist in `recordings/.settings.json`). Toggles closer than 0.5 s are
@@ -502,7 +524,10 @@ Contract (implemented in `model.py`, `transport.py`, `engine.py`):
   (the copy is the whole next look of that layer).
 - **Commit.** `adjust_commit()` writes every copy into the live layer or slot in place: it keeps uid, name and place, and
   every effect, selection and control that did not change keeps its object and its driver runtimes (matched by the
-  effect each copy was made from), so unchanged controls are continuous. It is not an undo step. The transport commits
+  effect each copy was made from), so unchanged controls are continuous. It is not an undo step. Undo and redo steps
+  address controls by path, so after a commit each control step follows its bank to the path it has now (an effect the
+  commit moved) or is dropped (an effect, selection or motion the commit removed or replaced); steps below a whole
+  snapshot of the same layer or slot are left as they are. Undo skips a step whose target no longer exists. The transport commits
   when any launch fires (`go`, `launch_cell`, `stop_layer`), before the launch itself, for every layer and slot with a
   copy, and on the `adjust_commit {unit}` command (`now` or the next beat, bar, 4bars, phrase; `cancel` drops a
   scheduled one). `cancel` discards the cue, the scheduled launches and commits, and every copy;
@@ -790,6 +815,24 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   next press blacks out again); a press never raises a dark master that has nothing stored. MIDI's blackout action, the keys
   and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
   command also releases a freeze. The assistant may never send it.
+  **Dark stays dark until the operator restores it** (2026-12-10): a `show_new` or `show_load` that lands while blacked out
+  arrives dark, and the new show's own master level becomes what Restore brings back; while blacked out no timeline lane
+  writes `comp/master`, and the blackout's own master moves are never recorded into the arrangement. The engine forces
+  master 0 on the plan as the last step of the frame, after the Full show and the co-pilot, also when one of them raises.
+  **A blackout is never saved**: show files and the autosave hold the level Restore would bring back, not 0. A file saved
+  dark by an older version loads with master 0 and nothing stored; the panel's "MASTER is at 0" warning and its Raise
+  master button cover it.
+- **`Engine.frame` never raises**: a malformed command (any `cmd` that is not text) is one error line and the rest of the
+  batch still applies; the Full show, the co-pilot and each publishing step (structure, timeline, autosave, live packet)
+  are guarded one by one, so a failure there costs a packet and an error line, never the plan.
+- **Flash limiter and automatic performers** (2026-12-10): `settings.flash_limit` is the performer's saved switch and
+  starts off. Whatever it says, the limiter is in force while the Full show is on and not paused, while the co-pilot is
+  on, and from a command with `submit(source=...)` "assistant", "agent" or "mcp" until `AGENT_FLASH_HOLD` (120 s) after
+  the last one. The rule is `Engine.flash_limit_state()` and nowhere else; the app's loop follows
+  `Engine.flash_limit_in_force()`. The saved switch is never changed by it. Live packet:
+  `flash_limit: {on, setting, by}` (`by`: "showpilot" | "copilot" | "assistant" | null); Setup shows "Flash limiter: on
+  while the pilot plays" when `by` is set and `setting` is false. Commands that reach the engine over HTTP carry no
+  source, so an MCP agent counts only once the server passes one.
 - **Freeze**: `{"cmd": "freeze", "op": "toggle" | "on" | "off"}`. The engine, clock, panel and preview keep running. The app
   loop copies the window's back buffer into a texture on the first frozen frame (after the compositor's render), then skips the
   compositor and blits that texture into the back buffer and swaps each frame. A window resize while frozen re-takes the
@@ -798,7 +841,11 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   taken), so it is in neither. The recorder draws the compositor's final pass into its own target; the overlay is never part of it.
 - **Sound input**: `{"cmd": "audio_input", "device": <name> | "loopback" | "none", "kind"?: "loopback" | "input"}`;
   `GET /api/audio/devices` -> `{"devices": [{name, kind: "loopback" | "input", default}], "current": {name, kind, ok, error}}`;
-  live packet `audio.input = {name, kind, ok, error}`. `AudioInput` owns one `LoopbackSource` at a time and swaps it on a worker
+  live packet `audio.input = {name, kind, ok, error, discontinuities}` (`discontinuities`: how often the device has dropped a few
+  milliseconds of sound since this input was chosen. The sound library reports each one as a "data discontinuity" warning; they are
+  counted through `warnings.showwarning`, set up right AFTER the library is imported, and never printed. The capture still asks for a
+  512-frame device buffer; a larger one would lose less but was not tried, because its effect on latency could not be measured without
+  a device). `AudioInput` owns one `LoopbackSource` at a time and swaps it on a worker
   thread (a later switch wins). `taps` is one list shared with every source, so the recorder's tap survives a switch. A name
   that is on both lists is the input unless `kind` says loopback. The choice is saved in `settings.json` (`audio_input`).
 - **Fallback loop**: `{"cmd": "settings", "fallback_clip": <library clip id> | null}` (saved). In the app loop, before the compositor
@@ -817,7 +864,8 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   the display, `--windowed` ignores and forgets the display. A remembered display that is not connected (matched by name and size, as
   for hot-plug) gives a windowed output on the primary display and one log line; a remembered position that is off every display is
   dropped. A hidden run reads and writes none of it.
-- Live packet additions: `safety: {blackout, blackout_restore, frozen}`, `audio.input`, `clip_issues`, `health`, `settings: {fallback_clip}`.
+- Live packet additions: `safety: {blackout, blackout_restore, frozen}`, `audio.input`, `clip_issues`, `health`, `settings: {fallback_clip}`,
+  `flash_limit: {on, setting, by}`.
 - `settings.json` is read tolerantly (a damaged file gives the defaults and is kept as `settings.json.bad`, a bad value drops only its
   key, unknown keys survive a rewrite) and written atomically on the engine's file worker.
 
@@ -1319,7 +1367,9 @@ on. When the playing clip is within one launch unit of having played `after` loo
 count) or `after` bars since its launch line, the transport schedules the next / previous (wrapping) / random other / first
 filled cell of that layer's row in the same deck, on the first line of that cell's resolved launch unit at or after the end.
 It shows as a pending launch with a countdown. A layer that already has a launch waiting is left alone (a hand launch wins),
-each play schedules once, random uses the transport's seeded generator. Switching the autopilot off takes back the
+each play schedules once, random uses the transport's seeded generator. A scheduled launch that does not happen (CANCEL,
+a toggle's second press, a gate release, a hand launch in its place, a target slot cleared before the line) lets the
+play be planned again, so the autopilot never stalls. Switching the autopilot off takes back the
 launches it scheduled (never a hand launch), and a resync keeps the bars a clip has played and plans its launch again on
 the new grid. Effect layers and transient clips are never advanced.
 The assistant may send `autopilot {on: true}` only when the operator's own request asks for the autopilot (its command table
@@ -1335,6 +1385,9 @@ says so, and the code rejects it otherwise: `assistant.asks_for_autopilot`).
 - Clip target (active / own / free layer) and the composition and column autopilots are not built; the layer autopilot covers
   the one-performer case.
 - An explicit `unit` on a launch command wins over the clip and column overrides (Arena has no per-launch unit).
+- A cued stop (a column's empty cell, `cue_only`'s other layers) waits for its column's launch unit, then the global one, so
+  a column with its own unit changes the whole scene on one line. `cue_cell` on an empty cell is a cued stop, as
+  `launch_cell` on it clears the layer (2026-12-10).
 
 ### Panel contract (for `stage/panel/`, not built here)
 
@@ -1382,23 +1435,25 @@ unchanged; the Full show is the second mode of the same middle-bar control.
 
 ```python
 p = ShowPilot(seed=0)
-p.configure(cmd) -> [commands]     # a `showpilot` command; ValueError (nothing changed) for a bad field. Returns the
-                                   # `set`s that put back what it varied when it is switched off (none when paused).
+p.configure(cmd, state=None) -> [commands]   # a `showpilot` command; ValueError (nothing changed) for a bad field. Returns
+                                   # the `set`s that put back what it varied when it is switched off (also when paused;
+                                   # with `state`, only the controls that are still exactly where the pilot put them).
+p.held(state=None) -> [(path, home)]   # the controls away from their home that are still the pilot's own
 p.tick(beat, bar_beats, audio, state, operator_commands=None) -> [commands]   # once per frame while on
 p.packet() -> dict                 # the live packet's `showpilot`
 p.wants_direction() -> dict | None # the AI hook: a context when it would like a direction (at most one outstanding)
 p.set_direction(d | None)          # {style?, mood?: [words], tags?: [words]}, applied from the next scene on
 ```
 
-`state` is a dict or a function returning one (called only on the frames that need it): `{deck, columns, layers: [{fx, ignore,
-opacity, effects: [{kind, enabled, mix}]}], cells: [[layer, column, clip_id, name]], playing: {"<layer>": column | null},
+`state` is a dict or a function returning one (called only on the frames that need it): `{deck, columns, layers: [{uid, fx,
+ignore, opacity, effects: [{key, kind, enabled, mix}]}], cells: [[layer, column, clip_id, name]], playing: {"<layer>": column | null},
 library: [{id, tags, palette, name}]}` (`Engine._showpilot_state`). The pilot never touches the composition: it only returns
 ordinary commands, and every one of them is one of `cue_column`, `cue_cell`, `cue_only`, `uncue`, `go`, `set` (a `layer/<i>/opacity`
 or `layer/<i>/fx/<j>/mix` path only) and `slot_from_library`.
 
 **Engine.** Command `showpilot {on: bool, style?: "calm" | "flow" | "peak", scene_bars?: 4 | 8 | 16 | 32, layers?: [layer
-indexes] | null, resume_after_bars?: 0 | 8 | 16 | 32, ai?: bool}` (`on` required; the other fields keep their value when left
-out, and may be sent while it is off). Off at every start and after a show load or `show_new`; never saved. Live packet
+indexes] | null, resume_after_bars?: 0 | 8 | 16 | 32, ai?: bool, resume?: bool}` (`on` required; the other fields keep their value
+when left out, and may be sent while it is off; `resume` is not a setting, see "Operator hand-back"). Off at every start and after a show load or `show_new`; never saved. Live packet
 `showpilot: {on, style, scene_bars, resume_after_bars, layers, ai, phase: off | waiting | calm | groove | build | break | drop,
 next_change_in_bars (float, null while off or paused), energy (0..1), paused_by_operator, reason (plain text), scenes,
 direction (null, or the AI's cleaned direction)}`. Each frame, after the transport's tick, the engine runs the pilot and submits
@@ -1407,19 +1462,32 @@ NEXT routing, errors in the packet), and never counted as the operator. A `slot_
 pilot's copy of the library (refreshed on the worker thread at most every 30 s while it is on, at most 400 clips), so the render
 thread never reads SQLite. `operator_commands` in the live packet is unchanged; the pilot reads its own counter, which also leaves
 out `select` and `showpilot` (choosing what the panels show, or changing the Full show's own settings, is not taking over). MIDI
-counts. Assistant commands do not count (the assistant acts for the operator).
+counts, with the same exceptions (`PILOT_NOT_OPERATOR`: a pad on `copilot_skip`, `copilot_next`, `rec` or `select` does not pause
+it). Assistant commands do not count (the assistant acts for the operator).
+
+The pilot's own commands go through `Engine._pilot_dispatch`. Its `set`s are not undo steps and **not edits of the show**: they
+move the values the panel sees but not the edit counter, so breathing never makes the show dirty and never starts an autosave.
+And they are never what a file holds: `Engine._show_json` (Save and the autosave) writes every control the pilot holds away from
+its home (`ShowPilot.held`) at that home, so a Save in the middle of a breath (which also pauses the pilot) and a quit with the
+Full show on both store the real values. The pilot's commands are also not a hand on the timeline: `_tl_after_set` and
+`_tl_hand_go` are skipped for them (no lane is taken from the automation, nothing is recorded). Open: a pilot GO still releases a
+held timeline section (`_cmd_go`), see "Open points" below.
 
 **Energy.** Per beat: `raw = 0.65 * mean level + 0.35 * kick density` (kick onsets from the `kick_n` counter, per beat over the
 last bar, capped at 1); `energy` follows `raw` with a per-beat smoothing of 0.3. Build: the bar energies rose over the last 3
 bars by at least 0.08 (the first two bars only warm up). Break: a whole bar without a kick after kicks were there. Drop: `raw`
-jumping 0.18 above the smoothed energy within two bars of a build, or the first kick after a break of at least two bars; drops
-are at least 16 beats apart.
+jumping 0.18 above the smoothed energy within two bars of a build, or the kicks coming back after a break of at least two bars.
+The come-back has to be real: the first kick counts only when `raw` is 0.18 above the smoothed energy, otherwise the drop is
+called on a second kick within a bar of the first (one stray kick in quiet, kick-free music is no drop). Drops are at least 16
+beats apart.
 
 **Timing.** Scenes change on the bar grid every `scene_bars` bars (bar 0 of the clock is a line): the pilot cues the next scene
 during the last bar of the current one and sends `go {unit: "bar", transition}`, so the launch lands on the line. When it starts
 with nothing playing, the first scene comes on the next bar. A drop brings the change forward to the next bar (transition
-`cut`), and the change after it goes back to the grid (at least half a scene later). Transitions: calm fade 4 beats, flow fade 2,
-peak fade 1.
+`cut`; calm keeps its fade), and the change after it goes back to the grid (at least half a scene later). Transitions: calm fade
+4 beats, flow fade 2, peak fade 1. The pilot keeps absolute bar numbers, so a beat that jumps backwards by a beat or more (RESYNC
+from anyone, MIDI Start, a Link join: `feed` sees it, the clock's epoch is not needed) starts the plan again on the new time line:
+the next scene, the breathing and the quiet count of a pause are all taken from the new bar. The co-pilot does the same.
 
 **Scene choice.** Layers it may use: the `layers` list (all when null), never effect layers or ignore-column layers. If the
 current deck has at least two columns with clips on those layers, it picks one of the performer's columns (`cue_column`, or
@@ -1432,18 +1500,32 @@ no brightness or motion fields exist in the sidecars, so these two are the only 
 `0.15 + 0.35 e`, flow `0.2 + 0.6 e`, peak `0.55 + 0.4 e`, plus 0.25 on a drop), coherence with what plays (shared tag words and
 palette hue; on a drop contrast is preferred instead), a bonus for the AI's favoured words, a penalty for the last scenes (a
 window of up to 4, never more than the number of choices less one) and a larger one for what already plays, and a little seeded
-noise. A run is repeatable for a seed.
+noise. A prepared column also gains 0.04 for every scene since it was last shown (`WAIT_BONUS`, no upper limit), so no column
+the performer prepared is starved for a whole set, however badly its tags fit. When the best choice is exactly what plays now
+(one usable clip), nothing is sent: the clip is not restarted every phrase, and the reason says "holding ...: it is the only
+choice and it already plays". A run is repeatable for a seed.
 
 **Breathing.** Between scenes, at most one `set` per beat (every 2 beats for calm), on one control at a time until it reaches its
 target: a playing layer's opacity within 0.25 below where it was (never below 0.6; a layer the operator has faded below 0.6 is
 left alone), or the mix of one of that layer's effects within 0.3 below (never below 0.3, never strobe, invert, threshold or
-solarize). Steps of at most 0.02 / 0.035 / 0.05 (calm / flow / peak), with the gesture id `"showpilot"` so the moves of one control
-merge into one undo step. Never master, crossfade, macros, the composition's effects, BLACKOUT, the flash limiter or settings.
+solarize). Steps of at most 0.02 / 0.035 / 0.05 (calm / flow / peak), with the gesture id `"showpilot"`; they are applied with
+`undo=False`. Never master, crossfade, macros, the composition's effects, BLACKOUT, the flash limiter or settings.
+
+What it varies it remembers by identity, not by index: the layer's `uid` and the effect's `key` (the engine sends `id(effect)`),
+with the home (the value it found), the value it last wrote and the one before. Before every step it checks each remembered
+control against the state: one that is gone, or whose value is neither of those two (the operator, the assistant, a look or an
+undo moved it), is forgotten and gets a new home from its real value the next time. So an assistant edit that removes a layer or
+inserts an effect never moves a remembered value onto a neighbour, and the home never drifts. (The one before the last is
+accepted because a step is applied a frame after it is decided.)
 
 **Operator hand-back.** Any operator command (panel, MIDI, keys, OSC) pauses it: `paused_by_operator: true`, reason "Paused: you
-took the controls", nothing is sent and what it was varying now belongs to the operator (it is not put back). With
-`resume_after_bars` > 0 it takes over again after that many bars without an operator command (each touch restarts the count);
-with 0 it stays paused until `showpilot {on: true}` is sent again (the panel's Hand back).
+took the controls", and nothing is sent (the picture does not jump on a touch). The homes are kept through the pause: a control
+the operator moves meanwhile is theirs (see Breathing), the others carry on from where they are when it resumes, towards the
+same home, so pause and resume never ratchet a value down. With `resume_after_bars` > 0 it takes over again after that many bars
+without an operator command (each touch restarts the count); with 0 it stays paused until it is handed back. Handing back is
+explicit: `showpilot {on: true, resume: true}` (the panel's Hand back), or a bare `showpilot {on: true}` with no setting in it
+(the assistant, MCP). A `showpilot` command that carries a setting changes that setting and leaves it paused. Switching it off,
+paused or not, puts back every control that is still exactly where the pilot left it, and no other.
 
 **AI direction (`ai: true`).** On the first scene and every 4th after it the pilot asks for a direction through
 `Engine.showpilot_ai(context, done)` (non-blocking; `done(direction | None)` from any thread; the answer is handed to the pilot on
@@ -1462,8 +1544,215 @@ time limit. The direction changes only the effective style and the favoured word
 so the bar keeps two rows at 1280 x 720; `data-ui="midbar.showpilot"`, `showpilot.js`): lit orange while it plays, outlined orange
 while paused. It opens a popover: Start / Stop (Hand back while paused), Style (Calm, Flow, Peak), Change
 (every 4, 8, 16, 32 bars), After you touch (never, 8, 16, 32 quiet bars), "Let the AI set direction", and a status line ("Full show:
-flow, next scene in 3 bars, energy 0.62" / "Paused: you took the controls. ..."). Every change sends the whole `showpilot` command.
-The dev server runs the same `ShowPilot` over its mock grid.
+flow, next scene in 3 bars, energy 0.62" / "Paused: you took the controls. ..."). Every change sends `on` as it is and only the
+field that changed (two quick changes never undo each other before the packet catches up); Hand back sends `{on: true, resume:
+true}`. The dev server runs the same `ShowPilot` over its mock grid.
+
+**Open points (review 2026-12-10, written down, not built).**
+- A pilot GO still releases a held timeline section: the release is inside `Engine._cmd_go`. Skipping it for the pilot is one
+  condition there (`and not self._pilot_now`). Whether the Full show should run at all while the timeline plays is undecided.
+- An automatic resume replaces a cue the operator left in PREVIEW (`cue_column` / `cue_only` replace the whole cue).
+- A clip the pilot places (`slot_set`) is an undo step, clears the redo list and stays in the show; the panel does not say so.
+- If a placement is dropped (the library copy was replaced between the state read and the submit) the scene's `cue_only` + GO
+  still go out for the empty cell.
+- A change of beats per bar moves the bar number (an off-grid scene); the energy model always counts 4 beats to the bar.
+
+## Senses: voice, lyrics and the room (built 2026-12-10)
+
+Three optional senses, each a small module with its own worker thread, each simply off (with a sentence that says what
+to install) when its package or model is missing. None of them opens a device: the voice rides on the audio the Analyzer
+already has, the room on the frames of a camera source that is already playing. Tests: `tests/stage/test_stage_voice.py`
+(voice and lyrics), `tests/stage/test_stage_roomsense.py` (room, senses, engine), and the vocal / crowd tests in
+`tests/stage/test_stage_showpilot.py`.
+
+**Privacy (the rule for all three).** Everything runs on this computer, on the CPU. No audio and no camera frame is
+written to disk or sent anywhere. The voice detector keeps under a second of audio in its queue; the room sensing
+keeps one 96-pixel-wide grayscale picture until the next replaces it; lyrics keep the phrase being sung until it is
+transcribed, then only the last four lines of text, in memory. Only numbers (and those lines) leave the workers.
+
+**Setting.** `settings.json` `senses: {voice: true, lyrics: false, room: true, pose: false}` (`stage.senses.clean`).
+Command `{"cmd": "settings", "senses": {<any of the four>: bool}}` changes the ones named, saves, and applies at once
+(`Engine.attach_senses(Senses)` in the app; lyrics need voice, pose needs room). Refused for the assistant like every
+`settings` field. Live packet: `settings.senses`.
+
+### Voice (`stage/voice.py`)
+
+```python
+det = VoiceDetector(model_factory=None, queue_blocks=48, threaded=True, now=time.monotonic,
+                    attack=0.06, release=0.30, on=0.5, off=0.35, hold=0.25, start_gap=2.0)
+det.push(mono, sample_rate)      # capture thread: one append to a bounded queue; the oldest block is dropped when behind
+det.features()                   # {voice, voice_on, voice_start, voice_start_n}; read-only, never waits
+det.status()                     # {state: off | loading | ready | unavailable | disabled, detail}
+det.listeners                    # [fn(chunk16k float32[512], voice_on)] called on the worker (lyrics subscribes)
+```
+
+- Model: Silero VAD (MIT) as ONNX through `onnxruntime`, CPU provider, one thread, loaded on the worker the first time
+  audio arrives. The file comes from the installed `silero-vad` package (found without importing it, so torch is never
+  loaded). Missing package or file: `unavailable`, features 0, nothing raised. A model error at run time does the same.
+- Worker: resample to 16 kHz (windowed-sinc low-pass, linear interpolation, chunking-independent), 512-sample chunks
+  (32 ms), digital silence skips the model. `VoiceSmoother`: attack / release smoothing, a gate with hysteresis and a
+  short hold, and a start when the gate opens after at least `start_gap` seconds closed.
+- Cost: `push` is a queue append (median well under 0.5 ms, asserted with a model that hangs); the worker's own
+  arithmetic is about 0.05 ms per 512-sample block (asserted under 1 ms); Silero adds about 1 ms per 32 ms chunk on
+  one core. After 0.5 s without results the values fall to 0. The worker shares the interpreter lock with the capture
+  thread: on a busy laptop (another show running) the median `Analyzer.feed` rose from about 3.2 ms to about 4.3 ms per
+  512-sample block with the detector running, inside the 10.7 ms the block lasts. Switching Voice off in Setup
+  removes that.
+- Wiring: `Analyzer.feed` -> `push`; `Analyzer.features()` carries the four keys (0 while `silence`); live packet
+  `audio.voice`, `audio.voice_on` (bool), `audio.voice_status`; driver sources `voice` (audio, breath) and
+  `voice_start` (trigger, by counter). Panel: "Voice (singing or speech)" in the Sound sheet with a help line.
+- Measured on synthetic sound with the real model (in the tests): silence, white and pink noise, a sine and a drum
+  pattern stay under 0.3 and never open the gate; a synthetic sung vowel (formant synthesis, nothing recorded) opens
+  it for over 80 % of the phrase through the 48 kHz path. Not measured: real mixes with buried or heavily processed
+  vocals, vocoders, or MC speech over loud drums; expect misses there and treat `voice` as a hint.
+
+### Lyrics (`stage/lyrics.py`, experimental, off by default)
+
+`LyricsListener.feed(chunk16k, voice_on)` (a voice listener) buffers audio only while the gate is open, plus 0.3 s of
+lead-in, and hands a finished phrase (gate closed for 0.6 s, or 15 s long; under 0.5 s of voice is thrown away) to its
+own worker. With `faster-whisper` installed the default transcriber is the `tiny` model on the CPU, int8, loaded on
+first use (the package downloads that model once, and only when lyrics were switched on). At most two phrases wait;
+an older one is replaced. Live packet `lyrics: {on, status, detail, lines: [up to 4 strings, oldest first]}`; the
+assistant's state summary gets a `LYRICS heard` line marked as data. Tests inject a fake transcriber and assert that
+`faster_whisper` is never imported. Not built: showing the words as a text layer, or using them as cues.
+
+### Room (`stage/roomsense.py`)
+
+```python
+room = RoomSense(rate_hz=10.0, width=96, stale_after=1.0, pose_factory=None, pose_model=None, now=time.monotonic)
+room.submit(frame, owner)        # camera worker: analysed about ten times a second, else returns at once; never raises
+room.features()                  # {on, motion, motion_x, motion_y, crowd, beat_sway, hands_up}
+room.signals()                   # the driver signals: room.motion, room.crowd, room.x, room.y, room.sway, room.hands, room_on
+room.set_tempo(bpm)              # engine, every frame: beat_sway needs a tempo
+```
+
+- Hook: `CameraSource._put` calls `room.submit(img, owner=id(self))` after the frame was handed to the render thread
+  (`CameraSource.room`, set once by the app; `release` calls `room.forget`). One camera owns the sensing at a time.
+- `motion`: the share of the small picture whose brightness changed by more than five times the picture's own noise
+  (at least 4 of 255), after a robust straight-line fit took out an overall brightness change and clipped pixels were
+  left out; under 0.4 % of the picture is nothing. Divided by a running peak (20 s, floor 3 % of the picture), then
+  attack 0.08 s / release 0.4 s. `motion_x` / `motion_y`: the weighted centre of what moved, -1..1 (left to right,
+  bottom to top), drifting back to 0 when nothing moves. `crowd`: `motion` averaged over about 8 s. `beat_sway`: the
+  autocorrelation of the last 8 s of movement at one and two beats (position at two beats), 0 without a tempo.
+- Cost: about 1 ms for a 1280 x 720 frame, ten times a second, on the camera worker (asserted under 8 ms); a
+  rate-limited call returns in microseconds.
+- No camera (or `room` switched off, or frames stopped for a second): every value 0, `on` false, no errors.
+- Pose (experimental, off by default): `set_pose(True)` starts a second worker that runs a pose function on a small
+  copy of the frame about three times a second; `hands_up` is the mean over all wrists of how far each is above its
+  shoulder (1 at head height). The default is MediaPipe's pose landmarker on the CPU and needs the `mediapipe` package
+  and a model file at `<state>/models/pose_landmarker.task` (or the project's `models/camera/pose_landmarker_lite.task`);
+  Stage downloads nothing. Tests inject a fake pose function. The MediaPipe path has not been run with a real model
+  file here. Jump detection is not built.
+- Known limits: a light that changes only part of the picture (the projection itself in view of the camera, a moving
+  head) reads as movement, so point the camera away from the screen; the left / right sense is the camera picture's,
+  not mirrored; dark rooms give little to see.
+- Live packet `room: {on, enabled, motion, motion_x, motion_y, crowd, beat_sway, hands_up, pose: {on, status, detail}}`.
+  Panel: the Sound sheet lists a "Room (camera)" group (Room: movement, crowd energy, movement left-right, up-down,
+  sway with the beat, hands up) while `room.on`, and otherwise a line that says how to add a camera.
+
+### Full show
+
+`ShowPilot.tick` reads `voice_on`, `room_on` and `room.crowd` from the same signals. `vocal` (in its packet): the voice
+gate was open for at least half of two of the last four beats. While it is set, a scene change that is not a drop aims
+`VOCAL_CALM` (0.12) lower in clip energy and composes with one layer fewer; the status line says ", vocals". While a
+camera feeds the room, the crowd value replaces `CROWD_WEIGHT` (0.15) of the level that goes into the energy model; with
+no camera the energy is exactly what it was. Both are deterministic and tested.
+
+### Panel and mock
+
+Setup has a **Senses** card (`setup.js`): four switches, a status line (voice state, room movement, what is missing)
+and, with lyrics on, the last lines. The dev server fakes a voice in the second half of every four bars, a room once a
+camera source is put in a cell (or `mock.room_on = True`), and two made-up lyric lines.
+## Co-pilot (proposals in PREVIEW) (built 2026-12-10)
+
+The first co-pilot gesture: once per phrase the co-pilot proposes the next look into PREVIEW, clearly labelled. The operator
+takes it with the ordinary GO, or keeps playing and it goes away by itself. `stage/copilot.py` (pure Python: no GL, no threads);
+tests: `tests/stage/test_stage_copilot.py`; panel `stage/panel/copilot.js`.
+
+**Contract.**
+
+```python
+c = CoPilot(seed=0)
+c.configure(cmd, cue=None) -> [commands]   # a `copilot` command; ValueError (nothing changed). Off: `uncue`s its own cue.
+c.tick(beat, bar_beats, audio, state, cue, full_show=False) -> [commands]   # once per frame while on
+c.placed(cue) -> [commands]   # right after applying what tick / next_idea returned: remembers the cue it made (or takes back an empty one)
+c.went(cue) -> bool      # just before a GO is applied: the idea is taken when the cue is still exactly its own
+c.skip(cue) -> [commands];  c.next_idea(cue, state) -> [commands]
+c.wants_ai() -> dict | None;  c.set_ai(answer | None)     # the AI hook (below)
+c.packet() -> dict       # the live packet's `copilot`
+```
+
+`state` is the Full show's (`Engine._showpilot_state`); `cue` is `transport.state()` (`cued`, `cued_stops`, `pending`). Every
+command it returns is one of `cue_column`, `cue_cell`, `cue_only`, `uncue` (`copilot.EMITS`, tested): never GO, never a launch,
+never LIVE, master, BLACKOUT, `set`, or a library clip placed into the grid.
+
+**Engine.** Command `copilot {on: bool, every_bars?: 4 | 8 | 16 | 32 (default 8), source?: "pilot" | "ai" | "both" (default
+"pilot"), expire_bars?: 2 | 4 | 8 | 16 (default 4)}` (`on` required; the other fields keep their value when left out); `copilot_skip
+{}` and `copilot_next {}` (also MIDI actions `copilot_skip` / `copilot_next`, and on the assistant's allowlist). Off at every start,
+never saved; a show load drops the idea. Each frame, after the Full show, `Engine._copilot_frame` runs it and applies its cues at
+once through `_dispatch` (not the queue, so the cue it remembers is exactly the one it made; never counted as the operator, never
+an undo step), then calls `placed`. `_cmd_go` calls `went` before the transport's GO, so GO from the panel, keys, MIDI or OSC all
+take it. `copilot`, `copilot_skip`, `copilot_next` (and `rec`) are in `PILOT_NOT_OPERATOR`: they never pause the Full show.
+
+Live packet `copilot: {on, every_bars, source, expire_bars, effective_every_bars, proposal: null | {id, label, why, column (or null),
+cells: [[layer, column]], made_by: "pilot" | "ai" | "pilot+ai", state: "cued" | "ghost", expires_in_bars}, thinking, next_in_bars,
+taken, skipped, expired, edited, nexts, ignored (skipped + expired), note}`. `label`, `why` and `note` are plain text.
+
+**Timing.** The first idea comes on the next bar line after switching on; then one in the last bar before every phrase line
+(bars `b` with `(b + 1) % every == 0`), so a GO with the launch unit `bar` lands on the line. A drop (the Full show's energy model)
+brings an idea forward when none is shown. While a launch is pending it waits for it to land (it would score against what is
+about to stop). An idea not taken after `expire_bars` is withdrawn; an idea still shown when the next one is due is replaced.
+A beat that jumps backwards (see the Full show's Timing) moves the phrase grid, the idea's expiry and the AI time-out onto the
+new time line: ideas keep coming and a cued idea still expires after the bars it had left.
+
+**Never clobbering the operator (decided and tested).** A proposal is cued only when nothing is cued. When the operator (or the
+Full show) has a cue, the idea is a **ghost**: shown on the PREVIEW bar as words only, with Skip and Next idea but no Take; once
+that cue is gone and no launch is pending, a fresh idea is chosen for what plays by then and cued. The co-pilot remembers the
+fingerprint of the cue it made (`fingerprint`: cued cells and cued stops); it withdraws (with `uncue` per layer, never `cancel`,
+which would also drop pending launches and NEXT edits) only while the transport's cue is still exactly that. If the operator
+changes the cue in any way it is theirs (`edited`), and the co-pilot lets go; if they clear it, that counts as a skip. While the
+Full show plays (not paused) the co-pilot only waits (it takes back its own cue and proposes nothing).
+
+**Scene choice.** A private `ShowPilot` that is never switched on: `ShowPilot.candidates(state, drop, place=False, avoid)` (the
+Full show's own scoring, split out of its scene step without changing it; the Full show's `_scene` now calls it) with the
+`feed` energy model, the seeded tie-break and the history (an idea taken goes into the history). Skipped and expired ideas
+(the last 4) are avoided like what already plays. What plays now is never an idea: a choice whose cells are exactly the playing
+ones is left out (`playing` on the choice), and with nothing else to offer the note says "nothing new to suggest: the only choice
+already plays". `label` names the clips ("Column 3: Fire, Neon"), `why` says the phase and the
+energy fit in words ("the music is building; lifts the energy; sits well with what plays").
+
+**Sources.** `pilot`: the choice above, at once. `ai`: the co-pilot asks the AI to pick among the pilot's best 4
+(`wants_ai() -> {ask: "pick", energy, phase, options: [{n, label, where, energy}], playing_tags}`); the answer `{pick, why}` cues
+that option with `made_by: "ai"` and the AI's why (at most 140 printable characters). No hook, the Assistant off or busy, a bad
+answer, or no answer within the interval: the pilot's idea, with the note "the AI had no idea (is the Assistant switched on?)".
+The answer may be bars late, so the pick is only a key: the choices are made again for the grid and what plays at that moment,
+and the pick is cued from them (its cells as they are now). A pick that is no longer offered (its clips are gone, or it is what
+plays, for example because the operator launched it meanwhile) gives the pilot's idea with the note "the AI's pick is no longer
+there to take". While a launch is pending the answer (and the time-out) wait for it to land. Last line of defence: `placed`
+returns `uncue`s when the cue it made holds no clip (only stops: GO would stop every layer) and drops the idea; the engine
+applies them. Answers carry no request id yet (an answer to an older request is read as the answer to the newest).
+Next idea always uses the pilot (an AI answer takes too long). `both`: the pilot proposes at once, steered by an AI direction
+(`{ask: "direction", ...}`, the Full show's context and answer) asked on the first idea and every 4th; `made_by: "pilot+ai"` while
+a direction is in force. The hook is `Engine.copilot_ai(context, done)` (non-blocking, `done` from any thread; answers reach the
+co-pilot on the next frame); `Assistant.copilot_ai` sets itself as the hook: a pick uses `copilot_prompt` / `parse_pick` (no
+manual, no commands), a direction goes to `Assistant.direction`. Only while the operator has switched the Assistant on.
+
+**Adapting.** Three ignored ideas in a row (skipped, cleared or expired) double the interval (`effective_every_bars`, at most 32);
+taking one puts it back to `every_bars`. Next idea counts in `nexts`, not as ignored.
+
+**Assistant rule.** `copilot` is on the allowlist with `on`, `every_bars`, `source`, `expire_bars`; an answer that switches it on is
+rejected unless the operator's own request asks for the co-pilot (`assistant.asks_for_copilot`, the word "co-pilot" / "copilot").
+The manual grew to about 30.7 KB: the second size test now uses the same 31,000 limit as the first.
+
+**Panel.** A CO-PILOT button beside AUTO PILOT / FULL SHOW in the middle bar (`data-ui="midbar.copilot"`; the three share the room
+of about one and a half buttons, the layout tests at 1280 x 720 and 1440 x 900 still pass), lit blue while on, with a white
+underline while an idea is shown. Its popover: Switch on / off, Propose (every 4, 8, 16, 32 bars), From (Pilot, AI, Both), Expires
+(after 2, 4, 8, 16 bars), the keys, and a status line ("Co-pilot: idea in PREVIEW: GO takes it. Taken 2, ignored 1."). A change sends
+`copilot` with `on` and the changed field only. The PREVIEW monitor shows the idea in a blue bar at the bottom of the picture (the
+darkness warning stays at the top; both can show, `data-ui="monitors.copilot"`): "Co-pilot suggests: <label>", then "<why> · by the
+pilot · goes in 3 bars", with Take (GO) (the normal GO), Skip, Next idea; a ghost reads "Co-pilot idea (your cue stays): ..." on a
+grey dashed bar without Take; "asking the AI for an idea..." while it waits. Keys: Space takes it (GO), N next idea, X skip (only
+while an idea is shown). The dev server runs the same `CoPilot` over its mock grid (no AI there: source `ai` falls back).
 
 ## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
 
@@ -1549,6 +1838,17 @@ alpha layer, and the chroma key on a green screen made from the main clip).** Ch
 - The output flash limiter also counts flashes per PIXEL (pass `flash_px`; a fine checker or stripes that invert keep
   every cell mean still, so the cell counter alone missed them); the share of hot pixels joins the area rule. It is a
   runtime switch, `Compositor.set_flash_limit(on)` (clean state on each switch-on, weights kept, nothing released).
+- Limiter onset (review 2026-12-10): a hold is at full strength on the frame it engages (no ramp) and starts at the mean of the
+  cell's last full flash, not at the slow average that still remembers what was shown before. What can still pass is what was
+  shown before the measurement came back: 4 + lag transitions for a strobe that flips on every frame (lag: frames of readback
+  after the two-frame batch), plus the one step into the hold. Measured on the development GPU (lag 0): 4 transitions at 5 to
+  30 Hz, was 7. In the model: 5, 6, 7, 8 for lag 0..3 (was 9, 9, 11, 11); the rule's 6 is kept up to lag 1. Open: for later
+  readbacks the hold must be decided on the GPU (the limit pass holding a pixel from its own third transition, or the output
+  delayed by the measuring lag), which is a change to `compositor.py`.
+- Black stays black in a hold: the held state's alpha records per pixel whether it has shown light in this hold. A pixel that
+  is black while its cell is lit is ground and keeps its own black (it was lifted to the cell's envelope, 0.26 linear in the
+  test); once it shows light it is held like any other pixel for the rest of the hold. Known limit: when a hold begins in a
+  strobe's dark phase, black pixels are still lifted until the cell is next lit (at most half a period of the strobe).
 
 ### Panel contract for the additions
 

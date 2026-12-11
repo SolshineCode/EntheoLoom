@@ -24,10 +24,7 @@ NONE = dict(name="none", kind="none")
 
 
 def _sc():
-    import warnings
-    warnings.filterwarnings("ignore", module="soundcard")
-    import soundcard as sc
-    return sc
+    return _audio._import_soundcard()                  # the one place that also routes its warnings to a counter
 
 
 def _default_name(fn):
@@ -83,7 +80,7 @@ def _capture_for(kind, name):
 
 class AudioInput:
     def __init__(self, analyzer, choice=None, devices=None, capture_for=None, make_source=None, on_change=None, log=print,
-                 backoff=(1.0, 10.0), now=time.monotonic, device_ttl=DEVICE_TTL):
+                 backoff=(1.0, 10.0), now=time.monotonic, device_ttl=DEVICE_TTL, discontinuities=None):
         self.analyzer = analyzer
         self.taps = []                                     # shared with every source this object ever makes
         self._devices_fn = devices or list_audio_devices
@@ -98,6 +95,8 @@ class AudioInput:
         self._src = None
         self._error, self._started, self._last_block = None, now(), None
         self._dev_cache, self._dev_at = [], -1e9
+        self._disc = discontinuities or _audio.discontinuities     # fn() -> the capture glitches counted so far
+        self._disc0 = self._count()
         self.taps.append(self._arrived)
 
     # ---- the interface the app and the recorder use
@@ -106,6 +105,7 @@ class AudioInput:
             self._closed = False
             self._gen += 1
             gen, choice = self._gen, dict(self._choice)
+            self._disc0 = self._count()
         self._switch(choice, gen)
         threading.Thread(target=self.devices, name="stage-audio-list", daemon=True).start()     # warm the list for the first switch
 
@@ -146,17 +146,28 @@ class AudioInput:
         t.join(wait)
         return box.get("rows") or self.devices(stale_ok=True)
 
+    def _count(self):
+        try:
+            return int(self._disc())
+        except Exception:
+            return 0
+
     def state(self):
+        """{name, kind, ok, error, discontinuities}. discontinuities: how often the device has dropped sound (the
+        reader came too late, a few milliseconds each time) since this input was chosen; it only ever counts up, and
+        a number that grows about once a second under load is normal for the small device buffer in use."""
         with self._lock:
             c, err, started, last = dict(self._choice), self._error, self._started, self._last_block
+            disc0 = self._disc0
         t = self._now()
         if c["kind"] == "none":
-            return dict(name=c["name"], kind="none", ok=True, error=None)
+            return dict(name=c["name"], kind="none", ok=True, error=None, discontinuities=0)
+        disc = max(0, self._count() - disc0)
         fresh = last is not None and t - last < NO_BLOCK_S
         ok = err is None and (fresh or (last is None and t - started < GRACE_S))
         if not ok and err is None:          # the capture logs its failure once only: a second loss still says why
             err = f"no sound has arrived for {NO_BLOCK_S:g} s" if last is not None else "no sound has arrived yet"
-        return dict(name=c["name"], kind=c["kind"], ok=bool(ok), error=err)
+        return dict(name=c["name"], kind=c["kind"], ok=bool(ok), error=err, discontinuities=disc)
 
     def resolve(self, device, kind=None):
         """The choice a name stands for, or ValueError. `loopback` is the default output, `none` is silence, any other
@@ -188,6 +199,7 @@ class AudioInput:
             gen = self._gen
             self._choice = dict(choice)
             self._error, self._started, self._last_block = None, self._now(), None
+            self._disc0 = self._count()
         threading.Thread(target=self._switch, args=(dict(choice), gen), name="stage-audio-switch", daemon=True).start()
         if self._on_change is not None:
             try:

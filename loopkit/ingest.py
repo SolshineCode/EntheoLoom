@@ -15,7 +15,9 @@ stream. A crossfade holds only the overlap's partner frames (default one beat) p
 seam check reads the output as it goes to the encoder, keeping only 1/8-scale luma of three frames. Ping-pong holds
 half the loop. Window search runs on 160 px wide decodes, written straight into one preallocated array that is
 kept under im.ANALYSIS_BUDGET (256 MiB): a very long source gets a narrower analysis width, and one too long even
-for that is refused with a clear message. With a pinned start (start_s) only the frames around it are analysed. The
+for that is refused with a clear message. Beat lengths are whole numbers of frames when one fits; when none does
+(29.97, 59.94, 23.976 fps video) the nearest frame count is used where it is within 1 % of the exact length (see
+ingest, frame_rounding "auto"). With a pinned start (start_s) only the frames around it are analysed. The
 crossfade overlap is clamped to at most half the loop (ingest_loops.clamp_overlap), so a 1-beat loop works.
 A still image (PNG, WebP, JPEG, TIFF, BMP with one frame) is routed to ingest_image, which writes ONE clip, a
 single-frame Hap Alpha video (see FORMAT.md, "Still images"). An animated WebP stays on the video path.
@@ -126,7 +128,8 @@ def no_loop_message(beat_lengths, fps, bpm, n: int, frame_rounding: str) -> str:
     if frame_rounding == "nearest":
         return (f"no usable loop: none of {tuple(beat_lengths)} beats is at least {il.MIN_NEAREST_FRAMES} frames at "
                 f"{_fps_text(fps)} fps and {bpm} BPM and fits (with its crossfade) in {n} frames")
-    return (f"no usable loop: none of {tuple(beat_lengths)} beats is a whole number of frames at "
+    near = f" (or within {100 * float(il.NEAREST_TOLERANCE):g} % of one)" if frame_rounding == "auto" else ""
+    return (f"no usable loop: none of {tuple(beat_lengths)} beats is a whole number of frames{near} at "
             f"{_fps_text(fps)} fps and {bpm} BPM and fits in {n} frames")
 
 
@@ -148,14 +151,17 @@ def _score_text(m: dict) -> str:
 
 def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, beat_lengths: Sequence[int] = (4, 8, 16),
            closure: str = "auto", overlap_beats: float = 1, codec: str = "auto", max_clips: int = 3,
-           tags: Sequence[str] = (), ffmpeg: Optional[str] = None, frame_rounding: str = "exact",
+           tags: Sequence[str] = (), ffmpeg: Optional[str] = None, frame_rounding: str = "auto",
            start_s: Optional[float] = None, search_s: float = 0.0, program: str = PROGRAM,
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
            cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None) -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
-    frame_rounding "nearest" accepts any tempo (window = round-half-up of beats * 60 * fps / bpm frames). start_s
+    frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
+    and 23.976 fps video at ordinary tempos) it takes the nearest frame count for every length whose rounding error
+    is at most 1 % of the loop (il.NEAREST_TOLERANCE; the tempo is then off by at most about 1 %). "exact" never
+    rounds. "nearest" accepts any tempo (window = round-half-up of beats * 60 * fps / bpm frames). start_s
     pins the window start (or, with search_s, the search range) instead of searching the whole clip.
 
     A still image is routed to ingest_image (one clip; beats is the first of beat_lengths, max_side applies).
@@ -209,6 +215,8 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
                           start_s=None if start_s is None else start_s - a0 / float(info.fps),
                           search_s=search_s, closure=closure)
     cands = [c._replace(start=c.start + a0) for c in cands]
+    if frame_rounding == "auto" and cands:              # what the plan really did, for the sidecar and the messages
+        frame_rounding = il.rounding_used(cands, bpm, info.fps)
     if not cands and source.suffix.lower() == ".gif" and start_s is None:
         # An animated GIF is usually a short, already-looping clip: when none of the asked lengths fits, keep ONE loop
         # of the longest length that does (nearest-frame rounding, shorter lengths down to 1 beat).
@@ -495,7 +503,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("source")
     ap.add_argument("--library", default="library")
     ap.add_argument("--name")
-    ap.add_argument("--bpm", type=float, default=120.0)
+    ap.add_argument("--bpm", type=float, default=120.0,
+                    help="tempo of the loops; when no beat length is a whole number of frames (29.97 fps video) the "
+                         "nearest frame count is used if it is within 1 %% of the exact length")
     ap.add_argument("--beats", type=parse_beats, default=(4, 8, 16), help="comma-separated beat lengths")
     ap.add_argument("--closure", choices=CLOSURES, default="auto")
     ap.add_argument("--overlap-beats", type=float, default=1.0)

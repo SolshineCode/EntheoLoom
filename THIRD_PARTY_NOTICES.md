@@ -38,6 +38,15 @@ Only fetched if you use cut-outs or depth maps. Details and exact licence quotes
 - SAM 2.1 (hiera small), Meta: Apache-2.0.
 - Depth Anything V2 Small: Apache-2.0.
 
+## Optional senses (voice, lyrics, raised hands)
+
+Not bundled; used only if you install them.
+
+- Silero VAD (the voice model, from the `silero-vad` package): MIT.
+- ONNX Runtime: MIT.
+- faster-whisper: MIT. The Whisper model weights it downloads: MIT (OpenAI).
+- MediaPipe and its pose landmarker model: Apache-2.0.
+
 ## Data the drum detector was trained on
 
 See `stage/models/README.md`.

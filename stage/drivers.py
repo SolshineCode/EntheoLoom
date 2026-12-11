@@ -5,9 +5,10 @@ number in 0..1. What that number does to a control (add to it, scale it, or own 
 spec's `mode`, applied in stage.params.
 
 Kinds:
-  audio    follows a sound band (level, low, mid, high, band0..band7, flux) with gain, a floor, and separate
-           attack and release times. The release time is what Resolume calls Fall.
-  trigger  jumps to 1 on an event (kick, snare, hat, any onset, every beat, every bar) and decays.
+  audio    follows a sound band (level, low, mid, high, band0..band7, flux), the voice in the music (voice) or the
+           room seen by a camera (room.motion, room.crowd, room.x, room.y, room.sway, room.hands) with gain, a floor,
+           and separate attack and release times. The release time is what Resolume calls Fall.
+  trigger  jumps to 1 on an event (kick, snare, hat, any onset, every beat, every bar, a voice starting) and decays.
   lfo      a repeating shape locked to the beat (or free running in Hz): sine, triangle, saw, ramp, square,
            random (a new value each cycle) and noise (smooth random).
   step     a step sequencer: up to 64 values walked on the beat, with optional glide.
@@ -26,8 +27,13 @@ from ._strict import finite
 KINDS = ("audio", "trigger", "lfo", "step", "clip", "macro", "transition", "breath")
 MODES = ("add", "scale", "range")
 CURVES = ("lin", "exp", "log", "scurve")
-AUDIO_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i in range(8))
-TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar")
+SOUND_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i in range(8))
+# voice: stage.voice (0 when its model is not installed). room.*: stage.roomsense, all 0..1 and all 0 with no camera
+# (room.x / room.y are where the movement is, 0.5 = the centre of the picture).
+VOICE_SOURCES = ("voice",)
+ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "room.hands")
+AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES
+TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")
 # transition: "layer" reads the owning layer's running transition, "comp" the most recent column launch (signals
 # `transition` and `comp_transition`, 0..1 while it runs, 0 when nothing runs). ramp = the progress itself, peak =
@@ -38,7 +44,7 @@ TRANSITION_SIGNALS = {"layer": "transition", "comp": "comp_transition"}
 GAIN_MAX, ATTACK_MAX_MS, RELEASE_MAX_MS, DECAY_MAX_MS = 8.0, 2000.0, 5000.0, 10000.0
 STEPS_MAX, POINTS_MAX, MACROS = 64, 16, 8
 BEATS_PER_BAR = 4.0
-COUNTER_KEYS = {"kick": "kick_n", "snare": "snare_n", "hat": "hat_n", "onset": "onset_n"}
+COUNTER_KEYS = {"kick": "kick_n", "snare": "snare_n", "hat": "hat_n", "onset": "onset_n", "voice_start": "voice_start_n"}
 TAU = 2.0 * math.pi
 # breath: a weighted follower. The value has mass: it starts from rest, arrives after about `weight_s`, can overshoot a
 # little (`bounce`), lets go `exhale` times more slowly than it takes in, and keeps moving on two slow waves when the

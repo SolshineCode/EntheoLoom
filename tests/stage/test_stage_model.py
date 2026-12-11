@@ -725,3 +725,65 @@ def test_a_still_image_clip_with_less_than_one_frame_a_second_is_accepted():
     for bad in (0, -1, [1, 0], float("nan"), 5000):
         with pytest.raises(ValueError):
             md.clean_clip(dict(id="x", name="X", beats=4, frames=1, fps=bad))
+
+
+# ---------------------------------------------------------------- undo after a NEXT commit (review 2026-12-10, finding 2)
+def _three_fx(c):
+    for kind in ("glow", "hue", "levels"):
+        do(c, cmd="fx_add", target="layer/0", type=kind)
+    return [e.type for e in c.layers[0].effects]
+
+
+def test_undo_after_a_next_commit_follows_its_effect_and_never_changes_another():
+    c = comp()
+    assert _three_fx(c) == ["glow", "hue", "levels"]
+    levels0 = c.layers[0].effects[2].bank.base("mix")
+    hue0 = c.layers[0].effects[1].bank.base("mix")
+    do(c, cmd="set", path="layer/0/fx/2/mix", value=0.5)
+    do(c, cmd="set", path="layer/0/fx/1/mix", value=0.2)
+    do(c, cmd="fx_remove", target="layer/0", index=0, adjust="next")
+    assert c.adjust_commit() is True
+    assert [e.type for e in c.layers[0].effects] == ["hue", "levels"]
+    mix = lambda i: c.layers[0].effects[i].bank.base("mix")  # noqa: E731
+    assert (mix(0), mix(1)) == (0.2, 0.5)
+    assert c.undo() is True                               # takes back the hue edit, wherever hue is now
+    assert (mix(0), mix(1)) == (hue0, 0.5)
+    assert c.undo() is True                               # and then the levels edit
+    assert (mix(0), mix(1)) == (hue0, levels0)
+    assert c.redo() is True and (mix(0), mix(1)) == (hue0, 0.5)
+    assert c.redo() is True and (mix(0), mix(1)) == (0.2, 0.5)
+
+
+def test_an_undo_step_whose_effect_a_next_commit_removed_is_dropped():
+    c = comp()
+    _three_fx(c)
+    do(c, cmd="set", path="layer/0/fx/2/mix", value=0.5)   # levels
+    do(c, cmd="set", path="layer/0/fx/0/mix", value=0.3)   # glow: removed by the commit below
+    do(c, cmd="fx_remove", target="layer/0", index=0, adjust="next")
+    n = len(c._undo)
+    c.adjust_commit()
+    before = [e.bank.base("mix") for e in c.layers[0].effects]
+    assert c.undo() is True                               # the glow step is gone: this is the levels step
+    after = [e.bank.base("mix") for e in c.layers[0].effects]
+    assert after[0] == before[0] and after[1] != 0.5 and len(c._undo) == n - 2
+
+
+def test_undo_follows_an_effect_a_next_commit_moved():
+    c = comp()
+    _three_fx(c)
+    hue0 = c.layers[0].effects[1].bank.base("mix")
+    do(c, cmd="set", path="layer/0/fx/1/mix", value=0.2)   # hue
+    do(c, cmd="fx_move", target="layer/0", index=1, to=2, adjust="next")
+    c.adjust_commit()
+    assert [e.type for e in c.layers[0].effects] == ["glow", "levels", "hue"]
+    levels = c.layers[0].effects[1].bank.base("mix")
+    c.undo()
+    assert c.layers[0].effects[2].bank.base("mix") == hue0 and c.layers[0].effects[1].bank.base("mix") == levels
+
+
+def test_an_undo_step_whose_target_is_gone_is_skipped_not_lost_with_an_error():
+    c = comp()
+    do(c, cmd="set", path="layer/0/opacity", value=0.4)
+    c._undo.append((("control", "layer/0/fx/7/mix"), dict(base=0.1, drivers=[])))   # a step that points at nothing
+    assert c.undo() is True                               # dropped, and the step under it is the one taken back
+    assert c.layers[0].bank.base("opacity") == 1.0 and c._undo == []

@@ -991,3 +991,116 @@ def test_kick_and_clap_together_fire_both_classes():
     assert hit_k >= 0.8 * len(claps), (hit_k, len(claps))
     assert hit_s >= 0.8 * len(claps), (hit_s, len(claps))
     assert len(sd) <= len(claps) + 1                                  # no snare on the kick-only beats
+
+
+# ---- review 2026-12-10 A-1: the sound library's "data discontinuity" warnings are counted, not printed -------------
+import warnings  # noqa: E402
+
+FAKE_SOUNDCARD = '''
+import warnings
+
+
+class SoundcardRuntimeWarning(RuntimeWarning):
+    pass
+
+
+warnings.simplefilter('always', SoundcardRuntimeWarning)      # what the real library does when it is imported
+
+
+def glitch():
+    warnings.warn("data discontinuity in recording", SoundcardRuntimeWarning)
+
+
+def other():
+    warnings.warn("something else", SoundcardRuntimeWarning)
+'''
+
+
+@pytest.fixture
+def fake_soundcard(tmp_path, monkeypatch):
+    """A stand-in `soundcard` package (no device is ever opened), imported fresh, inside a private warnings state.
+    `shown` collects what would have been printed on the console."""
+    (tmp_path / "soundcard").mkdir()
+    (tmp_path / "soundcard" / "__init__.py").write_text(FAKE_SOUNDCARD, encoding="utf-8")
+    for name in [m for m in sys.modules if m == "soundcard" or m.startswith("soundcard.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    shown = []
+    with warnings.catch_warnings():
+        warnings.resetwarnings()
+        warnings.showwarning = lambda message, category, *a, **k: shown.append((str(message), category))
+        yield shown
+    sys.modules.pop("soundcard", None)
+
+
+def test_capture_glitches_are_counted_and_never_reach_the_console(fake_soundcard):
+    from stage import audio
+    sc = audio._import_soundcard()
+    assert sc.__file__ and "site-packages" not in sc.__file__               # the stand-in, not the real library
+    n0 = audio.discontinuities()
+    for _ in range(5):
+        sc.glitch()
+    assert fake_soundcard == [] and audio.discontinuities() == n0 + 5
+
+
+def test_other_warnings_still_show(fake_soundcard):
+    from stage import audio
+    sc = audio._import_soundcard()
+    n0 = audio.discontinuities()
+    sc.other()                                                              # the library's, but not a glitch
+    warnings.warn("unrelated", UserWarning)
+    assert [m for m, _ in fake_soundcard] == ["something else", "unrelated"] and audio.discontinuities() == n0
+
+
+def test_opening_the_device_list_later_changes_nothing(fake_soundcard):
+    """The old filter was put in front again by every later import (the input picker), so whether the console was
+    quiet depended on what had been clicked."""
+    from stage import audio, audio_input
+    sc = audio._import_soundcard()
+    n_filters = len(warnings.filters)
+    n0 = audio.discontinuities()
+    for _ in range(3):
+        assert audio_input._sc() is sc and audio._import_soundcard() is sc
+        sc.glitch()
+    assert fake_soundcard == [] and audio.discontinuities() == n0 + 3
+    assert len(warnings.filters) == n_filters                               # nothing piles up
+
+
+def test_the_default_capture_counts_glitches_of_a_fake_device(fake_soundcard):
+    from stage import audio
+    sc = audio._import_soundcard()
+    stop = threading.Event()
+    opened = {}
+
+    class Rec:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def record(self, numframes):
+            opened["numframes"] = numframes
+            sc.glitch()
+            return np.zeros((numframes, 2), np.float32)
+
+    class Mic:
+        def recorder(self, **kw):
+            opened.update(kw)
+            return Rec()
+
+    class Spk:
+        name = "Fake Speakers"
+    sc.default_speaker = lambda: Spk()
+    sc.all_speakers = lambda: [Spk()]
+    sc.get_microphone = lambda id, include_loopback: Mic()
+    fed = []
+
+    def feed(block):
+        fed.append(len(block))
+        if len(fed) == 4:
+            stop.set()
+    n0 = audio.discontinuities()
+    audio._default_capture(None, stop, feed, 48000, sc=sc)
+    assert fed == [512] * 4 and audio.discontinuities() == n0 + 4 and fake_soundcard == []
+    assert opened["numframes"] == 512 and opened["blocksize"] == 512         # the device buffer is as it was

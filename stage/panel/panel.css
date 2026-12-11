@@ -18,7 +18,8 @@ p { margin: 0; }
 
 /* banner and toasts */
 .banner { position: sticky; top: 0; z-index: 50; background: #5a1f1f; color: #ffe0e0; text-align: center; padding: 10px; font-weight: 700; }
-.toasts { position: fixed; right: 10px; bottom: 10px; z-index: 60; display: flex; flex-direction: column; gap: 6px; max-width: min(420px, calc(100vw - 20px)); }
+.banner .btn { margin-left: 12px; min-height: 32px; }
+.toasts { position: fixed; right: 10px; bottom: 10px; z-index: 96; display: flex; flex-direction: column; gap: 6px; max-width: min(420px, calc(100vw - 20px)); }
 .toast { display: flex; align-items: center; gap: 8px; background: #2a1d1d; border: 1px solid var(--danger); border-radius: 6px; padding: 8px 10px; }
 .toast-text { flex: 1; word-break: break-word; }
 
@@ -486,3 +487,15 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
   box-shadow: 0 0 10px rgba(120, 80, 255, .35); }
 @media (min-width: 1400px) { #app .gridwrap { padding-right: 52px; } }
 @media (max-width: 1399px) { .brand { display: none; } }   /* small screens: every pixel for the show */
+
+/* the co-pilot's idea on the PREVIEW monitor (copilot.js): at the bottom of the picture, under the darkness warning at the top */
+.cp-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; padding: 4px 6px;
+  background: rgba(10, 40, 80, .94); color: #fff; font-size: 11.5px; line-height: 1.25; border-top: 2px solid var(--blue); }
+.cp-bar[hidden] { display: none; }
+.cp-bar[data-state="ghost"] { background: rgba(30, 34, 44, .92); border-top-style: dashed; }
+.cp-bar .cpb-words { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.cp-bar .cpb-text { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-bar .cpb-why { opacity: .85; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-bar .cpb-acts { display: flex; gap: 4px; flex: none; margin-left: auto; }
+.cp-bar .btn { min-height: 0; height: auto; padding: 1px 7px; font-size: 11px; line-height: 1.4; }
+.cp-bar .cpb-take { background: var(--blue); border-color: var(--blue); color: #06121f; font-weight: 700; }

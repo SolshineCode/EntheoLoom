@@ -26,7 +26,7 @@ Target names (the text a binding holds):
   continuous: any control path the model accepts (`layer/2/opacity`, `comp/master`, `clip/0/1/2/fx/0/amount`),
               the relative paths `selected_layer/...` and `selected_clip/...` (they follow the selection),
               and `macro:<0-7>` (the same as `comp/macro<n>`);
-  actions:    go cancel tap resync nudge+ nudge- blackout undo redo rec adjust_toggle deck_next deck_prev
+  actions:    go cancel tap resync nudge+ nudge- blackout undo redo rec adjust_toggle deck_next deck_prev copilot_skip copilot_next
               cue_column:<n> launch_cell:<layer>:<column> stop_layer:<n> select_layer:<n> deck:<n> grid_pad:<n>
               (`grid_pad:<n>` is the n-th cell of the current deck, row by row; the generic default uses it).
 """
@@ -630,7 +630,7 @@ _PATHS = (re.compile(r"comp/[a-z][a-z0-9_]{0,31}"), re.compile(r"layer/" + _IDX 
           re.compile(r"selected_layer/" + _REST), re.compile(r"selected_clip/" + _REST))
 _N = r"(?:0|[1-9][0-9]?)"
 _ACTIONS = ("go", "cancel", "tap", "resync", "nudge+", "nudge-", "blackout", "undo", "redo", "rec", "adjust_toggle",
-            "deck_next", "deck_prev")
+            "deck_next", "deck_prev", "copilot_skip", "copilot_next")
 _ACTION_RES = (re.compile(r"cue_column:" + _N), re.compile(r"launch_cell:" + _N + ":" + _N), re.compile(r"stop_layer:" + _N),
                re.compile(r"select_layer:" + _N), re.compile(r"deck:" + _N), re.compile(r"grid_pad:(?:0|[1-9][0-9]{0,2})"))
 _MACRO = re.compile(r"macro:[0-7]")
@@ -668,7 +668,8 @@ def target_label(t):
     m = re.fullmatch(r"launch_cell:(\d+):(\d+)", t)
     if m:
         return f"Clip: layer {int(m.group(1)) + 1}, column {int(m.group(2)) + 1}"
-    return {"go": "GO", "cancel": "CANCEL", "tap": "TAP", "blackout": "BLACKOUT"}.get(t, t)
+    return {"go": "GO", "cancel": "CANCEL", "tap": "TAP", "blackout": "BLACKOUT", "copilot_skip": "Co-pilot: skip",
+            "copilot_next": "Co-pilot: next idea"}.get(t, t)
 
 
 # ================================================================== bindings
@@ -1604,7 +1605,7 @@ class MidiControl:
             return None
         if target == "go":
             return self._emit(emit, dict(cmd="go", **u))
-        if target in ("cancel", "tap", "resync", "undo", "redo"):
+        if target in ("cancel", "tap", "resync", "undo", "redo", "copilot_skip", "copilot_next"):
             return self._emit(emit, dict(cmd=target))
         if target == "rec":
             return self._emit(emit, dict(cmd="rec", op="toggle"))

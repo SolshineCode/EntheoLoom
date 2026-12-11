@@ -1,5 +1,6 @@
 """stage.showpilot: the Full show autopilot. Energy model, scene choice, bar-grid timing, operator hand-back, safety, the
 engine command and live packet, and every emitted command run through the real engine. No AI service is ever called."""
+import collections
 import json
 import math
 import sys
@@ -329,6 +330,84 @@ def test_low_energy_prefers_calm_clips_and_coherent_ones():
     assert picks["wild"] >= 17, picks
 
 
+# ================================================================ vocals and the room (hints from stage.voice / stage.roomsense)
+
+def sung(beat, level=0.8, on=1.0):
+    return dict(level=level, kick_n=float(math.floor(beat) + 1), voice_on=on, voice=0.9 * on)
+
+
+def test_vocal_flag_follows_the_voice_gate_with_a_little_memory_and_is_in_the_packet():
+    s = Sim(pilot(scene_bars=8), state(PREPARED, playing={"0": 0, "1": 0}))
+    s.run(1)
+    assert s.p.vocal is False and s.p.packet()["vocal"] is False          # no voice keys at all (an older analyzer)
+    s.run(0.25, audio=sung)                                               # one sung beat is not yet "vocals"
+    assert s.p.vocal is False
+    s.run(0.5, audio=sung)
+    assert s.p.vocal is True and s.p.packet()["vocal"] is True
+    s.run(0.5, audio=loud)                                                # a two-beat breath: still vocals
+    assert s.p.vocal is True
+    s.run(1, audio=loud)
+    assert s.p.vocal is False
+    s.run(1, audio=lambda b: sung(b, on=1.0 if (b * 8) % 8 < 3 else 0.0)) # the gate open for under half of each beat
+    assert s.p.vocal is False
+    s.p.configure(dict(cmd="showpilot", on=False))
+    assert s.p.packet()["vocal"] is False
+
+
+def test_vocals_make_scene_changes_calmer_and_less_busy():
+    cells = [(l, 0, f"clip-{l}", "flow") for l in range(4)]              # one column: the pilot composes from single cells
+
+    def run(audio):
+        s = Sim(pilot(scene_bars=4, style="peak", layers=[0, 1, 2, 3], seed=3), state(cells, playing={"0": 0}))
+        s.run(4, audio=audio)
+        return s
+    plain, vocal = run(loud), run(sung)
+    assert len(plain.scenes()[0][1]) == 3 and len(vocal.scenes()[0][1]) == 2        # one layer fewer under a singer
+    assert "vocals" in vocal.p.reason and "vocals" not in plain.p.reason
+    calm = [(0, c, f"calm{c}", "calm water slow") for c in range(3)]
+    wild = [(0, c, f"wild{c}", "fire strobe neon") for c in range(3, 6)]
+    picks = {}
+    for name, audio in (("plain", lambda b: sung(b, 0.45, 0.0)), ("vocal", lambda b: sung(b, 0.45, 1.0))):
+        picks[name] = 0
+        for seed in range(40):
+            s = Sim(pilot(scene_bars=4, style="flow", seed=seed), state(calm + wild, playing={"0": 0}))
+            s.run(4, audio=audio)
+            picks[name] += column(s.scenes()[0]) < 3
+    assert picks["vocal"] > picks["plain"], picks                                    # the calm clips win more often
+
+
+def test_a_drop_is_not_softened_by_vocals():
+    s = Sim(pilot(scene_bars=16, style="peak", layers=[0, 1, 2, 3]), state([(l, 0, f"clip-{l}", "flow") for l in range(4)],
+                                                                         playing={"0": 0}))
+    s.p.vocal, s.p.energy.energy = True, 0.9
+    out = s.p._scene(s.st, True)
+    assert len([c for c in out if c["cmd"] in ("cue_only", "cue_cell")]) == 4 and "vocals" not in s.p.reason
+
+
+def test_crowd_energy_is_blended_with_a_small_weight_only_while_a_camera_runs():
+    def energy(extra):
+        p = pilot()
+        s = Sim(p, state(PREPARED, playing={"0": 0, "1": 0}))
+        s.run(6, audio=lambda b: dict(dict(level=0.3, kick_n=0.0), **extra))
+        return p.energy.energy
+    base = energy({})
+    assert energy({"room_on": 0.0, "room.crowd": 1.0}) == base            # no camera: the crowd number is ignored
+    assert energy({"room.crowd": 1.0}) == base
+    lively = energy({"room_on": 1.0, "room.crowd": 1.0})
+    still = energy({"room_on": 1.0, "room.crowd": 0.0})
+    assert lively == pytest.approx(base + 0.65 * sp.CROWD_WEIGHT * (1.0 - 0.3), abs=0.01)
+    assert still == pytest.approx(base - 0.65 * sp.CROWD_WEIGHT * 0.3, abs=0.01)
+    assert 0.0 < sp.CROWD_WEIGHT <= 0.25 and energy({"room_on": 1.0, "room.crowd": float("nan")}) == still
+
+
+def test_runs_with_vocals_and_a_room_are_repeatable():
+    def run():
+        s = Sim(pilot(scene_bars=4, seed=5), state(PREPARED, playing={"0": 0, "1": 0}))
+        s.run(16, audio=lambda b: dict(sung(b, on=1.0 if (b // 8) % 2 else 0.0), **{"room_on": 1.0, "room.crowd": 0.5}))
+        return s.log
+    assert run() == run()
+
+
 def test_coherence_with_what_plays():
     cells = [(0, 0, "a", "ocean waves"), (1, 0, "b", "ocean water"), (1, 1, "c", "city lights"), (1, 2, "d", "ocean blue")]
     ocean = 0
@@ -576,6 +655,23 @@ def test_engine_operator_command_pauses_but_select_does_not(env):
     assert env.live()["showpilot"]["paused_by_operator"] is False
 
 
+def test_engine_recording_start_and_stop_do_not_pause_the_full_show(env):
+    fill(env)
+    got = []
+    env.recorder_command = got.append
+    env.submit(dict(cmd="showpilot", on=True, scene_bars=4, resume_after_bars=0))
+    run(env, 3.0)
+    ops = env.live()["operator_commands"]
+    env.submit(dict(cmd="rec", op="start"))
+    run(env, 1.0)
+    env.submit(dict(cmd="rec", op="stop"))
+    run(env, 1.0)
+    assert [c["op"] for c in got] == ["start", "stop"]
+    assert env.live()["showpilot"]["paused_by_operator"] is False
+    assert env.live()["operator_commands"] == ops + 2          # the live packet's counter is unchanged in meaning
+    assert "rec" in se.PILOT_NOT_OPERATOR
+
+
 def test_engine_bad_showpilot_command_is_reported(env):
     env.submit(dict(cmd="showpilot", on=True, style="loud"))
     run(env, 0.1)
@@ -753,3 +849,369 @@ def test_model_apply_without_undo_leaves_history_and_redo_alone():
     c.apply(dict(cmd="set", path="layer/1/opacity", value=0.7), undo=False)
     assert len(c._undo) == n_undo and len(c._redo) == n_redo       # a pilot move neither records nor drops the redo
     assert c.layers[1].bank.base("opacity") == 0.7
+
+
+# ================================================================ scenes nobody could see, and silence (the overnight run of 2026-12-09)
+
+def lay(**kw):
+    return dict(dict(fx=False, ignore=False, opacity=1.0, effects=[]), **kw)
+
+
+DARK_LAYER = dict(opacity=0.0, opacity_max=0.0)                           # can never show (0 x a scale driver, or bypassed)
+ACCENT = dict(opacity=0.0, opacity_max=1.0, opens_with=["low"])           # dark until the bass opens it
+# columns 0..3: 0, 1 and 3 have clips on the two normal layers; column 2 has one clip, on layer 2 only
+THREE_PLUS_ONE = [(l, c, f"clip-{l}-{c}", f"Clip {l} {c}") for c in (0, 1, 3) for l in (0, 1)] + [(2, 2, "lonely", "Lonely")]
+
+
+def chill(beat):
+    """A quiet intro: soft pads with some bass, no kick."""
+    return dict(level=0.15, low=0.5, kick_n=0.0, silence=0.0)
+
+
+def chill_no_bass(beat):
+    return dict(level=0.15, low=0.0, kick_n=0.0, silence=0.0)
+
+
+def silent(beat):
+    return dict(level=0.0, low=0.0, kick_n=0.0, silence=1.0)
+
+
+def test_a_column_whose_only_clip_is_on_a_layer_that_cannot_show_is_never_chosen():
+    for extra in (DARK_LAYER, dict(hidden=True)):
+        lays = [lay(), lay(), lay(**extra)]
+        s = Sim(pilot(scene_bars=4), state(THREE_PLUS_ONE, lays=lays, playing={"0": 0, "1": 0}))
+        s.run(96)
+        cols = [column(x) for x in s.scenes()]
+        assert len(cols) >= 20 and 2 not in cols and {0, 1, 3} <= set(cols), cols
+
+
+def test_a_sound_opened_layer_alone_is_for_quiet_music_only():
+    lays = [lay(), lay(), lay(**ACCENT)]
+    s = Sim(pilot(scene_bars=4), state(THREE_PLUS_ONE, lays=lays, playing={"0": 0, "1": 0}))
+    s.run(96)                                                             # loud, kick on every beat
+    assert 2 not in [column(x) for x in s.scenes()]
+    n = len(s.scenes())
+    s.run(96, audio=chill)                                                # a chill part with bass: now it is welcome
+    later = [column(x) for x in s.scenes()[n + 2:]]
+    assert 2 in later and len(set(later)) >= 3, later                     # used, and not the only thing shown
+    s2 = Sim(pilot(scene_bars=4), state(THREE_PLUS_ONE, lays=lays, playing={"0": 0, "1": 0}))
+    s2.run(96, audio=chill_no_bass)                                       # quiet, but nothing would open the layer
+    assert 2 not in [column(x) for x in s2.scenes()]
+
+
+def test_a_drop_never_lands_on_a_sound_opened_layer_alone():
+    lays = [lay(), lay(), lay(**ACCENT)]
+    for seed in range(6):
+        s = Sim(pilot(scene_bars=8, seed=seed), state(THREE_PLUS_ONE, lays=lays, playing={"0": 0, "1": 0}))
+        s.run(12, audio=chill)
+        s.run(12)                                                         # the kick comes in: a drop
+        drops = [cmds for b, cmds in s.log if any(c["cmd"] == "go" for c in cmds) and b >= 48]
+        assert drops
+        assert all(not any(c["cmd"] == "cue_column" and c["column"] == 2 for c in cmds) for cmds in drops)
+
+
+def test_when_nothing_would_show_it_says_so_and_launches_nothing():
+    lays = [lay(**DARK_LAYER), lay(hidden=True)]
+    s = Sim(pilot(scene_bars=4), state(PREPARED, lays=lays))
+    s.run(12)
+    assert not s.gos()
+    assert "would show" in s.p.reason and s.p.packet()["scenes"] == 0
+
+
+def test_in_silence_scenes_change_slowly_and_it_says_so():
+    s = Sim(pilot(scene_bars=4), state(PREPARED, playing={"0": 0, "1": 0}))
+    s.run(16)
+    n = len(s.scenes())
+    assert n >= 3 and s.p.packet()["quiet"] is False
+    s.run(4, audio=silent)                                                # the first silent bars: nothing is decided yet
+    s.run(64, audio=silent)
+    quiet_scenes = len(s.scenes()) - n
+    assert 1 <= quiet_scenes <= 6, quiet_scenes                          # 64 bars at 4 bars a scene would be 16
+    pk = s.p.packet()
+    assert pk["quiet"] is True and "no sound" in pk["reason"].lower()
+    k = len(s.scenes())
+    s.run(3)                                                              # the music is back: a scene within two bars
+    assert len(s.scenes()) > k and s.p.packet()["quiet"] is False
+
+
+def test_in_silence_a_sound_opened_layer_alone_is_not_chosen():
+    lays = [lay(), lay(), lay(**ACCENT)]
+    s = Sim(pilot(scene_bars=4), state(THREE_PLUS_ONE, lays=lays, playing={"0": 0, "1": 0}))
+    s.run(8, audio=chill)
+    n = len(s.scenes())
+    s.run(200, audio=silent)
+    assert 2 not in [column(x) for x in s.scenes()[n + 1:]]
+
+
+def test_engine_tells_the_pilot_which_layers_can_show(env):
+    eng = env
+    fill(eng, cols=2, layers_=4)
+    eng.submit(dict(cmd="set", path="layer/1/opacity", value=0.0))
+    eng.submit(dict(cmd="driver_add", path="layer/1/opacity", spec=dict(kind="audio", source="low", mode="scale", depth=1.0)))
+    eng.submit(dict(cmd="set", path="layer/2/opacity", value=0.0))
+    eng.submit(dict(cmd="driver_add", path="layer/2/opacity", spec=dict(kind="audio", source="low", mode="add", amount=0.8)))
+    eng.submit(dict(cmd="layer_set", layer=3, bypass=True))
+    run(eng, 0.2)
+    assert eng.live()["errors"] == [], eng.live()["errors"]
+    ls = eng._showpilot_state()["layers"]
+    assert ls[0]["hidden"] is False and ls[0]["opacity_max"] > 0.5 and ls[0]["opens_with"] == []
+    assert ls[1]["opacity_max"] == 0.0                                    # 0 times anything is 0: it can never show
+    assert ls[2]["opacity"] == 0.0 and ls[2]["opacity_max"] >= 0.79 and ls[2]["opens_with"] == ["low"]
+    assert ls[3]["hidden"] is True
+    eng.submit(dict(cmd="layer_set", layer=3, bypass=False))
+    eng.submit(dict(cmd="layer_set", layer=0, solo=True))
+    run(eng, 0.2)
+    ls = eng._showpilot_state()["layers"]
+    assert ls[0]["hidden"] is False and ls[3]["hidden"] is True          # soloed out
+    eng.submit(dict(cmd="layer_set", layer=0, solo=False))
+    eng.submit(dict(cmd="layer_set", layer=0, side="a"))
+    eng.submit(dict(cmd="set", path="comp/crossfade", value=1.0))
+    run(eng, 0.2)
+    ls = eng._showpilot_state()["layers"]
+    assert ls[0]["hidden"] is True and ls[3]["hidden"] is False          # side A with the crossfader at B
+
+
+# ================================================================ review 2026-12-10: the clock, homes, hand-back, drops
+
+def test_a_beat_that_jumps_backwards_replans_scenes_and_breathing_within_a_bar():
+    s = Sim(pilot(scene_bars=4, style="peak"), state(PREPARED))
+    s.run(40)
+    gos, sets = len(s.gos()), sum(1 for c in all_cmds(s) if c["cmd"] == "set")
+    s.k = 0                                                # a clock resync, MIDI Start or Link join: beat 0 again
+    s.run(1)
+    assert s.p.packet()["next_change_in_bars"] <= 4
+    s.run(8)
+    assert len(s.gos()) - gos >= 2                         # scenes again, on the new time line
+    assert sum(1 for c in all_cmds(s) if c["cmd"] == "set") > sets      # and it breathes again
+
+
+def test_a_beat_that_jumps_backwards_restarts_the_quiet_count_of_a_pause():
+    s = Sim(pilot(scene_bars=4, resume_after_bars=8), state(PREPARED))
+    s.run(40)
+    s.ops += 1
+    s.run(1)
+    assert s.p.paused
+    s.k = 0
+    s.run(7)
+    assert s.p.paused
+    s.run(3)
+    assert not s.p.paused                                  # 8 bars on the new time line, not 40
+
+
+def test_pause_and_resume_never_ratchet_the_breathing_values_down():
+    lays = layers(1)
+    lays[0]["effects"] = [dict(kind="glow", enabled=True, mix=1.0)]
+    s = Sim(pilot(scene_bars=8, style="peak", resume_after_bars=8), state([(0, 0, "a", "a"), (0, 1, "b", "b")], lays=lays, n=1))
+    for _ in range(10):
+        s.run(16)
+        s.ops += 1                                         # a touch on something else: pause, then it resumes by itself
+        s.run(9)
+    for c in all_cmds(s):
+        if c["cmd"] == "set":                              # always within the depth below the real home (1.0)
+            assert c["value"] >= (0.75 if c["path"].endswith("opacity") else 0.7) - 1e-9, c
+    s.apply(s.p.configure(dict(cmd="showpilot", on=False), s.st))
+    assert s.st["layers"][0]["opacity"] == 1.0 and s.st["layers"][0]["effects"][0]["mix"] == 1.0
+
+
+def breathing_down():
+    s = Sim(pilot(scene_bars=8, style="peak"), state([(0, 0, "a", "a"), (0, 1, "b", "b")], n=1))
+    for _ in range(64):
+        s.run(1)
+        if s.st["layers"][0]["opacity"] < 0.99:
+            return s
+    raise AssertionError("the pilot never moved the opacity")
+
+
+def test_switching_off_while_paused_puts_back_what_is_still_the_pilots():
+    s = breathing_down()
+    s.ops += 1
+    s.run(1)
+    assert s.p.paused and s.st["layers"][0]["opacity"] < 0.99          # a pause sends nothing: the value stays
+    assert s.p.held(s.st) == [("layer/0/opacity", 1.0)]
+    assert s.p.configure(dict(cmd="showpilot", on=False), s.st) == [dict(cmd="set", path="layer/0/opacity", value=1.0, g="showpilot")]
+
+
+def test_a_value_the_operator_moved_is_theirs_and_is_never_put_back():
+    s = breathing_down()
+    s.ops += 1
+    s.st["layers"][0]["opacity"] = 0.5                    # the operator's own fader move
+    s.run(1)
+    assert s.p.held(s.st) == []
+    assert s.p.configure(dict(cmd="showpilot", on=False), s.st) == []
+
+
+def test_a_value_changed_under_the_pilot_becomes_the_new_home():
+    s = breathing_down()
+    n = len(s.log)
+    s.st["layers"][0]["opacity"] = 0.7                    # the assistant set it: not an operator command, no pause
+    s.run(24)
+    vals = [c["value"] for _, cmds in s.log[n:] for c in cmds if c["cmd"] == "set"]
+    assert vals and all(sp.OPACITY_FLOOR <= v <= 0.7 for v in vals)
+    assert abs(vals[0] - 0.7) <= sp.STEP["peak"] + 1e-9   # it carries on from the real value, not from its memory
+    back = s.p.configure(dict(cmd="showpilot", on=False), s.st)
+    assert back in ([], [dict(cmd="set", path="layer/0/opacity", value=0.7, g="showpilot")])
+
+
+def test_a_removed_layer_never_moves_the_pilots_memory_onto_its_neighbour():
+    lays = [dict(fx=False, ignore=False, opacity=1.0, effects=[], uid=10), dict(fx=False, ignore=False, opacity=0.65, effects=[], uid=11)]
+    cells = [(l, c, f"c{l}{c}", "x") for l in range(2) for c in range(3)]
+    s = Sim(pilot(scene_bars=8, style="peak"), state(cells, lays=lays, n=2))
+    for _ in range(64):
+        s.run(1)
+        if s.st["layers"][0]["opacity"] < 0.99 and "1" in s.st["playing"]:
+            break
+    assert s.st["layers"][0]["opacity"] < 0.99
+    was = s.st["layers"][1]["opacity"]
+    # the assistant removes the top layer (not an operator command): layer uid 11 is index 0 now
+    s.st["layers"].pop(0)
+    s.st["cells"] = [[0, c[1], c[2], c[3]] for c in s.st["cells"] if c[0] == 1]
+    s.st["playing"] = {"0": s.st["playing"]["1"]}
+    n = len(s.log)
+    s.run(6)
+    sets = [c for _, cmds in s.log[n:] for c in cmds if c["cmd"] == "set"]
+    assert sets and all(c["path"] == "layer/0/opacity" and sp.OPACITY_FLOOR <= c["value"] <= 0.65 for c in sets), sets
+    assert abs(sets[0]["value"] - was) <= sp.STEP["peak"] + 1e-9
+    back = s.p.configure(dict(cmd="showpilot", on=False), s.st)
+    assert back in ([], [dict(cmd="set", path="layer/0/opacity", value=0.65, g="showpilot")])
+
+
+def test_a_setting_change_while_paused_does_not_hand_back_but_hand_back_does():
+    s = Sim(pilot(scene_bars=4, resume_after_bars=0), state(PREPARED))
+    s.run(2)
+    s.ops += 1
+    s.run(1)
+    assert s.p.paused
+    whole = dict(cmd="showpilot", on=True, style="calm", scene_bars=8, resume_after_bars=0, ai=False)   # what the panel sends for Style
+    s.p.configure(whole)
+    assert s.p.paused and s.p.style == "calm" and s.p.packet()["paused_by_operator"]
+    s.run(8)
+    assert s.p.paused and len(s.gos()) == 1
+    s.p.configure(dict(whole, resume=True))                # the panel's Hand back
+    assert not s.p.paused
+    with pytest.raises(ValueError):
+        s.p.configure(dict(cmd="showpilot", on=True, resume="yes"))
+
+
+def test_one_stray_kick_after_kick_free_bars_is_not_a_drop():
+    m = sp.EnergyModel()
+    drops = [m.feed_beat(0.12, 1 if k % 12 == 0 else 0)["drop"] for k in range(128)]
+    assert not any(drops)
+
+
+def test_kicks_that_really_come_back_at_the_same_level_are_a_drop_within_the_bar():
+    m = sp.EnergyModel()
+    feed(m, 16, 0.5, 1)
+    feed(m, 12, 0.5, 0)
+    assert any(m.feed_beat(0.5, 1)["drop"] for _ in range(4))
+
+
+def test_quiet_music_with_stray_kicks_keeps_calm_on_its_grid_without_cuts():
+    s = Sim(pilot(scene_bars=32, style="calm"), state(PREPARED, playing={"0": 0, "1": 0}))
+    s.run(128, audio=lambda b: dict(level=0.12, kick_n=float(math.floor(b / 12))))
+    assert len(s.gos()) <= 4 and all(c["transition"]["kind"] == "fade" for _, c in s.gos())
+
+
+def test_calm_keeps_a_fade_on_a_drop():
+    s = Sim(pilot(scene_bars=32, style="calm"), state(PREPARED, playing={"0": 0, "1": 0}))
+
+    def music(b):
+        br = math.floor(b / 4)
+        kick = not (6 <= br < 9)
+        return dict(level=0.7 if kick else 0.4, kick_n=float(math.floor(b) + 1 if kick else 25))
+    s.run(12, audio=music)
+    beat, c = s.gos()[0]
+    assert 36 <= beat < 40 and c["transition"]["kind"] == "fade" and s.p.reason.startswith("drop")
+
+
+def test_with_one_usable_clip_it_is_not_restarted_every_phrase():
+    s = Sim(pilot(scene_bars=4), state([(0, 0, "a", "a")], n=1))
+    s.run(21)
+    assert len(s.gos()) == 1 and s.p.packet()["scenes"] == 1
+    assert "already plays" in s.p.reason
+    s.st["playing"] = {}                                   # something stopped it: the next line brings it back
+    s.run(5)
+    assert len(s.gos()) == 2
+
+
+def test_no_prepared_column_is_starved_for_a_whole_set():
+    tags = [["fire", "neon"], ["strobe", "laser"], ["rave", "techno"], ["glitch", "fast"], ["party", "bright"],
+            ["calm", "water"], ["slow", "mist"], ["ocean", "soft"], ["dream", "clouds"], ["forest", "night"]]
+    lib = [dict(id=f"k{c}", tags=tags[c], palette=["#336699"], name=f"k{c}") for c in range(10)]
+    cells = [(0, c, f"k{c}", f"k{c}") for c in range(10)]
+    s = Sim(pilot(scene_bars=4, style="peak"), state(cells, n=1, columns=10, library=lib))
+    s.run(4 * 200)
+    plays = collections.Counter(k[1] for k in s.scenes())
+    assert set(plays) == set(range(10)), plays
+    assert sum(plays[c] for c in range(5)) > sum(plays[c] for c in range(5, 10))      # the fit still decides most of the time
+
+
+# ---- the same through the engine
+
+def test_engine_a_resync_that_is_not_the_operators_never_freezes_the_full_show(env):
+    fill(env)
+    env.submit(dict(cmd="showpilot", on=True, style="peak", scene_bars=4))
+    run(env, 24.0)                                         # 12 bars
+    n = env.live()["showpilot"]["scenes"]
+    env.submit(dict(cmd="resync"), source="assistant")     # as MIDI Start or a Link join: beat 0, no pause
+    run(env, 0.5)
+    pk = env.live()["showpilot"]
+    assert pk["paused_by_operator"] is False and pk["next_change_in_bars"] <= 4
+    run(env, 16.0)
+    assert env.live()["showpilot"]["scenes"] >= n + 2
+
+
+def test_engine_breathing_is_never_what_a_save_or_the_autosave_holds_and_never_makes_the_show_dirty(env):
+    fill(env, cols=2, layers_=1)
+    env.submit(dict(cmd="show_save", name="clean"))
+    run(env, 0.2)
+    env.submit(dict(cmd="showpilot", on=True, scene_bars=8, style="peak"))
+    for _ in range(40):
+        run(env, 1.0)
+        if env.live()["values"]["layer/0/opacity"] < 0.99:
+            break
+    assert env.live()["values"]["layer/0/opacity"] < 0.99
+    assert env.live()["show"]["dirty"] is False            # its small moves are not edits of the show
+    env._autosave()
+    env.submit(dict(cmd="show_save", name="mid breath"))   # Save pauses it; the file must hold the real value
+    run(env, 0.2)
+    env.flush()
+    for f in (env.state_dir / "shows" / "mid-breath.json", env.state_dir / "autosave.json"):
+        assert json.loads(f.read_text("utf-8"))["layers"][0]["params"]["opacity"]["base"] == 1.0, f.name
+    assert env.live()["showpilot"]["paused_by_operator"] is True
+    env.submit(dict(cmd="showpilot", on=False))           # off while paused: what is still its own goes home
+    run(env, 0.2)
+    assert env.live()["values"]["layer/0/opacity"] == 1.0 and env.live()["show"]["dirty"] is False
+
+
+def test_engine_state_names_layers_and_effects_by_identity(env):
+    fill(env)
+    env.submit(dict(cmd="fx_add", target="layer/1", type="blur"))
+    run(env, 0.1)
+    st = env._showpilot_state()
+    assert [l["uid"] for l in st["layers"]] == [l.uid for l in env.comp.layers]
+    assert st["layers"][1]["effects"][0]["key"] == id(env.comp.layers[1].effects[0])
+
+
+def test_engine_midi_copilot_and_rec_buttons_do_not_pause_the_full_show(env):
+    n = env._pilot_ops
+    for name in ("copilot_skip", "copilot_next", "select"):
+        env._midi_emit(dict(cmd=name))
+    assert env._pilot_ops == n
+    env._midi_emit(dict(cmd="set", path="layer/0/opacity", value=0.9))
+    assert env._pilot_ops == n + 1
+
+
+def test_engine_the_full_show_is_not_the_operators_hand_on_the_timeline(env):
+    fill(env)
+    env.submit(dict(cmd="tl_play"))
+    run(env, 0.2)
+    assert env.player.playing
+    touched = []
+    env.player.touched = lambda path, layer=None: touched.append(path)
+    env.submit(dict(cmd="showpilot", on=True, scene_bars=4, style="peak"))
+    run(env, 16.0)
+    assert env.live()["showpilot"]["scenes"] >= 2 and env.live()["showpilot"]["paused_by_operator"] is False
+    assert touched == [] and env._tl_hand == set()        # its launches and small moves take no lane from the automation
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.9))      # the operator's own hand still does
+    run(env, 0.1)
+    assert touched == ["layer/0/opacity"]

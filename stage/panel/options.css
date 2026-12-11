@@ -32,10 +32,16 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .btn.autopilot { display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.05; font-size: 11px; font-weight: 800; padding: 0 6px; min-width: 52px; }
 .btn.autopilot.on { background: var(--orange); border-color: var(--orange); color: #1a1205; }
 /* FULL SHOW, the second autopilot mode: orange while it plays the set, outlined while you have taken the controls */
-/* the two modes share the room of one button: AUTO PILOT on top, FULL SHOW below */
-.apstack { display: flex; flex-direction: column; gap: 2px; height: 40px; }
-.apstack .btn.autopilot { flex-direction: row; gap: 3px; min-height: 0; height: 19px; min-width: 0; padding: 0 4px; font-size: 10px; line-height: 1; }
+/* the three modes sit side by side, each a full-height button (a touch target): AUTO PILOT, FULL SHOW, CO-PILOT */
+.apstack { display: flex; gap: 2px; }
+.apstack .btn.autopilot { height: 40px; min-width: 40px; padding: 0 2px; font-size: 10px; }
+/* their room (about 70 px more than one button) comes from the phrase meter and, on a narrow screen, from the deck buttons and the gaps */
+@media (max-width: 1500px) { #midbar .phrase { grid-template-columns: repeat(16, 8px); } }
 .btn.showpilot.paused { border-color: var(--orange); color: var(--orange); }
+/* CO-PILOT next to them (copilot.js): blue like PREVIEW, since it only ever cues, with a white underline while an idea is shown */
+.btn.copilot.on { background: var(--blue); border-color: var(--blue); color: #06121f; }
+.btn.copilot.idea { box-shadow: inset 0 -3px 0 #fff; }
+.cp-keys { margin: 0; font-size: 11px; }
 .sp-pop { width: min(344px, calc(100vw - 32px)); }
 .sp-pop { display: grid; gap: 8px; box-sizing: border-box; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -52,9 +58,12 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .menu-group.colunit .btn { min-height: 34px; padding: 0 8px; }
 /* the middle bar keeps two rows at 1280 x 720 with AUTOPILOT and PAUSE added: a little less air between its items */
 @media (max-width: 1400px) {
-  #midbar { column-gap: 6px; }
+  #midbar { column-gap: 5px; }
   #midbar .tempo small { display: none; }
-  #midbar .phrase { grid-template-columns: repeat(16, 7px); gap: 1px; }
+  #midbar .phrase { grid-template-columns: repeat(16, 5px); gap: 1px; }
+  #midbar .decks .btn.tab { padding: 0 8px; }
+  #midbar .decks .btn.sq { width: 40px; min-width: 40px; }
+  #midbar .decks .btn.sq.wide { width: auto; min-width: 48px; }
   #midbar .tapgrp .btn.sq { width: 40px; min-width: 40px; }
 }
 /* the blend picker (blend_pick.js): a swatch button beside the grouped list, and a popover of swatches */

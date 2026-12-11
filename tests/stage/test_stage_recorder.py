@@ -1356,3 +1356,273 @@ def test_recorder_recover_on_startup_cannot_be_steered_outside(tmp_path, monkeyp
         r.close()
     assert written and all(w.resolve().parent == folder.resolve() for w in written)
     assert not (tmp_path.parent / "startup_pwned.mp4").exists() and not (tmp_path / "startup_pwned.mp4").exists()
+
+
+# ----------------------------------------------------------------------------- review 2026-12-10: finish, recovery, exit
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+real_ffmpeg = pytest.mark.skipif(not (FFMPEG and FFPROBE and Path(FFMPEG).parent == Path(FFPROBE).parent),
+                                 reason="needs ffmpeg with ffprobe beside it")
+
+
+def real_parts(tmp_path, seconds=2, **meta):
+    """A small real take made with ffmpeg in the test's own folder: fragmented H.264 + raw PCM, as the recorder leaves it."""
+    parts = tmp_path / "recordings" / ".parts" / "stage_20261210_000000"
+    parts.mkdir(parents=True)
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=120)
+    subprocess.run([FFMPEG, "-y", "-f", "lavfi", "-i", f"testsrc=s=64x40:r=30:d={seconds}", "-c:v", "libx264", "-pix_fmt",
+                    "yuv420p", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", str(parts / "video.mp4")], **quiet)
+    subprocess.run([FFMPEG, "-y", "-f", "lavfi", "-i", f"sine=f=440:d={seconds}", "-f", "s16le", "-ar", "48000", "-ac", "2",
+                    str(parts / "audio.pcm")], **quiet)
+    d = dict(name=parts.name + ".mp4", audio=True, fps=30, frames=30 * seconds, sealed=True)
+    d.update(meta)
+    (parts / "meta.json").write_text(json.dumps(d), encoding="utf-8")
+    return parts
+
+
+def test_the_stop_time_mux_uses_the_fast_aac_coder():
+    cmd = rec.mux_cmd("ffmpeg", "v.mp4", "a.pcm", "o.mp4")
+    i = cmd.index("-c:a")
+    assert cmd[i:i + 2] == ["-c:a", "aac"] and cmd[cmd.index("-aac_coder") + 1] == "fast"
+    assert cmd.index("-aac_coder") > i and cmd[cmd.index("-b:a") + 1] == "192k" and cmd[cmd.index("-c:v") + 1] == "copy"
+    assert "-aac_coder" not in rec.mux_cmd("ffmpeg", "v.mp4", None, "o.mp4")          # no audio: nothing to encode
+
+
+@real_ffmpeg
+def test_a_real_take_is_muxed_checked_and_only_then_are_the_parts_removed(tmp_path):
+    parts = real_parts(tmp_path)
+    st, msg, secs = rec.finalize_parts(parts, FFMPEG, log=lambda *a: None)
+    out = tmp_path / "recordings" / "stage_20261210_000000.mp4"
+    assert st == "ok" and secs == pytest.approx(2.0) and not parts.exists(), msg
+    ok, dur = rec.probe_duration(FFMPEG, out)
+    assert ok and dur == pytest.approx(2.0, abs=0.1)
+    streams = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(out)],
+                             capture_output=True, text=True, timeout=60).stdout.split()
+    assert sorted(streams) == ["aac", "h264"]
+    assert not list((tmp_path / "recordings").glob("*.muxing.mp4"))
+
+
+@real_ffmpeg
+def test_a_finished_file_of_the_wrong_length_is_not_published_and_the_parts_stay(tmp_path):
+    """meta.json says 10 s, the video holds 2 s (the encoder lost its end): the MP4 is not what was recorded."""
+    parts = real_parts(tmp_path, frames=300)
+    lines = []
+    st, msg, _ = rec.finalize_parts(parts, FFMPEG, log=lines.append)
+    assert st == "failed" and "kept" in msg
+    assert (parts / "video.mp4").exists() and (parts / "audio.pcm").exists()
+    assert not list((tmp_path / "recordings").glob("*.mp4"))                         # neither the file nor a temp file
+    assert any("2.0 s" in ln and "10.0 s" in ln for ln in lines), lines
+    assert not (parts / rec.LOCK_NAME).exists()
+
+
+def test_probe_duration_without_ffprobe_says_it_cannot_tell(tmp_path):
+    (tmp_path / "x.mp4").write_bytes(b"\0" * 10)
+    assert rec.probe_duration("ffmpeg", tmp_path / "x.mp4") == (False, None)         # a bare name: no ffprobe beside it
+    assert rec.probe_duration(None, tmp_path / "x.mp4") == (False, None)
+
+
+@real_ffmpeg
+def test_probe_duration_of_a_file_that_is_not_a_video(tmp_path):
+    (tmp_path / "x.mp4").write_bytes(b"\0" * 4096)
+    assert rec.probe_duration(FFMPEG, tmp_path / "x.mp4") == (True, None)            # ffprobe ran and could not read it
+
+
+@pytest.mark.parametrize("probe, expect, good", [((False, None), 10.0, True),       # cannot tell: size only, as before
+                                                 ((True, None), None, False),       # ffprobe cannot read the file
+                                                 ((True, 10.3), 10.0, True),
+                                                 ((True, 3600.0), 3599.2, True),
+                                                 ((True, 8.0), 10.0, False),
+                                                 ((True, 3400.0), 3600.0, False),
+                                                 ((True, 0.0), None, False),
+                                                 ((True, 5.0), None, True)])        # a crash-left take: no length known
+def test_run_mux_publishes_only_a_checked_file(tmp_path, monkeypatch, probe, expect, good):
+    monkeypatch.setattr(rec, "probe_duration", lambda ffmpeg, path: probe)
+    out_file = tmp_path / "take.mp4"
+    assert rec.run_mux("ffmpeg", FakePopen, "v.mp4", None, out_file, tmp_path / "log", expect=expect,
+                       log=lambda *a: None) is good
+    assert out_file.exists() is good and not list(tmp_path.glob("*.muxing.mp4"))
+
+
+def test_the_mux_temp_file_belongs_to_this_process(tmp_path):
+    """Two processes muxing the same take (review R-1) must never write the same temp file."""
+    assert rec.run_mux("ffmpeg", FakePopen, "v.mp4", None, tmp_path / "take.mp4", tmp_path / "log")
+    name = Path(FakePopen.procs[-1].cmd[-1]).name
+    assert name == f"take.{os.getpid()}.muxing.mp4"
+    assert rec.list_recordings(tmp_path) and all(".muxing" not in r["name"] for r in rec.list_recordings(tmp_path))
+
+
+def test_a_take_another_process_is_still_writing_is_left_alone(tmp_path):
+    """The lock's heartbeat dies with its Stage, the orphaned ffmpeg lives on: its growing temp file counts as the lock."""
+    folder, parts = make_parts(tmp_path, "stage_20261125_200000.mp4", fps=30, frames=30, sealed=True)
+    orphan = folder / "stage_20261125_200000.4242.muxing.mp4"
+    legacy = folder / "stage_20261125_200000.muxing.mp4"                              # the name used before this fix
+    other = folder / "stage_20261125_200001.4242.muxing.mp4"                          # another take's: never touched
+    for p in (orphan, legacy, other):
+        p.write_bytes(b"half")
+    st, msg, _ = rec.finalize_parts(parts, "ffmpeg", FakePopen)
+    assert st == "busy" and parts.exists() and not FakePopen.procs and orphan.exists()
+    old = time.time() - 2 * rec.LOCK_STALE
+    for p in (orphan, legacy, other):
+        os.utime(p, (old, old))
+    st, msg, _ = rec.finalize_parts(parts, "ffmpeg", FakePopen)                       # nobody writes them any more
+    assert st == "ok" and (folder / "stage_20261125_200000.mp4").exists() and not parts.exists()
+    assert not orphan.exists() and not legacy.exists() and other.exists()
+
+
+def test_the_lock_is_taken_by_one_process_only(tmp_path):
+    folder, parts = make_parts(tmp_path, "stage_20261125_200000.mp4", fps=30, frames=30, sealed=True)
+    assert rec._take_lock(parts / rec.LOCK_NAME) and not rec._take_lock(parts / rec.LOCK_NAME)
+    assert (parts / rec.LOCK_NAME).read_text() == str(os.getpid())
+
+
+def hang_recorder(tmp_path, popen, **kw):
+    clock = Clock()
+    kw.setdefault("spawn", lambda parts: None)
+    r = rec.Recorder(tmp_path / "recordings", ffmpeg="ffmpeg", popen=popen, clock=clock, capture=FakeCapture(),
+                     encoders=["h264_nvenc"], audio_factory=lambda m, engine_audio=None: FakeAudio(m), persist=False,
+                     start_async=False, program_size=(W, H), **kw)
+    return r, clock
+
+
+def wait_for(cond, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_closing_stage_during_a_recovery_mux_kills_it_and_keeps_the_parts(tmp_path):
+    """Review R-1: the recovery's ffmpeg used to live on as an orphan and a second Stage wrote the same temp file."""
+    folder, parts = make_parts(tmp_path, "stage_20261125_200000.mp4", fps=30, frames=30, sealed=True)
+    lines = []
+    r, _ = hang_recorder(tmp_path, HangMux, log=lines.append)
+    r.recover()
+    assert wait_for(lambda: any(not p.encoder for p in FakePopen.procs))
+    mux = [p for p in FakePopen.procs if not p.encoder][-1]
+    assert not mux.killed.is_set()
+    t = time.perf_counter()
+    r.close(budget=1.0)
+    assert time.perf_counter() - t < 3.0
+    assert mux.killed.is_set()                                                        # no orphan ffmpeg
+    assert wait_for(lambda: not (parts / rec.LOCK_NAME).exists())                     # the next start may take it at once
+    assert (parts / "video.mp4").exists() and not list(folder.glob("*.mp4"))
+    assert not any("could not write" in ln for ln in lines), lines                    # being closed is not a failure
+    r2, _ = hang_recorder(tmp_path, FakePopen)                                        # the next start finishes it
+    r2.recover(wait=True)
+    assert (folder / "stage_20261125_200000.mp4").exists() and not parts.exists()
+    r2.close()
+
+
+def test_recovery_looks_once_more_at_a_take_that_was_busy(tmp_path, monkeypatch):
+    """Review R-2: Stage restarted within the lock's 30 s used to skip that take for the whole session."""
+    folder, parts = make_parts(tmp_path, "stage_20261125_200000.mp4", fps=30, frames=30, sealed=True)
+    (parts / rec.LOCK_NAME).write_text("1234")
+    monkeypatch.setattr(rec, "LOCK_STALE", 0.3)
+    r, _ = hang_recorder(tmp_path, FakePopen)
+    r.recover(wait=True)
+    assert (folder / "stage_20261125_200000.mp4").exists() and not parts.exists()
+    r.close()
+
+
+class SlowMux(HangMux):
+    """A mux that needs a little longer (it ends by itself after `takes` seconds)."""
+    takes = 0.4
+
+    def wait(self, timeout=None):
+        if self.encoder:
+            return FakePopen.wait(self, timeout)
+        self.returncode = -9 if self.killed.wait(self.takes) else 0
+        return self.returncode
+
+
+def stopped_take(tmp_path, popen, **kw):
+    r, clock = hang_recorder(tmp_path, popen, **kw)
+    r.command({"cmd": "rec", "op": "set", "audio": "off"})
+    r.command({"cmd": "rec", "op": "start"})
+    run_frames(r, clock, 1.0)
+    r.command({"cmd": "rec", "op": "stop"})
+    assert wait_for(lambda: r.finishing and r.finishing[0].mux_procs)
+    return r, clock
+
+
+def test_exit_lets_a_mux_that_is_nearly_done_finish(tmp_path):
+    spawned, lines = [], []
+    r, _ = stopped_take(tmp_path, SlowMux, spawn=spawned.append, log=lines.append)
+    mux = [p for p in FakePopen.procs if not p.encoder][-1]
+    t = time.perf_counter()
+    r.close(budget=1.0)
+    assert time.perf_counter() - t < 3.0
+    assert not mux.killed.is_set() and not spawned                                    # finished here, nothing redone
+    mp4s = list((tmp_path / "recordings").glob("stage_*.mp4"))
+    assert len(mp4s) == 1 and not (tmp_path / "recordings" / ".parts" / mp4s[0].stem).exists()
+    assert any("saved" in ln and mp4s[0].name in ln for ln in lines), lines
+
+
+def test_exit_during_a_long_mux_says_plainly_who_finishes_the_file_and_where(tmp_path):
+    spawned, lines = [], []
+    r, _ = stopped_take(tmp_path, HangMux, spawn=spawned.append, log=lines.append)
+    name = r.finishing[0].name
+    t = time.perf_counter()
+    r.close(budget=1.0)
+    assert time.perf_counter() - t < 3.0 and len(spawned) == 1
+    said = [ln for ln in lines if name in ln and "separate process" in ln]
+    assert said, lines
+    assert str(tmp_path / "recordings" / name) in said[-1] and "after Stage has closed" in said[-1]
+
+
+def test_exit_while_still_recording_keeps_its_whole_budget_for_the_encoder(tmp_path):
+    """The wait for a mux must not eat the time the running take's encoder gets to close."""
+    r, clock = stopped_take(tmp_path, HangMux)
+    r.command({"cmd": "rec", "op": "start"})                                          # a second take, still running
+    run_frames(r, clock, 0.5)
+    seen = {}
+    orig = rec.Session.seal
+
+    def seal(self, timeout=60.0, abort=False):
+        seen.setdefault("timeout", timeout)
+        return orig(self, timeout=timeout, abort=abort)
+    rec.Session.seal = seal
+    try:
+        r.close(budget=1.0)
+    finally:
+        rec.Session.seal = orig
+    assert seen["timeout"] > 0.8
+
+
+def test_state_says_saving_for_as_long_as_the_stop_time_mux_runs(tmp_path):
+    r, clock = stopped_take(tmp_path, HangMux)
+    for i in range(5):                                                                # frames go on; the list is pruned
+        clock.t += 1 / 60
+        r.frame(out(i))
+        assert r.state()["saving"] is True and r.state()["active"] is False
+    for p in FakePopen.procs:
+        if not p.encoder:
+            p.killed.set()                                                            # the mux ends (as a failure here)
+    assert wait_for(lambda: r.finishing[0].done)
+    assert r.state()["saving"] is False
+    r.close()
+
+
+def test_finished_takes_are_dropped_and_do_not_keep_their_last_frame(tmp_path):
+    """Review L-1: nothing called busy(), so every take stayed in Recorder.finishing with its last raw frame."""
+    r, clock, _ = make(tmp_path)
+    r.command({"cmd": "rec", "op": "set", "audio": "off"})
+    takes = []
+    for k in range(3):
+        r.command({"cmd": "rec", "op": "start"})
+        run_frames(r, clock, 0.5)
+        takes.append(r.rec)
+        r.command({"cmd": "rec", "op": "stop"})
+        clock.t += 1.0
+        assert wait_for(lambda: takes[-1].done)
+        r.frame(out(0))                                                               # the render loop, nothing else
+    assert r.finishing == [] and r.bg == []
+    assert all(s.writer.last is None for s in takes)
+    assert len(list((tmp_path / "recordings").glob("stage_*.mp4"))) == 3
+    r.close()

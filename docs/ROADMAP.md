@@ -28,7 +28,7 @@ These hold for every change, human-made or AI-made:
 
 1. **The performer stays in charge.** AI proposes in PREVIEW and the human's GO makes it live, unless the human has
    chosen to hand over. Touching any control takes the controls back at once.
-2. **Nothing may harm the audience.** Every source and every pilot, AI included, goes through the flash limiter.
+2. **Nothing may harm the audience.** The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
    Black means no light.
 3. **Live never waits.** The render thread never waits on a network, a model or a file. Slow minds (cloud models)
    plan ahead; fast minds (local models, shaders) react on the beat.
@@ -48,6 +48,16 @@ The seeds of the vision are already in the code:
   this style") stops by itself the moment you touch a control. It works through your own logged-in AI command-line
   tools (Claude Code, Antigravity).
 - **Rule-based autopilot:** each layer can advance through its clips by loops or bars.
+- **Full show:** press one button and Stage plays the set by itself, with no AI service. It changes scenes on the
+  phrase lines (every 4, 8, 16 or 32 bars), follows the energy of the music (calmer loops when it is quiet, a bigger
+  change on a drop), launches only what can be seen, avoids repeats and lets the picture breathe. Three styles: calm,
+  flow, peak. With "Let the AI set direction" the Assistant's AI sets style and mood every few phrases and the
+  offline pilot carries it out. It never touches Master or BLACKOUT. Touching any control pauses it; it can take over
+  again by itself after 8, 16 or 32 bars without a touch.
+- **Co-pilot:** proposes the next look into PREVIEW once per phrase, from the same rules or picked by the AI. You
+  take it with GO or let it pass.
+- **AI agents over MCP:** any agent that speaks MCP can read the show and cue into PREVIEW; see
+  [AGENTS.md](AGENTS.md).
 - **Seeing and hearing:** live camera and Spout sources, sound bands and a small trained drum detector
   (kick, snare, hat) that any control can follow, OSC in and out.
 - **Generated media:** Loop Studio renders looks from shaders. Video loops cut from AI video (for example Veo) and
@@ -65,34 +75,44 @@ Make every possibility reachable by an agent as cleanly as by a hand.
 
 - A documented, versioned **pilot API**: every panel action as a command, every control as a path, the live state as
   a stream, over HTTP, WebSocket and OSC.
-- An **MCP server** for Stage, so any agent framework can see and play the show.
+- An **MCP server** for Stage, so any agent framework can see and play the show. *Started:* `entheoloom mcp`,
+  with fleets of screens and a feed for syncing lights; see [AGENTS.md](AGENTS.md).
 - **Proposal lanes:** several agents (or one agent's several ideas) cue looks side by side in PREVIEW for the human to
   pick, mix or ignore.
+  *Started (December 2026):* the **co-pilot** proposes one look per phrase into PREVIEW, labelled with who made it and
+  why; GO takes it, Skip or Next idea answer it, playing on lets it expire, and it never overwrites the human's cue.
 - **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and
   effects, I keep the scenes"), shown clearly in the panel.
 
 ### 1b. A fully autonomous autopilot
 
-A mode where nobody needs to be at the controls: plug in the sound, press one button, and EntheoLoom plays the
-whole night by itself.
+**Built:** the Full show (see "Where it is today" and the [walkthrough](WALKTHROUGH.md#19-full-show)). The flash
+limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
 
-- **Offline first:** it runs with no AI service at all. It chooses scenes on phrase boundaries, follows the energy
-  of the music (calmer loops when it is quiet, bigger changes on a drop), keeps colours and looks coherent, and
-  gently varies effects so nothing repeats for long.
-- **Smarter with a mind attached:** when an AI pilot is available it sets the direction (style, mood, the arc of
-  the set) every few phrases, and the offline autopilot carries it out on the beat.
-- **Always safe and always yours:** the flash limiter applies, the Master is never touched, and touching any
-  control hands the show back to you (it can resume by itself after a quiet spell if you allow it).
+Still ahead:
+
+- **The whole night:** an arc for the set (warm-up, peak, come-down) instead of one style until you change it.
+- **Colour and look coherence** from the pictures themselves, not only from tags and palettes.
+- **Choosing by ear:** song structure (item 2) in place of level and kick alone.
+- **A scoped agent token**, checked by Stage itself, so the limits on an AI agent hold even when the agent has
+  other access to the computer (today they are enforced in the MCP server only).
 
 ### 2. Hearing the music as a musician does
 
 - Song structure in real time: build-ups, drops, breakdowns, phrase boundaries, key and mood.
-- Lyrics and spoken words as cues and as imagery.
+- Lyrics and spoken words as cues and as imagery. **Started:** Stage hears when someone sings or speaks ("Voice" is a
+  source any control can follow, and the Full show leaves room for a singer), and an experimental, off-by-default
+  switch turns sung phrases into text on your own computer (the text is given to an AI service only if you switch
+  on sharing). Still ahead: the words as cues and as imagery.
 - Tighter sync from the DJ or band: Ableton Link, DJ software, stems, timecode.
 
 ### 3. Seeing the room
 
-- Camera feeds as material and as sensors: dancer pose, crowd energy, faces kept private by default.
+- Camera feeds as material and as sensors: dancer pose, crowd energy, faces kept private by default. **Started:** a
+  camera that plays in the grid is also a sensor: movement, where it is, crowd energy and sway with the beat are
+  sources any control can follow. No frame is stored or sent; the numbers stay on this computer unless you use the
+  Assistant or connect an AI agent, which are given them as part of the show summary. Raised hands
+  from a pose model is an experimental extra. Still ahead: full dancer pose, and faces never leaving the machine.
 - Projection surfaces found and mapped by camera.
 - Many cameras, phones as wireless cameras, depth cameras.
 

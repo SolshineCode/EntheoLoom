@@ -1152,7 +1152,8 @@ def test_blackout_freeze_and_settings_commands_work_over_http_and_show_in_the_li
     frame(rig, 2)
     live = req(rig, "/api/live")[2]
     assert live["safety"] == dict(blackout=True, blackout_restore=1.0, frozen=False)       # the blackout released the freeze
-    assert live["settings"] == dict(fallback_clip=rig.ids["neon"], launch_unit="bar", flash_limit=False) and live["clip_issues"] == [] and live["errors"] == []
+    assert live["settings"] == dict(fallback_clip=rig.ids["neon"], launch_unit="bar", flash_limit=False,
+                                senses=dict(voice=True, lyrics=False, room=True, pose=False, share_lyrics=False)) and live["clip_issues"] == [] and live["errors"] == []
     st, _, out = req(rig, "/api/cmd", "POST", [dict(cmd="freeze", op="on")])
     frame(rig, 1)
     assert req(rig, "/api/live")[2]["safety"]["frozen"] is True
@@ -1215,3 +1216,20 @@ def test_sources_route_does_not_start_a_second_camera_probe_while_one_runs(rig):
     t1.join(5)
     t2.join(5)
     assert out == [200, 200]
+
+
+def test_commands_posted_by_an_agent_put_the_flash_limiter_in_force(rig):
+    """The MCP server marks what it posts (X-Agent): the flash limiter then holds for the agent as for the built-in pilots."""
+    assert rig.eng.flash_limit_state()["on"] is False
+    st, _, _ = req(rig, "/api/cmd", "POST", [dict(cmd="tap")])
+    assert st == 200 and rig.eng.flash_limit_state()["on"] is False          # a hand: the operator's own switch decides
+    st, _, _ = req(rig, "/api/cmd", "POST", [dict(cmd="tap")], headers={"X-Agent": "mcp"})
+    assert st == 200
+    fl = rig.eng.flash_limit_state()
+    assert fl["on"] is True and fl["by"] == "assistant" and fl["setting"] is False
+
+
+def test_the_mcp_hub_marks_its_requests_as_an_agents():
+    from stage import mcp_server as ms
+    import inspect
+    assert '"X-Agent": "mcp"' in inspect.getsource(ms.Hub._http)

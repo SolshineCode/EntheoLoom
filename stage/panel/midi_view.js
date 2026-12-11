@@ -79,6 +79,7 @@ function wireContext() {
     const target = a ? a.dataset.midi : c ? c.dataset.path : null;
     if (!target) return;
     e.preventDefault();
+    if (a && a.dataset.hold && e.pointerType && e.pointerType !== 'mouse') return;       // a finger held on GO is GO NOW, nothing else (right-click learns it)
     openLearnMenu(el, target);
   });
   // a long press on a button (touch screens have no right button); the release that follows must not press it
@@ -87,7 +88,7 @@ function wireContext() {
   document.addEventListener('pointerdown', (e) => {
     stop();
     const a = e.target && e.target.closest ? e.target.closest('[data-midi]:not(.colhead)') : null;
-    if (!a || e.pointerType === 'mouse') return;
+    if (!a || e.pointerType === 'mouse' || a.dataset.hold) return;       // GO has a hold of its own (GO NOW): one gesture, one action
     startEl = a;
     timer = setTimeout(() => { timer = null; suppressUntil = performance.now() + 900; openLearnMenu(startEl, startEl.dataset.midi); }, 600);
   }, true);

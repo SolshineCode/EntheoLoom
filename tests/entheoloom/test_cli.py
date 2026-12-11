@@ -291,3 +291,38 @@ def test_library_set_origin_refuses_bad_input_and_changes_nothing(tmp_path, caps
     assert cli.main(["library", "--library", str(tmp_path)] + argv) == 2
     assert why in capsys.readouterr().err
     assert side.read_bytes() == before
+
+
+def test_the_run_note_holds_the_port_the_panel_really_bound(tmp_path, monkeypatch):
+    """Stage falls back to a free port when the asked one is taken (and --port 0 means any): `status` and
+    `mcp --local` read the note, so it must name the real port, as a number."""
+    import types
+    seen = {}
+    app = types.ModuleType("stage.app")
+
+    class Srv:
+        port = 51234
+
+    def start_server(*a, **k):
+        return Srv()
+
+    def main(argv):
+        seen["before"] = cli.read_run(tmp_path)
+        app.start_server(None, None, None, "127.0.0.1", 8770)
+        seen["after"] = cli.read_run(tmp_path)
+        return 0
+    app.start_server, app.main = start_server, main
+    monkeypatch.setitem(sys.modules, "stage.app", app)
+    monkeypatch.chdir(tmp_path)
+    assert cli._play(["--state", str(tmp_path), "--port", "8770"]) == 0
+    assert seen["before"]["port"] == 8770 and seen["before"]["pid"] == os.getpid()
+    assert seen["after"]["port"] == 51234 and seen["after"]["host"] == "127.0.0.1" and seen["after"]["pid"] == os.getpid()
+    assert seen["after"]["started"] == seen["before"]["started"]
+    assert app.start_server is start_server                       # the hook is taken off again
+    assert cli.read_run(tmp_path) is None
+
+
+def test_mcp_help_shows_the_token_form_that_always_works(capsys):
+    assert cli.main(["help", "mcp"]) == 0
+    out = capsys.readouterr().out
+    assert "--token=TOKEN" in out and "--http" in out and "--allow-camera" in out

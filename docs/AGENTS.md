@@ -1,0 +1,204 @@
+# Playing EntheoLoom with AI agents (MCP)
+
+Stage ships an [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP (Claude Code, Claude
+Desktop, Hermes Agent, Antigravity `agy`, or your own client) can see the show and play it with you. It is built
+for one human co-pilot working with one agent, and for one human looking after many screens at once.
+
+The server is a thin client of Stage's own HTTP API: it holds no show state, and every command it sends passes
+the same checks as the built-in assistant, plus the limits described below.
+
+## What the limits cover, and what they do not
+
+The limits on this page (preview only, `!live`, `!safety`, `!camera`, the allowlist, the rate limit) are enforced
+inside the MCP server. They bind the tools that go through the MCP server, and nothing else.
+
+The MCP server holds the panel token. Stage itself cannot tell an agent from you: whoever has that token has the
+whole panel. So an agent that can also run shell commands or read files on the same computer could find the token
+(in its MCP settings, in the process list) and reach the panel directly, past every limit here. Claude Code, Hermes
+and agy all have shell and file tools unless you switch them off.
+
+If you want the limits to hold against a confused or misled agent:
+
+- run the agent without shell and file access, or
+- run the agent on another machine than the one that runs Stage and the MCP server, and give it only the MCP
+  address (`--http`, see below).
+
+A scoped agent token, checked by Stage itself, is planned. Until it exists, treat the limits as a guard against
+mistakes made through the tools, not as a wall around an agent that has the run of your computer.
+
+## Start it
+
+Stage prints its panel address with a key (`http://127.0.0.1:8770/?k=TOKEN`) when it starts. That key is the
+token. The MCP server needs the MCP Python SDK in the same environment as Stage: `pip install mcp`.
+
+```
+entheoloom mcp --stage main=http://127.0.0.1:8770#TOKEN          # stdio, one Stage
+python -m stage.mcp --stage main=http://127.0.0.1:8770#TOKEN     # the same, without the entheoloom command
+entheoloom mcp --local --token=TOKEN                             # the Stage running on this machine (reads its run note)
+entheoloom mcp --config stages.json --http 8790                  # streamable HTTP at http://127.0.0.1:8790/mcp
+```
+
+Options:
+
+- `--stage NAME=URL#TOKEN` (repeatable), `--fleet NAME=a,b` (repeatable), `--config FILE`;
+- `--local` with `--token=TOKEN` (write it with the `=`: a token can begin with `-`) and, if Stage was started with
+  its own state folder, `--state FOLDER`. `--local` finds a Stage started with `entheoloom play`;
+- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`;
+- `--per-minute N` (commands per minute per stage, default 120);
+- `--http PORT`, `--http-token=TOKEN`, `--host ADDRESS`, `--allow-remote`, `--allow-host NAME` (see "Over HTTP").
+
+Environment instead of arguments: `ENTHEOLOOM_STAGES="a=URL#T;b=URL#T"`, `ENTHEOLOOM_MCP_CONFIG`,
+`ENTHEOLOOM_TOKEN` (for `--local`), `ENTHEOLOOM_MCP_TOKEN` (for `--http`). A grant can also ride on the spec:
+`main=http://...#TOKEN!live!safety!camera`.
+
+A config file:
+
+```json
+{
+  "stages": [
+    {"name": "main", "url": "http://10.0.0.10:8770", "token": "...", "allow_live": false, "allow_safety": false,
+     "allow_camera": false, "per_minute": 120},
+    {"name": "left", "url": "http://10.0.0.11:8770", "token": "..."},
+    {"name": "right", "url": "http://10.0.0.12:8770", "token": "..."}
+  ],
+  "fleets": {"side screens": ["left", "right"], "everything": ["main", "left", "right"]}
+}
+```
+
+## Connect your agent
+
+The command is the same everywhere: the Python of Stage's environment, `-m stage.mcp`, run from the EntheoLoom
+folder (or with that folder on `PYTHONPATH`).
+
+- **Claude Code:** `claude mcp add entheoloom -- python -m stage.mcp --stage main=http://127.0.0.1:8770#TOKEN`
+- **Claude Desktop** (`claude_desktop_config.json`):
+  ```json
+  {"mcpServers": {"entheoloom": {"command": "python", "args": ["-m", "stage.mcp", "--stage",
+    "main=http://127.0.0.1:8770#TOKEN"], "cwd": "/path/to/EntheoLoom"}}}
+  ```
+- **Hermes Agent:** `hermes mcp add entheoloom -- python -m stage.mcp --stage main=http://127.0.0.1:8770#TOKEN`,
+  then load the co-pilot skill from [`integrations/hermes`](../integrations/hermes/README.md). Hermes names
+  the tools `mcp_entheoloom_stage_state` and so on.
+- **Antigravity (`agy`):** `agy mcp add entheoloom -- python -m stage.mcp --stage main=http://127.0.0.1:8770#TOKEN`
+  (see [`integrations/agy`](../integrations/agy/README.md)).
+- **Any other MCP client:** stdio command as above, or start with `--http 8790` and point the client at
+  `http://127.0.0.1:8790/mcp` with the bearer token.
+
+Keep the token out of shared config files where you can: pass it through the client's environment option
+(`ENTHEOLOOM_STAGES`) instead of the arguments. Arguments show in the computer's process list.
+
+## Over HTTP
+
+`--http PORT` serves streamable HTTP instead of stdio.
+
+- Every request needs a bearer token: the header `Authorization: Bearer TOKEN`. The server makes a new token at
+  each start and prints it, or you give one with `--http-token=TOKEN` or `ENTHEOLOOM_MCP_TOKEN` (16 characters or
+  more). This token is not the panel token. Whoever has it gets this server's rights on every configured stage.
+- It listens on this computer only (`127.0.0.1`). `--host ADDRESS` with a network address is refused unless you
+  add `--allow-remote`, and then a warning is printed. The traffic is not encrypted: use it on a network you trust.
+- The Host and Origin of each request are checked. With `--allow-remote` the server accepts the bind address and
+  this computer's name; add other names clients use with `--allow-host NAME`. Web pages on other sites are refused.
+
+## The tools
+
+Layers, columns and decks count from 0 (the panel shows them from 1). Every result is short text with a
+"what changed" line; refusals come back as tool errors with the reason.
+
+| Tool | What it does | Needs |
+| --- | --- | --- |
+| `stage_list` | the stages, up or down, what the agent may do on each, the fleets | |
+| `stage_state` | tempo, bar/beat/phrase, sound and energy, per layer playing and cued, Full show, warnings (master at 0, blackout, frozen, no sound), output palette; `format: json` for scripts; `detail: true` adds the show summary | |
+| `stage_look` | OUTPUT and/or PREVIEW thumbnails as images | |
+| `stage_controls` | the control manual (paths, ranges, commands, effects), generated from the program | |
+| `stage_library_search` | loops by text and tags | |
+| `stage_cue` | cue a cell, a column, or only one cell into the PREVIEW | `clip_id` (fill the cell from the library first) needs live unless the cell is empty; a cell that holds a camera needs camera |
+| `stage_set` | one control value; NEXT by default | `target: live` needs live |
+| `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
+| `stage_go` | GO on the next beat/bar/phrase | live |
+| `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
+| `stage_safety` | blackout and freeze | safety |
+| `stage_broadcast` | the same cue, GO, value, look or commands to several stages or fleets, with a delay between stages and a spread of values | each stage's own rules |
+
+Resources: `entheoloom://stages`, `entheoloom://manual`, `entheoloom://stage/{name}/state` (JSON). Prompts:
+`copilot_set` (co-pilot this set) and `propose_next_scene`.
+
+`stage_state` counts bars as 4 beats and phrases as 16 beats.
+
+What an agent can read: the show (names of layers, decks and clips, tags, control values), the tempo, the sound
+levels, whether a voice is heard and, while a camera plays, the room's movement numbers. Lyric lines heard by the
+Lyrics sense are in `stage_state` with `detail` only if you switched on **Share lyrics with AI** in Setup, under Senses (the
+setting `share_lyrics`); it is off by default. `stage_look` returns pictures of the output and the preview.
+
+## The co-pilot pattern: propose in PREVIEW, the human presses GO
+
+By default a stage is **preview only** for agents:
+
+- cueing (and taking a layer out of the cue) is always allowed;
+- edits of layers, and of clips that are playing, are sent to NEXT (`adjust: "next"`): they show in the PREVIEW and
+  go live together with the next GO;
+- a clip that is not playing has no NEXT copy. Replacing, clearing or editing such a cell changes the show at once
+  and stays in the saved show, so it is refused without the live grant;
+- an **empty** cell may be filled (from the library, a generator, or a Spout sender the Stage lists) and then cued.
+  Nothing shows until you press GO, but the new clip does stay in the grid and in the saved show, and the Full show
+  or a clip autopilot may pick it up like any other clip. Once filled, the cell is a clip that is not playing;
+- anything else that changes the output or the show at once is refused without the live grant: GO, launches,
+  stopping a layer, `cancel` (it would also drop launches you scheduled), discarding or committing NEXT, undo,
+  tempo, `comp/` controls, changing or renaming decks, the timeline, starting the Full show;
+- stopping the Full show or the clip autopilot is always allowed (it hands control back to you). Stopping the Full
+  show puts back the values it had changed, so the picture can move at that moment;
+- a live video source goes into a cell only if Stage lists it now and it is usable. Cameras need the camera grant
+  (`--allow-camera`, `!camera`), also to cue a cell that already holds a camera: cueing switches the camera on for
+  the preview. With the camera grant, Stage looks for cameras when the agent asks for one, which opens each camera
+  for a moment;
+- blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
+  settable by an agent;
+- show files, settings, recording, projection mapping and OSC are never on the allowlist;
+- each stage has a rate limit (120 commands a minute by default).
+
+The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`, or
+`!live`, `!safety`, `!camera` after the token in a stage spec. See "What the limits cover" above for what a grant
+does not protect against.
+
+The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
+you switch it on in Setup. An agent cannot switch it off.
+
+A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
+change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and
+why. The human GOes, edits, or ignores it. Several agents can propose side by side on different layers or columns.
+
+## Many screens: fleets
+
+A fleet is a named group of stages (`--fleet "side screens=left,right"`). `stage_broadcast` sends to stages and
+fleets at once:
+
+- `{"action": "cue", "targets": ["everything"], "column": 3}` cues column 3 everywhere;
+- `{"action": "go", "targets": ["side screens"], "unit": "now", "stagger_beats": 1}` launches left at once, then
+  right one beat later (a chase across screens). The stagger only delays when the command is sent to each stage;
+  each stage then lands it on its own next `unit` boundary. So with `"unit": "bar"` both screens still launch on a
+  bar line (the same one, or a bar apart). Use `now` or `beat` for a chase. A delayed send that fails (the stage
+  went away, or its rate limit was reached) is reported with the next tool answer;
+- `{"action": "set", "targets": ["side screens"], "path": "layer/0/fx/0/amount", "value": 0.1, "spread": 0.25}`
+  gives each screen its own hue offset; `"mirror": true` negates the value on every second screen (x, rotation);
+- every stage's permissions and rate limit are checked before anything is sent: if one would refuse, nothing is
+  sent. If a stage fails during the send (it went away, or the engine refused), the answer is an error that names
+  it; the stages before it keep the change.
+
+One human can watch all of it with `stage_list` and `stage_state` per stage, and keep GO for themselves.
+
+## Composing with other MCP servers: lights, OBS, music, cameras
+
+An agent usually holds several MCP servers at once. `stage_state` (with `format: "json"`) is a small feed that
+other tools can follow: `bpm`, `beat`, `bar`, `phrase`, `phrase_phase`, `energy`, `sound` bands, and `palette`
+(the output's dominant colours with their shares, brightness and warmth).
+
+Example instructions for an agent with a DMX / Art-Net lighting MCP:
+
+> Every bar, read `stage_state` as JSON from EntheoLoom. Set the wash fixtures to the first two palette colours,
+> scale their intensity by `energy` (never above 80 percent), and on each new `phrase` run a short chase. Do not
+> change Stage itself.
+
+With an OBS MCP: switch the stream scene when `stage_state` shows a new column live, and use `stage_look` for a
+thumbnail of what is on screen. With a music player MCP: when the next track starts, call `propose_next_scene`. With
+a camera MCP: read the room (how many people, how much movement) and let that steer the energy of what you cue.
+
+Lights and visuals stay one instrument this way, and the human still holds GO and the safety controls on both.

@@ -1309,6 +1309,13 @@ void main() {
 # current cell mean (the measuring grid of this frame, row0.. of the atlas aux3), clamped to +/- dmax. The
 # luminance is reached by scaling the colour down or mixing it toward white (both keep the hue). Saturated-red
 # energy may still rise by at most cap_r a frame against the previous held picture (aux); falls are free.
+# Black stays black (review 2026-12-10, F-2): env + detail gave a pixel that is black in every frame the cell's
+# envelope minus dmax, a visible grey on a black ground for as long as the hold lasted. The held state's alpha now
+# says what is known about each pixel in this hold: 1 = it has shown light (held as above, for the rest of the hold,
+# so it can never fall back to black and flash); 0.5 = ground: it was black while its cell was lit, and keeps its
+# own black until it first shows light (one rise); 0 = not known yet: black so far, but its cell was dark as well
+# (the dark phase of what flashes there), held as above until the cell is next lit. So this adds at most one fall
+# and one rise per pixel and hold.
 LIMIT = """
 uniform sampler2D src;
 uniform sampler2D aux;
@@ -1326,17 +1333,24 @@ float cell_mean(vec2 t) {                    // bilinear over cell centres, as t
     float c = texelFetch(aux3, ivec2(i0.x, row0 + i1.y), 0).r, d = texelFetch(aux3, ivec2(i1.x, row0 + i1.y), 0).r;
     return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 }
+const float BLACK_Y = 2.0e-4;                // below the first 8-bit step: black
 void main() {
     vec3 fl = srgb_lin(out_enc(texture(src, uv).rgb, master));
     float y = rel_lum(fl);
-    float yt = clamp(texture(aux2, uv).r + clamp(y - cell_mean(uv), -dmax, dmax), 0.0, 1.0);
+    float env = texture(aux2, uv).r, cm = cell_mean(uv);
+    float yt = clamp(env + clamp(y - cm, -dmax, dmax), 0.0, 1.0);
     vec3 el = yt <= y ? fl * (yt / max(y, 1.0e-6)) : fl + (1.0 - fl) * ((yt - y) / max(1.0 - y, 1.0e-6));
+    vec4 prev = texture(aux, uv);
+    float seen = init < 0.5 ? prev.a : 0.0;
+    if (y > BLACK_Y) seen = 1.0;
+    else if (seen < 0.75 && cm > BLACK_Y && cm >= 0.5 * env) seen = 0.5;
+    if (seen > 0.25 && seen < 0.75) el = fl;                    // ground: its own black
     if (init < 0.5) {
-        vec3 sl = srgb_lin(texture(aux, uv).rgb);
+        vec3 sl = srgb_lin(prev.rgb);
         float dr = red_energy(el) - red_energy(sl);
         if (dr > cap_r) el = sl + (el - sl) * (cap_r / dr);     // max(0, .) is convex: scaling keeps the cap
     }
-    frag = vec4(lin_srgb(el), 1.0);
+    frag = vec4(lin_srgb(el), seen);
 }
 """
 

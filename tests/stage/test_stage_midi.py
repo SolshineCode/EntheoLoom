@@ -1581,3 +1581,16 @@ def test_momentary_blackout_sends_on_and_off_to_the_engine(rig):
     rig.press(98)
     rig.release(98)
     assert sent == ["on", "off"] and rig.master() == pytest.approx(1.0)
+
+
+def test_copilot_skip_and_next_actions(rig):
+    from stage import midi as sm
+    assert sm.target_kind("copilot_skip") == "action" and sm.target_kind("copilot_next") == "action"
+    learn(rig, "copilot_skip", "note_on", 94)
+    learn(rig, "copilot_next", "note_on", 95)
+    rig.press(95)
+    rig.press(94)
+    rig.frames(4)
+    pk = rig.eng.live()["copilot"]
+    assert pk["nexts"] == 0 and pk["skipped"] == 0       # off: both are harmless
+    assert rig.errors() == []

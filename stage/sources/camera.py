@@ -13,6 +13,10 @@ uploads that with `glTexSubImage2D(GL_RGBA)` into the RGBA8 texture, a straight 
 1280x720: RGBA 2.3 ms, 3-byte BGR 3.9 ms, BGRA 4.0 ms, so the conversion is done on the worker thread.)
 OpenCV rows run top to bottom, which is a clip's layer order, so no flip is needed.
 
+Room sensing: when a `stage.roomsense.RoomSense` is attached (`CameraSource.room`, set once by the app for every
+camera, or the `room` argument), the worker hands it each captured frame after the hand-off to the render thread. The
+sensing looks at about ten frames a second, keeps none, and only numbers leave it; it never raises into the worker.
+
 Capture interface (a subset of cv2.VideoCapture, so a fake can stand in): `read() -> (ok, frame)`, `release()`. The
 default opener is `cv2.VideoCapture(index, cv2.CAP_DSHOW)` with MJPG, width, height and fps set.
 """
@@ -79,10 +83,13 @@ def _to_rgba(img, dst):
 
 class CameraSource(LiveSource):
     kind = "camera"
+    room = None                                  # a stage.roomsense.RoomSense shared by every camera (set by the app)
 
     def __init__(self, sid, ctx, clock=time.monotonic, size=DEFAULT_SIZE, fps=DEFAULT_FPS, opener=None,
-                 backoff=BACKOFF_S, stall_s=STALL_S, force_copy=False):
+                 backoff=BACKOFF_S, stall_s=STALL_S, force_copy=False, room=None):
         super().__init__(sid, ctx, clock, force_copy)
+        if room is not None:
+            self.room = room
         idx = camera_index(sid)
         self._ident = idx if idx is not None else sid.name
         self.req_size, self.fps = (int(size[0]), int(size[1])), max(1.0, float(fps))
@@ -169,6 +176,9 @@ class CameraSource(LiveSource):
                 self.frames_dropped += 1
             bufs[0], bufs[1] = bufs[1], bufs[0]
             self._ready_seq = self.frames_captured = self.frames_captured + 1
+        room = self.room
+        if room is not None:                        # after the hand-off: sensing never delays the picture
+            room.submit(img, owner=id(self))
 
     # ------------------------------------------------------------------------------------------------ render thread
     def service(self):
@@ -234,6 +244,12 @@ class CameraSource(LiveSource):
     def release(self):
         self._stop.set()
         self._kick.set()
+        room = self.room
+        if room is not None:
+            try:
+                room.forget(id(self))
+            except Exception:  # noqa: BLE001
+                pass
         super().release()
 
 

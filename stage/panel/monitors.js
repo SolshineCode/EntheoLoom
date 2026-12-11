@@ -3,6 +3,7 @@ import { h, btn, plural, onLongPress, justLongPressed } from './ui.js';
 import { cmd, getBlob } from './api.js';
 import { S, slotAt, withTransition, on } from './state.js';
 import { outputWarning, previewWarning } from './darkness.js';
+import { copilotBar } from './copilot.js';
 
 const boxes = {};
 let goBtn, goSub, cancelBtn;
@@ -21,7 +22,7 @@ function monitor(name, title, cls) {
   const warnText = h('span', { class: 'mw-text' });
   const warnFix = h('button', { type: 'button', class: 'btn mw-fix', hidden: true });
   const warn = h('div', { class: 'mon-warn', role: 'alert', hidden: true, 'data-ui': 'monitors.warn_' + name }, warnText, warnFix);
-  const box = h('div', { class: 'monbox ' + cls }, img, text, warn, h('span', { class: 'monlabel ' + cls, text: title }));
+  const box = h('div', { class: 'monbox ' + cls }, img, text, warn, name === 'preview' ? copilotBar() : null, h('span', { class: 'monlabel ' + cls, text: title }));
   let url = null, ok = false, timer = null, busy = false;
   const swap = (next) => { const old = url; url = next; if (next) img.src = next; else img.removeAttribute('src'); if (old) URL.revokeObjectURL(old); };
   const loop = async () => {

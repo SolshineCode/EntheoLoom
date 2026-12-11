@@ -1171,7 +1171,7 @@ def test_the_assistant_may_apply_looks_and_presets_but_never_change_look_files()
         assert name not in allowed and name in sa.handlers()
         with pytest.raises(sa._Bad):
             sa.check_command(dict(cmd=name, id="x", name="x", kind="clip", **{"from": CELL}))
-    assert "pulse_kick" in sa.build_manual() and len(sa.build_manual()) < 30 * 1024     # the budget test_stage_assistant uses
+    assert "pulse_kick" in sa.build_manual() and len(sa.build_manual().encode("utf-8")) < 31_000     # the budget test_stage_assistant uses
 
 
 def test_the_assistant_checks_the_fields_of_look_commands():

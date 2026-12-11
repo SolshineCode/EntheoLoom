@@ -732,6 +732,34 @@ def test_monitor_jpeg(env, ctx):
         comp.release()
 
 
+def test_the_monitor_reads_nothing_back_while_nobody_watches(env, ctx):
+    """Copying the picture back from the GPU costs the show frames: thumbnails are made only while a panel asks for them."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    t = [100.0]
+    comp.monitor.now = lambda: t[0]
+    try:
+        for _ in range(20):
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+        assert comp.monitor.sizes() == {} and comp.monitor.encoded == 0          # never asked: no target, no readback
+        comp.monitor_jpeg("output")                                               # a panel asks
+        deadline = time.monotonic() + 3.0
+        while comp.monitor_jpeg("output") is None and time.monotonic() < deadline:
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+            time.sleep(0.03)
+        assert comp.monitor_jpeg("output") is not None
+        n = comp.monitor.encoded
+        t[0] += 60.0                                                              # the panel went away a minute ago
+        for _ in range(20):
+            comp.render(plan(layer([draw("pat")])), env["fbo"])
+            t[0] += 0.2
+        time.sleep(0.3)
+        assert comp.monitor.encoded <= n + 1                                      # at most the copy already in flight
+    finally:
+        comp.release()
+
+
 def test_no_gl_allocation_after_warm_up(env, ctx):
     comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
     try:
@@ -870,6 +898,107 @@ def test_logic_leaves_allowed_content_alone():
 def test_logic_limits_saturated_red():
     _, hist = run_logic(lambda t: np.zeros(fl.CELLS), lambda t: np.full(fl.CELLS, 0.3 * square(t, 10.0)), seconds=1.0)
     assert hist[-1][2]
+
+
+# ---------------------------------------------------------------- review 2026-12-10 F-1: the limiter's onset (no GL)
+def onset_sim(fps, lag, phase, pic, seconds=3.0, batch=2):
+    """The full-field output luminance per frame, with the limiter's Python logic driven in the order of
+    Compositor._limit: collect the measurements that have come back, step the strength and the envelope, measure this
+    frame, start a readback every `batch` frames. lag: whole frames between the frame a readback starts and the frame
+    whose poll returns it (0: the very next frame, the best a GPU can do). phase: which frame of a batch the strobe
+    starts on. The held picture of a full field is the envelope itself (every pixel equals its cell mean)."""
+    lg, env = fl.LimiterLogic(), fl.Envelope()
+    dt, t = 1.0 / fps, 0.0
+    tags, flying, out = [None] * phase, [], []
+    for n in range(int(seconds * fps)):
+        t += dt
+        y = pic(n)
+        for item in [x for x in flying if x[0] <= n]:
+            flying.remove(item)
+            for tag in item[1]:
+                if tag is not None:
+                    lg.push(tag[0], np.full(fl.CELLS, tag[1]), np.zeros(fl.CELLS))
+                    env.push(tag[0], np.full(fl.CELLS, tag[1]))
+        held_before = lg.strength > 0.0
+        s = lg.step(dt)
+        e = env.step(dt, holding=held_before and s > 0.0)
+        tags.append((t, y))
+        if len(tags) == batch:
+            flying.append((n + 1 + lag, tags))
+            tags = []
+        out.append(y if s <= 0.0 else (1.0 - s) * y + s * float(e[0]))
+    return out
+
+
+def onset_worst(fps, lag, every=1):
+    """Most output transitions inside any one-second window (from the very first frame: the onset counts), over both
+    batch phases, both polarities of a black / white strobe that flips every `every` frames, and over what was shown
+    before it started."""
+    worst = 0
+    for phase in (0, 1):
+        for first in (0.0, 1.0):
+            for before in (None, 0.0, 0.5, 1.0):           # a cold start, or a second of a still picture first
+                n0 = int(fps) if before is not None else 0
+                out = onset_sim(fps, lag, phase,
+                                lambda n: before if n < n0 else (first if ((n - n0) // every) % 2 == 0 else 1.0 - first))
+                worst = max(worst, worst_window(ref_transitions(out, fl.DELTA_Y, fl.DARK_MAX), start_s=0.0, fps=fps))
+    return worst
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("lag", range(4))
+def test_onset_passes_only_what_was_shown_before_the_measurement_came_back(fps, lag):
+    """A strobe that flips on every frame (30 Hz at 60 fps). Three transitions must be measured before a cell counts as
+    flashing; the third is read back with its batch (the same frame or, in the worse batch phase, one frame later)
+    and arrives `lag` frames after that. What was shown until then cannot be taken back: 4 + lag transitions. From
+    that frame on the hold is complete (no ramp) and starts at the strobe's own mean, so exactly ONE more transition
+    follows (the step from the last strobe frame to the held picture) and none after it. Before this fix: 9, 9, 11, 11
+    at 60 fps for lag 0..3 (the review's 4.5 flashes)."""
+    assert onset_worst(fps, lag) <= 5 + lag
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("lag", [0, 1])
+def test_onset_stays_within_three_flashes_a_second(fps, lag):
+    assert onset_worst(fps, lag) <= 6                           # 6 transitions: 3 flashes, the most the rule allows
+
+
+@pytest.mark.xfail(strict=True, reason="a readback 2 or 3 frames late: 6 or 7 transitions have been shown before the CPU can know, and "
+                   "the hold adds one. Needs the hold decided on the GPU (compositor.py), see flashlimit's notes")
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("lag", [2, 3])
+def test_onset_with_a_late_readback_is_still_over_three_flashes(fps, lag):
+    assert onset_worst(fps, lag) <= 6
+
+
+@pytest.mark.parametrize("fps, every", [(60, 2), (60, 3), (30, 2), (60, 6)])
+@pytest.mark.parametrize("lag", range(4))
+def test_onset_of_slower_strobes_stays_within_three_flashes_a_second(fps, every, lag):
+    assert onset_worst(fps, lag, every) <= 6                    # 15, 10, 7.5 and 5 Hz
+
+
+def test_a_hold_starts_at_full_strength():
+    lg, hist = run_logic(lambda t: np.full(fl.CELLS, square(t, 30.0)), seconds=0.5)
+    first = next(i for i, (t, s, e) in enumerate(hist) if e)
+    assert hist[first][1] == 1.0 and all(s == 0.0 for _, s, _ in hist[:first])
+
+
+def test_a_hold_starts_at_the_mean_of_the_flashing_not_at_what_was_shown_before():
+    """One second of white, then a 30 Hz black / white strobe: the slow average still sits near white when the hold
+    begins, and the envelope then crept down to the strobe's mean for seconds (one more transition on the way)."""
+    ev = fl.Envelope(cells=3)
+    duty = lambda i: 1.0 if i % 4 == 0 else 0.0                                 # noqa: E731  (a 25 % strobe)
+    for i in range(60):
+        ev.push(i / FPS, [1.0, 1.0, 0.3])
+    for i in range(60, 68):
+        ev.push(i / FPS, [float(i % 2), duty(i - 60), 0.3])
+    e = ev.step(1 / FPS, holding=False).copy()
+    assert e[0] == pytest.approx(0.5, abs=0.02) and e[1] == pytest.approx(0.25, abs=0.02)
+    assert e[2] == pytest.approx(0.3)                                           # a cell that does not flash: as before
+    for i in range(68, 128):                                                    # held for a second: it stays there
+        ev.push(i / FPS, [float(i % 2), duty(i - 60), 0.3])
+        h = ev.step(1 / FPS, holding=True)
+        assert abs(h[0] - 0.5) < 0.05 and abs(h[1] - 0.25) < 0.05
 
 
 # ---------------------------------------------------------------- output flash limiter: on the output pixels
@@ -2326,6 +2455,68 @@ def test_held_picture_keeps_fine_motion_and_never_locks_onto_a_dark_frame(lenv):
     yin, yout = fl.luminance(ref).mean((1, 2)), fl.luminance(got).mean((1, 2))
     assert st["flash_limit"]["engaged_s"] > 1.5 and flashes_ok(got)
     assert yout[60:].mean() > 0.8 * yin[60:].mean()                         # the average light, not the dark phase
+
+
+def test_black_inside_a_held_flashing_cell_stays_black(lenv):
+    """Review 2026-12-10 F-2. White bars (3 of every 8 columns) flashing at 10 Hz on a black ground, as flashing text
+    would: the held luminance was envelope + clamp(pixel - cell mean), which lit the black ground between the bars
+    (measured here before the fix: 0.258 linear) for as long as the hold lasted."""
+    lenv["cache"].add("bars", stripes(LW, LH, period=8, width=3, value=1.0))
+    p = lambda i, t: lp(plain("bars")) if square(t, 10.0) else lp()            # noqa: E731
+    ref, _ = sequence(lenv, p, 3.0, limit=False)
+    got, st = sequence(lenv, p, 3.0)
+    ground = (np.arange(LW) % 8) == 5                                           # well inside the black between two bars
+    bar = (np.arange(LW) % 8) == 1
+    assert fl.luminance(ref[:, :, ground]).max() == 0.0                         # never lit by the content
+    assert st["flash_limit"]["engaged_s"] > 1.5 and flashes_ok(got)
+    lit = fl.luminance(got[:, :, ground]).reshape(len(got), -1).max(1)
+    print("black ground lit in frames", np.flatnonzero(lit > 1 / 255).tolist(), "to", round(float(lit.max()), 4))
+    assert lit[30:].max() <= 1 / 255                                            # black for as long as the hold lasts
+    # ... but for the hold's first frames when it begins in the strobe's dark phase: until the cell is next lit, a
+    # black pixel may be the dark phase of what flashes there (showing those black would add a flash at the onset)
+    assert np.count_nonzero(lit > 1 / 255) <= 3                                 # at most half a period of the strobe
+    held = fl.luminance(got[90:][:, :, bar])
+    assert held.min() > 0.1 and (held.max(0) - held.min(0)).max() < fl.DELTA_Y  # the bars are held as before: lit, steady
+    assert pixel_flash_share(got, fl.DELTA_Y, fl.DARK_MAX, start_s=0.0) == 0.0  # no pixel over 3 flashes, onset included
+
+
+def test_ground_that_has_shown_light_is_held_like_any_other_pixel(lenv):
+    """The other half of F-2's fix: black ground keeps its black only until it first shows light. After that it is
+    held (envelope + detail) for the rest of the hold and cannot drop back to black, or content that comes and goes
+    could flash there. Left half: bars flashing at 10 Hz (the hold). Right: a white box on black from 1.0 to 2.5 s."""
+    a = np.zeros((LH, LW, 3))
+    a[:, (np.arange(LW) % 8 < 3) & (np.arange(LW) < LW // 2)] = 1.0
+    lenv["cache"].add("bars_left", rgba(a))
+    a = np.zeros((LH, LW, 3))
+    a[:, 63:81] = 1.0                                                           # whole cells (3 px each)
+    lenv["cache"].add("box_right", rgba(a))
+
+    def p(i, t):
+        ls = [plain("bars_left", uid="b")] if square(t, 10.0) else []
+        if 60 <= i < 150:
+            ls.append(layer([draw("box_right")], "lighten", uid="x"))
+        return lp(*ls)
+    got, st = sequence(lenv, p, 4.0)
+    assert st["flash_limit"]["engaged_s"] > 3.0
+    y = fl.luminance(got[:, :, 66:78]).reshape(len(got), -1)                    # inside the box
+    assert y[30:60].max() <= 1 / 255                                            # ground before the box: black, though held
+    assert y[140:150].min() > 0.1                                               # the box, held: it shows
+    step = np.abs(np.diff(y[30:], axis=0)).max()
+    print("largest frame-to-frame step inside the box while held:", round(float(step), 4))
+    assert step <= 2 * fl.DETAIL_Y + 2 * fl.ENV_RATE / FPS                      # it comes and goes at the envelope's pace
+    assert y[150:156].min() > 0.1                                               # gone from the content, not cut to black
+    assert pixel_flash_share(got, fl.DELTA_Y, fl.DARK_MAX, start_s=0.0) == 0.0
+
+
+@pytest.mark.parametrize("hz", [5.0, 10.0, 15.0, 30.0])
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_limiter_onset_on_the_gpu_stays_within_three_flashes(lenv, way, hz):
+    """Review 2026-12-10 F-1, with the real measuring path (batches of two frames, fenced readback): the onset is
+    counted too. Measured on the development GPU: 4 transitions at every rate (7 at 15 and 30 Hz before the fix)."""
+    frames, st = sequence(lenv, WAYS[way](hz), 3.0)
+    lum, _ = region_series(frames)
+    assert worst_window(ref_transitions(lum, fl.DELTA_Y, fl.DARK_MAX), start_s=0.0) <= 6, (way, hz)
+    assert st["flash_limit"]["strength"] == 1.0
 
 
 @pytest.mark.parametrize("way", sorted(WAYS))

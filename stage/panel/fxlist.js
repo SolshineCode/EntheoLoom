@@ -1,5 +1,5 @@
 // The effect list, shared by the Layer panel and the Clip panel.
-import { h, btn, makeSelect, bind } from './ui.js';
+import { h, btn, makeSelect, bind, tapOnce } from './ui.js';
 import { cmd } from './api.js';
 import { S, emit } from './state.js';
 import { copyFx, pasteFx } from './clipboard.js';
@@ -34,7 +34,7 @@ export function effectList(target, effects) {
         btn('Copy', () => copyFx(target, j, def.label), '', { 'aria-label': 'Copy effect', title: 'Copy this effect with its settings, selection and sound, then paste it on another layer or clip' }),
         btn('Up', () => cmd({ cmd: 'fx_move', target, index: j, to: j - 1 }), '', { disabled: j === 0, 'aria-label': 'Move up' }),
         btn('Down', () => cmd({ cmd: 'fx_move', target, index: j, to: j + 1 }), '', { disabled: j === effects.length - 1, 'aria-label': 'Move down' }),
-        btn('Remove', () => cmd({ cmd: 'fx_remove', target, index: j }), 'danger')),
+        btn('Remove', tapOnce(() => cmd({ cmd: 'fx_remove', target, index: j })), 'danger')),
       h('div', { class: 'ctlgrid' }, mixFirst(def.params).map((p) => makeControl({ path: prefix + '/' + p.name, label: pretty(p.name), p, compact: true }).el)),
       selectionBlock(fx.selection ? fx.selection.kind : 'all', prefix, (kind) => cmd({ cmd: 'fx_select', target, index: j, kind }))));
   });

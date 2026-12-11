@@ -59,6 +59,8 @@
 
 /* ===== the Sound editor's notes ===== */
 .drv-note { padding: 6px 8px; border: 1px solid var(--blue); border-radius: 4px; background: var(--blue-bg); color: #cfe6ff; font-size: 12px; }
+.drv-help { grid-column: 1 / -1; margin: 0; font-size: 11px; color: var(--dim, #9aa); }
+.senses-lines { margin: 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .drv-hint { grid-column: 1 / -1; padding: 5px 8px; border: 1px solid var(--orange); border-radius: 4px; background: #3a2a10; color: #ffe2b8; font-size: 12px; }
 
 /* ===== the library bar ===== */

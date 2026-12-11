@@ -271,6 +271,22 @@ def test_cli_prints_one_line_per_clip(pan_source, tmp_path, capsys):
 
 
 @needs_ffmpeg
+def test_cli_imports_29_97_fps_video_with_the_default_rounding(tmp_path, capsys):
+    from fractions import Fraction
+    d = tmp_path / "src"
+    d.mkdir()
+    src = write_source(d / "phone.mp4", pan(150, speed=2, h=96, w=160), fps=Fraction(30000, 1001))
+    root = tmp_path / "lib"
+    rc = ing.main([str(src), "--library", str(root), "--codec", "h264_intra"])        # 120 BPM: 59.94 and 119.88 frames
+    cap = capsys.readouterr()
+    assert rc == 0, cap.err
+    got = {c.data["beats"]: c.data for c in lib.scan(root).clips}
+    assert {b: d["frames"] for b, d in got.items()} == {4: 60, 8: 120}
+    assert got[4]["fps"] == {"num": 30000, "den": 1001} and got[4]["bpm"] == pytest.approx(119.88, abs=0.01)
+    assert "frame_rounding=nearest" in got[4]["provenance"]["closure_detail"]
+
+
+@needs_ffmpeg
 def test_cli_reports_errors_without_traceback(tmp_path, capsys):
     rc = ing.main([str(tmp_path / "missing.mp4"), "--library", str(tmp_path / "lib")])
     assert rc != 0

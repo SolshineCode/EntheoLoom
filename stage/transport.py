@@ -221,6 +221,7 @@ class Transport:
         if not self._cued:
             self._cue_beat = self.beat
         self._cued[uid] = _Cell(deck, column, slot.uid if slot is not None else None)
+        self._cued[uid].stop = slot is None                              # an empty cell: GO clears the layer, as a launch of it does
 
     def cue_only(self, deck, layer, column):
         """Cue this one cell as the whole next scene: every other layer is cued to stop on GO, so only this clip is left.
@@ -245,6 +246,7 @@ class Transport:
 
     def cancel(self):
         """Drop the cue, the scheduled launches and commits, and every pending (NEXT) copy."""
+        self._drop_auto()                                                 # the autopilot plans again for what plays
         self._cued, self._pending, self._commits = {}, [], []
         self.comp.adjust_discard()
 
@@ -352,8 +354,11 @@ class Transport:
                 if uid in index_of and not cell.stop:
                     self._slot(cell, index_of[uid])                         # follow the clip if its column moved (M5)
                     u = self.resolve_unit(cell.deck, index_of[uid], cell.column)
-                else:
-                    u = self.launch_unit
+                else:                                                       # a cued stop: its column's unit, so one scene
+                    try:                                                    # change lands on one line
+                        u = self.comp.decks[cell.deck].column_opts(cell.column).get("launch_unit") or self.launch_unit
+                    except (IndexError, TypeError, AttributeError):
+                        u = self.launch_unit
             if cell.stop:
                 cell = None                                                 # the column had no clip here: the layer stops
             groups.setdefault(u, {})[uid] = cell
@@ -471,6 +476,7 @@ class Transport:
             for p in self._pending + self._commits:
                 p["target"] = self._target(p["unit"])
 
+        self._settle_auto()
         index_of = self._index_of()
         for uid in [u for u in self._layers if u not in index_of]:          # the layer was removed
             del self._layers[uid]
@@ -615,6 +621,16 @@ class Transport:
         self._auto = {}
         self._pending = [p for p in self._pending if p["cells"]]
 
+    def _settle_auto(self):
+        """An autopilot launch that no longer waits (taken back by a toggle's second press or a gate release, replaced
+        by a hand launch) is forgotten, and the clip that plays may be planned for again: the autopilot never stalls."""
+        for uid, cell in list(self._auto.items()):
+            if not any(p["cells"].get(uid) is cell for p in self._pending):
+                del self._auto[uid]
+                st = self._layers.get(uid)
+                if st is not None and st.cur is not None:
+                    st.cur.ap_done = False
+
     def _autopilot_target(self, action, play, index):
         """The column the autopilot launches next on this layer's row of the play's deck (None: nothing to launch)."""
         d = self.comp.decks[play.deck]
@@ -668,7 +684,8 @@ class Transport:
         for uid, cell in pending["cells"].items():
             if uid not in index_of:
                 continue
-            if cell is not None and self._auto.get(uid) is cell:
+            auto = cell is not None and self._auto.get(uid) is cell
+            if auto:
                 del self._auto[uid]
             layer = self.comp.layers[index_of[uid]]
             st = self._layers.setdefault(uid, _LayerState())
@@ -678,6 +695,8 @@ class Transport:
                     continue                                                # it became an effect layer after the cue
                 slot = self._slot(cell, index_of[uid])
                 if slot is None:
+                    if auto and st.cur is not None:
+                        st.cur.ap_done = False                              # the autopilot's target is gone: it plans again
                     continue                                                # cleared between the cue and the line
                 new = _Play(cell.deck, cell.column, slot.direction == "backward", slot.uid)
                 new.slot = cell.slot
