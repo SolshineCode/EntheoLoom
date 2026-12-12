@@ -53,6 +53,16 @@ EFFECTS = {
     "fly_into": dict(label="Fly: into the picture, forever", params=(_p("travel", -4, 4, 0.5), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0),
                                                                      _p("spin", -1, 1, 0.0), _p("ratio", 1.5, 16, 4.0),
                                                                      _p("edge", 0, 1, 0.25), _p("mix", 0, 1, 1.0))),
+    # inside a ring-shaped tube (a torus) lined with the picture, flying round the ring: the tube curves away to one
+    # side, so the far end is never in the middle of the frame. Tiles are whole numbers round both circles (even when
+    # mirrored), so a lap or a roll comes back to the same picture.
+    "fly_torus": dict(label="Fly: inside a torus", params=(_p("travel", -4, 4, 0.5), _p("drift", -1, 1, 0.0),
+                                                           _p("girth", 0.1, 0.9, 0.4), _p("offset", -1, 1, 0.3),
+                                                           _p("turn_x", -1, 1, 0.0), _p("turn_y", -1, 1, 0.0),
+                                                           _p("fov", 0.3, 2.5, 1.4), _p("repeat_u", 1, 64, 16, kind="int"),
+                                                           _p("repeat_v", 1, 16, 4, kind="int"), _p("relief", 0, 1, 0.3),
+                                                           _p("shade", 0, 1, 0.5), _p("fog", 0, 1, 0.5),
+                                                           _p("mirror", 0, 1, 1, kind="bool"), _p("mix", 0, 1, 1.0))),
     "tint": dict(label="Recolour", params=(_p("amount", 0, 1, 1.0), _p("hue_a", 0, 1, 0.55, wrap=True), _p("hue_b", 0, 1, 0.9, wrap=True),
                                           _p("contrast", 0, 2, 1.0))),
     # Added 2026-12-06 (the standard set of a VJ program; ranges after the Resolume study in research/). Shaders are

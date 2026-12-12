@@ -95,15 +95,27 @@ NEUTRAL = {                         # effect -> values -> True when the effect r
     "pixelate": lambda v: v["size"] <= 1.0, "strobe": lambda v: v["amount"] <= 0.0 or v["on"] > 0.5,
     "invert": lambda v: v["amount"] <= 0.0, "tint": lambda v: v["amount"] <= 0.0,
     "fly_tunnel": lambda v: v["mix"] <= 0.0, "fly_plane": lambda v: v["mix"] <= 0.0,
-    "fly_sphere": lambda v: v["mix"] <= 0.0, "fly_into": lambda v: v["mix"] <= 0.0,
+    "fly_sphere": lambda v: v["mix"] <= 0.0, "fly_into": lambda v: v["mix"] <= 0.0, "fly_torus": lambda v: v["mix"] <= 0.0,
     "blur": lambda v: v["radius"] <= 0.0, "blur_dir": lambda v: v["amount"] <= 0.0,
     "blur_radial": lambda v: v["amount"] <= 0.0,
     "color": lambda v: v["hue"] % 1.0 == 0.0 and v["saturation"] == 1.0 and v["brightness"] == 0.0 and v["contrast"] == 1.0,
     "wave": lambda v: v["amp_x"] <= 0.0 and v["amp_y"] <= 0.0, "tile": lambda v: v["count_x"] <= 1.0 and v["count_y"] <= 1.0,
     "infinite_zoom": lambda v: v["amount"] <= 0.0, "vignette": lambda v: v["amount"] <= 0.0,
 }
+def _torus_tiles(vals):
+    """fly_torus: whole tiles round the ring and round the tube, even when mirrored (mirrored tiles repeat every
+    two), so a lap or a full roll comes back to the same picture with no seam."""
+    out = []
+    for k in ("repeat_u", "repeat_v"):
+        n = max(1, int(round(vals[k])))
+        if vals["mirror"] > 0.5 and n % 2:
+            n += 1
+        out.append(float(n))
+    return out
+
+
 MINIFYING = {                       # effect -> values -> True when it samples its source minified (mipmaps help)
-    "fly_tunnel": lambda v: True, "fly_plane": lambda v: True, "fly_into": lambda v: True,
+    "fly_tunnel": lambda v: True, "fly_plane": lambda v: True, "fly_into": lambda v: True, "fly_torus": lambda v: True,
     "kaleidoscope": lambda v: v["zoom"] < 1.0, "zoom": lambda v: v["amount"] < 0.0,
     "tile": lambda v: v["count_x"] > 1.0 or v["count_y"] > 1.0, "kaleido_polar": lambda v: True,   # (its centre)
     "blur_dir": lambda v: True, "blur_radial": lambda v: True,      # long streaks: each tap reads a wider level
@@ -1450,6 +1462,15 @@ class Compositor:
             if self._once(st, fs):                    # fly_tunnel: two tiles (the period of mirrored tiling)
                 st["phase"] = (st["phase"] + vals["travel"] * fs["dbeat"]) % (2.0 if typ == "fly_tunnel" else 1.0)
             self._set(prog, "phase", st["phase"])
+        elif typ == "fly_torus":
+            st = self._st(key, fs["name"])
+            ring, tube = _torus_tiles(vals)
+            if self._once(st, fs):                    # travel is tiles a beat along the ring, drift turns a beat
+                st["phase"] = (st["phase"] + vals["travel"] * fs["dbeat"] / ring) % 1.0
+                st["vphase"] = (st.get("vphase", 0.0) + vals["drift"] * fs["dbeat"]) % 1.0
+            for k, v in (("phase", st["phase"]), ("vphase", st.get("vphase", 0.0)), ("ring_tiles", ring),
+                         ("tube_tiles", tube)):
+                self._set(prog, k, v)
         elif typ == "fly_plane":
             st = self._st(key, fs["name"])
             pos = st.setdefault("pos", [0.0, 0.0])

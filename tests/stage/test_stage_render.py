@@ -442,7 +442,7 @@ NEUTRAL = dict(glow=dict(amount=0.0), hue=dict(amount=0.0, saturation=1.0),
                displace=dict(amount=0.0), zoom=dict(amount=0.0), trails=dict(amount=0.0), rgb_split=dict(amount=0.0),
                edges=dict(amount=0.0), pixelate=dict(size=1), strobe=dict(amount=0.0), invert=dict(amount=0.0),
                tint=dict(amount=0.0), fly_tunnel=dict(mix=0.0), fly_plane=dict(mix=0.0), fly_sphere=dict(mix=0.0),
-               fly_into=dict(mix=0.0))
+               fly_into=dict(mix=0.0), fly_torus=dict(mix=0.0))
 STRONG = dict(glow=dict(amount=1.0, threshold=0.2, radius=0.8), hue=dict(amount=0.4, saturation=1.8),
               levels=dict(brightness=1.6, contrast=1.8, gamma=0.5), kaleidoscope=dict(folds=5, angle=0.1, mix=1.0),
               mirror=dict(mode=2, offset=0.1), displace=dict(amount=1.0, scale=8.0), zoom=dict(amount=0.8, x=0.3),
@@ -450,7 +450,8 @@ STRONG = dict(glow=dict(amount=1.0, threshold=0.2, radius=0.8), hue=dict(amount=
               edges=dict(amount=1.0, width=2.0), pixelate=dict(size=12), strobe=dict(amount=1.0, rate_beats=4, duty=0.05),
               invert=dict(amount=1.0), tint=dict(amount=1.0), fly_tunnel=dict(travel=1.0, twist=0.5, mix=1.0),
               fly_plane=dict(travel=1.0, heading=0.1, mix=1.0), fly_sphere=dict(yaw=0.3, pitch=0.2, fov=1.6, mix=1.0),
-              fly_into=dict(travel=1.0, spin=0.3, x=0.2, mix=1.0))
+              fly_into=dict(travel=1.0, spin=0.3, x=0.2, mix=1.0),
+              fly_torus=dict(travel=1.0, drift=0.3, relief=0.5, turn_x=0.2, mix=1.0))
 # the effects added 2026-12-06 (their own tests are in test_stage_effects.py)
 NEUTRAL.update(blur=dict(radius=0.0), blur_dir=dict(amount=0.0), blur_radial=dict(amount=0.0), posterize=dict(mix=0.0),
                threshold=dict(mix=0.0), solarize=dict(mix=0.0), color=dict(), wave=dict(amp_x=0.0, amp_y=0.0),
@@ -2893,5 +2894,49 @@ def test_flash_limit_switch_keeps_the_extra_output_weights(lenv):
         for i in range(90):
             comp.render(p10(i / FPS), lenv["fbo"], dt=1 / FPS)
         assert comp.stats()["flash_limit"]["engaged"]
+    finally:
+        comp.release()
+
+
+# ---------------------------------------------------------------- fly_torus: flying inside a torus lined with the picture
+def test_fly_torus_lines_the_whole_frame_and_is_not_a_flat_copy(env, ctx):
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    try:
+        base = shot(env, plan(layer([draw("pat")])), comp)
+        out = shot(env, plan(layer([draw("pat", effects=[fxe("fly_torus", mix=1.0)])])), comp)
+        assert out.std() > 0.03                                        # a picture, not a flat colour
+        assert np.abs(out - base).mean() > 0.05                         # and not the picture as it was
+        assert (out.max(-1) > 0.0).mean() > 0.97                        # the skin is all round us: no holes
+    finally:
+        comp.release()
+
+
+def test_fly_torus_is_not_centrally_focused(env, ctx):
+    """The far end of the tube (the darkest, most fogged part) is off to one side, not in the middle of the frame."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    try:
+        out = shot(env, plan(layer([draw("red", effects=[fxe("fly_torus", fog=1.0, shade=0.0, relief=0.0, mix=1.0)])])),
+                   comp).mean(-1)                                       # a flat picture: only the fog shows depth
+        far = out <= np.quantile(out, 0.05)
+        ys, xs = np.nonzero(far)
+        off = np.hypot(xs.mean() / W - 0.5, ys.mean() / H - 0.5)
+        assert off > 0.12, off
+    finally:
+        comp.release()
+
+
+@pytest.mark.parametrize("knob", ["travel", "drift"])
+def test_fly_torus_is_continuous_when_it_comes_round_the_ring(env, ctx, knob):
+    """travel 4 with 2 repeats round the ring goes all the way round in one beat; drift 4 goes round the tube in one
+    beat. Either wraps at beat 1.0: no jump."""
+    comp = Compositor(ctx, env["cache"], size=(W, H), flash_limit=False)
+    try:
+        v = dict(travel=0.0, drift=0.0, repeat_u=2, fog=0.0, mix=1.0)
+        v[knob] = 4.0 if knob == "travel" else 1.0
+        e = [fxe("fly_torus", **v)]
+        frames = [shot(env, plan(layer([draw("pat", effects=e)]), beat=k * 0.02), comp) for k in range(56)]
+        steps = np.array([np.abs(frames[k + 1] - frames[k]).mean() for k in range(55)])
+        assert steps.min() > 0.0                                       # it moves
+        assert steps.max() <= 3.0 * np.median(steps) + 2 / 255
     finally:
         comp.release()

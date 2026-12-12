@@ -409,6 +409,57 @@ vec4 effect(vec4 c, vec2 t) {
     col *= mix(1.0, exp(-z * 0.15), u_fog);
     return col;
 }""",
+    # the camera is inside a tube of radius `girth` bent into a ring of radius 1, `offset` across the tube from its
+    # middle line (+ toward the outside of the ring), heading round the ring. The tube's wall is found by sphere
+    # tracing (inside it the distance to the wall is exact: girth - the distance from the middle line), the picture
+    # is wrapped round the ring (ring_tiles) and round the tube (tube_tiles), and the wall is lit by a lamp at the
+    # camera, with the picture's brightness as a bump (`relief`).
+    "fly_torus": """
+uniform float u_girth, u_offset, u_turn_x, u_turn_y, u_fov, u_relief, u_shade, u_fog, u_mirror;
+uniform float phase, vphase, ring_tiles, tube_tiles;   // phase: where round the ring (0..1); vphase: roll round the tube
+vec4 effect(vec4 c, vec2 t) {
+    float r = u_girth;
+    float th = phase * TAU;
+    vec3 radial = vec3(cos(th), 0.0, sin(th)), fwd = vec3(-sin(th), 0.0, cos(th)), up = vec3(0.0, 1.0, 0.0);
+    vec3 right = cross(fwd, up);                          // toward the hole of the ring
+    vec3 ro = radial * (1.0 + clamp(u_offset, -1.0, 1.0) * r * 0.85);
+    vec3 d = normalize(vec3(to_q(t) * tan(u_fov * 0.5), 1.0));
+    d.yz = rot(u_turn_y * PI * 0.5) * d.yz;
+    d.xz = rot(-u_turn_x * PI * 0.5) * d.xz;
+    vec3 rd = normalize(d.x * right + d.y * up + d.z * fwd);
+    float tt = 0.0;
+    vec3 p = ro;
+    for (int i = 0; i < 80; i++) {
+        p = ro + rd * tt;
+        float dw = r - length(vec2(length(p.xz) - 1.0, p.y));
+        if (dw < 2.0e-4 * (1.0 + tt)) break;
+        tt += max(dw, 1.0e-4);
+    }
+    vec2 ring = normalize(p.xz);
+    vec2 w = vec2(length(p.xz) - 1.0, p.y);
+    float phi = atan(p.z, p.x);                           // round the ring
+    float psi = atan(w.y, w.x);                           // round the tube
+    vec2 g = vec2(phi / TAU * ring_tiles, (psi / TAU + vphase) * tube_tiles);
+    vec2 gx = dFdx(g), gy = dFdy(g);                      // the footprint of the continuous coordinates (no seam
+    vec2 per = vec2(ring_tiles, tube_tiles);              // line where atan wraps, with mipmaps on)
+    gx -= per * round(gx / per);
+    gy -= per * round(gy / per);
+    vec2 s = u_mirror > 0.5 ? mirror_uv(g) : fract(g);
+    vec2 md = (u_mirror > 0.5 ? mirror_dir(g) : vec2(1.0)) * vec2(1.0, -1.0);
+    vec2 dx = gx * md, dy = gy * md, st = vec2(s.x, 1.0 - s.y);
+    vec4 col = SRCG(st, dx, dy);
+    vec3 n_in = normalize(vec3(ring.x, 0.0, ring.y) - p);          // the wall faces the middle line
+    float lamp = clamp(dot(n_in, -rd), 0.0, 1.0);
+    float light = mix(1.0, 0.3 + 0.7 * lamp, u_shade);
+    if (u_relief > 0.0) {                                 // brightness as height: lit from the camera's side
+        vec2 e = max(abs(dx) + abs(dy), vec2(1.0 / 512.0));
+        float bx = luma(SRCG(st + vec2(e.x, 0.0), dx, dy).rgb) - luma(SRCG(st - vec2(e.x, 0.0), dx, dy).rgb);
+        float by = luma(SRCG(st + vec2(0.0, e.y), dx, dy).rgb) - luma(SRCG(st - vec2(0.0, e.y), dx, dy).rgb);
+        light *= max(1.0 + u_relief * 2.0 * (bx - by), 0.0);
+    }
+    col *= light * mix(1.0, exp(-tt * 1.1), u_fog);
+    return col;
+}""",
     "fly_sphere": """
 uniform float u_yaw, u_pitch, u_roll, u_fov;
 vec4 effect(vec4 c, vec2 t) {
