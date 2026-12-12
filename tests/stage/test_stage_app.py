@@ -10,6 +10,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+import json  # noqa: E402
+
 from stage import app  # noqa: E402
 
 
@@ -1721,3 +1723,20 @@ def test_run_wires_the_assistant_into_the_server_and_closes_it():
     src = (Path(__file__).resolve().parents[2] / "stage" / "app.py").read_text("utf-8")
     assert "make_assistant(engine, library)" in src and "assistant=assistant" in src
     assert '("assistant", assistant.close' in src
+
+
+def test_the_frame_log_writes_one_line_a_second_with_mean_and_longest_step(tmp_path):
+    t = [0.0]
+    log = app.FrameLog(str(tmp_path / "f.jsonl"), clock=lambda: t[0], wall=lambda: 100.0)
+    for step_ms in (2, 2, 10) * 30:                        # 90 frames of 14 ms: over a second
+        log.start()
+        t[0] += step_ms / 1000.0
+        log.mark("render")
+        t[0] += 0.012
+        log.mark("sleep")
+        log.end()
+    rows = [json.loads(x) for x in (tmp_path / "f.jsonl").read_text().splitlines()]
+    assert len(rows) == 1 and rows[0]["t"] == 100.0
+    r = rows[0]["ms"]["render"]
+    assert 4.0 < r[0] < 5.5 and r[1] == 10.0, r           # mean and the longest
+    assert rows[0]["ms"]["sleep"][1] == 12.0

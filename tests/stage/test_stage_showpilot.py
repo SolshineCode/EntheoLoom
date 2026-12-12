@@ -1215,3 +1215,50 @@ def test_engine_the_full_show_is_not_the_operators_hand_on_the_timeline(env):
     env.submit(dict(cmd="set", path="layer/0/opacity", value=0.9))      # the operator's own hand still does
     run(env, 0.1)
     assert touched == ["layer/0/opacity"]
+
+
+# ================================================================ busy tracks: scenes get time to be seen
+
+def _kick_gaps(gaps):
+    """Music with kicks except in the given bars [(first, last_exclusive), ...]; the kicks come back loud after each."""
+    def music(b):
+        br = math.floor(b / 4)
+        kick = not any(a <= br < z for a, z in gaps)
+        return dict(level=0.7 if kick else 0.4, kick_n=float(math.floor(b) + 1 if kick else 0))
+    return music
+
+
+def _scene_bars_of(s):
+    return [math.floor(b / 4) + 1 for b, _ in s.gos()]          # the bar each scene lands on
+
+
+def test_a_drop_does_not_cut_a_scene_that_has_only_just_come():
+    """A regular change lands on bar 8; the kicks come back in bar 9. The new scene is one bar old: it stays."""
+    s = Sim(pilot(scene_bars=8, style="flow"), state(PREPARED, playing={"0": 0, "1": 0}))
+    s.run(14, audio=_kick_gaps([(6, 9)]))
+    bars = _scene_bars_of(s)
+    assert 8 in bars, bars
+    assert not any(8 < b < 12 for b in bars), bars
+
+
+def test_after_a_drop_the_next_regular_change_waits_a_whole_interval():
+    """16-bar scenes. A drop change lands around bar 22; the grid's next line is 32, ten bars on: too soon after a
+    drop, so the next regular change is 48."""
+    s = Sim(pilot(scene_bars=16, style="flow"), state(PREPARED, playing={"0": 0, "1": 0}))
+    s.run(40, audio=_kick_gaps([(19, 21)]))
+    bars = _scene_bars_of(s)
+    drop = [b for b in bars if 20 < b < 24]
+    assert drop, bars
+    assert not any(drop[0] < b < drop[0] + 16 for b in bars), bars
+
+
+def test_drops_are_at_least_eight_bars_apart():
+    m = sp.EnergyModel()
+    assert m.COOLDOWN == 32
+    drops = []
+    for beat in range(4 * 40):
+        br = beat // 4
+        kick = not (br % 5 in (2, 3))                      # a two-bar kick gap every five bars, as in a busy fill-heavy track
+        if m.feed_beat(0.7 if kick else 0.4, 1 if kick else 0)["drop"]:
+            drops.append(beat)
+    assert drops and all(b - a >= 32 for a, b in zip(drops, drops[1:])), drops
