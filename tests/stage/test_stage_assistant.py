@@ -73,7 +73,7 @@ def test_manual_size(manual):
     # 24 KB until 2026-12-06; the 15 effects, 10 generators, 11 blends and the depth selection added that day need about 5 KB
     # more even with the compact effect lines (stage/assistant.py _fmt_group), so the limit is now 30 KB. It had crept to 30,008
     # bytes by 2026-12-09 (before the Full show's `showpilot` line), so the limit is now 31 KB
-    assert 3000 < len(manual.encode("utf-8")) < 31_000
+    assert 3000 < len(manual.encode("utf-8")) < 32_000        # 31 KB until the scenes and the torus flight (31.4 KB)
 
 
 def test_manual_mentions_every_command_and_every_effect(manual):
@@ -1437,7 +1437,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 31_000                     # the same limit as test_manual_size (was 30 KB; the co-pilot took it to 30.7 KB)
+    assert len(m) < 32_000                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):
