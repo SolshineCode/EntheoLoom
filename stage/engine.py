@@ -105,13 +105,14 @@ def _opacity_reach(bank):
 
 class Engine(TimelineMixin, LooksMixin):
     def __init__(self, library_root, state_dir, analyzer=None, clock=None, now=time.monotonic, library=None,
-                 autosave_interval=AUTOSAVE_EVERY):
+                 autosave_interval=AUTOSAVE_EVERY, sidechain_analyzer=None):
         self.library_root, self.state_dir = Path(library_root), Path(state_dir)
         self.library = library
         self._now = now
         self._own_clock = clock is None
         self.clock = clock if clock is not None else Clock(now=now)
         self.analyzer = analyzer if analyzer is not None else Analyzer(now=now)
+        self.sidechain_analyzer = sidechain_analyzer
         self.autosave_interval = float(autosave_interval)
         self._lock = threading.Lock()              # guards the queue, the id counter and the error list
         self._q = collections.deque()
@@ -186,6 +187,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.audio_input_command = None            # set by the app: fn(cmd dict) -> the new choice, ValueError when refused
         self.audio_input_state = None              # set by the app: fn() -> {name, kind, ok, error}
         self.audio_devices_fn = None               # set by the app: fn() -> [{name, kind, default}] (any thread)
+        self.sidechain_input_command = None        # set by the app: fn(cmd dict) -> new choice
+        self.sidechain_input_state = None          # set by the app: fn() -> {name, kind, ok, error}
         self.settings = Settings(self.state_dir / "settings.json", schedule=self._post_job)
         self.fallback_clip = self.settings.get("fallback_clip")
         self.launch_unit = self.settings.get("launch_unit", "bar")   # what a go / launch with no unit of its own waits for
@@ -409,6 +412,15 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return []
 
+    def sidechain_input(self):
+        fn = self.sidechain_input_state
+        if fn is None:
+            return dict(name="none", kind="none", ok=True, error=None)
+        try:
+            return dict(fn())
+        except Exception:
+            return dict(name="none", kind="none", ok=False, error="sidechain state unavailable")
+
     def audio_input(self):
         """The current sound input as the live packet shows it."""
         fn = self.audio_input_state
@@ -526,8 +538,20 @@ class Engine(TimelineMixin, LooksMixin):
             sig = {}
             try:
                 sig.update(self.analyzer.features())
+                if hasattr(self.analyzer, "eq_bands"):
+                    eq_lvl, eq_flx = self.analyzer.eq_bands()
+                    sig["eq_spectrum"], sig["eq_flux"] = eq_lvl, eq_flx
             except Exception as ex:
                 self._err(0, "audio", ex)
+            if self.sidechain_analyzer is not None:
+                try:
+                    sf = self.sidechain_analyzer.features()
+                    sig["sidechain.level"] = sf.get("level", 0.0)
+                    sig["sidechain.flux"] = sf.get("flux", 0.0)
+                    sig["sidechain.onset"] = sf.get("onset", 0.0)
+                    sig["sidechain.onset_n"] = sf.get("onset_n", 0.0)
+                except Exception as ex:
+                    self._err(0, "sidechain", ex)
             sn = self.senses
             try:
                 if sn is not None:
@@ -793,6 +817,121 @@ class Engine(TimelineMixin, LooksMixin):
                 self.settings.update(audio_input=dict(name=choice["name"], kind=choice["kind"]))
             except (ValueError, KeyError):
                 pass
+
+
+    def _cmd_sidechain_input(self, cid, c, ts):
+        """Choose the external sidechain sound input: {device: <name> | "loopback" | "none", kind?}."""
+        fn = self.sidechain_input_command
+        if fn is None:
+            raise ValueError("no sidechain capture is running (started with --no-audio)")
+        dev = c.get("device")
+        if not isinstance(dev, str) or not dev.strip():
+            raise ValueError("device must be a name, 'loopback' or 'none'")
+        kind = c.get("kind")
+        if kind is not None and kind not in ("loopback", "input", "none"):
+            raise ValueError("kind must be loopback, input or none")
+        choice = fn(dict(cmd="sidechain_input", device=dev, kind=kind) if kind else dict(cmd="sidechain_input", device=dev))
+        if isinstance(choice, dict):
+            try:
+                self.settings.update(sidechain_input=dict(name=choice["name"], kind=choice["kind"]))
+            except (ValueError, KeyError):
+                pass
+
+    @staticmethod
+    def _gen_adjust(c):
+        """LIVE or NEXT for the two generator commands, read like any edit: `adjust`, else `target`."""
+        v = c.get("adjust", c.get("target"))
+        if v is None:
+            return "live"
+        if v not in ("live", "next"):
+            raise ValueError(f"{c['cmd']}: adjust must be live or next")
+        return v
+
+    def _gen_batch(self, d, l, col, cmds, adj):
+        """The new values as ONE undo step, in LIVE or NEXT; a lane on any of them is taken over as by a hand `set`."""
+        if not cmds:
+            return
+        self.comp.apply(dict(cmd="batch", owner=f"clip/{d}/{l}/{col}", cmds=cmds, adjust=adj))
+        for item in cmds:
+            self._tl_after_set(item)
+
+    def _cmd_slot_randomize_gen(self, cid, c, ts):
+        """Randomize a generator slot's controls musically: {deck, layer, column, seed?, adjust?}."""
+        import random
+        from .effects import GENERATORS, gen_name
+        d, l, col = c.get("deck"), c.get("layer"), c.get("column")
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
+            raise ValueError("slot_randomize_gen: deck, layer and column must be whole numbers")
+        if not (0 <= d < len(self.comp.decks) and 0 <= l < len(self.comp.layers)):
+            raise ValueError("slot_randomize_gen: no such deck or layer")
+        slot = self.comp.slot(d, l, col)
+        if slot is None or slot.gen is None:
+            raise ValueError("slot_randomize_gen: that cell does not hold a generator")
+        gname = gen_name(slot.clip_id)
+        if gname is None:
+            raise ValueError("slot_randomize_gen: unknown generator")
+        seed = c.get("seed")
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, (int, str))):
+            raise ValueError("slot_randomize_gen: seed must be a whole number or a word")
+        rng = random.Random(seed) if seed is not None else random.Random()
+        adj = self._gen_adjust(c)
+        cmds = []
+        prefix = f"clip/{d}/{l}/{col}/gen"
+        for p in GENERATORS[gname]["params"]:
+            if p.name == "speed":
+                val = round(rng.uniform(0.25, 1.4), 3)
+            elif p.name == "zoom":
+                val = round(rng.uniform(0.65, 2.1), 3)
+            elif p.name == "tilt":
+                val = round(rng.uniform(-0.45, 0.45), 3)
+            elif p.name == "spin":
+                val = round(rng.uniform(-0.6, 0.6), 3)
+            elif p.name == "twist":
+                val = round(rng.uniform(-1.5, 1.5), 3)
+            elif p.name == "kaleido":
+                val = rng.choice([0, 0, 3, 4, 5, 6, 8])
+            elif p.name == "mirror":
+                val = rng.choice([0, 0, 1, 2, 3])
+            elif p.name == "layers":
+                val = rng.randint(3, 7)
+            elif p.name == "shockwave":
+                val = round(rng.uniform(0.0, 0.35), 3)
+            elif p.kind == "int":
+                val = rng.randint(int(p.lo), int(p.hi))
+            elif p.kind == "bool":
+                val = rng.choice([0, 1])
+            else:
+                val = round(rng.uniform(p.lo, p.hi), 3)
+            item = dict(cmd="set", path=f"{prefix}/{p.name}", value=p.clean(val))
+            cmds.append(item)
+        self._gen_batch(d, l, col, cmds, adj)
+
+    def _cmd_slot_gen_preset(self, cid, c, ts):
+        """Apply a factory preset to a generator slot: {deck, layer, column, preset, adjust?}."""
+        from .effects import GEN_PRESETS, GENERATORS, gen_name
+        d, l, col = c.get("deck"), c.get("layer"), c.get("column")
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
+            raise ValueError("slot_gen_preset: deck, layer and column must be whole numbers")
+        if not (0 <= d < len(self.comp.decks) and 0 <= l < len(self.comp.layers)):
+            raise ValueError("slot_gen_preset: no such deck or layer")
+        slot = self.comp.slot(d, l, col)
+        if slot is None or slot.gen is None:
+            raise ValueError("slot_gen_preset: that cell does not hold a generator")
+        gname = gen_name(slot.clip_id)
+        pid = c.get("preset")
+        presets = GEN_PRESETS.get(gname, ())
+        match = next((pr for pr in presets if pr["id"] == pid or pr["label"] == pid), None)
+        if match is None:
+            raise ValueError(f"slot_gen_preset: unknown preset {pid!r} for {gname}")
+        adj = self._gen_adjust(c)
+        prefix = f"clip/{d}/{l}/{col}/gen"
+        by_name = {p.name: p for p in GENERATORS[gname]["params"]}
+        cmds = []
+        for k, v in match["values"].items():
+            if k in by_name:
+                item = dict(cmd="set", path=f"{prefix}/{k}", value=by_name[k].clean(v))
+                cmds.append(item)
+        self._gen_batch(d, l, col, cmds, adj)
 
     def _cmd_autopilot(self, cid, c, ts):
         """{on: true | false}: the global switch of the clip autopilot (layer_set / slot_opts `autopilot` say what it
@@ -1550,7 +1689,10 @@ class Engine(TimelineMixin, LooksMixin):
                 self._err(0, "values", ex)
         audio = {k: _r(sig.get(k, 0.0)) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
         audio["bands"] = [_r(sig.get(f"band{i}", 0.0)) for i in range(8)]
+        eq_sp = sig.get("eq_spectrum")
+        audio["spectrum"] = [_r(x, 3) for x in eq_sp] if isinstance(eq_sp, (list, tuple)) else [0.0] * 64
         audio["input"] = self.audio_input()
+        audio["sidechain"] = dict(input=self.sidechain_input(), level=_r(sig.get("sidechain.level", 0.0)))
         room, lyrics, vstat = self._senses_packets()
         audio["voice"], audio["voice_on"] = _r(sig.get("voice", 0.0)), bool(sig.get("voice_on", 0.0))
         audio["voice_status"] = vstat
@@ -1585,4 +1727,5 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings"])
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
+                                         "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])

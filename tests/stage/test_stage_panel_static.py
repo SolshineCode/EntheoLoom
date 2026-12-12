@@ -107,7 +107,8 @@ def contract_commands():
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
     later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
              "showpilot",                         # "Full show (show pilot)"
-             "copilot", "copilot_skip", "copilot_next"}   # "Co-pilot (proposals in PREVIEW)"
+             "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
+             "sidechain_input", "slot_randomize_gen", "slot_gen_preset"}
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
@@ -2854,15 +2855,15 @@ def test_browser_timeline_transport_loop_range_section_cue_snap_zoom(browser, fr
     W = page.evaluate("() => document.querySelector('.tl-ruler').clientWidth")
     p0 = float(root.get_attribute("data-ppb"))
     page.locator('.tl-b[data-act="zin"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=p0 * 2)   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(p0 * 2, rel=0.01)
     for _ in range(8):
         page.locator('.tl-b[data-act="zin"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=W / 4)   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(W / 4, rel=0.01), "closest zoom: one bar fills the screen"
     for _ in range(14):
         page.locator('.tl-b[data-act="zout"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=W / (256 * 4))   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(W / (256 * 4), rel=0.01), "widest zoom: 256 bars"
     page.keyboard.down("Control")
     x, y = lane_xy(page, 0, 0)
@@ -3956,13 +3957,29 @@ def test_browser_sound_input_picker_groups_ticks_and_errors(browser, fresh):
     page.locator(".meters").click()
     page.wait_for_selector(".audiomenu .menu-group")
     groups = page.locator(".audiomenu .menu-group")
-    assert groups.count() == 2
+    assert groups.count() == 4                              # the main input's two groups, then the same two for the sidechain input
     assert "What this laptop is playing" in groups.nth(0).inner_text() and "Microphones and line inputs" in groups.nth(1).inner_text()
-    assert page.locator(".audiomenu .btn.on").inner_text().startswith("✓ Speakers (loopback)")
+    assert "Sidechain" in groups.nth(2).inner_text() and "Sidechain" in groups.nth(3).inner_text()
+    on = page.locator(".audiomenu .btn.on")
+    assert on.count() == 2                                  # one tick for each input
+    assert on.nth(0).inner_text().startswith("✓ Speakers (loopback)") and on.nth(1).inner_text() == "✓ No sidechain input"
     n0 = len(mock.log)
-    page.get_by_role("button", name="Line in").click()
+    groups.nth(1).get_by_role("button", name="Line in").click()
     assert wait_for(lambda: sent(mock, "audio_input", n0)) and sent(mock, "audio_input", n0)[0]["device"] == "Line in" and sent(mock, "audio_input", n0)[0]["kind"] == "input"
     assert wait_for(lambda: mock.audio_input["name"] == "Line in")
+    assert not sent(mock, "sidechain_input", n0) and mock.sidechain_input["kind"] == "none"
+    # the sidechain input is chosen from the same menu, with its own command and its own tick
+    page.locator(".meters").click()
+    page.wait_for_selector(".audiomenu .menu-group")
+    n1 = len(mock.log)
+    page.locator(".audiomenu .menu-group").nth(3).get_by_role("button", name="Line in").click()
+    assert wait_for(lambda: sent(mock, "sidechain_input", n1)) and sent(mock, "sidechain_input", n1)[0]["device"] == "Line in" and sent(mock, "sidechain_input", n1)[0]["kind"] == "input"
+    assert wait_for(lambda: mock.sidechain_input["name"] == "Line in") and not sent(mock, "audio_input", n1)
+    page.wait_for_function("document.querySelector('.meters').title.includes('Sidechain: Line in')", timeout=4000)
+    page.locator(".meters").click()
+    page.wait_for_selector(".audiomenu .menu-group")
+    assert page.locator(".audiomenu .menu-group").nth(3).locator(".btn.on").inner_text().startswith("✓ Line in")
+    page.keyboard.press("Escape")
     mock.audio_input = dict(name="Line in", kind="input", ok=False, error="device unplugged")
     page.wait_for_selector(".meters.inbad", timeout=4000)
     page.locator(".meters").click()
@@ -5027,7 +5044,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.locator("#browser [role=tab]", has_text="Sources").click()
     rows = page.locator(".genlist .genrow")
     rows.first.wait_for()
-    assert rows.count() == len(gens) == 10
+    assert rows.count() == len(gens) == 18                  # the 10 simple generators and the 8 procedural scenes
     assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
     for r in rows.all():
         assert (r.get_attribute("title") or "").strip()

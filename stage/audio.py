@@ -90,6 +90,7 @@ BAND_KEYS = ["low", "mid", "high"] + [f"band{i}" for i in range(8)]
 # broad bands (Hz) and the overall range of the eight log bands
 BROAD = ((40.0, 150.0), (200.0, 2500.0), (2500.0, 16000.0))
 LOG_LO, LOG_HI, N_LOG = 40.0, 16000.0, 8
+EQ_LO_HZ, EQ_HI_HZ, EQ_BINS = 20.0, 20000.0, 64
 
 # onset detector: band edges (Hz), frames of context the live classifier sees (0 = current, k = k hops back)
 ON_EDGES = (30.0, 70.0, 120.0, 180.0, 270.0, 400.0, 600.0, 900.0, 1400.0, 2100.0, 3200.0, 4800.0, 7000.0,
@@ -135,6 +136,23 @@ def _band_matrix(freqs, sample_rate=None):
         m[r, sel] = 1.0
     return m
 
+
+
+
+def _eq_matrix(freqs, sample_rate=None):
+    """(EQ_BINS, nbins) summing matrix: 64 log-spaced EQ bands from 20 Hz to 20 kHz."""
+    nyq = float(sample_rate) / 2.0 if sample_rate else float(freqs[-1])
+    edges = np.geomspace(EQ_LO_HZ, EQ_HI_HZ, EQ_BINS + 1)
+    m = np.zeros((EQ_BINS, len(freqs)))
+    for r in range(EQ_BINS):
+        lo, hi = float(edges[r]), float(edges[r + 1])
+        if lo >= nyq:
+            continue
+        sel = (freqs >= lo) & (freqs < hi)
+        if not sel.any():
+            sel[int(np.argmin(np.abs(freqs - 0.5 * (lo + min(hi, nyq)))))] = True
+        m[r, sel] = 1.0
+    return m
 
 def decode_array(s, shape, dtype="<f2"):
     """A weight array from its base64 text (float16 by default), as float64."""
@@ -356,12 +374,15 @@ class TempoEstimator:
 class _Snap:
     """Immutable result of one feed, swapped in atomically."""
     __slots__ = ("val", "level", "flux", "silent", "counts", "onset_wall", "mag", "fed_wall", "tempo", "tconf",
-                 "phase")
+                 "phase", "eq_val", "eq_flux")
 
-    def __init__(self, val, level, flux, silent, counts, onset_wall, mag, fed_wall, tempo=0.0, tconf=0.0, phase=0.0):
+    def __init__(self, val, level, flux, silent, counts, onset_wall, mag, fed_wall, tempo=0.0, tconf=0.0, phase=0.0,
+                 eq_val=None, eq_flux=None):
         self.val, self.level, self.flux, self.silent = val, level, flux, silent
         self.counts, self.onset_wall, self.mag, self.fed_wall = counts, onset_wall, mag, fed_wall
         self.tempo, self.tconf, self.phase = tempo, tconf, phase
+        self.eq_val = np.zeros(EQ_BINS) if eq_val is None else eq_val
+        self.eq_flux = np.zeros(EQ_BINS) if eq_flux is None else eq_flux
 
 
 class Analyzer:
@@ -420,6 +441,7 @@ class Analyzer:
         self._scale = 2.0 / self._win.sum()
         freqs = np.fft.rfftfreq(self.block, 1.0 / self.sample_rate)
         self._m = _band_matrix(freqs, self.sample_rate)
+        self._eq_m = _eq_matrix(freqs, self.sample_rate)
         # spectrum() meter: 64 log-spaced groups of bins
         # (lo, hi) bin ranges, always 64 of them: at low frequencies several bands share one bin
         top = len(freqs) - 1
@@ -463,6 +485,10 @@ class Analyzer:
         self._peak = np.full(self._m.shape[0], self.gain_floor)
         self._val = np.zeros(self._m.shape[0])          # smoothed outputs
         self._prev = np.zeros(self._m.shape[0])         # previous instantaneous normalised values
+        self._eq_peak = np.full(EQ_BINS, self.gain_floor)
+        self._eq_val = np.zeros(EQ_BINS)
+        self._eq_prev = np.zeros(EQ_BINS)
+        self._eq_flux = np.zeros(EQ_BINS)
         self._level = 0.0
         self._flux = 0.0
         self._silent_for = 0.0
@@ -557,7 +583,8 @@ class Analyzer:
                 tempo, tconf, phase = te.bpm, te.conf, te.phase(self._on_hops * self._odt)
             self._snap = _Snap(self._val.copy(), self._level, self._flux,
                                self._silent_for >= self.silence_time, dict(self._count), wall,
-                               self._mag.copy(), t, tempo, tconf, phase)
+                               self._mag.copy(), t, tempo, tconf, phase,
+                               self._eq_val.copy(), self._eq_flux.copy())
 
     # ---- per-hop processing (lock held) -------------------------------------
     def _band_step(self, spec=None):
@@ -590,6 +617,18 @@ class Analyzer:
         self._prev = inst
         fl = float(min(1.0, rise[3:].sum() / 2.0))
         self._flux += (fl - self._flux) * (self._a_att if fl > self._flux else self._a_rel)
+
+        eq_e = np.sqrt(self._eq_m @ (mag * mag))
+        self._eq_peak = np.maximum(eq_e, self._eq_peak * self._decay)
+        eq_inst = np.zeros(EQ_BINS) if silent else np.clip(eq_e / np.maximum(self._eq_peak, self.gain_floor), 0.0, 1.0)
+        eq_coef = np.where(eq_inst > self._eq_val, self._a_att, self._a_rel)
+        self._eq_val += (eq_inst - self._eq_val) * eq_coef
+        if silent:
+            self._eq_val[:] = 0.0
+            self._eq_flux[:] = 0.0
+        else:
+            self._eq_flux = np.clip((eq_inst - self._eq_prev) * 2.5, 0.0, 1.0)
+        self._eq_prev = eq_inst
 
     def _onset_step(self, spec=None):
         feat, rms = self._fe.step(self._ring[-self._fe.n:], spec)
@@ -688,6 +727,21 @@ class Analyzer:
         if name not in self._count:
             raise KeyError(name)
         return int(self._snap.counts[name])
+
+
+    def eq_bands(self):
+        """(levels[64], flux[64]): 64 log-spaced normalised EQ bands (20 Hz..20 kHz) and their positive transient flux."""
+        s = self._snap
+        t = float(self._now())
+        idle = max(0.0, t - s.fed_wall)
+        stale = idle > self.stale_after
+        fade = float(np.exp(-(idle - self.stale_after) / max(self.stale_tau, 1e-6))) if stale else 1.0
+        silence = s.silent or idle >= self.silence_time
+        if silence:
+            z = [0.0] * EQ_BINS
+            return z, z
+        return (np.clip(s.eq_val * fade, 0.0, 1.0).tolist(),
+                np.clip(s.eq_flux * fade, 0.0, 1.0).tolist())
 
     def spectrum(self):
         """Latest magnitude spectrum for a meter: 64 log-spaced values in 0..1 (dB scaled, -80..0 dBFS)."""

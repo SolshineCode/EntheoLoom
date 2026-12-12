@@ -144,9 +144,14 @@ def clean_data(kind, raw):
             actions = []
         sync = raw.get("sync") if raw.get("sync") in _md.SYNCS else "tempo"
         direction = raw.get("direction") if raw.get("direction") in _md.DIRECTIONS else "forward"
-        return dict(params=_bank_json(_md.CLIP_PARAMS, raw.get("params")), effects=_clean_effects(raw.get("effects")),
-                    motion=_md.Motion.from_json(raw.get("motion") if isinstance(raw.get("motion"), dict) else {}).to_json(),
-                    sync=sync, direction=direction, actions=actions)
+        out = dict(params=_bank_json(_md.CLIP_PARAMS, raw.get("params")), effects=_clean_effects(raw.get("effects")),
+                   motion=_md.Motion.from_json(raw.get("motion") if isinstance(raw.get("motion"), dict) else {}).to_json(),
+                   sync=sync, direction=direction, actions=actions)
+        gt = raw.get("gen_type")
+        if isinstance(gt, str) and gt in _fx.GENERATORS and isinstance(raw.get("gen"), dict):
+            out["gen_type"] = gt
+            out["gen"] = _bank_json(_fx.GENERATORS[gt]["params"], raw.get("gen"))
+        return out
     if kind == "layer":
         try:
             transition = _md.clean_transition(raw.get("transition"))
@@ -321,7 +326,12 @@ def capture(comp, path, name, tags=(), role="look", kind=None, now=None):
                     effects=[fxj["type"]] if kind == "effect" else [])
         data = clean_recipe(data)
     elif kind == "clip":
-        data = clean_data("clip", {k: copy.deepcopy(js[k]) for k in ("params", "effects", "motion", "sync", "direction", "actions")})
+        raw_clip = {k: copy.deepcopy(js[k]) for k in ("params", "effects", "motion", "sync", "direction", "actions")}
+        gname = _fx.gen_name(js.get("clip", {}).get("id"))
+        if gname and isinstance(js.get("gen"), dict):
+            raw_clip["gen_type"] = gname
+            raw_clip["gen"] = copy.deepcopy(js["gen"])
+        data = clean_data("clip", raw_clip)
     elif kind == "layer":
         data = clean_data("layer", {k: copy.deepcopy(js[k]) for k in ("blend", "transition", "selection", "effects", "params")})
     else:
@@ -430,6 +440,13 @@ def _plan_clip(out, ref, js, data, mode):
     owner = ref["owner"]
     cell = dict(deck=ref["deck"], layer=ref["layer"], column=ref["column"])
     _reconcile(out, owner, js["params"], data["params"], mode)
+    if isinstance(data.get("gen"), dict) and isinstance(js.get("gen"), dict):
+        here = _fx.gen_name((js.get("clip") or {}).get("id"))
+        if here == data.get("gen_type"):
+            _reconcile(out, owner + "/gen", js["gen"], data["gen"], mode)
+        else:                                              # the scenes share control names: never one's values on another
+            made = _fx.GENERATORS.get(data.get("gen_type"), {}).get("label") or str(data.get("gen_type"))
+            out.notes.append(f"The scene controls were left alone: the look was made on {made}.")
     # motion
     cur_m, want_m = js["motion"], data["motion"]
     if mode == "replace" or (cur_m["kind"] == "none" and want_m["kind"] != "none"):

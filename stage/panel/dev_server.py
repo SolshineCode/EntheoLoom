@@ -21,6 +21,7 @@ import hmac
 import importlib.util
 import json
 import math
+import random
 import re
 import struct
 import sys
@@ -70,7 +71,8 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next"} | OUTPUT_CMDS
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
+               "sidechain_input", "slot_randomize_gen", "slot_gen_preset"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -184,6 +186,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
                            flash_limit=dict(engaged=False, engaged_s=0.0), uptime_s=1.0)
         self.clip_issues = []
         self.audio_input = dict(name="Speakers (loopback)", kind="loopback", ok=True, error=None)
+        self.sidechain_input = dict(name="none", kind="none", ok=True, error=None)      # the second input, for `sidechain` drivers
         self.audio_devices = [dict(name="Speakers (loopback)", kind="loopback", default=True), dict(name="Headphones (loopback)", kind="loopback", default=False),
                               dict(name="Microphone (USB)", kind="input", default=True), dict(name="Line in", kind="input", default=False)]
         self.fallback_clip = None
@@ -482,17 +485,18 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self._tl_after_set(cmd)
                 self.last_comp_rev += self.comp.revision - before
                 self.text_dirty = self.val_dirty = True
-        elif name == "audio_input":
+        elif name in ("audio_input", "sidechain_input"):
             dev, kind = c.get("device"), c.get("kind")
             if not isinstance(dev, str) or not dev.strip():
                 raise ValueError("device must be a name, 'loopback' or 'none'")
             if dev == "none":
-                self.audio_input = dict(name="none", kind="none", ok=True, error=None)
+                choice = dict(name="none", kind="none", ok=True, error=None)
             else:
                 hit = next((d for d in self.audio_devices if d["name"] == dev and (kind is None or d["kind"] == kind)), None)
                 if hit is None:
                     raise ValueError("no such sound input")
-                self.audio_input = dict(name=hit["name"], kind=hit["kind"], ok=True, error=None)
+                choice = dict(name=hit["name"], kind=hit["kind"], ok=True, error=None)
+            setattr(self, name, choice)
         elif name == "settings":
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
@@ -537,6 +541,31 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name in ("slot_randomize_gen", "slot_gen_preset"):   # as stage/engine.py: one batch of sets on the cell's gen controls
+            d, l, col = c.get("deck"), c.get("layer"), c.get("column")
+            if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
+                raise ValueError(f"{name}: deck, layer and column must be whole numbers")
+            if not (0 <= d < len(self.comp.decks) and 0 <= l < len(self.comp.layers)):
+                raise ValueError(f"{name}: no such deck or layer")
+            slot = self.comp.slot(d, l, col)
+            gname = _fx.gen_name(slot.clip_id) if slot is not None and slot.gen is not None else None
+            if gname is None:
+                raise ValueError(f"{name}: that cell does not hold a generator")
+            params = _fx.GENERATORS[gname]["params"]
+            if name == "slot_gen_preset":
+                pid = c.get("preset")
+                match = next((pr for pr in _fx.GEN_PRESETS.get(gname, ()) if pid in (pr["id"], pr["label"])), None)
+                if match is None:
+                    raise ValueError(f"slot_gen_preset: unknown preset {pid!r} for {gname}")
+                values = {p.name: match["values"][p.name] for p in params if p.name in match["values"]}
+            else:                                           # the mock spreads each control over its whole range
+                rng = random.Random(c.get("seed"))
+                values = {p.name: rng.uniform(p.lo, p.hi) for p in params}
+            by_name = {p.name: p for p in params}
+            cmds = [dict(cmd="set", path=f"clip/{d}/{l}/{col}/gen/{k}", value=by_name[k].clean(v), **({"adjust": c["adjust"]} if c.get("adjust") is not None else {}))
+                    for k, v in values.items()]
+            if cmds:
+                self.comp.apply(dict(cmd="batch", owner=f"clip/{d}/{l}/{col}", cmds=cmds))
         elif name in ("tempo_pause", "tempo_resume"):
             self.paused = name == "tempo_pause"
         elif name in OUTPUT_CMDS:
@@ -721,6 +750,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         audio = {k: round(float(sig.get(k, 0.0)), 4) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
         audio["bands"] = [round(float(sig.get(f"band{i}", 0.0)), 4) for i in range(8)]
         audio["input"] = dict(self.audio_input)
+        audio["spectrum"] = [0.0] * 64                     # the 64 EQ bands the `eq_band` driver sheet draws
+        audio["sidechain"] = dict(input=dict(self.sidechain_input), level=0.0)
         sn = self.senses
         audio["voice"], audio["voice_on"] = round(float(sig.get("voice", 0.0)), 4), bool(sig.get("voice_on", 0.0))
         audio["voice_status"] = dict(state="ready", detail="listening for a voice") if sn["voice"] else dict(state="disabled", detail="Voice detection is switched off in Setup")
@@ -894,7 +925,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         meta = _fx.meta()
         kinds = {k: _dr.validate(_dr.default_spec(k)) for k in _dr.KINDS}
         meta.update(drivers=dict(kinds=kinds, modes=list(_dr.MODES), curves=list(_dr.CURVES), audio_sources=list(_dr.AUDIO_SOURCES),
-                                 trigger_sources=list(_dr.TRIGGER_SOURCES), lfo_shapes=list(_dr.LFO_SHAPES), macros=_dr.MACROS, max_per_control=4),
+                                 trigger_sources=list(_dr.TRIGGER_SOURCES), lfo_shapes=list(_dr.LFO_SHAPES), macros=_dr.MACROS, max_per_control=4,
+                                 eq_presets=[dict(id=k, lo_hz=lo, hi_hz=hi) for k, lo, hi in _dr.EQ_PRESETS],
+                                 moves_with=list(_dr.MOVES_WITH), lfo_directions=list(_dr.LFO_DIRECTIONS)),
                     transitions=list(_md.TRANSITIONS), units=list(UNITS), syncs=list(_md.SYNCS), directions=list(_md.DIRECTIONS),
                     sides=list(_md.SIDES), action_on=list(_md.ACTION_ON), action_do=list(_md.ACTION_DO), colors=COLORS, orders=ORDERS,
                     limits=dict(commands_per_post=COMMANDS_MAX, body_bytes=BODY_MAX, layers=_md.MAX_LAYERS, columns=_md.MAX_COLUMNS,
@@ -1211,7 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":
-                return self.js(dict(devices=[dict(d) for d in m.audio_devices], current=dict(m.audio_input)))
+                return self.js(dict(devices=[dict(d) for d in m.audio_devices], current=dict(m.audio_input), sidechain=dict(m.sidechain_input)))
             if method == "GET" and path == "/api/recordings":
                 return self.js(dict(recordings=[dict(r) for r in m.recordings[:20]]))
             if method == "GET" and path == "/api/assistant":

@@ -171,3 +171,15 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .setup-card .fld.inline .txt { min-height: 36px; width: 150px; }
 .out-headrow { font-size: 11px; color: var(--dim); margin-bottom: -4px; }
 .out-span .sel { width: auto; }
+
+.g-ascend_portal { background: conic-gradient(from 30deg, #ff3cf0, #00e5ff, #ffe033, #ff3cf0); }
+.g-glass_torus { background: radial-gradient(circle at 35% 35%, #d8f8ff 12%, #6d4aff 52%, #110828 90%); }
+.g-hilbert_torus { background: repeating-linear-gradient(45deg, #00ffc8 0 3px, #121226 3px 6px, #ff3c9e 6px 9px); }
+.g-twirl_tunnel { background: conic-gradient(from 0deg, #060918, #00d9ff, #ff2a85, #060918); }
+.g-sacred_lotus { background: radial-gradient(circle, #ffe46b 10%, #ff4bb4 48%, #1d0c3a 90%); }
+.g-hyper_cube { background: linear-gradient(135deg, #090d1f 20%, #00f0ff 50%, #7d2cff 80%); }
+.g-plasma_nebula { background: radial-gradient(circle at 30% 40%, #ff47a3 0%, #3a1c8c 45%, #00d0ff 95%); }
+.g-fractal_temple { background: linear-gradient(180deg, #ffb84d 0%, #7a2860 55%, #0d0818 100%); }
+.gen-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.gen-presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.gen-presets .btn { padding: 2px 8px; font-size: 11px; }

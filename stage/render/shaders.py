@@ -684,6 +684,46 @@ float snoise(vec2 v) {
     vec2 g0 = hash22(i) * 2.0 - 1.0, g1 = hash22(i + o) * 2.0 - 1.0, g2 = hash22(i + 1.0) * 2.0 - 1.0;
     return 70.0 * dot(w, vec3(dot(g0, x0), dot(g1, x1), dot(g2, x2)));
 }
+
+// Shared helpers for multi-parameter real-time procedural scenes (Ascend Portal, Glass Torus, Hilbert Torus, Twirl Tunnel).
+vec3 scene_pal(float t, float hue_shift) {
+    vec3 a = vec3(0.50, 0.48, 0.54);
+    vec3 b = vec3(0.48, 0.45, 0.46);
+    vec3 c = vec3(1.00, 1.00, 1.00);
+    vec3 d = vec3(0.00, 0.33, 0.67) + hue_shift;
+    return clamp(a + b * cos(TAU * (c * t + d)), 0.0, 1.0);
+}
+vec2 scene_kfold(vec2 p, float n) {
+    if (n < 1.5) return p;
+    float a = atan(p.y, p.x);
+    float r = length(p);
+    float seg = TAU / n;
+    a = mod(a, seg);
+    a = abs(a - 0.5 * seg);
+    return vec2(cos(a), sin(a)) * r;
+}
+vec2 scene_mirror(vec2 p, float m) {
+    if (m > 2.5) return abs(p);
+    if (m > 1.5) return vec2(p.x, abs(p.y));
+    if (m > 0.5) return vec2(abs(p.x), p.y);
+    return p;
+}
+vec2 scene_warp(vec2 q, float zoom, float tilt, float spin, float kaleido, float mirror_m, float shockwave, float ph) {
+    vec2 p = q / max(zoom, 0.15);
+    p = scene_mirror(p, mirror_m);
+    p = rot(spin * TAU * 0.5) * p;
+    p = scene_kfold(p, kaleido);
+    // Perspective tilt
+    float persp = 1.0 + tilt * p.y * 0.45;
+    p = vec2(p.x, p.y + tilt * 0.25) / max(persp, 0.35);
+    // Radial shockwave ripple
+    if (shockwave > 0.001) {
+        float r = length(p);
+        float w = sin(r * 18.0 - ph * TAU * 2.0) * exp(-r * 1.4);
+        p += normalize(p + vec2(1.0e-5)) * (w * shockwave * 0.16);
+    }
+    return p;
+}
 vec3 generate(vec2 q);
 """
 
@@ -832,6 +872,469 @@ vec3 generate(vec2 q) {
     float t = clamp(fi - 0.5, 0.0, 7.0), j = floor(t), f = t - j;
     float y = mix(band(j), band(j + 1.0), f * f * (3.0 - 2.0 * f));
     return col * aa_line(k.y - y, 0.012 + 0.03 * level) * step(1.0e-3, y);
+}""",
+    # Ascend Portal: layered crystalline/fractal kaleidoscope portal receding into a glowing core
+    "ascend_portal": """
+uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+vec3 ascend_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    float r = max(length(p), 1.0e-3);
+    float ang = atan(p.y, p.x);
+    vec3 col = vec3(0.0);
+    int n_lay = int(clamp(u_layers, 1.0, 8.0));
+    float freq = 2.2 + 3.8 * u_detail;
+    // Converging crystalline portal tunnel walls + layered stained-glass facets
+    float lr = log(r + 0.04);
+    for (int i = 0; i < 8; i++) {
+        if (i >= n_lay) break;
+        float fi = float(i) / max(float(n_lay), 1.0);
+        float z = fract(fi - ph * 0.35);
+        float depth = mix(0.35, 3.2, z * z);
+        vec2 u = rot(u_twist * (1.0 - z) * 1.4 + fi * 1.0472) * (p * depth);
+        vec2 kf = scene_kfold(u, 3.0);
+        vec2 g = kf * freq;
+        vec2 id = floor(g);
+        vec2 f = fract(g) - 0.5;
+        float tri = max(abs(f.x) * 0.866025 + f.y * 0.5, -f.y);
+        float cell = abs(tri - 0.23 - 0.10 * sin(length(id) * 1.7 - ph * TAU));
+        float rib = exp(-cell * (12.0 + 10.0 * u_detail));
+        float facet = 0.5 + 0.5 * sin((kf.x * 5.0 - kf.y * 4.0) * (1.0 + u_detail) + z * 8.0 - ph * TAU);
+        float gem = (1.0 - smoothstep(0.02, 0.42, tri)) * (0.28 + 0.72 * facet);
+        // Radial portal framing ring per depth slice
+        float ring_d = abs(r * depth - 0.95);
+        float portal_ring = exp(-ring_d * 9.0) * 0.75;
+        float fade = smoothstep(0.0, 0.2, z) * (1.0 - smoothstep(0.65, 1.0, z));
+        float h = fract(u_color + hue_off + z * 0.55 + lr * 0.12 + facet * 0.2);
+        vec3 pal = scene_pal(h, u_color + hue_off);
+        col += pal * (rib * 0.72 + gem * 0.42 + portal_ring) * fade;
+    }
+    // Deep warm-violet portal interior glow
+    float tunnel_wall = smoothstep(0.08, 0.95, r);
+    float core = exp(-r * 4.5) * (0.75 + 0.25 * sin(ph * TAU * 2.0 + ang * 3.0));
+    col = col * (0.35 + 0.65 * tunnel_wall) + scene_pal(u_color + hue_off + 0.12, u_color) * core * 1.25;
+    return col / (1.0 + 0.55 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = ascend_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.6 * c + 0.25 * ascend_sample(q * 0.94, phase - 0.05, 0.04)
+                   + 0.15 * ascend_sample(q * 0.88, phase - 0.10, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.018 * u_prism * length(q));
+        float r_ch = ascend_sample(q + off, phase, 0.02).r;
+        float b_ch = ascend_sample(q - off, phase, -0.02).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism * 1.1, 0.0, 1.0));
+    }
+    return c;
+}""",
+    # Glass Torus: 3D toroidal lattice of iridescent glass spheres spiraling into symmetric vortices
+    "glass_torus": """
+uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+vec3 glass_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    vec2 center = u_mirror > 0.5 ? vec2(0.46, 0.0) : vec2(0.0, 0.0);
+    vec2 d = p - center;
+    float r = max(length(d), 1.0e-3);
+    float ang = atan(d.y, d.x);
+    int n_lay = int(clamp(u_layers, 1.0, 8.0));
+    float spokes = floor(14.0 + 18.0 * u_detail);
+    float rings_k = 2.6 + 2.4 * u_detail;
+    vec3 col = vec3(0.0);
+    float occ = 1.0;
+    for (int i = 0; i < 8; i++) {
+        if (i >= n_lay) break;
+        float fi = float(i) / max(float(n_lay), 1.0);
+        float z = log(r + 0.025) * rings_k - ph * 1.8 + fi * 1.15;
+        float a = (ang / TAU) * spokes + u_twist * log(r + 0.05) * 1.4 + fi * 0.5;
+        vec2 cell = vec2(fract(a) - 0.5, fract(z) - 0.5);
+        vec2 cid = vec2(floor(a), floor(z));
+        float rad = length(cell);
+        float bead_r = 0.44 - 0.06 * fi;
+        float inside = 1.0 - smoothstep(bead_r - 0.06, bead_r + 0.04, rad);
+        if (inside > 0.001) {
+            float nz = sqrt(max(0.0, 1.0 - min(1.0, (rad / bead_r) * (rad / bead_r))));
+            vec3 nrm = normalize(vec3(cell / bead_r, nz));
+            vec3 ldir = normalize(vec3(0.45, 0.55, 0.72));
+            float diff = max(dot(nrm, ldir), 0.0);
+            float spec = pow(max(dot(reflect(-ldir, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 18.0);
+            float fresnel = pow(1.0 - nz, 2.4);
+            float depth_fade = smoothstep(0.03, 0.35, r) * (1.0 - 0.25 * fi);
+            float h = fract(u_color + hue_off + 0.14 * log(r + 0.05) + 0.035 * cid.x + 0.12 * fi + fresnel * 0.22);
+            vec3 glass_c = scene_pal(h, u_color + hue_off);
+            vec3 bead = glass_c * (0.28 + 0.75 * diff + 0.85 * fresnel) + vec3(1.0, 0.98, 0.95) * spec * 0.95;
+            float w = inside * depth_fade * occ;
+            col += bead * w * 0.65;
+            occ *= (1.0 - 0.28 * inside);
+        }
+    }
+    float core = exp(-r * 5.5);
+    col += scene_pal(u_color + hue_off + 0.35 - ph * 0.2, u_color) * core * 0.7;
+    return col;
+}
+vec3 generate(vec2 q) {
+    vec3 c = glass_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.65 * c + 0.22 * glass_sample(q * 0.95, phase - 0.04, 0.05)
+                   + 0.13 * glass_sample(q * 0.90, phase - 0.08, 0.10), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.016 * u_prism * length(q));
+        float r_ch = glass_sample(q + off, phase, 0.03).r;
+        float b_ch = glass_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    # Hilbert Torus: 3D torus interior sculpted with recursive space-filling Hilbert ribbons & glossy neon bands
+    "hilbert_torus": """
+uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+vec2 hilbert_fold(vec2 uv, int iters) {
+    vec2 p = fract(uv) * 2.0 - 1.0;
+    float acc = 0.0;
+    for (int i = 0; i < 5; i++) {
+        if (i >= iters) break;
+        vec2 q = step(0.0, p);
+        acc = acc * 4.0 + (q.x + 2.0 * q.y);
+        p = abs(p) * 2.0 - 1.0;
+        if (q.y < 0.5) {
+            p = (q.x < 0.5) ? p.yx : -p.yx;
+        }
+    }
+    float d = min(abs(p.x), abs(p.y));
+    return vec2(d, fract(acc * 0.045));
+}
+vec3 hilbert_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    float r = max(length(p), 1.0e-3);
+    float ang = atan(p.y, p.x);
+    float lr = log(r + 0.05);
+    float u = (ang / TAU) * 4.0 + u_twist * lr * 0.75 + 0.14 * sin(lr * 2.8 - ph * TAU);
+    float v = lr * 1.15 - ph * 0.75;
+    int iters = int(clamp(2.0 + u_detail * 3.0, 2.0, 4.0));
+    int n_lay = int(clamp(u_layers, 1.0, 8.0));
+    vec3 col = vec3(0.0);
+    float occ = 1.0;
+    for (int i = 0; i < 8; i++) {
+        if (i >= n_lay) break;
+        float fi = float(i) / max(float(n_lay), 1.0);
+        float sc = (0.75 + fi * 0.55) * (0.7 + 0.65 * u_detail);
+        vec2 uv = vec2(u + fi * 0.5, v + fi * 0.35) * sc;
+        vec2 hf = hilbert_fold(uv, iters);
+        // Glossy metallic tubes separated by deep dark grooves (UON Hilbert Torus look)
+        float tube = 1.0 - smoothstep(0.05, 0.42, hf.x);
+        float spec = pow(max(0.0, 1.0 - hf.x * 2.6), 4.0);
+        float stripe = 0.55 + 0.45 * sin(hf.x * 22.0 + ph * TAU);
+        float h = fract(u_color + hue_off + hf.y * 0.7 + lr * 0.18 + fi * 0.22 - ph * 0.12);
+        vec3 base_c = scene_pal(h, u_color + hue_off);
+        vec3 rib = base_c * (0.12 + 0.95 * tube * stripe) + vec3(0.95, 0.98, 1.0) * spec * 0.55;
+        float mask = tube * occ * (1.0 - 0.18 * fi);
+        col += rib * mask * 0.85;
+        occ *= (1.0 - 0.48 * tube);
+    }
+    float fog = smoothstep(0.02, 0.28, r);
+    vec3 core = scene_pal(u_color + hue_off + 0.45, u_color) * exp(-r * 6.0) * 0.45;
+    return col * fog + core;
+}
+vec3 generate(vec2 q) {
+    vec3 c = hilbert_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.65 * c + 0.22 * hilbert_sample(rot(0.04) * q * 0.95, phase - 0.04, 0.04)
+                   + 0.13 * hilbert_sample(rot(0.08) * q * 0.90, phase - 0.08, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.018 * u_prism * length(q));
+        float r_ch = hilbert_sample(q + off, phase, 0.03).r;
+        float b_ch = hilbert_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    # Twirl Tunnel: spiraling 3D vortex of luminous neon filaments and swirling energy trails
+    "twirl_tunnel": """
+uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+vec3 twirl_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    float r = max(length(p), 1.0e-3);
+    float ang = atan(p.y, p.x);
+    float lr = log(r + 0.025);
+    int n_lay = int(clamp(u_layers, 1.0, 8.0));
+    float arms = floor(8.0 + 16.0 * u_detail);
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        if (i >= n_lay) break;
+        float fi = float(i) / max(float(n_lay), 1.0);
+        float z = lr * (2.6 + 1.4 * fi) - ph * (1.6 + 0.4 * fi);
+        // Seamless 360-degree spiral phase (integer arms * ang / TAU has zero branch-cut seam)
+        float spiral = ang * arms / TAU + u_twist * lr * (1.8 + 0.45 * fi) - ph * 0.5 * (1.0 + fi);
+        float wave = 0.5 + 0.5 * cos(spiral * TAU + 0.65 * sin(z * 2.2 + fi * 3.1));
+        float filament = pow(wave, 3.0 + 4.0 * u_detail);
+        float dash = 0.5 + 0.5 * cos(z * TAU * (1.2 + 0.8 * u_detail) + spiral * TAU);
+        float spark = pow(wave, 10.0) * pow(dash, 3.0);
+        float h = fract(u_color + hue_off + lr * 0.16 + fi * 0.14 + 0.08 * sin(spiral * TAU));
+        vec3 sc = scene_pal(h, u_color + hue_off);
+        float fade = smoothstep(0.03, 0.25, r) * (1.0 - 0.28 * fi);
+        col += (sc * filament * (0.45 + 0.55 * dash) + vec3(0.95, 1.0, 1.0) * spark * 0.7) * fade * 0.62;
+    }
+    float rim = exp(-abs(r - 0.15) * 14.0) * 0.45;
+    col += scene_pal(u_color + hue_off + 0.25, u_color) * rim;
+    return col / (1.0 + 0.3 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = twirl_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.58 * c + 0.26 * twirl_sample(rot(0.05) * q * 0.94, phase - 0.05, 0.04)
+                   + 0.16 * twirl_sample(rot(0.10) * q * 0.88, phase - 0.10, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.02 * u_prism * length(q));
+        float r_ch = twirl_sample(q + off, phase, 0.03).r;
+        float b_ch = twirl_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    "sacred_lotus": """uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+vec3 lotus_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    float r = length(p);
+    float ang = atan(p.y, p.x);
+    int n_lay = int(clamp(u_layers, 1.0, 8.0));
+    float petals = floor(6.0 + 10.0 * u_detail);
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        if (i >= n_lay) break;
+        float fi = float(i) / max(float(n_lay), 1.0);
+        float z = fract(fi - ph * 0.28);
+        float sc = 0.25 + 2.4 * z * z;
+        float rot_a = (mod(float(i), 2.0) < 0.5 ? 1.0 : -1.0) * ph * 0.35 + u_twist * z * 1.4;
+        vec2 u = rot(rot_a) * (p / max(sc, 0.05));
+        float ur = length(u);
+        float ua = atan(u.y, u.x);
+        // Overlapping lotus petal contour + sacred flower-of-life ring intersections
+        float petal_r = 0.42 + 0.22 * cos(ua * petals + 0.5 * sin(ur * 6.0 - ph * 2.0));
+        float d_petal = abs(ur - petal_r);
+        float rim = exp(-d_petal * (18.0 + 16.0 * u_detail));
+        float vein = exp(-abs(sin(ua * petals * 0.5)) * (9.0 + 10.0 * u_detail)) * (1.0 - smoothstep(0.15, petal_r + 0.12, ur));
+        // Flower-of-life sacred circle lattice
+        vec2 g = fract(u * (2.0 + 2.0 * u_detail) + 0.5) - 0.5;
+        float fol = exp(-abs(length(g) - 0.36) * 26.0) * (1.0 - smoothstep(0.2, 0.9, ur));
+        float fade = smoothstep(0.0, 0.22, z) * (1.0 - smoothstep(0.7, 1.0, z));
+        float h = fract(u_color + hue_off + z * 0.45 + 0.12 * cos(ua * petals));
+        vec3 pal = scene_pal(h, u_color + hue_off);
+        col += (pal * (rim * 1.15 + vein * 0.45) + scene_pal(h + 0.18, u_color) * fol * 0.55) * fade;
+    }
+    // Luminous lotus heart
+    float core = exp(-r * (5.5 + 3.0 * u_detail)) * (0.7 + 0.3 * sin(ph * TAU + ang * 3.0));
+    col += scene_pal(u_color + hue_off + 0.08, u_color) * core * 1.1;
+    return col / (1.0 + 0.35 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = lotus_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.6 * c + 0.25 * lotus_sample(rot(0.04) * q * 0.95, phase - 0.04, 0.04)
+                   + 0.15 * lotus_sample(rot(-0.04) * q * 0.90, phase - 0.08, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.018 * u_prism * length(q));
+        float r_ch = lotus_sample(q + off, phase, 0.03).r;
+        float b_ch = lotus_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    "hyper_cube": """uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+float hc_box_frame(vec3 p, vec3 b, float e) {
+    p = abs(p) - b;
+    vec3 q = abs(p + e) - e;
+    return min(min(
+        length(max(vec3(p.x, q.y, q.z), 0.0)) + min(max(p.x, max(q.y, q.z)), 0.0),
+        length(max(vec3(q.x, p.y, q.z), 0.0)) + min(max(q.x, max(p.y, q.z)), 0.0)),
+        length(max(vec3(q.x, q.y, p.z), 0.0)) + min(max(q.x, max(q.y, p.z)), 0.0));
+}
+vec3 hyper_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    vec3 ro = vec3(0.0, 0.0, ph * 2.4);
+    vec3 rd = normalize(vec3(p, 1.15));
+    rd.xy = rot(u_twist * 0.35 + ph * 0.18) * rd.xy;
+    rd.yz = rot(u_tilt * 0.65) * rd.yz;
+    int steps = 22 + int(clamp(u_layers, 1.0, 8.0)) * 3;
+    float t = 0.0;
+    vec3 col = vec3(0.0);
+    float edge_w = mix(0.055, 0.022, u_detail);
+    for (int i = 0; i < 46; i++) {
+        if (i >= steps) break;
+        vec3 pos = ro + rd * t;
+        // 4D-inspired nested folding + infinite cubic lattice
+        vec3 cell = mod(pos + 1.5, 3.0) - 1.5;
+        cell.xy = rot(ph * 0.45 + floor(pos.z / 3.0) * 0.35) * cell.xy;
+        cell.xz = rot(ph * 0.32 + u_twist * 0.4) * cell.xz;
+        float d1 = hc_box_frame(cell, vec3(0.78), edge_w);
+        vec3 inner = cell;
+        inner.yz = rot(-ph * 0.65) * inner.yz;
+        float d2 = hc_box_frame(inner, vec3(0.42), edge_w * 0.75);
+        float d = min(d1, d2);
+        // Volumetric neon wireframe glow accumulation
+        float glow = exp(-abs(d) * (16.0 + 18.0 * u_detail));
+        float fog = exp(-t * 0.11);
+        float h = fract(u_color + hue_off + t * 0.06 + (d2 < d1 ? 0.25 : 0.0));
+        col += scene_pal(h, u_color + hue_off) * glow * fog * 0.24;
+        t += max(abs(d) * 0.65, 0.06);
+        if (t > 18.0) break;
+    }
+    return col / (1.0 + 0.35 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = hyper_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.62 * c + 0.24 * hyper_sample(rot(0.03) * q * 0.96, phase - 0.04, 0.04)
+                   + 0.14 * hyper_sample(rot(-0.03) * q * 0.92, phase - 0.08, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.018 * u_prism * length(q));
+        float r_ch = hyper_sample(q + off, phase, 0.03).r;
+        float b_ch = hyper_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    "plasma_nebula": """uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+float pn_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pn_noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(pn_hash(i), pn_hash(i + vec2(1.0, 0.0)), f.x),
+               mix(pn_hash(i + vec2(0.0, 1.0)), pn_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float pn_fbm(vec2 p, int oct) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 6; i++) {
+        if (i >= oct) break;
+        v += a * pn_noise(p);
+        p = rot(0.55) * p * 2.04 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+vec3 plasma_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    int oct = 3 + int(clamp(u_layers * 0.4, 0.0, 3.0));
+    vec2 flow = vec2(cos(ph * 0.5), sin(ph * 0.42)) * 1.2;
+    vec2 w1 = vec2(pn_fbm(p * 1.6 + flow, oct), pn_fbm(p * 1.6 - flow + vec2(4.3, 2.1), oct));
+    vec2 w2 = vec2(pn_fbm(p * 2.1 + (1.2 + u_twist * 0.6) * w1 + ph * 0.35, oct),
+                   pn_fbm(p * 2.1 + (1.2 + u_twist * 0.6) * w1 - ph * 0.3 + vec2(7.1, 3.4), oct));
+    float f = pn_fbm(p * (1.8 + u_detail) + 1.5 * w2, oct);
+    float ridge = pow(1.0 - abs(2.0 * f - 1.0), 2.5 + 2.5 * u_detail);
+    vec3 c1 = scene_pal(u_color + hue_off + f * 0.55 + w2.x * 0.25, u_color + hue_off);
+    vec3 c2 = scene_pal(u_color + hue_off + 0.35 + w1.y * 0.4, u_color + hue_off);
+    vec3 col = mix(c1 * (0.25 + 0.9 * f * f), c2 * 1.25, ridge * 0.75);
+    // Crisp pinpoint stars with soft circular halo (zero blocky pixels)
+    vec2 sp = p * (9.0 + 10.0 * u_detail);
+    vec2 si = floor(sp), sf = fract(sp) - 0.5;
+    vec2 jitter = vec2(pn_hash(si + 1.3), pn_hash(si + 7.9)) - 0.5;
+    float sd = length(sf - jitter * 0.65);
+    float star_mask = step(0.84, pn_hash(si + 4.2));
+    float twinkle = 0.55 + 0.45 * sin(ph * TAU * 1.5 + pn_hash(si + 9.1) * TAU);
+    float star = star_mask * exp(-sd * 28.0) * twinkle;
+    // Deepen dark space contrast & pop luminous plasma filaments
+    col = pow(max(col, 0.0), vec3(1.25)) * 1.35 + vec3(0.95, 0.98, 1.0) * star * 1.6;
+    return col / (1.0 + 0.3 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = plasma_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.62 * c + 0.24 * plasma_sample(q * 0.96 + vec2(0.02, 0.0), phase - 0.05, 0.04)
+                   + 0.14 * plasma_sample(q * 0.92 - vec2(0.02, 0.0), phase - 0.10, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.016 * u_prism * length(q));
+        float r_ch = plasma_sample(q + off, phase, 0.03).r;
+        float b_ch = plasma_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
+}""",
+    "fractal_temple": """uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
+float ft_map(vec3 p, float det) {
+    // Open sacred cathedral corridor carved through a repeating Apollonian/Menger fractal vault
+    float tunnel = -(length(p.xy) - 0.78);
+    vec3 q = p;
+    q.z = mod(q.z + 1.5, 3.0) - 1.5;
+    // Ribbed gothic arch rings + fluted side pillars
+    float arch = abs(length(q.xy) - 1.12) - 0.12;
+    float rib = max(arch, abs(q.z) - 0.14);
+    // Recursive folded fractal stonework along the walls & ceiling
+    vec3 f = q;
+    float s = 1.0;
+    int folds = 3 + int(det * 2.0);
+    for (int i = 0; i < 5; i++) {
+        if (i >= folds) break;
+        f = abs(f) - vec3(0.55, 0.55, 0.48);
+        if (f.x < f.y) f.xy = f.yx;
+        if (f.y < f.z) f.yz = f.zy;
+        f = f * 1.65 - vec3(0.52, 0.42, 0.38);
+        s *= 1.65;
+    }
+    float stone = (length(max(abs(f) - vec3(0.36), 0.0)) - 0.03) / s;
+    float geom = min(stone, rib);
+    return max(geom, tunnel);
+}
+vec3 temple_sample(vec2 q, float ph, float hue_off) {
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
+    vec3 ro = vec3(0.0, -0.05 + 0.08 * sin(ph * 0.8), ph * 2.6);
+    vec3 rd = normalize(vec3(p, 1.3));
+    rd.xy = rot(u_twist * 0.25 * sin(ph * 0.5)) * rd.xy;
+    rd.yz = rot(u_tilt * 0.45) * rd.yz;
+    int steps = 32 + int(clamp(u_layers, 1.0, 8.0)) * 3;
+    float t = 0.0, glow = 0.0, min_d = 10.0;
+    bool hit = false;
+    for (int i = 0; i < 56; i++) {
+        if (i >= steps) break;
+        vec3 pos = ro + rd * t;
+        float d = ft_map(pos, u_detail);
+        min_d = min(min_d, abs(d));
+        glow += exp(-abs(d) * 24.0) * 0.045 * exp(-t * 0.08);
+        if (d < 0.003) { hit = true; break; }
+        t += clamp(d * 0.8, 0.015, 0.45);
+        if (t > 18.0) break;
+    }
+    vec3 col = vec3(0.0);
+    if (hit) {
+        vec3 pos = ro + rd * t;
+        vec2 e = vec2(0.004, 0.0);
+        vec3 n = normalize(vec3(
+            ft_map(pos + e.xyy, u_detail) - ft_map(pos - e.xyy, u_detail),
+            ft_map(pos + e.yxy, u_detail) - ft_map(pos - e.yxy, u_detail),
+            ft_map(pos + e.yyx, u_detail) - ft_map(pos - e.yyx, u_detail)
+        ));
+        float ao = clamp(ft_map(pos + n * 0.14, u_detail) / 0.14, 0.15, 1.0);
+        float fres = pow(1.0 - max(dot(n, -rd), 0.0), 2.8);
+        float diff = 0.22 + 0.78 * max(dot(n, normalize(vec3(0.3, 0.8, -0.6))), 0.0);
+        float h = fract(u_color + hue_off + t * 0.06 + 0.2 * abs(n.x) + 0.12 * sin(pos.z * 1.5));
+        col = scene_pal(h, u_color + hue_off) * (diff * 0.72 + fres * 1.35) * ao;
+        // Glowing gold/cyan trim along fractal ridges
+        float trim = smoothstep(0.65, 0.98, abs(sin(pos.z * 3.14159)));
+        col += scene_pal(h + 0.25, u_color + hue_off) * trim * fres * 0.7;
+        col *= exp(-t * 0.10);
+    }
+    // Luminous distant altar portal + stained-glass volumetric glow
+    float altar = exp(-length(p) * 3.2) * 0.65;
+    col += scene_pal(u_color + hue_off + 0.18 + t * 0.03, u_color + hue_off) * (glow * 0.95 + altar);
+    return col / (1.0 + 0.32 * col);
+}
+vec3 generate(vec2 q) {
+    vec3 c = temple_sample(q, phase, 0.0);
+    if (u_echo > 0.01) {
+        c = mix(c, 0.65 * c + 0.22 * temple_sample(q * 0.96, phase - 0.04, 0.04)
+                   + 0.13 * temple_sample(q * 0.92, phase - 0.08, 0.08), u_echo);
+    }
+    if (u_prism > 0.01) {
+        vec2 off = normalize(q + vec2(1.0e-5)) * (0.018 * u_prism * length(q));
+        float r_ch = temple_sample(q + off, phase, 0.03).r;
+        float b_ch = temple_sample(q - off, phase, -0.03).b;
+        c = mix(c, vec3(r_ch, c.g, b_ch), clamp(u_prism, 0.0, 1.0));
+    }
+    return c;
 }""",
 }
 

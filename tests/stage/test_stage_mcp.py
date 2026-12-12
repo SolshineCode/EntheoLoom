@@ -746,3 +746,14 @@ def test_preview_only_still_cannot_touch_a_filled_or_just_filled_cell(mocks):
     out = tool_err(hub, "stage_command", {"commands": [dict(cmd="slot_from_library", clip_id=clip_id, **cell)]})
     assert "PREVIEW-only" in out and "not playing" in out, out                                    # replacing is an edit of the show
     assert len(cmds(mock, "slot_from_library")) == n
+
+
+def test_preview_only_cannot_randomize_or_preset_a_generator_that_is_not_playing(mocks):
+    """Both rewrite a cell's generator controls, so they are cell edits like slot_opts."""
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    cell = dict(deck=0, layer=0, column=1)
+    for c in (dict(cmd="slot_randomize_gen", **cell), dict(cmd="slot_gen_preset", preset="x", **cell)):
+        out = tool_err(hub, "stage_command", {"commands": [c]})
+        assert "PREVIEW-only" in out and "not playing" in out, (c, out)
+        assert not cmds(mock, c["cmd"]), c

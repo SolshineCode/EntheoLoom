@@ -113,7 +113,7 @@ def _senses(v):
     return clean(v)
 
 
-CLEAN = dict(senses=_senses, audio_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
+CLEAN = dict(senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
              outputs=_outputs, program_size=_program_size, osc=_osc)
 
 
