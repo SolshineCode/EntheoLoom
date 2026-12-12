@@ -2855,15 +2855,15 @@ def test_browser_timeline_transport_loop_range_section_cue_snap_zoom(browser, fr
     W = page.evaluate("() => document.querySelector('.tl-ruler').clientWidth")
     p0 = float(root.get_attribute("data-ppb"))
     page.locator('.tl-b[data-act="zin"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=p0 * 2)   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(p0 * 2, rel=0.01)
     for _ in range(8):
         page.locator('.tl-b[data-act="zin"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=W / 4)   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(W / 4, rel=0.01), "closest zoom: one bar fills the screen"
     for _ in range(14):
         page.locator('.tl-b[data-act="zout"]').click()
-    page.wait_for_timeout(120)
+    page.wait_for_function("w => Math.abs(parseFloat(document.querySelector('#tlpane').dataset.ppb) / w - 1) < 0.01", arg=W / (256 * 4))   # drawn a moment after the click
     assert float(root.get_attribute("data-ppb")) == pytest.approx(W / (256 * 4), rel=0.01), "widest zoom: 256 bars"
     page.keyboard.down("Control")
     x, y = lane_xy(page, 0, 0)
