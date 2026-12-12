@@ -1096,7 +1096,7 @@ vec3 generate(vec2 q) {
 }""",
     "sacred_lotus": """uniform float u_zoom, u_tilt, u_spin, u_twist, u_detail, u_layers, u_color, u_kaleido, u_mirror, u_echo, u_shockwave, u_prism;
 vec3 lotus_sample(vec2 q, float ph, float hue_off) {
-    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_mirror, u_kaleido, u_shockwave, ph);
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
     float r = length(p);
     float ang = atan(p.y, p.x);
     int n_lay = int(clamp(u_layers, 1.0, 8.0));
@@ -1153,7 +1153,7 @@ float hc_box_frame(vec3 p, vec3 b, float e) {
         length(max(vec3(q.x, q.y, p.z), 0.0)) + min(max(q.x, max(q.y, p.z)), 0.0));
 }
 vec3 hyper_sample(vec2 q, float ph, float hue_off) {
-    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_mirror, u_kaleido, u_shockwave, ph);
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
     vec3 ro = vec3(0.0, 0.0, ph * 2.4);
     vec3 rd = normalize(vec3(p, 1.15));
     rd.xy = rot(u_twist * 0.35 + ph * 0.18) * rd.xy;
@@ -1217,7 +1217,7 @@ float pn_fbm(vec2 p, int oct) {
     return v;
 }
 vec3 plasma_sample(vec2 q, float ph, float hue_off) {
-    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_mirror, u_kaleido, u_shockwave, ph);
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
     int oct = 3 + int(clamp(u_layers * 0.4, 0.0, 3.0));
     vec2 flow = vec2(cos(ph * 0.5), sin(ph * 0.42)) * 1.2;
     vec2 w1 = vec2(pn_fbm(p * 1.6 + flow, oct), pn_fbm(p * 1.6 - flow + vec2(4.3, 2.1), oct));
@@ -1280,7 +1280,7 @@ float ft_map(vec3 p, float det) {
     return max(geom, tunnel);
 }
 vec3 temple_sample(vec2 q, float ph, float hue_off) {
-    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_mirror, u_kaleido, u_shockwave, ph);
+    vec2 p = scene_warp(q, u_zoom, u_tilt, u_spin, u_kaleido, u_mirror, u_shockwave, ph);
     vec3 ro = vec3(0.0, -0.05 + 0.08 * sin(ph * 0.8), ph * 2.6);
     vec3 rd = normalize(vec3(p, 1.3));
     rd.xy = rot(u_twist * 0.25 * sin(ph * 0.5)) * rd.xy;

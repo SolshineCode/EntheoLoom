@@ -242,3 +242,70 @@ def test_a_scene_look_is_not_applied_to_another_generators_controls(tmp_path):
     plan, notes = looks.plan_look(dict(role="look", kind="clip", data=data), eng.comp, "clip/0/0/1")
     assert not any("/gen/" in str(c.get("path", "")) for c in plan), plan
     assert any("Hilbert Torus" in n or "hilbert" in n.lower() for n in notes), notes
+
+
+def _engine(tmp_path):
+    t = [0.0]
+    eng = engine.Engine(tmp_path / "lib", tmp_path / "state", now=lambda: t[0])
+
+    def run(*cmds, frames=1):
+        for c in cmds:
+            eng.submit(c)
+        for _ in range(frames):
+            t[0] += 0.02
+            eng.frame(0.02)
+        return eng.live()["errors"]
+    return eng, run
+
+
+def _playing_scene(tmp_path, scene="ascend_portal"):
+    eng, run = _engine(tmp_path)
+    assert run(dict(cmd="slot_from_generator", deck=0, layer=0, column=0, generator=scene),
+               dict(cmd="cue_cell", deck=0, layer=0, column=0), dict(cmd="go", unit="now", transition=dict(kind="cut")),
+               frames=5) == []
+    assert eng.live()["transport"]["playing"]["0"]["cell"] == [0, 0]
+    return eng, run
+
+
+def _zoom(eng):
+    return eng.comp.slot(0, 0, 0).gen.to_json()["zoom"]["base"]
+
+
+@pytest.mark.parametrize("how", ["adjust", "target"])
+@pytest.mark.parametrize("c", [dict(cmd="slot_gen_preset", preset="solar_mandala"), dict(cmd="slot_randomize_gen", seed=7)])
+def test_preset_and_randomize_in_next_leave_the_live_output_alone(tmp_path, c, how):
+    eng, run = _playing_scene(tmp_path)
+    if c["cmd"] == "slot_gen_preset":
+        c = dict(c, preset=effects.GEN_PRESETS["ascend_portal"][-1]["id"])
+    before = _zoom(eng)
+    assert run(dict(c, deck=0, layer=0, column=0, **{how: "next"})) == []
+    assert _zoom(eng) == before, "a NEXT edit must not reach the output before GO"
+    assert eng.live()["adjust"]["pending"] >= 1
+
+
+def test_a_preset_on_a_playing_scene_takes_over_a_timeline_lane(tmp_path):
+    eng, run = _playing_scene(tmp_path)
+    seen = []
+    eng._tl_after_set = lambda c, *a, **kw: seen.append(c.get("path"))
+    pid = effects.GEN_PRESETS["ascend_portal"][-1]["id"]
+    assert run(dict(cmd="slot_gen_preset", deck=0, layer=0, column=0, preset=pid)) == []
+    assert "clip/0/0/0/gen/zoom" in seen, seen
+    seen.clear()
+    assert run(dict(cmd="slot_randomize_gen", deck=0, layer=0, column=0, seed=3)) == []
+    assert any(p.startswith("clip/0/0/0/gen/") for p in seen), seen
+
+
+def test_a_bad_seed_is_a_clear_error(tmp_path):
+    eng, run = _playing_scene(tmp_path)
+    errs = run(dict(cmd="slot_randomize_gen", deck=0, layer=0, column=0, seed=[1, 2]))
+    assert errs and "seed" in str(errs[-1]), errs
+
+
+def test_every_scene_passes_kaleido_and_mirror_in_the_order_scene_warp_takes_them():
+    import re
+    sig = re.search(r"scene_warp\(([^)]*)\)", shaders.GEN_HEAD + shaders.COMMON + "".join(shaders.GENERATORS.values()))
+    for scene in NEW_SCENES:
+        for call in re.findall(r"scene_warp\(([^;]*)\);", shaders.GENERATORS[scene]):
+            args = [a.strip() for a in call.split(",")]
+            if "u_kaleido" in args and "u_mirror" in args:
+                assert args.index("u_kaleido") < args.index("u_mirror"), (scene, call)

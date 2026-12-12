@@ -77,6 +77,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   Torus, Twirl Tunnel, Sacred Lotus, Hyper Cube, Plasma Nebula, Fractal Temple. Each has the same 13 controls (zoom,
   tilt, spin, twist, speed, detail, layers, colour, kaleidoscope, mirror, echo, shockwave, prism), 33 presets in all,
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
+  Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
+  5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
 - **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.

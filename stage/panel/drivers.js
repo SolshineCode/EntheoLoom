@@ -237,8 +237,10 @@ function fieldsFor(spec, commit, redraw, path, p) {
       out.push(segRow('Speed (bars)', 'Quick musical bar lengths.', [[1, '1/4 bar'], [2, '1/2 bar'], [4, '1 bar'], [8, '2 bars'], [16, '4 bars']], Number(spec.rate_beats) || 4, (v) => { spec.rate_beats = v; commit(); redraw(); }));
       out.push(sld('Rate (beats per cycle)', spec, 'rate_beats', 1 / 64, 256, commit, { log: true }));
     }
-    out.push(segRow('Direction', 'One way pushes in one direction from the slider; Both swings equally above and below it.',
-      [['one_way', 'One way'], ['both', 'Both']], spec.direction || 'one_way', (v) => { spec.direction = v; commit(); }));
+    if ((spec.mode || 'add') === 'add') {               // Both is only defined for Add (the engine ignores it otherwise)
+      out.push(segRow('Direction', 'One way pushes in one direction from the slider; Both swings equally above and below it.',
+        [['one_way', 'One way'], ['both', 'Both']], spec.direction || 'one_way', (v) => { spec.direction = v; commit(); }));
+    }
     out.push(sld('Phase', spec, 'phase', 0, 1, commit));
     if (spec.shape === 'square') out.push(sld('Width', spec, 'width', 0.01, 0.99, commit));
     if (spec.shape === 'random' || spec.shape === 'noise') out.push(sld('Seed', spec, 'seed', 0, 9999, commit, { step: 1, format: (x) => Math.round(x) + '' }));

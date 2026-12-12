@@ -837,6 +837,24 @@ class Engine(TimelineMixin, LooksMixin):
             except (ValueError, KeyError):
                 pass
 
+    @staticmethod
+    def _gen_adjust(c):
+        """LIVE or NEXT for the two generator commands, read like any edit: `adjust`, else `target`."""
+        v = c.get("adjust", c.get("target"))
+        if v is None:
+            return "live"
+        if v not in ("live", "next"):
+            raise ValueError(f"{c['cmd']}: adjust must be live or next")
+        return v
+
+    def _gen_batch(self, d, l, col, cmds, adj):
+        """The new values as ONE undo step, in LIVE or NEXT; a lane on any of them is taken over as by a hand `set`."""
+        if not cmds:
+            return
+        self.comp.apply(dict(cmd="batch", owner=f"clip/{d}/{l}/{col}", cmds=cmds, adjust=adj))
+        for item in cmds:
+            self._tl_after_set(item)
+
     def _cmd_slot_randomize_gen(self, cid, c, ts):
         """Randomize a generator slot's controls musically: {deck, layer, column, seed?, adjust?}."""
         import random
@@ -852,8 +870,11 @@ class Engine(TimelineMixin, LooksMixin):
         gname = gen_name(slot.clip_id)
         if gname is None:
             raise ValueError("slot_randomize_gen: unknown generator")
-        rng = random.Random(c.get("seed")) if c.get("seed") is not None else random.Random()
-        adj = c.get("adjust")
+        seed = c.get("seed")
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, (int, str))):
+            raise ValueError("slot_randomize_gen: seed must be a whole number or a word")
+        rng = random.Random(seed) if seed is not None else random.Random()
+        adj = self._gen_adjust(c)
         cmds = []
         prefix = f"clip/{d}/{l}/{col}/gen"
         for p in GENERATORS[gname]["params"]:
@@ -882,11 +903,8 @@ class Engine(TimelineMixin, LooksMixin):
             else:
                 val = round(rng.uniform(p.lo, p.hi), 3)
             item = dict(cmd="set", path=f"{prefix}/{p.name}", value=p.clean(val))
-            if adj is not None:
-                item["adjust"] = adj
             cmds.append(item)
-        if cmds:
-            self.comp.apply(dict(cmd="batch", owner=f"clip/{d}/{l}/{col}", cmds=cmds))
+        self._gen_batch(d, l, col, cmds, adj)
 
     def _cmd_slot_gen_preset(self, cid, c, ts):
         """Apply a factory preset to a generator slot: {deck, layer, column, preset, adjust?}."""
@@ -905,18 +923,15 @@ class Engine(TimelineMixin, LooksMixin):
         match = next((pr for pr in presets if pr["id"] == pid or pr["label"] == pid), None)
         if match is None:
             raise ValueError(f"slot_gen_preset: unknown preset {pid!r} for {gname}")
-        adj = c.get("adjust")
+        adj = self._gen_adjust(c)
         prefix = f"clip/{d}/{l}/{col}/gen"
         by_name = {p.name: p for p in GENERATORS[gname]["params"]}
         cmds = []
         for k, v in match["values"].items():
             if k in by_name:
                 item = dict(cmd="set", path=f"{prefix}/{k}", value=by_name[k].clean(v))
-                if adj is not None:
-                    item["adjust"] = adj
                 cmds.append(item)
-        if cmds:
-            self.comp.apply(dict(cmd="batch", owner=f"clip/{d}/{l}/{col}", cmds=cmds))
+        self._gen_batch(d, l, col, cmds, adj)
 
     def _cmd_autopilot(self, cid, c, ts):
         """{on: true | false}: the global switch of the clip autopilot (layer_set / slot_opts `autopilot` say what it
