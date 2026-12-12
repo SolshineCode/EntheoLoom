@@ -70,8 +70,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **17 blend modes** (the W3C separable set, plus add, luma key and its inverse).
 - **33 effects**, each with a wet/dry mix and a per-pixel **selection** that limits it to part of the picture: by
   brightness, hue, a radial or band region, another layer as a matte, or the clip's **depth map**.
-- **Flights**: wrap any clip into a tunnel, fly over it as a plane, look around inside it as a sphere, or fall into
-  it forever.
+- **Flights**: wrap any clip into a tunnel, fly over it as a plane, look around inside it as a sphere, fall into
+  it forever, or fly round the inside of a torus lined with it (the way ahead curves off to one side instead of
+  pointing at the middle of the frame; the picture becomes the walls, with its brightness as relief).
 - **10 generators** that need no file: gradients, noise, tunnel lines, rings, grid, stripes, starfield, spectrum.
 - **8 procedural scenes** drawn live on the graphics card, no video file needed: Ascend Portal, Glass Torus, Hilbert
   Torus, Twirl Tunnel, Sacred Lotus, Hyper Cube, Plasma Nebula, Fractal Temple. Each has the same 13 controls (zoom,

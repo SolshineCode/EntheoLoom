@@ -31,6 +31,7 @@ export const FX_TABLE = {
   fly_plane: ['Flight', 'Flies low over a floor made of the picture.'],
   fly_sphere: ['Flight', 'Looks around from inside a sphere of the picture.'],
   fly_into: ['Flight', 'Dives into the picture again and again, forever.'],
+  fly_torus: ['Flight', 'Flies round the inside of a ring-shaped tube lined with the picture; the way ahead curves off to one side.'],
   trails: ['Time', 'Leaves fading trails of earlier frames behind.'],
   strobe: ['Time', 'Flashes the layer on and off with the beat.'],
   infinite_zoom: ['Time', 'Feeds the last frame back in, shrinking, for an endless tunnel.'],
