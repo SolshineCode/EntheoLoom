@@ -21,9 +21,10 @@ EntheoLoom is the sister project of [EntheoControl](https://github.com/SolshineC
 projection-mapping engine. EntheoControl makes pictures from code and sound. EntheoLoom weaves finished loops,
 generators and live sources into a show. They talk to each other over Spout.
 
-> **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector, but it was
-> written in a few intense days and has not yet been played through a whole night or on two real projectors. Read
-> [Known limits](#known-limits) before you trust it with a room.
+> **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector. The Full show
+> has played unattended for a whole night (8.7 hours, no errors or restarts, on a laptop with no projector attached).
+> It has not yet been played in front of a room or on two real projectors. Read [Known limits](#known-limits) and the
+> [open issues](https://github.com/SolshineCode/EntheoLoom/issues) before you trust it with a room.
 
 ![Loop Studio looks](docs/img/loop_studio_looks.jpg)
 

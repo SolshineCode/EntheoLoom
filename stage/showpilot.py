@@ -59,6 +59,7 @@ SIGNAL_KEEP = 0.84             # per beat: how much of a sound's remembered peak
 QUIET_LEVEL = 0.01             # a beat whose mean level is below this is silent
 QUIET_BARS = 2                 # bars of silence before the pilot calls it "no sound"
 QUIET_SLOW = 4                 # with no sound, scenes come this many times slower
+MIN_SCENE_BARS = 4                                           # a drop does not cut a scene younger than this
 NOTHING_SHOWS = ("no clip would show: every clip it may use is on a layer that is dark (opacity 0, bypassed, soloed out, "
                  "or on the far side of the crossfader)")
 EMITS = frozenset(("cue_column", "cue_cell", "cue_only", "uncue", "go", "set", "slot_from_library"))
@@ -245,8 +246,8 @@ class EnergyModel:
     a whole bar without a kick after kicks were there; a drop is either raw jumping DROP_JUMP above the energy within
     two bars of a build, or the kicks coming back after a break of at least two bars: the first kick with raw DROP_JUMP
     above the energy, or the second kick within a bar of the first (one stray kick in quiet music is no drop). Drops are
-    at least COOLDOWN beats apart."""
-    SMOOTH, BUILD_BARS, BUILD_RISE, DROP_JUMP, COOLDOWN, BREAK_BEATS = 0.3, 3, 0.08, 0.18, 16, 8
+    at least COOLDOWN beats (eight bars) apart: fills and short kick gaps in a busy track are not drops."""
+    SMOOTH, BUILD_BARS, BUILD_RISE, DROP_JUMP, COOLDOWN, BREAK_BEATS = 0.3, 3, 0.08, 0.18, 32, 8
 
     def __init__(self, bar_beats=4):
         self.bar_beats = bar_beats
@@ -353,6 +354,7 @@ class ShowPilot:
         self._op, self._touch_bar = None, None
         self._bar, self._beat_i, self._beat_f = None, None, 0.0
         self._next_change, self._emitted_for, self._drop_pending = None, None, False
+        self._scene_bar, self._was_drop = None, False      # the bar the last scene landed on, and whether a drop brought it
         self._history = collections.deque(maxlen=HISTORY)
         self._current = None
         self._homes, self._mine, self._target, self._path = {}, {}, {}, None    # breathing, by control identity (see _controls)
@@ -485,15 +487,17 @@ class ShowPilot:
         if self._emitted_for == self._next_change and bar >= self._next_change:
             after = self._next_change
             nxt = self._grid_after(after)
-            if nxt - after < max(2, self.scene_bars // 2):
-                nxt += self.scene_bars
+            if nxt - after < (self.scene_bars if self._was_drop else max(2, self.scene_bars // 2)):
+                nxt += self.scene_bars                         # after a drop the new scene gets a whole interval
             if self.quiet:
                 nxt += (QUIET_SLOW - 1) * self.scene_bars
             self._next_change = nxt
-        if ev and ev["drop"] and self._next_change - bar > 1 and self._emitted_for != self._next_change:
-            self._next_change, self._drop_pending = bar + 1, True
+        young = self._scene_bar is not None and bar + 1 - self._scene_bar < MIN_SCENE_BARS
+        if ev and ev["drop"] and self._next_change - bar > 1 and self._emitted_for != self._next_change and not young:
+            self._next_change, self._drop_pending = bar + 1, True   # (a scene that has only just come is not cut)
         if bar >= self._next_change - 1 and self._emitted_for != self._next_change:
             out += self._scene(get_state(), self._drop_pending)
+            self._scene_bar, self._was_drop = self._next_change, self._drop_pending
             self._emitted_for, self._drop_pending = self._next_change, False
         elif ev is not None:
             every = BREATHE_EVERY[self.effective_style()]
@@ -515,6 +519,7 @@ class ShowPilot:
         bi = int(math.floor(beat + 1e-9))
         if back:                                                   # resync, MIDI Start, Link join: plan again on the new time line
             self._next_change, self._emitted_for, self._drop_pending, self._last_breathe = None, None, False, None
+            self._scene_bar, self._was_drop = None, False
             if self._touch_bar is not None:
                 self._touch_bar = bar
         audio = audio if isinstance(audio, dict) else {}

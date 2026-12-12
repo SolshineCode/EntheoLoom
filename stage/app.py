@@ -22,6 +22,8 @@ The window system is behind a small backend (`run(args, backend)`) so the wiring
 What this module is not: it holds no show logic and draws nothing itself.
 """
 import argparse
+import json
+import os
 import math
 import signal
 import sys
@@ -970,7 +972,43 @@ def make_guard(engine, pipeline, args):
     return safety_mod.Guard(engine, pipeline, health, probe)
 
 
+class FrameLog:
+    """Where each frame's time goes, one JSON line a second: {t, frames, ms: {step: [mean, max]}}. Switched on by the
+    STAGE_FRAME_LOG environment variable (a file path); costs a few perf_counter calls a frame."""
+
+    def __init__(self, path, clock=time.perf_counter, wall=time.time):
+        self.path, self.clock, self.wall = path, clock, wall
+        self.acc, self.n, self.t0, self.last = {}, 0, clock(), clock()
+
+    def start(self):
+        self.last = self.clock()
+
+    def mark(self, name):
+        now = self.clock()
+        a = self.acc.setdefault(name, [0.0, 0.0])
+        d = now - self.last
+        a[0] += d
+        a[1] = max(a[1], d)
+        self.last = now
+
+    def end(self):
+        self.n += 1
+        now = self.clock()
+        if now - self.t0 < 1.0:
+            return
+        row = dict(t=round(self.wall(), 3), frames=self.n,
+                   ms={k: [round(1000 * v[0] / self.n, 2), round(1000 * v[1], 2)] for k, v in self.acc.items()})
+        try:
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+        except OSError:
+            pass
+        self.acc, self.n, self.t0 = {}, 0, now
+
+
 def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
+    flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
+    mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
     frames, prev = 0, time.perf_counter()
     pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
@@ -979,11 +1017,14 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
         raw = max(now - prev, 0.0)
         dt = min(raw, 0.25)
         prev = now
+        if flog is not None:
+            flog.start()
         try:
             plan = engine.frame(dt)
         except Exception as ex:                             # the engine promises not to raise; belt and braces
             warn("engine", ex)
             plan = dict(beat=0.0, master=0.0, layers=[], preview=[])
+        mark("engine")
         extras = getattr(pipeline, "extras", None)           # extra output windows (a second and third projector)
         if extras is not None:
             _quiet(extras.tick, warn, "output windows")      # opens / closes windows when the outputs setting changed
@@ -1000,6 +1041,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             pipeline.service()
         except Exception as ex:
             warn("clip cache", ex)
+        mark("clips")
         fw, fh = window.framebuffer_size()
         visible = fw > 0 and fh > 0                         # a minimised window has no size: draw nothing, do not spin
         capture = getattr(pipeline, "capture", None)
@@ -1030,15 +1072,18 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 except Exception as ex:
                     drew = False
                     warn("draw", ex)
+                mark("render")
                 hold = getattr(pipeline, "hold", None) if frozen and drew else None   # never hold a broken frame
                 if hold is not None:
                     _quiet(lambda: hold(fw, fh), warn, "freeze")
                 if capture is not None:                     # after the screen render, before the preview
                     _quiet(lambda: capture(True), warn, "recording")
+                mark("record")
             try:
                 pipeline.render_preview(plan)
             except Exception as ex:
                 warn("draw preview", ex)
+            mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
@@ -1047,6 +1092,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:
                 window.swap()                                                     # the main window waits for vsync
+            mark("swap")
         elif capture is not None:                           # no picture: the recorder still keeps time
             _quiet(lambda: capture(False), warn, "recording")
         try:
@@ -1061,8 +1107,12 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             _quiet(remember.tick, warn, "window place")      # a glfw error while displays change must not end the show
         others = shared and not visible and extras.any_visible()   # the main window is minimised, an extra one is not
         window.poll(None if visible or others else IDLE_WAIT)
+        mark("poll")
         if (pace and visible) or others:                    # no vsync to wait on: do not spin a whole core
             time.sleep(max(0.0, (pace or 1.0 / 60.0) - (time.perf_counter() - now)))
+        mark("sleep")
+        if flog is not None:
+            flog.end()
         frames += 1
         if args.frames and frames >= args.frames:
             break
