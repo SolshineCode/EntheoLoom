@@ -792,7 +792,7 @@ def run(args, backend):
         stack.append(("library", library.close, True))
         step = "sound"
         analyzer = audio_mod.Analyzer()
-        source = audio_input = None
+        source = audio_input = sidechain_input = sidechain_analyzer = None
         if getattr(args, "test_tone", None):                       # tests: a generated sine instead of the sound card
             source = audio_mod.LoopbackSource(analyzer, capture=tone_capture(args.test_tone))
             stack.append(("sound", source.stop, True))
@@ -801,6 +801,14 @@ def run(args, backend):
             source = audio_input = AudioInput(analyzer, choice=early.get("audio_input"), log=_say)
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
+            # the second input (for `sidechain` drivers) is off unless one was chosen: while it is "none" no capture
+            # is opened, no thread runs and the engine is not given its analyzer, so it costs nothing per frame
+            sidechain_analyzer = audio_mod.Analyzer(tempo=False)
+            sidechain_input = AudioInput(sidechain_analyzer, choice=early.get("sidechain_input") or dict(name="none", kind="none"),
+                                         devices=audio_input.devices, log=_say)
+            stack.append(("sidechain", sidechain_input.stop, True))
+            if sidechain_input.state()["kind"] != "none":
+                _quiet(sidechain_input.start, warn, "sidechain capture")
         step = "engine"
         engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
         stack.append(("engine", engine.close, True))
@@ -820,6 +828,14 @@ def run(args, backend):
             engine.audio_input_command = lambda c: audio_input.select(c["device"], c.get("kind"))
             engine.audio_input_state = audio_input.state
             engine.audio_devices_fn = audio_input.devices
+        if sidechain_input is not None:
+            def sidechain_select(c):                               # runs on the render thread, like every command
+                choice = sidechain_input.select(c["device"], c.get("kind"))
+                engine.sidechain_analyzer = sidechain_analyzer if choice["kind"] != "none" else None
+                return choice
+            engine.sidechain_input_command = sidechain_select
+            engine.sidechain_input_state = sidechain_input.state
+            engine.sidechain_analyzer = sidechain_analyzer if sidechain_input.state()["kind"] != "none" else None
         remember = RememberWindow(window, engine, args)
         stack.append(("window place", remember.save, False))        # before the window goes (it is read from the window)
         midi = start_midi(engine, Path(args.state), enabled=not getattr(args, "no_midi", False), warn=warn)

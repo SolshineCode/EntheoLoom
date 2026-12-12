@@ -88,7 +88,8 @@ def evaluate(param, base, driven):
         elif mode == "scale":
             scale *= (1.0 - spec["depth"]) + spec["depth"] * x
         else:
-            add += spec["amount"] * x * param.span
+            delta = (2.0 * x - 1.0) if spec.get("direction") == "both" else x
+            add += spec["amount"] * delta * param.span
     if ranged:
         v = sum(ranged) / len(ranged)
     return param.clean(v * scale + add)

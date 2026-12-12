@@ -220,7 +220,7 @@ def test_meta(rig):
     assert status == 200
     assert {"blends", "effects", "selections", "drivers", "transitions", "units", "limits"} <= set(m)
     assert "glow" in m["effects"] and "luma" in m["selections"]
-    assert set(m["drivers"]["kinds"]) == {"audio", "trigger", "lfo", "step", "clip", "macro", "transition", "breath"}
+    assert set(m["drivers"]["kinds"]) == {"audio", "eq_band", "sidechain", "trigger", "lfo", "step", "clip", "macro", "transition", "breath"}
     assert m["drivers"]["transition_shapes"] == ["ramp", "peak"] and m["play_modes"][0] == "loop"
     assert m["drivers"]["kinds"]["trigger"]["kind"] == "trigger" and "kick" in m["drivers"]["trigger_sources"]
     assert m["units"] == ["now", "beat", "quarter", "half", "bar", "2bars", "4bars", "8bars", "phrase"] and "iris" in m["transitions"]
@@ -1130,7 +1130,7 @@ def test_midi_route_lists_profiles_ports_and_bindings(rig):
 def test_audio_devices_route_lists_inputs_and_the_current_choice(rig):
     assert req(rig, "/api/audio/devices", token=False)[0] == 403
     st, _, body = req(rig, "/api/audio/devices")
-    assert st == 200 and body == dict(devices=[], current=dict(name="none", kind="none", ok=True, error=None))
+    assert st == 200 and body == dict(devices=[], current=dict(name="none", kind="none", ok=True, error=None), sidechain=dict(name="none", kind="none", ok=True, error=None))
     rig.eng.audio_devices_fn = lambda: [dict(name="Speakers", kind="loopback", default=True), dict(name="Line In", kind="input", default=False)]
     rig.eng.audio_input_state = lambda: dict(name="Line In", kind="input", ok=False, error="no input matching 'Line In'")
     st, _, body = req(rig, "/api/audio/devices")

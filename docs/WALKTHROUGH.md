@@ -166,6 +166,8 @@ Every slider has a **Sound** button. Press it and add a source:
 | Source | What the control does |
 |---|---|
 | Sound band | Follows how loud one part of the sound is. |
+| EQ band | Follows any frequency window you choose. Drag the two handles on the live spectrum, or tap Sub, Kick, Snare, Vocal or Hats. It can follow the level or jump on each hit. |
+| Sidechain | Follows a second sound input (a microphone, a drum machine, a line from the DJ) instead of the music. Choose it under **Sidechain** in the sound meters menu; until you do, it costs nothing. |
 | Hit | Jumps on each kick, snare, hat or beat, then falls back. |
 | Wave | Swings up and down by itself, in time or free. |
 | Steps | Walks through steps you draw, in time with the beat. |
@@ -173,6 +175,9 @@ Every slider has a **Sound** button. Press it and add a source:
 | Dial | Follows one of the eight dials (the **Dials** button in the middle bar). |
 | Transition | Follows a transition as it runs. |
 | Breath | Follows a sound band like breathing: weighted, slow to let go, never quite still. |
+
+A **Wave** can swing one way from the slider, or both ways around it (**Direction**), and has quick rates from a
+quarter bar to four bars. **MIDI Learn** in the same sheet binds the control to a knob in one tap.
 
 Up to four sources per control. The sound meters in the middle bar (Level, Low, Mid, High, and the K, S, H lights for
 kick, snare and hat) show what Stage hears. **Tap the meters** to choose the sound input: "What this laptop is playing"

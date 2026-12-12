@@ -73,6 +73,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Flights**: wrap any clip into a tunnel, fly over it as a plane, look around inside it as a sphere, or fall into
   it forever.
 - **10 generators** that need no file: gradients, noise, tunnel lines, rings, grid, stripes, starfield, spectrum.
+- **8 procedural scenes** drawn live on the graphics card, no video file needed: Ascend Portal, Glass Torus, Hilbert
+  Torus, Twirl Tunnel, Sacred Lotus, Hyper Cube, Plasma Nebula, Fractal Temple. Each has the same 13 controls (zoom,
+  tilt, spin, twist, speed, detail, layers, colour, kaleidoscope, mirror, echo, shockwave, prism), 33 presets in all,
+  a **Randomize scene** button (one undo step) and **Save preset** into Looks.
 - **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
@@ -127,6 +131,12 @@ The show runs offline.
 ![Generators](docs/img/generators.jpg)
 
 *The ten generators, three settings each.*
+
+![Procedural scenes](docs/img/scenes_1.jpg)
+
+![More procedural scenes](docs/img/scenes_2.jpg)
+
+*The eight procedural scenes.*
 
 The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-panel) and shows
 [how to cue and GO](docs/WALKTHROUGH.md#6-cue-then-go).

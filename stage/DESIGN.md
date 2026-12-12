@@ -1873,3 +1873,9 @@ alpha layer, and the chroma key on a green screen made from the main clip).** Ch
 - Generators, in `_layer_draws` `out.append(dict(...))`: `gen=slot.gen_values(dt, dict(sig, clip_pos=play.position))`; in
   `_preview_draw`: `gen=slot.gen_peek()`.
 - Sound for `spectrum`, in the `tick` return: `audio=dict(level=sig.get("level", 0.0), bands=[sig.get(f"band{i}", 0.0) for i in range(8)])`.
+
+
+## Procedural scenes, EQ band & Sidechain modulation
+- `slot_randomize_gen`: musically randomize a generator clip's parameter bank (undoable, supports NEXT adjust).
+- `slot_gen_preset`: apply a named factory preset to a generator clip (undoable, supports NEXT adjust).
+- `sidechain_input`: choose an optional external/secondary audio input device for `sidechain` drivers (saved in `settings.json`).

@@ -3,17 +3,18 @@ import { h, btn, makeSelect, clone, clamp, tapOnce } from './ui.js';
 import { sender, newGesture, cmd } from './api.js';
 import { S, bankOf, baseOf, describePath, pushNotice, on } from './state.js';
 import { plainSlider } from './control.js';
-import { KIND_FIELDS, KIND_TIP, srcWords, sourceFields, SOUND_FALLBACK } from './driver_kinds.js';
+import { KIND_FIELDS, KIND_TIP, srcWords, sourceFields, SOUND_FALLBACK, paintEqSpectra, segRow } from './driver_kinds.js';
+import { learn as midiLearn } from './midi_view.js';
 
 const FALLBACK = {
-  kinds: ['audio', 'trigger', 'lfo', 'step', 'clip', 'macro'],
+  kinds: ['audio', 'eq_band', 'sidechain', 'trigger', 'lfo', 'step', 'clip', 'macro'],
   modes: ['add', 'scale', 'range'],
   curves: ['lin', 'exp', 'log', 'scurve'],
   audio: SOUND_FALLBACK,
   trigger: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar', 'voice_start'],
   shapes: ['sine', 'triangle', 'saw', 'ramp', 'square', 'random', 'noise'],
   defaults: {
-    audio: { kind: 'audio', source: 'low' }, trigger: { kind: 'trigger', source: 'kick' }, lfo: { kind: 'lfo' },
+    audio: { kind: 'audio', source: 'low' }, eq_band: { kind: 'eq_band', lo_hz: 60, hi_hz: 250, moves_with: 'level' }, sidechain: { kind: 'sidechain', moves_with: 'hit' }, trigger: { kind: 'trigger', source: 'kick' }, lfo: { kind: 'lfo' },
     step: { kind: 'step', steps: [1, 0, 0.5, 0] }, clip: { kind: 'clip', points: [[0, 0], [1, 1]] }, macro: { kind: 'macro', index: 0 },
   },
 };
@@ -22,7 +23,7 @@ const list = (key, fb) => { const m = dm(); return Array.isArray(m[key]) && m[ke
 const KINDS = () => { const k = dm().kinds; return Array.isArray(k) && k.length ? k : (k && typeof k === 'object' && Object.keys(k).length ? Object.keys(k) : FALLBACK.kinds); };
 const defaultSpec = (k) => { const m = dm().kinds; return clone((m && !Array.isArray(m) && m[k]) || (dm().default_spec && dm().default_spec[k]) || FALLBACK.defaults[k]); };
 
-const KIND_LABEL = { audio: 'Sound band', trigger: 'Hit', lfo: 'Wave', step: 'Steps', clip: 'Clip curve', macro: 'Dial', transition: 'Transition', breath: 'Breath' };
+const KIND_LABEL = { audio: 'Sound band', eq_band: 'EQ band', sidechain: 'Sidechain', trigger: 'Hit', lfo: 'Wave', step: 'Steps', clip: 'Clip curve', macro: 'Dial', transition: 'Transition', breath: 'Breath' };
 const srcLabel = srcWords;                    // one list of words for every source (driver_kinds.js)
 const MODE_LABEL = { add: 'Add to the slider', scale: 'Scale the slider', range: 'Own a range' };
 const CURVE_LABEL = { lin: 'Straight', exp: 'Slow start', log: 'Fast start', scurve: 'S shape' };
@@ -99,7 +100,11 @@ export function openDrivers(path, label, p) {
   const body = h('div', { class: 'drv-body' });
   const note = h('p', { class: 'drv-note', hidden: true, role: 'status' });
   const sheet = h('div', { class: 'drv-sheet', role: 'dialog', 'aria-label': 'Sound for ' + label },
-    h('div', { class: 'drv-head' }, h('h2', { text: 'Sound: ' + label }), btn('Done', closeDrivers, 'primary')),
+    h('div', { class: 'drv-head' },
+      h('h2', { text: 'Sound: ' + label }),
+      h('div', { class: 'drv-head-actions' },
+        btn('MIDI Learn', () => { midiLearn(path); pushNotice('MIDI Learn: move a knob or fader for ' + label); }, '', { title: 'Map a MIDI knob or fader to this control.' }),
+        btn('Done', closeDrivers, 'primary'))),
     h('p', { class: 'dim', text: 'Sound moves this control. Each source below adds its own push. Up to 4.' }),
     note,
     body);
@@ -148,6 +153,7 @@ on('structure', onStructure);
 
 on('live', (live) => {
   if (!overlay) return;
+  paintEqSpectra(live);
   const m = live.meters && live.meters[cur.path];
   cur.bars.forEach((bar, i) => { bar.style.width = (clamp(Number(m && m[i]) || 0, 0, 1) * 100).toFixed(1) + '%'; });
   // the step that is playing: clock.beat divided by the driver's beats per step
@@ -222,10 +228,17 @@ function fieldsFor(spec, commit, redraw, path, p) {
     out.push(sld('Decay (beats)', spec, 'decay_beats', 0, 64, commit, { format: (x) => x.toFixed(2) }));
     out.push(sld('Decay (ms, 0 = use beats)', spec, 'decay_ms', 0, 10000, commit, { step: 1, format: (x) => Math.round(x) + '' }));
   } else if (spec.kind === 'lfo') {
-    out.push(sel('Shape', opt(list('lfo_shapes', FALLBACK.shapes), (s) => SHAPE_LABEL[s] || s), spec.shape, set('shape', true)));
-    out.push(sel('Timing', [['beat', 'Locked to the beat'], ['free', 'Free (Hz)']], spec.sync, set('sync', true)));
-    if (spec.sync === 'free') out.push(sld('Rate (Hz)', spec, 'rate_hz', 0.001, 30, commit, { log: true }));
-    else out.push(sld('Rate (beats per cycle)', spec, 'rate_beats', 1 / 64, 256, commit, { log: true }));
+    const shapes = list('lfo_shapes', FALLBACK.shapes);
+    out.push(segRow('Shape', 'Choose the wave shape.', shapes.map((s) => [s, SHAPE_LABEL[s] || s]), spec.shape || 'sine', (v) => { spec.shape = v; commit(); redraw(); }));
+    out.push(segRow('Timing', 'Lock the wave to the tempo (bars/beats) or run freely in Hz.', [['beat', 'Tempo'], ['free', 'Free (Hz)']], spec.sync || 'beat', (v) => { spec.sync = v; commit(); redraw(); }));
+    if (spec.sync === 'free') {
+      out.push(sld('Rate (Hz)', spec, 'rate_hz', 0.001, 30, commit, { log: true }));
+    } else {
+      out.push(segRow('Speed (bars)', 'Quick musical bar lengths.', [[1, '1/4 bar'], [2, '1/2 bar'], [4, '1 bar'], [8, '2 bars'], [16, '4 bars']], Number(spec.rate_beats) || 4, (v) => { spec.rate_beats = v; commit(); redraw(); }));
+      out.push(sld('Rate (beats per cycle)', spec, 'rate_beats', 1 / 64, 256, commit, { log: true }));
+    }
+    out.push(segRow('Direction', 'One way pushes in one direction from the slider; Both swings equally above and below it.',
+      [['one_way', 'One way'], ['both', 'Both']], spec.direction || 'one_way', (v) => { spec.direction = v; commit(); }));
     out.push(sld('Phase', spec, 'phase', 0, 1, commit));
     if (spec.shape === 'square') out.push(sld('Width', spec, 'width', 0.01, 0.99, commit));
     if (spec.shape === 'random' || spec.shape === 'noise') out.push(sld('Seed', spec, 'seed', 0, 9999, commit, { step: 1, format: (x) => Math.round(x) + '' }));

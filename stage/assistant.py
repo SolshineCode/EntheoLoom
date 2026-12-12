@@ -95,6 +95,8 @@ COMMANDS = {
     "slot_from_library": _e("edit", "put a library clip into a grid cell (clip_id from the LIBRARY list)", "deck layer column clip_id"),
     "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state, nothing else", "deck layer column source_id"),
     "slot_from_generator": _e("edit", "put a generator (a picture made with no file: a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
+    "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
+    "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
     "slot_clear": _e("edit", "empty a grid cell", "deck layer column"),
     "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot"),
@@ -172,6 +174,7 @@ COMMANDS = {
     "blackout": _e("safety", "blackout toggle, on or off", "op", allow=False, why="blackout is never the assistant's to touch"),
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
+    "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
     "output_add": _e("settings", "add an output window (projector)", "", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
     "output_remove": _e("settings", "remove an output window", "index", allow=False, why="settings are never on the assistant's allowlist"),
@@ -322,6 +325,10 @@ _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
+    "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
+    "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
+    "plasma_nebula": "domain-warped cosmic plasma nebula", "fractal_temple": "3D raymarched sacred fractal cathedral",
 }
 _SEL_WHAT = {"all": "the whole picture (default)", "luma": "a brightness band", "hue": "a colour band", "radial": "a ring or disc",
              "band": "a stripe", "matte": "the brightness of another layer", "depth": "a slice of the clip's depth map (clips that have one)"}
@@ -334,7 +341,7 @@ _DRIVER_DOC = {
     "shape": "wave shape", "sync": "beat or free", "rate_beats": "beats per cycle 0.0156..256 (4)", "rate_hz": "free cycles per second 0.001..30 (0.5)",
     "phase": "0..1 (0)", "width": "square: share high 0.01..0.99 (0.5)", "seed": "0..9999 for random and noise (0)",
     "steps": "1 to 64 values 0..1", "glide": "0..1 smoothing between steps (0)", "points": "2 to 16 [x, y] pairs, x = position in the clip 0..1",
-    "index": "macro dial 0..7",
+    "index": "macro dial 0..7", "lo_hz": "20..20000 low frequency Hz", "hi_hz": "20..20000 high frequency Hz", "moves_with": "level or hit", "direction": "one_way or both",
 }
 
 
@@ -996,14 +1003,15 @@ def build_manual():
         groups.setdefault(e["group"] if e else "other", []).append(n)
     for g, names in groups.items():
         add(f"{g}:")
+        denied = []
         for n in names:
             e = COMMANDS.get(n)
-            if e is None:
-                add(f"- {n}: not available to you")
-            elif not e["allow"]:
-                add(f"- {n}: not available to you ({e['why'] or 'never'})")
+            if e is None or not e["allow"]:
+                denied.append(n)
             else:
                 add(f"- {n}: {e['fields']}. {e['what']}")
+        if denied:
+            add(f"- not available to you: {', '.join(denied)}")
     add("Field types: deck, layer, column, index, to are whole numbers from 0 (deck < "
         f"{_md.MAX_DECKS}, layer < {_md.MAX_LAYERS}, column < {_md.MAX_COLUMNS}, effect index < {_md.MAX_EFFECTS}, driver index < "
         f"{_pm.MAX_DRIVERS}); value is a number (true/false for switches); unit is one of {', '.join(UNITS)}; "
@@ -1035,7 +1043,16 @@ def build_manual():
         add("")
         add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
             "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
-        L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
+        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom"]
+        if len(scene_keys) > 1:
+            base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
+            L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
+            first_line = _fmt_group({scene_keys[0]: gens[scene_keys[0]]}, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True)[0]
+            _, _, shared_params = first_line.partition(". ")
+            add("scene controls: " + shared_params)
+            add("scenes: " + "; ".join(f"{k} ({_GEN_WHAT.get(k, '')})" for k in scene_keys))
+        else:
+            L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")

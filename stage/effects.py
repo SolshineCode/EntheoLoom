@@ -119,6 +119,22 @@ _RGB = lambda r, g, b: (_p("r", 0, 1, r), _p("g", 0, 1, g), _p("b", 0, 1, b))   
 _RGB2 = lambda a, b: (tuple(_p(f"{c}1", 0, 1, v) for c, v in zip("rgb", a))               # noqa: E731
                       + tuple(_p(f"{c}2", 0, 1, v) for c, v in zip("rgb", b)))
 _SPEED = _p("speed", -8, 8, 1.0)
+
+_SCENE_PARAMS = lambda zoom=1.0, tilt=0.0, spin=0.0, twist=0.35, speed=0.6, detail=0.6, layers=5, color=0.0, kaleido=0, mirror=0, echo=0.25, shockwave=0.0, prism=0.2: (
+    _p("zoom", 0.2, 4.0, zoom),
+    _p("tilt", -1.0, 1.0, tilt),
+    _p("spin", -1.0, 1.0, spin),
+    _p("twist", -2.0, 2.0, twist),
+    _p("speed", -8.0, 8.0, speed),
+    _p("detail", 0.0, 1.0, detail),
+    _p("layers", 1, 8, layers, kind="int"),
+    _p("color", 0.0, 1.0, color, wrap=True),
+    _p("kaleido", 0, 12, kaleido, kind="int"),
+    _p("mirror", 0, 3, mirror, kind="int"),
+    _p("echo", 0.0, 1.0, echo),
+    _p("shockwave", 0.0, 1.0, shockwave),
+    _p("prism", 0.0, 1.0, prism),
+)
 GENERATORS = {
     "solid": dict(label="Solid colour", params=_RGB(1.0, 0.25, 0.55)),
     "gradient": dict(label="Linear gradient", params=(_p("angle", 0, 1, 0.0, wrap=True), _p("offset", -1, 1, 0.0),
@@ -144,6 +160,67 @@ GENERATORS = {
     "spectrum": dict(label="Spectrum and level", params=(_p("mode", 0, 1, 0, kind="int"), _p("gain", 0, 4, 1.0), _p("width", 0, 1, 0.8),
                                                         _p("mirror", 0, 1, 1, kind="bool"), _p("hue_spread", 0, 1, 0.6))
                      + _RGB(0.2, 0.8, 1.0)),
+    "ascend_portal": dict(label="Ascend Portal", params=_SCENE_PARAMS(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
+    "glass_torus": dict(label="Glass Torus", params=_SCENE_PARAMS(zoom=1.0, tilt=0.05, spin=0.0, twist=0.45, speed=0.5, detail=0.6, layers=5, color=0.22, kaleido=0, mirror=1, echo=0.18, shockwave=0.0, prism=0.25)),
+    "hilbert_torus": dict(label="Hilbert Torus", params=_SCENE_PARAMS(zoom=1.0, tilt=0.1, spin=0.0, twist=0.55, speed=0.45, detail=0.7, layers=5, color=0.35, kaleido=0, mirror=0, echo=0.2, shockwave=0.0, prism=0.2)),
+    "twirl_tunnel": dict(label="Twirl Tunnel", params=_SCENE_PARAMS(zoom=1.1, tilt=0.0, spin=0.0, twist=0.85, speed=0.65, detail=0.65, layers=6, color=0.48, kaleido=0, mirror=0, echo=0.3, shockwave=0.0, prism=0.25)),
+    "sacred_lotus": dict(label="Sacred Lotus", params=_SCENE_PARAMS(zoom=1.0, tilt=0.0, spin=0.0, twist=0.35, speed=0.4, detail=0.72, layers=6, color=0.14, kaleido=6, mirror=0, echo=0.24, shockwave=0.0, prism=0.2)),
+    "hyper_cube": dict(label="Hyper Cube", params=_SCENE_PARAMS(zoom=1.05, tilt=0.2, spin=0.12, twist=0.45, speed=0.5, detail=0.68, layers=5, color=0.56, kaleido=0, mirror=0, echo=0.22, shockwave=0.0, prism=0.28)),
+    "plasma_nebula": dict(label="Plasma Nebula", params=_SCENE_PARAMS(zoom=1.0, tilt=0.0, spin=0.05, twist=0.6, speed=0.35, detail=0.75, layers=6, color=0.72, kaleido=0, mirror=0, echo=0.28, shockwave=0.0, prism=0.18)),
+    "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
+}
+
+# Curated factory presets for procedural scenes (name -> list of {id, label, values}).
+GEN_PRESETS = {
+    "ascend_portal": [
+        dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
+        dict(id="crystal_spire", label="Crystal Spire", values=dict(zoom=1.45, tilt=0.22, spin=0.15, twist=0.65, speed=0.75, detail=0.85, layers=7, color=0.52, kaleido=6, mirror=0, echo=0.4, shockwave=0.12, prism=0.35)),
+        dict(id="solar_mandala", label="Solar Mandala", values=dict(zoom=0.85, tilt=-0.1, spin=-0.2, twist=0.15, speed=0.4, detail=0.75, layers=8, color=0.02, kaleido=8, mirror=3, echo=0.32, shockwave=0.05, prism=0.18)),
+        dict(id="deep_vortex", label="Deep Vortex", values=dict(zoom=1.8, tilt=0.35, spin=0.3, twist=1.25, speed=1.1, detail=0.55, layers=5, color=0.78, kaleido=5, mirror=0, echo=0.5, shockwave=0.2, prism=0.42)),
+    ],
+    "glass_torus": [
+        dict(id="glass_default", label="Glass Torus", values=dict(zoom=1.0, tilt=0.05, spin=0.0, twist=0.45, speed=0.5, detail=0.6, layers=5, color=0.22, kaleido=0, mirror=1, echo=0.18, shockwave=0.0, prism=0.25)),
+        dict(id="prismatic_lattice", label="Prismatic Lattice", values=dict(zoom=1.25, tilt=-0.18, spin=0.2, twist=0.9, speed=0.65, detail=0.82, layers=6, color=0.62, kaleido=0, mirror=3, echo=0.28, shockwave=0.08, prism=0.55)),
+        dict(id="bioluminescent", label="Bioluminescent", values=dict(zoom=0.9, tilt=0.25, spin=-0.15, twist=0.3, speed=0.35, detail=0.5, layers=5, color=0.36, kaleido=4, mirror=1, echo=0.35, shockwave=0.0, prism=0.15)),
+        dict(id="twin_vortex", label="Twin Vortex", values=dict(zoom=1.4, tilt=0.0, spin=0.0, twist=1.35, speed=0.9, detail=0.72, layers=7, color=0.88, kaleido=0, mirror=1, echo=0.22, shockwave=0.15, prism=0.4)),
+    ],
+    "hilbert_torus": [
+        dict(id="hilbert_1", label="Hilbert 1", values=dict(zoom=1.0, tilt=0.1, spin=0.0, twist=0.55, speed=0.45, detail=0.7, layers=5, color=0.35, kaleido=0, mirror=0, echo=0.2, shockwave=0.0, prism=0.2)),
+        dict(id="diving_in", label="Diving In", values=dict(zoom=1.55, tilt=0.3, spin=0.18, twist=1.1, speed=0.95, detail=0.78, layers=6, color=0.18, kaleido=0, mirror=0, echo=0.35, shockwave=0.1, prism=0.32)),
+        dict(id="bit_crunch", label="Bit Crunch", values=dict(zoom=1.15, tilt=-0.22, spin=-0.12, twist=0.25, speed=0.6, detail=0.95, layers=4, color=0.58, kaleido=4, mirror=1, echo=0.12, shockwave=0.18, prism=0.45)),
+        dict(id="simply_lost", label="Simply Lost", values=dict(zoom=0.82, tilt=0.42, spin=0.35, twist=0.75, speed=0.3, detail=0.55, layers=6, color=0.74, kaleido=0, mirror=2, echo=0.42, shockwave=0.0, prism=0.22)),
+        dict(id="chaotic_sym", label="Chaotic Sym", values=dict(zoom=1.3, tilt=-0.15, spin=0.5, twist=1.45, speed=0.85, detail=0.88, layers=7, color=0.06, kaleido=6, mirror=3, echo=0.38, shockwave=0.22, prism=0.48)),
+    ],
+    "twirl_tunnel": [
+        dict(id="twirl_default", label="Twirl Tunnel", values=dict(zoom=1.1, tilt=0.0, spin=0.0, twist=0.85, speed=0.65, detail=0.65, layers=6, color=0.48, kaleido=0, mirror=0, echo=0.3, shockwave=0.0, prism=0.25)),
+        dict(id="neon_vortex", label="Neon Vortex", values=dict(zoom=1.4, tilt=0.2, spin=0.25, twist=1.4, speed=1.0, detail=0.82, layers=7, color=0.15, kaleido=0, mirror=0, echo=0.42, shockwave=0.14, prism=0.45)),
+        dict(id="warp_drive", label="Warp Drive", values=dict(zoom=1.85, tilt=-0.15, spin=-0.3, twist=0.45, speed=1.6, detail=0.7, layers=8, color=0.62, kaleido=3, mirror=0, echo=0.55, shockwave=0.25, prism=0.5)),
+        dict(id="hypnotic_spiral", label="Hypnotic Spiral", values=dict(zoom=0.9, tilt=0.08, spin=0.1, twist=1.75, speed=0.4, detail=0.9, layers=5, color=0.82, kaleido=4, mirror=1, echo=0.25, shockwave=0.0, prism=0.2)),
+    ],
+    "sacred_lotus": [
+        dict(id="lotus_bloom", label="Lotus Bloom", values=dict(zoom=1.0, tilt=0.0, spin=0.0, twist=0.35, speed=0.4, detail=0.72, layers=6, color=0.14, kaleido=6, mirror=0, echo=0.24, shockwave=0.0, prism=0.2)),
+        dict(id="golden_mandala", label="Golden Mandala", values=dict(zoom=1.25, tilt=0.0, spin=0.12, twist=0.15, speed=0.3, detail=0.88, layers=8, color=0.02, kaleido=8, mirror=3, echo=0.2, shockwave=0.06, prism=0.16)),
+        dict(id="indigo_chakra", label="Indigo Chakra", values=dict(zoom=0.92, tilt=0.18, spin=-0.18, twist=0.85, speed=0.55, detail=0.65, layers=6, color=0.64, kaleido=5, mirror=0, echo=0.38, shockwave=0.12, prism=0.35)),
+        dict(id="astral_blossom", label="Astral Blossom", values=dict(zoom=1.5, tilt=-0.12, spin=0.24, twist=1.1, speed=0.75, detail=0.92, layers=7, color=0.86, kaleido=12, mirror=0, echo=0.32, shockwave=0.15, prism=0.42)),
+    ],
+    "hyper_cube": [
+        dict(id="tesseract", label="Tesseract", values=dict(zoom=1.05, tilt=0.2, spin=0.12, twist=0.45, speed=0.5, detail=0.68, layers=5, color=0.56, kaleido=0, mirror=0, echo=0.22, shockwave=0.0, prism=0.28)),
+        dict(id="cyber_vault", label="Cyber Vault", values=dict(zoom=1.45, tilt=-0.25, spin=0.35, twist=0.95, speed=0.85, detail=0.85, layers=7, color=0.38, kaleido=4, mirror=1, echo=0.35, shockwave=0.14, prism=0.46)),
+        dict(id="quantum_cage", label="Quantum Cage", values=dict(zoom=0.85, tilt=0.4, spin=-0.2, twist=0.2, speed=0.35, detail=0.92, layers=6, color=0.08, kaleido=0, mirror=3, echo=0.18, shockwave=0.08, prism=0.2)),
+        dict(id="singularity", label="Singularity", values=dict(zoom=1.8, tilt=0.0, spin=0.5, twist=1.55, speed=1.1, detail=0.6, layers=8, color=0.82, kaleido=6, mirror=0, echo=0.48, shockwave=0.22, prism=0.55)),
+    ],
+    "plasma_nebula": [
+        dict(id="cosmic_veil", label="Cosmic Veil", values=dict(zoom=1.0, tilt=0.0, spin=0.05, twist=0.6, speed=0.35, detail=0.75, layers=6, color=0.72, kaleido=0, mirror=0, echo=0.28, shockwave=0.0, prism=0.18)),
+        dict(id="aurora_drift", label="Aurora Drift", values=dict(zoom=1.3, tilt=0.15, spin=-0.1, twist=0.35, speed=0.45, detail=0.85, layers=7, color=0.32, kaleido=0, mirror=1, echo=0.34, shockwave=0.05, prism=0.25)),
+        dict(id="solar_flare", label="Solar Flare", values=dict(zoom=0.9, tilt=-0.2, spin=0.18, twist=1.15, speed=0.75, detail=0.68, layers=6, color=0.04, kaleido=3, mirror=0, echo=0.4, shockwave=0.18, prism=0.38)),
+        dict(id="deep_abyss", label="Deep Abyss", values=dict(zoom=1.6, tilt=0.25, spin=0.08, twist=0.9, speed=0.28, detail=0.92, layers=8, color=0.55, kaleido=4, mirror=2, echo=0.45, shockwave=0.0, prism=0.3)),
+    ],
+    "fractal_temple": [
+        dict(id="sacred_hall", label="Sacred Hall", values=dict(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
+        dict(id="emerald_sanctum", label="Emerald Sanctum", values=dict(zoom=1.45, tilt=-0.15, spin=0.1, twist=0.55, speed=0.6, detail=0.86, layers=7, color=0.36, kaleido=0, mirror=3, echo=0.3, shockwave=0.1, prism=0.32)),
+        dict(id="obsidian_arch", label="Obsidian Arch", values=dict(zoom=0.95, tilt=0.32, spin=-0.08, twist=0.12, speed=0.35, detail=0.78, layers=8, color=0.76, kaleido=4, mirror=1, echo=0.26, shockwave=0.06, prism=0.4)),
+        dict(id="astral_cathedral", label="Astral Cathedral", values=dict(zoom=1.65, tilt=0.0, spin=0.2, twist=0.95, speed=0.85, detail=0.92, layers=8, color=0.16, kaleido=6, mirror=1, echo=0.38, shockwave=0.16, prism=0.48)),
+    ],
 }
 
 
@@ -195,6 +272,7 @@ def meta():
                 effects={k: dict(label=v["label"], params=plist(v["params"])) for k, v in EFFECTS.items()},
                 selections={k: dict(label=v["label"], params=plist(v["params"])) for k, v in SELECTIONS.items()},
                 motions={k: dict(label=v["label"], params=plist(v["params"])) for k, v in MOTIONS.items()},
-                generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]))
+                generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
+                                    presets=list(GEN_PRESETS.get(k, ())))
                             for k, v in GENERATORS.items()},
                 effect_targets=["comp", "layer/<i>", "clip/<deck>/<layer>/<column>"])

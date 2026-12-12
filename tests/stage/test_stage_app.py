@@ -335,7 +335,7 @@ def fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "Engine", FakeEngine)
     monkeypatch.setattr(app, "StageServer", FakeServer)
     monkeypatch.setattr(app.audio_mod, "LoopbackSource", FakeSource)
-    monkeypatch.setattr(app.audio_mod, "Analyzer", lambda: object())
+    monkeypatch.setattr(app.audio_mod, "Analyzer", lambda **kw: object())    # the sidechain's is made with tempo=False
     monkeypatch.setattr(app, "_fail", None, raising=False)
     (tmp_path / "lib").mkdir()
     ev.args = app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden", "--no-browser"])
@@ -1405,6 +1405,47 @@ def test_no_audio_means_no_input_picker(fakes, monkeypatch):
     args = app.parse_args(["--library", fakes.args.library, "--state", fakes.args.state, "--hidden", "--no-browser", "--port", "0", "--no-audio"])
     assert run_loop(fakes, monkeypatch, E, FakeBackend(fakes, closes_after=2), args) == 0
     assert getattr(box[0], "audio_input_command", None) is None
+    assert getattr(box[0], "sidechain_input_command", None) is None and getattr(box[0], "sidechain_analyzer", None) is None
+    assert fakes.FakeSource.made == [] and "sound" not in fakes               # no capture of any kind was opened
+
+
+def test_no_sidechain_chosen_opens_no_second_capture_and_costs_the_engine_nothing(fakes, monkeypatch):
+    """The default sidechain input is "none": one capture only (the main one), no thread for the second input, and the
+    engine holds no sidechain analyzer to read each frame. The picker is still there to choose one later."""
+    import threading
+    box, started = [], []
+    real_start = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", lambda self: (started.append(self.name), real_start(self))[1])
+
+    class E(ScriptedEngine):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            box.append(self)
+    assert run_loop(fakes, monkeypatch, E, FakeBackend(fakes, closes_after=2)) == 0
+    eng = box[0]
+    assert len(fakes.FakeSource.made) == 1                                       # the main input only
+    assert started.count("stage-audio-list") == 1 and "stage-audio-switch" not in started
+    assert getattr(eng, "sidechain_analyzer", None) is None
+    assert callable(eng.sidechain_input_command) and eng.sidechain_input_state()["kind"] == "none"
+    assert [e for e in fakes if e == "sound"] == ["sound"]                       # and one capture was released
+
+
+def test_a_remembered_sidechain_input_is_opened_given_to_the_engine_and_released_at_exit(fakes, monkeypatch):
+    state = Path(fakes.args.state)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "settings.json").write_text('{"sidechain_input": {"name": "DAW Bus 1", "kind": "input"}}', "utf-8")
+    box = []
+
+    class E(ScriptedEngine):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            box.append(self)
+    assert run_loop(fakes, monkeypatch, E, FakeBackend(fakes, closes_after=2)) == 0
+    eng = box[0]
+    assert len(fakes.FakeSource.made) == 2 and fakes.FakeSource.made[1]["capture"] is not None     # main, then the sidechain input
+    assert eng.sidechain_analyzer is not None and eng.sidechain_input_state()["name"] == "DAW Bus 1"
+    assert [e for e in fakes if e == "sound"] == ["sound", "sound"]              # both captures were released at exit
+    assert fakes[-2:] == ["library", "window"]
 
 
 # ---- real GL, hidden window: keys through the handler, the live packet, a held picture

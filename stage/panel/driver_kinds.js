@@ -1,13 +1,16 @@
-// Fields of the newer driver kinds in the Sound sheet: "transition" (follow a transition's progress) and "breath" (a weighted,
-// breathing follower of a sound band). Ranges and defaults from stage/drivers.py validate().
-import { h, makeSelect } from './ui.js';
+// Fields of the newer driver kinds in the Sound sheet: "eq_band" (live FFT spectrum frequency window), "sidechain"
+// (secondary audio input), "transition" (follow a transition's progress) and "breath" (weighted breathing follower).
+// Ranges and defaults from stage/drivers.py validate().
+import { h, btn, makeSelect, clamp } from './ui.js';
 import { S } from './state.js';
 import { plainSlider } from './control.js';
 
 export const KIND_TIP = {
   audio: 'Sound band: the control follows how loud one part of the sound is, a voice in the music, or movement seen by a camera.',
+  eq_band: 'EQ band: pick any frequency range on the live spectrum (or a quick preset like Kick, Snare, Vocal, Hats) and follow its level or each hit.',
+  sidechain: 'Sidechain: follow a separate audio input (such as a DAW send or kick bus) by its level or each hit.',
   trigger: 'Hit: the control jumps on each kick, snare, hat or beat, or when singing starts, then falls back.',
-  lfo: 'Wave: the control swings up and down by itself, in time or free.',
+  lfo: 'Wave: the control swings up and down by itself, in time or free, one way or both ways.',
   step: 'Steps: the control walks through steps you draw, in time with the beat.',
   clip: 'Clip curve: the control follows a curve over the playing clip.',
   macro: 'Dial: the control follows one of the eight dials.',
@@ -36,6 +39,139 @@ const isRoom = (s) => typeof s === 'string' && s.startsWith('room.');
 const roomOn = () => !!(S.live && S.live.room && S.live.room.on);
 const ROOM_HINT = 'Room (camera) sources show here while a camera plays. In the Sources tab press Look for cameras, put the camera in a cell and launch it. '
   + 'Stage reads only movement from the picture: no frame is kept or sent anywhere.';
+
+const EQ_LO = 20, EQ_HI = 20000;
+const EQ_PRESET_FB = [
+  { id: 'sub', lo_hz: 20, hi_hz: 80 }, { id: 'kick', lo_hz: 60, hi_hz: 150 },
+  { id: 'snare', lo_hz: 150, hi_hz: 1200 }, { id: 'vocal', lo_hz: 300, hi_hz: 3400 },
+  { id: 'hats', lo_hz: 5000, hi_hz: 16000 },
+];
+const EQ_PRESET_LABEL = { sub: 'Sub', kick: 'Kick', snare: 'Snare', vocal: 'Vocal', hats: 'Hats' };
+
+const hzToX = (hz) => Math.log(clamp(hz, EQ_LO, EQ_HI) / EQ_LO) / Math.log(EQ_HI / EQ_LO);
+const xToHz = (x) => EQ_LO * Math.pow(EQ_HI / EQ_LO, clamp(x, 0, 1));
+const fmtHz = (hz) => (hz >= 1000 ? (hz / 1000).toFixed(hz >= 10000 ? 0 : 1).replace(/\.0$/, '') + ' kHz' : Math.round(hz) + ' Hz');
+
+// Connected EQ spectrum canvases redrawn on every live packet.
+let eqWidgets = [];
+
+export function paintEqSpectra(live) {
+  eqWidgets = eqWidgets.filter((w) => w.canvas.isConnected);
+  const bins = live && live.audio && Array.isArray(live.audio.spectrum) ? live.audio.spectrum : null;
+  for (const w of eqWidgets) w.draw(bins);
+}
+
+// Segmented two-or-more-option button row.
+export function segRow(label, tip, pairs, value, onChange) {
+  const row = h('div', { class: 'drv-seg', role: 'group', 'aria-label': label });
+  const paint = (cur) => {
+    row.replaceChildren(...pairs.map(([v, txt]) => btn(txt, () => { onChange(v); paint(v); }, v === cur ? 'on' : '',
+      { 'aria-pressed': String(v === cur), title: tip })));
+  };
+  paint(value);
+  return h('div', { class: 'fld fld-wide' }, h('span', { class: 'clabel', text: label }), row);
+}
+
+function eqSpectrumEditor(spec, commit) {
+  const canvas = h('canvas', { class: 'eq-spec', width: 420, height: 84, 'aria-label': 'EQ frequency band selector' });
+  const readout = h('span', { class: 'eq-range' });
+  const updateReadout = () => { readout.textContent = fmtHz(spec.lo_hz || 60) + ' to ' + fmtHz(spec.hi_hz || 250); };
+  updateReadout();
+
+  const draw = (bins) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0e1118';
+    ctx.fillRect(0, 0, W, H);
+    // Subtle octave gridlines (100 Hz, 1 kHz, 10 kHz)
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (const f of [50, 100, 250, 500, 1000, 2500, 5000, 10000]) {
+      const gx = Math.round(hzToX(f) * W) + 0.5;
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+    }
+    // Selected frequency window
+    const x0 = hzToX(spec.lo_hz || 60) * W, x1 = hzToX(spec.hi_hz || 250) * W;
+    ctx.fillStyle = 'rgba(84, 178, 255, 0.22)';
+    ctx.fillRect(x0, 0, Math.max(2, x1 - x0), H);
+    // Live 64-bin FFT bars
+    if (bins && bins.length) {
+      const n = bins.length;
+      const bw = W / n;
+      for (let i = 0; i < n; i++) {
+        const v = clamp(Number(bins[i]) || 0, 0, 1);
+        const bx = i * bw;
+        const inBand = bx + bw >= x0 && bx <= x1;
+        ctx.fillStyle = inBand ? 'rgba(110, 212, 255, 0.92)' : 'rgba(160, 175, 200, 0.32)';
+        const bh = Math.max(1, v * (H - 6));
+        ctx.fillRect(bx + 0.5, H - bh, Math.max(1, bw - 1), bh);
+      }
+    }
+    // Draggable edge handles
+    ctx.strokeStyle = '#7ad4ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0, H); ctx.moveTo(x1, 0); ctx.lineTo(x1, H); ctx.stroke();
+    ctx.fillStyle = '#bfe8ff';
+    ctx.fillRect(x0 - 3, H / 2 - 9, 6, 18);
+    ctx.fillRect(x1 - 3, H / 2 - 9, 6, 18);
+  };
+
+  let drag = null;
+  const relX = (e) => { const r = canvas.getBoundingClientRect(); return clamp((e.clientX - r.left) / (r.width || 1), 0, 1); };
+  canvas.addEventListener('pointerdown', (e) => {
+    const x = relX(e);
+    const x0 = hzToX(spec.lo_hz || 60), x1 = hzToX(spec.hi_hz || 250);
+    if (Math.abs(x - x0) < 0.04) drag = { mode: 'lo' };
+    else if (Math.abs(x - x1) < 0.04) drag = { mode: 'hi' };
+    else if (x > x0 && x < x1) drag = { mode: 'move', startX: x, x0, x1 };
+    else drag = { mode: 'sweep', anchor: x };
+    canvas.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const x = relX(e);
+    let nx0 = hzToX(spec.lo_hz || 60), nx1 = hzToX(spec.hi_hz || 250);
+    if (drag.mode === 'lo') nx0 = Math.min(x, nx1 - 0.02);
+    else if (drag.mode === 'hi') nx1 = Math.max(x, nx0 + 0.02);
+    else if (drag.mode === 'move') {
+      const span = drag.x1 - drag.x0;
+      nx0 = clamp(drag.x0 + (x - drag.startX), 0, 1 - span);
+      nx1 = nx0 + span;
+    } else if (drag.mode === 'sweep') {
+      nx0 = Math.min(drag.anchor, x);
+      nx1 = Math.max(drag.anchor, x);
+      if (nx1 - nx0 < 0.02) nx1 = Math.min(1, nx0 + 0.02);
+    }
+    spec.lo_hz = Math.round(xToHz(nx0));
+    spec.hi_hz = Math.max(spec.lo_hz + 5, Math.round(xToHz(nx1)));
+    updateReadout();
+    draw(S.live && S.live.audio && S.live.audio.spectrum);
+    commit();
+  });
+  const endDrag = () => { drag = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  const rawPre = S.meta && S.meta.drivers && S.meta.drivers.eq_presets;
+  const presets = Array.isArray(rawPre) && rawPre.length ? rawPre : EQ_PRESET_FB;
+  const presetBtns = presets.map((pr) => btn(EQ_PRESET_LABEL[pr.id] || pr.id, () => {
+    spec.lo_hz = pr.lo_hz;
+    spec.hi_hz = pr.hi_hz;
+    updateReadout();
+    draw(S.live && S.live.audio && S.live.audio.spectrum);
+    commit();
+  }, 'eq-pre', { title: 'Set EQ range to ' + fmtHz(pr.lo_hz) + ' – ' + fmtHz(pr.hi_hz) }));
+
+  eqWidgets.push({ canvas, draw });
+  draw(S.live && S.live.audio && S.live.audio.spectrum);
+  return h('div', { class: 'eq-wrap' },
+    h('div', { class: 'eq-head' }, h('span', { class: 'clabel', text: 'Frequency range' }), readout),
+    canvas,
+    h('div', { class: 'eq-presets' }, presetBtns));
+}
 
 // The "Listens to" field of a sound-following driver, with its groups: Sound, Voice, and Room (camera). The Room group is listed while
 // a camera source feeds the room sensing (live.room.on), or when this driver already follows the room. Under it one line of help.
@@ -77,6 +213,31 @@ function slide(label, tip, spec, key, lo, hi, dflt, commit, o = {}) {
 }
 
 export const KIND_FIELDS = {
+  eq_band: (spec, commit) => [
+    eqSpectrumEditor(spec, commit),
+    segRow('Moves with', 'Each hit reacts to sudden transients in this band; The level follows sustained loudness.',
+      [['hit', 'Each hit'], ['level', 'The level']], spec.moves_with || 'level', (v) => { spec.moves_with = v; commit(); }),
+    slide('Gain', 'How strongly this frequency band pushes the control (0 to 8).', spec, 'gain', 0, 8, 1.5, commit),
+    slide('Floor (ignore quiet sound)', 'Ignore energy below this level.', spec, 'floor', 0, 0.95, 0, commit),
+    slide('Attack (ms)', 'How fast it rises (ms).', spec, 'attack_ms', 0, 2000, 10, commit, { step: 1, format: (x) => Math.round(x) + '' }),
+    slide('Release (ms)', 'How fast it falls back (ms).', spec, 'release_ms', 0, 5000, 160, commit, { step: 1, format: (x) => Math.round(x) + '' }),
+  ],
+  sidechain: (spec, commit) => {
+    const sc = S.live && S.live.audio && S.live.audio.sidechain && S.live.audio.sidechain.input;
+    const scName = (sc && sc.name && sc.name !== 'none') ? sc.name : 'No sidechain input selected';
+    const scTip = sc && sc.name && sc.name !== 'none'
+      ? 'Listening to sidechain input: ' + sc.name + (sc.ok === false ? ' (not working)' : '') + '. Change it from the Sound meters menu.'
+      : 'Tap the Sound meters in the middle bar to choose a sidechain audio input (e.g. a DAW send or external bus).';
+    return [
+      h('p', { class: 'drv-help', text: 'Sidechain: ' + scName + '. ' + scTip }),
+      segRow('Moves with', 'Each hit reacts to transients on the sidechain bus; The level follows sustained loudness.',
+        [['hit', 'Each hit'], ['level', 'The level']], spec.moves_with || 'hit', (v) => { spec.moves_with = v; commit(); }),
+      slide('Gain', 'How strongly the sidechain bus pushes the control (0 to 8).', spec, 'gain', 0, 8, 1.5, commit),
+      slide('Floor (ignore quiet sound)', 'Ignore sidechain sound below this level.', spec, 'floor', 0, 0.95, 0, commit),
+      slide('Attack (ms)', 'How fast it rises (ms).', spec, 'attack_ms', 0, 2000, 5, commit, { step: 1, format: (x) => Math.round(x) + '' }),
+      slide('Release (ms)', 'How fast it falls back (ms).', spec, 'release_ms', 0, 5000, 140, commit, { step: 1, format: (x) => Math.round(x) + '' }),
+    ];
+  },
   transition: (spec, commit) => [
     pick('Follows', 'Which transition to follow: this layer\'s own, or the most recent launch of a whole column (it ends when the last layer\'s transition ends).',
       list('transition_sources', ['layer', 'comp']).map((v) => [v, v === 'comp' ? 'Whole column launch' : 'This layer\'s transition']), spec.source || 'layer',

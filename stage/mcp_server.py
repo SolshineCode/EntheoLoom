@@ -66,7 +66,8 @@ SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
-_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_source", "slot_opts", "slot_motion")
+_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_source", "slot_opts", "slot_motion",
+              "slot_randomize_gen", "slot_gen_preset")
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",

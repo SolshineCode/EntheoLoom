@@ -112,6 +112,8 @@ const TABLE = {
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : ' follow the launch unit of the whole show'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
+  slot_randomize_gen: (c) => 'Randomize the controls of the generated picture at ' + cellOf(c),
+  slot_gen_preset: (c) => 'Load the preset ' + q(c.preset) + ' into the generated picture at ' + cellOf(c),
   half: () => 'Halve the tempo',
   double: () => 'Double the tempo',
   select: (c) => 'Select ' + (has(c, 'layer') ? layerOf(c.layer) : 'the layer') + (Array.isArray(c.cell) ? ' and the clip at deck ' + n1(c.cell[0]) + ', layer ' + n1(c.cell[1]) + ', column ' + n1(c.cell[2]) : ''),

@@ -24,7 +24,7 @@ from collections.abc import Mapping
 
 from ._strict import finite
 
-KINDS = ("audio", "trigger", "lfo", "step", "clip", "macro", "transition", "breath")
+KINDS = ("audio", "eq_band", "sidechain", "trigger", "lfo", "step", "clip", "macro", "transition", "breath")
 MODES = ("add", "scale", "range")
 CURVES = ("lin", "exp", "log", "scurve")
 SOUND_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i in range(8))
@@ -35,6 +35,16 @@ ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "r
 AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES
 TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")
+LFO_DIRECTIONS = ("one_way", "both")
+MOVES_WITH = ("level", "hit")
+EQ_LO_HZ, EQ_HI_HZ, EQ_BINS = 20.0, 20000.0, 64
+EQ_PRESETS = (
+    ("sub", 20.0, 80.0),
+    ("kick", 60.0, 150.0),
+    ("snare", 150.0, 1200.0),
+    ("vocal", 300.0, 3400.0),
+    ("hats", 5000.0, 16000.0),
+)
 # transition: "layer" reads the owning layer's running transition, "comp" the most recent column launch (signals
 # `transition` and `comp_transition`, 0..1 while it runs, 0 when nothing runs). ramp = the progress itself, peak =
 # 0 at both ends and 1 half way (a blur that is strongest mid-transition).
@@ -71,7 +81,10 @@ def _pick(v, allowed, what, default=None):
 
 def default_spec(kind):
     """A sensible starting spec for a kind (what the UI inserts when a driver is added)."""
-    return {"audio": dict(kind="audio", source="low"), "trigger": dict(kind="trigger", source="kick"),
+    return {"audio": dict(kind="audio", source="low"),
+            "eq_band": dict(kind="eq_band", lo_hz=120.0, hi_hz=260.0, moves_with="level", attack_ms=5.0, release_ms=200.0),
+            "sidechain": dict(kind="sidechain", moves_with="hit", attack_ms=0.0, release_ms=250.0),
+            "trigger": dict(kind="trigger", source="kick"),
             "lfo": dict(kind="lfo"), "step": dict(kind="step", steps=[1.0, 0.0, 0.5, 0.0]),
             "clip": dict(kind="clip", points=[[0.0, 0.0], [1.0, 1.0]]), "macro": dict(kind="macro", index=0),
             "transition": dict(kind="transition", source="layer", shape="peak"),
@@ -99,6 +112,24 @@ def validate(raw):
                    floor=_f(raw.get("floor"), 0.0, 0.95, 0.0),
                    attack_ms=_f(raw.get("attack_ms"), 0.0, ATTACK_MAX_MS, 0.0),
                    release_ms=_f(raw.get("release_ms"), 0.0, RELEASE_MAX_MS, 150.0))
+    elif kind == "eq_band":
+        lo_hz = _f(raw.get("lo_hz"), EQ_LO_HZ, EQ_HI_HZ - 10.0, 120.0)
+        hi_hz = _f(raw.get("hi_hz"), EQ_LO_HZ + 10.0, EQ_HI_HZ, 260.0)
+        if hi_hz <= lo_hz:
+            hi_hz = min(EQ_HI_HZ, lo_hz + 10.0)
+            lo_hz = min(lo_hz, hi_hz - 10.0)
+        out.update(lo_hz=lo_hz, hi_hz=hi_hz,
+                   moves_with=_pick(raw.get("moves_with"), MOVES_WITH, "eq_band moves_with", "level"),
+                   gain=_f(raw.get("gain"), 0.0, GAIN_MAX, 1.0),
+                   floor=_f(raw.get("floor"), 0.0, 0.95, 0.0),
+                   attack_ms=_f(raw.get("attack_ms"), 0.0, ATTACK_MAX_MS, 5.0),
+                   release_ms=_f(raw.get("release_ms"), 0.0, RELEASE_MAX_MS, 200.0))
+    elif kind == "sidechain":
+        out.update(moves_with=_pick(raw.get("moves_with"), MOVES_WITH, "sidechain moves_with", "hit"),
+                   gain=_f(raw.get("gain"), 0.0, GAIN_MAX, 1.0),
+                   floor=_f(raw.get("floor"), 0.0, 0.95, 0.0),
+                   attack_ms=_f(raw.get("attack_ms"), 0.0, ATTACK_MAX_MS, 0.0),
+                   release_ms=_f(raw.get("release_ms"), 0.0, RELEASE_MAX_MS, 250.0))
     elif kind == "trigger":
         out.update(source=_pick(raw.get("source"), TRIGGER_SOURCES, "trigger source"),
                    decay_beats=_f(raw.get("decay_beats"), 0.0, 64.0, 0.5),
@@ -106,6 +137,7 @@ def validate(raw):
     elif kind == "lfo":
         out.update(shape=_pick(raw.get("shape"), LFO_SHAPES, "lfo shape", "sine"),
                    sync=_pick(raw.get("sync"), ("beat", "free"), "lfo sync", "beat"),
+                   direction=_pick(raw.get("direction"), LFO_DIRECTIONS, "lfo direction", "one_way"),
                    rate_beats=_f(raw.get("rate_beats"), 1.0 / 64.0, 256.0, 4.0),   # beats per cycle
                    rate_hz=_f(raw.get("rate_hz"), 0.001, 30.0, 0.5),               # cycles per second when free
                    phase=_f(raw.get("phase"), 0.0, 1.0, 0.0),
@@ -180,6 +212,18 @@ def _hash01(seed, n):
     return ((x ^ (x >> 16)) & 0xFFFFFF) / float(0xFFFFFF)
 
 
+
+
+def eq_bin_range(lo_hz, hi_hz, n=EQ_BINS):
+    """Map [lo_hz, hi_hz] (20..20000 Hz) onto [i0, i1) log-spaced bin indices."""
+    lo_l = math.log(EQ_LO_HZ)
+    span = math.log(EQ_HI_HZ) - lo_l
+    f0 = max(EQ_LO_HZ, min(float(lo_hz), EQ_HI_HZ))
+    f1 = max(f0, min(float(hi_hz), EQ_HI_HZ))
+    i0 = int(max(0, min(n - 1, math.floor((math.log(f0) - lo_l) / span * n))))
+    i1 = int(max(i0 + 1, min(n, math.ceil((math.log(f1) - lo_l) / span * n))))
+    return i0, i1
+
 def shape_curve(x, curve):
     if curve == "exp":
         return x * x
@@ -242,6 +286,51 @@ class DriverRuntime:
         else:
             self.y += (raw - self.y) * (1.0 - math.exp(-dt / tau))
         return self.y
+
+    def _follow(self, raw, dt, s):
+        if s["floor"] > 0.0:
+            raw = max(0.0, (raw - s["floor"]) / (1.0 - s["floor"]))
+        tau = (s["attack_ms"] if raw > self.y else s["release_ms"]) / 1000.0
+        if tau <= 0.0:
+            self.y = raw
+        else:
+            self.y += (raw - self.y) * (1.0 - math.exp(-dt / tau))
+        return self.y
+
+    def _eq_band(self, dt, signals, s):
+        key = "eq_flux" if s["moves_with"] == "hit" else "eq_spectrum"
+        arr = signals.get(key) if isinstance(signals, Mapping) else None
+        if isinstance(arr, (list, tuple)) and len(arr) >= 2:
+            i0, i1 = eq_bin_range(s["lo_hz"], s["hi_hz"], len(arr))
+            chunk = [min(max(finite(v) or 0.0, 0.0), 1.0) for v in arr[i0:i1]]
+            val = max(chunk) if s["moves_with"] == "hit" else (sum(chunk) / len(chunk))
+        else:
+            # fallback when only the 8 coarse bands are supplied in signals
+            i0, i1 = eq_bin_range(s["lo_hz"], s["hi_hz"], 8)
+            chunk = [_sig(signals, f"band{i}") for i in range(i0, i1)]
+            val = max(chunk) if s["moves_with"] == "hit" else (sum(chunk) / len(chunk))
+            if s["moves_with"] == "hit":
+                prev = 0.0 if self._prev is None else self._prev
+                self._prev = val
+                val = min(max((val - prev) * 3.0, 0.0), 1.0)
+        raw = min(max(val * s["gain"], 0.0), 1.0)
+        return self._follow(raw, dt, s)
+
+    def _sidechain(self, dt, signals, s):
+        if s["moves_with"] == "hit":
+            cnt = _raw(signals, "sidechain.onset_n", None)
+            fired = False
+            if cnt is not None:
+                fired = self._cnt is not None and cnt > self._cnt
+                self._cnt = cnt
+            flux = _sig(signals, "sidechain.flux")
+            raw = 1.0 if fired else min(max(flux * s["gain"], 0.0), 1.0)
+            if fired:
+                raw = min(max(1.0 * s["gain"], 0.0), 1.0)
+        else:
+            val = _sig(signals, "sidechain.level")
+            raw = min(max(val * s["gain"], 0.0), 1.0)
+        return self._follow(raw, dt, s)
 
     def _trigger(self, dt, signals, s):
         fired, src = False, s["source"]

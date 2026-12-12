@@ -367,6 +367,8 @@ class StageServer:
             drivers=dict(kinds=kinds, modes=list(_dr.MODES), curves=list(_dr.CURVES), audio_sources=list(_dr.AUDIO_SOURCES),
                          trigger_sources=list(_dr.TRIGGER_SOURCES), lfo_shapes=list(_dr.LFO_SHAPES),
                          transition_sources=list(_dr.TRANSITION_SOURCES), transition_shapes=list(_dr.TRANSITION_SHAPES),
+                         eq_presets=[dict(id=k, lo_hz=lo, hi_hz=hi) for k, lo, hi in _dr.EQ_PRESETS],
+                         moves_with=list(_dr.MOVES_WITH), lfo_directions=list(_dr.LFO_DIRECTIONS),
                          macros=_dr.MACROS, max_per_control=4),
             transitions=list(_md.TRANSITIONS), units=list(UNITS), syncs=list(_md.SYNCS), directions=list(_md.DIRECTIONS),
             sides=list(_md.SIDES), action_on=list(_md.ACTION_ON), action_do=list(_md.ACTION_DO),
@@ -802,8 +804,10 @@ class StageServer:
         eng = self.engine
         devices = getattr(eng, "audio_devices", None)
         current = getattr(eng, "audio_input", None)
+        sidechain = getattr(eng, "sidechain_input", None)
         return self._json(dict(devices=devices() if callable(devices) else [],
-                               current=current() if callable(current) else dict(name="none", kind="none", ok=True, error=None)))
+                               current=current() if callable(current) else dict(name="none", kind="none", ok=True, error=None),
+                               sidechain=sidechain() if callable(sidechain) else dict(name="none", kind="none", ok=True, error=None)))
 
     # ---- live sources (stage.sources): Spout senders, and cameras only when asked (`?cameras=1`)
     def r_sources(self, h, q, body):
