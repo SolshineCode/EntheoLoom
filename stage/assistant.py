@@ -95,6 +95,8 @@ COMMANDS = {
     "slot_from_library": _e("edit", "put a library clip into a grid cell (clip_id from the LIBRARY list)", "deck layer column clip_id"),
     "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state, nothing else", "deck layer column source_id"),
     "slot_from_generator": _e("edit", "put a generator (a picture made with no file: a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
+    "slot_from_model": _e("edit", "put a 3D model (a name from MODELS) into a grid cell; its gen/ controls: speed tilt size fill edges rim hue rainbow", "deck layer column model"),
+    "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -305,6 +307,15 @@ _MEAN = {
     "infinite_zoom.amount": "how long the copies last", "infinite_zoom.zoom": "how fast copies shrink in (negative: grow)",
     "blur.radius": "blur size", "blur_radial.amount": "streak length toward the centre", "blur_dir.amount": "streak length",
 }
+# the 3D model's looks and skin (stage.effects.MODEL, after its first twelve controls): the manual's "model looks" line
+_MODEL_MEAN = {
+    "explode": "faces fly apart", "shrink": "face gaps", "twist": "-1..1", "ripple": "beat bulge",
+    "copies": "1..12 ring", "spread": "0..2", "xray": "see-through", "echo": "shells fly out",
+    "glow": "line bloom", "iridescence": "oil colours", "scan": "depth bands",
+    "skin": "amount", "mapping": "0..3 box sphere cylinder own", "skin_scale": "0.25..8",
+    "skin_scroll": "-4..4",
+}
+_MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
     _MEAN.update({f"dark_{_c}": f"dark colour {_w}", f"light_{_c}": f"light colour {_w}"})
     _MEAN.update({f"{_c}{_i}": f"colour {_i} {_w}" for _i in range(1, 6)})
@@ -490,7 +501,7 @@ def valid_path(path):
     if kind == "clip" and rest and rest[0] == "motion" and len(rest) == 2:
         return (True, "") if rest[1] in _motion_names() else bad
     if kind == "clip" and rest and rest[0] == "gen" and len(rest) == 2:
-        return (True, "") if rest[1] in _names(v["params"] for v in _fx.GENERATORS.values()) else bad
+        return (True, "") if rest[1] in _names(v["params"] for v in _fx.GEN_SPECS.values()) else bad
     if rest[0] == "sel" and len(rest) == 2 and owner_sel:
         return (True, "") if rest[1] in _names(v["params"] for v in _fx.SELECTIONS.values()) else bad
     if len(rest) == 1 and rest[0] in owner_names:
@@ -701,6 +712,10 @@ def _field_check(cmd, key, v):
             return _look_target(v, cmd)
         if key == "mode":
             return _choice(_lk.MODES, "mode")(v, cmd)
+    if cmd == "slot_from_model" and key == "model":
+        if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
+            raise _Bad("model must be a name from the MODELS list")
+        return v
     if cmd == "slot_from_source" and key == "source_id":
         if not isinstance(v, str) or not v.startswith("live:") or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("source_id must be a live source id from the LIVE SOURCES list (live:spout:<name>)")
@@ -1054,6 +1069,8 @@ def build_manual():
             add("scenes: " + "; ".join(f"{k} ({_GEN_WHAT.get(k, '')})" for k in scene_keys))
         else:
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
+    if "slot_from_model" in h:
+        add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")
@@ -1490,6 +1507,14 @@ class Assistant:
         except Exception:
             return {}
 
+    def _models(self):
+        """The 3D models the engine lists now, `[{id, name, size}]`."""
+        try:
+            fn = getattr(self.engine, "list_models", None)
+            return [m for m in (fn() if callable(fn) else []) if isinstance(m, dict) and isinstance(m.get("name"), str)]
+        except Exception:
+            return []
+
     def _library_sample(self):
         try:
             recs = self.library.search(limit=200)
@@ -1517,6 +1542,9 @@ class Assistant:
         src = [f"{i} ({r.get('size', [0, 0])[0]}x{r.get('size', [0, 0])[1]}{'' if r.get('ok') else ', not usable yet'})"
                for i, r in list(self._live_sources().items())[:8]]
         state += "\nLIVE SOURCES " +("; ".join(src) if src else "none")
+        mods = [m["name"] for m in self._models()[:40]]
+        if mods:
+            state += "\nMODELS (3D, slot_from_model model=<name>) " + " ".join(mods)
         where = ("the NEXT preview (nothing on the output changes until GO; launches, stops, tempo, undo, cancel, deck changes "
                  "and comp controls are refused here: cue instead and let the operator press GO)"
                  if entry["target"] == "next" else "LIVE (the output changes at once)")
@@ -1651,6 +1679,18 @@ class Assistant:
                 try:
                     from .sources import clip_dict
                     scratch.apply(dict(cmd="slot_set", deck=c["deck"], layer=c["layer"], column=c["column"], clip=clip_dict(c["source_id"])))
+                except ValueError as ex:
+                    raise _Bad(str(ex)[:160]) from None
+            return
+        if cmd == "slot_from_model":                        # a model the folder holds now; the copy gets its gen/ controls
+            name = c["model"][len("model:"):] if c["model"].startswith("model:") else c["model"]
+            if name not in {m["name"] for m in self._models()}:
+                raise _Bad("not one of the 3D models the program lists now (see MODELS)")
+            if scratch is not None:
+                try:
+                    from .meshes import clip_dict
+                    scratch.apply(dict(cmd="slot_set", deck=c["deck"], layer=c["layer"], column=c["column"],
+                                       clip=clip_dict("model:" + name)))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return

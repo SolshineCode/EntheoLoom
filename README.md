@@ -100,6 +100,18 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render.
 - **Live sources**: Spout senders and cameras in a grid cell.
+- **3D models**: `.glb` files in the library's `models` folder play in a grid cell like a clip, drawn live on a
+  transparent background so they float over the layers below. They turn with the beat and can lean, wobble and
+  grow. They can be lit, drawn as glowing outlines of their edges and creases, given a rim glow, coloured in one hue,
+  in rainbow colours by the way each face points, or in their own material colours. They can burst apart into
+  tumbling faces, shrink into separate faces, twist, ripple, repeat round a ring into a mandala, turn see-through,
+  throw echo shells, glow with real bloom, shimmer like oil on water, or carry depth bands toward you.
+  **Skins:** any loop from the library can be wrapped onto a model (box, sphere, cylinder, or the model's own texture
+  layout), tiled and scrolled, playing in time with the beat. Every look is a control that can follow the music.
+  The models are made elsewhere, for example by an AI agent driving a CAD tool such as
+  [Sculta](https://github.com/wrong-nebula/sculta), and are only played here. A file written again under the same
+  name shows its new shape within two seconds. The Assistant and AI agents over MCP can place models and skins.
+  See [3D models](docs/WALKTHROUGH.md#3d-models) in the walkthrough.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
   and a health readout. An output **flash limiter** holds back flashing above three per second. It is
@@ -134,6 +146,11 @@ The show runs offline.
 ![Generators](docs/img/generators.jpg)
 
 *The ten generators, three settings each.*
+
+![3D models](docs/img/models.jpg)
+
+*3D models: neon edges, oil-slick shimmer, a mandala of copies, faces bursting apart, a skin with glow, a skinned
+ring of copies.*
 
 ![Procedural scenes](docs/img/scenes_1.jpg)
 

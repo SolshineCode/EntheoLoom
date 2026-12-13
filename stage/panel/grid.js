@@ -138,10 +138,11 @@ function delegate(root) {
     const id = e.dataTransfer.getData('text/x-stage-clip');
     const source = id ? '' : e.dataTransfer.getData('text/x-stage-source');
     const gen = id || source ? '' : e.dataTransfer.getData('text/x-stage-gen');        // a generator from the Sources tab (gen_list.js)
-    if (!id && !source && !gen) return;
+    const model = id || source || gen ? '' : e.dataTransfer.getData('text/x-stage-model');   // a 3D model from the Sources tab
+    if (!id && !source && !gen && !model) return;
     e.preventDefault();
     if (refuseFill(deck, l, c)) return;
-    cmd(gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: gen } : source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: source } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: id });
+    cmd(model ? { cmd: 'slot_from_model', deck, layer: l, column: c, model } : gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: gen } : source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: source } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: id });
     select(l, [deck, l, c]);
   });
   // long press on a cell or a column number opens its menu (touch has no right button)
@@ -230,11 +231,13 @@ function cell(deck, l, c, slot) {
     // a live input has no thumbnail to fetch: it shows a LIVE tag, so the cell is not mistaken for a loop
     const live = slot.clip.id.startsWith('live:');
     const gen = slot.clip.id.startsWith('gen:');           // a generator has no file and no thumbnail: a GEN tag and its name
+    const model = slot.clip.id.startsWith('model:');       // a 3D model is drawn live too: a 3D tag
     const img = live ? h('span', { class: 'livetag', text: 'LIVE', title: 'A live input: it shows what is being sent to Stage right now.' })
       : gen ? h('span', { class: 'livetag gentag', text: 'GEN', title: 'A generator: a picture made live, with no file. Its controls are in the Clip panel.' })
-        : h('img', { class: 'cthumb', alt: '', draggable: 'false' });
+        : model ? h('span', { class: 'livetag gentag', text: '3D', title: 'A 3D model, drawn live. How it turns and looks is in the Clip panel.' })
+          : h('img', { class: 'cthumb', alt: '', draggable: 'false' });
     el.style.background = tint(slot.clip.id);
-    if (!live && !gen) thumbInto(img, slot.clip.id);
+    if (!live && !gen && !model) thumbInto(img, slot.clip.id);
     const menu = h('button', { type: 'button', class: 'cmenu', 'aria-label': 'Cell options', title: 'Options for this clip: copy, paste, clear, sync, direction', text: '⋮', 'data-act': 'cmenu', 'data-l': l, 'data-c': c });
     rec.head = h('i', { class: 'phead' });
     rec.pb = h('span', { class: 'pbadge', hidden: true, title: 'Counting down: this clip goes live when the countdown ends.' });
@@ -260,7 +263,7 @@ function cellClick(el, deck, l, c, slot, e) {
   cb.clearMulti();
   if (S.armed) {
     if (refuseFill(deck, l, c)) return;
-    cmd(S.armed.gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: S.armed.id } : S.armed.source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: S.armed.id } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: S.armed.id });
+    cmd(S.armed.model ? { cmd: 'slot_from_model', deck, layer: l, column: c, model: S.armed.id } : S.armed.gen ? { cmd: 'slot_from_generator', deck, layer: l, column: c, generator: S.armed.id } : S.armed.source ? { cmd: 'slot_from_source', deck, layer: l, column: c, source_id: S.armed.id } : { cmd: 'slot_from_library', deck, layer: l, column: c, clip_id: S.armed.id });
     S.armed = null; emit('ui');
     select(l, [deck, l, c]);
     return;

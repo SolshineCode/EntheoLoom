@@ -731,6 +731,25 @@ def test_preview_only_may_fill_an_empty_cell(mocks):
     assert cmds(mock, "cue_cell")
 
 
+def test_library_search_lists_the_3d_models_too(mocks):
+    out = text_of(call(make_hub(mocks), "stage_library_search", {}))
+    assert "3D MODELS" in out and "lattice" in out and "temple" in out
+
+
+def test_a_preview_only_agent_may_put_a_3d_model_in_an_empty_cell_and_cue_it(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    layer, column = _empty_cell(hub)
+    res = call(hub, "stage_command", {"commands": [dict(cmd="slot_from_model", deck=0, layer=layer, column=column, model="temple")]})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "slot_from_model")
+    layer, column = _empty_cell(hub)
+    res = call(hub, "stage_cue", {"column": column, "layer": layer, "clip_id": "model:lattice"})     # fill and cue in one move
+    assert not err(res), text_of(res)
+    assert [c for c in cmds(mock, "slot_from_model") if c.get("model") == "model:lattice"]
+    assert cmds(mock, "cue_cell")
+
+
 def test_preview_only_still_cannot_touch_a_filled_or_just_filled_cell(mocks):
     """Only the filling is allowed: the cell it filled is then a clip that is not playing, like any other."""
     url, mock = mocks[0]

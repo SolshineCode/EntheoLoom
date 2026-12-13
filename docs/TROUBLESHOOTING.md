@@ -50,6 +50,21 @@ Cueing is only a preview. The clip shows in PREVIEW, not on the output, until yo
 - **A layer above covers it.** Higher layers draw on top. Lower their opacity, change their **Blend** (Add lets the
   layers below show through), or stop them with **X**.
 
+## A 3D model does not show
+
+A model cell that cannot be drawn stays empty on the output; the panel does not yet say why. Check:
+
+- **It is not in the list.** The Sources tab lists only `.glb` files directly in the library's `models` folder, with
+  lower case names (letters, digits, `-`, `_`). Press **Refresh** after adding one.
+- **"3D model file missing"** on the cell: the file was moved, renamed or deleted after it was put in the grid.
+- **The file cannot be read.** Only self-contained binary glTF 2.0 (`.glb`) works: not `.gltf` with separate
+  `.bin` or image files, not Draco or meshopt compression (export without compression), at most 2 million triangles
+  and 256 MB. Open it in another viewer (Blender, or any glTF viewer) to see whether it is broken.
+- **It is there but tiny, black or hidden.** Raise **size**, **fill** or **edges**; with fill and edges both at 0
+  only the rim draws. A model's own colours can be dark: switch **own colors** off. Layers above it may cover it.
+- **The skin does not show.** The skin is a library loop: it shows once that loop has loaded (a moment after it is
+  set). **skin** at 0 hides it. Under ADJUST: NEXT a skin on a playing model waits for GO.
+
 ## Only one of two clips shows
 
 - **One layer is at 0% opacity.** The two clips are on two layers and one layer's fader is all the way down. Its row is

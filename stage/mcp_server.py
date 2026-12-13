@@ -66,9 +66,9 @@ SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
-_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_source", "slot_opts", "slot_motion",
+_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source", "slot_skin", "slot_opts", "slot_motion",
               "slot_randomize_gen", "slot_gen_preset")
-_FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
+_FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
          "stage_set", "stage_command", "stage_showpilot", "stage_safety", "stage_broadcast")
@@ -654,6 +654,13 @@ class Hub:
             tags_ = ",".join((c.get("tags") or []) + (c.get("user_tags") or []))
             lines.append(f"- {c.get('id')} | {c.get('slug') or c.get('name')} | {c.get('beats')} beats | tags {tags_ or '-'}"
                          f" | palette {' '.join(c.get('palette') or []) or '-'} | stars {c.get('stars', 0)}")
+        try:                                       # the 3D models (stage.meshes) are not library clips: listed apart
+            models = [m.get("name") for m in (self._http(s, "/api/models") or {}).get("models") or [] if isinstance(m, dict)]
+        except Exception:
+            models = []
+        if models:
+            lines.append("3D MODELS (stage_cue clip_id=model:<name>, or stage_command slot_from_model model=<name>; "
+                         "controls clip/<d>/<l>/<c>/gen/<ctl>): " + " ".join(str(n) for n in models[:100]))
         return "\n".join(lines)
 
     def _cue_cmds(self, s, column, layer=None, deck=None, only=False, clip_id=None, live=None):
@@ -663,7 +670,10 @@ class Hub:
         if clip_id:
             if layer is None:
                 raise StageError("clip_id needs a layer (the cell to put it in)")
-            raws.append(dict(cmd="slot_from_library", deck=deck, layer=layer, column=column, clip_id=clip_id))
+            if str(clip_id).startswith("model:"):                     # a 3D model (stage.meshes), not a library clip
+                raws.append(dict(cmd="slot_from_model", deck=deck, layer=layer, column=column, model=clip_id))
+            else:
+                raws.append(dict(cmd="slot_from_library", deck=deck, layer=layer, column=column, clip_id=clip_id))
         if layer is None:
             if only:
                 raise StageError("only=true needs a layer (cue only this cell)")
@@ -906,7 +916,7 @@ def build_server(hub, name="entheoloom-stage"):
                   layer: Annotated[Optional[int], Field(ge=0, description="Layer (row), from 0. Omit to cue the whole column.")] = None,
                   deck: Annotated[Optional[int], Field(ge=0, description="Deck (grid page); default the one shown.")] = None,
                   only: Annotated[bool, Field(description="Cue only this cell: other layers stop on GO.")] = False,
-                  clip_id: Annotated[Optional[str], Field(description="First put this library clip into the cell (needs layer).")] = None):
+                  clip_id: Annotated[Optional[str], Field(description="First put this library clip (or a 3D model, model:<name>) into the cell (needs layer).")] = None):
         """Cue a cell, a whole column, or only one cell into the PREVIEW. Never changes the output: the human (or
         stage_go on a live-allowed stage) launches it. The usual co-pilot move. clip_id changes the grid at once, so unless
         the cell is empty it needs a live-allowed stage."""

@@ -785,6 +785,10 @@ class Transport:
                             values={k: vals[k] for k in ("scale", "x", "y", "rotate")}, motion=play.motion,
                             effects=self._effects(slot.effects, dt, dict(sig, clip_pos=play.position)),
                             gen=slot.gen_values(dt, dict(sig, clip_pos=play.position)) if hasattr(slot, "gen_values") else {}))
+            sk = getattr(slot, "skin", None)
+            if sk:                       # a 3D model's skin: a library loop at the frame the beat says, in its own length
+                pos = (_num(sig.get("beat"), 0.0) / max(sk["beats"], 1e-3)) % 1.0
+                out[-1]["skin"] = dict(clip_id=sk["id"], frame=min(pos * sk["frames"], sk["frames"] - 1.0))
         return out
 
     @staticmethod

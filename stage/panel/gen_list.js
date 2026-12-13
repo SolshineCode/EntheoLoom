@@ -3,8 +3,8 @@
 // controls (clip/<d>/<l>/<c>/gen/<ctl>) under GENERATOR, each with its Sound button like any control, plus factory presets,
 // Randomize scene, and Save preset.
 import { h, btn } from './ui.js';
-import { cmd } from './api.js';
-import { S, selectedSlot, select, on, emit, refuseFill, pushNotice } from './state.js';
+import { cmd, getJson } from './api.js';
+import { S, selectedSlot, select, on, emit, refuseFill, pushNotice, slotView } from './state.js';
 import { makeControl } from './control.js';
 import { pretty } from './fxlist.js';
 import { textDialog } from './dialog.js';
@@ -24,6 +24,7 @@ const GEN_TIPS = {
   fractal_temple: '3D raymarched sacred fractal cathedral arches and carved luminous pillars.',
 };
 export const isGenId = (id) => typeof id === 'string' && id.startsWith('gen:');
+export const isModelId = (id) => typeof id === 'string' && id.startsWith('model:');
 
 let list = null;
 function rows() {
@@ -46,8 +47,42 @@ function place(name, label) {
   emit('ui');
 }
 function paintArmed() {
-  if (!list) return;
-  for (const el of list.querySelectorAll('.genrow')) el.classList.toggle('armed', !!S.armed && !!S.armed.gen && S.armed.id === el.dataset.gen);
+  if (list) for (const el of list.querySelectorAll('.genrow')) el.classList.toggle('armed', !!S.armed && !!S.armed.gen && S.armed.id === el.dataset.gen);
+  if (models.list) for (const el of models.list.querySelectorAll('.modelrow')) el.classList.toggle('armed', !!S.armed && !!S.armed.model && S.armed.id === el.dataset.model);
+}
+
+// 3D models: the .glb files in the library's models folder (GET /api/models), made elsewhere and played here. Listed under
+// the generators; read again each time the Sources tab opens (or Refresh is pressed). Drag one onto a cell, or tap it and
+// then a cell, to send slot_from_model. Its controls (spin, tilt, outlines, colour...) are in the Clip panel.
+const models = { list: null, note: null, rows: [] };
+function modelRows() {
+  return models.rows.map((m) => h('div', { class: 'modelrow', role: 'button', tabindex: 0, draggable: 'true', 'data-model': m.name, 'data-label': m.name,
+    title: m.name + ': a 3D model (' + m.name + '.glb). Drag it onto a grid cell, or tap it and then tap a cell.' },
+  h('span', { class: 'gen-swatch g-model', 'aria-hidden': 'true' }), h('b', { text: m.name })));
+}
+export async function loadModels() {
+  if (!models.list) return;
+  try {
+    const r = await getJson('/api/models');
+    models.rows = Array.isArray(r.models) ? r.models.filter((m) => m && typeof m.name === 'string') : [];
+    models.note.textContent = models.rows.length ? '' : 'No models yet. Put .glb files in the library\'s models folder, then press Refresh.';
+  } catch {
+    models.note.textContent = 'Could not list the models.';
+  }
+  models.list.replaceChildren(...modelRows());
+  paintArmed();
+}
+function placeModel(name) {
+  const cell = S.sel.cell;
+  if (cell && !selectedSlot()) {
+    if (refuseFill(cell[0], cell[1], cell[2])) return;
+    cmd({ cmd: 'slot_from_model', deck: cell[0], layer: cell[1], column: cell[2], model: name });
+    S.armed = null; emit('ui');
+    select(cell[1], cell);
+    return;
+  }
+  S.armed = S.armed && S.armed.model && S.armed.id === name ? null : { id: name, name, model: true };
+  emit('ui');
 }
 
 export function initGenerators() {
@@ -65,22 +100,77 @@ export function initGenerators() {
   list.addEventListener('click', (e) => { const r = rowOf(e); if (r) place(r.dataset.gen, r.dataset.label); });
   list.addEventListener('keydown', (e) => { const r = rowOf(e); if (r && e.key === 'Enter' && e.target === r) place(r.dataset.gen, r.dataset.label); });
   list.addEventListener('dragstart', (e) => { const r = rowOf(e); if (!r) return; e.dataTransfer.setData('text/x-stage-gen', r.dataset.gen); e.dataTransfer.effectAllowed = 'copy'; });
+
+  models.list = h('div', { class: 'modellist', role: 'list', 'aria-label': '3D models' });
+  models.note = h('p', { class: 'dim hint', text: '' });
+  const mbox = h('div', { class: 'genbox modelbox', 'data-ui': 'sources.models' },
+    h('div', { class: 'libbar' }, h('b', { class: 'grow', text: '3D models' }),
+      btn('Refresh', () => loadModels(), '', { title: 'List the .glb files in the library\'s models folder again.' })),
+    models.list, models.note);
+  box.after(mbox);
+  const mrow = (e) => (e.target.closest ? e.target.closest('.modelrow') : null);
+  models.list.addEventListener('click', (e) => { const r = mrow(e); if (r) placeModel(r.dataset.model); });
+  models.list.addEventListener('keydown', (e) => { const r = mrow(e); if (r && e.key === 'Enter' && e.target === r) placeModel(r.dataset.model); });
+  models.list.addEventListener('dragstart', (e) => { const r = mrow(e); if (!r) return; e.dataTransfer.setData('text/x-stage-model', r.dataset.model); e.dataTransfer.effectAllowed = 'copy'; });
+  on('browsertab', (name) => { if (name === 'src') loadModels(); });
+  on('structure', paintSkins); on('adjust', paintSkins);
+  loadModels();
+}
+
+// A 3D model's skin: any library loop wrapped onto its surface (slot_skin). Drag a loop from the Library onto this row,
+// or tap a loop in the Library and then press "Use the tapped loop". Clear takes it off.
+function skinRow(s, deck, layer, column) {
+  const send = (clipId) => cmd({ cmd: 'slot_skin', deck, layer, column, clip_id: clipId });
+  const armedLoop = () => (S.armed && !S.armed.gen && !S.armed.model && !S.armed.source ? S.armed : null);
+  const name = s.skin ? (s.skin.name || s.skin.id) : 'none';
+  const use = btn('Use the tapped loop', () => {
+    const a = armedLoop();
+    if (!a) { pushNotice('Tap a loop in the Library first, then press this.'); return; }
+    send(a.id);
+    S.armed = null; emit('ui');
+  }, '', { title: 'Wrap the loop you tapped in the Library onto this model.' });
+  const clear = btn('Clear', () => send(null), '', { title: 'Take the skin off: the model goes back to its colour.' });
+  clear.disabled = !s.skin;
+  const row = h('div', { class: 'skinrow', 'data-ui': 'clippanel.skin', 'data-d': deck, 'data-l': layer, 'data-c': column, title: 'Skin: a loop from the Library wrapped onto the model. Drag a loop here, or tap one in the Library and press Use the tapped loop.' },
+    h('span', { class: 'clabel', text: 'Skin' }), h('b', { class: 'grow skinname', text: name }), use, clear);
+  row.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-clip')) { e.preventDefault(); row.classList.add('over'); } });
+  row.addEventListener('dragleave', () => row.classList.remove('over'));
+  row.addEventListener('drop', (e) => {
+    row.classList.remove('over');
+    const id = e.dataTransfer && e.dataTransfer.getData('text/x-stage-clip');
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    send(id);
+  });
+  return row;
+}
+function paintSkins() {             // the Clip panel is not rebuilt for a new skin: each skin row reads its cell again
+  for (const row of document.querySelectorAll('.skinrow')) {
+    const s = slotView(Number(row.dataset.d), Number(row.dataset.l), Number(row.dataset.c));
+    const sk = s && s.skin;
+    const nm = row.querySelector('.skinname');
+    if (nm) nm.textContent = sk ? (sk.name || sk.id) : 'none';
+    const clear = [...row.querySelectorAll('.btn')].find((b) => b.textContent === 'Clear');
+    if (clear) clear.disabled = !sk;
+  }
 }
 
 // The Clip panel's GENERATOR section for a generator slot (null for a clip).
 export function genSection(target, s) {
-  if (!isGenId(s.clip.id)) return null;
-  const name = s.clip.id.slice(4);
-  const def = S.meta && S.meta.generators && S.meta.generators[name];
+  const model = isModelId(s.clip.id);
+  if (!isGenId(s.clip.id) && !model) return null;
+  const name = model ? s.clip.id.slice(6) : s.clip.id.slice(4);
+  const def = model ? S.meta && S.meta.model : S.meta && S.meta.generators && S.meta.generators[name];
   if (!def) return null;
   const parts = target.split('/');
   const deck = Number(parts[1]), layer = Number(parts[2]), column = Number(parts[3]);
   const hasCell = Number.isInteger(deck) && Number.isInteger(layer) && Number.isInteger(column);
 
   const actions = hasCell ? h('div', { class: 'gen-actions' },
-    btn('Randomize scene', () => {
+    btn(model ? 'Randomize look' : 'Randomize scene', () => {
       cmd({ cmd: 'slot_randomize_gen', deck, layer, column });
-    }, '', { title: 'Randomize this scene\'s parameters musically (undoable).' }),
+    }, '', { title: model ? 'Randomize how this model turns and looks (undoable).' : 'Randomize this scene\'s parameters musically (undoable).' }),
     btn('Save preset', () => {
       textDialog({
         title: 'Save scene preset', label: 'Name', value: (def.label || name) + ' preset', ok: 'Save', maxlength: 60,
@@ -99,8 +189,10 @@ export function genSection(target, s) {
       }, 'gen-pre', { title: 'Load factory preset: ' + (pr.label || pr.id) })))
     : null;
 
+  const skin = model && hasCell ? skinRow(s, deck, layer, column) : null;
   return h('div', { class: 'genbank' },
-    h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: 'GENERATOR · ' + (def.label || name).toUpperCase() }),
+    skin,
+    h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
     actions,
     presets,
     h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: pretty(p.name), p }).el)));

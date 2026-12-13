@@ -48,6 +48,7 @@ _RESERVED = {"con", "prn", "aux", "nul", "autosave"} | {f"com{i}" for i in range
 _UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.clock)
 LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
 GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
+MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
 PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next"))   # commands that do not count as the operator taking over the Full show
@@ -107,6 +108,7 @@ class Engine(TimelineMixin, LooksMixin):
     def __init__(self, library_root, state_dir, analyzer=None, clock=None, now=time.monotonic, library=None,
                  autosave_interval=AUTOSAVE_EVERY, sidechain_analyzer=None):
         self.library_root, self.state_dir = Path(library_root), Path(state_dir)
+        self.models_dir = self.library_root / "models"      # 3D model clips (stage.meshes): <name>.glb
         self.library = library
         self._now = now
         self._own_clock = clock is None
@@ -230,6 +232,10 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_source_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_generator":
             cmd = self._resolve_generator_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_model":
+            cmd = self._resolve_model_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_skin":
+            cmd = self._resolve_skin_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -298,6 +304,82 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return c
 
+    @staticmethod
+    def _model_id_of(c):
+        m = c.get("model")
+        if isinstance(m, str) and not m.startswith(MODEL_PREFIX):
+            m = MODEL_PREFIX + m
+        return m
+
+    def _resolve_model_cmd(self, c):
+        """`slot_from_model {deck, layer, column, model}` (a name, or an id "model:<name>") -> a `slot_set` whose clip is
+        the model's clip dict (stage.meshes.clip_dict), when <models_dir>/<name>.glb exists. The compositor reads the
+        file itself: nothing goes into `clip_paths`. Anything else keeps the original command, which the render thread
+        rejects with the reason (as `slot_from_model`)."""
+        try:
+            from .meshes import clip_dict, path_of
+            mid = self._model_id_of(c)
+            p = path_of(self.models_dir, mid)
+            if p is None or not p.is_file():
+                return c
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       clip=clip_dict(mid), _as="slot_from_model")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _resolve_skin_cmd(self, c):
+        """`slot_skin {deck, layer, column, clip_id}`: wrap a library loop onto the 3D model in that cell (no clip_id, or
+        null, takes the skin off). Looked up here like slot_from_library and turned into a `slot_opts` with `skin`, so
+        NEXT, undo and saving work as for any clip option. A clip the library does not know keeps the original
+        command, which the render thread refuses (as `slot_skin`)."""
+        try:
+            clip_id = c.get("clip_id")
+            if clip_id in (None, ""):
+                skin = None
+            else:
+                if not isinstance(clip_id, str) or clip_id.startswith((LIVE_PREFIX, GEN_PREFIX, MODEL_PREFIX)):
+                    return c
+                rec = self._get_library().get(clip_id)
+                if rec is None:
+                    return c
+                if not rec.missing:
+                    with self._paths_lock:
+                        self.clip_paths[clip_id] = str(rec.video)
+                skin = rec.slot_clip()
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), skin=skin,
+                       _as="slot_skin")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _cmd_slot_skin(self, cid, c, ts):
+        """Only reached when the clip was not a library clip (a good one arrives as slot_opts)."""
+        raise ValueError(f"slot_skin: {c.get('clip_id')!r} is not a clip in the library (a skin is a library loop)")
+
+    def _cmd_slot_from_model(self, cid, c, ts):
+        """Only reached when the model could not be used on the submitting thread (a good one arrives as slot_set)."""
+        from .meshes import model_name
+        mid = self._model_id_of(c)
+        if model_name(mid) is None:
+            raise ValueError("slot_from_model: a model name is lower case letters, digits, - and _ (the file name "
+                             "without .glb)")
+        raise ValueError(f"slot_from_model: no model {model_name(mid)!r} (no {model_name(mid)}.glb in the models folder)")
+
+    def list_models(self):
+        """Any thread: the 3D models on offer, `[{id, name, size}]` (stage.meshes.list_models). Never raises."""
+        try:
+            from .meshes import list_models
+            return list_models(self.models_dir)
+        except Exception:
+            return []
+
     def _cmd_slot_from_generator(self, cid, c, ts):
         """Only reached when the generator name was not known on the submitting thread (a good one arrives as slot_set)."""
         from .effects import GENERATORS
@@ -345,7 +427,7 @@ class Engine(TimelineMixin, LooksMixin):
     def request_path(self, clip_id):
         """Any thread: ask for a clip's video path to be looked up on the worker (at most every PATH_RETRY seconds
         per clip). The answer appears in `clip_paths`."""
-        if not isinstance(clip_id, str) or clip_id in self.clip_paths or clip_id.startswith((LIVE_PREFIX, GEN_PREFIX)):
+        if not isinstance(clip_id, str) or clip_id in self.clip_paths or clip_id.startswith((LIVE_PREFIX, GEN_PREFIX, MODEL_PREFIX)):
             return
         t = time.monotonic()
         with self._paths_lock:
@@ -362,7 +444,7 @@ class Engine(TimelineMixin, LooksMixin):
         when a library scan has finished). New paths appear in `clip_paths`, then `on_paths_changed` is called."""
         with self._paths_lock:
             ids = [i for i in set(self._known_ids) | set(self._paths_tried) | {self.fallback_clip}
-                   if i and i not in self.clip_paths and not i.startswith((LIVE_PREFIX, GEN_PREFIX))]
+                   if i and i not in self.clip_paths and not i.startswith((LIVE_PREFIX, GEN_PREFIX, MODEL_PREFIX))]
         if ids:
             self._post_job(lambda: self._lookup_paths(ids, notify=True))
 
@@ -858,7 +940,7 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_slot_randomize_gen(self, cid, c, ts):
         """Randomize a generator slot's controls musically: {deck, layer, column, seed?, adjust?}."""
         import random
-        from .effects import GENERATORS, gen_name
+        from .effects import GEN_SPECS, gen_name
         d, l, col = c.get("deck"), c.get("layer"), c.get("column")
         if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
             raise ValueError("slot_randomize_gen: deck, layer and column must be whole numbers")
@@ -877,8 +959,27 @@ class Engine(TimelineMixin, LooksMixin):
         adj = self._gen_adjust(c)
         cmds = []
         prefix = f"clip/{d}/{l}/{col}/gen"
-        for p in GENERATORS[gname]["params"]:
-            if p.name == "speed":
+        model = gname == "model"
+        for p in GEN_SPECS[gname]["params"]:
+            if model and p.name == "size":              # a 3D model stays in the frame
+                val = round(rng.uniform(0.55, 1.25), 3)
+            elif model and p.name == "tilt":
+                val = round(rng.uniform(-0.5, 0.5), 3)
+            elif model and p.name == "wobble":
+                val = round(rng.uniform(0.0, 0.5), 3)
+            elif model and p.name in ("fill", "edges"):   # and visible: at least one of the two is well up
+                val = round(rng.uniform(0.3, 1.0), 3)
+            elif model and p.name == "own_colors":
+                val = 0
+            elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll"):
+                continue                                  # the skin is the operator's choice: Randomize leaves it
+            elif model and p.name in ("glow", "iridescence"):
+                val = round(rng.uniform(0.0, 0.6), 3)
+            elif model and p.name in ("twist", "xray"):
+                val = round(rng.uniform(0.0, 0.3), 3)
+            elif model and p.name not in ("speed", "hue", "saturation", "rainbow", "rim", "width"):
+                val = p.default                           # explode, copies, echo...: never broken apart by a die roll
+            elif p.name == "speed":
                 val = round(rng.uniform(0.25, 1.4), 3)
             elif p.name == "zoom":
                 val = round(rng.uniform(0.65, 2.1), 3)
@@ -908,7 +1009,7 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _cmd_slot_gen_preset(self, cid, c, ts):
         """Apply a factory preset to a generator slot: {deck, layer, column, preset, adjust?}."""
-        from .effects import GEN_PRESETS, GENERATORS, gen_name
+        from .effects import GEN_PRESETS, GEN_SPECS, gen_name
         d, l, col = c.get("deck"), c.get("layer"), c.get("column")
         if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
             raise ValueError("slot_gen_preset: deck, layer and column must be whole numbers")
@@ -925,7 +1026,7 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError(f"slot_gen_preset: unknown preset {pid!r} for {gname}")
         adj = self._gen_adjust(c)
         prefix = f"clip/{d}/{l}/{col}/gen"
-        by_name = {p.name: p for p in GENERATORS[gname]["params"]}
+        by_name = {p.name: p for p in GEN_SPECS[gname]["params"]}
         cmds = []
         for k, v in match["values"].items():
             if k in by_name:
@@ -1245,19 +1346,20 @@ class Engine(TimelineMixin, LooksMixin):
         raise ValueError(f"no such clip {clip_id[:40]!r}")
 
     def _comp_clip_ids(self, comp):
-        return {s.clip_id for d in comp.decks for s in d.slots.values()}
+        return ({s.clip_id for d in comp.decks for s in d.slots.values()}
+                | {s.skin["id"] for d in comp.decks for s in d.slots.values() if getattr(s, "skin", None)})
 
     def _queue_paths(self, ids):
         """Have the worker look these clip ids up in the library and fill `clip_paths` (never a live source id)."""
         with self._paths_lock:
-            ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX)) and i not in self.clip_paths
+            ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX, MODEL_PREFIX)) and i not in self.clip_paths
                    and i not in self._paths_pending]
             self._paths_pending.update(ids)
         if ids:
             self._post_job(lambda: self._lookup_paths(ids, notify=True))
 
     def _lookup_paths(self, ids, notify=False):
-        ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX))]
+        ids = [i for i in ids if isinstance(i, str) and not i.startswith((LIVE_PREFIX, GEN_PREFIX, MODEL_PREFIX))]
         found = False
         try:
             lib = self._get_library()
@@ -1724,7 +1826,7 @@ class Engine(TimelineMixin, LooksMixin):
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
-    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "showpilot", "copilot", "copilot_skip",
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",

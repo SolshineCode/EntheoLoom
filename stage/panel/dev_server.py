@@ -71,7 +71,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
@@ -187,6 +187,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.clip_issues = []
         self.audio_input = dict(name="Speakers (loopback)", kind="loopback", ok=True, error=None)
         self.sidechain_input = dict(name="none", kind="none", ok=True, error=None)      # the second input, for `sidechain` drivers
+        self.models = [dict(id="model:lattice", name="lattice", size=48_000), dict(id="model:temple", name="temple", size=9_000)]   # the 3D models folder
         self.audio_devices = [dict(name="Speakers (loopback)", kind="loopback", default=True), dict(name="Headphones (loopback)", kind="loopback", default=False),
                               dict(name="Microphone (USB)", kind="input", default=True), dict(name="Line in", kind="input", default=False)]
         self.fallback_clip = None
@@ -454,6 +455,20 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "slot_skin":                       # as stage/engine.py: a slot_opts with the library clip as skin
+            cid = c.get("clip_id")
+            if cid in (None, ""):
+                skin = None
+            else:
+                rec = next((r for r in self.clips if r["id"] == cid), None)
+                if rec is None:
+                    raise ValueError(f"slot_skin: {cid!r} is not a clip in the library (a skin is a library loop)")
+                skin = self.slot_clip(rec)
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), skin=skin)
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
         elif name == "select":
             if "layer" in c:
                 v = c["layer"]
@@ -541,6 +556,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "slot_from_model":                 # as stage/engine.py: only a model the mock lists
+            mid = c.get("model")
+            mid = mid if isinstance(mid, str) and mid.startswith("model:") else "model:" + str(mid)
+            if mid not in {x["id"] for x in self.models}:
+                raise ValueError(f"slot_from_model: no model {mid[6:]!r} (no {mid[6:]}.glb in the models folder)")
+            from stage.meshes import clip_dict
+            cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=clip_dict(mid))
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
         elif name in ("slot_randomize_gen", "slot_gen_preset"):   # as stage/engine.py: one batch of sets on the cell's gen controls
             d, l, col = c.get("deck"), c.get("layer"), c.get("column")
             if any(isinstance(v, bool) or not isinstance(v, int) for v in (d, l, col)):
@@ -551,7 +577,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             gname = _fx.gen_name(slot.clip_id) if slot is not None and slot.gen is not None else None
             if gname is None:
                 raise ValueError(f"{name}: that cell does not hold a generator")
-            params = _fx.GENERATORS[gname]["params"]
+            params = _fx.GEN_SPECS[gname]["params"]
             if name == "slot_gen_preset":
                 pid = c.get("preset")
                 match = next((pr for pr in _fx.GEN_PRESETS.get(gname, ()) if pid in (pr["id"], pr["label"])), None)
@@ -1241,6 +1267,8 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/models":
+                return self.js(dict(models=[dict(x) for x in m.models]))
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":

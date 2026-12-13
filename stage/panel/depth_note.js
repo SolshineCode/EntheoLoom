@@ -24,6 +24,7 @@ function words(prefix) {
   const hit = id ? issues.find((x) => x && x.clip_id === id) : null;
   if (id && id.startsWith('gen:')) return [true, 'A generator has no depth map, so the whole picture is used.'];
   if (id && id.startsWith('live:')) return [true, 'A live input has no depth map, so the whole picture is used.'];
+  if (id && id.startsWith('model:')) return [true, 'A 3D model has no depth map, so the whole picture is used.'];
   if (hit) return [true, 'This clip has no usable depth map (' + String(hit.reason || 'no map') + '), so the whole picture is used.'];
   return [false, 'Depth slice picks parts of the picture by distance: Far to Near, 1 is nearest. It needs a clip with a depth map.'];
 }

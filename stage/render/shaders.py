@@ -20,6 +20,8 @@ is at or below `knee` untouched and rolls brighter ones off smoothly toward 1 (s
 little white for extreme overload); with it off, the old hard clamp. FINAL then adds animated triangular-PDF noise
 of 1 LSB before the 8-bit output (dither), faded out at exact black and white so they stay exact.
 """
+import math
+
 
 VERTEX = """
 #version 330
@@ -1909,6 +1911,341 @@ void main() {
 """
 
 
+# 3D model clips (stage/meshes.py, stage.effects.MODEL). MODEL_VERTEX + MODEL_FRAGMENT draw the triangles with a depth
+# buffer into two pictures the size of the target: the lit surface (rgb, a = 1 where the model is) and, per pixel, the
+# view-space normal (xyz) and distance (w, 0 where nothing is). MODEL_MAIN (a generator-style pass, so the draw's
+# transform, transition zoom and brightness apply) turns those into the clip: the surface times `fill`, outlines where
+# the normal or the distance jumps (silhouette and creases; flat faces cut into triangles show no lines) times `edges`,
+# and a glow where the surface turns away (`rim`). Around the model it is transparent; the result is premultiplied.
+#
+# The looks added after the first twelve controls (all off by default; with them off every line below computes what it
+# did before them):
+# - MODEL_VERTEX moves the triangles: `shrink` and `explode` per face (each vertex carries its face's middle, in_ctr),
+#   `ripple`, `twist`, and `copies` round the upright axis (instances). With shell0 >= 0 (the see-through pass) the
+#   instances are also the `xray` shell (the model itself) and the `echo` shells travelling outwards.
+# - MODEL_FRAGMENT wraps a clip onto the surface (the skin) in the model's own space at rest, so it turns with the
+#   model and stays on a face that flies off. The cache's stage_sample is put in at //SKIN_SAMPLE.
+# - MODEL_AURA_FRAGMENT draws the see-through shells, added on top of each other with no depth test.
+# - MODEL_LOOK is the model's pixel from those pictures, shared by MODEL_MAIN and MODEL_NEON (the light that blooms:
+#   lines, rim, shells, bands and a little of the surface, drawn at half size). MODEL_DOWN / MODEL_UP blur that light
+#   over four halvings ("dual filter" blur: Bjorge, "Bandwidth-efficient rendering", SIGGRAPH 2015) into the picture
+#   MODEL_MAIN adds as `glow`.
+MODEL_DIST = 1.0 / math.sin(math.radians(35.0) / 2.0)      # stage.render.models.DIST (checked equal there)
+MODEL_SHELLS = 4                                            # echo shells in flight at once (one leaves each beat)
+
+MODEL_VERTEX = """
+#version 330
+in vec3 in_pos;
+in vec3 in_nrm;
+in vec3 in_col;
+in vec3 in_ctr;                                // the middle of this vertex's triangle
+in vec2 in_uv;
+uniform mat4 mv;
+uniform mat4 proj;
+uniform float u_explode, u_shrink, u_twist, u_ripple, u_spread, u_xray, u_echo, mbeat;
+uniform int copies;                            // how many stand round the upright axis (1: just the model)
+uniform int shell0;                            // -1: the surface. 0: shells from the xray shell on. 1: echo shells only
+out vec3 v_nrm;
+out vec3 v_col;
+out vec3 v_wn;
+out vec3 v_obj;
+out vec2 v_uv;
+out float v_dist;
+out float v_w;
+out float v_t;
+const float PI = 3.14159265358979;
+const float TAU = 6.28318530717959;
+vec3 hash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+vec3 turn_about(vec3 v, vec3 k, float a) {     // Rodrigues' rotation of v about the unit axis k
+    float c = cos(a), s = sin(a);
+    return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+}
+vec2 turn2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+void main() {
+    vec3 p = in_pos, n = in_nrm;
+    if (u_shrink > 0.0 || u_explode > 0.0) {
+        vec3 c = in_ctr;
+        vec3 h = hash33(c * 7.31 + 0.5);
+        vec3 r = (p - c) * (1.0 - 0.85 * u_shrink);
+        float lc = length(c);
+        vec3 dir = lc > 1.0e-4 ? c / lc : vec3(0.0, 1.0, 0.0);
+        if (u_explode > 0.0) {                 // each face flies out along its own direction, tumbling as it goes
+            vec3 k = normalize(h * 2.0 - 1.0 + vec3(1.0e-3, 0.0, 0.0));
+            float a = u_explode * (h.z * 2.0 - 1.0) * 4.0;
+            r = turn_about(r, k, a);
+            n = turn_about(n, k, a);
+        }
+        p = c + r + dir * (u_explode * (0.35 + 0.9 * h.x) * 1.2);
+    }
+    if (u_ripple > 0.0) {                      // a bulge travelling up the model, one wave every two beats
+        float w = TAU * (1.25 * p.y - 0.5 * mbeat);
+        p.xz *= 1.0 + 0.28 * u_ripple * sin(w);
+        p.y += 0.05 * u_ripple * cos(w);
+    }
+    if (u_twist != 0.0) {
+        float a = u_twist * PI * p.y;
+        p.xz = turn2(p.xz, a);
+        n.xz = turn2(n.xz, a);
+    }
+    int ci = gl_InstanceID % max(copies, 1);
+    float fit = 1.0;
+    if (copies > 1) {
+        float a = TAU * float(ci) / float(copies);
+        p.x += u_spread;
+        p.xz = turn2(p.xz, a);
+        n.xz = turn2(n.xz, a);
+        fit = 1.0 / (1.0 + u_spread);          // the ring still fits the frame
+    }
+    v_w = 1.0;
+    v_t = 0.0;
+    if (shell0 >= 0) {
+        int k = shell0 + gl_InstanceID / max(copies, 1);
+        if (k == 0) {
+            v_w = u_xray;
+        } else {                               // shell k is (k - 1 + the part of the beat gone) / SHELLS of its way out
+            v_t = (float(k - 1) + fract(mbeat)) / float(MODEL_SHELLS);
+            v_w = u_echo * smoothstep(0.0, 0.15, v_t) * pow(1.0 - v_t, 1.5);
+            fit *= 1.0 + 0.9 * v_t;
+        }
+    }
+    vec4 q = mv * vec4(p * fit, 1.0);
+    v_nrm = mat3(mv) * n;                      // mv is a rotation times a uniform scale: no inverse transpose needed
+    v_wn = in_nrm;
+    v_obj = in_pos;
+    v_uv = in_uv;
+    v_col = in_col;
+    v_dist = -q.z;
+    gl_Position = proj * q;
+}
+""".replace("MODEL_SHELLS", str(MODEL_SHELLS))
+
+MODEL_FRAGMENT = """
+#version 330
+//SKIN_SAMPLE
+in vec3 v_nrm;
+in vec3 v_col;
+in vec3 v_wn;
+in vec3 v_obj;
+in vec2 v_uv;
+in float v_dist;
+layout(location = 0) out vec4 surf;
+layout(location = 1) out vec4 geo;
+uniform float u_hue, u_saturation, u_rainbow, u_own_colors, phase;
+uniform sampler2DArray skin_tex;              // the skin clip (stage.render.models.SKIN_UNIT)
+uniform float skin_amt;                       // the `skin` control, 0 when there is no skin to show
+uniform float skin_frame, skin_shift, u_skin_scale;
+uniform int skin_fmt, skin_map, skin_alpha;   // skin_alpha 0: opaque, 1: straight alpha, 2: premultiplied
+const float PI = 3.14159265358979;
+const float TAU = 6.28318530717959;
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+// The clip repeated with every other copy mirrored, so its edges always meet themselves (a video is not a tile).
+vec4 skin_at(vec2 u) {
+    return stage_sample(skin_tex, 1.0 - abs(1.0 - 2.0 * fract(u * 0.5)), skin_frame, skin_fmt);
+}
+vec4 skin_colour(vec3 p, vec3 wn) {
+    float k = u_skin_scale;
+    if (skin_map == 3) return stage_sample(skin_tex, fract(v_uv * k + vec2(skin_shift, 0.0)), skin_frame, skin_fmt);
+    if (skin_map == 1 || skin_map == 2) {      // round the upright axis: an even number of copies, so the ends meet
+        float u = (atan(p.z, p.x) / TAU + 0.5) * max(1.0, floor(k + 0.5)) * 2.0 + skin_shift;
+        float v = skin_map == 1 ? acos(clamp(p.y / max(length(p), 1.0e-6), -1.0, 1.0)) / PI : 0.5 - 0.5 * p.y;
+        return skin_at(vec2(u, (v - 0.5) * k + 0.5));
+    }
+    vec3 w = pow(abs(wn), vec3(4.0));          // the box: each face takes the projection it faces most, blended
+    vec3 q = p * (0.5 * k);
+    vec2 o = vec2(0.5 + skin_shift, 0.5);
+    vec4 c = vec4(0.0);
+    float ws = 0.0;
+    if (w.x > 0.01) { c += w.x * skin_at(o + vec2(-sign(wn.x) * q.z, -q.y)); ws += w.x; }
+    if (w.y > 0.01) { c += w.y * skin_at(o + vec2(q.x, sign(wn.y) * q.z)); ws += w.y; }
+    if (w.z > 0.01 || ws == 0.0) { float z = max(w.z, 1.0e-4); c += z * skin_at(o + vec2(sign(wn.z) * q.x, -q.y)); ws += z; }
+    return c / ws;
+}
+void main() {
+    vec3 n = normalize(v_nrm);
+    if (!gl_FrontFacing) n = -n;               // an open shell's inside is lit like its outside
+    vec3 wn = normalize(v_wn);
+    float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / TAU + 0.5 * wn.y);
+    vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
+    c = mix(c, v_col, u_own_colors);
+    if (skin_amt > 0.0) {
+        vec4 sk = skin_colour(v_obj, wn);
+        if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
+        else c = mix(c, sk.rgb, skin_amt * (skin_alpha == 1 ? sk.a : 1.0));
+    }
+    vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
+    float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    surf = vec4(c * lit, 1.0);
+    geo = vec4(n, v_dist);
+}
+"""
+
+MODEL_AURA_FRAGMENT = """
+#version 330
+in vec3 v_nrm;
+in vec3 v_wn;
+in float v_w;
+in float v_t;
+out vec4 frag;
+uniform float u_hue, u_saturation, u_rainbow;
+const float TAU = 6.28318530717959;
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+void main() {
+    vec3 n = normalize(v_nrm);
+    vec3 wn = normalize(v_wn);
+    float f = 1.0 - abs(n.z);                  // brightest where the surface turns away, like glass
+    float w = v_w * (0.07 + 0.93 * f * f) * (v_t > 0.0 ? 0.6 : 0.8);
+    float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / TAU + 0.5 * wn.y) + 0.2 * v_t;
+    frag = vec4(hsv2rgb(vec3(fract(h), u_saturation, 1.0)) * w, w);
+}
+"""
+
+MODEL_LOOK = """
+uniform sampler2D clip;                       // unit 2: the lit surface
+uniform sampler2D aux3;                       // unit 3: normal and distance
+uniform sampler2D aux4;                       // unit 4: the see-through shells (when has_aura)
+uniform float u_fill, u_edges, u_width, u_rim, u_hue, u_saturation;
+uniform float u_size, u_iridescence, u_scan, mbeat, has_aura;
+uniform vec2 mres;                            // the size of the model's pictures in pixels
+// Light that has been added up (shells, bloom) brought back under 1 without changing its colour: about the same
+// while it is dim, then levelling off, so a pile of it never burns out to white.
+vec4 soft_light(vec4 c) {
+    float m = max(c.r, max(c.g, c.b));
+    float k = m > 1.0e-5 ? (1.0 - exp(-m)) / m : 1.0;
+    return vec4(c.rgb * k, 1.0 - exp(-max(c.a, 0.0)));
+}
+float edge_at(vec2 t, vec4 g0) {
+    float e = 0.0;
+    vec2 px = u_width / mres;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * (TAU / 8.0);
+        vec4 g = texture(aux3, t + vec2(cos(a), sin(a)) * px);
+        bool h0 = g0.w > 0.0, h1 = g.w > 0.0;
+        if (h0 != h1) { e = 1.0; break; }                         // the silhouette
+        if (!h0) continue;
+        float crease = smoothstep(0.12, 0.3, 1.0 - dot(normalize(g0.xyz), normalize(g.xyz)));
+        float step_ = smoothstep(0.04, 0.1, abs(g.w - g0.w) / max(min(g.w, g0.w), 1.0e-3));
+        e = max(e, max(crease, step_));
+    }
+    return e;
+}
+// The model's pixel at t in its pictures: premultiplied colour and alpha. `neon` is the part of it that blooms.
+vec4 model_px(vec2 t, out vec3 neon) {
+    vec4 s = texture(clip, t);
+    vec4 g = texture(aux3, t);
+    float inside = g.w > 0.0 ? 1.0 : 0.0;
+    vec3 tint = hsv2rgb(vec3(u_hue, u_saturation, 1.0));
+    float e = u_edges > 0.0 ? edge_at(t, g) * u_edges : 0.0;
+    vec3 nv = normalize(g.xyz + vec3(0.0, 0.0, 1.0e-6));
+    float rim = inside * u_rim * pow(1.0 - clamp(abs(nv.z), 0.0, 1.0), 2.5);
+    if (u_iridescence > 0.0 && inside > 0.0) {                    // thin-film colours: by the angle the surface is seen at
+        float x = u_hue + 1.6 * (1.0 - abs(nv.z)) + 0.45 * nv.x + 0.3 * nv.y + 0.5 * (g.w - MODEL_DIST);
+        vec3 film = 0.5 + 0.5 * cos(TAU * (x + vec3(0.0, 0.33, 0.67)));
+        s.rgb = mix(s.rgb, film * (0.2 + 0.95 * max(s.r, max(s.g, s.b))), u_iridescence);
+    }
+    vec3 col = s.rgb * u_fill * inside;
+    vec3 edge_col = mix(tint, vec3(1.0), 0.35) * 1.2;
+    neon = edge_col * e + tint * rim + col * 0.12;
+    col = col * (1.0 - e) + edge_col * e + tint * rim;
+    float a = clamp(max(inside * u_fill, max(e, rim)), 0.0, 1.0);
+    if (u_scan > 0.0 && inside > 0.0) {                           // bands of equal distance, coming towards the viewer
+        float x = (g.w - MODEL_DIST) / (2.0 * max(u_size, 0.05)) * 5.0 + 0.5 * mbeat;
+        float b = u_scan * pow(0.5 + 0.5 * cos(TAU * x), 8.0);
+        vec3 light = mix(tint, vec3(1.0), 0.5) * b;
+        col += light;
+        neon += light;
+        a = max(a, b);
+    }
+    if (has_aura > 0.5) {                                         // many shells over each other: toward full, never past
+        vec4 au = soft_light(texture(aux4, t));
+        col += au.rgb;
+        neon += au.rgb * 0.5;
+        a = max(a, au.a);
+    }
+    return vec4(col, clamp(a, 0.0, 1.0));
+}
+""".replace("MODEL_DIST", repr(round(MODEL_DIST, 9)))
+
+MODEL_NEON = """
+void main() {
+    vec3 neon;
+    model_px(uv, neon);
+    if (any(isnan(neon)) || any(isinf(neon))) neon = vec3(0.0);   // one bad pixel must not spread through the blur
+    frag = vec4(clamp(neon, 0.0, 4.0), 1.0);
+}
+"""
+
+MODEL_DOWN = """
+uniform sampler2D src;
+uniform vec2 px;                              // one texel of src
+void main() {
+    vec3 c = texture(src, uv).rgb * 4.0;
+    c += texture(src, uv + px).rgb + texture(src, uv - px).rgb;
+    c += texture(src, uv + vec2(px.x, -px.y)).rgb + texture(src, uv + vec2(-px.x, px.y)).rgb;
+    frag = vec4(c / 8.0, 1.0);
+}
+"""
+
+MODEL_UP = """
+uniform sampler2D src;
+uniform vec2 px;                              // one texel of src
+uniform float gain;
+void main() {
+    vec3 c = texture(src, uv + vec2(px.x, 0.0)).rgb + texture(src, uv - vec2(px.x, 0.0)).rgb;
+    c += texture(src, uv + vec2(0.0, px.y)).rgb + texture(src, uv - vec2(0.0, px.y)).rgb;
+    vec2 h = px * 0.5;
+    c += 2.0 * (texture(src, uv + h).rgb + texture(src, uv - h).rgb);
+    c += 2.0 * (texture(src, uv + vec2(h.x, -h.y)).rgb + texture(src, uv + vec2(-h.x, h.y)).rgb);
+    frag = vec4(c / 12.0 * gain, 1.0);
+}
+"""
+
+MODEL_MAIN = MODEL_LOOK + """
+uniform sampler2D bloom_tex;                  // stage.render.models.BLOOM_UNIT: the blurred light (when has_bloom)
+uniform float u_glow, has_bloom;
+vec3 generate(vec2 q) { return vec3(0.0); }
+void main() {
+    vec2 p = to_p(uv);
+    p = zc + (p - zc) / zf;
+    vec2 q = rot(-turn * TAU) * vec2((p.x - tr.x) * aspect, p.y - tr.y) / scale;
+    vec2 t = vec2(q.x / aspect, q.y) * 0.5 + 0.5;
+    if (t.x < 0.0 || t.y < 0.0 || t.x > 1.0 || t.y > 1.0) { frag = vec4(0.0); return; }
+    vec3 neon;
+    vec4 m = model_px(t, neon);
+    vec3 col = m.rgb;
+    float a = m.a;
+    if (has_bloom > 0.5) {
+        vec3 b = soft_light(vec4(texture(bloom_tex, t).rgb * u_glow, 0.0)).rgb * 0.85;
+        col += b;
+        a = clamp(max(a, max(b.r, max(b.g, b.b))), 0.0, 1.0);
+    }
+    col = clamp(col, 0.0, 16.0);
+    if (any(isnan(col)) || any(isinf(col))) { col = vec3(0.0); a = 0.0; }
+    if (lin_mode > 0.5) col = dec_x(col);
+    frag = vec4(col, a) * bright;                             // premultiplied (col already carries its coverage)
+}
+"""
+
+
+def model_fragment(sample_glsl):
+    """MODEL_FRAGMENT with the clip cache's stage_sample in it (for the skin)."""
+    return MODEL_FRAGMENT.replace("//SKIN_SAMPLE", sample_glsl, 1)
+
+
+def model_passes():
+    """{name: fragment source} for the full-frame passes stage.render.models runs itself (with VERTEX)."""
+    return {"neon": fragment(MODEL_LOOK + MODEL_NEON), "down": fragment(MODEL_DOWN), "up": fragment(MODEL_UP)}
+
+
 def fragment(body, sample_glsl=""):
     """A complete fragment shader: version line, shared helpers, optional clip sampling code, then the body."""
     return "#version 330\n" + COMMON + sample_glsl + "\n" + body
@@ -1931,4 +2268,5 @@ def all_fragments(sample_glsl):
         out["fx_" + name] = fragment(SELECTION + EFFECT_HEAD + body + main)
     for name, body in GENERATORS.items():
         out["gen_" + name] = fragment(GEN_HEAD + body + GEN_MAIN)
+    out["gen_model"] = fragment(GEN_HEAD + MODEL_MAIN)
     return out

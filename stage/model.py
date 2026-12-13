@@ -217,11 +217,23 @@ def _clean_slot_autopilot(v, slot=None):
     return None if v is None else clean_autopilot(v, getattr(slot, "autopilot", None))   # a partial dict keeps the rest (M6)
 
 
+def _clean_skin(v, slot=None):
+    """A 3D model's skin: a library loop wrapped onto its surface (the clip dict the library gives), or None."""
+    if v is None:
+        return None
+    if slot is not None and not str(getattr(slot, "clip_id", "")).startswith(_fx.MODEL_PREFIX):
+        raise ValueError("skin: only a 3D model clip takes a skin")
+    c = clean_clip(v)
+    if c["id"].startswith(("live:", _fx.GEN_PREFIX, _fx.MODEL_PREFIX)):
+        raise ValueError("skin: a skin is a library loop")
+    return c
+
+
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None)
+                 autopilot=None, skin=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
-                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot)
+                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -334,8 +346,11 @@ class ClipSlot:
         # a generator (clip id "gen:<name>", stage.effects.GENERATORS) has its own bank of controls: clip/.../gen/<ctl>
         if self.clip_id.startswith(_fx.GEN_PREFIX) and _fx.gen_name(self.clip_id) is None:
             raise ValueError(f"clip: unknown generator {self.clip_id!r}")
+        # a 3D model (clip id "model:<name>", stage/meshes.py) has the bank stage.effects.MODEL at the same paths
+        if self.clip_id.startswith(_fx.MODEL_PREFIX) and _fx.gen_name(self.clip_id) is None:
+            raise ValueError(f"clip: a model name is lower case letters, digits, - and _: {self.clip_id!r}")
         gname = _fx.gen_name(self.clip_id)
-        self.gen = _bank(_fx.GENERATORS[gname]["params"]) if gname else None
+        self.gen = _bank(_fx.GEN_SPECS[gname]["params"]) if gname else None
 
     def gen_values(self, dt, sig):
         """The generator's evaluated controls (drivers stepped), {} for a clip. For the transport's plan (draw "gen")."""

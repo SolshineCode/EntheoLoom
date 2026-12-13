@@ -148,9 +148,9 @@ def clean_data(kind, raw):
                    motion=_md.Motion.from_json(raw.get("motion") if isinstance(raw.get("motion"), dict) else {}).to_json(),
                    sync=sync, direction=direction, actions=actions)
         gt = raw.get("gen_type")
-        if isinstance(gt, str) and gt in _fx.GENERATORS and isinstance(raw.get("gen"), dict):
+        if isinstance(gt, str) and gt in _fx.GEN_SPECS and isinstance(raw.get("gen"), dict):
             out["gen_type"] = gt
-            out["gen"] = _bank_json(_fx.GENERATORS[gt]["params"], raw.get("gen"))
+            out["gen"] = _bank_json(_fx.GEN_SPECS[gt]["params"], raw.get("gen"))
         return out
     if kind == "layer":
         try:
@@ -445,7 +445,7 @@ def _plan_clip(out, ref, js, data, mode):
         if here == data.get("gen_type"):
             _reconcile(out, owner + "/gen", js["gen"], data["gen"], mode)
         else:                                              # the scenes share control names: never one's values on another
-            made = _fx.GENERATORS.get(data.get("gen_type"), {}).get("label") or str(data.get("gen_type"))
+            made = _fx.GEN_SPECS.get(data.get("gen_type"), {}).get("label") or str(data.get("gen_type"))
             out.notes.append(f"The scene controls were left alone: the look was made on {made}.")
     # motion
     cur_m, want_m = js["motion"], data["motion"]

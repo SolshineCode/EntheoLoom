@@ -124,14 +124,17 @@ def tone_capture(hz, amp=0.3, block=480):
 
 def clip_ids(plan):
     """Every clip the plan draws or previews, and the depth maps its depth selections use: these must stay loaded.
-    Generators ("gen:<name>") have nothing to load."""
+    Generators ("gen:<name>") and 3D models ("model:<name>", read by the compositor itself) have nothing to load."""
     ids = set()
     for group in (plan.get("layers") or (), plan.get("preview") or ()):
         for layer in group:
             for d in layer.get("draws") or ():
                 cid = d.get("clip_id")
-                if isinstance(cid, str) and not cid.startswith("gen:"):
+                if isinstance(cid, str) and not cid.startswith(("gen:", "model:")):
                     ids.add(cid)
+                sk = d.get("skin")
+                if isinstance(sk, dict) and isinstance(sk.get("clip_id"), str):    # a 3D model's skin: a library loop
+                    ids.add(sk["clip_id"])
     try:
         from .render.compositor import depth_ids
         ids |= depth_ids(plan)
@@ -866,6 +869,8 @@ def run(args, backend):
         args.flash_limit_start = bool(getattr(engine, "flash_limit", False))
         pipeline = backend.make_pipeline(window, args, resolve_path)
         stack.append(("renderer", pipeline.release, False))
+        if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
+            pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
@@ -982,7 +987,8 @@ def make_guard(engine, pipeline, args):
     display with vsync: a hidden or unpaced run has no frame-time worth warning about."""
     cache = getattr(pipeline, "cache", None)
     paths = getattr(engine, "clip_paths", None)
-    probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True) \
+    probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
+                                 models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
     health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync))
     return safety_mod.Guard(engine, pipeline, health, probe)

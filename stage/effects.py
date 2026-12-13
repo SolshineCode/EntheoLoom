@@ -234,10 +234,47 @@ GEN_PRESETS = {
 }
 
 
+# A 3D model clip (clip id "model:<name>", a .glb in the library's models folder: stage/meshes.py) has a bank of
+# controls like a generator's, at the same paths (clip/<d>/<l>/<c>/gen/<control>), under the bank name "model".
+# `speed` is turns per 4 beats about the model's upright axis; `tilt` leans it towards you (1 is a quarter turn);
+# `wobble` rocks it with the beat; `size` 1 fits the model's bounding sphere to the frame height. The picture is the
+# lit surface (`fill`), its outline and creases (`edges`, `width` in pixels) and a glow on its rim (`rim`), coloured
+# by `hue` and `saturation`, or by the direction each face looks (`rainbow`), or by its own materials (`own_colors`).
+# Everything around the model is transparent.
+MODEL_PREFIX = "model:"
+MODEL_BANK = "model"
+MODEL = dict(label="3D model", params=(
+    _p("speed", -8, 8, 0.25), _p("tilt", -1, 1, 0.15), _p("wobble", 0, 1, 0.0), _p("size", 0.1, 3, 0.85),
+    _p("fill", 0, 1, 0.8), _p("edges", 0, 1, 0.7), _p("width", 0.5, 6, 1.5), _p("rim", 0, 1, 0.5),
+    _p("hue", 0, 1, 0.55, wrap=True), _p("saturation", 0, 1, 0.6), _p("rainbow", 0, 1, 0.0),
+    _p("own_colors", 0, 1, 0, kind="bool"),
+    # Looks only the 3D pass can make (all off by default). Shape: `explode` throws the faces apart, tumbling (drive it
+    # with the bass and they fall back as it decays); `shrink` pulls each face towards its middle, leaving gaps;
+    # `twist` turns the top against the bottom (1 is half a turn each way); `ripple` sends a bulge up the model, one
+    # wave every two beats; `copies` stands that many of the model round its upright axis, `spread` their distance from
+    # it (0: turned into each other, a star). Light: `xray` draws the model see-through, brightest where a surface
+    # turns away; `echo` sends see-through shells of it outwards, one a beat; `glow` is a bloom of the lines, rim,
+    # shells and bands (not of the whole picture, like the glow effect); `iridescence` colours the surface by the
+    # angle it is seen at, like oil on water; `scan` draws bands of equal distance that travel towards the viewer.
+    _p("explode", 0, 1, 0.0), _p("shrink", 0, 1, 0.0), _p("twist", -1, 1, 0.0), _p("ripple", 0, 1, 0.0),
+    _p("copies", 1, 12, 1, kind="int"), _p("spread", 0, 2, 0.0), _p("xray", 0, 1, 0.0), _p("echo", 0, 1, 0.0),
+    _p("glow", 0, 1, 0.0), _p("iridescence", 0, 1, 0.0), _p("scan", 0, 1, 0.0),
+    # Skins: a library clip wrapped onto the surface (the draw's `skin`, see DESIGN.md). `skin` is how much it
+    # replaces the hue colour; `mapping` 0 box (three flat projections, blended), 1 sphere, 2 cylinder about the upright
+    # axis, 3 the file's own texture coordinates (box when it has none); `skin_scale` repeats it; `skin_scroll` slides
+    # it along the mapping, cycles per 4 beats.
+    _p("skin", 0, 1, 1.0), _p("mapping", 0, 3, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
+    _p("skin_scroll", -4, 4, 0.0)))
+GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
+
+
 def gen_name(clip_id):
-    """"gen:noise" -> "noise"; None for anything that is not a known generator id."""
+    """"gen:noise" -> "noise", "model:<name>" -> "model" (its bank in GEN_SPECS); None for anything else."""
     if isinstance(clip_id, str) and clip_id.startswith(GEN_PREFIX) and clip_id[len(GEN_PREFIX):] in GENERATORS:
         return clip_id[len(GEN_PREFIX):]
+    if isinstance(clip_id, str) and clip_id.startswith(MODEL_PREFIX):
+        from .meshes import model_name
+        return MODEL_BANK if model_name(clip_id) is not None else None
     return None
 
 
@@ -285,4 +322,5 @@ def meta():
                 generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
                                     presets=list(GEN_PRESETS.get(k, ())))
                             for k, v in GENERATORS.items()},
+                model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"])),
                 effect_targets=["comp", "layer/<i>", "clip/<deck>/<layer>/<column>"])

@@ -1,0 +1,415 @@
+"""3D model clips on the GPU: load each `.glb` once (on a worker thread), keep its triangles in a vertex buffer, and draw
+it with a depth buffer into two pictures the compositor's `gen_model` pass reads (see shaders.MODEL_*).
+
+A model whose file changes is read again (checked at most every RECHECK_S seconds), so a model re-exported under the
+same name shows its new shape without touching the show. A file that cannot be read is reported in `issues` with the
+reason and read again once the file changes. At most KEEP models stay on the GPU: the one used longest ago is let go.
+
+Besides the two pictures, `draw` makes (only when their controls are up, so a plain model costs what it did):
+- the see-through shells (`xray`, `echo`): the triangles again, added on top of each other with no depth test;
+- the bloom (`glow`): the model's light at half size, blurred over four more halvings.
+`copies` and the shells are instances of the one vertex buffer; a heavy model gets fewer of them (DRAW_TRIANGLES).
+A skin (a clip wrapped onto the surface) is sampled by the surface shader: the compositor hands `draw` the clip's
+handle, frame and format.
+"""
+import math
+import threading
+import time
+from collections import OrderedDict, namedtuple
+from concurrent.futures import ThreadPoolExecutor
+
+import moderngl
+import numpy as np
+
+from .. import meshes as _mesh
+from . import shaders as _sh
+
+RECHECK_S = 2.0
+KEEP = 12
+FOV_Y = math.radians(35.0)
+DIST = 1.0 / math.sin(FOV_Y / 2.0)          # a sphere of radius 1 at this distance just fills the frame height
+TILT_MAX = math.pi / 2.0
+TARGETS = 6                                  # model pictures kept, one per target size (output windows, preview)
+WOBBLE_MAX = 0.45                            # radians either way at wobble 1
+SKIN_UNIT = 6                                # texture units free in every compositor pass (it uses 0-4 and 5, depth)
+BLOOM_UNIT = 7
+DRAW_TRIANGLES = 1_000_000                   # most triangles one pass draws: copies and shells of a heavy model are cut
+BLOOM_LEVELS = 4                             # halvings below the half-size light picture
+BLOOM_GAIN = 0.55
+FALLBACK_SAMPLE = ("vec4 stage_sample(sampler2DArray tex, vec2 uv, float frame, int format) {"
+                   " return texture(tex, vec3(uv, floor(frame))); }")
+_ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"))
+_SHAPE = ("explode", "shrink", "twist", "ripple", "spread", "xray", "echo")
+assert abs(_sh.MODEL_DIST - DIST) < 1e-9
+
+# What `draw` returns: the lit surface, the normal and distance, and (or None) the see-through shells and the bloom.
+Pics = namedtuple("Pics", "surf geo aura bloom")
+
+
+def perspective(aspect, near=0.05, far=50.0):
+    f = 1.0 / math.tan(FOV_Y / 2.0)
+    return np.array([[f / aspect, 0, 0, 0], [0, f, 0, 0],
+                     [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)], [0, 0, -1, 0]], np.float32)
+
+
+def model_view(turn, tilt, size):
+    """Turn about the model's upright axis, then lean it towards the viewer, scale, and push it out to DIST."""
+    cy, sy = math.cos(turn), math.sin(turn)
+    cx, sx = math.cos(tilt), math.sin(tilt)
+    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    m = np.eye(4)
+    m[:3, :3] = rx @ ry * size
+    m[2, 3] = -DIST
+    return m.astype(np.float32)
+
+
+class Models:
+    def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None):
+        self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
+        self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
+        self._aprog = None                       # the see-through shells
+        self._fx = None                          # name -> (program, vertex array) of the full-frame passes
+        self._extra = {}                         # size -> dict(aura=(tex, fbo), bloom=[(tex, fbo, size)])
+        self._gpu = OrderedDict()                # clip id -> dict(state, mtime, vbo, vao, n, error, t_check, t_fail, fut)
+        self._tgts = OrderedDict()               # size -> (size, surf tex, geo tex, depth, fbo): output and preview
+        self._prog = None
+        self._pool = None
+        self._lock = threading.Lock()
+        self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
+
+    # ---------------------------------------------------------------- loading
+    def _compile(self, name, vertex, fragment):
+        try:
+            prog = self.ctx.program(vertex_shader=vertex, fragment_shader=fragment)
+        except moderngl.Error as e:
+            raise RuntimeError(f"stage.render: shader {name!r} failed to compile:\n{e}") from None
+        self.created["program"] += 1
+        return prog
+
+    def _program(self):
+        if self._prog is None:
+            self._prog = self._compile("model", _sh.MODEL_VERTEX, _sh.model_fragment(self._sample))
+            self._aprog = self._compile("model_aura", _sh.MODEL_VERTEX, _sh.MODEL_AURA_FRAGMENT)
+            u = self._prog.get("skin_tex", None)
+            if u is not None:
+                u.value = SKIN_UNIT
+        return self._prog
+
+    def _passes(self):
+        if self._fx is None:
+            self._fx = {}
+            for name, src in _sh.model_passes().items():
+                prog = self._compile("model_" + name, _sh.VERTEX, src)
+                for uname, unit in (("src", 0), ("clip", 2), ("aux3", 3), ("aux4", 4)):
+                    u = prog.get(uname, None)
+                    if u is not None:
+                        u.value = unit
+                self._fx[name] = (prog, self.ctx.vertex_array(prog, []))
+                self.created["program"] += 1
+        return self._fx
+
+    def _vao(self, prog, vbo):
+        """A vertex array over the one buffer for a program that may not read every attribute."""
+        fmt, names = [], []
+        for f, name in _ATTRS:
+            if prog.get(name, None) is not None:
+                fmt.append(f)
+                names.append(name)
+            else:
+                fmt.append("%dx" % (int(f[0]) * 4))
+        return self.ctx.vertex_array(prog, [(vbo, " ".join(fmt), *names)])
+
+    def _mtime(self, path):
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def _submit(self, e, path):
+        if self._pool is None:
+            self._pool = ThreadPoolExecutor(1, thread_name_prefix="stage-models")
+        e["fut"] = self._pool.submit(_mesh.load_glb, path)
+
+    def _entry(self, cid):
+        """The GPU entry for a model id once it is ready to draw, else None (loading, missing or broken)."""
+        now = self._clock()
+        path = _mesh.path_of(self.models_dir, cid)
+        if path is None:
+            self.issues[cid] = "no models folder" if self.models_dir is None else "not a model name"
+            return None
+        e = self._gpu.get(cid)
+        if e is None:
+            e = self._gpu[cid] = dict(state="new", mtime=None, vbo=None, vao=None, n=0, t_check=-math.inf,
+                                      fut=None)
+        self._gpu.move_to_end(cid)
+        e["t_used"] = now
+        self._evict(now)
+        fut = e["fut"]
+        if fut is not None:
+            if not fut.done():
+                return self._ready(e)
+            e["fut"] = None
+            try:
+                mesh = fut.result()
+            except Exception as ex:          # ModelError, or anything else a broken file provokes
+                e["state"] = "failed"
+                self.issues[cid] = str(ex)[:300]
+                return self._ready(e)
+            self._upload(e, mesh)
+            self.issues.pop(cid, None)
+            return self._ready(e)
+        if now - e["t_check"] >= RECHECK_S:          # the first visit checks at once (t_check starts at -inf)
+            e["t_check"] = now
+            mt = self._mtime(path)
+            if mt is None:
+                self.issues[cid] = f"no file {path.name} in the models folder"
+            elif mt != e["mtime"]:               # new, or written again (a broken file is only read again once changed)
+                e["mtime"] = mt
+                self._submit(e, path)
+        return self._ready(e)
+
+    @staticmethod
+    def _ready(e):
+        return e if e["vao"] is not None else None
+
+    def _upload(self, e, mesh):
+        pos = np.asarray(mesh.positions, np.float32)
+        ctr = np.repeat(pos.reshape(-1, 3, 3).mean(1), 3, axis=0)       # each vertex carries its triangle's middle
+        uvs = getattr(mesh, "uvs", None)
+        e["has_uv"] = uvs is not None and len(uvs) == len(pos)
+        uv = np.asarray(uvs, np.float32) if e["has_uv"] else np.zeros((len(pos), 2), np.float32)
+        data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv]).astype(np.float32)
+        self._drop_gpu(e)
+        prog = self._program()
+        e["vbo"] = self.ctx.buffer(data.tobytes())
+        e["vao"] = self._vao(prog, e["vbo"])
+        e["vao_aura"] = self._vao(self._aprog, e["vbo"])
+        e["n"] = len(data)
+        e["state"] = "ready"
+        self.created["model_buffers"] += 3
+
+    def _drop_gpu(self, e):
+        for k in ("vao", "vao_aura", "vbo"):
+            if e.get(k) is not None:
+                e[k].release()
+                e[k] = None
+
+    def _evict(self, now):
+        """Let go of the models used longest ago beyond KEEP, but never one drawn in the last second: a show that
+        uses more than KEEP models at once keeps them all rather than reloading one every frame."""
+        while len(self._gpu) > KEEP and now - next(iter(self._gpu.values())).get("t_used", -math.inf) > 1.0:
+            cid, e = self._gpu.popitem(last=False)
+            self._drop_gpu(e)
+            if e.get("fut") is not None:
+                e["fut"].cancel()
+
+    # ---------------------------------------------------------------- drawing
+    def _target(self, size):
+        t = self._tgts.get(size)
+        if t is not None:
+            self._tgts.move_to_end(size)
+            return t
+        while len(self._tgts) >= TARGETS:
+            old = self._tgts.popitem(last=False)
+            self._release_target(old[1])
+            self._release_extra(old[0])
+        surf = self.ctx.texture(size, 4, dtype="f1")
+        geo = self.ctx.texture(size, 4, dtype="f2")
+        surf.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        geo.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        for t in (surf, geo):
+            t.repeat_x = t.repeat_y = False
+        depth = self.ctx.depth_renderbuffer(size)
+        fbo = self.ctx.framebuffer([surf, geo], depth)
+        t = self._tgts[size] = (size, surf, geo, depth, fbo)
+        self.created["model_target"] += 4
+        return t
+
+    def _aura_target(self, size):
+        x = self._extra.setdefault(size, {})
+        if "aura" not in x:
+            tex = self.ctx.texture(size, 4, dtype="f2")           # the shells add up past 1 (MODEL_LOOK levels it off)
+            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            tex.repeat_x = tex.repeat_y = False
+            x["aura"] = (tex, self.ctx.framebuffer([tex]))
+            self.created["model_target"] += 2
+        return x["aura"]
+
+    def _bloom_targets(self, size):
+        """[(texture, framebuffer, size)]: the light at half size, then BLOOM_LEVELS halvings of it."""
+        x = self._extra.setdefault(size, {})
+        if "bloom" not in x:
+            chain, (w, h) = [], size
+            for _ in range(BLOOM_LEVELS + 1):
+                w, h = max(w // 2, 1), max(h // 2, 1)
+                tex = self.ctx.texture((w, h), 4, dtype="f2")
+                tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                tex.repeat_x = tex.repeat_y = False
+                chain.append((tex, self.ctx.framebuffer([tex]), (w, h)))
+            x["bloom"] = chain
+            self.created["model_target"] += 2 * len(chain)
+        return x["bloom"]
+
+    @staticmethod
+    def _uniforms(prog, vals, names, prefix="u_"):
+        for k in names:
+            u = prog.get(prefix + k, None)
+            if u is not None:
+                u.value = float(vals.get(k, 0.0))
+
+    @staticmethod
+    def _uni(prog, name, value):
+        u = prog.get(name, None)
+        if u is not None:
+            u.value = value
+
+    def _shape(self, prog, vals, mv, proj, beat, copies, shell0):
+        prog["mv"].write(mv)
+        prog["proj"].write(proj)
+        self._uniforms(prog, vals, _SHAPE)
+        self._uniforms(prog, vals, ("hue", "saturation", "rainbow", "own_colors"))
+        self._uni(prog, "mbeat", float(beat))
+        self._uni(prog, "copies", int(copies))
+        self._uni(prog, "shell0", int(shell0))
+
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None):
+        """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
+        shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
+        be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
+        dict(handle, frame, fmt, alpha, shift): a clip to wrap onto the surface (alpha 0 opaque, 1 straight,
+        2 premultiplied; shift is the scroll so far, in pictures)."""
+        e = self._entry(cid)
+        if e is None:
+            return None
+        _, surf, geo, _, fbo = self._target(size)
+        prog = self._program()
+        tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
+        mv = model_view(turn, tilt, vals.get("size", 1.0)).T.tobytes()
+        proj = perspective(size[0] / float(size[1])).T.tobytes()
+        tris = max(e["n"] // 3, 1)
+        copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+        self._shape(prog, vals, mv, proj, beat, copies, -1)
+        self._uni(prog, "phase", 0.0)
+        amt = float(vals.get("skin", 0.0)) if skin is not None else 0.0
+        self._uni(prog, "skin_amt", amt)
+        if amt > 0.0:
+            mp = int(round(vals.get("mapping", 0)))
+            self._uni(prog, "skin_map", 0 if mp == 3 and not e.get("has_uv") else mp)
+            self._uni(prog, "skin_frame", float(skin["frame"]))
+            self._uni(prog, "skin_fmt", int(skin["fmt"]))
+            self._uni(prog, "skin_alpha", int(skin["alpha"]))
+            self._uni(prog, "skin_shift", float(skin["shift"]))
+            self._uni(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
+            skin["handle"].bind(SKIN_UNIT)
+        fbo.use()
+        fbo.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
+        ctx = self.ctx
+        ctx.enable(moderngl.DEPTH_TEST)
+        try:
+            e["vao"].render(moderngl.TRIANGLES, vertices=e["n"], instances=copies)
+        finally:
+            ctx.disable(moderngl.DEPTH_TEST)
+        aura = self._aura(e, vals, mv, proj, beat, copies, size)
+        bloom = self._bloom(vals, beat, size, surf, geo, aura) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom)
+
+    def _aura(self, e, vals, mv, proj, beat, copies, size):
+        """The see-through shells: the model itself (`xray`) and the shells on their way out (`echo`)."""
+        xray, echo = vals.get("xray", 0.0) > 0.0, vals.get("echo", 0.0) > 0.0
+        if not (xray or echo):
+            return None
+        tex, fbo = self._aura_target(size)
+        room = max(DRAW_TRIANGLES // (max(e["n"] // 3, 1) * copies), 1)        # shells a heavy model can afford
+        shells = min((1 if xray else 0) + (_sh.MODEL_SHELLS if echo else 0), room)
+        self._shape(self._aprog, vals, mv, proj, beat, copies, 0 if xray else 1)
+        fbo.use()
+        fbo.clear(0.0, 0.0, 0.0, 0.0)
+        ctx = self.ctx
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE
+        try:
+            e["vao_aura"].render(moderngl.TRIANGLES, vertices=e["n"], instances=copies * shells)
+        finally:
+            ctx.disable(moderngl.BLEND)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+        return tex
+
+    def _bloom(self, vals, beat, size, surf, geo, aura):
+        """The model's light (MODEL_NEON) at half size, halved BLOOM_LEVELS times, then each level added back into
+        the one above it: a tight core with a wide, soft halo. Returns the half-size picture MODEL_MAIN adds."""
+        fx, chain = self._passes(), self._bloom_targets(size)
+        prog, vao = fx["neon"]
+        self._uniforms(prog, vals, ("fill", "edges", "width", "rim", "hue", "saturation", "size", "iridescence", "scan"))
+        self._uni(prog, "mbeat", float(beat))
+        self._uni(prog, "has_aura", 1.0 if aura is not None else 0.0)
+        self._uni(prog, "mres", (float(size[0]), float(size[1])))
+        surf.use(2)
+        geo.use(3)
+        if aura is not None:
+            aura.use(4)
+        chain[0][1].use()
+        vao.render(moderngl.TRIANGLES, vertices=3)
+        prog, vao = fx["down"]
+        for (src, _, ssz), (_, dfbo, _) in zip(chain, chain[1:]):
+            prog["px"].value = (1.0 / ssz[0], 1.0 / ssz[1])
+            src.use(0)
+            dfbo.use()
+            vao.render(moderngl.TRIANGLES, vertices=3)
+        prog, vao = fx["up"]
+        ctx = self.ctx
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE
+        try:
+            for i in range(len(chain) - 1, 0, -1):               # the smallest first, each added into the next up
+                src, _, ssz = chain[i]
+                prog["px"].value = (1.0 / ssz[0], 1.0 / ssz[1])
+                prog["gain"].value = BLOOM_GAIN if i == 1 else 1.0
+                if i == 1:                                       # the top level replaces the unblurred light
+                    ctx.disable(moderngl.BLEND)
+                src.use(0)
+                chain[i - 1][1].use()
+                vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.disable(moderngl.BLEND)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+        return chain[0][0]
+
+    def stats(self):
+        return dict(loaded=sum(1 for e in self._gpu.values() if e["vao"] is not None),
+                    triangles=sum(e["n"] // 3 for e in self._gpu.values()),
+                    issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()])
+
+    @staticmethod
+    def _release_target(t):
+        for o in t[1:][::-1]:
+            o.release()
+
+    def _release_extra(self, size):
+        x = self._extra.pop(size, None) or {}
+        for tex, fbo, *_ in ([x["aura"]] if "aura" in x else []) + x.get("bloom", []):
+            fbo.release()
+            tex.release()
+
+    def release(self):
+        for e in self._gpu.values():
+            self._drop_gpu(e)
+            if e.get("fut") is not None:
+                e["fut"].cancel()
+        self._gpu.clear()
+        for t in self._tgts.values():
+            self._release_target(t)
+        self._tgts.clear()
+        for size in list(self._extra):
+            self._release_extra(size)
+        for prog, vao in (self._fx or {}).values():
+            vao.release()
+            prog.release()
+        self._fx = None
+        for k in ("_prog", "_aprog"):
+            if getattr(self, k) is not None:
+                getattr(self, k).release()
+                setattr(self, k, None)
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None

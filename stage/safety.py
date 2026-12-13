@@ -21,6 +21,7 @@ EXISTS_TTL = 2.0                   # seconds a file check is reused
 REASON_MAX = 80
 LIVE_PREFIX = "live:"              # a live video input (stage.sources): not a library clip, no file, no path
 GEN_PREFIX = "gen:"                # a generator (stage.effects.GENERATORS): no file, never broken
+MODEL_PREFIX = "model:"            # a 3D model (stage.meshes): broken only when its .glb is gone
 MAX_LIVE = 8                       # live sources listed in the health packet (a cache holds at most this many)
 
 
@@ -72,8 +73,10 @@ class ClipProbe:
     compositor, which would have asked). A file check
     is reused for EXISTS_TTL seconds, so the loop does not touch the disk every frame."""
 
-    def __init__(self, cache, path_of, exists=os.path.exists, now=time.monotonic, request=None, background=False):
+    def __init__(self, cache, path_of, exists=os.path.exists, now=time.monotonic, request=None, background=False,
+                 models_dir=None):
         self.cache, self.path_of, self._exists, self._now, self._request = cache, path_of, exists, now, request
+        self.models_dir = models_dir                   # 3D model clips: broken when their .glb is not there
         self._seen = {}
         self._failed = {}                    # clips that failed to decode and have not shown a frame since (M12)
         # background=True (the app): the file check runs on a worker thread, never on the render thread (a sleeping USB
@@ -150,6 +153,16 @@ class ClipProbe:
         """None when the clip is fine (or only still loading), else a short reason."""
         if isinstance(cid, str) and cid.startswith(GEN_PREFIX):
             return None                                 # a generator is drawn by the compositor itself: nothing to lose
+        if isinstance(cid, str) and cid.startswith(MODEL_PREFIX):
+            if self.models_dir is None:
+                return None
+            from .meshes import path_of
+            p = path_of(self.models_dir, cid)
+            try:
+                there = p is not None and self._file_there(str(p))     # cached, and on the probe's worker when background
+            except Exception:
+                there = True
+            return None if there else "3D model file missing"
         if isinstance(cid, str) and cid.startswith(LIVE_PREFIX):
             return self._live_reason(cid)
         try:

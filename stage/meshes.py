@@ -1,0 +1,324 @@
+"""3D model clips: `.glb` files in the library's `models` folder, played in a grid cell like a clip.
+
+A slot holds one with the clip id `model:<name>`, where `<name>` is the file's name without `.glb` (lower case
+letters, digits, `-` and `_`, at most 58 characters, so the id fits the model's 64 character clip id). The models are
+made elsewhere (for example by an agent using a CAD tool such as Sculta) and only played here: Stage draws them live
+with the controls in `stage.effects.MODEL` (compositor `_model_draw`).
+
+`load_glb` reads binary glTF 2.0 with plain numpy: triangle primitives of every mesh in the default scene, through the
+node tree's transforms, with each material's base colour. It returns flat-shaded triangles (three vertices each, the
+face normal on each, or the file's own normals where it has them, for smooth curved surfaces) centred on their bounding box and scaled to fit a sphere of radius 1. Lines, points, textures,
+skins, morph targets and animations are ignored; compressed meshes (Draco, meshopt) and external buffers are refused
+with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
+"""
+import json
+import re
+import struct
+from collections import namedtuple
+from pathlib import Path
+
+import numpy as np
+
+PREFIX = "model:"
+EXT = ".glb"
+MAX_NAME = 58
+MAX_TRIANGLES = 2_000_000
+MAX_BYTES = 256 * 1024 * 1024
+_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,%d}" % (MAX_NAME - 1))
+
+_MAGIC, _JSON, _BIN = 0x46546C67, 0x4E4F534A, 0x004E4942
+_COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+_NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+_REFUSED = {"KHR_draco_mesh_compression": "Draco-compressed meshes",
+            "EXT_meshopt_compression": "meshopt-compressed meshes",
+            "KHR_meshopt_compression": "meshopt-compressed meshes"}
+
+# `uvs`: the file's own texture coordinates (TEXCOORD_0) per triangle corner, (0, 0) the picture's top-left; None
+# when no part of the model has any (a part without them gets zeros).
+Mesh = namedtuple("Mesh", "positions normals colors triangles uvs", defaults=(None,))
+
+
+class ModelError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- names
+
+def model_name(clip_id):
+    """"model:cube" -> "cube"; None for anything that is not a well-formed model id."""
+    if isinstance(clip_id, str) and clip_id.startswith(PREFIX) and _NAME.fullmatch(clip_id[len(PREFIX):]):
+        return clip_id[len(PREFIX):]
+    return None
+
+
+def model_id(name):
+    if not isinstance(name, str) or not _NAME.fullmatch(name):
+        raise ValueError(f"a model name is lower case letters, digits, - and _ (at most {MAX_NAME}): {name!r}")
+    return PREFIX + name
+
+
+def slug_of(filename):
+    """A model name from any file name: "Sacred Lattice (v2).GLB" -> "sacred-lattice-v2"."""
+    stem = Path(str(filename)).name
+    if stem.lower().endswith(EXT):
+        stem = stem[:-len(EXT)]
+    s = re.sub(r"[^a-z0-9_]+", "-", stem.lower()).strip("-_")[:MAX_NAME].strip("-_")
+    return s or "model"
+
+
+def clip_dict(clip_id):
+    """What the model's `slot_set` takes (`clip`). ValueError for a bad id."""
+    name = model_name(clip_id)
+    if name is None:
+        raise ValueError(f"not a model id: {clip_id!r}")
+    return dict(id=PREFIX + name, name=f"3D: {name}", beats=4, frames=1, fps=60)
+
+
+def path_of(models_dir, clip_id):
+    """The file a model id names inside `models_dir`, or None (bad id, no folder)."""
+    name = model_name(clip_id)
+    if name is None or models_dir is None:
+        return None
+    return Path(models_dir) / (name + EXT)
+
+
+def list_models(models_dir):
+    """`[{id, name, size}]` for the well-named `.glb` files in `models_dir`, by name. A missing folder lists nothing."""
+    out = []
+    try:
+        files = sorted(Path(models_dir).iterdir())
+    except OSError:
+        return out
+    for f in files:
+        if f.suffix != EXT or not f.is_file() or not _NAME.fullmatch(f.stem):
+            continue
+        try:
+            size = f.stat().st_size
+        except OSError:
+            continue
+        out.append(dict(id=PREFIX + f.stem, name=f.stem, size=size))
+    return out
+
+
+# ---------------------------------------------------------------- reading
+
+def _chunks(data):
+    if len(data) < 12 or struct.unpack_from("<I", data, 0)[0] != _MAGIC:
+        raise ModelError("not a .glb file (binary glTF)")
+    version, total = struct.unpack_from("<II", data, 4)
+    if version != 2:
+        raise ModelError(f"glTF version {version} is not supported (only version 2)")
+    if len(data) < 20:
+        raise ModelError("not a .glb file (it is empty after the header)")
+    total = min(total, len(data))
+    off, js, bin_ = 12, None, None
+    while off + 8 <= total:
+        clen, ctype = struct.unpack_from("<II", data, off)
+        body = data[off + 8: off + 8 + clen]
+        if len(body) != clen:
+            raise ModelError("the file is cut short")
+        if ctype == _JSON and js is None:
+            try:
+                js = json.loads(bytes(body).decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as ex:
+                raise ModelError(f"the file's description is not valid JSON: {ex}") from None
+        elif ctype == _BIN and bin_ is None:
+            bin_ = memoryview(body)
+        off += 8 + clen + (-clen % 4)
+    if not isinstance(js, dict):
+        raise ModelError("not a .glb file (no description chunk)")
+    return js, bin_
+
+
+def _accessor(js, bin_, i, want_type):
+    try:
+        a = js["accessors"][i]
+        if "sparse" in a:
+            raise ModelError("sparse accessors are not supported")
+        typ, comp, count = a["type"], a["componentType"], int(a["count"])
+        if count < 0 or count > MAX_TRIANGLES * 3:       # checked before anything the size of `count` is made
+            raise ModelError(f"the model has more than {MAX_TRIANGLES:,} triangles' worth of data in one part")
+        if typ != want_type and not (want_type == "SCALAR" and typ == "SCALAR"):
+            raise ModelError(f"expected {want_type} data, found {typ}")
+        if "bufferView" not in a:
+            return np.zeros((count, _NCOMP[typ]), _COMP[comp]) if typ != "SCALAR" else np.zeros(count, _COMP[comp])
+        v = js["bufferViews"][a["bufferView"]]
+        if v.get("buffer", 0) != 0 or bin_ is None:
+            raise ModelError("the model's data is in a separate file; only self-contained .glb files are supported")
+        dt = np.dtype(_COMP[comp]).newbyteorder("<")
+        n = _NCOMP[typ]
+        elem = dt.itemsize * n
+        stride = int(v.get("byteStride") or elem)
+        start = int(v.get("byteOffset", 0)) + int(a.get("byteOffset", 0))
+        vend = int(v.get("byteOffset", 0)) + int(v["byteLength"])
+        if count < 0 or stride < elem or start < 0 or vend > len(bin_):
+            raise ModelError("the model's data runs past the end of the file")
+        if count == 0:
+            return np.zeros((0, n) if n > 1 else 0, dt)
+        need = start + stride * (count - 1) + elem
+        if need > vend:
+            raise ModelError("the model's data runs past the end of the file")
+        raw = np.frombuffer(bin_, np.uint8, need - start, start)
+        if stride == elem:
+            out = raw.view(dt).reshape(count, n) if n > 1 else raw.view(dt)
+        else:
+            rows = np.lib.stride_tricks.as_strided(raw, (count, elem), (stride, 1))
+            out = np.ascontiguousarray(rows).view(dt).reshape(count, n)
+            if n == 1:
+                out = out[:, 0]
+        if a.get("normalized") and dt.kind in "iu":
+            out = out.astype(np.float32) / float(np.iinfo(dt).max)
+        return out
+    except ModelError:
+        raise
+    except (KeyError, IndexError, TypeError, ValueError) as ex:
+        raise ModelError(f"the model's data is broken ({type(ex).__name__}: {ex})") from None
+
+
+def _node_matrix(n):
+    if "matrix" in n:
+        m = np.asarray(n["matrix"], np.float64)
+        if m.shape != (16,):
+            raise ModelError("a node matrix is not 16 numbers")
+        return m.reshape(4, 4).T                      # glTF matrices are column-major
+    t = np.asarray(n.get("translation", (0, 0, 0)), np.float64)
+    x, y, z, w = np.asarray(n.get("rotation", (0, 0, 0, 1)), np.float64)
+    s = np.asarray(n.get("scale", (1, 1, 1)), np.float64)
+    r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                  [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    m = np.eye(4)
+    m[:3, :3] = r * s
+    m[:3, 3] = t
+    return m
+
+
+def _material_colour(js, prim):
+    try:
+        f = js["materials"][prim["material"]]["pbrMetallicRoughness"]["baseColorFactor"]
+        return np.clip(np.asarray(f[:3], np.float32), 0.0, 1.0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return np.ones(3, np.float32)
+
+
+def load_glb(src):
+    """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use."""
+    try:
+        return _load(src)
+    except ModelError:
+        raise
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, RecursionError, OverflowError) as ex:
+        raise ModelError(f"the model's description is broken ({type(ex).__name__})") from None
+
+
+def _load(src):
+    if isinstance(src, (bytes, bytearray, memoryview)):
+        data = memoryview(src)
+    else:
+        p = Path(src)
+        try:
+            if p.stat().st_size > MAX_BYTES:
+                raise ModelError(f"the file is larger than {MAX_BYTES // (1024 * 1024)} MB")
+            data = memoryview(p.read_bytes())
+        except OSError as ex:
+            raise ModelError(f"cannot read the file: {ex.strerror or ex}") from None
+    js, bin_ = _chunks(data)
+    exts = js.get("extensionsRequired") or ()
+    if not isinstance(exts, (list, tuple)):
+        raise ModelError("the model's description is broken (extensionsRequired)")
+    for ext in exts:
+        if ext in _REFUSED:
+            raise ModelError(f"{_REFUSED[ext]} are not supported: export the model without compression")
+    try:
+        scenes, nodes, meshes_ = js.get("scenes") or [], js.get("nodes") or [], js.get("meshes") or []
+        roots = scenes[js.get("scene", 0)]["nodes"] if scenes else [i for i in range(len(nodes))]
+    except (IndexError, KeyError, TypeError):
+        raise ModelError("the model's scene is broken") from None
+
+    tris, cols, vnorms, uvs, total = [], [], [], [], 0
+    stack, seen = [(int(r), np.eye(4)) for r in roots], 0
+    while stack:
+        ni, parent = stack.pop()
+        seen += 1
+        if seen > 100_000:
+            raise ModelError("the model's node tree is too deep or loops on itself")
+        try:
+            n = nodes[ni]
+        except (IndexError, TypeError):
+            raise ModelError("a node is missing") from None
+        m = parent @ _node_matrix(n)
+        for c in n.get("children") or ():
+            stack.append((int(c), m))
+        if "mesh" not in n:
+            continue
+        try:
+            prims = meshes_[n["mesh"]]["primitives"]
+        except (IndexError, KeyError, TypeError):
+            raise ModelError("a mesh is missing") from None
+        for prim in prims:
+            if prim.get("mode", 4) != 4:                  # lines, points, strips and fans are not drawn
+                continue
+            pos = _accessor(js, bin_, prim["attributes"]["POSITION"], "VEC3").astype(np.float64)
+            if "indices" in prim:
+                idx = _accessor(js, bin_, prim["indices"], "SCALAR").astype(np.int64)
+                if idx.size and (idx.min() < 0 or idx.max() >= len(pos)):
+                    raise ModelError("a triangle index points past the end of its vertices")
+            else:
+                idx = np.arange(len(pos))
+            idx = idx[: len(idx) - len(idx) % 3]
+            total += len(idx) // 3
+            if total > MAX_TRIANGLES:
+                raise ModelError(f"the model has more than {MAX_TRIANGLES:,} triangles")
+            p = pos @ m[:3, :3].T + m[:3, 3]
+            nv = None
+            if "NORMAL" in prim["attributes"]:            # the file's own normals: smooth where the model is curved
+                nv = _accessor(js, bin_, prim["attributes"]["NORMAL"], "VEC3").astype(np.float64)
+                if len(nv) != len(pos):
+                    nv = None
+                else:
+                    try:
+                        nv = nv @ np.linalg.inv(m[:3, :3])  # the inverse transpose, applied to row vectors
+                    except np.linalg.LinAlgError:
+                        nv = None
+            uv = None
+            if "TEXCOORD_0" in prim["attributes"]:        # for a skin mapped the model's own way
+                uv = _accessor(js, bin_, prim["attributes"]["TEXCOORD_0"], "VEC2").astype(np.float64)
+                if len(uv) != len(pos) or not np.isfinite(uv).all():
+                    uv = None
+            if np.linalg.det(m[:3, :3]) < 0:              # a mirroring transform flips the winding
+                idx = idx.reshape(-1, 3)[:, ::-1].reshape(-1)
+            tris.append(p[idx])
+            vnorms.append(nv[idx] if nv is not None else np.full((len(idx), 3), np.nan))
+            cols.append(np.broadcast_to(_material_colour(js, prim), (len(idx), 3)))
+            uvs.append(uv[idx] if uv is not None else None)
+    if not tris or total == 0:
+        raise ModelError("the model has no triangles to draw")
+    pos = np.concatenate(tris)
+    if not np.isfinite(pos).all():
+        raise ModelError("the model has vertices that are not numbers")
+    lo, hi = pos.min(0), pos.max(0)
+    pos = pos - (lo + hi) / 2.0
+    r = float(np.linalg.norm(pos, axis=1).max())
+    pos = pos / r if r > 1e-12 else pos
+    cols = np.concatenate(cols)
+    own = np.concatenate(vnorms)
+    uv = None
+    if any(u is not None for u in uvs):
+        uv = np.concatenate([u if u is not None else np.zeros((len(t_), 2)) for u, t_ in zip(uvs, tris)])
+    t = pos.reshape(-1, 3, 3)
+    fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    if np.einsum("ij,ij->i", fn, t[:, 0]).sum() < 0:      # a closed shape wound inside out: turn every face round
+        fn = -fn                                          # (the winding too: the renderer lights the side it faces)
+        order = np.arange(len(pos)).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+        pos, cols, own = pos[order], cols[order], own[order]
+        uv = uv[order] if uv is not None else None
+    ln = np.linalg.norm(fn, axis=1, keepdims=True)
+    fn = np.where(ln > 1e-20, fn / np.maximum(ln, 1e-30), np.array([0.0, 0.0, 1.0]))
+    normals = np.repeat(fn, 3, axis=0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        lo_ = np.linalg.norm(own, axis=1, keepdims=True)
+        own = own / lo_
+    good = np.isfinite(own).all(1) & (lo_[:, 0] > 1e-12)
+    normals[good] = own[good]
+    return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
+                None if uv is None else uv.astype(np.float32))

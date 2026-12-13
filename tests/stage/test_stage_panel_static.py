@@ -108,7 +108,8 @@ def contract_commands():
     later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
-             "sidechain_input", "slot_randomize_gen", "slot_gen_preset"}
+             "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
+             "slot_from_model", "slot_skin"}                # "3D model clips"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
@@ -5080,6 +5081,84 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.close()
 
 
+def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    rows = page.locator(".modellist .modelrow")
+    rows.first.wait_for()
+    assert rows.evaluate_all("(r) => r.map((x) => x.dataset.model)") == ["lattice", "temple"]
+    assert page.locator(".genlist .genrow").count() == 18                    # the generators are listed apart
+    cell_at(page, 3, 0).click()
+    n0 = len(mock.log)
+    page.locator('.modelrow[data-model="lattice"]').click()
+    assert wait_for(lambda: sent(mock, "slot_from_model", n0))
+    assert sent(mock, "slot_from_model", n0)[0] == {"cmd": "slot_from_model", "deck": 0, "layer": 3, "column": 0, "model": "lattice"}
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
+    tag = page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
+    assert tag.inner_text() == "3D"
+    page.wait_for_selector('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/edges"]', timeout=8000)
+    meta = gj(d["port"], "/api/meta")["model"]
+    assert page.locator(".p-clip .genbank .ctl[data-path]").count() == len(meta["params"])
+    assert "3D MODEL" in page.locator(".p-clip .genbank").inner_text()
+    assert page.locator(".p-clip .gen-presets").count() == 0                  # no factory presets for a model
+    n1 = len(mock.log)
+    page.locator('.p-clip .ctl[data-path="clip/0/3/0/gen/speed"] input[type=range]').fill("2")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "clip/0/3/0/gen/speed"])
+    # tap with a filled cell selected: it waits for the next tapped cell; and a drag onto a cell
+    n2 = len(mock.log)
+    page.locator('.modelrow[data-model="temple"]').click()
+    page.wait_for_selector('.modelrow[data-model="temple"].armed')
+    cell_at(page, 3, 1).click()
+    assert wait_for(lambda: [c for c in sent(mock, "slot_from_model", n2) if c["model"] == "temple" and c["column"] == 1])
+    n3 = len(mock.log)
+    drag_to(page.locator('.modelrow[data-model="lattice"]'), cell_at(page, 3, 3))
+    assert wait_for(lambda: [c for c in sent(mock, "slot_from_model", n3) if c["model"] == "lattice" and c["column"] == 3])
+    # an empty models folder says where the files go
+    mock.models = []
+    page.locator(".modelbox .btn", has_text="Refresh").click()
+    page.wait_for_function("document.querySelector('.modelbox .hint').textContent.includes('models folder')")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_3d_model_is_skinned_with_a_library_loop_and_the_skin_taken_off(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    page.locator(".modellist .modelrow").first.wait_for()
+    cell_at(page, 3, 0).click()
+    page.locator('.modelrow[data-model="lattice"]').click()
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
+    row = page.wait_for_selector(".p-clip .skinrow", timeout=8000)
+    assert "none" in row.inner_text()
+    # tap a loop in the Library (the selected cell is filled, so it waits), then Use the tapped loop
+    page.locator("#browser [role=tab]", has_text="Library").click()
+    card = page.locator(".lcard").first
+    card.wait_for()
+    card.click()
+    n0 = len(mock.log)
+    page.locator(".p-clip .skinrow .btn", has_text="Use the tapped loop").click()
+    assert wait_for(lambda: sent(mock, "slot_skin", n0))
+    got = sent(mock, "slot_skin", n0)[0]
+    assert got["deck"] == 0 and got["layer"] == 3 and got["column"] == 0 and isinstance(got["clip_id"], str)
+    assert wait_for(lambda: slot_of(mock, 3, 0).skin is not None)
+    page.wait_for_function("!document.querySelector('.p-clip .skinrow').textContent.includes('none')", timeout=8000)
+    # Clear takes it off
+    n1 = len(mock.log)
+    page.locator(".p-clip .skinrow .btn", has_text="Clear").click()
+    assert wait_for(lambda: sent(mock, "slot_skin", n1) and sent(mock, "slot_skin", n1)[0]["clip_id"] is None)
+    assert wait_for(lambda: slot_of(mock, 3, 0).skin is None)
+    # a drag from the Library onto the skin row
+    n2 = len(mock.log)
+    drag_to(card, page.locator(".p-clip .skinrow"))
+    assert wait_for(lambda: sent(mock, "slot_skin", n2))
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_depth_selection_controls_and_the_no_depth_map_note(browser, fresh):
     d = fresh()
     mock = d["mock"]
@@ -6341,3 +6420,11 @@ def test_browser_review_minor_fixes_darkness_and_full_show_fields(browser, fresh
     assert wait_for(lambda: sent(mock, "showpilot", n0))
     assert set(sent(mock, "showpilot", n0)[0]) == {"cmd", "on", "style"}, sent(mock, "showpilot", n0)
     page.close()
+
+
+def test_a_skin_change_follows_adjust_next_like_any_clip_option():
+    # slot_skin becomes a slot_opts in the engine, so under ADJUST: NEXT the panel must stamp it like slot_opts
+    api = (ROOT / "stage" / "panel" / "api.js").read_text("utf-8")
+    edits = re.search(r"const EDITS = new Set\(\[(.*?)\]\)", api, re.S).group(1)
+    names = set(re.findall(r"'(\w+)'", edits))
+    assert "slot_opts" in names and "slot_skin" in names
