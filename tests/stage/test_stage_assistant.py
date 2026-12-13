@@ -73,7 +73,16 @@ def test_manual_size(manual):
     # 24 KB until 2026-12-06; the 15 effects, 10 generators, 11 blends and the depth selection added that day need about 5 KB
     # more even with the compact effect lines (stage/assistant.py _fmt_group), so the limit is now 30 KB. It had crept to 30,008
     # bytes by 2026-12-09 (before the Full show's `showpilot` line), so the limit is now 31 KB
-    assert 3000 < len(manual.encode("utf-8")) < 32_000        # 31 KB until the scenes and the torus flight (31.4 KB)
+    # 2026-12-13: the 3D model fly-through controls need ~1 KB more; 34 KB (the wording stays whole, it is not cut to fit)
+    assert 3000 < len(manual.encode("utf-8")) < 34_000        # 31 KB until the scenes and the torus flight (31.4 KB)
+
+
+def test_manual_keeps_its_full_wording(manual):
+    for phrase in ("You help the operator: answer questions, propose changes, or make them", "column 3 is column 2",
+                   "Never add `adjust` or `g` fields (the program adds them)", "Plain text only, no markdown",
+                   "mix = how much of the effect is shown", "opacity = how visible", "replacing or emptying a clip that is playing",
+                   "Say so in `say` instead of trying them", "put a 3D model (a name from MODELS) into a grid cell"):
+        assert phrase in manual, phrase
 
 
 def test_manual_mentions_every_command_and_every_effect(manual):
@@ -1437,7 +1446,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 32_000                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes)
+    assert len(m) < 34_000                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):

@@ -93,7 +93,7 @@ def box(m):
 
 def test_the_new_controls_come_after_the_first_twelve_and_start_switched_off():
     names = [p.name for p in fx.MODEL["params"]]
-    assert tuple(names[12:]) == LOOKS + SKIN
+    assert tuple(names[12:12 + len(LOOKS + SKIN)]) == LOOKS + SKIN        # the fly-through controls follow (test_stage_models_fly)
     by = {p.name: p for p in fx.MODEL["params"]}
     for n in LOOKS:
         assert by[n].default == (1 if n == "copies" else 0), n

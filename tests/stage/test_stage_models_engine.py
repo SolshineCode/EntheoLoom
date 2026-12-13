@@ -282,3 +282,16 @@ def test_a_skin_on_a_playing_model_waits_in_next_until_go(env, models, skin_lib)
     assert nxt["slots"][0]["cell"] == [0, 0, 0] and nxt["slots"][0]["slot"]["skin"]["id"] == skin_lib
     send(env, dict(cmd="adjust_commit"))
     assert comp(env)["decks"][0]["slots"]["0:0"]["skin"]["id"] == skin_lib
+
+
+def test_randomize_leaves_the_fly_through_to_the_operator(env, models):
+    send(env, dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="cube"))
+    chosen = dict(fly=1, fly_speed=-3.0, axis=2, lane_x=0.4, lane_y=-0.3, look_x=0.2, look_y=-0.1, roll=0.25, fov=0.8,
+                  fog=0.7, gap=0.15)
+    for k, v in chosen.items():
+        send(env, dict(cmd="set", path=f"clip/0/0/0/gen/{k}", value=v))
+    for seed in range(20):
+        send(env, dict(cmd="slot_randomize_gen", deck=0, layer=0, column=0, seed=seed))
+        g = env.comp.slot(0, 0, 0).gen
+        for k, v in chosen.items():
+            assert g.base(k) == v, (seed, k)

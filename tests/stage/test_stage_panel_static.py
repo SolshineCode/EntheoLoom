@@ -5123,6 +5123,34 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     page.close()
 
 
+def test_browser_the_fly_through_controls_appear_with_a_switch_and_a_whole_number_axis(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    page.locator(".modellist .modelrow").first.wait_for()
+    cell_at(page, 3, 0).click()
+    page.locator('.modelrow[data-model="lattice"]').click()
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
+    page.wait_for_selector('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/edges"]', timeout=8000)
+    for n in ("fly", "fly_speed", "axis", "lane_x", "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap"):
+        assert page.locator(f'.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/{n}"]').count() == 1, n
+    fly = page.locator('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/fly"]')
+    assert fly.locator("button.toggle").count() == 1 and fly.locator("input[type=range]").count() == 0   # a switch
+    assert fly.locator("button.toggle").get_attribute("aria-pressed") == "false"
+    n0 = len(mock.log)
+    fly.locator("button.toggle").click()
+    assert wait_for(lambda: [c for c in sent(mock, "set", n0) if c["path"] == "clip/0/3/0/gen/fly" and c["value"] == 1])
+    assert fly.locator("button.toggle").get_attribute("aria-pressed") == "true"
+    axis = page.locator('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/axis"] input[type=range]')
+    assert axis.get_attribute("step") == "1" and axis.get_attribute("min") == "0" and axis.get_attribute("max") == "2"
+    n1 = len(mock.log)
+    axis.fill("2")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "clip/0/3/0/gen/axis" and c["value"] == 2])
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_a_3d_model_is_skinned_with_a_library_loop_and_the_skin_taken_off(browser, fresh):
     d = fresh()
     mock = d["mock"]

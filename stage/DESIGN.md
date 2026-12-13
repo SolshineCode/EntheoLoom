@@ -1962,3 +1962,54 @@ ready yet draws the plain model.
 - `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
   (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
 - `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.
+
+
+### Fly-through (2026-12-13)
+
+With `fly` on, a model is not seen from outside: the camera is inside it and flies along it, the model repeated end to end
+without end, for streets between buildings, tunnels and shafts. Eleven controls after `skin_scroll` in
+`stage.effects.MODEL` (append-only), all neutral when `fly` is off, so every existing look is pixel-identical (tested).
+
+- **Controls**: `fly` (switch); `fly_speed` (-8..8, default 1) model lengths per 4 beats, negative flies backwards,
+  integrated in the compositor state as `st["fly_pos"]` and wrapped mod 1; `axis` 0 Z (glTF forward), 1 X, 2 Y (up a
+  shaft); `lane_x`, `lane_y` (-1..1) the camera across the open corridor (below) as a fraction of its half width, clamped
+  to 0.9 of it; `look_x`, `look_y` (-1..1) yaw and pitch, 60 degrees at 1; `roll` (-1..1) bank, 180 degrees at 1; `fov`
+  (0..1, 0.5) 35 to 110 degrees vertical; `fog` (0..1, 0.5); `gap` (0..1) space between repeats as a fraction of the
+  segment. `wobble` sways the lane with the beat (0.4 half widths at 1). Ignored: `speed` (there is no default barrel roll: the
+  roll is `roll` alone, +-180 degrees, so a saw LFO on it is a seamless barrel roll), `tilt`, `size`, `rim` (inside a
+  street nearly every wall grazes, so rim would wash everything), and the shells (`xray`, `echo`, no second pass).
+  Fog is by distance along the way and the far plane and repeats cover it (and enough repeats behind the camera for
+  sideways looks). The near plane is computed from the camera's clearance to the corridor wall. Heavy models: copies
+  are cut before repeats go below 3 (with fewer than 3, none is kept behind the camera); the cut is listed in
+  `Models.stats()['issues']`.
+- **Open corridor and emissive**: on the loader thread each model gets `meshes.find_corridor` per axis (cached per
+  entry, recomputed on hot reload): the largest clear axis-aligned rectangle through the clear cell nearest the
+  centre. Lane 0,0 is its centre, +-1 its edges x 0.9. Nothing clear: the box middle is used and an issue is noted.
+  glTF `emissiveFactor` becomes per-vertex `glows`; with own colours on those parts are drawn unlit at full brightness
+  and feed the bloom.
+  Randomize and the Assistant's manual treat the fly controls like the skin: the operator's choice.
+- **Camera and repeats** (`models.fly_plan`, `fly_basis`, `fly_view`, `Models._fly`). The segment length is the model's
+  extent along the travel axis (box taken at upload) times (1 + gap). The mesh is drawn instanced at offsets
+  (k - frac(fly_pos)) x length for k from -1, so `fly_pos` 0 and 1 draw the same picture: the loop is seamless (tested:
+  a whole length later is pixel-equal, with gap, twist too). Repeat count: far plane / length + 3.5, at most 64,
+  and copies x repeats x triangles stays within `DRAW_TRIANGLES`. Far plane = `length` x (1.5 + 54 (1 - fog)^2),
+  never past what was drawn. Near plane 0.01 x length. The model is first turned into a travel frame (`fly_basis`, a
+  rotation, +Y is the way it flies), so twist, ripple and `copies` act about the travel axis: `twist` turns by distance
+  from the camera (a swirl that stays put while the walls stream by), `ripple` is a wave once per length that travels
+  with the beat, `copies` stands that many round the flight line (a kaleidoscopic tunnel; `spread` moves them off it).
+  The model's up is screen up for axes 0 and 1; for axis 2 the model's +Z is.
+- **Fog** is in the look pass (`fog_vis` in `MODEL_LOOK`, from the distance in the geo picture): colour and alpha both
+  fade to 0 at the far plane, so the layer below shows through; lines, rim, scan bands and bloom fade with it. Inside a
+  hollow mesh the faces seen are back faces: the surface shader already flips the normal, so they are lit like fronts.
+- **Depth edges**: the old test (relative jump of distance) floods slanted walls when distances run from 0.03 to 60. In
+  fly mode each pixel's own plane predicts its neighbour's distance (`z0 (n.r0) / (n.rn)`, r the view ray) and only a
+  step off that prediction is an edge; creases come from the normals as before. Orbit mode keeps its test.
+  `iridescence` and `scan` measure distance against the far plane in fly mode.
+- **Skins** are sampled in the model's own space at rest, so each repeat carries the same skin. In fly mode mappings 1
+  and 2 (sphere, cylinder) wrap about the travel axis, and the cylinder's length coordinate runs back and forth over
+  exactly one repeat (even whole `skin_scale`), so the walls of a tunnel meet themselves at the joints. The box mapping
+  is unchanged: it is seamless only when the skin's period divides the segment.
+- **Demo models**: `tools/make_demo_models.py <library>/models` writes `city_street.glb` (axis 0), `tunnel_ribs.glb`
+  (axis 0), `shaft.glb` (axis 2), pure numpy, one flat material colour per part. Each segment's two ends have the same
+  section and nothing pokes past them (tested), so the extent along the travel axis is the period. It is in the
+  export's file list (`tools/export_entheoloom.py`) so the release walkthrough can name it.

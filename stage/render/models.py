@@ -38,16 +38,25 @@ BLOOM_LEVELS = 4                             # halvings below the half-size ligh
 BLOOM_GAIN = 0.55
 FALLBACK_SAMPLE = ("vec4 stage_sample(sampler2DArray tex, vec2 uv, float frame, int format) {"
                    " return texture(tex, vec3(uv, floor(frame))); }")
-_ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"))
+_ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"), ("3f", "in_glow"))
 _SHAPE = ("explode", "shrink", "twist", "ripple", "spread", "xray", "echo")
 assert abs(_sh.MODEL_DIST - DIST) < 1e-9
 
 # What `draw` returns: the lit surface, the normal and distance, and (or None) the see-through shells and the bloom.
-Pics = namedtuple("Pics", "surf geo aura bloom")
+# `fly` is None in orbit mode, else (fog distance along the way, tan of half the field of view across, tan up, the way
+# it flies in camera space as a 3-tuple): what the look pass needs for the fog and the depth edges.
+Pics = namedtuple("Pics", "surf geo aura bloom fly", defaults=(None,))
+Plan = namedtuple("Plan", "length n far copies k0 notes")
+FLY_MAX_REPEATS = 64                         # most copies of the segment in a fly-through
+FLY_FOV = (35.0, 110.0)                      # degrees, `fov` 0 to 1 (vertical)
+FLY_LANE = 0.9                               # lane +-1 puts the camera this fraction of the corridor's half width off its middle
+FLY_AHEAD = (1.5, 54.0)                      # segments seen at fog 1 and at fog 0 (added to 1.5, shaped by (1 - fog)^2)
+FLY_YAW = math.radians(60.0)
+FLY_SWAY = 0.4                               # half widths of lane sway at wobble 1
 
 
-def perspective(aspect, near=0.05, far=50.0):
-    f = 1.0 / math.tan(FOV_Y / 2.0)
+def perspective(aspect, near=0.05, far=50.0, fov=FOV_Y):
+    f = 1.0 / math.tan(fov / 2.0)
     return np.array([[f / aspect, 0, 0, 0], [0, f, 0, 0],
                      [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)], [0, 0, -1, 0]], np.float32)
 
@@ -64,6 +73,156 @@ def model_view(turn, tilt, size):
     return m.astype(np.float32)
 
 
+def fly_frac(pos):
+    """The position along the segment, in [0, 1): whole lengths are the same picture, so the flight loops."""
+    f = float(pos) % 1.0
+    return 0.0 if f >= 1.0 else f
+
+
+def fly_fov(v):
+    lo, hi = FLY_FOV
+    return math.radians(lo + (hi - lo) * min(max(float(v), 0.0), 1.0))
+
+
+def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0):
+    """How the segment is repeated: Plan(length of one repeat, repeats drawn, fog distance along the way, copies round the
+    way, the first repeat's number k0 (0 or less), notes on what the triangle budget cut).
+
+    The repeats are drawn at offsets (k - frac) x length for k from k0, so every whole length is the same picture. `far`
+    is how far along the way (either direction) the fog has taken everything; the repeats cover it: ahead of the camera
+    out to `far`, and behind it as far as rays can go backward (`theta` is the largest angle between the view and the
+    way: past 90 degrees, rays go back; `lateral` is how far from the camera the model reaches across). copies x
+    repeats x triangles stays within DRAW_TRIANGLES: copies give way first, so at least three repeats are drawn where the
+    model allows; with fewer than three none is spent behind the camera."""
+    length = max(float(extent), 1.0e-3) * (1.0 + min(max(float(gap), 0.0), 1.0))
+    half = max(float(extent), 1.0e-3) / 2.0
+    tris = max(int(tris), 1)
+    budget = max(DRAW_TRIANGLES // tris, 1)                       # repeats x copies that fit
+    want = int(max(round(copies), 1))
+    cop = min(want, max(budget // 3, 1))
+    notes = []
+    if cop < want:
+        notes.append(f"fly: copies cut from {want} to {cop} (the model's triangles use up the {DRAW_TRIANGLES:,} budget)")
+    n_max = max(min(budget // cop, FLY_MAX_REPEATS), 1)
+    over = n_max < 2                                              # too heavy even for two: draw two anyway (a blink otherwise)
+    if over:
+        n_max = 2
+    reach = FLY_AHEAD[0] + (FLY_AHEAD[1] - FLY_AHEAD[0]) * (1.0 - min(max(float(fog), 0.0), 1.0)) ** 2
+    far = reach * length
+    theta = min(max(float(theta), 0.0), math.pi)
+
+    def behind(f):
+        if theta <= math.pi / 2.0:
+            b = 0.0
+        elif math.pi - theta < 1.0e-3:
+            b = f
+        else:
+            b = min(f, max(float(lateral), 0.0) / math.tan(math.pi - theta))
+        return max(1, int(math.ceil(b / length)))
+
+    def ahead(f):
+        return max(int(math.ceil((f - half) / length)), 0) + 2
+
+    nb = behind(far) if n_max >= 3 else 0
+    na = ahead(far)
+    if nb + na > n_max:                                           # the budget (or 64) is short: see less far
+        nb = min(nb, n_max // 3) if n_max >= 3 else 0             # at most a third behind the camera
+        na = n_max - nb
+        shorter = max((na - 2) * length + half, 0.5 * length)
+        if shorter < far:
+            why = (f"the {FLY_MAX_REPEATS}-repeat cap" if budget // cop >= FLY_MAX_REPEATS
+                   else f"only {n_max} repeats fit the triangle budget")
+            notes.append(f"fly: sight cut to {shorter / length:.1f} lengths ({why})")
+        far = min(far, shorter)
+    n = nb + na
+    if over:
+        notes.append(f"fly: over the triangle budget: the model is too heavy for {DRAW_TRIANGLES:,}, two repeats are drawn anyway")
+    elif n_max < 3:
+        notes.append(f"fly: only {n_max} repeats of the model fit the triangle budget")
+    return Plan(length, n, far, cop, -nb, tuple(notes))
+
+
+def fly_near(clear, cos_delta, length, radius=0.0, section=None):
+    """The near plane: a hundredth of a length, brought down so that the nearest wall (`clear` away from the camera)
+    is never cut: a wall point seen at the edge of the view, at angle delta from its axis, has depth of at least
+    clear x cos(delta). It is never smaller than a floor (a thousandth of the segment or of the section, but 1e-4 of the
+    model's `radius` at least), or a flat model would z-fight: a wall closer than that is cut instead."""
+    cap = 0.01 * float(length)
+    small = min(1.0e-3 * float(length), 1.0e-3 * float(section)) if section else 1.0e-3 * float(length)
+    floor = min(max(1.0e-4 * float(radius), small, 1.0e-6), cap)
+    return max(min(0.25 * float(clear) * float(cos_delta), cap), floor)
+
+
+def fly_basis(axis):
+    """The turn (3 x 3, det +1) from the model's axes to the travel frame, where the way it flies is +Y."""
+    if axis == 0:                            # Z: x' = x, y' = z, z' = -y
+        return np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], np.float64)
+    if axis == 1:                            # X: x' = y, y' = x, z' = -z
+        return np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1]], np.float64)
+    return np.eye(3)                         # Y: up a shaft
+
+
+def _turn(kind, a):
+    c, s = math.cos(a), math.sin(a)
+    if kind == "x":
+        return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    if kind == "y":
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def _fly_frame(axis):
+    b = fly_basis(axis)
+    up = b @ np.array([0.0, 1.0, 0.0] if axis != 2 else [0.0, 0.0, 1.0])
+    fwd = np.array([0.0, 1.0, 0.0])
+    right = np.cross(fwd, up)
+    return b, fwd, right, up
+
+
+def fly_section(lo, hi, corridor, coord):
+    """(middle, half size) in the model's own axes of the section the camera moves across: the open corridor when there
+    is one (`corridor` from meshes.find_corridor, corners on the two axes other than `coord`), else the model's box."""
+    lo, hi = np.asarray(lo, np.float64), np.asarray(hi, np.float64)
+    centre, half = (lo + hi) / 2.0, (hi - lo) / 2.0
+    if corridor is not None:
+        ci = [i for i in range(3) if i != coord]
+        (a0, b0), (a1, b1) = corridor
+        centre[ci[0]], centre[ci[1]] = (a0 + a1) / 2.0, (b0 + b1) / 2.0
+        half[ci[0]], half[ci[1]] = (a1 - a0) / 2.0, (b1 - b0) / 2.0
+    return centre, half
+
+
+def fly_clear(axis, centre, half, lane_x, lane_y):
+    """How far the camera is from the nearest edge of the section it moves across."""
+    b, fwd, right, up = _fly_frame(axis)
+    he = np.abs(b) @ np.asarray(half, np.float64)
+    hr, hu = float(np.abs(right) @ he), float(np.abs(up) @ he)
+    lx = min(abs(float(lane_x)), 1.0) * FLY_LANE
+    ly = min(abs(float(lane_y)), 1.0) * FLY_LANE
+    return min(hr * (1.0 - lx), hu * (1.0 - ly))
+
+
+def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll):
+    """The view matrix (4 x 4) of the camera inside the model, in the travel frame (+Y is the way it flies).
+    `centre` and `half` (model axes) are the middle and half size of the section the camera moves across (see
+    fly_section); lane_x / lane_y (-1..1) put the camera across it, 0.9 of the half size at +-1; look_x / look_y steer
+    (60 degrees at 1) and roll (-1..1) banks half a turn either way."""
+    b, fwd, right, up = _fly_frame(axis)
+    he = np.abs(b) @ np.asarray(half, np.float64)                  # half size of the section in the travel frame
+    mid = b @ np.asarray(centre, np.float64)
+    mid[1] = 0.0                                                   # the camera stays at the start of the way
+    base = np.array([right, up, -fwd])
+    lx = min(max(float(lane_x), -1.0), 1.0) * FLY_LANE
+    ly = min(max(float(lane_y), -1.0), 1.0) * FLY_LANE
+    pos = mid + right * lx * float(np.abs(right) @ he) + up * ly * float(np.abs(up) @ he)
+    rot = (_turn("z", float(roll) * math.pi) @ _turn("x", -float(look_y) * FLY_YAW)
+           @ _turn("y", float(look_x) * FLY_YAW) @ base)
+    m = np.eye(4)
+    m[:3, :3] = rot
+    m[:3, 3] = -rot @ pos
+    return m.astype(np.float32)
+
+
 class Models:
     def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None):
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
@@ -75,8 +234,10 @@ class Models:
         self._tgts = OrderedDict()               # size -> (size, surf tex, geo tex, depth, fbo): output and preview
         self._prog = None
         self._pool = None
+        self._cpool = None                       # the corridor searches (one at a time, apart from the loads)
         self._lock = threading.Lock()
         self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
+        self.notes = {}                          # (clip id, cell) -> what the fly-through had to cut (listed with the issues)
 
     # ---------------------------------------------------------------- loading
     def _compile(self, name, vertex, fragment):
@@ -179,15 +340,47 @@ class Models:
         uvs = getattr(mesh, "uvs", None)
         e["has_uv"] = uvs is not None and len(uvs) == len(pos)
         uv = np.asarray(uvs, np.float32) if e["has_uv"] else np.zeros((len(pos), 2), np.float32)
-        data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv]).astype(np.float32)
+        glows = getattr(mesh, "glows", None)
+        glow = np.asarray(glows, np.float32) if glows is not None and len(glows) == len(pos) else np.zeros((len(pos), 3), np.float32)
+        data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv, glow]).astype(np.float32)
+        self._stop_search(e)                                              # a reload: the old searches are about the old file
+        e["pos"], e["corr"], e["cancel"] = pos, {}, threading.Event()    # the corridors are found when first flown
         self._drop_gpu(e)
         prog = self._program()
         e["vbo"] = self.ctx.buffer(data.tobytes())
         e["vao"] = self._vao(prog, e["vbo"])
         e["vao_aura"] = self._vao(self._aprog, e["vbo"])
         e["n"] = len(data)
+        e["lo"], e["hi"] = pos.min(0).astype(np.float64), pos.max(0).astype(np.float64)    # its box, for the fly-through
         e["state"] = "ready"
         self.created["model_buffers"] += 3
+
+    @staticmethod
+    def _stop_search(e):
+        if e.get("cancel") is not None:
+            e["cancel"].set()
+        for fut in (e.get("corr") or {}).values():
+            fut.cancel()
+
+    def _corridor(self, e, coord):
+        """(corridor, state) for flying along model axis `coord`: the open corridor from meshes.find_corridor (found in the
+        background the first time it is flown, never while an orbit model is drawn), state "ready", "pending" (the box is
+        used meanwhile), "none" (nothing is clear) or "failed" (too slow, or it broke)."""
+        fut = e["corr"].get(coord)
+        if fut is None:
+            if self._cpool is None:
+                self._cpool = ThreadPoolExecutor(1, thread_name_prefix="stage-corridor")
+            cancel = e["cancel"]
+            fut = e["corr"][coord] = self._cpool.submit(_mesh.find_corridor, e["pos"], coord, cancel=cancel)
+        if not fut.done():
+            return None, "pending"
+        if fut.cancelled():
+            return None, "pending"
+        try:
+            c = fut.result()
+        except Exception:                                  # CorridorGaveUp, or anything else: the box does
+            return None, "failed"
+        return c, ("ready" if c is not None else "none")
 
     def _drop_gpu(self, e):
         for k in ("vao", "vao_aura", "vbo"):
@@ -201,6 +394,9 @@ class Models:
         while len(self._gpu) > KEEP and now - next(iter(self._gpu.values())).get("t_used", -math.inf) > 1.0:
             cid, e = self._gpu.popitem(last=False)
             self._drop_gpu(e)
+            self._stop_search(e)
+            for k in [k for k in self.notes if k[0] == cid]:
+                del self.notes[k]
             if e.get("fut") is not None:
                 e["fut"].cancel()
 
@@ -273,22 +469,34 @@ class Models:
         self._uni(prog, "copies", int(copies))
         self._uni(prog, "shell0", int(shell0))
 
-    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None):
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
         dict(handle, frame, fmt, alpha, shift): a clip to wrap onto the surface (alpha 0 opaque, 1 straight,
-        2 premultiplied; shift is the scroll so far, in pictures)."""
+        2 premultiplied; shift is the scroll so far, in pictures). With `fly` on (vals) the camera is inside the model
+        and flies along it: `fly_pos` is how far (in lengths, only its fraction counts), `turn` the barrel roll and
+        `wobble_angle` sways the lane; see `fly_plan` and `fly_view`."""
         e = self._entry(cid)
         if e is None:
             return None
         _, surf, geo, _, fbo = self._target(size)
         prog = self._program()
-        tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
-        mv = model_view(turn, tilt, vals.get("size", 1.0)).T.tobytes()
-        proj = perspective(size[0] / float(size[1])).T.tobytes()
         tris = max(e["n"] // 3, 1)
-        copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+        flying = vals.get("fly", 0.0) >= 0.5
+        info = None
+        if flying:
+            plan, info, mv, proj, instances = self._fly(cid, cell, e, vals, wobble_angle, size, fly_pos, tris)
+            copies = plan.copies
+        else:
+            tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
+            mv = model_view(turn, tilt, vals.get("size", 1.0)).T.tobytes()
+            proj = perspective(size[0] / float(size[1])).T.tobytes()
+            copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+            instances = copies
+        if not flying:
+            self.notes.pop((cid, cell), None)
+        self._uni(prog, "fly", 1 if flying else 0)
         self._shape(prog, vals, mv, proj, beat, copies, -1)
         self._uni(prog, "phase", 0.0)
         amt = float(vals.get("skin", 0.0)) if skin is not None else 0.0
@@ -307,12 +515,62 @@ class Models:
         ctx = self.ctx
         ctx.enable(moderngl.DEPTH_TEST)
         try:
-            e["vao"].render(moderngl.TRIANGLES, vertices=e["n"], instances=copies)
+            e["vao"].render(moderngl.TRIANGLES, vertices=e["n"], instances=instances)
         finally:
             ctx.disable(moderngl.DEPTH_TEST)
-        aura = self._aura(e, vals, mv, proj, beat, copies, size)
-        bloom = self._bloom(vals, beat, size, surf, geo, aura) if vals.get("glow", 0.0) > 0.0 else None
-        return Pics(surf, geo, aura, bloom)
+        aura = None if flying else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, info) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom, info)
+
+    def _fly(self, cid, cell, e, vals, wobble_angle, size, fly_pos, tris):
+        """The fly-through's camera and repeats: (Plan, (fog distance, tan across, tan up, the way in camera space), view
+        bytes, projection bytes, instances), with the program's fly uniforms written. `speed` does nothing here: the
+        barrel roll is `roll`."""
+        prog = self._prog
+        axis = int(min(max(round(vals.get("axis", 0)), 0), 2))
+        coord = (2, 0, 1)[axis]                                      # the model's own axis it flies along
+        lo, hi = e["lo"], e["hi"]
+        corridor, state = self._corridor(e, coord)
+        notes = []
+        if state == "pending":
+            notes.append("fly: finding the open corridor (the camera starts at the middle of the model's box meanwhile)")
+        elif state == "failed":
+            notes.append("fly: the open corridor search was stopped or took too long: the camera starts at the middle of the box")
+        elif state == "none":
+            notes.append("fly: no open corridor along that axis (the model is solid across): the camera starts at the middle of its box")
+        centre, half = fly_section(lo, hi, corridor, coord)
+        sway = wobble_angle / WOBBLE_MAX * FLY_SWAY
+        lane_x, lane_y = vals.get("lane_x", 0.0) + sway, vals.get("lane_y", 0.0)
+        look_x, look_y = vals.get("look_x", 0.0), vals.get("look_y", 0.0)
+        fov = fly_fov(vals.get("fov", 0.5))
+        aspect = size[0] / float(size[1])
+        t = math.tan(fov / 2.0)
+        delta = math.atan(math.hypot(t * aspect, t))                  # the corner of the view, off its axis
+        steer = math.hypot(min(max(look_x, -1.0), 1.0), min(max(look_y, -1.0), 1.0)) * FLY_YAW
+        ext = hi - lo
+        cross = [ext[i] for i in range(3) if i != coord]
+        lateral = float(math.hypot(cross[0], cross[1]))
+        plan = fly_plan(ext[coord], vals.get("gap", 0.0), vals.get("fog", 0.5), tris, max(round(vals.get("copies", 1)), 1),
+                        min(steer + delta, math.pi), lateral)
+        notes += plan.notes
+        if notes:
+            self.notes[(cid, cell)] = tuple(notes)
+        else:
+            self.notes.pop((cid, cell), None)
+        mv = fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, vals.get("roll", 0.0))
+        radius = float(np.linalg.norm(ext)) / 2.0
+        near = fly_near(fly_clear(axis, centre, half, lane_x, lane_y), math.cos(delta), plan.length, radius,
+                        float(min(cross)) if min(cross) > 0 else None)
+        proj = perspective(aspect, near, plan.far + lateral + 2.0 * near, fov)
+        ydir = mv[:3, :3] @ np.array([0.0, 1.0, 0.0])
+        prog["fly_b"].write(fly_basis(axis).T.astype(np.float32).tobytes())
+        self._uni(prog, "fly_len", float(plan.length))
+        self._uni(prog, "fly_off", float(fly_frac(fly_pos)))
+        self._uni(prog, "fly_k0", int(plan.k0))
+        self._uni(prog, "fly_y0", float(lo[coord]))
+        self._uni(prog, "fly_ylen", float(max(ext[coord], 1.0e-6)))
+        info = (float(plan.far), t * aspect, t, tuple(float(x) for x in ydir))
+        return plan, info, mv.T.tobytes(), proj.T.tobytes(), plan.copies * plan.n
 
     def _aura(self, e, vals, mv, proj, beat, copies, size):
         """The see-through shells: the model itself (`xray`) and the shells on their way out (`echo`)."""
@@ -335,7 +593,7 @@ class Models:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
         return tex
 
-    def _bloom(self, vals, beat, size, surf, geo, aura):
+    def _bloom(self, vals, beat, size, surf, geo, aura, fly=None):
         """The model's light (MODEL_NEON) at half size, halved BLOOM_LEVELS times, then each level added back into
         the one above it: a tight core with a wide, soft halo. Returns the half-size picture MODEL_MAIN adds."""
         fx, chain = self._passes(), self._bloom_targets(size)
@@ -344,6 +602,9 @@ class Models:
         self._uni(prog, "mbeat", float(beat))
         self._uni(prog, "has_aura", 1.0 if aura is not None else 0.0)
         self._uni(prog, "mres", (float(size[0]), float(size[1])))
+        self._uni(prog, "fly_far", fly[0] if fly else 0.0)
+        self._uni(prog, "fly_tan", (fly[1], fly[2]) if fly else (0.0, 0.0))
+        self._uni(prog, "fly_ydir", fly[3] if fly else (0.0, 0.0, 0.0))
         surf.use(2)
         geo.use(3)
         if aura is not None:
@@ -378,7 +639,8 @@ class Models:
     def stats(self):
         return dict(loaded=sum(1 for e in self._gpu.values() if e["vao"] is not None),
                     triangles=sum(e["n"] // 3 for e in self._gpu.values()),
-                    issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()])
+                    issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()]
+                    + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)])
 
     @staticmethod
     def _release_target(t):
@@ -394,6 +656,7 @@ class Models:
     def release(self):
         for e in self._gpu.values():
             self._drop_gpu(e)
+            self._stop_search(e)
             if e.get("fut") is not None:
                 e["fut"].cancel()
         self._gpu.clear()
@@ -413,3 +676,7 @@ class Models:
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
+        if self._cpool is not None:
+            self._cpool.shutdown(wait=False, cancel_futures=True)
+            self._cpool = None
+        self.notes.clear()

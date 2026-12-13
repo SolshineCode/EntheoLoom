@@ -64,6 +64,10 @@ A model cell that cannot be drawn stays empty on the output; the panel does not 
   only the rim draws. A model's own colours can be dark: switch **own colors** off. Layers above it may cover it.
 - **The skin does not show.** The skin is a library loop: it shows once that loop has loaded (a moment after it is
   set). **skin** at 0 hides it. Under ADJUST: NEXT a skin on a playing model waits for GO.
+- **Fly is on and you see a wall or nothing.** The camera is inside the model: it needs a hollow one, such as a street
+  or a tunnel, flown along the right **axis** (0 Z, 1 X, 2 Y). The demo models come from
+  `python tools/make_demo_models.py library/models`. **fog** at 1 hides everything but what is close; lower it to see
+  further. A visible seam as you fly means the model's two ends do not match.
 
 ## Only one of two clips shows
 
