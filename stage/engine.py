@@ -971,8 +971,9 @@ class Engine(TimelineMixin, LooksMixin):
                 val = round(rng.uniform(0.3, 1.0), 3)
             elif model and p.name == "own_colors":
                 val = 0
-            elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll"):
-                continue                                  # the skin is the operator's choice: Randomize leaves it
+            elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
+                                      "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap"):
+                continue                                  # the skin and the fly-through are the operator's choice: Randomize leaves them
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
             elif model and p.name in ("twist", "xray"):

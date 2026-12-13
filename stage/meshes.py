@@ -12,6 +12,7 @@ skins, morph targets and animations are ignored; compressed meshes (Draco, mesho
 with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
 """
 import json
+import time
 import re
 import struct
 from collections import namedtuple
@@ -35,7 +36,9 @@ _REFUSED = {"KHR_draco_mesh_compression": "Draco-compressed meshes",
 
 # `uvs`: the file's own texture coordinates (TEXCOORD_0) per triangle corner, (0, 0) the picture's top-left; None
 # when no part of the model has any (a part without them gets zeros).
-Mesh = namedtuple("Mesh", "positions normals colors triangles uvs", defaults=(None,))
+# `glows`: per triangle corner the material's emissiveFactor (rgb 0..1), None when no part of the model glows.
+Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows", defaults=(None, None))
+CORRIDOR_GRID = 64                  # cells across each side of the section when looking for the open corridor
 
 
 class ModelError(ValueError):
@@ -201,6 +204,174 @@ def _material_colour(js, prim):
         return np.ones(3, np.float32)
 
 
+def _material_emissive(js, prim):
+    """The primitive's material emissiveFactor as rgb in 0..1; zeros when it has none or it is malformed."""
+    try:
+        mat = js["materials"][prim["material"]]
+        if mat.get("emissiveTexture") is not None:       # the factor tints a texture we do not sample: flat white otherwise
+            return np.zeros(3, np.float32)
+        f = np.asarray(mat["emissiveFactor"], np.float64)
+        if f.shape != (3,) or not np.isfinite(f).all():
+            return np.zeros(3, np.float32)
+        return np.clip(f, 0.0, 1.0).astype(np.float32)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return np.zeros(3, np.float32)
+
+
+class CorridorGaveUp(Exception):
+    """The corridor search was cancelled (the model was evicted or reloaded) or ran past its time limit."""
+
+
+CORRIDOR_CHUNK = 400_000                     # (triangle, cell) pairs per step: about 8 arrays of 8 bytes, 25 MB at most
+CORRIDOR_SECONDS = 2.0
+
+
+def coverage(positions, axis, grid=CORRIDOR_GRID, cancel=None, deadline=CORRIDOR_SECONDS):
+    """(grid x grid bool) the cells of the section across `axis` that a ray along it can meet a triangle in.
+
+    A ray along the axis meets a triangle exactly where it lies inside the triangle's projection onto the section, so a
+    cell is blocked when a triangle's projection overlaps it (an exact test, edge normals of the projection against the
+    square: a projection that is a line, a wall seen edge on, blocks the cells the line passes through). Each triangle is
+    tested only over the cells of its own box, in chunks, so the cost is the triangles plus the cells they cover; a cell
+    already blocked ends no work early but the search ends as soon as the whole section is covered. `cancel` (an Event)
+    and `deadline` (seconds) are checked between chunks: CorridorGaveUp."""
+    pos = np.asarray(positions, np.float64).reshape(-1, 3, 3)
+    ci = [i for i in range(3) if i != axis]
+    q = pos[:, :, ci]
+    if len(q) == 0 or not np.isfinite(q).all():
+        return np.zeros((grid, grid), bool)
+    lo, hi = q.reshape(-1, 2).min(0), q.reshape(-1, 2).max(0)
+    size = hi - lo
+    if not (size > 1e-9).all():
+        return np.ones((grid, grid), bool)
+    q = (q - lo) / (size / grid)                              # cell units: cell (i, j) is [i, i+1) x [j, j+1)
+    c0 = np.clip(np.floor(q.min(1)), 0, grid - 1).astype(np.int64)
+    c1 = np.clip(np.floor(q.max(1)), 0, grid - 1).astype(np.int64)
+    wh = c1 - c0 + 1                                          # cells across and up of each triangle's box
+    key = np.ceil(np.log2(wh)).astype(np.int64)               # box padded to a power of two: at most 4 x waste
+    order = np.lexsort((key[:, 1], key[:, 0], wh[:, 0] * wh[:, 1]))
+    blocked = np.zeros((grid, grid), bool)
+    t_end = None if deadline is None else time.monotonic() + float(deadline)
+    k = 0
+    n = len(order)
+    while k < n:
+        if (cancel is not None and cancel.is_set()) or (t_end is not None and time.monotonic() > t_end):
+            raise CorridorGaveUp("the corridor search was stopped")
+        kk = key[order[k]]
+        cap = max(CORRIDOR_CHUNK // int((1 << kk[0]) * (1 << kk[1])), 1)
+        idx = order[k:k + cap]
+        same = (key[idx] == kk).all(1)                        # a chunk is one padded shape: stop at the first change
+        if not same.all():
+            idx = idx[: int(np.argmin(same))]
+        k += len(idx)
+        sat = np.zeros((grid + 1, grid + 1), np.int64)        # triangles whose whole box is already blocked add nothing
+        sat[1:, 1:] = blocked.cumsum(0).cumsum(1)
+        x0, y0, x1, y1 = c0[idx, 0], c0[idx, 1], c1[idx, 0] + 1, c1[idx, 1] + 1
+        full = sat[x1, y1] - sat[x0, y1] - sat[x1, y0] + sat[x0, y0] == (x1 - x0) * (y1 - y0)
+        if full.any():
+            idx = idx[~full]
+            if not len(idx):
+                continue
+        W, H = 1 << int(kk[0]), 1 << int(kk[1])
+        t = q[idx]                                            # (m, 3, 2)
+        ii = c0[idx, 0][:, None] + np.arange(W)[None, :]      # (m, W) cell columns
+        jj = c0[idx, 1][:, None] + np.arange(H)[None, :]
+        cx = (ii + 0.5)[:, :, None]                           # centres, (m, W, 1) and (m, 1, H)
+        cy = (jj + 0.5)[:, None, :]
+        ok = (ii <= c1[idx, 0][:, None])[:, :, None] & (jj <= c1[idx, 1][:, None])[:, None, :]
+        ok &= (ii < grid)[:, :, None] & (jj < grid)[:, None, :]
+        area = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1]))
+        flat = np.abs(area) < 1e-12                           # edge on: only the line it makes
+        sgn = np.where(area < 0, -1.0, 1.0)
+        for e in range(3):
+            p, r = t[:, e], t[:, (e + 1) % 3]
+            dx, dy = (r[:, 0] - p[:, 0]) * sgn, (r[:, 1] - p[:, 1]) * sgn
+            nx, ny = dy, -dx                                  # outward normal of a counter-clockwise triangle
+            rad = 0.5 * (np.abs(nx) + np.abs(ny)) + 1e-9
+            dist = nx[:, None, None] * (cx - p[:, 0][:, None, None]) + ny[:, None, None] * (cy - p[:, 1][:, None, None])
+            ok &= dist <= rad[:, None, None]
+        if flat.any():                                        # a flat triangle's inside is the line along its long edge
+            ok[flat] = _flat_hits(t[flat], cx[flat], cy[flat], ii[flat], jj[flat], grid) & (ok[flat] | True)
+        mi, mx, my = np.nonzero(ok)
+        blocked[ii[mi, mx], jj[mi, my]] = True
+        if blocked.all():
+            break
+    return blocked
+
+
+def _flat_hits(t, cx, cy, ii, jj, grid):
+    """(m, W, H) which cells the line through a flat triangle's three points touches: the cells within half a cell
+    (in the normal's metric) of the long edge's line and inside the triangle's box."""
+    d = np.stack([t[:, 1] - t[:, 0], t[:, 2] - t[:, 1], t[:, 0] - t[:, 2]], 1)
+    start = np.stack([t[:, 0], t[:, 1], t[:, 2]], 1)
+    k = np.argmax(np.linalg.norm(d, axis=2), axis=1)
+    m = np.arange(len(t))
+    dv, p = d[m, k], start[m, k]
+    nx, ny = dv[:, 1], -dv[:, 0]
+    rad = 0.5 * (np.abs(nx) + np.abs(ny)) + 1e-9
+    dist = nx[:, None, None] * (cx - p[:, 0][:, None, None]) + ny[:, None, None] * (cy - p[:, 1][:, None, None])
+    ok = np.abs(dist) <= rad[:, None, None]
+    # along the line: the cell's centre must be within the segment's extent widened by the cell's radius
+    lo, hi = t.min(1) - 0.5, t.max(1) + 0.5
+    ok &= (cx >= lo[:, 0][:, None, None]) & (cx <= hi[:, 0][:, None, None])
+    ok &= (cy >= lo[:, 1][:, None, None]) & (cy <= hi[:, 1][:, None, None])
+    ok &= (ii < grid)[:, :, None] & (jj < grid)[:, None, :]
+    return ok
+
+
+def find_corridor(positions, axis, grid=CORRIDOR_GRID, cancel=None, deadline=CORRIDOR_SECONDS):
+    """The open corridor of a segment flown along model axis `axis` (0 x, 1 y, 2 z): the largest axis-aligned rectangle
+    across the section that a ray travelling along the axis passes through without meeting a triangle, among those
+    holding the clear cell nearest the middle of the section. Returns ((a0, b0), (a1, b1)), the corners on the two other
+    axes in order, in the same units as `positions`; None when nothing is clear (a solid block). `cancel` and `deadline`
+    as in `coverage`: CorridorGaveUp."""
+    pos = np.asarray(positions, np.float64).reshape(-1, 3, 3)
+    ci = [i for i in range(3) if i != axis]
+    p2 = pos[:, :, ci]
+    lo, hi = p2.reshape(-1, 2).min(0), p2.reshape(-1, 2).max(0)
+    size = hi - lo
+    if len(pos) == 0 or not (size > 1e-9).all() or not np.isfinite(size).all():
+        return None
+    cell = size / grid
+    blocked = coverage(pos, axis, grid, cancel, deadline)
+    clear = ~blocked
+    if not clear.any():
+        return None
+    gx, gy = np.nonzero(clear)
+    mid = grid / 2.0
+    d = ((gx + 0.5 - mid) * cell[0]) ** 2 + ((gy + 0.5 - mid) * cell[1]) ** 2
+    k = int(np.argmin(d))
+    cx, cy = int(gx[k]), int(gy[k])
+    up, dn = np.zeros(grid, np.int64), np.zeros(grid, np.int64)
+    for x in range(grid):
+        if clear[x, cy]:
+            y = cy + 1
+            while y < grid and clear[x, y]:
+                y += 1
+            up[x] = y - cy - 1
+            y = cy - 1
+            while y >= 0 and clear[x, y]:
+                y -= 1
+            dn[x] = cy - y - 1
+    best, rect = -1.0, None
+    x0 = cx
+    while x0 >= 0 and clear[x0, cy]:
+        mu, md = up[x0], dn[x0]
+        x1 = x0
+        while x1 < grid and clear[x1, cy]:
+            if x1 >= cx:
+                mu, md = min(mu, up[x0:x1 + 1].min()), min(md, dn[x0:x1 + 1].min())
+                area = (x1 - x0 + 1) * cell[0] * (mu + md + 1) * cell[1]
+                if area > best:
+                    best, rect = area, (x0, x1, cy - md, cy + mu)
+            x1 += 1
+        x0 -= 1
+    x0, x1, y0, y1 = rect
+    a = lo + np.array([x0, y0]) * cell
+    b = lo + np.array([x1 + 1, y1 + 1]) * cell
+    return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
+
+
 def load_glb(src):
     """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use."""
     try:
@@ -235,7 +406,7 @@ def _load(src):
     except (IndexError, KeyError, TypeError):
         raise ModelError("the model's scene is broken") from None
 
-    tris, cols, vnorms, uvs, total = [], [], [], [], 0
+    tris, cols, vnorms, uvs, glows, total = [], [], [], [], [], 0
     stack, seen = [(int(r), np.eye(4)) for r in roots], 0
     while stack:
         ni, parent = stack.pop()
@@ -290,6 +461,7 @@ def _load(src):
             tris.append(p[idx])
             vnorms.append(nv[idx] if nv is not None else np.full((len(idx), 3), np.nan))
             cols.append(np.broadcast_to(_material_colour(js, prim), (len(idx), 3)))
+            glows.append(np.broadcast_to(_material_emissive(js, prim), (len(idx), 3)))
             uvs.append(uv[idx] if uv is not None else None)
     if not tris or total == 0:
         raise ModelError("the model has no triangles to draw")
@@ -301,6 +473,7 @@ def _load(src):
     r = float(np.linalg.norm(pos, axis=1).max())
     pos = pos / r if r > 1e-12 else pos
     cols = np.concatenate(cols)
+    glow = np.concatenate(glows)
     own = np.concatenate(vnorms)
     uv = None
     if any(u is not None for u in uvs):
@@ -310,7 +483,7 @@ def _load(src):
     if np.einsum("ij,ij->i", fn, t[:, 0]).sum() < 0:      # a closed shape wound inside out: turn every face round
         fn = -fn                                          # (the winding too: the renderer lights the side it faces)
         order = np.arange(len(pos)).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
-        pos, cols, own = pos[order], cols[order], own[order]
+        pos, cols, own, glow = pos[order], cols[order], own[order], glow[order]
         uv = uv[order] if uv is not None else None
     ln = np.linalg.norm(fn, axis=1, keepdims=True)
     fn = np.where(ln > 1e-20, fn / np.maximum(ln, 1e-30), np.array([0.0, 0.0, 1.0]))
@@ -321,4 +494,4 @@ def _load(src):
     good = np.isfinite(own).all(1) & (lo_[:, 0] > 1e-12)
     normals[good] = own[good]
     return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
-                None if uv is None else uv.astype(np.float32))
+                None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None)

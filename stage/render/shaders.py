@@ -1940,11 +1940,18 @@ in vec3 in_nrm;
 in vec3 in_col;
 in vec3 in_ctr;                                // the middle of this vertex's triangle
 in vec2 in_uv;
+in vec3 in_glow;                               // the material's emissive colour (0: it does not glow)
 uniform mat4 mv;
 uniform mat4 proj;
 uniform float u_explode, u_shrink, u_twist, u_ripple, u_spread, u_xray, u_echo, mbeat;
 uniform int copies;                            // how many stand round the upright axis (1: just the model)
 uniform int shell0;                            // -1: the surface. 0: shells from the xray shell on. 1: echo shells only
+uniform int fly;                               // 1: the fly-through (below): the camera is inside the model
+uniform mat3 fly_b;                            // the model's axes into the travel frame, where +Y is the way it flies
+uniform float fly_len, fly_off;                // the length of one repeat; the part of a length flown so far
+uniform int fly_k0;                            // the number of the first repeat (0 or less: those behind the camera)
+out vec3 v_objt;
+out vec3 v_glow;
 out vec3 v_nrm;
 out vec3 v_col;
 out vec3 v_wn;
@@ -1966,9 +1973,16 @@ vec3 turn_about(vec3 v, vec3 k, float a) {     // Rodrigues' rotation of v about
 }
 vec2 turn2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 void main() {
-    vec3 p = in_pos, n = in_nrm;
+    vec3 p = in_pos, n = in_nrm, c0 = in_ctr;
+    v_objt = in_pos;
+    if (fly != 0) {                            // work in the travel frame: the way it flies is the upright axis
+        p = fly_b * p;
+        n = fly_b * n;
+        c0 = fly_b * c0;
+        v_objt = p;
+    }
     if (u_shrink > 0.0 || u_explode > 0.0) {
-        vec3 c = in_ctr;
+        vec3 c = c0;
         vec3 h = hash33(c * 7.31 + 0.5);
         vec3 r = (p - c) * (1.0 - 0.85 * u_shrink);
         float lc = length(c);
@@ -1981,24 +1995,27 @@ void main() {
         }
         p = c + r + dir * (u_explode * (0.35 + 0.9 * h.x) * 1.2);
     }
-    if (u_ripple > 0.0) {                      // a bulge travelling up the model, one wave every two beats
-        float w = TAU * (1.25 * p.y - 0.5 * mbeat);
-        p.xz *= 1.0 + 0.28 * u_ripple * sin(w);
-        p.y += 0.05 * u_ripple * cos(w);
+    if (fly != 0) {                            // this repeat's place along the way; one behind the camera comes first
+        p.y += (float(gl_InstanceID / max(copies, 1) + fly_k0) - fly_off) * fly_len;
     }
-    if (u_twist != 0.0) {
-        float a = u_twist * PI * p.y;
+    if (u_ripple > 0.0) {                      // a bulge travelling up the model, one wave every two beats
+        float w = fly != 0 ? TAU * (p.y / fly_len - 0.5 * mbeat) : TAU * (1.25 * p.y - 0.5 * mbeat);
+        p.xz *= 1.0 + 0.28 * u_ripple * sin(w);
+        if (fly == 0) p.y += 0.05 * u_ripple * cos(w);
+    }
+    if (u_twist != 0.0) {                      // by the distance along the way from the camera, so the flight loops
+        float a = u_twist * PI * (fly != 0 ? p.y / (4.0 * fly_len) : p.y);
         p.xz = turn2(p.xz, a);
         n.xz = turn2(n.xz, a);
     }
     int ci = gl_InstanceID % max(copies, 1);
     float fit = 1.0;
-    if (copies > 1) {
+    if (copies > 1) {                          // round the upright axis, or in a fly-through round the way it flies
         float a = TAU * float(ci) / float(copies);
         p.x += u_spread;
         p.xz = turn2(p.xz, a);
         n.xz = turn2(n.xz, a);
-        fit = 1.0 / (1.0 + u_spread);          // the ring still fits the frame
+        fit = fly != 0 ? 1.0 : 1.0 / (1.0 + u_spread);   // the ring still fits the frame
     }
     v_w = 1.0;
     v_t = 0.0;
@@ -2018,6 +2035,7 @@ void main() {
     v_obj = in_pos;
     v_uv = in_uv;
     v_col = in_col;
+    v_glow = in_glow;
     v_dist = -q.z;
     gl_Position = proj * q;
 }
@@ -2030,6 +2048,8 @@ in vec3 v_nrm;
 in vec3 v_col;
 in vec3 v_wn;
 in vec3 v_obj;
+in vec3 v_objt;                               // v_obj in the travel frame (a fly-through), else the same
+in vec3 v_glow;                               // emissive colour of the material (own colours on: drawn unlit)
 in vec2 v_uv;
 in float v_dist;
 layout(location = 0) out vec4 surf;
@@ -2039,6 +2059,8 @@ uniform sampler2DArray skin_tex;              // the skin clip (stage.render.mod
 uniform float skin_amt;                       // the `skin` control, 0 when there is no skin to show
 uniform float skin_frame, skin_shift, u_skin_scale;
 uniform int skin_fmt, skin_map, skin_alpha;   // skin_alpha 0: opaque, 1: straight alpha, 2: premultiplied
+uniform int fly;                              // 1: a fly-through: the sphere and cylinder wrap about the way it flies
+uniform float fly_y0, fly_ylen;               // where a repeat starts along it, and its length
 const float PI = 3.14159265358979;
 const float TAU = 6.28318530717959;
 vec3 hsv2rgb(vec3 c) {
@@ -2053,8 +2075,12 @@ vec4 skin_colour(vec3 p, vec3 wn) {
     float k = u_skin_scale;
     if (skin_map == 3) return stage_sample(skin_tex, fract(v_uv * k + vec2(skin_shift, 0.0)), skin_frame, skin_fmt);
     if (skin_map == 1 || skin_map == 2) {      // round the upright axis: an even number of copies, so the ends meet
-        float u = (atan(p.z, p.x) / TAU + 0.5) * max(1.0, floor(k + 0.5)) * 2.0 + skin_shift;
-        float v = skin_map == 1 ? acos(clamp(p.y / max(length(p), 1.0e-6), -1.0, 1.0)) / PI : 0.5 - 0.5 * p.y;
+        vec3 a = fly != 0 ? v_objt : p;        // a fly-through: round the way it flies
+        float u = (atan(a.z, a.x) / TAU + 0.5) * max(1.0, floor(k + 0.5)) * 2.0 + skin_shift;
+        if (fly != 0 && skin_map == 2) {       // along the way: back and forth over one repeat, so the repeats join
+            return skin_at(vec2(u, (a.y - fly_y0) / max(fly_ylen, 1.0e-6) * 2.0 * max(1.0, floor(k + 0.5))));
+        }
+        float v = skin_map == 1 ? acos(clamp(a.y / max(length(a), 1.0e-6), -1.0, 1.0)) / PI : 0.5 - 0.5 * a.y;
         return skin_at(vec2(u, (v - 0.5) * k + 0.5));
     }
     vec3 w = pow(abs(wn), vec3(4.0));          // the box: each face takes the projection it faces most, blended
@@ -2081,7 +2107,8 @@ void main() {
     }
     vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
     float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
-    surf = vec4(c * lit, 1.0);
+    float em = (u_own_colors > 0.5 && max(v_glow.r, max(v_glow.g, v_glow.b)) > 0.0) ? 1.0 : 0.0;
+    surf = vec4(mix(c * lit, v_glow, em), em);   // alpha: how emissive this pixel is (0 plain); the look pass blooms it
     geo = vec4(n, v_dist);
 }
 """
@@ -2116,6 +2143,17 @@ uniform sampler2D aux4;                       // unit 4: the see-through shells 
 uniform float u_fill, u_edges, u_width, u_rim, u_hue, u_saturation;
 uniform float u_size, u_iridescence, u_scan, mbeat, has_aura;
 uniform vec2 mres;                            // the size of the model's pictures in pixels
+uniform float fly_far;                        // a fly-through: where the fog has taken everything (0: not flying)
+uniform vec2 fly_tan;                         // and the tangent of half the view's angle across and up
+uniform vec3 fly_ydir;                        // the way it flies, in camera space
+// Fog in a fly-through, by the distance along the way (ahead or behind) of the surface seen at t, at view depth z:
+// fully visible near, gone at the far distance, smooth between. 1 when not flying.
+float fog_vis(vec2 t, float z) {
+    if (fly_far <= 0.0) return 1.0;
+    float along = abs(z * dot(fly_ydir, vec3((2.0 * t - 1.0) * fly_tan, -1.0)));
+    float s = 1.0 - smoothstep(0.08 * fly_far, fly_far, along);
+    return s * s;
+}
 // Light that has been added up (shells, bloom) brought back under 1 without changing its colour: about the same
 // while it is dim, then levelling off, so a pile of it never burns out to white.
 vec4 soft_light(vec4 c) {
@@ -2126,15 +2164,31 @@ vec4 soft_light(vec4 c) {
 float edge_at(vec2 t, vec4 g0) {
     float e = 0.0;
     vec2 px = u_width / mres;
+    vec3 n0 = normalize(g0.xyz + vec3(0.0, 0.0, 1.0e-6));
+    vec3 r0 = vec3((2.0 * t - 1.0) * fly_tan, -1.0);              // the view ray through this pixel (a fly-through)
+    float d0 = dot(n0, r0);
     for (int i = 0; i < 8; i++) {
         float a = float(i) * (TAU / 8.0);
-        vec4 g = texture(aux3, t + vec2(cos(a), sin(a)) * px);
+        vec2 tt = t + vec2(cos(a), sin(a)) * px;
+        vec4 g = texture(aux3, tt);
         bool h0 = g0.w > 0.0, h1 = g.w > 0.0;
-        if (h0 != h1) { e = 1.0; break; }                         // the silhouette
+        if (h0 != h1) {                                           // the silhouette
+            if (fly_far <= 0.0) { e = 1.0; break; }
+            e = max(e, h0 ? fog_vis(t, g0.w) : fog_vis(tt, g.w));
+            continue;
+        }
         if (!h0) continue;
         float crease = smoothstep(0.12, 0.3, 1.0 - dot(normalize(g0.xyz), normalize(g.xyz)));
         float step_ = smoothstep(0.04, 0.1, abs(g.w - g0.w) / max(min(g.w, g0.w), 1.0e-3));
-        e = max(e, max(crease, step_));
+        if (fly_far > 0.0) {      // distances span a huge range and walls run away at a slant: where would this
+            step_ = 0.0;          // pixel's own plane put the neighbour? Only a step off that is an edge.
+            float dn = dot(n0, vec3((2.0 * tt - 1.0) * fly_tan, -1.0));
+            if (d0 * dn > 0.0 && abs(d0) > 0.06 && abs(dn) > 0.06) {
+                float pred = g0.w * d0 / dn;
+                step_ = smoothstep(0.04, 0.12, abs(g.w - pred) / max(pred, 1.0e-3));
+            }
+        }
+        e = max(e, max(crease, step_) * fog_vis(t, g0.w));
     }
     return e;
 }
@@ -2146,20 +2200,23 @@ vec4 model_px(vec2 t, out vec3 neon) {
     vec3 tint = hsv2rgb(vec3(u_hue, u_saturation, 1.0));
     float e = u_edges > 0.0 ? edge_at(t, g) * u_edges : 0.0;
     vec3 nv = normalize(g.xyz + vec3(0.0, 0.0, 1.0e-6));
-    float rim = inside * u_rim * pow(1.0 - clamp(abs(nv.z), 0.0, 1.0), 2.5);
+    float vis = inside > 0.0 ? fog_vis(t, g.w) : 1.0;
+    // Inside a street or a tunnel nearly every wall is grazing: no rim there (it would wash everything in the hue).
+    float rim = fly_far > 0.0 ? 0.0 : inside * u_rim * pow(1.0 - clamp(abs(nv.z), 0.0, 1.0), 2.5) * vis;
     if (u_iridescence > 0.0 && inside > 0.0) {                    // thin-film colours: by the angle the surface is seen at
-        float x = u_hue + 1.6 * (1.0 - abs(nv.z)) + 0.45 * nv.x + 0.3 * nv.y + 0.5 * (g.w - MODEL_DIST);
+        float x = u_hue + 1.6 * (1.0 - abs(nv.z)) + 0.45 * nv.x + 0.3 * nv.y + 0.5 * (fly_far > 0.0 ? 3.0 * g.w / fly_far : g.w - MODEL_DIST);
         vec3 film = 0.5 + 0.5 * cos(TAU * (x + vec3(0.0, 0.33, 0.67)));
         s.rgb = mix(s.rgb, film * (0.2 + 0.95 * max(s.r, max(s.g, s.b))), u_iridescence);
     }
-    vec3 col = s.rgb * u_fill * inside;
+    float em = inside * s.a;                                      // emissive: unlit at full brightness, whatever `fill` says
+    vec3 col = s.rgb * mix(u_fill, 1.0, em) * inside * vis;
     vec3 edge_col = mix(tint, vec3(1.0), 0.35) * 1.2;
-    neon = edge_col * e + tint * rim + col * 0.12;
+    neon = edge_col * e + tint * rim + col * 0.12 + s.rgb * em * vis;
     col = col * (1.0 - e) + edge_col * e + tint * rim;
-    float a = clamp(max(inside * u_fill, max(e, rim)), 0.0, 1.0);
+    float a = clamp(max(inside * mix(u_fill, 1.0, em) * vis, max(e, rim)), 0.0, 1.0);
     if (u_scan > 0.0 && inside > 0.0) {                           // bands of equal distance, coming towards the viewer
-        float x = (g.w - MODEL_DIST) / (2.0 * max(u_size, 0.05)) * 5.0 + 0.5 * mbeat;
-        float b = u_scan * pow(0.5 + 0.5 * cos(TAU * x), 8.0);
+        float x = (fly_far > 0.0 ? g.w / (0.1 * fly_far) : (g.w - MODEL_DIST) / (2.0 * max(u_size, 0.05)) * 5.0) + 0.5 * mbeat;
+        float b = u_scan * pow(0.5 + 0.5 * cos(TAU * x), 8.0) * vis;
         vec3 light = mix(tint, vec3(1.0), 0.5) * b;
         col += light;
         neon += light;

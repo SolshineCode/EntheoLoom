@@ -1215,8 +1215,9 @@ class Compositor:
             step = fs["dbeat"] if fs["has_beat"] else fs["dt"] * (fs["bpm"] or 120.0) / 60.0
             st["phase"] = (st["phase"] + vals.get("speed", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
             st["beat"] = (st.get("beat", 0.0) + step) % _mo.MOTION_PERIOD
-            if gname == _fx.MODEL_BANK:               # the skin's scroll, integrated like the turn
+            if gname == _fx.MODEL_BANK:               # the skin's scroll and the flight, integrated like the turn
                 st["skin_shift"] = (st.get("skin_shift", 0.0) + vals.get("skin_scroll", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
+                st["fly_pos"] = (st.get("fly_pos", 0.0) + vals.get("fly_speed", 0.0) * step / 4.0) % 1.0    # lengths flown, wrapped
         prog, s = "gen_" + gname, self._set
         tg = fs["tg"]
         textures = ()
@@ -1224,7 +1225,8 @@ class Compositor:
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
             pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
-                                     skin=self._skin(d.get("skin"), vals, st))
+                                     skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
+                                     cell=(fs["name"], uid))
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)
@@ -1233,6 +1235,10 @@ class Compositor:
             s(prog, "has_aura", 1.0 if pics.aura is not None else 0.0)
             s(prog, "has_bloom", 1.0 if pics.bloom is not None else 0.0)
             s(prog, "bloom_tex", _models.BLOOM_UNIT)
+            fl = pics.fly                             # a fly-through: the far plane and view angle (the fog, the edges)
+            s(prog, "fly_far", fl[0] if fl else 0.0)
+            s(prog, "fly_tan", (fl[1], fl[2]) if fl else (0.0, 0.0))
+            s(prog, "fly_ydir", fl[3] if fl else (0.0, 0.0, 0.0))
         for k, v in vals.items():
             s(prog, "u_" + k, v)
         s(prog, "phase", st["phase"])

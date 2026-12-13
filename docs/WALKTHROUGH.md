@@ -284,12 +284,25 @@ case letters, digits, `-` and `_`.
      iridescence (oil-on-water colours), scan (depth bands moving toward you).
    - **Skin:** skin (how much the skin covers the colour), mapping (0 box, 1 sphere, 2 cylinder, 3 the file's own
      texture layout), skin scale (repeats), skin scroll (slides it along).
+   - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
+     Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
+     fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
 
    Every control can follow the sound like any other (step 9). **Randomize look** picks a new motion, colour and
    glow, but never breaks the model apart and never changes the skin.
 4. **Skin it.** In the Clip panel's **Skin** row, drag a loop from the Library onto the row, or tap a loop in the
    Library and press **Use the tapped loop**. The loop plays on the model's surface, one loop per its own length in
    beats. **Clear** takes it off. Like any clip setting, a skin on a playing clip waits in NEXT until GO.
+
+5. **Fly through it.** A model made as a tileable segment (a street, a tunnel, a shaft whose two ends match) can be
+   flown through. Run `python tools/make_demo_models.py library/models` to write three: `city_street`, `tunnel_ribs`
+   and `shaft`. Press **Refresh**, put one in a cell and switch **fly** on. The camera goes inside and flies along the
+   model, repeated end to end for ever and fading into the layers below. Set **axis** to 0 for the street and the
+   tunnel and 2 for the shaft. With fly on, **roll** is the barrel roll (-1 to 1 is half a turn each way: a saw LFO on
+   it spins the view for ever; **speed** does nothing), **wobble** sways the lane
+   with the beat, **copies** stand round the way you fly (a kaleidoscopic tunnel), and tilt, size, rim, xray and echo do
+   nothing. The camera starts in the open street, and parts of the model with a glow (emissive) material
+   light up with **own colours** on. Randomize look leaves every fly control alone.
 
 Save the file again under the same name and the new shape shows within two seconds, without touching the show.
 Files must be self-contained `.glb` (not `.gltf` with separate files), without Draco or meshopt compression, at most

@@ -352,3 +352,200 @@ def test_a_part_without_texture_coordinates_gets_zeros_and_a_wrong_count_is_igno
     m = meshes.load_glb(glb([(CUBE_V, CUBE_T, 4), (CUBE_V + 2, CUBE_T, 4)], uvs=[CUBE_UV, None]))
     assert m.uvs.shape == (72, 2) and np.isfinite(m.uvs).all() and np.abs(m.uvs).max() > 0
     assert meshes.load_glb(cube_glb(uvs=[CUBE_UV[:5]])).uvs is None
+
+
+# ---------------------------------------------------------------- emissive materials (glows)
+
+def two_cubes(emissive):
+    """Two cubes, the first with the given material emissiveFactor (or none), the second plain."""
+    mats = [dict(pbrMetallicRoughness=dict(baseColorFactor=[0.2, 0.3, 0.4, 1.0])),
+            dict(pbrMetallicRoughness=dict(baseColorFactor=[0.9, 0.9, 0.9, 1.0]))]
+    if emissive is not None:
+        mats[0]["emissiveFactor"] = emissive
+    return glb([(CUBE_V, CUBE_T, 4), (CUBE_V + 2, CUBE_T, 4)], materials=[(1, 1, 1), (1, 1, 1)], extra_json=dict(materials=mats))
+
+
+def test_an_emissive_material_gives_its_vertices_a_glow_colour_and_the_others_none():
+    m = meshes.load_glb(two_cubes([1.0, 0.5, 0.25]))
+    assert m.glows is not None and m.glows.shape == (72, 3) and m.glows.dtype == np.float32
+    assert np.allclose(m.glows[:36], [1.0, 0.5, 0.25]) and np.allclose(m.glows[36:], 0.0)
+
+
+def test_an_emissive_texture_means_no_glow_since_textures_are_not_sampled():
+    """Exporters pair emissiveTexture with emissiveFactor [1, 1, 1]: that would turn the whole material flat white."""
+    mats = [dict(pbrMetallicRoughness=dict(baseColorFactor=[0.2, 0.3, 0.4, 1.0]), emissiveFactor=[1.0, 1.0, 1.0],
+                 emissiveTexture=dict(index=0)),
+            dict(pbrMetallicRoughness=dict(baseColorFactor=[0.9, 0.9, 0.9, 1.0]), emissiveFactor=[1.0, 0.5, 0.0])]
+    m = meshes.load_glb(glb([(CUBE_V, CUBE_T, 4), (CUBE_V + 2, CUBE_T, 4)], materials=[(1, 1, 1), (1, 1, 1)],
+                            extra_json=dict(materials=mats)))
+    assert m.glows is not None
+    assert np.allclose(m.glows[:36], 0.0) and np.allclose(m.glows[36:], [1.0, 0.5, 0.0])
+
+
+def test_a_model_with_no_emissive_material_has_no_glows():
+    assert meshes.load_glb(cube_glb()).glows is None
+    assert meshes.load_glb(two_cubes([0.0, 0.0, 0.0])).glows is None
+    assert meshes.load_glb(two_cubes(None)).glows is None
+
+
+@pytest.mark.parametrize("bad", [[1, 2], "red", [1, 2, "x"], [float("nan"), 0, 0], None, {"a": 1}])
+def test_a_broken_emissive_factor_is_ignored_not_fatal(bad):
+    m = meshes.load_glb(two_cubes(bad))
+    assert m.glows is None and m.triangles == 24
+
+
+def test_emissive_factors_are_held_to_0_1_and_follow_the_turned_round_faces():
+    m = meshes.load_glb(two_cubes([4.0, -1.0, 0.5]))
+    assert np.allclose(m.glows[:36], [1.0, 0.0, 0.5])
+    inside_out = meshes.load_glb(glb([(CUBE_V, CUBE_T[:, ::-1].copy(), 4)], materials=[(1, 1, 1)],
+                                     extra_json=dict(materials=[dict(pbrMetallicRoughness=dict(baseColorFactor=[1, 1, 1, 1]),
+                                                                     emissiveFactor=[0.3, 0.6, 0.9])])))
+    assert inside_out.glows.shape == (36, 3) and np.allclose(inside_out.glows, [0.3, 0.6, 0.9])
+
+
+# ---------------------------------------------------------------- the open corridor of a segment
+
+def slab(x0, x1, y0, y1, z0, z1):
+    v = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], np.float32)
+    return v, CUBE_T
+
+
+def street_with_tower():
+    """A ground plane 6 wide and a tower on the +X side filling the middle: the box's centre is inside the tower."""
+    ground = np.array([[-3, 0, -1], [3, 0, -1], [3, 0, 1], [-3, 0, 1]], np.float32)
+    gt = np.array([[0, 1, 2], [0, 2, 3]], np.uint16)
+    tv, tt = slab(-0.5, 3.0, 0.0, 4.0, -0.8, 0.8)
+    return glb([(ground, gt, 4), (tv, tt, 4)])
+
+
+def test_the_corridor_of_a_street_with_a_tower_is_the_clear_side_not_the_boxs_middle():
+    m = meshes.load_glb(street_with_tower())
+    c = meshes.find_corridor(m.positions, 2)                    # flying along Z
+    assert c is not None
+    (x0, y0), (x1, y1) = c                                       # corners across the section (x, y) in the model's own units
+    scale = float(np.linalg.norm(np.array([[-3, 0, -1], [3, 4, 1]], np.float64) - np.array([0, 2, 0]), axis=1).max())
+    # the tower is x from -0.5 to 3 (normalized by `scale`, about the box's middle x = 0): the clear part is left of it
+    assert x1 < -0.5 / scale + 1e-6 and x0 >= -3 / scale - 1e-6
+    assert y1 - y0 > 0.5 / scale
+    assert (x0 + x1) / 2 < 0 and (x1 - x0) > 1.0 / scale
+
+
+def test_a_tube_has_its_corridor_inside_the_wall_and_a_solid_block_has_none():
+    h = 0.4
+    walls = []
+    for a, b in (((-h, -h), (h, -h)), ((h, -h), (h, h)), ((h, h), (-h, h)), ((-h, h), (-h, -h))):
+        walls.append(np.array([[a[0], a[1], -1], [b[0], b[1], -1], [b[0], b[1], 1], [a[0], a[1], 1]], np.float32))
+    quads = np.array([[0, 1, 2], [0, 2, 3]], np.uint16)
+    tube = meshes.load_glb(glb([(w, quads, 4) for w in walls]))
+    c = meshes.find_corridor(tube.positions, 2)
+    r = float(np.linalg.norm(np.array([h, h, 1.0])))
+    (x0, y0), (x1, y1) = c
+    assert -h / r <= x0 < 0 < x1 <= h / r and -h / r <= y0 < 0 < y1 <= h / r
+    assert (x1 - x0) > 1.2 * h / r                               # most of the section is open
+    block = meshes.load_glb(glb([(*slab(-1, 1, -1, 1, -1, 1), 4)]))
+    assert meshes.find_corridor(block.positions, 2) is None
+
+
+def test_the_corridor_is_found_for_each_travel_axis_with_the_cross_axes_in_order():
+    m = meshes.load_glb(street_with_tower())
+    scale = float(np.linalg.norm(np.array([[-3, 0, -1], [3, 4, 1]], np.float64) - np.array([0, 2, 0]), axis=1).max())
+    c = meshes.find_corridor(m.positions, 0)                    # along X the section is (y, z): only the strips beside the tower
+    assert c is not None
+    (y0, z0), (y1, z1) = c
+    assert y0 < y1 and z0 < z1
+    assert z0 >= 0.8 / scale - 1e-6 or z1 <= -0.8 / scale + 1e-6      # outside the tower's 0.8 half width
+
+
+def _big(n, spread, seed=0):
+    rng = np.random.default_rng(seed)
+    centres = rng.uniform(-1, 1, (n, 3))
+    return (centres[:, None, :] + rng.normal(0, spread, (n, 3, 3))).reshape(-1, 3).astype(np.float32)
+
+
+def test_the_corridor_search_is_fast_for_120k_large_triangles():
+    import time
+    pos = _big(120_000, 0.6)                                    # large random triangles: the whole section is covered
+    t0 = time.perf_counter()
+    meshes.find_corridor(pos, 2)
+    assert time.perf_counter() - t0 < 1.0
+
+
+def test_the_corridor_search_is_fast_for_120k_small_triangles():
+    import time
+    pos = _big(120_000, 0.01)
+    t0 = time.perf_counter()
+    meshes.find_corridor(pos, 2)
+    assert time.perf_counter() - t0 < 1.0
+
+
+def test_the_corridor_search_keeps_its_transient_memory_small():
+    import tracemalloc
+    pos = _big(120_000, 0.05)
+    tracemalloc.start()
+    try:
+        meshes.find_corridor(pos, 2)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 80 * 1024 * 1024, peak                        # the input copy (~6 MB) plus the chunks (cap about 32 MB)
+
+
+def test_a_cancelled_or_overdue_search_gives_up_with_a_clear_error():
+    import threading
+    pos = _big(50_000, 0.05)
+    flag = threading.Event()
+    flag.set()
+    with pytest.raises(meshes.CorridorGaveUp):
+        meshes.find_corridor(pos, 2, cancel=flag)
+    with pytest.raises(meshes.CorridorGaveUp):
+        meshes.find_corridor(pos, 2, deadline=0.0)
+
+
+def _reference_corridor(positions, axis, grid=64):
+    """The first implementation, kept as a slow reference: every triangle marks the cells that sample points of it land in."""
+    pos = np.asarray(positions, np.float64).reshape(-1, 3, 3)
+    ci = [i for i in range(3) if i != axis]
+    p2 = pos[:, :, ci]
+    lo, hi = p2.reshape(-1, 2).min(0), p2.reshape(-1, 2).max(0)
+    size = hi - lo
+    cell = size / grid
+    q = (p2 - lo) / cell
+    blocked = np.zeros((grid, grid), bool)
+    for t in q:
+        n = max(2, int(np.ceil((t.max(0) - t.min(0)).max() * 4)))
+        ii, jj = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = ii + jj <= n
+        u, v = (ii[keep] / n)[:, None], (jj[keep] / n)[:, None]
+        pt = u * t[1] + v * t[2] + (1 - u - v) * t[0]
+        blocked[np.minimum(np.floor(pt[:, 0]).astype(int), grid - 1), np.minimum(np.floor(pt[:, 1]).astype(int), grid - 1)] = True
+    return blocked
+
+
+def _demo(name):
+    import importlib.util
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("make_demo_models_m", root / "tools" / "make_demo_models.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return meshes.load_glb(mod.glb_bytes(mod.build(name)))
+
+
+@pytest.mark.parametrize("name", ["city_street", "tunnel_ribs"])
+def test_the_coverage_test_blocks_the_cells_the_slow_reference_blocks_on_the_demo_models(name):
+    m = _demo(name)
+    for axis in range(3):
+        ref = _reference_corridor(m.positions, axis)
+        got = meshes.coverage(m.positions, axis)
+        assert got.shape == ref.shape
+        # the reference samples the triangle (it can miss a cell a thin sliver only grazes): the exact test blocks at
+        # least what it does, and the two agree on all but a few percent of the cells
+        assert (ref & ~got).sum() == 0
+        assert (got != ref).mean() < 0.03, (axis, (got != ref).mean())
+
+
+def test_an_edge_on_triangle_blocks_the_cells_its_line_passes_through():
+    wall = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1]], np.float32)            # a wall standing along X and Z at y = 0
+    box = np.array([[0, -1, 0], [0, 1, 0], [0.01, 1, 0]], np.float32)        # to give the section a size
+    got = meshes.coverage(np.vstack([wall, box]), 2)                           # flown along Z the wall is a line in (x, y)
+    assert got.any() and not got.all()
+    assert got[:, 31:33].any()

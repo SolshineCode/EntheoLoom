@@ -108,6 +108,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   throw echo shells, glow with real bloom, shimmer like oil on water, or carry depth bands toward you.
   **Skins:** any loop from the library can be wrapped onto a model (box, sphere, cylinder, or the model's own texture
   layout), tiled and scrolled, playing in time with the beat. Every look is a control that can follow the music.
+  **Fly-through:** switch `fly` on and the camera goes inside the model and flies along it, the model repeated end
+  to end without end and fading into the layer below: streets between buildings, tunnels, shafts
+  (`tools/make_demo_models.py` writes three to try).
   The models are made elsewhere, for example by an AI agent driving a CAD tool such as
   [Sculta](https://github.com/wrong-nebula/sculta), and are only played here. A file written again under the same
   name shows its new shape within two seconds. The Assistant and AI agents over MCP can place models and skins.

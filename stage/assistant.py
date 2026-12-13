@@ -314,6 +314,9 @@ _MODEL_MEAN = {
     "glow": "line bloom", "iridescence": "oil colours", "scan": "depth bands",
     "skin": "amount", "mapping": "0..3 box sphere cylinder own", "skin_scale": "0.25..8",
     "skin_scroll": "-4..4",
+    "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
+    "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
+    "roll": "-1..1 bank, barrel roll (speed does nothing when flying)", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):

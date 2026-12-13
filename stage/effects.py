@@ -264,7 +264,17 @@ MODEL = dict(label="3D model", params=(
     # axis, 3 the file's own texture coordinates (box when it has none); `skin_scale` repeats it; `skin_scroll` slides
     # it along the mapping, cycles per 4 beats.
     _p("skin", 0, 1, 1.0), _p("mapping", 0, 3, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
-    _p("skin_scroll", -4, 4, 0.0)))
+    _p("skin_scroll", -4, 4, 0.0),
+    # Fly-through (DESIGN.md "Fly-through"): with `fly` on the camera is inside the model and flies along it, the model
+    # repeated end to end without end. `fly_speed` is model lengths per 4 beats (negative flies backwards); `axis` is
+    # the way it flies in the model's own space (0 Z, 1 X, 2 Y: up a shaft); `lane_x` / `lane_y` put the camera across
+    # the section (a fraction of its half width); `look_x` / `look_y` steer (60 degrees at 1); `roll` banks (180 degrees
+    # at 1); `speed` does nothing (the barrel roll is `roll`), `wobble` sways the lane with the beat; `fov` 35 to 110 degrees; `fog` fades
+    # the far repeats into the layer below (0 sees far, 1 only close by); `gap` is space between repeats, as a fraction
+    # of the segment. `tilt`, `size`, `rim` and the shells (`xray`, `echo`) do nothing in fly mode.
+    _p("fly", 0, 1, 0, kind="bool"), _p("fly_speed", -8, 8, 1.0), _p("axis", 0, 2, 0, kind="int"),
+    _p("lane_x", -1, 1, 0.0), _p("lane_y", -1, 1, 0.0), _p("look_x", -1, 1, 0.0), _p("look_y", -1, 1, 0.0),
+    _p("roll", -1, 1, 0.0), _p("fov", 0, 1, 0.5), _p("fog", 0, 1, 0.5), _p("gap", 0, 1, 0.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 
