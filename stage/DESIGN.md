@@ -352,6 +352,7 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
+| `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
 ### `stage/panel/` (browser, no build step)
@@ -1879,3 +1880,85 @@ alpha layer, and the chroma key on a green screen made from the main clip).** Ch
 - `slot_randomize_gen`: musically randomize a generator clip's parameter bank (undoable, supports NEXT adjust).
 - `slot_gen_preset`: apply a named factory preset to a generator clip (undoable, supports NEXT adjust).
 - `sidechain_input`: choose an optional external/secondary audio input device for `sidechain` drivers (saved in `settings.json`).
+
+
+## 3D model clips (2026-12-12)
+
+A `.glb` file (binary glTF 2.0) in `<library>/models/` is a clip with the id `model:<name>`, where `<name>` is the
+file name without `.glb`: lower case letters, digits, `-` and `_`, at most 58 characters (`stage/meshes.py`). The models
+are made somewhere else (an agent using a CAD tool such as Sculta, or any 3D program) and only played here.
+
+- **Reading** (`stage/meshes.load_glb`, plain numpy, on a worker thread). Every triangle primitive in the default
+  scene, through the node tree's transforms, with each material's base colour and the file's own normals where it
+  has them (else the face normal). Centred on its bounding box and scaled to fit a sphere of radius 1. Lines, points,
+  textures, skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
+  `MAX_TRIANGLES` (2 million) and files over 256 MB are refused with the reason. Every read is bounds-checked.
+- **Drawing** (`stage/render/models.py`, `shaders.MODEL_*`). The triangles are drawn with a depth buffer into two
+  pictures the size of the target: the lit surface, and the view-space normal and distance per pixel. The `gen_model`
+  pass (a generator-style pass, so the draw's x, y, scale, rotate, a dive's zoom and a dive-out's dimming apply) makes
+  the clip from those: the surface times `fill`, outlines where the normal or distance jumps (silhouette and creases)
+  times `edges` (`width` in pixels), and a rim glow. Around the model the clip is transparent (premultiplied), so it
+  is never brightness-keyed on an alpha layer. About 0.25 ms a frame for a few thousand triangles at 480 x 270.
+- **Controls**: the bank `stage.effects.MODEL`, at the generator paths `clip/<d>/<l>/<c>/gen/<ctl>`, so drivers,
+  the timeline, looks, Randomize and undo work as for a generator. `speed` is turns per 4 beats (integrated, so a
+  driven speed never jumps), `wobble` rocks it once every two beats.
+- **The file changing**: checked at most every 2 s; a new modification time reads it again on the worker. A file that
+  cannot be read draws nothing; the reason is in the compositor's `stats()["models"]["issues"]`. The safety probe calls
+  a model whose file is gone broken (the fallback clip can stand in).
+- **Commands**: `slot_from_model` `{deck, layer, column, model}` (a name or a `model:` id) becomes a `slot_set` on the
+  HTTP thread when the file exists, else the render thread refuses it with the reason. NEXT and the preview-only rule
+  for agents treat it like `slot_from_generator`. The MCP `stage_library_search` lists the models after the clips, and
+  `stage_cue clip_id=model:<name>` fills and cues in one move. The assistant sees a `MODELS` line in its state.
+- **Panel**: a 3D models list under the generators in the Sources tab, read again when the tab opens; a `3D` tag in
+  the grid; the controls under `3D MODEL` in the Clip panel.
+
+### Looks only the 3D pass can make (2026-12-12)
+
+Eleven more controls after the first twelve in `stage.effects.MODEL`, all off by default, so a model that does not use
+them draws exactly what it did (checked pixel for pixel) and costs what it did. They are not the effects any clip can
+have (trails, kaleidoscope, glow, mirror): each needs the triangles or the depth.
+
+- **Shape** (`MODEL_VERTEX`; each vertex also carries the middle of its triangle, worked out at upload):
+  `explode` throws every face out along its own direction, tumbling, and brings it back as the control falls (drive it
+  with the bass); `shrink` pulls each face towards its middle, leaving gaps; `twist` (-1..1) turns the top against the
+  bottom; `ripple` sends a bulge up the model, one wave every two beats; `copies` (1..12) stands that many round the
+  upright axis as instances of the one buffer, `spread` (0..2) their distance from it (0: turned into each other, a
+  star; the ring is scaled to stay in the frame).
+- **See-through shells** (`MODEL_AURA_FRAGMENT`, a second draw with no depth test, added up in a half-float picture):
+  `xray` is the model itself, brightest where a surface turns away; `echo` is four shells of it travelling outwards,
+  one leaving each beat and fading as it goes. `MODEL_LOOK.soft_light` levels the sum off below 1 without changing its
+  colour, so a pile of shells never burns out to white.
+- **Light** (`MODEL_LOOK`, shared by the clip pass `MODEL_MAIN` and the bloom's source `MODEL_NEON`): `iridescence`
+  colours the surface by the angle and distance it is seen at; `scan` draws five bands of equal distance that travel
+  towards the viewer, one band spacing every two beats; `glow` is a bloom of the lines, rim, shells and bands only
+  (the glow effect blooms the whole picture by brightness): that light at half size, halved four more times and added
+  back up (`Models._bloom`), levelled off the same way, and part of the clip's alpha.
+- **Cost**, GPU time of a whole 1280 x 720 frame on a GTX 1650 Ti, less a black frame: the default look 0.4 ms; one
+  look about the same to 0.9 ms; everything at once on an 80,000 triangle model under 5 ms. A pass draws at most
+  `models.DRAW_TRIANGLES` triangles: a heavy model gets fewer copies and shells. Nothing here flashes: every control
+  is continuous and the shells fade in and out.
+
+### Skins (2026-12-12)
+
+Engine command `slot_skin` `{deck, layer, column, clip_id}`: wrap a library loop onto the 3D model in that cell (no
+`clip_id`, or null, takes it off). It is looked up on the HTTP thread like `slot_from_library` and becomes a
+`slot_opts` with the clip option `skin` (the library's clip dict, or null), so NEXT, undo and saving work as for any
+clip option; only a model slot takes one. The engine keeps a show's skins in its known clips (their paths are looked
+up) and the app keeps them loaded. The transport times the skin in its own length: frame = (beat / its beats mod 1) x
+its frames. The Clip panel's Skin row takes a loop dragged from the Library, or the loop tapped in the Library with
+Use the tapped loop; Clear takes it off. Agents may send it (MCP: a cell command, not a fill).
+
+A model's draw may carry `skin = {clip_id, frame}`: a library clip wrapped onto the surface, the frame already timed
+by the transport. The compositor (`_skin`) finds the clip's handle and format as a clip draw does, holds the frame to
+the frames that are ready, and hands them to `Models.draw`, which binds the clip on texture unit 6 and samples it in
+`MODEL_FRAGMENT` with the cache's own `stage_sample`. No skin, `skin` at 0, a malformed one, or a clip with no frame
+ready yet draws the plain model.
+
+- `skin` (0..1, default 1): how much the clip replaces the hue colour (a clip with alpha shows the colour through).
+  The lighting still applies.
+- `mapping`: 0 box (three flat projections, each face taking the one it faces most), 1 sphere, 2 cylinder about the
+  upright axis, 3 the file's own texture coordinates (`Mesh.uvs`, read from TEXCOORD_0; box when the file has none).
+  All in the model's own space at rest, so the skin turns with the model and stays on a face that flies off.
+- `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
+  (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
+- `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.

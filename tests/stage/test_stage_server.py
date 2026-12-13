@@ -1159,6 +1159,18 @@ def test_blackout_freeze_and_settings_commands_work_over_http_and_show_in_the_li
     assert req(rig, "/api/live")[2]["safety"]["frozen"] is True
 
 
+# ------------------------------------------------------------------ 3D models (stage.meshes): GET /api/models
+def test_models_route_lists_the_glb_files_in_the_models_folder(rig):
+    folder = rig.eng.models_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "lattice.glb").write_bytes(b"glTF")
+    (folder / "Bad Name.glb").write_bytes(b"glTF")
+    assert req(rig, "/api/models", token=False)[0] == 403
+    st, _, body = req(rig, "/api/models")
+    assert st == 200 and body == dict(models=[dict(id="model:lattice", name="lattice", size=4)])
+    assert req(rig, "/api/models", method="POST", body=[])[0] == 405
+
+
 # ------------------------------------------------------------------ live sources (stage.sources): GET /api/sources
 def test_sources_route_lists_spout_senders_by_default_and_cameras_only_when_asked(rig):
     seen = []

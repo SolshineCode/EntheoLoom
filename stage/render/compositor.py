@@ -55,8 +55,10 @@ import numpy as np
 from .. import effects as _fx
 from .. import model as _md
 from . import flashlimit as _fl
+from . import models as _models
 from . import motion as _mo
 from . import shaders as _sh
+from .models import Models as _Models
 from .monitor import Monitor
 from .readback import Readback
 
@@ -271,7 +273,7 @@ def depth_ids(plan):
             whole = _uses_depth(lay.get("effects")) or (isinstance(sel, dict) and sel.get("kind") == "depth")
             for d in lay["draws"]:
                 if (isinstance(d, dict) and isinstance(d.get("clip_id"), str)
-                        and not d["clip_id"].startswith((_fx.GEN_PREFIX, "live:"))):     # no depth map for a generator or a live source
+                        and not d["clip_id"].startswith((_fx.GEN_PREFIX, _fx.MODEL_PREFIX, "live:"))):     # no depth map for these
                     if whole or _uses_depth(d.get("effects")):
                         out.add(d["clip_id"] + DEPTH_SUFFIX)
     return out
@@ -291,7 +293,7 @@ class SidecarDepth:
         from pathlib import Path
         from types import SimpleNamespace
         from loopkit.library import control_map_paths
-        if not isinstance(clip_id, str) or clip_id.startswith(("live:", _fx.GEN_PREFIX)):
+        if not isinstance(clip_id, str) or clip_id.startswith(("live:", _fx.GEN_PREFIX, _fx.MODEL_PREFIX)):
             return None
         try:
             video = self.resolve_path(clip_id)
@@ -336,7 +338,7 @@ def _sample_glsl(cache):
 class Compositor:
     def __init__(self, ctx, cache, size=(1280, 720), resolve_path=None, flash_limit=True, soft_highlights=True,
                  highlight_knee=HIGHLIGHT_KNEE, dither=True, linear_light=False, frame_blend=True,
-                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None):
+                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None):
         """flash_limit: the output flash limiter on the screen output. Leave it on; tests of other behaviour that
         render unrelated pictures back to back construct the compositor with it off.
         soft_highlights: a hue-preserving shoulder above highlight_knee (0.5..0.95) instead of a hard clip at 1.
@@ -349,7 +351,9 @@ class Compositor:
         preview_rate: render_preview draws at most this many times a second (None: every call); between refreshes
         it returns at once and the target keeps the last picture. A new set of preview clips refreshes at once.
         resolve_depth: clip id -> path of the clip's depth map video, or None (the depth selection). Default: read
-        from the clip's sidecar beside the video resolve_path gives (SidecarDepth); no resolve_path, no depth."""
+        from the clip's sidecar beside the video resolve_path gives (SidecarDepth); no resolve_path, no depth.
+        models_dir: the folder 3D model clips ("model:<name>" -> <models_dir>/<name>.glb) are read from (see
+        stage.render.models); settable later as `models_dir`."""
         self.ctx, self.cache, self.resolve_path = ctx, cache, resolve_path
         if resolve_depth is None and resolve_path is not None:
             resolve_depth = SidecarDepth(resolve_path)
@@ -429,6 +433,7 @@ class Compositor:
         self._now = time.monotonic                     # the preview's refresh clock (tests replace it)
         self._pv_last, self._pv_sig, self._pv_dt = None, None, 0.0
         self.final_output = None                     # (draw(fbo, size), (w, h)) of the last screen frame, for recording
+        self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
@@ -528,6 +533,15 @@ class Compositor:
         w = None if weights is None else np.asarray(weights, np.float64)
         self._lim.weights = w if w is None or w.ndim == 2 else w.ravel()     # 2-D: one row per output (several projectors)
 
+    @property
+    def models_dir(self):
+        """The folder 3D model clips are read from (None: a model clip draws nothing and says why in stats)."""
+        return self._models.models_dir
+
+    @models_dir.setter
+    def models_dir(self, path):
+        self._models.models_dir = path
+
     def monitor_jpeg(self, name):
         if name not in ("output", "preview"):
             return None
@@ -543,6 +557,7 @@ class Compositor:
                     trails_pool=dict(in_use=in_use, total=self._hist_total, cap=TRAIL_POOL),
                     states=len(self._state), monitor_jpegs=self.monitor.encoded, last_error=self._last_error,
                     depth_issues=[dict(clip_id=k, reason=v) for k, v in self._depth_issues.items()],
+                    models=self._models.stats(),
                     flash_limit=dict(enabled=self.flash_limit, engaged=self._lim.engaged,
                                      strength=self._lim.strength, hot_cells=self._lim.hot_cells,
                                      engaged_s=self._lim.engaged_s, events=self._lim.events,
@@ -552,6 +567,7 @@ class Compositor:
         if self._released:
             return
         self._released = True
+        self._models.release()
         self.monitor.release()
         self.timer.release()
         if self._grid is not None:
@@ -1103,6 +1119,8 @@ class Compositor:
         gname = _fx.gen_name(cid)
         if gname is None and cid.startswith(_fx.GEN_PREFIX):
             raise _Skip("unknown_generator")
+        if gname is None and cid.startswith(_fx.MODEL_PREFIX):
+            raise _Skip("bad_model_name")
         if gname is not None:                         # a generator: drawn by its own shader, no clip cache
             return self._gen_draw(d, gname, cid, uid, lay, fs, op, reveal, additive)
         h = self._handle(cid)
@@ -1183,7 +1201,7 @@ class Compositor:
         brightness too), then the draw goes on like a clip's. Generators do not travel with motions."""
         tv = self._values(CLIP_PARAMS.values(), d.get("values"))
         raw = d.get("gen")
-        vals = self._values(_fx.GENERATORS[gname]["params"], raw if isinstance(raw, dict) or raw is None else "x")
+        vals = self._values(_fx.GEN_SPECS[gname]["params"], raw if isinstance(raw, dict) or raw is None else "x")
         zc, zf, bright = (0.0, 0.0), 1.0, 1.0
         if reveal is not None and reveal["kind"] == "dive":
             e = 1.0 - (1.0 - reveal["progress"]) ** 2
@@ -1196,7 +1214,25 @@ class Compositor:
         if self._once(st, fs):                        # speed is cycles per 4 beats, integrated (no jump when driven)
             step = fs["dbeat"] if fs["has_beat"] else fs["dt"] * (fs["bpm"] or 120.0) / 60.0
             st["phase"] = (st["phase"] + vals.get("speed", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
+            st["beat"] = (st.get("beat", 0.0) + step) % _mo.MOTION_PERIOD
+            if gname == _fx.MODEL_BANK:               # the skin's scroll, integrated like the turn
+                st["skin_shift"] = (st.get("skin_shift", 0.0) + vals.get("skin_scroll", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
         prog, s = "gen_" + gname, self._set
+        tg = fs["tg"]
+        textures = ()
+        if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
+            wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
+            beat = st.get("beat", 0.0)
+            pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
+                                     skin=self._skin(d.get("skin"), vals, st))
+            if pics is None:
+                return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
+            textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)
+            s(prog, "mres", (float(tg.size[0]), float(tg.size[1])))
+            s(prog, "mbeat", beat)
+            s(prog, "has_aura", 1.0 if pics.aura is not None else 0.0)
+            s(prog, "has_bloom", 1.0 if pics.bloom is not None else 0.0)
+            s(prog, "bloom_tex", _models.BLOOM_UNIT)
         for k, v in vals.items():
             s(prog, "u_" + k, v)
         s(prog, "phase", st["phase"])
@@ -1208,18 +1244,40 @@ class Compositor:
         s(prog, "zc", zc)
         s(prog, "zf", zf)
         s(prog, "bright", bright)
-        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d)
+        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname != _fx.MODEL_BANK   # a model has alpha
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
-        tg = fs["tg"]
-        self._pass(prog, tg.fbo["C0"], (), tg.size)
+        self._pass(prog, tg.fbo["C0"], textures, tg.size)
         self._fs["draws"] += 1
-        self._depth_ctx = dict(cid=cid, reason="a generator has no depth map")
+        self._depth_ctx = dict(cid=cid, reason="a generator or 3D model has no depth map")
         lay["depth"] = self._depth_ctx
         ci = self._chain(d.get("effects"), "C", 0, (fs["name"], uid, cid), fs)
         if late_key:
             ci = self._lumakey(ci, tg)
         return self._finish_draw(ci, lay, fs, op, reveal, additive)
+
+    def _skin(self, skin, vals, st):
+        """What Models.draw needs to wrap the draw's skin clip onto a model: dict(handle, frame, fmt, alpha, shift),
+        or None (no skin, `skin` at 0, a malformed one, or the clip has no frame ready yet: the model is drawn plain)."""
+        if not isinstance(skin, dict) or vals.get("skin", 0.0) <= 0.0:
+            return None
+        cid, frame = skin.get("clip_id"), _finite(skin.get("frame"))
+        if not isinstance(cid, str) or not cid or frame is None or cid.startswith((_fx.GEN_PREFIX, _fx.MODEL_PREFIX)):
+            return None
+        h = self._handle(cid)
+        if h is None:
+            return None
+        ready, total = int(h.frames_ready), int(h.frames)
+        if ready < 1 or h.width <= 0 or h.height <= 0:
+            return None
+        fmt_name = getattr(h, "format", None)
+        fid = getattr(h, "format_id", None)
+        if not isinstance(fid, int):
+            fid = self._format_ids.get(fmt_name, 0) if isinstance(self._format_ids, dict) else 0
+        has_alpha = fmt_name == "hap_alpha" or bool(getattr(h, "has_alpha", False))
+        alpha = 0 if not has_alpha else 2 if getattr(h, "premultiplied", False) else 1
+        return dict(handle=h, frame=float(int(min(max(frame, 0.0), ready - 1, max(total - 1, 0)))), fmt=fid,
+                    alpha=alpha, shift=st.get("skin_shift", 0.0))
 
     @staticmethod
     def _has_effects(d):

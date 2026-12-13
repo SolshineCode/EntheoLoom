@@ -819,8 +819,13 @@ class StageServer:
             raise _Reply(404, "live sources are not available")
         return self._json(dict(sources=fn(cameras=q.get("cameras", [""])[0] == "1")))
 
+    def r_models(self, h, q, body):
+        """The 3D model clips in the library's models folder (`.glb` files), for the Sources tab."""
+        fn = getattr(self.engine, "list_models", None)
+        return self._json(dict(models=fn() if callable(fn) else []))
+
     def _source_routes(self):
-        return {"/api/sources": ("GET", self.r_sources)}
+        return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models)}
 
     def _audio_routes(self):
         return {"/api/audio/devices": ("GET", self.r_audio_devices)}

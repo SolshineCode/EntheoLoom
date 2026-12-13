@@ -8,7 +8,7 @@ import { makeControl } from './control.js';
 import { effectList, effectsSig } from './fxlist.js';
 import { thumbInto, tint } from './thumbs.js';
 import { playbackGroup } from './clip_opts.js';
-import { genSection, isGenId } from './gen_list.js';
+import { genSection, isGenId, isModelId } from './gen_list.js';
 
 const ON_WORD = { kick: 'kick', snare: 'snare', hat: 'hat', onset: 'hit', beat: 'beat', bar: 'bar' };
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -48,7 +48,7 @@ export function initClipPanel(root) {
     name.addEventListener('change', () => { if (name.value.trim()) cmd(opts({ name: name.value.trim() })); });
     const img = h('img', { class: 'thumb', alt: '' });
     img.style.background = tint(s.clip.id);
-    const gen = isGenId(s.clip.id);
+    const gen = isGenId(s.clip.id) || isModelId(s.clip.id);      // no file thumbnail for these
     if (!gen) thumbInto(img, s.clip.id);
     const sync = makeSelect(LISTS.syncs, s.sync, (v) => cmd(opts({ sync: v })));
     bind(sync.el, () => { const x = viewSlot(); if (x) sync.set(x.sync); });
@@ -80,7 +80,8 @@ export function initClipPanel(root) {
     append(el, head,
       h('div', { class: 'cliptop' }, img, h('div', { class: 'grow' },
         h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
-        gen ? h('p', { class: 'imgnote', text: 'Generator: a picture made live, with no file. Its own controls are under GENERATOR below.' })
+        isModelId(s.clip.id) ? h('p', { class: 'imgnote', text: '3D model: drawn live from its .glb file. How it turns and looks is under 3D MODEL below.' })
+          : gen ? h('p', { class: 'imgnote', text: 'Generator: a picture made live, with no file. Its own controls are under GENERATOR below.' })
           : image ? h('p', { class: 'imgnote', text: 'Image: one still picture, so it has no playhead, sync or direction.' })
           : h('p', { class: 'dim', text: s.clip.beats + ' beats · ' + s.clip.frames + ' frames' }))),
       image ? null : h('div', { class: 'two' },
