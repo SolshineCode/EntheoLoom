@@ -6420,3 +6420,11 @@ def test_browser_review_minor_fixes_darkness_and_full_show_fields(browser, fresh
     assert wait_for(lambda: sent(mock, "showpilot", n0))
     assert set(sent(mock, "showpilot", n0)[0]) == {"cmd", "on", "style"}, sent(mock, "showpilot", n0)
     page.close()
+
+
+def test_a_skin_change_follows_adjust_next_like_any_clip_option():
+    # slot_skin becomes a slot_opts in the engine, so under ADJUST: NEXT the panel must stamp it like slot_opts
+    api = (ROOT / "stage" / "panel" / "api.js").read_text("utf-8")
+    edits = re.search(r"const EDITS = new Set\(\[(.*?)\]\)", api, re.S).group(1)
+    names = set(re.findall(r"'(\w+)'", edits))
+    assert "slot_opts" in names and "slot_skin" in names

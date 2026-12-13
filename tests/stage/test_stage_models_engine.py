@@ -270,3 +270,15 @@ def test_randomize_on_a_model_never_breaks_it_apart_and_keeps_the_skin_settings(
             assert g.base(calm) == 0.0, calm
         assert g.base("copies") == 1 and g.base("glow") <= 0.6
         assert g.base("mapping") == 2 and g.base("skin_scale") == 3.0
+
+
+def test_a_skin_on_a_playing_model_waits_in_next_until_go(env, models, skin_lib):
+    _model_cell(env)
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=2)
+    send(env, dict(cmd="slot_skin", deck=0, layer=0, column=0, clip_id=skin_lib, adjust="next"))
+    assert errors(env) == []
+    assert comp(env)["decks"][0]["slots"]["0:0"].get("skin") is None           # live: no skin yet
+    nxt = json.loads(env.structure()[1])["next"]
+    assert nxt["slots"][0]["cell"] == [0, 0, 0] and nxt["slots"][0]["slot"]["skin"]["id"] == skin_lib
+    send(env, dict(cmd="adjust_commit"))
+    assert comp(env)["decks"][0]["slots"]["0:0"]["skin"]["id"] == skin_lib

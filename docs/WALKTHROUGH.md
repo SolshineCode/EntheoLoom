@@ -264,6 +264,38 @@ Press **Add video or image** in the Library, or drop files onto the browser from
 
 Files can be up to 2 GB. Importing needs ffmpeg with Hap (step 1).
 
+### 3D models
+
+Stage plays 3D models (`.glb` files) live, like a clip. It does not make them: build or download them elsewhere (an
+AI agent driving a CAD tool such as [Sculta](https://github.com/wrong-nebula/sculta), Blender, or any program that
+exports glTF binary) and put them in the library's `models` folder (`library/models/temple.glb`). Names are lower
+case letters, digits, `-` and `_`.
+
+1. Open the **Sources** tab in the browser. Under **3D models**, press **Refresh** to list the files.
+2. Drag a model onto a grid cell, or tap it and then tap a cell. The cell shows a **3D** tag. Cue it and press GO as
+   for any clip. The model is drawn on a transparent background, so the layers below show around it.
+3. Select the cell. The Clip panel shows **3D MODEL · NAME** and its controls:
+   - **Motion:** speed (turns per 4 beats, negative turns the other way), tilt, wobble (a rock on the beat), size.
+   - **Drawing:** fill (lit surface), edges (glowing outlines of edges and creases), width, rim, hue, saturation,
+     rainbow (colour by the way each face points), own colors (the file's material colours).
+   - **Looks:** explode (faces fly apart and come back: drive it with the bass), shrink (gaps between faces), twist,
+     ripple (a bulge travelling up the model), copies and spread (a ring of copies: a mandala; spread 0 gives a
+     star), xray (see-through), echo (shells flying outward, one per beat), glow (bloom on lines and rim),
+     iridescence (oil-on-water colours), scan (depth bands moving toward you).
+   - **Skin:** skin (how much the skin covers the colour), mapping (0 box, 1 sphere, 2 cylinder, 3 the file's own
+     texture layout), skin scale (repeats), skin scroll (slides it along).
+
+   Every control can follow the sound like any other (step 9). **Randomize look** picks a new motion, colour and
+   glow, but never breaks the model apart and never changes the skin.
+4. **Skin it.** In the Clip panel's **Skin** row, drag a loop from the Library onto the row, or tap a loop in the
+   Library and press **Use the tapped loop**. The loop plays on the model's surface, one loop per its own length in
+   beats. **Clear** takes it off. Like any clip setting, a skin on a playing clip waits in NEXT until GO.
+
+Save the file again under the same name and the new shape shows within two seconds, without touching the show.
+Files must be self-contained `.glb` (not `.gltf` with separate files), without Draco or meshopt compression, at most
+2 million triangles and 256 MB. Simple models cost well under a millisecond a frame; many copies, echo and glow on a
+detailed model cost the most. If a model does not show, see [Troubleshooting](TROUBLESHOOTING.md#a-3d-model-does-not-show).
+
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into

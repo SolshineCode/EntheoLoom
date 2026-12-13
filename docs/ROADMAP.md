@@ -60,6 +60,9 @@ The seeds of the vision are already in the code:
   [AGENTS.md](AGENTS.md).
 - **Seeing and hearing:** live camera and Spout sources, sound bands and a small trained drum detector
   (kick, snare, hat) that any control can follow, OSC in and out.
+- **3D models:** `.glb` models, made elsewhere (for example by an AI agent driving a CAD tool such as
+  [Sculta](https://github.com/wrong-nebula/sculta)), play live with looks that follow the music, and any library
+  loop can be wrapped onto them as a skin. Next: a separate workspace where an agent builds models to order.
 - **Generated media:** Loop Studio renders looks from shaders. Video loops cut from AI video (for example Veo) and
   your own footage. AI cut-outs and depth maps for library clips.
 - **Sister engine:** [EntheoControl](https://github.com/SolshineCode/EntheoControl) makes pictures from code and sound

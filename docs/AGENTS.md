@@ -110,8 +110,8 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_state` | tempo, bar/beat/phrase, sound and energy, per layer playing and cued, Full show, warnings (master at 0, blackout, frozen, no sound), output palette; `format: json` for scripts; `detail: true` adds the show summary | |
 | `stage_look` | OUTPUT and/or PREVIEW thumbnails as images | |
 | `stage_controls` | the control manual (paths, ranges, commands, effects), generated from the program | |
-| `stage_library_search` | loops by text and tags | |
-| `stage_cue` | cue a cell, a column, or only one cell into the PREVIEW | `clip_id` (fill the cell from the library first) needs live unless the cell is empty; a cell that holds a camera needs camera |
+| `stage_library_search` | loops by text and tags, then the 3D models on offer | |
+| `stage_cue` | cue a cell, a column, or only one cell into the PREVIEW; a `clip_id` of `model:NAME` fills the cell with that 3D model | `clip_id` (fill the cell from the library first) needs live unless the cell is empty; a cell that holds a camera needs camera |
 | `stage_set` | one control value; NEXT by default | `target: live` needs live |
 | `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
 | `stage_go` | GO on the next beat/bar/phrase | live |
@@ -138,7 +138,8 @@ By default a stage is **preview only** for agents:
   go live together with the next GO;
 - a clip that is not playing has no NEXT copy. Replacing, clearing or editing such a cell changes the show at once
   and stays in the saved show, so it is refused without the live grant;
-- an **empty** cell may be filled (from the library, a generator, or a Spout sender the Stage lists) and then cued.
+- an **empty** cell may be filled (from the library, a generator, a 3D model from the library's `models` folder, or a
+  Spout sender the Stage lists) and then cued.
   Nothing shows until you press GO, but the new clip does stay in the grid and in the saved show, and the Full show
   or a clip autopilot may pick it up like any other clip. Once filled, the cell is a clip that is not playing;
 - anything else that changes the output or the show at once is refused without the live grant: GO, launches,
@@ -161,6 +162,11 @@ does not protect against.
 
 The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
 you switch it on in Setup. An agent cannot switch it off.
+
+3D models: `slot_from_model` (through `stage_command`, or `stage_cue` with `clip_id: "model:NAME"`) fills a cell;
+the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto
+the model in a cell (no `clip_id` takes it off). It follows the same rules as any clip edit: in NEXT on a playing
+clip, live only with the live grant on one that is not playing.
 
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and
