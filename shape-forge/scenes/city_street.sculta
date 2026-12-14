@@ -1,0 +1,19 @@
+# entheoloom: fly travel=y period=12 corridor=x:-2.2..2.2,z:0.4..6.1
+# A night street, one 12 m segment: road and kerbs, towers of varied heights on both sides with window bands,
+# and a sky bridge high over the road. Repeats end to end along y; the camera flies down the middle.
+L = 12
+
+road = box(5, L, 0.2) | align(y, min, 0) | align(z, max, 0) | mat("asphalt", color=(0.08, 0.08, 0.12), roughness=0.9)
+kerbs = box(3, L, 0.35) | align(y, min, 0) | align(z, max, 0.15) | move(4, 0, 0) | add(box(3, L, 0.35) | align(y, min, 0) | align(z, max, 0.15) | move(-4, 0, 0)) | mat("stone", color=(0.25, 0.24, 0.3))
+
+def tower(x, y, w, d, h) = box(w, d, h) | align(z, min, 0.15) | move(x, y, 0) | inset(sides, 0.12, depth=0.08)
+towers_r = tower(5.6, 1.60, 2.20, 2.4, 8.95) | add(tower(5.6, 4.60, 2.46, 2.4, 11.32)) | add(tower(5.6, 7.60, 1.94, 2.4, 10.06)) | add(tower(5.6, 10.60, 2.21, 2.4, 10.53)) | mat("glass_teal", color=(0.15, 0.55, 0.65), emissive=(0.05, 0.35, 0.45))
+towers_l = tower(-5.6, 1.40, 2.70, 2.4, 11.88) | add(tower(-5.6, 4.40, 2.48, 2.4, 10.81)) | add(tower(-5.6, 7.40, 2.14, 2.4, 6.52)) | add(tower(-5.6, 10.40, 2.18, 2.4, 10.11)) | mat("glass_violet", color=(0.5, 0.2, 0.7), emissive=(0.35, 0.1, 0.5))
+bridge = box(9.2, 1.2, 0.6) | align(z, min, 6.2) | move(0, 6, 0) | mat("neon_rose", color=(1.0, 0.3, 0.6), emissive=(0.9, 0.2, 0.5))
+
+# glowing window bands on the street-facing facades (6 floors), and lamps along the kerbs
+def bands(x, y) = box(0.08, 1.8, 0.22) | align(z, min, 0.9) | move(x, y, 0) | array(6, (0, 0, 0.95))
+windows_r = bands(4.47, 1.6) | add(bands(4.34, 4.6)) | add(bands(4.6, 7.6)) | add(bands(4.47, 10.6)) | mat("warm_windows", color=(1.0, 0.75, 0.35), emissive=(1.0, 0.6, 0.2))
+windows_l = bands(-4.22, 1.4) | add(bands(-4.33, 4.4)) | add(bands(-4.5, 7.4)) | add(bands(-4.48, 10.4)) | mat("cold_windows", color=(0.4, 0.9, 1.0), emissive=(0.2, 0.8, 1.0))
+def lamp(x, y) = cyl(0.06, 3.2, segs=8) | align(z, min, 0.15) | move(x, y, 0) | add(sphere(0.22) | move(x, y, 3.45))
+lamps = lamp(2.7, 3) | add(lamp(-2.7, 3)) | add(lamp(2.7, 9)) | add(lamp(-2.7, 9)) | mat("lamp", color=(1.0, 0.95, 0.8), emissive=(1.0, 0.9, 0.6))

@@ -1,0 +1,7 @@
+# entheoloom: fly travel=y period=8 corridor=x:-1.8..1.8,z:0.3..2.9
+# A canyon path under glowing arches, terraced walls on both sides: one 8 m segment repeating along y.
+floor = box(10, 8, 0.2) | align(y, min, 0) | align(z, max, 0) | mat("sand", color=(0.35, 0.22, 0.15))
+def terrace(x, w, h) = box(w, 8, h) | align(y, min, 0) | align(z, min, 0) | move(x, 0, 0)
+wall_r = terrace(3.4, 0.6, 1.8) | add(terrace(4.1, 0.8, 3.6)) | add(terrace(4.9, 0.8, 5.2)) | mat("rock_red", color=(0.6, 0.2, 0.15))
+wall_l = terrace(-3.4, 0.6, 2.2) | add(terrace(-4.1, 0.8, 4.0)) | add(terrace(-4.9, 0.8, 5.5)) | mat("rock_ochre", color=(0.65, 0.4, 0.12))
+arches = arc_tube(center=(0, 2, 0), rx=2.9, rz=4.2, start=0, end=180, r=0.18) | add(arc_tube(center=(0, 6, 0), rx=2.9, rz=4.2, start=0, end=180, r=0.18)) | mat("arch_glow", color=(0.6, 0.3, 1.0), emissive=(0.5, 0.2, 1.0))

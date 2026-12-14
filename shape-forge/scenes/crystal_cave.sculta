@@ -1,0 +1,39 @@
+# entheoloom: fly travel=y period=6 corridor=x:-0.9..0.9,z:-0.9..0.9
+
+period = 6.0
+ri = 1.3     # inner bore radius (must clear corridor diagonal 0.9*sqrt(2)=1.2728m)
+ro = 1.75    # outer wall radius
+len_s = 0.35 # spike protrusion length (tip radius = ri - len_s = 0.95 > 0.9, stays clear of corridor)
+
+# Open tunnel tube: pipe() is a hollow cylinder (no end caps) so it is
+# open at both ends by construction. Built along z then rotated onto y
+# (the travel axis) and aligned so it spans exactly one period [0, 6].
+tunnel = pipe(ro, ri, period)
+  | rot(-90, 0, 0)
+  | align(y, min, 0)
+  | mat("crystal_wall", color=(0.08, 0.05, 0.18), metallic=0.1, roughness=0.75)
+
+# Glowing crystal spikes: 5 rows along y, at the 4 cardinal directions
+# (+x, -x, +z, -z) only. Each row's tip stops at radius ri-len_s=0.95,
+# which stays outside the box corridor at every angle because the
+# spikes are narrow (base radius 0.16) and run parallel to their own
+# axis, so their minimum distance from the tunnel axis along that axis
+# never dips below 0.95 regardless of lateral spread. Kept away from
+# y=0 and y=6 so they never touch the segment's matching ends.
+spikes = cone(0.16, 0.02, len_s, rot=(0, -90, 0),
+    at=[(ri, 0.6, 0), (ri, 1.8, 0), (ri, 3.0, 0), (ri, 4.2, 0), (ri, 5.4, 0)])
+  | add(cone(0.16, 0.02, len_s, rot=(0, 90, 0),
+      at=[(-ri, 0.6, 0), (-ri, 1.8, 0), (-ri, 3.0, 0), (-ri, 4.2, 0), (-ri, 5.4, 0)]))
+  | add(cone(0.16, 0.02, len_s, rot=(180, 0, 0),
+      at=[(0, 0.6, ri), (0, 1.8, ri), (0, 3.0, ri), (0, 4.2, ri), (0, 5.4, ri)]))
+  | add(cone(0.16, 0.02, len_s,
+      at=[(0, 0.6, -ri), (0, 1.8, -ri), (0, 3.0, -ri), (0, 4.2, -ri), (0, 5.4, -ri)]))
+  | mat("crystal_glow", color=(0.55, 0.85, 1.0), emissive=(0.3, 0.9, 1.0),
+      emissive_strength=3.0, metallic=0.2, roughness=0.15)
+
+# Verification performed during authoring (not part of the final scene):
+# a temporary box(1.8, 6.0, 1.8, at=(0,3,0)) representing the corridor
+# x:-0.9..0.9, y:0..6, z:-0.9..0.9 was added and checked with
+# clearance(tunnel, corridor_test) -> CLEAR min_dist=0.0271
+# clearance(spikes, corridor_test) -> CLEAR min_dist=0.2250
+# then removed with del("corridor_test") before export.

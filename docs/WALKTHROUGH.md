@@ -309,6 +309,22 @@ Files must be self-contained `.glb` (not `.gltf` with separate files), without D
 2 million triangles and 256 MB. Simple models cost well under a millisecond a frame; many copies, echo and glow on a
 detailed model cost the most. If a model does not show, see [Troubleshooting](TROUBLESHOOTING.md#a-3d-model-does-not-show).
 
+**Making models: shape-forge.** The [`shape-forge`](../shape-forge/README.md) folder is a separate workspace for
+making models, not part of the show. It needs Node.js (`npm ci` in that folder installs Sculta) and Python with
+numpy, pytest and Pillow.
+
+- `python -m shape_forge.build --install ../library` builds every scene in `shape-forge/scenes` with Sculta,
+  checks it (a fly segment must be exactly one repeat long, with matching ends and a clear path for the camera)
+  and copies it into the library's `models` folder.
+- **Museum scans:** `python -m shape_forge.smithsonian search life mask` lists 3D scans from the Smithsonian's
+  Open Access collection that are CC0 (free to use, change and show). `fetch 3d_package:ID --name NAME --install
+  ../library` downloads one, with a note of where it came from. Searching wants a free api.data.gov key in
+  `SI_API_KEY`; without one only a few searches an hour are allowed.
+- A Sculta scene can start from a scan (`load("scans/NAME.glb") | remesh(...)`) and change it: twist it, cut it,
+  ring it with copies. `scenes/lincoln_mandala.sculta` is an example.
+- The agent skill `shape-forge/skills/entheoloom-shapes/SKILL.md` teaches Claude Code or Hermes the whole workflow:
+  copy it into the agent's skills folder, and add Sculta's MCP server (`node shape-forge/node_modules/sculta-3d/bin/sculta-mcp.mjs`).
+
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into

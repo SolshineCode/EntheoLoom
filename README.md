@@ -114,6 +114,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   The models are made elsewhere, for example by an AI agent driving a CAD tool such as
   [Sculta](https://github.com/wrong-nebula/sculta), and are only played here. A file written again under the same
   name shows its new shape within two seconds. The Assistant and AI agents over MCP can place models and skins.
+  [`shape-forge/`](shape-forge/README.md) is a separate workspace for making them: Sculta scenes (objects and
+  fly-through segments) with checks that a segment repeats without a seam, CC0 museum scans from the Smithsonian's
+  Open Access collection to play as they are or remix with Sculta, and an agent skill for Claude Code and Hermes.
   See [3D models](docs/WALKTHROUGH.md#3d-models) in the walkthrough.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,

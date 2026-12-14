@@ -1,0 +1,5 @@
+# entheoloom: object
+# A cluster of six-sided crystals with pointed tips, leaning out from a rock.
+def crystal(h, r, rx, ry, rz) = cyl(r, h, segs=6) | align(z, min, 0) | add(cone(r, 0, r * 1.6, segs=6) | align(z, min, h)) | rot(rx, ry, rz)
+rock = sphere(1.0) | scale(1.4, 1.2, 0.5) | mat("rock", color=(0.2, 0.18, 0.22))
+crystals = crystal(2.6, 0.35, 0, 0, 0) | add(crystal(1.8, 0.28, 25, 0, 40)) | add(crystal(2.0, 0.3, -22, 10, 0)) | add(crystal(1.4, 0.22, 10, 30, 120)) | add(crystal(1.6, 0.25, -15, -28, 200)) | mat("amethyst", color=(0.7, 0.4, 1.0), emissive=(0.25, 0.1, 0.4), roughness=0.15)
