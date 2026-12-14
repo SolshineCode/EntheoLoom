@@ -172,5 +172,8 @@ line when the frame time stays above 20 ms for a few seconds.
 - **Graphics memory.** The small bar next to the frame rate shows how much of the clip budget is in use. `--vram` sets the budget
   in MB (default 1200). On a 4 GB card, leave room for the rest of the program.
 - **Close other programs** that use the graphics card, such as browsers playing video, games or screen recorders.
+- **It slows down some minutes into a show nobody is touching.** At the screen timeout some laptops drop into a
+  low-power standby under the show. While Stage has a window it asks Windows to keep the display and the computer awake,
+  so your power settings can stay as they are. Closing the lid or pressing the power button still sends it to sleep.
 - **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
   recording.
