@@ -1,7 +1,7 @@
 # entheoloom: fly travel=y period=6 corridor=x:-0.9..0.9,z:-0.9..0.9
 #
 # A cave tunnel lined with Buddhist sculpture: standing figures on the side walls, carved reliefs in the floor and roof (one relief: the other does not mesh cleanly there).
-# The four scans are Smithsonian Open Access, CC0 (National Museum of Asian Art). Fetch them into scans/ first:
+# Three scans are used (cosmic_buddha, winged_guardian, western_paradise), all Smithsonian Open Access, CC0 (National Museum of Asian Art). Fetch them into scans/ first:
 # see docs/DEMO_CLIPS.md. Remeshing drops the photo texture, so the colours here are our own.
 
 period = 6.0
@@ -26,5 +26,5 @@ guard_left = load("scans/winged_guardian.glb", yup=true) | remesh(voxel_size=13)
 # reliefs lying in the floor and the roof, carved side inward
 paradise_floor = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.023) | scale(0.55) | rot(-90, 0, 0) | move(0, 2.5, -1.2) | mat("rose", color=(0.75, 0.4, 0.55), metallic=0.3, roughness=0.5)
 paradise_roof = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.023) | scale(0.55) | rot(90, 0, 0) | move(0, 5.0, 1.2) | mat("rose_2", color=(0.75, 0.4, 0.55), metallic=0.3, roughness=0.5)
-gather_roof = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.022) | scale(0.55) | rot(90, 0, 0) | move(0, 2.5, 1.2) | mat("indigo", color=(0.4, 0.45, 0.85), metallic=0.3, roughness=0.5)
-gather_floor = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.022) | scale(0.55) | rot(-90, 0, 0) | move(0, 5.0, -1.2) | mat("indigo_2", color=(0.4, 0.45, 0.85), metallic=0.3, roughness=0.5)
+paradise_roof_2 = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.022) | scale(0.55) | rot(90, 0, 0) | move(0, 2.5, 1.2) | mat("indigo", color=(0.4, 0.45, 0.85), metallic=0.3, roughness=0.5)
+paradise_floor_2 = load("scans/western_paradise.glb", yup=true) | remesh(voxel_size=0.022) | scale(0.55) | rot(-90, 0, 0) | move(0, 5.0, -1.2) | mat("indigo_2", color=(0.4, 0.45, 0.85), metallic=0.3, roughness=0.5)
