@@ -58,7 +58,7 @@ HTTP_TOKEN_ENV = "ENTHEOLOOM_MCP_TOKEN"   # the bearer token of --http (not a pa
 HTTP_TOKEN_MIN = 16
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 SPOUT_PREFIX = "live:spout:"              # the only live sources an agent may use without the camera grant
-GRANTS = ("live", "safety", "camera")
+GRANTS = ("live", "safety", "camera", "mapping")
 RUN_FILE = "entheoloom.run.json"
 DARK = 0.001                           # master at or below this is "dark" (stage.safety.DARK)
 LOOK_WHICH = ("output", "preview", "both")
@@ -92,7 +92,8 @@ class StageError(Exception):
 class Stage:
     """One Stage instance: where it is, its panel token and what an agent may do on it."""
 
-    def __init__(self, name, url, token="", allow_live=False, allow_safety=False, per_minute=PER_MINUTE, allow_camera=False):
+    def __init__(self, name, url, token="", allow_live=False, allow_safety=False, per_minute=PER_MINUTE, allow_camera=False,
+                 allow_mapping=False):
         name = str(name).strip()
         if not re.fullmatch(r"[A-Za-z0-9_.\- ]{1,40}", name):
             raise ValueError(f"stage name {name[:40]!r}: use letters, digits, space, _ . - (at most 40)")
@@ -101,6 +102,7 @@ class Stage:
             raise ValueError(f"stage {name}: url must look like http://host:port, got {url[:80]!r}")
         self.name, self.url, self.token = name, url, str(token or "")
         self.allow_live, self.allow_safety, self.allow_camera = bool(allow_live), bool(allow_safety), bool(allow_camera)
+        self.allow_mapping = bool(allow_mapping)     # `objcal` only: calibrating a real object. Never `surf`
         self.per_minute = int(per_minute)
         self._sent = collections.deque()
         self._lock = threading.Lock()
@@ -109,15 +111,15 @@ class Stage:
 
     def public(self):
         return dict(name=self.name, url=self.url, allow_live=self.allow_live, allow_safety=self.allow_safety,
-                    allow_camera=self.allow_camera, per_minute=self.per_minute)
+                    allow_camera=self.allow_camera, allow_mapping=self.allow_mapping, per_minute=self.per_minute)
 
     def rights(self):
         return (("live+preview" if self.allow_live else "preview only") + (", safety" if self.allow_safety else "")
-                + (", cameras" if self.allow_camera else ""))
+                + (", cameras" if self.allow_camera else "") + (", object calibration (mapping)" if self.allow_mapping else ""))
 
 
 def parse_stage_spec(spec):
-    """`name=http://host:port#token` (token optional). Flags may follow the token: `#token!live!safety!camera`."""
+    """`name=http://host:port#token` (token optional). Flags may follow the token: `#token!live!safety!camera!mapping`."""
     if "=" not in spec:
         raise ValueError(f"--stage {spec[:60]!r}: expected name=url#token")
     name, rest = spec.split("=", 1)
@@ -126,8 +128,9 @@ def parse_stage_spec(spec):
     flags = {p.strip().lower() for p in parts[1:]}
     unknown = flags - set(GRANTS)
     if unknown:
-        raise ValueError(f"--stage {name}: unknown flag(s) {', '.join(sorted(unknown))} (use !live, !safety and !camera)")
-    return Stage(name, url, parts[0], allow_live="live" in flags, allow_safety="safety" in flags, allow_camera="camera" in flags)
+        raise ValueError(f"--stage {name}: unknown flag(s) {', '.join(sorted(unknown))} (use !live, !safety, !camera and !mapping)")
+    return Stage(name, url, parts[0], allow_live="live" in flags, allow_safety="safety" in flags, allow_camera="camera" in flags,
+                 allow_mapping="mapping" in flags)
 
 
 def discover_local(state_dir, token, name="local"):
@@ -301,6 +304,8 @@ class Hub:
             raise StageError("a command must be an object like {\"cmd\": \"cue_cell\", ...}")
         if target not in _as.TARGETS:
             raise StageError("target must be next or live")
+        if raw.get("cmd") == "objcal":
+            return self._objcal(s, raw)
         try:
             c = _as.check_command(raw)
         except _as._Bad as ex:
@@ -334,6 +339,23 @@ class Hub:
                                    "there is no NEXT copy of it and the edit would change the show at once")
         c["adjust"] = "next"
         return c
+
+    @staticmethod
+    def _objcal(s, raw):
+        """`objcal` (calibrating a real object: stage.mapping.objects) is the one mapping command an agent may send,
+        and only on a stage with the mapping grant: its crosshairs show on the projector at once and `accept` rewrites
+        the venue's mapping. Validated by the store's own validator; there is no NEXT for it."""
+        if not s.allow_mapping:
+            raise StageError(f"refused on stage {s.name}: calibrating an object puts crosshairs on the projector at once and "
+                             "rewrites the venue's mapping, so it belongs to the operator (the Mapping view's Object card). "
+                             "An agent may do it only on a stage started with the mapping grant (!mapping or --allow-mapping).")
+        try:
+            from .mapping.objects import validate_cmd
+            return validate_cmd(raw)
+        except ImportError:
+            raise StageError("objcal: this MCP server runs without numpy, which checking a calibration command needs") from None
+        except ValueError as ex:
+            raise StageError(f"objcal: {ex}") from None
 
     @staticmethod
     def _cell_of(c):
@@ -1021,10 +1043,12 @@ def build_server(hub, name="entheoloom-stage"):
 
 # ------------------------------------------------------------------------------------------------ command line
 def load_config(path):
-    """{stages: [{name, url, token, allow_live?, allow_safety?, allow_camera?, per_minute?}], fleets: {name: [stage names]}}."""
+    """{stages: [{name, url, token, allow_live?, allow_safety?, allow_camera?, allow_mapping?, per_minute?}], fleets: {name:
+    [stage names]}}."""
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     stages = [Stage(x["name"], x["url"], x.get("token", ""), x.get("allow_live", False), x.get("allow_safety", False),
-                    x.get("per_minute", PER_MINUTE), x.get("allow_camera", False)) for x in d.get("stages") or []]
+                    x.get("per_minute", PER_MINUTE), x.get("allow_camera", False), x.get("allow_mapping", False))
+              for x in d.get("stages") or []]
     return stages, dict(d.get("fleets") or {})
 
 
@@ -1045,7 +1069,7 @@ def make_hub(argv=None, environ=None):
     argv = _glue(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(prog="entheoloom mcp", description="EntheoLoom Stage as an MCP server for AI agents.")
     ap.add_argument("--stage", action="append", default=[], metavar="NAME=URL#TOKEN",
-                    help="a Stage to control (repeatable); add !live, !safety and/or !camera after the token to allow those")
+                    help="a Stage to control (repeatable); add !live, !safety, !camera and/or !mapping after the token to allow those")
     ap.add_argument("--fleet", action="append", default=[], metavar="NAME=a,b,c", help="a named group of stages (repeatable)")
     ap.add_argument("--config", help=f"a JSON file of stages and fleets (or set {CONFIG_ENV})")
     ap.add_argument("--local", action="store_true", help="add the Stage running on this machine (needs --token)")
@@ -1055,6 +1079,8 @@ def make_hub(argv=None, environ=None):
     ap.add_argument("--allow-safety", action="append", default=[], metavar="NAME", help="let agents use blackout/freeze ('all')")
     ap.add_argument("--per-minute", type=int, default=PER_MINUTE, help="commands per minute per stage")
     ap.add_argument("--allow-camera", action="append", default=[], metavar="NAME", help="let agents use camera sources on this stage ('all')")
+    ap.add_argument("--allow-mapping", action="append", default=[], metavar="NAME",
+                    help="let agents calibrate a real object (the objcal command) on this stage ('all'); never the mapping surfaces")
     ap.add_argument("--http", type=int, metavar="PORT", help="serve streamable HTTP on 127.0.0.1:PORT/mcp instead of stdio; "
                                                              "every request needs the bearer token")
     ap.add_argument("--http-token", help=f"bearer token for --http (or set {HTTP_TOKEN_ENV}); default: a new one, printed at start")
@@ -1089,6 +1115,8 @@ def make_hub(argv=None, environ=None):
             s.allow_safety = True
         if "all" in a.allow_camera or s.name in a.allow_camera:
             s.allow_camera = True
+        if "all" in a.allow_mapping or s.name in a.allow_mapping:
+            s.allow_mapping = True
     return Hub(stages, fleets), a
 
 

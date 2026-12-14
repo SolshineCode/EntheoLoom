@@ -776,3 +776,81 @@ def test_preview_only_cannot_randomize_or_preset_a_generator_that_is_not_playing
         out = tool_err(hub, "stage_command", {"commands": [c]})
         assert "PREVIEW-only" in out and "not playing" in out, (c, out)
         assert not cmds(mock, c["cmd"]), c
+
+
+# ------------------------------------------------------------------------------------------------ a calibrated real object
+def test_objcal_needs_the_mapping_grant_and_surf_is_never_allowed(mocks):
+    url, mock = mocks[0]
+    begin = {"cmd": "objcal", "op": "begin", "model": "model:lattice"}
+    for hub in (make_hub(mocks), make_hub(mocks, live=("main",), safety=("main",))):
+        out = tool_err(hub, "stage_command", {"commands": [begin], "target": "live"})
+        assert "mapping" in out and "operator" in out, out
+    assert not cmds(mock, "objcal") and mock.mapping.objcal.session is None
+    hub = make_hub(mocks)                                            # the mapping grant alone: no live grant is needed
+    hub.stages["main"].allow_mapping = True
+    res = call(hub, "stage_command", {"commands": [begin, {"cmd": "objcal", "op": "point_add", "p": [0.1, 0.2, 0.3], "junk": 1}]})
+    assert not err(res), text_of(res)
+    assert wait_for(lambda: mock.mapping.objcal.session is not None and len(mock.mapping.objcal.session.points) == 1)
+    sent = cmds(mock, "objcal")
+    assert sent[0] == begin and "junk" not in sent[1] and "adjust" not in sent[1]
+    assert "op" in tool_err(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "banana"}]})
+    assert "model" in tool_err(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "begin", "model": "../x"}]})
+    assert not err(call(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "cancel"}]}))
+    assert wait_for(lambda: mock.mapping.objcal.session is None)
+    hub = make_hub(mocks, live=("main",), safety=("main",))          # every grant there is: mapping surfaces stay the human's
+    hub.stages["main"].allow_mapping = hub.stages["main"].allow_camera = True
+    out = tool_err(hub, "stage_command", {"commands": [{"cmd": "surf", "op": "add"}], "target": "live"})
+    assert "surf" in out and not cmds(mock, "surf")
+    assert "mapping" in text_of(call(hub, "stage_list"))
+    assert "mapping" not in text_of(call(make_hub(mocks), "stage_list")).split("fleet")[0]
+
+
+def test_objcal_is_rate_limited_as_any_command(mocks):
+    hub = make_hub(mocks, per_minute=3)
+    hub.stages["main"].allow_mapping = True
+    sel = {"cmd": "objcal", "op": "lens_clear"}
+    out = tool_err(hub, "stage_command", {"commands": [sel] * 4})
+    assert "rate limit" in out
+
+
+def test_the_mapping_flag_in_specs_config_and_options(tmp_path):
+    s = ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!mapping")
+    assert s.allow_mapping and not s.allow_live and s.public()["allow_mapping"] is True and "object calibration" in s.rights()
+    assert not ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!live!camera").allow_mapping
+    with pytest.raises(ValueError, match="!mapping"):
+        ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!banana")
+    cfg = tmp_path / "stages.json"
+    cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", allow_mapping=True),
+                                           dict(name="b", url="http://127.0.0.1:2", token="t")])), encoding="utf-8")
+    hub, _ = ms.make_hub(["--config", str(cfg)], environ={})
+    assert hub.stages["a"].allow_mapping and not hub.stages["b"].allow_mapping
+    hub, _ = ms.make_hub(["--config", str(cfg), "--allow-mapping", "b"], environ={})
+    assert hub.stages["b"].allow_mapping
+    assert "mapping" in ms.GRANTS
+
+
+def test_the_projector_control_follows_the_next_rule_and_the_state_lists_calibrated_objects(mocks):
+    url, mock = mocks[0]
+    live = make_hub(mocks, live=("main",))
+    cell = dict(deck=0, layer=0, column=1)
+    assert not err(call(live, "stage_command", {"commands": [dict(cmd="slot_from_model", model="lattice", **cell)], "target": "live"}))
+    hub = make_hub(mocks)
+    out = tool_err(hub, "stage_set", {"path": "clip/0/0/1/gen/projector", "value": 1})
+    assert "not playing" in out and not [c for c in cmds(mock, "set") if "projector" in c["path"]]
+    assert not err(call(live, "stage_cue", {"column": 1, "layer": 0}))
+    assert not err(call(live, "stage_go", {"unit": "now"}))
+    assert wait_for(lambda: mock.live["transport"]["playing"].get("0", {}).get("cell") == [0, 1])
+    res = call(hub, "stage_set", {"path": "clip/0/0/1/gen/projector", "value": 1})
+    assert not err(res), text_of(res)
+    sent = [c for c in cmds(mock, "set") if "projector" in c["path"]][-1]
+    assert sent["adjust"] == "next"
+    assert "OBJECTS" not in text_of(call(hub, "stage_state", {"detail": True}))
+    st = mock.mapping                                           # the operator calibrates the lattice
+    st.object_command(dict(cmd="objcal", op="begin", model="model:lattice"))
+    for i, q in enumerate([[x, y, z] for x in (-0.5, 0.5) for y in (-0.4, 0.4) for z in (-0.3, 0.3)][:7]):
+        st.object_command(dict(cmd="objcal", op="point_add", p=q, x=640 + 900 * q[0] / (q[2] + 3), y=400 + 900 * q[1] / (q[2] + 3)))
+    assert wait_for(lambda: (mock.mapping.objcal.session is not None and mock.mapping.objcal.session.fit is not None), 5.0)
+    st.object_command(dict(cmd="objcal", op="accept"))
+    assert wait_for(lambda: "OBJECTS" in text_of(call(hub, "stage_state", {"detail": True})), 5.0)
+    line = next(L for L in text_of(call(hub, "stage_state", {"detail": True})).splitlines() if L.startswith("OBJECTS"))
+    assert "model:lattice" in line and "px" in line
