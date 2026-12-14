@@ -1218,6 +1218,7 @@ class Compositor:
             if gname == _fx.MODEL_BANK:               # the skin's scroll and the flight, integrated like the turn
                 st["skin_shift"] = (st.get("skin_shift", 0.0) + vals.get("skin_scroll", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
                 st["fly_pos"] = (st.get("fly_pos", 0.0) + vals.get("fly_speed", 0.0) * step / 4.0) % 1.0    # lengths flown, wrapped
+                st["cruise"] = _models.cruise_step(st.get("cruise", (0.0, 0.0)), vals.get("cruise", 0.0), step)   # close flight
         prog, s = "gen_" + gname, self._set
         tg = fs["tg"]
         textures = ()
@@ -1229,7 +1230,7 @@ class Compositor:
                 vals = dict(vals, fly=0.0, copies=1, spread=0.0)
             pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
-                                     cell=(fs["name"], uid), scene=scene)
+                                     cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0])
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)

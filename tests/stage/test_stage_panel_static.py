@@ -5125,6 +5125,41 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     page.close()
 
 
+def test_browser_the_close_flight_controls_and_one_tap_flights_are_in_the_clip_panel(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    page.locator(".modellist .modelrow").first.wait_for()
+    cell_at(page, 3, 0).click()
+    page.locator('.modelrow[data-model="lattice"]').click()
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
+    page.wait_for_selector('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/edges"]', timeout=8000)
+    for n, label, word in (("close", "Close", "surface"), ("aim_x", "Aim x", "across"), ("aim_y", "Aim y", "up the model"),
+                           ("graze", "Graze", "along the surface"), ("glide", "Glide", "eases"), ("cruise", "Cruise", "by itself"), ("orbit", "Orbit", "round the spot")):
+        ctl = page.locator(f'.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/{n}"]')
+        assert ctl.count() == 1 and label in ctl.inner_text(), n
+        slider = ctl.locator("input[type=range]")
+        assert slider.count() == 1 and word in slider.get_attribute("title"), (n, slider.get_attribute("title"))
+        assert ctl.locator("button.sound").count() == 1, n                    # and it can follow the sound like any other
+    edges = page.locator('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/edges"] input[type=range]').get_attribute("title")
+    assert edges == "Edges: drag to change it, double-tap to reset it."        # the other controls read as before
+    n0 = len(mock.log)
+    close = page.locator('.p-clip .genbank .ctl[data-path="clip/0/3/0/gen/close"] input[type=range]')
+    close.fill("0.8")
+    assert wait_for(lambda: [c for c in sent(mock, "set", n0) if c["path"] == "clip/0/3/0/gen/close" and c["value"] == 0.8])
+    for label in ("Fly low over it", "Orbit close", "Skim round and over", "Fly back out"):
+        assert page.locator(".p-clip .gen-presets .gen-pre", has_text=label).count() == 1, label
+    n1 = len(mock.log)
+    page.locator(".p-clip .gen-presets .gen-pre", has_text="Fly low over it").click()
+    assert wait_for(lambda: sent(mock, "slot_gen_preset", n1))
+    assert sent(mock, "slot_gen_preset", n1)[0]["preset"] == "flight_low_pass"
+    g = slot_of(mock, 3, 0).gen
+    assert wait_for(lambda: g.base("close") > 0.9 and g.base("cruise") == 0.5 and g.base("graze") == 0.6)
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_the_fly_through_controls_appear_with_a_switch_and_a_whole_number_axis(browser, fresh):
     d = fresh()
     mock = d["mock"]
