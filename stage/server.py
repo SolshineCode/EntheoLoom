@@ -824,8 +824,29 @@ class StageServer:
         fn = getattr(self.engine, "list_models", None)
         return self._json(dict(models=fn() if callable(fn) else []))
 
+    def r_model_points(self, h, q, body):
+        """A model's points to pick from when calibrating a real object (`?model=model:box` or `box`): up to 4,000
+        vertices with normals, the landmarks first (stage.meshes.model_points). Read on this HTTP thread, kept until
+        the file changes. The name is checked by stage.meshes.model_name: no path gets through."""
+        from . import meshes
+        raw = q.get("model", [""])[0]
+        mid = raw if meshes.model_name(raw) is not None else (meshes.PREFIX + raw)
+        if meshes.model_name(mid) is None:
+            raise _bad("model must be a 3D model's name: lower case letters, digits, - and _")
+        fn = getattr(self.engine, "model_points", None)
+        if not callable(fn):
+            raise _Reply(404, "3D models are not available")
+        try:
+            data = fn(mid)
+        except meshes.ModelError as ex:
+            raise _Reply(422, f"that model cannot be read: {ex}") from None
+        if data is None:
+            raise _Reply(404, "no such model in the models folder")
+        return self._json(data)
+
     def _source_routes(self):
-        return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models)}
+        return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/model_points": ("GET", self.r_model_points)}
 
     def _audio_routes(self):
         return {"/api/audio/devices": ("GET", self.r_audio_devices)}

@@ -329,7 +329,12 @@ MODEL = dict(label="3D model", params=(
     _p("close", 0, 1, 0.0), _p("aim_x", -1, 1, 0.0), _p("aim_y", -1, 1, 0.0), _p("graze", 0, 1, 0.0),
     # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
     # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
-    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True)))
+    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
+    # `projector` (appended last, the bank is append-only): the camera stands where the real projector does, from the
+    # pose calibrated for this model on the output (Mapping view, Object; stage.mapping.objects), so the picture lands
+    # on the real object. The camera's own controls and the clip's placement then do nothing. Without a saved pose
+    # the model is drawn as usual.
+    _p("projector", 0, 1, 0, kind="bool")))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

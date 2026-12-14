@@ -295,3 +295,132 @@ def test_randomize_leaves_the_fly_through_to_the_operator(env, models):
         g = env.comp.slot(0, 0, 0).gen
         for k, v in chosen.items():
             assert g.base(k) == v, (seed, k)
+
+
+# ------------------------------------------------------------------ a calibrated object: `projector`, `objcal`, the pose on the draw
+
+def calibrate(env, model="model:cube"):
+    """A whole hand calibration through the engine's commands: the cube's corners at the synthetic projector."""
+    import numpy as np
+    from test_stage_pose import project, projector
+    p, _, _ = projector()
+    c = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float) / np.sqrt(3.0)
+    pts = np.delete(c, int(np.argmin(c @ [0.62, 0.48, 0.66])), axis=0)
+    send(env, dict(cmd="objcal", op="begin", model=model))
+    for i, (q, u) in enumerate(zip(pts, project(p, pts))):
+        send(env, dict(cmd="objcal", op="point_add", p=[float(v) for v in q], x=float(u[0]), y=float(u[1])))
+    send(env, dict(cmd="objcal", op="accept"))
+    return p
+
+
+def model_draws(plan, cid="model:cube"):
+    return [d for lay in plan["layers"] for d in lay["draws"] if d["clip_id"] == cid]
+
+
+def test_projector_is_the_last_control_of_the_model_bank_and_off_by_default():
+    last = fx.MODEL["params"][-1]
+    assert last.name == "projector" and last.kind == "bool" and last.default == 0 and (last.lo, last.hi) == (0, 1)
+    assert [p.name for p in fx.MODEL["params"]][-2] == "orbit"            # append-only: everything before keeps its place
+
+
+def test_a_show_saved_before_the_control_existed_still_loads(env, models):
+    send(env, dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="cube"))
+    d = env.comp.state()
+    slot = d["decks"][0]["slots"]["0:0"]
+    assert "projector" in slot["gen"]
+    del slot["gen"]["projector"]                                          # as an older show file has it
+    from stage import model as sm
+    again = sm.Composition.from_json(json.loads(json.dumps(d)))
+    assert again.slot(0, 0, 0).gen.base("projector") == 0 and again.slot(0, 0, 0).gen.base("orbit") == 0.0
+
+
+def test_objcal_is_an_engine_command_and_its_refusals_are_errors(env, models):
+    env.mapping.attach_output(None, (1280, 800))
+    (i,) = send(env, dict(cmd="objcal", op="point_add", p=[0, 0, 0]))
+    assert errors(env)[-1] == dict(id=i, cmd="objcal", error="no calibration is running: begin one first")
+    send(env, dict(cmd="objcal", op="begin", model="cube"))
+    assert errors(env)[-1]["cmd"] == "objcal" and "model:box" in errors(env)[-1]["error"]
+    n = len(errors(env))
+    send(env, dict(cmd="objcal", op="begin", model="model:cube"))
+    assert len(errors(env)) == n and env.live()["mapping"]["objects"]["session"]["model"] == "model:cube"
+    assert env.structure()[0] == env.structure()[0] and "objcal" not in json.dumps(env.comp.state())
+    send(env, dict(cmd="objcal", op="cancel"))
+    assert env.live()["mapping"]["objects"] == dict(session=None, poses=[])
+    calibrate(env)
+    assert len(errors(env)) == n
+    live = env.live()["mapping"]["objects"]
+    assert [x["model"] for x in live["poses"]] == ["model:cube"] and live["poses"][0]["fit"] == "lens"
+    run(env, 10)                                                          # (the editor's JSON goes out ten times a second)
+    full = json.loads(env.mapping_api()[1])                                # GET /api/mapping carries the points
+    assert len(full["outputs"][0]["objects"]["model:cube"]["points"]) == 7 and full["outputs"][0]["lens"]["f"] > 0
+    assert full["objcal"] is None
+
+
+def test_a_playing_model_with_projector_on_and_a_saved_pose_carries_the_pose(env, models):
+    env.mapping.attach_output(None, (1280, 800))
+    send(env, dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="cube"))
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=3)
+    (d,) = model_draws(run(env))
+    assert "pose" not in d and d["gen"]["projector"] == 0
+    send(env, dict(cmd="set", path="clip/0/0/0/gen/projector", value=1, adjust="live"))
+    (d,) = model_draws(run(env))
+    assert "pose" not in d                                                # on, but nothing calibrated: drawn as usual
+    p = calibrate(env)
+    (d,) = model_draws(run(env))
+    assert set(d["pose"]) == {"p", "size", "rev"} and d["pose"]["size"] == [1280, 800]
+    import numpy as np
+    from test_stage_pose import holdout, project
+    assert np.abs(project(d["pose"]["p"], holdout()) - project(p, holdout())).max() < 0.05
+    from stage.render import models as M
+    assert M.pose_parse(d["pose"]) is not None
+    send(env, dict(cmd="set", path="clip/0/0/0/gen/projector", value=0, adjust="live"))
+    assert "pose" not in model_draws(run(env))[0]
+    send(env, dict(cmd="set", path="clip/0/0/0/gen/projector", value=1, adjust="live"))
+    send(env, dict(cmd="objcal", op="remove", model="model:cube"))
+    assert "pose" not in model_draws(run(env))[0] and errors(env) == []
+    send(env, dict(cmd="surf", op="undo"))                                # the Mapping view's undo brings the pose back
+    assert "pose" in model_draws(run(env))[0]
+
+
+def test_another_model_does_not_get_this_models_pose(env, models):
+    env.mapping.attach_output(None, (1280, 800))
+    calibrate(env, "model:cube")
+    send(env, dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="ring_2"))
+    send(env, dict(cmd="set", path="clip/0/0/0/gen/projector", value=1))
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=3)
+    (d,) = model_draws(run(env), "model:ring_2")
+    assert "pose" not in d
+
+
+def test_randomize_leaves_projector_alone(env, models):
+    send(env, dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="cube"))
+    for want in (1, 0):
+        send(env, dict(cmd="set", path="clip/0/0/0/gen/projector", value=want))
+        for seed in range(12):
+            send(env, dict(cmd="slot_randomize_gen", deck=0, layer=0, column=0, seed=seed))
+            assert env.comp.slot(0, 0, 0).gen.base("projector") == want
+
+
+def test_blackout_darkens_the_crosshair_aid_too(env, models):
+    assert env.mapping.dark is False
+    send(env, dict(cmd="blackout", op="toggle"))
+    assert env.live()["safety"]["blackout"] is True and env.mapping.dark is True
+    send(env, dict(cmd="blackout", op="toggle"))
+    assert env.mapping.dark is False
+
+
+def test_a_vertex_number_needs_the_models_points_and_gets_them(env, models):
+    env.mapping.attach_output(None, (1280, 800))
+    send(env, dict(cmd="objcal", op="begin", model="model:cube"))
+    send(env, dict(cmd="objcal", op="point_add", vertex=0))
+    assert "not loaded" in errors(env)[-1]["error"]                       # asked before anybody read the model
+    env.flush()                                                           # (that refusal started the read on the worker)
+    n = len(errors(env))
+    send(env, dict(cmd="objcal", op="point_add", vertex=0))
+    assert len(errors(env)) == n
+    pts = env.model_points("model:cube")
+    assert pts["landmarks"] == 8 and len(pts["points"]) == 8
+    assert env.mapping.objcal.session.points[0][:3] == pts["points"][0]
+    send(env, dict(cmd="objcal", op="point_add", vertex=99))
+    assert "vertex" in errors(env)[-1]["error"]
+    assert env.model_points("model:nope") is None and env.model_points("../cube") is None

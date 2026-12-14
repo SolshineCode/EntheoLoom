@@ -205,6 +205,7 @@ class Engine(TimelineMixin, LooksMixin):
         from .mapping.outputs import MappingStore
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
                                     now=now, log=lambda m: self._err(0, "surf", m))
+        self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
@@ -696,6 +697,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             ticked = True
@@ -707,7 +709,9 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("copilot", self._copilot_frame, st, sig)
         try:                                             # the last word on the plan, after the Full show and the co-pilot:
-            if self.safety_state()["blackout"]:          # dark means dark, and a sound source on master cannot lift it
+            dark = self.safety_state()["blackout"]
+            self.mapping.dark = dark                     # ...and the object calibration's crosshairs go dark with it
+            if dark:                                     # dark means dark, and a sound source on master cannot lift it
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
@@ -876,6 +880,30 @@ class Engine(TimelineMixin, LooksMixin):
         """Any thread: (revision, json text) of the full mapping for the Mapping tab (`GET /api/mapping`)."""
         return self.mapping.api()
 
+    # ---- calibrated real objects (stage.mapping.objects): the `objcal` command and a model's points to pick from
+    def _objects_init(self):
+        from .meshes import PointsCache
+        self._points = PointsCache(self.models_dir)
+        self.mapping.objcal.points_of = self._points_peek
+
+    def _points_peek(self, model):
+        """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and
+        the read is started on the worker so asking again finds them. Never reads a file here."""
+        got = self._points.peek(model)
+        if got is None and self._points.wanted(model):
+            self._post_job(lambda: self._points.load_quietly(model))
+        return got
+
+    def model_points(self, model):
+        """Any thread but the render thread: {model, points, normals, landmarks, total} of a 3D model for the Mapping
+        view's point picker (stage.meshes.model_points), None when there is no such model. Raises meshes.ModelError
+        for a file that cannot be read."""
+        return self._points.get(model)
+
+    def _cmd_objcal(self, cid, c, ts):
+        """Calibrating a real object: validated and applied by the store (stage.mapping.objects); refusals raise."""
+        self.mapping.object_command(c)
+
     def _cmd_output_add(self, cid, c, ts):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
         self.outputs.command(c)
@@ -1025,7 +1053,7 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
-                                      "cruise", "orbit"):
+                                      "cruise", "orbit", "projector"):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
@@ -1885,3 +1913,4 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

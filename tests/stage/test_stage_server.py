@@ -1245,3 +1245,31 @@ def test_the_mcp_hub_marks_its_requests_as_an_agents():
     from stage import mcp_server as ms
     import inspect
     assert '"X-Agent": "mcp"' in inspect.getsource(ms.Hub._http)
+
+
+# ------------------------------------------------------------------ a model's points to pick from: GET /api/model_points
+def test_model_points_route_serves_points_normals_and_landmarks(rig):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_stage_meshes import cube_glb
+    folder = rig.eng.models_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cube.glb").write_bytes(cube_glb())
+    (folder / "broken.glb").write_bytes(b"glTF")
+    assert req(rig, "/api/model_points?model=model:cube", token=False)[0] == 403
+    st, _, body = req(rig, "/api/model_points?model=model:cube")
+    assert st == 200 and body["model"] == "model:cube" and body["landmarks"] == 8
+    assert len(body["points"]) == 8 and len(body["normals"]) == 8 and all(len(p) == 3 for p in body["points"])
+    assert req(rig, "/api/model_points?model=cube")[0] == 200            # a bare name is the same model
+    assert req(rig, "/api/model_points?model=model:nope")[0] == 404
+    assert req(rig, "/api/model_points")[0] == 400
+    for smuggled in ("../cube", "model:../cube", "model:..%2Fcube", "C:%5Ccube", "model:cube.glb", "model:Cube"):
+        assert req(rig, "/api/model_points?model=" + smuggled)[0] == 400, smuggled
+    st, _, body = req(rig, "/api/model_points?model=model:broken")
+    assert st == 422 and "error" in body
+    assert req(rig, "/api/model_points?model=model:cube", method="POST", body=[])[0] == 405
+
+
+def test_mapping_route_carries_the_calibrated_objects(rig):
+    st, _, body = req(rig, "/api/mapping")
+    assert st == 200 and body["outputs"][0]["objects"] == {} and body["outputs"][0]["lens"] is None
+    assert body["objcal"] is None and body["limits"]["objects"] == dict(max_points=32, max_objects=8)

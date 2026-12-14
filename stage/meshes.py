@@ -13,6 +13,8 @@ PNG or JPEG, is read: see `Mesh.texture`); compressed meshes (Draco, meshopt) an
 with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
 """
 import json
+import math
+import threading
 import time
 import re
 import struct
@@ -621,3 +623,124 @@ def _load(src):
     return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
                 None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None,
                 texture, texon, tuple(tex_notes))
+
+
+# ---------------------------------------------------------------------------------------------- points to pick from
+
+POINTS_MAX = 4000            # points served for the Mapping view's point picker
+LANDMARKS_MAX = 256
+SHARP_DEG = 60.0             # three face normals further apart than this meet at a vertex: a corner, a landmark
+
+
+def _is_corner(normals, cos_limit):
+    """True when three of these unit normals are pairwise more than SHARP_DEG apart."""
+    kept = []
+    for n in normals:
+        if all(float(n @ k) < cos_limit for k in kept):
+            kept.append(n)
+            if len(kept) >= 3:
+                return True
+    return False
+
+
+def model_points(mesh):
+    """{points: [[x, y, z]], normals: [[x, y, z]], landmarks: n, total: vertices} of a loaded model, in its normalised
+    space (what the vertex buffer holds): at most POINTS_MAX of its vertices, each once, with the mean of its faces'
+    normals. The first `landmarks` are the points a person can find on the real object: the vertices where three or
+    more faces meet at over SHARP_DEG to each other (a box's corners), then the vertices furthest out towards each of
+    the box's eight corners; the rest are every k-th vertex. For calibrating a real object (stage.mapping.objects)."""
+    pos = np.asarray(mesh.positions, np.float64).reshape(-1, 3)
+    nrm = np.asarray(mesh.normals, np.float64).reshape(-1, 3)
+    if not len(pos):
+        return dict(points=[], normals=[], landmarks=0, total=0)
+    key = np.round(pos, 5)
+    uniq, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    n = len(uniq)
+    pts = pos[first]
+    total = np.zeros((n, 3))
+    np.add.at(total, inv, nrm)
+    count = np.bincount(inv, minlength=n).astype(np.float64)
+    length = np.linalg.norm(total, axis=1)
+    mean = np.where(length[:, None] > 1.0e-9, total / np.maximum(length, 1.0e-9)[:, None], [0.0, 0.0, 1.0])
+    # corners: only where the faces' normals disagree at all (their sum is short); the exact test on those, sharpest first
+    cos_limit = math.cos(math.radians(SHARP_DEG))
+    spread = length / np.maximum(count, 1.0)
+    cand = np.nonzero(spread < 0.95)[0]
+    cand = cand[np.argsort(spread[cand], kind="stable")][:20000]
+    order = np.argsort(inv, kind="stable")
+    starts = np.concatenate([[0], np.cumsum(np.bincount(inv, minlength=n))])
+    marks = []
+    for v in cand:
+        if len(marks) >= LANDMARKS_MAX:
+            break
+        if _is_corner(nrm[order[starts[v]:starts[v + 1]]], cos_limit):
+            marks.append(int(v))
+    seen = set(marks)
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                v = int(np.argmax(pts @ np.array([sx, sy, sz])))
+                if v not in seen and len(marks) < LANDMARKS_MAX + 8:
+                    seen.add(v)
+                    marks.append(v)
+    rest = np.array([i for i in range(n) if i not in seen], np.int64) if n <= 4 * POINTS_MAX else np.setdiff1d(
+        np.arange(n), np.array(marks, np.int64), assume_unique=True)
+    room = max(POINTS_MAX - len(marks), 0)
+    if len(rest) > room:
+        rest = rest[:: int(math.ceil(len(rest) / max(room, 1)))][:room] if room else rest[:0]
+    idx = np.concatenate([np.array(marks, np.int64), rest]).astype(np.int64)
+    return dict(points=np.round(pts[idx], 5).tolist(), normals=np.round(mean[idx], 4).tolist(), landmarks=len(marks),
+                total=int(n))
+
+
+class PointsCache:
+    """`model_points` of the models in a folder, read once a file (again when it changes). `get` reads (never call it
+    on the render thread); `peek` only looks."""
+
+    def __init__(self, models_dir):
+        self.models_dir = models_dir
+        self._lock = threading.Lock()
+        self._have = {}                  # model id -> (file time, data)
+        self._asked = set()              # ids a background read is out for
+
+    def peek(self, clip_id):
+        got = self._have.get(clip_id)
+        return got[1] if got is not None else None
+
+    def wanted(self, clip_id):
+        """True the first time an id that names a file is asked for (the caller then starts a read)."""
+        if path_of(self.models_dir, clip_id) is None or clip_id in self._asked:
+            return False
+        self._asked.add(clip_id)
+        return True
+
+    def load_quietly(self, clip_id):
+        try:
+            self.get(clip_id)
+        except Exception:
+            pass
+        finally:
+            self._asked.discard(clip_id)
+
+    def get(self, clip_id):
+        """The points of a model id, or None when it names no file. Raises ModelError for an unreadable file."""
+        path = path_of(self.models_dir, clip_id)
+        if path is None:
+            return None
+        try:
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            return None
+        got = self._have.get(clip_id)
+        if got is not None and got[0] == mtime:
+            return got[1]
+        with self._lock:
+            got = self._have.get(clip_id)
+            if got is not None and got[0] == mtime:
+                return got[1]
+            data = dict(model=clip_id, **model_points(load_glb(path)))
+            if len(self._have) >= 32:
+                self._have.pop(next(iter(self._have)))
+            self._have[clip_id] = (mtime, data)
+            return data

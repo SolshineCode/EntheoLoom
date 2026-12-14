@@ -29,7 +29,7 @@ def by():
 def test_the_fly_controls_come_last_and_start_neutral():
     names = [p.name for p in fx.MODEL["params"]]
     assert tuple(names[EARLIER:EARLIER + len(FLY) + 1]) == FLY + ("turn",)   # the facing control was appended after the fly-through ones
-    assert tuple(names[EARLIER + len(FLY) + 1:]) == ("scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit")   # then the 3D scene ones, then close flight
+    assert tuple(names[EARLIER + len(FLY) + 1:]) == ("scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit", "projector")   # then the 3D scene ones, close flight, the calibrated camera
     b = by()
     assert b["fly"].kind == "bool" and b["fly"].default == 0
     assert b["axis"].kind == "int" and (b["axis"].lo, b["axis"].hi, b["axis"].default) == (0, 2, 0)

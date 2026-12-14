@@ -549,3 +549,68 @@ def test_an_edge_on_triangle_blocks_the_cells_its_line_passes_through():
     got = meshes.coverage(np.vstack([wall, box]), 2)                           # flown along Z the wall is a line in (x, y)
     assert got.any() and not got.all()
     assert got[:, 31:33].any()
+
+
+# ---------------------------------------------------------------- points to pick from (calibrating a real object)
+
+def test_model_points_of_a_cube_are_its_eight_corners_all_landmarks():
+    m = meshes.load_glb(cube_glb())
+    d = meshes.model_points(m)
+    assert d["landmarks"] == 8 and d["total"] == 8 and len(d["points"]) == 8 and len(d["normals"]) == 8
+    assert sorted(map(tuple, np.round(np.abs(d["points"]), 4))) == [(0.5774, 0.5774, 0.5774)] * 8
+    for p, n in zip(d["points"], d["normals"]):
+        assert np.isclose(np.linalg.norm(n), 1.0, atol=1e-3) and np.dot(p, n) > 0.9       # a corner's normal points out of it
+    json.dumps(d)
+
+
+def test_model_points_keeps_at_most_four_thousand_with_the_landmarks_first():
+    # a cube whose faces are finely divided: 6 x 41 x 41 grid points, shared along the edges
+    n = 40
+    g = np.linspace(0.0, 1.0, n + 1)
+    verts, tris = [], []
+    for axis in range(3):
+        for side in (0.0, 1.0):
+            base = len(verts)
+            for a in g:
+                for b in g:
+                    v = [0.0, 0.0, 0.0]
+                    v[axis], v[(axis + 1) % 3], v[(axis + 2) % 3] = side, a, b
+                    verts.append(v)
+            for i in range(n):
+                for j in range(n):
+                    k = base + i * (n + 1) + j
+                    tris += [[k, k + 1, k + n + 2], [k, k + n + 2, k + n + 1]]
+    m = meshes.load_glb(glb([(np.array(verts, np.float32), np.array(tris, np.uint32), 4)], index_type=np.uint32))
+    d = meshes.model_points(m)
+    assert d["total"] == 6 * (n + 1) ** 2 - 12 * (n + 1) + 8              # the shared edge and corner points count once
+    assert d["landmarks"] == 8 and len(d["points"]) <= meshes.POINTS_MAX and len(d["points"]) > meshes.POINTS_MAX // 2
+    corners = np.abs(np.array(d["points"][:8]))
+    assert np.allclose(corners, 1 / np.sqrt(3.0), atol=1e-4)
+    rest = np.abs(np.array(d["points"][8:]))
+    assert (np.isclose(rest, 1 / np.sqrt(3.0), atol=1e-4).sum(1) < 3).all()            # no corner twice
+
+
+def test_model_points_of_a_smooth_shape_still_names_its_extremes():
+    t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    ring = np.stack([np.cos(t), np.sin(t), np.zeros_like(t)], 1)
+    verts = np.vstack([ring, ring + [0, 0, 0.05], [[0, 0, 0.0]], [[0, 0, 0.05]]]).astype(np.float32)
+    tris = [[i, (i + 1) % 40, 80] for i in range(40)] + [[40 + i, 81, 40 + (i + 1) % 40] for i in range(40)]
+    m = meshes.load_glb(glb([(verts, np.array(tris, np.uint16), 4)]))
+    d = meshes.model_points(m)
+    assert 1 <= d["landmarks"] <= 8 and d["landmarks"] <= len(d["points"]) <= d["total"]
+
+
+def test_the_points_cache_reads_a_file_once_and_again_when_it_changes(tmp_path):
+    (tmp_path / "cube.glb").write_bytes(cube_glb())
+    c = meshes.PointsCache(tmp_path)
+    assert c.peek("model:cube") is None                                   # peek never reads
+    a = c.get("model:cube")
+    assert a["landmarks"] == 8 and a["model"] == "model:cube" and c.get("model:cube") is a and c.peek("model:cube") is a
+    assert c.get("model:nope") is None and c.get("../cube") is None and c.get("model:../cube") is None
+    import os
+    (tmp_path / "cube.glb").write_bytes(cube_glb() + b"\0\0\0\0")
+    os.utime(tmp_path / "cube.glb", ns=(1, 1))
+    assert c.get("model:cube") is not a
+    (tmp_path / "bad.glb").write_bytes(b"not a model")
+    with pytest.raises(meshes.ModelError):
+        c.get("model:bad")
