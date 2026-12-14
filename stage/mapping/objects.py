@@ -6,7 +6,8 @@ It belongs to the venue, so it is saved per output in mapping.json next to the s
     "objects": {"<model id>": {"points": [[x, y, z, px, py], ...],   model space (normalised) and output pixels
                                "p": [12 numbers],                    the 3 x 4 matrix by rows: model -> pixels of `size`
                                "lens": {"f", "cx", "cy"} | null, "fit": "free" | "lens" | "pose",
-                               "loo": {"median", "max"}, "rms": px, "size": [w, h], "when": "2026-12-14 21:30"}},
+                               "loo": {"median", "max"}, "rms": px, "size": [w, h], "when": "2026-12-14 21:30",
+                               "stamp": int | null}},                the model's shape then (meshes.points_stamp)
     "lens": {"f", "cx", "cy", "size": [w, h], "when"} | null         this projector's lens, reused for later objects
 
 One pose per model per output, at most MAX_OBJECTS. Both live in the output's `SurfaceSet.extra`, so they share the
@@ -26,13 +27,21 @@ The engine command is `objcal` (ObjectCal.command, reached through MappingStore.
     remove       model, output?            forget a saved pose (one undo step)
     lens_clear   output?                   forget the saved lens (one undo step)
 
-A session is runtime state, never saved. It solves by itself SOLVE_QUIET_S after the last edit (on the store's worker
-when it has one: a solve with its leave-one-out takes around a tenth of a second, too long for the render thread
-while a key repeats); `solve` and `accept` solve at once. What cannot be solved yet is not an error of the edit: the
-session's `note` says what to add. A refused command raises ValueError with the reason.
+A session is runtime state, never saved. It solves by itself SOLVE_QUIET_S after the last edit, and at once for
+`solve` and for an `accept` whose points have no fit yet: always on the store's worker when it has one (a solve with
+its leave-one-out takes a tenth of a second at 7 points and most of a second at 32, too long for the render thread).
+So with a worker `solve` only asks, and `accept` finishes when the answer arrives (the session shows `pending` until
+then; an edit in between takes the accept back, and points that cannot be solved leave the session open with the
+reason in its `note`). Without a worker (tests, tools) both solve in place and a refusal raises. What cannot be
+solved yet is not an error of an edit: the session's `note` says what to add. A refused command raises ValueError
+with the reason.
+
+A lens is kept for later objects only when the fit says it is sure of it (pose.solve's `lens_sure`): nearly flat
+points give a pose that fits them and a focal length that is a guess.
 """
 import copy
 import math
+import queue
 import time
 import zlib
 
@@ -119,6 +128,10 @@ def _when(v):
     return "".join(ch for ch in v if ch.isprintable())[:40] if isinstance(v, str) else ""
 
 
+def _stamp(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 32 else None
+
+
 def clean_lens(raw, sized=True):
     """A lens from untrusted JSON: {f, cx, cy} (and size, when), or ValueError."""
     if not isinstance(raw, dict) or not all(_finite(raw.get(k)) for k in ("f", "cx", "cy")) or raw["f"] <= 0:
@@ -151,7 +164,7 @@ def clean_object(raw):
                 lens=None if raw.get("lens") is None else clean_lens(raw["lens"], sized=False), fit=raw["fit"],
                 loo={k: (float(loo[k]) if _finite(loo.get(k)) else None) for k in ("median", "max")},
                 rms=float(raw["rms"]) if _finite(raw.get("rms")) else None, size=_size(raw.get("size")),
-                when=_when(raw.get("when")))
+                when=_when(raw.get("when")), stamp=_stamp(raw.get("stamp")))
 
 
 def clean_extra(raw):
@@ -234,6 +247,7 @@ class Session:
         self.gen = 0                                       # bumps on every edit of the points
         self.solved = -1                                   # the gen `fit` / `note` belong to
         self.due = None
+        self.accepting = None                              # the `accept` command waiting for the solve, or None
 
 
 class ObjectCal:
@@ -244,8 +258,8 @@ class ObjectCal:
         self.wall = wall
         self.points_of = None           # callable(model id) -> {"points": [[x, y, z], ...], "landmarks": n} | None
         self.session = None
-        self._running = None            # the gen a solve is out for on the worker
-        self._result = None             # (session, gen, fit | None, note): written by the job, read in tick
+        self._running = None            # the token of the solve that is out on the worker, or None
+        self._done = queue.SimpleQueue()    # (token, session, gen, fit | None, note): put by the job, taken in tick
 
     # ---- commands
     def command(self, c):
@@ -281,14 +295,19 @@ class ObjectCal:
             self.session = None
             st._bump()
             return True
+        o = self._output(s)
+        if o is None:
+            raise ValueError("the output this calibration was for is gone: begin again")
         if op == "solve":
             s.mode = v["mode"]
-            self._solve_now(strict=True)
-            st._bump()
-            return True
+            s.gen += 1                                      # a new question, whatever the points
+            s.accepting = None
+            return self._ask(s)
         if op == "accept":
-            return self._accept(v)
-        o = st.output(s.output)
+            if s.solved == s.gen and s.fit is not None:
+                return self._save(s, s.fit, v)
+            s.accepting = v
+            return self._ask(s)
         if op == "point_add":
             if len(s.points) >= MAX_POINTS:
                 raise ValueError(f"at most {MAX_POINTS} points")
@@ -332,7 +351,8 @@ class ObjectCal:
         old = saved.get(v["model"])
         pts = old["points"] if old and old["size"] == list(o.size) else ()
         self.session = Session(v["model"], idx, pts)
-        self._touch()
+        self._running = None            # a solve still out belongs to the old session: its answer is dropped, and
+        self._touch()                   # one that never comes back must not keep this session from solving
         return True
 
     @staticmethod
@@ -360,16 +380,37 @@ class ObjectCal:
             return None
         return [float(x), float(y)] if math.isfinite(x) and math.isfinite(y) else None
 
+    def _output(self, s):
+        """The session's output, or None when it is gone (the session then ends: nothing of it can be shown)."""
+        outs = self.store.outputs
+        if isinstance(s.output, int) and 0 <= s.output < len(outs):
+            return outs[s.output]
+        if self.session is s:
+            self.session = None
+            self.store._bump()
+        return None
+
+    def output_removed(self, i):
+        """Output i was removed and the ones after it moved down (MappingStore.remove_output): a session on it ends,
+        one on a later output follows its output."""
+        s = self.session
+        if s is None:
+            return
+        if s.output == i:
+            self.session = None
+        elif s.output > i:
+            s.output -= 1
+
     def _touch(self):
         s = self.session
         s.gen += 1
+        s.accepting = None              # an edit takes a waiting accept back
         s.due = self.store._now() + SOLVE_QUIET_S
         self.store._bump()
         return True
 
     # ---- solving
-    def _inputs(self, s):
-        o = self.store.output(s.output)
+    def _inputs(self, s, o):
         return [list(p) for p in s.points], tuple(o.size), lens_for(o.set.extra, o.size), s.mode
 
     @staticmethod
@@ -381,50 +422,81 @@ class ObjectCal:
         except Exception as ex:                             # numpy giving up on strange points: no fit, never a crash
             return None, f"these points could not be solved ({type(ex).__name__})"
 
-    def _solve_now(self, strict=False):
-        s = self.session
-        if s.solved != s.gen or strict:
-            s.fit, s.note = self._run(*self._inputs(s))
-            s.solved, s.due = s.gen, None
-        if s.fit is None and strict:
-            raise ValueError(s.note)
-        return s.fit
+    def _apply(self, s, gen, fit, note):
+        """A solve's answer for the session's points as they are: it is shown, and a waiting accept finishes."""
+        s.fit, s.note, s.solved, s.due = fit, note, gen, None
+        v, s.accepting = s.accepting, None
+        self.store._bump()
+        if v is not None and fit is not None:
+            self._save(s, fit, v)
+
+    def _ask(self, s):
+        """`solve`, and an `accept` without a fit: solve now. With a worker, tick hands it over this frame and the
+        answer comes back through tick; without one it is solved here and a refusal raises."""
+        if self.store._post is not None:
+            s.due = self.store._now()
+            self.store._bump()
+            return True
+        gen = s.gen
+        fit, note = self._run(*self._inputs(s, self._output(s)))
+        if fit is None:
+            s.accepting = None
+            self._apply(s, gen, fit, note)
+            raise ValueError(note)
+        self._apply(s, gen, fit, note)
+        return True
 
     def tick(self, now):
-        """Render thread, every frame: take a finished solve, start one when the edits have been quiet."""
-        res, self._result = self._result, None
+        """Render thread, every frame: take the finished solves, start one when the edits have been quiet."""
+        while True:
+            try:
+                token, sess, gen, fit, note = self._done.get_nowait()
+            except queue.Empty:
+                break
+            if token is self._running:
+                self._running = None
+            if sess is self.session and gen == sess.gen:       # else: the points moved on, or it is another session
+                self._apply(sess, gen, fit, note)
         s = self.session
-        if res is not None:
-            self._running = None
-            if s is not None and res[0] is s and res[1] == s.gen:
-                s.fit, s.note, s.solved, s.due = res[2], res[3], s.gen, None
-                self.store._bump()
         if s is None or s.due is None or now < s.due or self._running is not None or s.solved == s.gen:
             return
-        gen, args = s.gen, self._inputs(s)
+        o = self._output(s)
+        if o is None:
+            return
+        gen, args = s.gen, self._inputs(s, o)
         post = self.store._post
         if post is None:
-            s.fit, s.note = self._run(*args)
-            s.solved, s.due = gen, None
-            self.store._bump()
+            self._apply(s, gen, *self._run(*args))
             return
-        self._running = gen
+        token = self._running = object()
+        done = self._done
 
         def job():
-            fit, note = self._run(*args)
-            self._result = (s, gen, fit, note)
+            fit, note = None, "these points could not be solved"
+            try:
+                fit, note = self._run(*args)
+            finally:
+                done.put((token, s, gen, fit, note))            # always an answer, so `_running` is always cleared
         post(job)
 
-    def _accept(self, v):
-        st, s = self.store, self.session
-        o = st.output(s.output)
-        fit = self._solve_now(strict=s.solved != s.gen or s.fit is None)
+    def _stamp_of(self, model):
+        src = self.points_of(model) if self.points_of is not None else None
+        return _stamp((src or {}).get("stamp"))
+
+    def _save(self, s, fit, v):
+        """`accept` with its fit: the pose is saved (and the lens, when the fit is sure of it) as one undo step and
+        the session ends."""
+        st = self.store
+        o = self._output(s)
+        if o is None:
+            return False
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.wall()))
         extra = self._extra(o)
         extra["objects"][s.model] = dict(
             points=[list(p) for p in s.points], p=list(fit["p"]), lens=fit["lens"], fit=fit["fit"],
-            loo=dict(median=fit["loo"]["median"], max=fit["loo"]["max"]), rms=fit["rms"], size=list(o.size), when=when)
-        if v["keep_lens"] and fit["fit"] == "lens":
+            loo=dict(median=fit["loo"]["median"], max=fit["loo"]["max"]), rms=fit["rms"], size=list(o.size), when=when,
+            stamp=self._stamp_of(s.model))
+        if v["keep_lens"] and fit["fit"] == "lens" and fit.get("lens_sure"):
             extra["lens"] = dict(fit["lens"], size=list(o.size), when=when)
         o.set.edit_extra(extra)
         self.session = None
@@ -448,9 +520,9 @@ class ObjectCal:
         """What the crosshair aid draws, in the session's output pixels: {output, size, points: [[x, y]], selected,
         ghosts: [[x, y]] (where the fit puts the model's landmarks that are not used yet)}; None without a session."""
         s = self.session
-        if s is None:
+        o = self._output(s) if s is not None else None
+        if o is None:
             return None
-        o = self.store.output(s.output)
         ghosts = []
         if s.fit is not None and self.points_of is not None:
             src = self.points_of(s.model) or {}
@@ -469,17 +541,17 @@ class ObjectCal:
 
     def _session_dict(self, full):
         s = self.session
-        if s is None:
+        o = self._output(s) if s is not None else None
+        if o is None:
             return None
         fit = s.fit if s.solved == s.gen else None
         note = s.note if s.solved == s.gen else ""
         if s.solved != s.gen:                               # not solved yet: say at once what is missing
-            o = self.store.output(s.output)
             need = (4 if lens_for(o.set.extra, o.size) else 6) - len(s.points)
             if need > 0:
                 note = f"add {need} more point{'s' if need != 1 else ''}"
         d = dict(model=s.model, output=s.output, selected=s.selected, mode=s.mode,
-                 pending=s.solved != s.gen and not note, fit=fit["fit"] if fit else None,
+                 pending=s.solved != s.gen and not note, accepting=s.accepting is not None, fit=fit["fit"] if fit else None,
                  rms=round(fit["rms"], 3) if fit else None,
                  loo=({k: (round(fit["loo"][k], 2) if fit["loo"][k] is not None else None) for k in ("median", "max")}
                       if fit else None), note=note)
@@ -495,17 +567,23 @@ class ObjectCal:
         return d
 
     def packet(self):
-        """The live packet's `mapping.objects`: {session, poses: [{model, fit, loo, when, exact}], why?}. Small: the
+        """The live packet's `mapping.objects`: {session, poses: [{model, fit, loo, when, exact, changed}], why?}
+        (`changed`: the model file is another shape than the one that was calibrated). Small: the
         points' model coordinates and the per-point numbers are in api_session()."""
         st = self.store
         o = st.output()
         poses, why = [], ""
         for name, obj in o.set.extra.get("objects", {}).items():
             ok, reason = exactness(st, st.active, obj["size"])
+            now = self._stamp_of(name) if obj.get("stamp") is not None else None
+            changed = now is not None and now != obj["stamp"]      # unknown (not read yet) claims nothing
+            if changed and "changed" not in why:
+                why = (f"{name} changed since it was calibrated: its picture may no longer fit the object, "
+                       "calibrate it again")
             why = why or reason
             med = obj["loo"].get("median")
             poses.append(dict(model=name, fit=obj["fit"], loo=None if med is None else round(med, 2), when=obj["when"],
-                              exact=ok))
+                              exact=ok, changed=changed))
         out = dict(session=self._session_dict(False), poses=poses)
         if why:
             out["why"] = why[:NOTE_MAX]

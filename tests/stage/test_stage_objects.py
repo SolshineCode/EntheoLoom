@@ -130,7 +130,7 @@ def test_a_session_from_begin_to_accept(tmp_path):
     assert st.objcal.session is None
     o = st.output()
     obj = o.set.extra["objects"][BOX]
-    assert set(obj) == {"points", "p", "lens", "fit", "loo", "rms", "size", "when"}
+    assert set(obj) == {"points", "p", "lens", "fit", "loo", "rms", "size", "when", "stamp"}
     assert obj["fit"] == "lens" and obj["size"] == list(SIZE) and len(obj["points"]) == 7 and len(obj["p"]) == 12
     assert set(obj["loo"]) == {"median", "max"} and obj["when"].startswith("20")
     assert abs(o.set.extra["lens"]["f"] - F) / F < 0.005 and o.set.extra["lens"]["size"] == list(SIZE)
@@ -362,7 +362,7 @@ def test_the_packet_stays_small_and_the_api_carries_the_points():
     st.tick()
     ob = st.packet()["objects"]
     assert len(json.dumps(ob)) < 2000, len(json.dumps(ob))
-    assert len(ob["poses"]) == 8 and set(ob["poses"][0]) == {"model", "fit", "loo", "when", "exact"}
+    assert len(ob["poses"]) == 8 and set(ob["poses"][0]) == {"model", "fit", "loo", "when", "exact", "changed"}
     assert len(ob["session"]["points"]) == 32 and all(len(q) == 2 for q in ob["session"]["points"])
     api = st.api_dict()
     assert len(api["objcal"]["points"]) == 32 and all(len(q) == 5 for q in api["objcal"]["points"])
@@ -404,3 +404,190 @@ def test_exact_says_when_the_picture_is_moved_after_the_draw():
     st.attach_window(0, (1280, 800))
     st.attach_window(1, (1280, 800))
     assert exact()[0] is False and "window" in exact()[1]
+
+
+# ------------------------------------------------------------------ review of 2026-12-14
+
+def test_removing_the_sessions_output_ends_the_session_and_an_earlier_one_moves_it():
+    st, c = store()
+    st.ensure_outputs(3)
+    oc(st, "begin", model=BOX, output=2)
+    oc(st, "point_add", p=[0.1, 0.2, 0.3])
+    kept = st.outputs[2]
+    assert st.remove_output(1)
+    assert st.objcal.session.output == 1 and st.outputs[1] is kept       # the crosshairs stay on their own output
+    assert st.objcal.aid()["output"] == 1
+    assert st.remove_output(1)
+    assert st.objcal.session is None and st.objcal.aid() is None
+    st.tick(200.0)
+    assert st.packet()["objects"]["session"] is None
+
+
+def test_a_session_whose_output_is_gone_ends_quietly():
+    st, c = store()
+    st.ensure_outputs(2)
+    oc(st, "begin", model=BOX, output=1)
+    oc(st, "point_add", p=[0.1, 0.2, 0.3])
+    st.outputs.pop(1)                                           # however it went: nothing here may raise
+    assert st.objcal.aid() is None and st.objcal.session is None
+    oc(st, "begin", model=BOX, output=0)
+    st.objcal.session.output = 5
+    c[0] += 1.0
+    st.tick()
+    assert st.objcal.session is None
+    oc(st, "begin", model=BOX, output=0)
+    st.objcal.session.output = 5
+    assert st.objcal.api_session() is None and st.packet()["objects"]["session"] is None
+
+
+def _worker_session(pts=None, noise=None):
+    jobs = []
+    st, c = store(post=jobs.append)
+    p, _, _ = projector()
+    oc(st, "begin", model=BOX)
+    place(st, c, seen_corners() if pts is None else pts, p, noise)
+    return st, c, jobs
+
+
+def test_solve_and_accept_solve_on_the_worker(monkeypatch):
+    st, c, jobs = _worker_session()
+    jobs.pop()()
+    st.tick()
+    assert st.packet()["objects"]["session"]["fit"] == "lens"
+    calls, real = [], J._pose.solve
+    monkeypatch.setattr(J._pose, "solve", lambda *a, **k: calls.append(1) or real(*a, **k))
+    assert oc(st, "solve", mode="free") is True
+    assert calls == [] and st.packet()["objects"]["session"]["pending"] is True
+    st.tick()
+    assert calls == [] and len(jobs) == 1                      # at once, no quiet time, and not on this thread
+    jobs.pop()()
+    st.tick()
+    assert st.packet()["objects"]["session"]["fit"] == "free" and len(calls) == 1
+    oc(st, "point_nudge", i=0, dx=0.4, dy=0.0)
+    assert oc(st, "accept") is True
+    assert len(calls) == 1 and st.objcal.session is not None and st.objcal.pose_for(BOX) is None
+    assert st.packet()["objects"]["session"]["pending"] is True
+    st.tick()
+    assert len(calls) == 1 and len(jobs) == 1
+    jobs.pop()()
+    st.tick()                                                  # the answer arrives: accept finishes
+    assert st.objcal.session is None and st.objcal.pose_for(BOX) is not None
+    assert st.output().set.extra["objects"][BOX]["fit"] == "free"
+    st.command({"cmd": "surf", "op": "undo"})
+    assert st.objcal.pose_for(BOX) is None                     # still one undo step
+
+
+def test_accept_with_a_fresh_fit_saves_at_once_without_solving_again(monkeypatch):
+    st, c, jobs = _worker_session()
+    jobs.pop()()
+    st.tick()
+    monkeypatch.setattr(J._pose, "solve", lambda *a, **k: 1 / 0)
+    oc(st, "accept")
+    assert st.objcal.session is None and st.objcal.pose_for(BOX) is not None and jobs == []
+
+
+def test_a_deferred_accept_that_cannot_be_solved_keeps_the_session_and_says_why():
+    st, c, jobs = _worker_session(pts=seen_corners()[:3])
+    assert jobs == [] or jobs.pop()() is None
+    st.tick()
+    oc(st, "point_nudge", i=0, dx=0.4, dy=0.0)
+    oc(st, "accept")
+    st.tick()
+    jobs.pop()()
+    st.tick()
+    s = st.packet()["objects"]["session"]
+    assert s is not None and "more point" in s["note"] and s["pending"] is False
+    assert st.objcal.pose_for(BOX) is None
+    assert st.objcal.session.accepting is None                 # it is not accepted later by itself
+
+
+def test_an_edit_takes_a_waiting_accept_back():
+    st, c, jobs = _worker_session()
+    jobs.pop()()
+    st.tick()
+    oc(st, "point_nudge", i=0, dx=0.4, dy=0.0)
+    oc(st, "accept")
+    st.tick()
+    oc(st, "point_nudge", i=0, dx=0.4, dy=0.0)                 # the operator went on working
+    jobs.pop()()
+    st.tick()
+    c[0] += 1.0
+    st.tick()
+    jobs.pop()()
+    st.tick()
+    assert st.objcal.session is not None and st.objcal.pose_for(BOX) is None
+    assert st.packet()["objects"]["session"]["fit"] == "lens"
+
+
+def test_a_lost_job_does_not_stop_the_next_session_from_solving():
+    st, c, jobs = _worker_session()
+    lost = jobs.pop()                                          # this one never comes back in time
+    p, _, _ = projector()
+    oc(st, "begin", model=BOX)
+    place(st, c, seen_corners(), p)
+    assert len(jobs) == 1
+    lost()                                                     # the old answer, late: it is not this session's
+    st.tick()
+    assert st.packet()["objects"]["session"]["pending"] is True
+    jobs.pop()()
+    st.tick()
+    assert st.packet()["objects"]["session"]["fit"] == "lens"
+
+
+def test_answers_wait_in_a_queue_so_none_is_lost():
+    import queue
+    st, c, jobs = _worker_session()
+    assert isinstance(st.objcal._done, queue.SimpleQueue)
+    jobs.pop()()
+    assert st.objcal._done.qsize() == 1
+    st.tick()
+    assert st.objcal._done.qsize() == 0 and st.objcal._running is None
+
+
+def near_flat():
+    face = [[sx, sy, 0.5] for sx in (-0.6, 0.0, 0.6) for sy in (-0.4, 0.4)]
+    return np.array(face + [[0.0, 0.0, 0.4]])
+
+
+def test_a_lens_from_nearly_flat_points_is_not_kept():
+    st, c = store()
+    p, _, _ = projector()
+    oc(st, "begin", model=BOX)
+    place(st, c, near_flat(), p, np.random.default_rng(3).normal(0, 0.5, (7, 2)))
+    s = st.objcal.api_session()
+    assert s["fit"] == "lens" and any("flat" in w for w in s["warnings"])
+    oc(st, "accept")
+    extra = st.output().set.extra
+    assert extra["objects"][BOX]["fit"] == "lens" and extra["lens"] is None     # the pose is kept, the lens is not
+    oc(st, "begin", model="model:other")
+    place(st, c, seen_corners(), p)
+    oc(st, "accept")
+    assert st.output().set.extra["lens"] is not None            # a box gives a lens worth keeping
+
+
+def test_a_saved_pose_remembers_the_model_it_was_made_for():
+    st, c = store()
+    p, _, _ = projector()
+    src = dict(points=seen_corners().tolist(), landmarks=7, stamp=1234)
+    st.objcal.points_of = lambda model: src
+    oc(st, "begin", model=BOX)
+    place(st, c, seen_corners(), p)
+    oc(st, "accept")
+    assert st.output().set.extra["objects"][BOX]["stamp"] == 1234
+    pk = st.packet()["objects"]
+    assert pk["poses"][0]["changed"] is False and "changed" not in pk.get("why", "")
+    src["stamp"] = 99                                           # the file was replaced by another shape
+    st._bump()
+    pk = st.packet()["objects"]
+    assert pk["poses"][0]["changed"] is True and "changed" in pk["why"]
+    st.objcal.points_of = lambda model: None                    # not read yet: nothing is claimed
+    st._bump()
+    assert st.packet()["objects"]["poses"][0]["changed"] is False
+    back = J.clean_object(json.loads(json.dumps(st.output().set.extra["objects"][BOX])))
+    assert back["stamp"] == 1234
+    assert J.clean_object(dict(back, stamp="x"))["stamp"] is None and "stamp" in J.clean_object({k: v for k, v in back.items() if k != "stamp"})
+
+
+def test_the_panel_mock_knows_the_command():
+    from stage.panel import dev_server
+    assert "objcal" in dev_server.ENGINE_CMDS

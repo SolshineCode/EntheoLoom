@@ -424,3 +424,63 @@ def test_gate_g1_lens_fit_with_one_pixel_of_noise(trials):
     print("G1", s)
     assert s["lens"]["loo_median"] <= 2.0, s
     assert s["lens"]["hold_p95"] <= 3.0, s
+
+
+# ------------------------------------------------------------------ review of 2026-12-14
+
+def near_flat(off=0.1):
+    face = [[sx, sy, 0.5] for sx in (-0.6, 0.0, 0.6) for sy in (-0.4, 0.4)]
+    return np.array(face + [[0.0, 0.0, 0.5 - off]])
+
+
+def test_a_lens_from_nearly_flat_points_is_marked_unsure():
+    p, _, _ = projector()
+    rng = np.random.default_rng(11)
+    for off in (0.08, 0.1, 0.12):
+        pts = near_flat(off)
+        out = P.solve(rows(pts, project(p, pts) + rng.normal(0, 0.5, (7, 2))), SIZE, mode="lens")
+        assert out["lens_sure"] is False and any("flat" in w for w in out["warnings"]), off
+    pts = near_flat(0.35)                            # deep enough by its spread, but one point carries all the depth
+    out = P.solve(rows(pts, project(p, pts)), SIZE, mode="lens")
+    assert out["lens_sure"] is False and out["lens_sigma"] > P.LENS_SIGMA
+    assert any("do not fix the lens" in w for w in out["warnings"])
+
+
+def test_a_lens_from_a_box_is_sure():
+    p, _, _ = projector()
+    rng = np.random.default_rng(12)
+    for pts in (seen_corners(), marked_box()):
+        out = P.solve(rows(pts, project(p, pts) + rng.normal(0, 0.5, (len(pts), 2))), SIZE)
+        assert out["fit"] == "lens" and out["lens_sure"] is True and out["warnings"] == []
+        assert 0.0 < out["lens_sigma"] <= P.LENS_SIGMA
+    free = P.solve(rows(pts, project(p, pts)), SIZE, mode="free")
+    assert free["lens_sure"] is False and free["lens_sigma"] is None
+
+
+def test_the_lens_error_estimate_follows_the_real_scatter():
+    p, _, _ = projector()
+    rng = np.random.default_rng(13)
+    pts = seen_corners()
+    fs, sig = [], []
+    for _ in range(30):
+        out = P.solve(rows(pts, project(p, pts) + rng.normal(0, 1.0, (7, 2))), SIZE, mode="lens")
+        fs.append(out["lens"]["f"])
+        sig.append(out["lens_sigma"])
+    scatter = np.std(fs) / F
+    assert 0.4 * scatter < np.median(sig) < 2.5 * scatter
+
+
+def test_the_refinement_is_quiet_when_a_step_overflows():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        x, cost = P._lm(lambda x: np.array([np.exp(x[0] * 400.0) - 1.0, x[0] - 0.5]), [3.0])
+    assert np.isfinite(x).all()
+
+
+def test_behind_the_projector_names_mirroring_too():
+    p, _, _ = projector(dist=0.9)
+    pts = corners()
+    h = np.hstack([pts, np.ones((8, 1))]) @ p.T
+    said = refused(rows(pts, h[:, :2] / h[:, 2:3]), mode="free")
+    assert "behind the projector" in said and "mirror" in said and "rear projection" in said

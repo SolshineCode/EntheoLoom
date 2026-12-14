@@ -25,6 +25,16 @@ POSE_KEEPS = 1.5            # auto: a saved lens is used while its fit is within
 POSE_SLACK = 0.25           # ...plus this many pixels
 KEYSTONE = 0.5              # free fit's leave-one-out under this share of the lens fit's: keystone or scaling is on
 KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than this many pixels
+# A lens fit's lens is kept for later objects only when the points carry it. Measured 2026-12-14 on the synthetic
+# projector of the tests (a second object posed from 4 points of one face, 1 px of noise, worst corner error; the true
+# lens gives a median of 1.9 to 2.3 px): a lens from a box (7 corners, or 6, or 7 + 3 face centres, 0.5 to 1 px of
+# noise) 2.2 to 3.3 px although its focal length is only known to 5 to 25 percent (focal length and distance trade
+# against each other, and a later object at a like distance does not see the difference); a lens from six points on
+# a face and one 0.1 off it (depth share 0.08) 4.3 to 5.4 px with a 90th percentile of 8 to 17; one 0.35 off it
+# (depth share 0.27) 2.6 px when the estimate below is under 0.15 and 6 to 12 px when it is over.
+LENS_DEPTH = 0.2            # the points' third singular value must be this share of the first...
+LENS_SIGMA = 0.15           # ...and the focal length's standard error under this share of it
+LENS_NOISE = 0.5            # ...with the crosshairs taken to be at least this many pixels off (a fit can be too good)
 MODES = ("auto", "free", "lens", "pose")
 
 
@@ -144,40 +154,41 @@ def _exp(w):
 def _lm(fun, x0, iters=60):
     """Levenberg-Marquardt with a numeric Jacobian (Gauss-Newton, damped so a step never makes it worse). Returns
     (x, sum of squares)."""
-    x = np.asarray(x0, np.float64).copy()
-    r = fun(x)
-    cost = float(r @ r)
-    lam = 1.0e-3
-    n = len(x)
-    for _ in range(iters):
-        if cost < 1.0e-22:
-            break
-        jac = np.empty((len(r), n))
-        for i in range(n):
-            h = 1.0e-7 * max(1.0, abs(x[i]))
-            e = x.copy()
-            e[i] += h
-            jac[:, i] = (fun(e) - r) / h
-        a, g = jac.T @ jac, jac.T @ r
-        d = np.diag(a).copy()
-        d[d < 1.0e-12] = 1.0e-12
-        better = False
-        for _ in range(10):
-            try:
-                step = np.linalg.solve(a + lam * np.diag(d), -g)
-            except np.linalg.LinAlgError:
-                lam *= 10.0
-                continue
-            rn = fun(x + step)
-            cn = float(rn @ rn)
-            if math.isfinite(cn) and cn < cost:
-                gain = cost - cn
-                x, r, cost, lam, better = x + step, rn, cn, max(lam / 5.0, 1.0e-10), True
+    with np.errstate(all="ignore"):          # a trial step may overflow: its cost is not finite and it is refused
+        x = np.asarray(x0, np.float64).copy()
+        r = fun(x)
+        cost = float(r @ r)
+        lam = 1.0e-3
+        n = len(x)
+        for _ in range(iters):
+            if cost < 1.0e-22:
                 break
-            lam *= 5.0
-        if not better or gain <= 1.0e-10 * cost:
-            break
-    return x, cost
+            jac = np.empty((len(r), n))
+            for i in range(n):
+                h = 1.0e-7 * max(1.0, abs(x[i]))
+                e = x.copy()
+                e[i] += h
+                jac[:, i] = (fun(e) - r) / h
+            a, g = jac.T @ jac, jac.T @ r
+            d = np.diag(a).copy()
+            d[d < 1.0e-12] = 1.0e-12
+            better = False
+            for _ in range(10):
+                try:
+                    step = np.linalg.solve(a + lam * np.diag(d), -g)
+                except np.linalg.LinAlgError:
+                    lam *= 10.0
+                    continue
+                rn = fun(x + step)
+                cn = float(rn @ rn)
+                if math.isfinite(cn) and cn < cost:
+                    gain = cost - cn
+                    x, r, cost, lam, better = x + step, rn, cn, max(lam / 5.0, 1.0e-10), True
+                    break
+                lam *= 5.0
+            if not better or gain <= 1.0e-10 * cost:
+                break
+        return x, cost
 
 
 def _cost(matrix, pts, px):
@@ -202,6 +213,32 @@ def _refine9(f, cx, cy, r, t, pts, px):
     k = np.array([[f, 0.0, x[1]], [0.0, f, x[2]], [0.0, 0.0, 1.0]])
     p = compose(k, rr, tt)
     return dict(f=float(f), cx=float(x[1]), cy=float(x[2]), k=k, r=rr, t=tt, p=p, rms=_rms(p, pts, px))
+
+
+def lens_sigma(fit, pts, px):
+    """The standard error of a lens fit's focal length as a share of it (0.02: two percent), from the fit's own
+    Jacobian and the points' scatter (taken as LENS_NOISE pixels at least); inf when the points do not fix it."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    r0 = np.asarray(fit["r"], np.float64)
+    x = np.array([math.log(fit["f"]), fit["cx"], fit["cy"], 0.0, 0.0, 0.0, *fit["t"]], np.float64)
+    fun = _cost(lambda v: _lens_p(v, r0), pts, px)
+    with np.errstate(all="ignore"):
+        r = fun(x)
+        jac = np.empty((len(r), 9))
+        for i in range(9):
+            h = 1.0e-6 * max(1.0, abs(x[i]))
+            e = x.copy()
+            e[i] += h
+            jac[:, i] = (fun(e) - r) / h
+        dof = len(r) - 9
+        noise = max(math.sqrt(float(r @ r) / dof) if dof > 0 else 0.0, LENS_NOISE)
+        try:
+            var = float(np.linalg.inv(jac.T @ jac)[0, 0])
+        except np.linalg.LinAlgError:
+            return math.inf
+    if not math.isfinite(var) or var < 0.0:
+        return math.inf
+    return noise * math.sqrt(var)
 
 
 def _lens_start(p0, size):
@@ -494,7 +531,8 @@ def solve(points, size, lens=None, mode="auto"):
     output ({f, cx, cy} or None).
 
     Returns {p: 12 numbers by rows (K [R | t]), fit: "free" | "lens" | "pose", k, r, t, lens: {f, cx, cy} | None (the
-    free fit has none), rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
+    free fit has none), lens_sure: whether a lens fit's lens is worth keeping for other objects (LENS_DEPTH,
+    LENS_SIGMA), lens_sigma, rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
     {rms, loo: {median, max}}} of every fit that was run}. Raises PoseError with what to do when the points cannot
     give it.
 
@@ -568,11 +606,25 @@ def solve(points, size, lens=None, mode="auto"):
     if (d <= 0).any():
         i = int(np.argmin(d))
         raise PoseError(f"point {i + 1} would be behind the projector: it is on the wrong spot of the model or of "
-                        "the object")
+                        "the object, or the picture is mirrored (rear projection, or a mirror setting in the "
+                        "projector's menu)")
+    sigma, sure = None, False
+    if chosen == "lens":
+        spread, _ = _spread(pts)
+        sigma = lens_sigma(fit, pts, px)
+        deep = bool(spread[2] >= LENS_DEPTH * spread[0])
+        sure = bool(deep and sigma <= LENS_SIGMA)
+        if not deep:
+            warnings.append("the points are nearly flat, so the lens found here is a guess: it is not kept for other "
+                            "objects. Add points at other depths (another face) for a lens worth keeping")
+        elif not sure:
+            warnings.append("these points do not fix the lens well, so it is not kept for other objects: add points, "
+                            "spread over more of the object")
     res = np.linalg.norm(residuals(fit["p"], pts, px), axis=1)
     return dict(p=[float(v) for v in fit["p"].ravel()], fit=chosen,
                 k=fit["k"].tolist(), r=fit["r"].tolist(), t=[float(v) for v in fit["t"]],
                 lens=None if chosen == "free" else dict(f=fit["f"], cx=fit["cx"], cy=fit["cy"]),
                 rms=fit["rms"], loo=fit["loo"], residuals=[float(v) for v in res], warnings=warnings,
+                lens_sure=sure, lens_sigma=None if sigma is None else (float(sigma) if math.isfinite(sigma) else None),
                 fits={k: dict(rms=v["rms"], loo=dict(median=v["loo"]["median"], max=v["loo"]["max"]))
                       for k, v in fits.items()})

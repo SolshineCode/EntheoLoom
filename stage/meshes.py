@@ -15,6 +15,7 @@ with the reason. Every read is bounds-checked: a broken file is a `ModelError`, 
 import json
 import math
 import threading
+import zlib
 import time
 import re
 import struct
@@ -694,23 +695,48 @@ def model_points(mesh):
                 total=int(n))
 
 
+def points_stamp(pts):
+    """A number for a model's shape as `model_points` gives it: it changes when the landmarks or the point count do
+    (a saved calibration keeps it, to notice a file that was replaced by another shape)."""
+    marks = (pts.get("points") or [])[:LANDMARKS_MAX]
+    text = repr([[round(float(v), 4) for v in p[:3]] for p in marks]) + f"|{pts.get('total')}|{len(pts.get('points') or [])}"
+    return zlib.crc32(text.encode())
+
+
 class PointsCache:
-    """`model_points` of the models in a folder, read once a file (again when it changes). `get` reads (never call it
-    on the render thread); `peek` only looks."""
+    """`model_points` of the models in a folder, read once a file (again when it changes), with a `stamp` of the
+    shape (a number that changes when the points do). A file that cannot be read is remembered too, so it is not
+    read again until it changes. `get` reads (never call it on the render thread); `peek` and `wanted` only look."""
 
     def __init__(self, models_dir):
         self.models_dir = models_dir
         self._lock = threading.Lock()
         self._have = {}                  # model id -> (file time, data)
+        self._bad = {}                   # model id -> (file time, the reason it could not be read)
         self._asked = set()              # ids a background read is out for
 
     def peek(self, clip_id):
         got = self._have.get(clip_id)
         return got[1] if got is not None else None
 
+    @staticmethod
+    def _mtime(path):
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return None
+
     def wanted(self, clip_id):
-        """True the first time an id that names a file is asked for (the caller then starts a read)."""
-        if path_of(self.models_dir, clip_id) is None or clip_id in self._asked:
+        """True when an id that names a file should be read: the first time it is asked for, and again after the
+        file changed if it could not be read (the caller then starts a read). One stat for a file known to be bad,
+        nothing else."""
+        if clip_id in self._asked:
+            return False
+        path = path_of(self.models_dir, clip_id)
+        if path is None:
+            return False
+        bad = self._bad.get(clip_id)
+        if bad is not None and bad[0] == self._mtime(path):
             return False
         self._asked.add(clip_id)
         return True
@@ -724,13 +750,13 @@ class PointsCache:
             self._asked.discard(clip_id)
 
     def get(self, clip_id):
-        """The points of a model id, or None when it names no file. Raises ModelError for an unreadable file."""
+        """The points of a model id, or None when it names no file. Raises ModelError for an unreadable file (from
+        memory when the file has not changed since it failed)."""
         path = path_of(self.models_dir, clip_id)
         if path is None:
             return None
-        try:
-            mtime = path.stat().st_mtime_ns
-        except OSError:
+        mtime = self._mtime(path)
+        if mtime is None:
             return None
         got = self._have.get(clip_id)
         if got is not None and got[0] == mtime:
@@ -739,7 +765,21 @@ class PointsCache:
             got = self._have.get(clip_id)
             if got is not None and got[0] == mtime:
                 return got[1]
-            data = dict(model=clip_id, **model_points(load_glb(path)))
+            bad = self._bad.get(clip_id)
+            if bad is not None and bad[0] == mtime:
+                raise ModelError(bad[1])
+            try:
+                pts = model_points(load_glb(path))
+            except Exception as ex:
+                if len(self._bad) >= 64:
+                    self._bad.pop(next(iter(self._bad)))
+                self._bad[clip_id] = (mtime, str(ex) or type(ex).__name__)
+                self._have.pop(clip_id, None)
+                if isinstance(ex, ModelError):
+                    raise
+                raise ModelError(f"could not read the model ({type(ex).__name__})") from ex
+            self._bad.pop(clip_id, None)
+            data = dict(model=clip_id, stamp=points_stamp(pts), **pts)
             if len(self._have) >= 32:
                 self._have.pop(next(iter(self._have)))
             self._have[clip_id] = (mtime, data)

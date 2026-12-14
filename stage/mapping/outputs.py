@@ -415,6 +415,7 @@ class MappingStore:
         if not 0 < i < len(self.outputs):
             return False
         self.outputs.pop(i)
+        self.objcal.output_removed(i)
         self.windows = {(k - 1 if k > i else k): v for k, v in self.windows.items() if k != i}
         if self.active == i:
             self.active = 0

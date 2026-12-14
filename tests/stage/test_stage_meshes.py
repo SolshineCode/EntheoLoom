@@ -614,3 +614,27 @@ def test_the_points_cache_reads_a_file_once_and_again_when_it_changes(tmp_path):
     (tmp_path / "bad.glb").write_bytes(b"not a model")
     with pytest.raises(meshes.ModelError):
         c.get("model:bad")
+
+
+def test_an_unreadable_file_is_read_once_not_every_time_it_is_asked_for(tmp_path, monkeypatch):
+    import os
+    (tmp_path / "bad.glb").write_bytes(b"not a model")
+    c = meshes.PointsCache(tmp_path)
+    reads, real = [], meshes.load_glb
+    monkeypatch.setattr(meshes, "load_glb", lambda path: reads.append(path) or real(path))
+    assert c.wanted("model:bad") is True
+    c.load_quietly("model:bad")
+    assert len(reads) == 1 and c.peek("model:bad") is None
+    for _ in range(5):                                          # the render thread asks every frame
+        if c.wanted("model:bad"):
+            c.load_quietly("model:bad")
+    assert len(reads) == 1
+    with pytest.raises(meshes.ModelError):
+        c.get("model:bad")                                      # the HTTP route still gets the reason
+    assert len(reads) == 1
+    (tmp_path / "bad.glb").write_bytes(cube_glb())              # the file was replaced: read again
+    os.utime(tmp_path / "bad.glb", ns=(5, 5))
+    assert c.wanted("model:bad") is True
+    c.load_quietly("model:bad")
+    assert len(reads) == 2 and c.peek("model:bad")["landmarks"] == 8
+    assert isinstance(c.peek("model:bad")["stamp"], int)

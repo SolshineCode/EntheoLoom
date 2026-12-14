@@ -309,7 +309,13 @@ def calibrate(env, model="model:cube"):
     send(env, dict(cmd="objcal", op="begin", model=model))
     for i, (q, u) in enumerate(zip(pts, project(p, pts))):
         send(env, dict(cmd="objcal", op="point_add", p=[float(v) for v in q], x=float(u[0]), y=float(u[1])))
-    send(env, dict(cmd="objcal", op="accept"))
+    send(env, dict(cmd="objcal", op="accept"))               # the solve is the worker's: accept finishes when it is back
+    for _ in range(3):
+        if env.mapping.objcal.session is None:
+            break
+        env.flush()
+        run(env)
+    assert env.mapping.objcal.session is None
     return p
 
 
