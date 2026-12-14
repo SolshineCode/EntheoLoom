@@ -1411,6 +1411,9 @@ def parse_pick(text):
     return None
 
 
+_LOG_ACTOR = dict(kind="assistant")
+
+
 class Assistant:
     """One request at a time, on a worker thread. `backend` runs the AI call; `backends` adds more choices by name."""
 
@@ -1440,6 +1443,42 @@ class Assistant:
         if hasattr(engine, "copilot_ai") and engine.copilot_ai is None:
             engine.copilot_ai = self.copilot_ai             # the co-pilot may ask for a pick or a direction (source ai / both)
 
+    # ---------------------------------------------------------------- the session log (stage.obs)
+    def _log(self, what, **fields):
+        """One `assistant` line in the engine's session log, when it has one. Never raises."""
+        ob = getattr(self.engine, "obs", None)
+        if ob is not None:
+            try:
+                ob.emit("assistant", _LOG_ACTOR, what=what, **fields)
+            except Exception:
+                pass
+
+    def _log_backend(self, backend=None):
+        """{backend, model}: the back end's name and the model it was told to use. `model` is null when Stage did not
+        choose one (the tool then uses its own default, which Stage cannot see): never a guess."""
+        b = backend if backend is not None else self._backend()
+        m = getattr(b, "model", None)
+        return dict(backend=getattr(b, "name", None) or None, model=str(m)[:80] if m else None)
+
+    def _lyrics_shared(self):
+        """True while lyric lines are part of what the assistant is told: its words are then kept out of the log."""
+        try:
+            return _as_dict(_as_dict(self.engine.live().get("settings")).get("senses")).get("share_lyrics") is True
+        except Exception:
+            return True
+
+    def _log_reply(self, entry, status, backend):
+        cmds = [dict(cmd=c["cmd"], status=c["status"], reason=c["reason"]) for c in entry["commands"]]
+        f = dict(request=entry["id"], run=entry.get("run", 1), status=status, mode=entry["mode"], target=entry["target"],
+                 latency_s=round(max(0.0, time.perf_counter() - entry.get("clock0", time.perf_counter())), 3), commands=cmds,
+                 applied=sum(1 for c in cmds if c["status"] == "applied"), refused=sum(1 for c in cmds if c["status"] == "rejected"),
+                 ids=list(entry["cids"].values()), notes=list(entry["notes"]), **self._log_backend(backend))
+        if self._lyrics_shared():
+            f["text_left_out"] = "lyric lines are shared with the assistant, so its words are not kept"
+        else:
+            f["say"], f["steps"] = entry["say"], list(entry["steps"])
+        self._log("reply", **f)
+
     # ---------------------------------------------------------------- settings
     def set_settings(self, enabled=None, backend=None, timeout_s=None):
         with self._lock:
@@ -1463,6 +1502,8 @@ class Assistant:
                     raise Refused("the chosen back end is not installed")
                 if not enabled and self._enabled:
                     self.stop()
+                if enabled != self._enabled:
+                    self._log("settings", enabled=enabled, **self._log_backend())
                 self._enabled = enabled
         return self.state()
 
@@ -1501,13 +1542,15 @@ class Assistant:
 
     def _new_entry(self, text, mode, target):
         e = dict(id=self._next_id, text=text, mode=mode, target=target, status="thinking", say="", steps=[], commands=[], highlight=[],
-                 seconds=0.0, notes=[], cids={}, started=self._now(), ended=None, run=1)
+                 seconds=0.0, notes=[], cids={}, started=self._now(), ended=None, run=1, clock0=time.perf_counter())
         self._next_id += 1
         self._conv.append(e)
         del self._conv[:-CONVERSATION_MAX]
         return e
 
     def _launch(self, entry):
+        self._log("request", request=entry["id"], run=entry.get("run", 1), text=entry["text"], mode=entry["mode"],
+                  target=entry["target"], repeat_bars=self._ap["repeat_bars"] if self._ap else None, **self._log_backend())
         self._busy = True
         self._cancel = threading.Event()
         self._worker = threading.Thread(target=self._work, args=(entry, self._cancel), name="stage-assistant", daemon=True)
@@ -1584,6 +1627,7 @@ class Assistant:
 
     def _work(self, entry, cancel):
         result, err, status = None, "", "ready"
+        backend = None
         try:
             with self._lock:
                 history = [dict(h) for h in self._conv if h is not entry and h["status"] == "ready"][-HISTORY:]
@@ -1616,6 +1660,7 @@ class Assistant:
             entry["status"] = status
             if status == "ready" and entry["mode"] == "do":
                 self._apply_entry(entry, None)
+            self._log_reply(entry, status, backend)
             self._after_run(entry, status)
             self._busy = False
 
@@ -1781,7 +1826,7 @@ class Assistant:
             if supported and spec.get("adjust") and not str(cmd.get("path", "")).startswith("comp/"):
                 cmd["adjust"] = entry["target"]          # the engine's LIVE / NEXT key (fx_* use `target` for their owner)
             try:
-                cid = self._submit(cmd)
+                cid = self._submit(cmd, entry)
             except Exception as ex:
                 c["status"], c["reason"] = "rejected", f"could not be sent: {type(ex).__name__}"
                 rejected += 1
@@ -1792,11 +1837,17 @@ class Assistant:
             applied += 1
         return dict(ok=True, applied=applied, rejected=rejected, remaining=sum(1 for c in entry["commands"] if c["status"] == "pending"))
 
-    def _submit(self, cmd):
-        """Hand a command to the engine, marked as ours so the engine does not count it as the operator's."""
+    def _submit(self, cmd, entry=None):
+        """Hand a command to the engine, marked as ours so the engine does not count it as the operator's (and, for the
+        session log, with the request it answers)."""
+        who = dict(request=entry["id"], run=entry.get("run", 1), mode=entry["mode"]) if entry is not None else None
         try:
+            return self.engine.submit(cmd, source="assistant", who=who)
+        except TypeError:
+            pass
+        try:                                                             # an engine whose submit has no `who`
             return self.engine.submit(cmd, source="assistant")
-        except TypeError:                                                # an engine whose submit has no `source`
+        except TypeError:                                                # ... or no `source`
             return self.engine.submit(cmd)
 
     def apply(self, id, indexes=None):
@@ -1813,7 +1864,14 @@ class Assistant:
                 if not isinstance(indexes, list) or any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(e["commands"]) for i in indexes):
                     raise Refused("indexes must be positions in the command list")
                 indexes = set(indexes)
-            return self._apply_entry(e, indexes)
+            before = set(e["cids"])
+            res = self._apply_entry(e, indexes)
+            self._log("apply", request=e["id"], indexes=sorted(indexes) if indexes is not None else None,
+                      applied=res["applied"], refused=res["rejected"], remaining=res["remaining"],
+                      ids=[cid for n, cid in e["cids"].items() if n not in before],
+                      refused_why=[dict(index=n, reason=c["reason"]) for n, c in enumerate(e["commands"])
+                                   if c["status"] == "rejected" and (indexes is None or n in indexes)])
+            return res
 
     def stop(self):
         """Cancel the running request (killing the tool) and any autopilot. True when something was stopped."""
@@ -1828,6 +1886,8 @@ class Assistant:
             if self._ap is not None:
                 self._end_autopilot("stopped")
                 did = True
+            if did:
+                self._log("stop")
             return did
 
     def close(self):
@@ -1851,7 +1911,7 @@ class Assistant:
             return
 
         def work():
-            d = None
+            d, t0 = None, time.perf_counter()
             try:
                 d = parse_direction(backend.run(direction_prompt(context), timeout, cancel))
             except Exception:
@@ -1859,6 +1919,9 @@ class Assistant:
             finally:
                 with self._lock:
                     self._dir_busy = False
+            self._log("direction", ok=d is not None, answer=d, latency_s=round(max(0.0, time.perf_counter() - t0), 3),
+                      asked=dict(style=context.get("style"), energy=context.get("energy"), phase=context.get("phase"))
+                      if isinstance(context, dict) else None, **self._log_backend(backend))
             try:
                 done(d)
             except Exception:
@@ -1883,7 +1946,7 @@ class Assistant:
             return
 
         def work():
-            d = None
+            d, t0 = None, time.perf_counter()
             try:
                 d = parse_pick(backend.run(copilot_prompt(context), timeout, cancel))
             except Exception:
@@ -1891,6 +1954,10 @@ class Assistant:
             finally:
                 with self._lock:
                     self._dir_busy = False
+            self._log("pick", ok=d is not None, answer=d, latency_s=round(max(0.0, time.perf_counter() - t0), 3),
+                      options=[dict(n=o.get("n"), label=o.get("label"), energy=o.get("energy")) for o in context.get("options") or []
+                               if isinstance(o, dict)][:8], energy=context.get("energy"), phase=context.get("phase"),
+                      **self._log_backend(backend))
             try:
                 done(d)
             except Exception:
@@ -1921,6 +1988,7 @@ class Assistant:
 
     def _end_autopilot(self, why):
         if self._ap is not None:
+            self._log("autopilot_end", why=why, runs=self._ap.get("runs"), text=self._ap.get("text"))
             self._ap = None
             self._ap_stopped = why
 

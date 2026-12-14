@@ -852,3 +852,117 @@ def test_the_recorder_says_when_its_video_began(tmp_path):
     assert r.timing() is None
     tr.wait_idle(r)
     r.close()
+
+
+# ================================================================== the built-in Assistant
+
+from stage import assistant as sa  # noqa: E402
+from stage import assistant_backends as sb  # noqa: E402
+
+
+class NoLibrary:
+    def get(self, clip_id):
+        return None
+
+    def search(self, **kw):
+        return []
+
+
+def reply(**kw):
+    d = dict(mode="do", say="Layer 1 is at half now.", steps=["one"], commands=[], highlight=[])
+    d.update(kw)
+    return json.dumps(d)
+
+
+def assistant(env, backend, **kw):
+    a = sa.Assistant(env, NoLibrary(), backend, now=env.now, poll=False, **kw)
+    a.set_settings(enabled=True, backend=backend.name)
+    return a
+
+
+def wait_reply(env, a, i):
+    for _ in range(500):
+        e = next(x for x in a.state()["conversation"] if x["id"] == i)
+        if e["status"] != "thinking":
+            return e
+        time.sleep(0.01)
+    raise AssertionError("the assistant never answered")
+
+
+def arows(env, what=None):
+    return [r for r in kinds(lines(env.log), "assistant") if what is None or r["what"] == what]
+
+
+def test_assistant_do_mode_logs_request_reply_latency_and_what_was_applied_or_refused(env):
+    good, bad = dict(cmd="set", path="layer/0/opacity", value=0.5), dict(cmd="set", path="comp/master", value=0.0)
+    b = sb.FakeBackend([reply(commands=[good, bad, dict(cmd="show_save", name="x")])], delay=0.05)
+    b.model = "tiny-dj-1"
+    a = assistant(env, b)
+    i = a.ask("bring layer 1 down to half", mode="do", target="live")
+    wait_reply(env, a, i)
+    run(env, 0.2)
+    rq, rp = arows(env, "request"), arows(env, "reply")
+    assert len(rq) == 1 and len(rp) == 1 and all(r["actor"] == dict(kind="assistant") for r in rq + rp)
+    assert rq[0]["request"] == i and rq[0]["text"] == "bring layer 1 down to half" and rq[0]["mode"] == "do" and rq[0]["target"] == "live"
+    assert rq[0]["backend"] == "fake" and rq[0]["model"] == "tiny-dj-1" and rq[0]["run"] == 1
+    assert rp[0]["request"] == i and rp[0]["status"] == "ready" and rp[0]["say"] == "Layer 1 is at half now." and rp[0]["steps"] == ["one"]
+    assert rp[0]["latency_s"] >= 0.04 and rp[0]["backend"] == "fake" and rp[0]["model"] == "tiny-dj-1"
+    st = [(c["cmd"]["cmd"], c["status"]) for c in rp[0]["commands"]]
+    assert st == [("set", "applied"), ("set", "rejected"), ("show_save", "rejected")]
+    assert all(c["reason"] for c in rp[0]["commands"][1:]) and rp[0]["applied"] == 1 and rp[0]["refused"] == 2
+    mine = [r for r in cmds(env) if r["actor"]["kind"] == "assistant"]
+    assert len(mine) == 1 and mine[0]["actor"]["request"] == i and mine[0]["ok"] is True and mine[0]["id"] in rp[0]["ids"]
+    assert mine[0]["cmd"]["path"] == "layer/0/opacity" and mine[0]["cmd"]["adjust"] == "live"
+    a.close()
+
+
+def test_assistant_with_an_unknown_model_says_null_not_a_guess(env):
+    a = assistant(env, sb.FakeBackend([reply(mode="coach", say="Press GO.")]))
+    wait_reply(env, a, a.ask("how do I launch?", mode="coach"))
+    assert arows(env, "request")[0]["model"] is None and arows(env, "reply")[0]["commands"] == []
+    a.close()
+
+
+def test_assistant_suggest_then_apply_and_a_failed_run_are_logged(env):
+    good = dict(cmd="set", path="layer/0/opacity", value=0.25)
+    a = assistant(env, sb.FakeBackend([reply(mode="suggest", commands=[good, dict(good, value=0.75)])]))
+    i = wait_reply(env, a, a.ask("two ideas", mode="suggest"))["id"]
+    assert [c["status"] for c in arows(env, "reply")[0]["commands"]] == ["pending", "pending"] and not cmds(env)
+    a.apply(i, indexes=[1])
+    run(env, 0.2)
+    ap = arows(env, "apply")
+    assert len(ap) == 1 and ap[0]["request"] == i and ap[0]["applied"] == 1 and ap[0]["remaining"] == 1 and ap[0]["indexes"] == [1]
+    assert [r["cmd"]["value"] for r in cmds(env) if r["actor"]["kind"] == "assistant"] == [0.75]
+    a.close()
+    a2 = assistant(env, sb.FakeBackend(fail=sb.BackendError("the tool is not signed in")))
+    wait_reply(env, a2, a2.ask("anything", mode="do"))
+    bad = arows(env, "reply")[-1]
+    assert bad["status"] == "failed" and "signed in" in bad["say"] and bad["commands"] == []
+    a2.close()
+
+
+def test_assistant_reply_text_is_left_out_while_lyrics_are_shared_with_it(env):
+    env.submit(dict(cmd="settings", senses=dict(lyrics=True, share_lyrics=True)), source="panel")
+    run(env, 0.1)
+    assert env.live()["settings"]["senses"]["share_lyrics"] is True
+    a = assistant(env, sb.FakeBackend([reply(say="They sing: the secret lyric words", steps=["the secret lyric words"])]))
+    wait_reply(env, a, a.ask("what are they singing", mode="coach"))
+    rp = arows(env, "reply")[0]
+    assert "say" not in rp and "steps" not in rp and rp["text_left_out"]
+    assert "secret lyric" not in json.dumps(lines(env.log))
+    a.close()
+
+
+def test_assistant_stop_settings_and_the_pilots_questions_are_logged(env):
+    b = sb.FakeBackend([json.dumps(dict(style="calm", mood="slow", tags=["water"]))], delay=0.0)
+    a = assistant(env, b)
+    done = threading.Event()
+    a.direction(dict(style="flow", energy=0.4, phase="groove"), lambda d: done.set())
+    assert done.wait(5)
+    time.sleep(0.05)
+    d = arows(env, "direction")
+    assert len(d) == 1 and d[0]["ok"] is True and d[0]["answer"]["style"] == "calm" and d[0]["backend"] == "fake" and d[0]["latency_s"] >= 0
+    a.set_settings(enabled=False)
+    sw = arows(env, "settings")
+    assert [r["enabled"] for r in sw] == [True, False] and sw[0]["backend"] == "fake"
+    a.close()
