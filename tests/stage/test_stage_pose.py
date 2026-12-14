@@ -343,13 +343,42 @@ def test_solve_forced_modes():
 
 
 # ------------------------------------------------------------------ pixel noise: gate G1's data
+#
+# Gate G1 as the plan first wrote it (the 7 corners alone) FAILED, measured 2026-12-14 with this file's projector,
+# 1 px of Gaussian noise per axis, 200 seeded trials:
+#
+#   object                                   fit    leave-one-out median   unused points, 95th percentile
+#   7 corners (20 unused points)             lens   2.105 px (limit 2.0)   1.67 px (limit 3.0)
+#   7 corners                                free   2.92 px                1.90 px
+#   7 corners, noise 0.707 px per axis       lens   1.487 px               1.18 px     (1 px in all: the other reading)
+#   7 corners + 3 face centres (100 trials)  lens   1.575 px               1.56 px
+#   7 corners + 9 edge midpoints (100)       lens   1.399 px               1.30 px
+#
+# The solver was at the true least-squares optimum (a search from 12 other starts found nothing lower), so the miss
+# is what seven points can carry, not the solver. Decision the same day: the plan's own remedy. The first test object
+# is a box with a marked centre on each face: the 7 corners the projector sees and the centres of the 3 faces towards
+# it, 10 points. The noise stays 1 px per axis and the limits stay 2.0 and 3.0. The gate below is on that object.
+
+def marked_box(direction=(0.62, 0.48, 0.66)):
+    """The first test object's ten landmarks: the seven corners that show and the marked centres of the three faces
+    towards the projector."""
+    d = np.asarray(direction, float)
+    faces = [np.eye(3)[a] * HALF[a] * (1.0 if d[a] > 0 else -1.0) for a in range(3)]
+    return np.vstack([seen_corners(direction), faces])
+
+
+def unused(pts):
+    """The hold-out points that are none of `pts`."""
+    return np.array([h for h in holdout() if np.abs(pts - h).sum(1).min() > 1e-9])
+
 
 def noisy_trials(n=200, sigma=1.0):
-    """What 200 hand calibrations with 1 px of error (Gaussian, per axis) on each of the 7 corners give: for the
-    lens and the free fit, every leave-one-out error and every error of the 20 points that were never used
+    """What 200 hand calibrations with 1 px of error (Gaussian, per axis) on each of the box's 10 landmarks give: for
+    the lens and the free fit, every leave-one-out error and every error of the 17 points that were never used
     (against where they truly are)."""
     p, _, _ = projector()
-    pts, hold = seen_corners(), holdout()
+    pts = marked_box()
+    hold = unused(pts)
     truth, true_hold = project(p, pts), project(p, hold)
     out = {k: dict(loo=[], hold=[], loo_median=[]) for k in ("lens", "free")}
     for seed in range(n):
@@ -375,15 +404,22 @@ def summary(t):
                     hold_max=float(np.max(v["hold"]))) for k, v in t.items()}
 
 
+def test_the_marked_box_has_ten_landmarks_in_the_picture():
+    pts = marked_box()
+    px = project(projector()[0], pts)
+    assert len(pts) == 10 and len(unused(pts)) == 17
+    assert px[:, 0].min() > 0 and px[:, 0].max() < SIZE[0] and px[:, 1].min() > 0 and px[:, 1].max() < SIZE[1]
+
+
 def test_noise_trials_are_complete(trials):
     for k in ("lens", "free"):
-        assert len(trials[k]["loo"]) == 200 * 7 and len(trials[k]["hold"]) == 200 * 20
+        assert len(trials[k]["loo"]) == 200 * 10 and len(trials[k]["hold"]) == 200 * 17
         assert np.isfinite(trials[k]["loo"]).all() and np.isfinite(trials[k]["hold"]).all()
 
 
 def test_gate_g1_lens_fit_with_one_pixel_of_noise(trials):
-    """Gate G1 of docs/plans/2026-12-14-mapping-onto-3d-objects.md. Not to be tuned: if it fails, the first test object
-    needs more landmarks."""
+    """Gate G1 of docs/plans/2026-12-14-mapping-onto-3d-objects.md, on the box with marked face centres (see the note
+    above for the 7-corner result it replaced). The limits are the plan's and are not to be tuned."""
     s = summary(trials)
     print("G1", s)
     assert s["lens"]["loo_median"] <= 2.0, s
