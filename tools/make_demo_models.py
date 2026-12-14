@@ -183,8 +183,9 @@ def build(name):
 
 # ---------------------------------------------------------------- binary glTF
 
-def glb_bytes(prims):
-    """A .glb with one triangle primitive (and one flat-coloured material) for each (positions, colour)."""
+def glb_bytes(prims, extras=None):
+    """A .glb with one triangle primitive (and one flat-coloured material) for each (positions, colour). `extras`
+    goes into the file's top-level "extras" as it is."""
     blob, views, accs, mprims, mats = bytearray(), [], [], [], []
     for i, (pos, colour) in enumerate(prims):
         pos = np.ascontiguousarray(pos, np.float32).reshape(-1, 3)
@@ -197,6 +198,8 @@ def glb_bytes(prims):
     js = dict(asset=dict(version="2.0", generator="make_demo_models.py"), buffers=[dict(byteLength=len(blob))],
               bufferViews=views, accessors=accs, materials=mats, meshes=[dict(primitives=mprims)], nodes=[dict(mesh=0)],
               scenes=[dict(nodes=[0])], scene=0)
+    if extras is not None:
+        js["extras"] = extras
     jb = json.dumps(js).encode()
     jb += b" " * (-len(jb) % 4)
     blob += b"\0" * (-len(blob) % 4)

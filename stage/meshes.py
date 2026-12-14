@@ -631,6 +631,27 @@ def _load(src):
 POINTS_MAX = 4000            # points served for the Mapping view's point picker
 LANDMARKS_MAX = 256
 SHARP_DEG = 60.0             # three face normals further apart than this meet at a vertex: a corner, a landmark
+EXTRA_LANDMARKS_MAX = 64     # landmarks a file may name itself ("extras": {"stage_landmarks": [[x, y, z], ...]})
+
+
+def glb_landmarks(src):
+    """The landmarks a .glb names itself: its top-level "extras": {"stage_landmarks": [[x, y, z], ...]}, in the
+    model's NORMALISED space (bounding box centred, furthest vertex at radius 1), at most EXTRA_LANDMARKS_MAX. For
+    places a person can find on the real object that are no corners of the mesh, like the marked centre of a box's
+    face (tools/make_box_model.py writes them). [] for a file without them or one that cannot be read: never raises."""
+    try:
+        data = memoryview(src) if isinstance(src, (bytes, bytearray, memoryview)) else memoryview(Path(src).read_bytes())
+        raw = (_chunks(data)[0].get("extras") or {}).get("stage_landmarks")
+    except Exception:
+        return []
+    out = []
+    for q in raw if isinstance(raw, list) else ():
+        if (isinstance(q, list) and len(q) == 3
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) <= 2.0 for v in q)):
+            out.append([float(v) for v in q])
+            if len(out) >= EXTRA_LANDMARKS_MAX:
+                break
+    return out
 
 
 def _is_corner(normals, cos_limit):
@@ -644,7 +665,31 @@ def _is_corner(normals, cos_limit):
     return False
 
 
-def model_points(mesh):
+def model_points(mesh, extra=()):
+    """As `_model_points`, with the landmarks the file names itself (`glb_landmarks`) listed after the corners: each
+    once, none that is a landmark already, with the normal of the face it lies nearest to."""
+    out = _model_points(mesh)
+    if not extra or not out["points"]:
+        return out
+    pos = np.asarray(mesh.positions, np.float64).reshape(-1, 3, 3)
+    nrm = np.asarray(mesh.normals, np.float64).reshape(-1, 3, 3)
+    mid = pos.mean(1)
+    n = out["landmarks"]
+    marks, normals = out["points"][:n], out["normals"][:n]
+    for q in extra:
+        q = np.round(np.asarray(q, np.float64), 5)
+        if any(np.abs(q - np.asarray(m)).max() < 1.0e-4 for m in marks):
+            continue
+        face = nrm[int(np.argmin(((mid - q) ** 2).sum(1)))].mean(0)
+        ln = float(np.linalg.norm(face))
+        marks.append(q.tolist())
+        normals.append(np.round(face / ln, 4).tolist() if ln > 1.0e-9 else [0.0, 0.0, 1.0])
+    room = max(POINTS_MAX - len(marks), 0)
+    return dict(points=marks + out["points"][n:][:room], normals=normals + out["normals"][n:][:room],
+                landmarks=len(marks), total=out["total"])
+
+
+def _model_points(mesh):
     """{points: [[x, y, z]], normals: [[x, y, z]], landmarks: n, total: vertices} of a loaded model, in its normalised
     space (what the vertex buffer holds): at most POINTS_MAX of its vertices, each once, with the mean of its faces'
     normals. The first `landmarks` are the points a person can find on the real object: the vertices where three or
@@ -769,7 +814,7 @@ class PointsCache:
             if bad is not None and bad[0] == mtime:
                 raise ModelError(bad[1])
             try:
-                pts = model_points(load_glb(path))
+                pts = model_points(load_glb(path), glb_landmarks(path))
             except Exception as ex:
                 if len(self._bad) >= 64:
                     self._bad.pop(next(iter(self._bad)))
