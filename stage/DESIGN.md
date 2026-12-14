@@ -1807,7 +1807,14 @@ it into the `rec` start line with `t0 = now - ago`, and from then on every line 
 **Cost.** `emit` appends one tuple to a deque and returns: no lock, no formatting, no file. A writer thread wakes 20
 times a second, formats and writes. The queue holds 4096 events; when it is full the event is dropped and counted
 (`dropped` on a later line and in the status). A disk that fails is retried every 10 seconds, the show goes on, and
-the lines that could not be written are counted. Measured with `tools/showlog.py bench --engine`.
+the lines that could not be written are counted. Measured with `tools/showlog.py bench --engine` on the test laptop
+(2026-12-14): `emit` about 2 microseconds; the engine's frame step about 3 microseconds longer with the log on and
+nothing happening; the writer spends about 45 microseconds per line on its own thread. With one control change on
+every frame and frames run back to back (the writer then shares the interpreter with the frame loop) a frame took
+50 to 115 microseconds longer, under 1% of a 60 fps frame. The musical position on a `cmd` line is the one the
+engine had at the end of the frame before (commands are applied before the clock moves), so it is at most one
+frame old. Checked against a real recording (hidden window, 30 fps, six master changes): the picture changed 0 to 1
+frame after the line's `vt` (0 to 34 ms).
 
 **The switch belongs to the human.** `GET /api/obs` (status), `POST /api/obs` `{on}` / `{thumbs}`, `POST
 /api/obs/open` (open the folder). They are routes, not engine commands, so the Assistant's allowlist and the MCP
