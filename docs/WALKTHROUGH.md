@@ -254,6 +254,7 @@ Senses) that needs a pose model file; Setup says where to put it.
   clock** in the MIDI settings. While a MIDI clock is driving the beat, TAP does not change the tempo.
 - **Pause** (the button next to TAP) holds the beat. Clips that follow the tempo and waiting launches wait, while free
   clips keep running. Press it again to carry on from the same beat.
+  While a MIDI clock is driving the beat, Pause does not hold it.
 - **Ableton Link**: Stage does not join a Link session yet. There is code for it, but nothing in the program switches
   it on. To follow other software, send Stage MIDI clock, or tap along.
 
@@ -565,7 +566,8 @@ has no cell with this loop, Stage puts it in the first empty cell of the layer. 
 - **Delete** removes the selected blocks. **Ctrl+D** copies each one to right after itself. Shift-click picks several.
 - Where two blocks on one track overlap, the one that starts later takes over. When a block ends with nothing after
   it, the layer stops.
-- **Cue track** (top row): click it to add a cue that launches a whole column on that beat.
+- **Cues** (the row under the ruler): click it and pick a column number to add a cue that launches that column on that
+  beat.
 
 **Play it.** **PLAY** starts from the playhead and **STOP** pauses there (the P key does both). The layers keep playing
 what they are playing. While stopped, click the ruler to move the playhead. You can still play the grid by hand: a
@@ -588,7 +590,7 @@ written into the timeline. It does not record video: that is REC VIDEO (step 17)
 **Automation lanes** draw a curve for one control over time. Open a track with the small arrow on it, press **+ lane**
 and pick a control. Click the lane to add a point, drag a point to move it, and double-click or right-click it for
 **Hold**, **Linear**, **Smooth** or **Remove point**. The arrow beside **Cues** holds the lanes for the whole show. If
-you move a control that a lane drives while the timeline plays, your hand wins until you press **RELEASE** on the lane.
+you move a control that a lane drives while the timeline plays, your hand wins until you press **RELEASE** on the lane, the next block on that layer starts, or you press PLAY again.
 
 The timeline has its own undo: the **Undo** and **Redo** buttons in its bar, or Ctrl+Z and Ctrl+Y while it is showing.
 
@@ -601,14 +603,15 @@ Fractal Temple).
 
 Drag one onto a grid cell, or tap it and then tap a cell. The cell shows a **GEN** tag, and you cue it and press GO like
 any clip. Select the cell and the Clip panel shows its **GENERATOR** controls. Each has a **Sound** button (step 9).
-The scenes also have preset buttons, **Randomize scene** and **Save preset** (which adds it to the Looks tab).
+Every generator has **Randomize scene** and **Save preset** (which adds it to the Looks tab). The 8 scenes also have
+preset buttons.
 
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
 ## 23. Dials (macros)
 
-A dial is one knob that moves several controls at once. There are eight. Press **Dials** in the middle bar to show
+A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides
 them.
 
 1. On each control you want to move, press **Sound**, add a source of kind **Dial**, and choose which dial.
@@ -659,7 +662,7 @@ MIDI, import, a question), only Esc works. On a Mac, use Ctrl: the panel ignores
 | N, X | Co-pilot: next idea, skip (while it shows an idea) |
 | ? | Quick start and key list |
 
-With the mouse: **Alt-tap** cues only that clip, **Shift-tap** picks several cells, and dragging a cell moves it (hold
+With the mouse: **Alt-tap** cues only that clip (every other layer stops on GO, step 7), **Shift-tap** picks several cells, and dragging a cell moves it (hold
 **Ctrl** to copy, **Alt** to swap).
 
 **While the timeline is showing**, these change:
