@@ -20,7 +20,7 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 RUNNERS = ("llama-server", "ollama_llama_server")     # the processes that do the work (Ollama loads them on demand)
 TIMEOUT_S = 60.0
 STILL_MAX = 400_000          # bytes of one still of the output (a small JPEG): bigger takes too long on a processor
-LOOKS = dict(brightness=("too_dark", "good", "too_bright"), busyness=("calm", "medium", "chaotic"), clear_subject=None)
+LOOKS = dict(busyness=("calm", "medium", "chaotic"), clear_subject=None)     # brightness is measured (`exposure`), not asked
 
 
 @dataclass(frozen=True)
@@ -183,14 +183,14 @@ class Ollama:
         return move - 1 if type(move) is int and 1 <= move <= len(moves) else None
 
     def look(self, jpeg, plan):
-        """What a vision model sees in one still of the output (never a camera picture), as {brightness, busyness,
+        """What a vision model sees in one still of the output (never a camera picture), as {busyness,
         clear_subject}; None if it cannot say."""
         if len(jpeg) > STILL_MAX:
             self.last_error = "the picture is too big"
             return None
         props = {k: {"type": "boolean"} if v is None else {"type": "string", "enum": list(v)} for k, v in LOOKS.items()}
         body = dict(model=self.model, stream=False, think=False, keep_alive="2m",
-                    prompt="This is a still from a live visuals show. Judge it: brightness (too_dark, good or too_bright), "
+                    prompt="This is a still from a live visuals show. Judge it: "
                            "busyness (calm, medium or chaotic), clear_subject (is there a clear figure or object). "
                            "Answer as JSON.",
                     images=[base64.b64encode(jpeg).decode()],
@@ -209,3 +209,14 @@ class Ollama:
             return None
         self.last_error = ""
         return {k: seen[k] for k in LOOKS}
+
+
+def exposure(rgb):
+    """too_dark, good or too_bright, from the pixels of a still (h x w x 3, 0..255). A small vision model guessed this
+    badly (it calls any black ground too dark), and counting is exact and free."""
+    lum = rgb[..., 0] * 0.2126 + rgb[..., 1] * 0.7152 + rgb[..., 2] * 0.0722
+    if float((lum >= 40).mean()) < 0.02:                  # next to nothing is lit
+        return "too_dark"
+    if float(lum.mean()) > 190 or float((lum >= 240).mean()) > 0.5:
+        return "too_bright"
+    return "good"

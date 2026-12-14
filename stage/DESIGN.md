@@ -2195,3 +2195,7 @@ A small model may run on this computer (`stage/localmodel.py`). The picture and 
 at most 4 threads (a quarter of the machine), below normal priority, at least 4 GB left free, half as often on battery,
 and it stands aside when the frame rate or the audio falls behind. It picks one move from a list Stage makes, so an
 answer is a valid move or nothing. Only a server on this computer is asked. Not yet wired into Stage.
+
+Chosen 2026-12-14 (Ollama, this laptop, 4 threads): LFM3-VL-2B picked the right move 30 of 30 times (10 requests, three
+orderings, 23 moves), LFM3-1.7B 27, LFM2.5-2.6B 22. None could write commands itself. Brightness of a still is measured
+(`exposure`); the vision model is asked only what counting cannot tell.

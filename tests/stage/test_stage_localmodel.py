@@ -125,7 +125,7 @@ def test_sensors_never_raise():
     assert lm.on_battery() in (True, False)
 
 
-GOOD = {"brightness": "good", "busyness": "calm", "clear_subject": True}
+GOOD = {"busyness": "calm", "clear_subject": True}
 
 
 def test_a_vision_model_is_shown_one_still_and_answers_from_fixed_choices():
@@ -142,7 +142,7 @@ def test_a_vision_model_is_shown_one_still_and_answers_from_fixed_choices():
     assert set(seen["format"]["required"]) == set(GOOD)
 
 
-@pytest.mark.parametrize("answer", ['{"brightness": "purple"}', '[1]', 'no', json.dumps(dict(GOOD, clear_subject="yes"))])
+@pytest.mark.parametrize("answer", ['{"busyness": "purple"}', '[1]', 'no', json.dumps(dict(GOOD, clear_subject="yes"))])
 def test_an_answer_outside_the_choices_is_no_answer(answer):
     m = lm.Ollama("lfm-vl", post=lambda *a: {"response": answer}, lower=lambda: None)
     assert m.look(b"x", lm.plan(16, 16.0, False)) is None
@@ -151,3 +151,14 @@ def test_an_answer_outside_the_choices_is_no_answer(answer):
 def test_a_huge_picture_is_not_sent():
     m = lm.Ollama("lfm-vl", post=lambda *a: pytest.fail("sent"), lower=lambda: None)
     assert m.look(b"x" * (lm.STILL_MAX + 1), lm.plan(16, 16.0, False)) is None
+
+
+def test_exposure_is_measured_not_guessed():
+    import numpy as np
+    dark_room = np.zeros((216, 384, 3), np.uint8)
+    assert lm.exposure(dark_room) == "too_dark"
+    assert lm.exposure(np.full((216, 384, 3), 255, np.uint8)) == "too_bright"
+    figure_on_black = dark_room.copy()
+    figure_on_black[60:160, 150:250] = (200, 150, 60)      # a lit subject on a black ground is how a projector show looks
+    assert lm.exposure(figure_on_black) == "good"
+    assert lm.exposure(np.full((216, 384, 3), 128, np.uint8)) == "good"
