@@ -316,7 +316,7 @@ _MODEL_MEAN = {
     "skin_scroll": "-4..4",
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
-    "roll": "-1..1 bank, barrel roll (speed does nothing when flying)", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
+    "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
@@ -1074,6 +1074,7 @@ def build_manual():
             L.extend(_fmt_group(gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
     if "slot_from_model" in h:
         add("model looks 0..1: " + "; ".join(f"{k} {v}" for k, v in _MODEL_MEAN.items()))
+        add("own_colors 1 shows a model's file colours and its photo texture (museum scans); a skin replaces them")
     mo = getattr(_fx, "MOTIONS", None)
     if isinstance(mo, dict) and "slot_motion" in h:
         add("")

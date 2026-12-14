@@ -33,12 +33,13 @@ TARGETS = 6                                  # model pictures kept, one per targ
 WOBBLE_MAX = 0.45                            # radians either way at wobble 1
 SKIN_UNIT = 6                                # texture units free in every compositor pass (it uses 0-4 and 5, depth)
 BLOOM_UNIT = 7
+TEX_UNIT = 8                                 # the model's own picture: units 0-5 are the compositor's, 6 the skin, 7 the bloom
 DRAW_TRIANGLES = 1_000_000                   # most triangles one pass draws: copies and shells of a heavy model are cut
 BLOOM_LEVELS = 4                             # halvings below the half-size light picture
 BLOOM_GAIN = 0.55
 FALLBACK_SAMPLE = ("vec4 stage_sample(sampler2DArray tex, vec2 uv, float frame, int format) {"
                    " return texture(tex, vec3(uv, floor(frame))); }")
-_ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"), ("3f", "in_glow"))
+_ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"), ("3f", "in_glow"), ("1f", "in_tx"))
 _SHAPE = ("explode", "shrink", "twist", "ripple", "spread", "xray", "echo")
 assert abs(_sh.MODEL_DIST - DIST) < 1e-9
 
@@ -61,14 +62,18 @@ def perspective(aspect, near=0.05, far=50.0, fov=FOV_Y):
                      [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)], [0, 0, -1, 0]], np.float32)
 
 
-def model_view(turn, tilt, size):
-    """Turn about the model's upright axis, then lean it towards the viewer, scale, and push it out to DIST."""
+def model_view(turn, tilt, size, roll=0.0):
+    """Turn about the model's upright axis (the heading), then lean it towards the viewer (tilt), then bank it about
+    the view axis (roll, positive clockwise as seen), scale, and push it out to DIST. Tilt and roll act on the screen,
+    so they mean the same whatever the heading."""
     cy, sy = math.cos(turn), math.sin(turn)
     cx, sx = math.cos(tilt), math.sin(tilt)
+    cz, sz = math.cos(roll), math.sin(roll)
     ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
     rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    rz = np.array([[cz, sz, 0], [-sz, cz, 0], [0, 0, 1]])
     m = np.eye(4)
-    m[:3, :3] = rx @ ry * size
+    m[:3, :3] = rz @ rx @ ry * size
     m[2, 3] = -DIST
     return m.astype(np.float32)
 
@@ -255,6 +260,9 @@ class Models:
             u = self._prog.get("skin_tex", None)
             if u is not None:
                 u.value = SKIN_UNIT
+            u = self._prog.get("tex_pic", None)
+            if u is not None:
+                u.value = TEX_UNIT
         return self._prog
 
     def _passes(self):
@@ -342,11 +350,24 @@ class Models:
         uv = np.asarray(uvs, np.float32) if e["has_uv"] else np.zeros((len(pos), 2), np.float32)
         glows = getattr(mesh, "glows", None)
         glow = np.asarray(glows, np.float32) if glows is not None and len(glows) == len(pos) else np.zeros((len(pos), 3), np.float32)
-        data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv, glow]).astype(np.float32)
+        pic = getattr(mesh, "texture", None)
+        pic = pic if pic is not None and pic.ndim == 3 and pic.shape[2] == 3 and e["has_uv"] else None
+        tx = np.ones((len(pos), 1), np.float32) if pic is not None else np.zeros((len(pos), 1), np.float32)
+        on = getattr(mesh, "tex_on", None)
+        if pic is not None and on is not None and len(on) == len(pos):
+            tx = np.asarray(on, np.float32).reshape(-1, 1)
+        data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv, glow, tx]).astype(np.float32)
         self._stop_search(e)                                              # a reload: the old searches are about the old file
         e["pos"], e["corr"], e["cancel"] = pos, {}, threading.Event()    # the corridors are found when first flown
         self._drop_gpu(e)
         prog = self._program()
+        notes = tuple(getattr(mesh, "notes", ()) or ())
+        if pic is not None:
+            try:
+                e["tex"], e["tex_bytes"] = self._picture(pic)
+            except Exception as ex:                                       # out of graphics memory: the model draws flat
+                notes += (f"texture ignored: the graphics card could not take it ({type(ex).__name__})",)
+        e["notes"] = notes
         e["vbo"] = self.ctx.buffer(data.tobytes())
         e["vao"] = self._vao(prog, e["vbo"])
         e["vao_aura"] = self._vao(self._aprog, e["vbo"])
@@ -354,6 +375,30 @@ class Models:
         e["lo"], e["hi"] = pos.min(0).astype(np.float64), pos.max(0).astype(np.float64)    # its box, for the fly-through
         e["state"] = "ready"
         self.created["model_buffers"] += 3
+
+    def _picture(self, pic):
+        """The model's picture as a GL texture (mipmapped, repeating) and the bytes it takes with its mip levels."""
+        h, w = pic.shape[:2]
+        tex = self.ctx.texture((w, h), 3, np.ascontiguousarray(pic).tobytes(), alignment=1)
+        try:
+            tex.build_mipmaps()
+        except Exception:
+            tex.release()
+            raise
+        tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        tex.repeat_x = tex.repeat_y = True
+        try:
+            tex.anisotropy = 8.0
+        except Exception:                                                # not every driver has it
+            pass
+        nbytes, a, b = 0, w, h
+        while True:
+            nbytes += a * b * 3
+            if a == 1 and b == 1:
+                break
+            a, b = max(a // 2, 1), max(b // 2, 1)
+        self.created["model_textures"] += 1
+        return tex, nbytes
 
     @staticmethod
     def _stop_search(e):
@@ -383,10 +428,11 @@ class Models:
         return c, ("ready" if c is not None else "none")
 
     def _drop_gpu(self, e):
-        for k in ("vao", "vao_aura", "vbo"):
+        for k in ("vao", "vao_aura", "vbo", "tex"):
             if e.get(k) is not None:
                 e[k].release()
                 e[k] = None
+        e["tex_bytes"] = 0
 
     def _evict(self, now):
         """Let go of the models used longest ago beyond KEEP, but never one drawn in the last second: a show that
@@ -490,7 +536,8 @@ class Models:
             copies = plan.copies
         else:
             tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
-            mv = model_view(turn, tilt, vals.get("size", 1.0)).T.tobytes()
+            heading = turn + vals.get("turn", 0.0) * math.pi          # the spin (integrated by the caller) plus the set heading
+            mv = model_view(heading, tilt, vals.get("size", 1.0), vals.get("roll", 0.0) * math.pi).T.tobytes()
             proj = perspective(size[0] / float(size[1])).T.tobytes()
             copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
             instances = copies
@@ -510,6 +557,10 @@ class Models:
             self._uni(prog, "skin_shift", float(skin["shift"]))
             self._uni(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
             skin["handle"].bind(SKIN_UNIT)
+        tex = e.get("tex")
+        self._uni(prog, "has_tex", 1 if tex is not None else 0)
+        if tex is not None:
+            tex.use(TEX_UNIT)
         fbo.use()
         fbo.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
         ctx = self.ctx
@@ -639,8 +690,15 @@ class Models:
     def stats(self):
         return dict(loaded=sum(1 for e in self._gpu.values() if e["vao"] is not None),
                     triangles=sum(e["n"] // 3 for e in self._gpu.values()),
+                    textures=sum(1 for e in self._gpu.values() if e.get("tex") is not None),
+                    texture_bytes=self.texture_bytes(),
                     issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()]
+                    + [dict(clip_id=k, reason=r) for k, e in self._gpu.items() if e.get("vao") is not None for r in e.get("notes") or ()]
                     + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)])
+
+    def texture_bytes(self):
+        """Video memory the models' own pictures take (counted in the compositor's `vram_bytes`)."""
+        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None)
 
     @staticmethod
     def _release_target(t):

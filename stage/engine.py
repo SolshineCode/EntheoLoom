@@ -965,6 +965,9 @@ class Engine(TimelineMixin, LooksMixin):
                 val = round(rng.uniform(0.55, 1.25), 3)
             elif model and p.name == "tilt":
                 val = round(rng.uniform(-0.5, 0.5), 3)
+            elif model and p.name == "turn":              # any heading (roll stays as the operator set it, below)
+                val = round(rng.uniform(-1.0, 1.0), 3)
+                val = min(val, 0.999)
             elif model and p.name == "wobble":
                 val = round(rng.uniform(0.0, 0.5), 3)
             elif model and p.name in ("fill", "edges"):   # and visible: at least one of the two is well up
