@@ -824,7 +824,7 @@ def run(args, backend):
         stack.append(("engine", engine.close, True))
         log = make_session_log(engine, args)                        # who changed what (stage.obs); the engine closes it
         if log is not None and log.status()["on"]:
-            _say(f"[stage] session log: on, in {log.folder} (Setup > Session log switches it off)")
+            _say(f"[stage] note: the session log is on, in {log.folder} (Setup > Session log switches it off)")
         # the optional senses: a voice in the music (fed by the Analyzer), lyrics, and movement seen by a camera source
         from .senses import Senses
         from .sources.camera import CameraSource
