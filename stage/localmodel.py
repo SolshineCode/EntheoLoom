@@ -4,6 +4,7 @@ The picture and the sound come first. So a local model runs on the processor (ne
 threads, below normal priority, only when there is memory to spare, half as often on battery, and it stands aside
 whenever the frame rate or the audio falls behind. It is asked to pick one move from a list Stage made, so whatever it
 answers is either a valid move or nothing. Only a server on this computer is ever asked."""
+import base64
 import ctypes
 import json
 import os
@@ -18,6 +19,8 @@ SPARE_GB = 4.0               # memory left for the show and the system after the
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 RUNNERS = ("llama-server", "ollama_llama_server")     # the processes that do the work (Ollama loads them on demand)
 TIMEOUT_S = 60.0
+STILL_MAX = 400_000          # bytes of one still of the output (a small JPEG): bigger takes too long on a processor
+LOOKS = dict(brightness=("too_dark", "good", "too_bright"), busyness=("calm", "medium", "chaotic"), clear_subject=None)
 
 
 @dataclass(frozen=True)
@@ -178,3 +181,31 @@ class Ollama:
             return None
         self.last_error = ""
         return move - 1 if type(move) is int and 1 <= move <= len(moves) else None
+
+    def look(self, jpeg, plan):
+        """What a vision model sees in one still of the output (never a camera picture), as {brightness, busyness,
+        clear_subject}; None if it cannot say."""
+        if len(jpeg) > STILL_MAX:
+            self.last_error = "the picture is too big"
+            return None
+        props = {k: {"type": "boolean"} if v is None else {"type": "string", "enum": list(v)} for k, v in LOOKS.items()}
+        body = dict(model=self.model, stream=False, think=False, keep_alive="2m",
+                    prompt="This is a still from a live visuals show. Judge it: brightness (too_dark, good or too_bright), "
+                           "busyness (calm, medium or chaotic), clear_subject (is there a clear figure or object). "
+                           "Answer as JSON.",
+                    images=[base64.b64encode(jpeg).decode()],
+                    format={"type": "object", "properties": props, "required": list(LOOKS)},
+                    options=dict(num_gpu=plan.num_gpu, num_thread=plan.threads, temperature=0.0, num_ctx=4096,
+                                 num_predict=80))
+        try:
+            reply = self._post(self.url + "/api/generate", body, TIMEOUT_S * 3)
+            self._lower()
+            seen = json.loads(reply["response"])
+            for key, choices in LOOKS.items():
+                if type(seen[key]) is not (bool if choices is None else str) or (choices and seen[key] not in choices):
+                    raise ValueError(f"{key} is not one of the choices")
+        except Exception as ex:
+            self.last_error = f"{type(ex).__name__}: {ex}"[:200]
+            return None
+        self.last_error = ""
+        return {k: seen[k] for k in LOOKS}

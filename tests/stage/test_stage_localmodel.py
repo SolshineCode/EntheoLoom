@@ -123,3 +123,31 @@ def test_sensors_never_raise():
     ram = lm.ram_free_gb()
     assert ram is None or ram > 0
     assert lm.on_battery() in (True, False)
+
+
+GOOD = {"brightness": "good", "busyness": "calm", "clear_subject": True}
+
+
+def test_a_vision_model_is_shown_one_still_and_answers_from_fixed_choices():
+    seen = {}
+
+    def post(url, body, timeout):
+        seen.update(body)
+        return {"response": json.dumps(GOOD)}
+
+    plan = lm.plan(16, 16.0, False)
+    m = lm.Ollama("lfm-vl", post=post, lower=lambda: None)
+    assert m.look(b"\xff\xd8jpeg", plan) == GOOD
+    assert seen["images"] == ["/9hqcGVn"] and seen["options"]["num_gpu"] == 0
+    assert set(seen["format"]["required"]) == set(GOOD)
+
+
+@pytest.mark.parametrize("answer", ['{"brightness": "purple"}', '[1]', 'no', json.dumps(dict(GOOD, clear_subject="yes"))])
+def test_an_answer_outside_the_choices_is_no_answer(answer):
+    m = lm.Ollama("lfm-vl", post=lambda *a: {"response": answer}, lower=lambda: None)
+    assert m.look(b"x", lm.plan(16, 16.0, False)) is None
+
+
+def test_a_huge_picture_is_not_sent():
+    m = lm.Ollama("lfm-vl", post=lambda *a: pytest.fail("sent"), lower=lambda: None)
+    assert m.look(b"x" * (lm.STILL_MAX + 1), lm.plan(16, 16.0, False)) is None
