@@ -23,6 +23,8 @@ SAME_MODEL = 1.0e-3         # two model points nearer than this share of the poi
 SAME_PX = 0.5               # two crosshairs nearer than this many pixels are one place
 POSE_KEEPS = 1.5            # auto: a saved lens is used while its fit is within this factor of a fresh lens fit...
 POSE_SLACK = 0.25           # ...plus this many pixels
+TWO_WAYS = 3.0              # a flat face's mirrored reading within this factor of the other's squared error: ambiguous
+TWO_WAYS_DEG = 2.0          # ...when the two readings are this many degrees apart at least
 KEYSTONE = 0.5              # free fit's leave-one-out under this share of the lens fit's: keystone or scaling is on
 KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than this many pixels
 # A lens fit's lens is kept for later objects only when the points carry it. Measured 2026-12-14 on the synthetic
@@ -57,7 +59,8 @@ def project(p, pts):
 
 def _res(p, ph, px):
     h = ph @ p.T
-    return h[:, :2] / h[:, 2:3] - px
+    with np.errstate(divide="ignore", invalid="ignore"):   # a point on the projector's own plane: not finite, no noise
+        return h[:, :2] / h[:, 2:3] - px
 
 
 def residuals(p, pts, px):
@@ -383,8 +386,26 @@ def _refine6(k, r, t, pts, px, iters=60):
     return _exp(x[:3]) @ r0, x[3:6].copy(), cost
 
 
-def solve_pose(k, pts, px):
-    """(R, t) for a known lens K from 4 or more points, which may all be on one face."""
+def _mirrored(r, t, pts):
+    """The other reading of a flat face: its normal reflected about the line of sight through its centre, the centre
+    where it is. From far away the two look alike; only perspective tells them apart."""
+    c = pts.mean(0)
+    n = r @ _spread(pts)[1][2]
+    cc = r @ c + t
+    v = cc / max(np.linalg.norm(cc), 1.0e-12)
+    n2 = 2.0 * (n @ v) * v - n
+    axis = np.cross(n, n2)
+    s, co = np.linalg.norm(axis), float(n @ n2)
+    if s < 1.0e-9:
+        return None                                   # seen square on: the two readings are one
+    rf = _exp(axis / s * math.atan2(s, co)) @ r
+    return rf, cc - rf @ c
+
+
+def solve_pose(k, pts, px, info=None):
+    """(R, t) for a known lens K from 4 or more points, which may all be on one face. A flat set is refined from its
+    mirrored reading as well and the better one is kept; `info` (a dict) gets two_ways=True when the other one fits
+    within TWO_WAYS of it, so the points cannot say which is right."""
     k = np.asarray(k, np.float64)
     pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
     if len(pts) < 4:
@@ -402,6 +423,17 @@ def solve_pose(k, pts, px):
         raise PoseError("the points do not fix where the projector is: check that each is on the right spot")
     if many:
         best = _refine6(k, best[0], best[1], pts, px)
+    s, _ = _spread(pts)
+    if s[2] < FLAT * s[0]:
+        start = _mirrored(best[0], best[1], pts)
+        other = _refine6(k, start[0], start[1], pts, px) if start is not None else None
+        if other is not None and (compose(k, other[0], other[1])[2] @ _h(pts).T).min() > 0:
+            turn = math.degrees(math.acos(min(1.0, max(-1.0, (np.trace(other[0] @ best[0].T) - 1.0) / 2.0))))
+            if turn >= TWO_WAYS_DEG:                  # else it fell back into the same answer
+                if other[2] < best[2]:
+                    best, other = other, best
+                if info is not None and other[2] <= TWO_WAYS * best[2]:
+                    info["two_ways"] = True
     return best[0], best[1]
 
 
@@ -410,9 +442,10 @@ def fit_pose(lens, pts, px):
     pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
     f, cx, cy = float(lens["f"]), float(lens["cx"]), float(lens["cy"])
     k = np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]])
-    r, t = solve_pose(k, pts, px)
+    info = {}
+    r, t = solve_pose(k, pts, px, info)
     p = compose(k, r, t)
-    return dict(f=f, cx=cx, cy=cy, k=k, r=r, t=t, p=p, rms=_rms(p, pts, px))
+    return dict(f=f, cx=cx, cy=cy, k=k, r=r, t=t, p=p, rms=_rms(p, pts, px), two_ways=bool(info.get("two_ways")))
 
 
 def fit_free(pts, px):
@@ -608,6 +641,8 @@ def solve(points, size, lens=None, mode="auto"):
         raise PoseError(f"point {i + 1} would be behind the projector: it is on the wrong spot of the model or of "
                         "the object, or the picture is mirrored (rear projection, or a mirror setting in the "
                         "projector's menu)")
+    if chosen == "pose" and fit.get("two_ways"):
+        warnings.append("this face can be read two ways: add a point on another face")
     sigma, sure = None, False
     if chosen == "lens":
         spread, _ = _spread(pts)

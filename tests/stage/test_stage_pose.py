@@ -484,3 +484,55 @@ def test_behind_the_projector_names_mirroring_too():
     h = np.hstack([pts, np.ones((8, 1))]) @ p.T
     said = refused(rows(pts, h[:, :2] / h[:, 2:3]), mode="free")
     assert "behind the projector" in said and "mirror" in said and "rear projection" in said
+
+
+# ------------------------------------------------------------------ a flat face read two ways (second review)
+
+def _face(axis, direction=(0.62, 0.48, 0.66)):
+    s = 1.0 if direction[axis] > 0 else -1.0
+    return np.array([c for c in corners() if abs(c[axis] - s * HALF[axis]) < 1e-12])
+
+
+def test_a_flat_face_is_also_tried_mirrored_and_what_stays_open_is_said():
+    """Four corners of one face and the true lens, 1 px of noise. Before the mirrored start: 4 of these 300 trials
+    landed about 250 px off on the other corners (3 where the solver missed the lower minimum, 1 where the wrong
+    reading really fits better) and nothing warned. With it the lower minimum is always found; 3 trials are still off,
+    all of them ones where the wrong reading fits the noisy crosshairs better (1.2 to 2.4 times), and all are warned."""
+    p, _, _ = projector()
+    face, truth = _face(0), project(p, corners())
+    rng = np.random.default_rng(7)
+    lens = dict(f=F, cx=CX, cy=CY)
+    bad, silent, warned = 0, 0, 0
+    for _ in range(300):
+        out = P.solve(rows(face, project(p, face) + rng.normal(0, 1.0, (4, 2))), SIZE, lens=lens, mode="pose")
+        two = any("two ways" in w for w in out["warnings"])
+        warned += two
+        if np.linalg.norm(project(np.array(out["p"]).reshape(3, 4), corners()) - truth, axis=1).max() > 20.0:
+            bad += 1
+            silent += not two
+    print("flat face, 300 trials: off by more than 20 px", bad, "of them not warned", silent, "warned in all", warned)
+    assert silent == 0 and bad <= 3, (bad, silent)   # the lower error is not always the truth: then it must be said
+    assert warned <= 60, warned                      # a warning that is always there says nothing
+
+
+def test_a_clear_face_is_not_called_ambiguous():
+    p, _, _ = projector()
+    lens = dict(f=F, cx=CX, cy=CY)
+    for axis in (0, 1, 2):
+        face = _face(axis)
+        out = P.solve(rows(face, project(p, face)), SIZE, lens=lens, mode="pose")
+        assert out["warnings"] == [], axis
+        assert err(np.array(out["p"]).reshape(3, 4), corners(), project(p, corners())).max() < 1e-3, axis
+    pts = seen_corners()                             # not flat: no second reading to speak of
+    out = P.solve(rows(pts, project(p, pts) + np.random.default_rng(2).normal(0, 1.0, (7, 2))), SIZE, lens=lens, mode="pose")
+    assert not any("two ways" in w for w in out["warnings"])
+
+
+def test_residuals_of_a_point_on_the_projectors_own_plane_make_no_noise():
+    import warnings
+    p = np.hstack([np.eye(3), np.zeros((3, 1))])     # a projector at the origin looking along z
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        got = P.residuals(p, [[1.0, 1.0, 0.0], [0.0, 0.0, 0.0], [2.0, 4.0, 2.0]], [[0.0, 0.0], [0.0, 0.0], [1.0, 2.0]])
+        P._rms(p, [[1.0, 1.0, 0.0]], [[0.0, 0.0]])
+    assert not np.isfinite(got[0]).any() and not np.isfinite(got[1]).any() and np.allclose(got[2], 0.0)
