@@ -5,7 +5,8 @@ Mapping belongs to the venue, not to the show, so it lives in `<state_dir>/mappi
     {"version": 1, "outputs": [
         {"name": "main", "display": null | <display index> | "<display name>", "size": [w, h], "sel": <id> | null,
          "surfaces": [<surface>, ...],                           see stage.mapping.surfaces
-         "blend": {"left" | "right" | "top" | "bottom": {"width": px, "gamma": g, "lift": l}}}]}
+         "blend": {"left" | "right" | "top" | "bottom": {"width": px, "gamma": g, "lift": l}},
+         "objects": {...}, "lens": {...} | null}]}               calibrated 3D objects: see stage.mapping.objects
 
 An OUTPUT is one projector: the display it goes to, its size, its own surface set, and an edge-blend region per edge.
 This process opens one window, which shows ONE output (`MappingStore.attach_output` picks it: the output whose
@@ -35,6 +36,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import objects as _obj
 from . import surfaces as S
 
 FILE_VERSION = 1
@@ -139,6 +141,9 @@ class Output:
         self.display = display
         self.set = surfaces if surfaces is not None else S.SurfaceSet(size)
         self.blend = clean_blend(blend)
+        if not self.set.extra:
+            self.set.extra = dict(objects={}, lens=None)      # calibrated objects and the lens (stage.mapping.objects)
+        self.notes = []                                       # what loading had to drop of them
 
     @property
     def size(self):
@@ -155,7 +160,8 @@ class Output:
     def to_dict(self):
         d = self.set.to_dict()
         return dict(name=self.name, display=self.display, size=d["output"], sel=d["sel"], surfaces=d["surfaces"],
-                    blend=copy.deepcopy(self.blend))
+                    blend=copy.deepcopy(self.blend), objects=copy.deepcopy(self.set.extra.get("objects", {})),
+                    lens=copy.deepcopy(self.set.extra.get("lens")))
 
     @classmethod
     def from_dict(cls, raw):
@@ -169,8 +175,10 @@ class Output:
         if not (disp is None or (isinstance(disp, int) and not isinstance(disp, bool) and 0 <= disp < 16)
                 or (isinstance(disp, str) and 0 < len(disp) <= 120)):
             disp = None
+        sset.extra, notes = _obj.clean_extra(raw)
         out = cls(name or "main", disp, sset.output, sset, raw.get("blend"))
-        out.lossy = getattr(sset, "lossy", False)
+        out.notes = notes
+        out.lossy = getattr(sset, "lossy", False) or bool(notes)
         return out
 
 
@@ -263,6 +271,7 @@ class MappingStore:
         self.can_save, self.backup_first, self.status = True, False, "empty"
         self.outputs = []
         self.active = 0
+        self.objcal = _obj.ObjectCal(self)              # calibrating real objects (the `objcal` command)
         self._load()
         if not self.outputs:
             self.outputs = [Output()]
@@ -312,6 +321,8 @@ class MappingStore:
                     lossy = True
                     continue
                 lossy = lossy or o.lossy
+                for note in o.notes:
+                    self._log(f"[stage] {self.path.name}: {note}")
                 outs.append(o)
             if raw["outputs"] and not outs:
                 raise ValueError("no usable output")
@@ -476,6 +487,10 @@ class MappingStore:
             return False
         return self._edited()
 
+    def object_command(self, c):
+        """One `objcal` command (stage.mapping.objects): calibrating a real object. Raises ValueError when refused."""
+        return self.objcal.command(c)
+
     def _aid(self, **new):
         before = dict(self.aids)
         self.aids.update(new)
@@ -531,6 +546,7 @@ class MappingStore:
         self._collect(now)
         self._dispatch(now)
         self._collect(now)
+        self.objcal.tick(now)
         self.publish(now)
 
     def _collect(self, now):
@@ -605,6 +621,7 @@ class MappingStore:
                 outputs=[dict(name=x.name, size=list(x.size), surfaces=len(x.set.surfaces), blend=blend_active(x.blend))
                          for x in self.outputs],
                 undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1],
+                objects=self.objcal.packet(),
                 windows=[dict(window=k, output=k, size=list(v) if v else None)
                          for k, v in sorted(getattr(self, "windows", {}).items())]))
         return self._packet[1]
@@ -618,7 +635,8 @@ class MappingStore:
             outs.append(d)
         return dict(revision=self.revision, program=list(self.program_size), active=self.active,
                     window=list(self.window) if self.window else None, aids=dict(self.aids),
-                    outputs=outs, saved=self.saved_state(), status=self.status, limits=limits())
+                    outputs=outs, saved=self.saved_state(), status=self.status, limits=limits(),
+                    objcal=self.objcal.api_session())
 
     def publish(self, now=None, force=False):
         """Render thread: rebuild the editor's JSON when the revision moved (at most every PUBLISH_EVERY seconds; the
@@ -644,4 +662,5 @@ def limits():
                 shapes=list(S.SHAPES), patterns=list(S.PATTERNS), edges=list(S.EDGES),
                 blend=dict(width=[0.0, S.BLEND_MAX_WIDTH], gamma=list(S.BLEND_GAMMA), lift=list(S.BLEND_LIFT),
                            default=dict(EDGE_DEFAULT)),
-                aid_fade_s=dict(AID_FADE_S), aid_hold_s=AID_HOLD_S)
+                aid_fade_s=dict(AID_FADE_S), aid_hold_s=AID_HOLD_S,
+                objects=dict(max_points=_obj.MAX_POINTS, max_objects=_obj.MAX_OBJECTS))

@@ -1,0 +1,517 @@
+"""Calibrating a real object: where the projector stands relative to a 3D model, so the model's picture lands on the
+object itself (see stage.mapping.pose for the maths and stage.render.models.pose_view for the camera). Pure Python.
+
+It belongs to the venue, so it is saved per output in mapping.json next to the surfaces:
+
+    "objects": {"<model id>": {"points": [[x, y, z, px, py], ...],   model space (normalised) and output pixels
+                               "p": [12 numbers],                    the 3 x 4 matrix by rows: model -> pixels of `size`
+                               "lens": {"f", "cx", "cy"} | null, "fit": "free" | "lens" | "pose",
+                               "loo": {"median", "max"}, "rms": px, "size": [w, h], "when": "2026-12-14 21:30"}},
+    "lens": {"f", "cx", "cy", "size": [w, h], "when"} | null         this projector's lens, reused for later objects
+
+One pose per model per output, at most MAX_OBJECTS. Both live in the output's `SurfaceSet.extra`, so they share the
+Mapping view's undo: `accept`, `remove` and `lens_clear` are one undo step each.
+
+The engine command is `objcal` (ObjectCal.command, reached through MappingStore.object_command):
+
+    begin        model, output?            start a session for that model (its saved points come back, to be redone)
+    point_add    p [x, y, z] | vertex, x?, y?    a point of the model; its crosshair starts where the current fit
+                                           puts it, else in the middle of the frame. At most MAX_POINTS
+    point_move   i, x, y                   put crosshair i there (output pixels, half a frame of overscan)
+    point_nudge  i, dx, dy, g?             move it by that much
+    point_select i        point_del  i
+    solve        mode? auto | free | lens | pose     solve now with that mode (kept for the rest of the session)
+    accept       keep_lens? (true)         save the pose (and the lens a lens fit found): one undo step; ends the session
+    cancel                                 end the session, nothing saved
+    remove       model, output?            forget a saved pose (one undo step)
+    lens_clear   output?                   forget the saved lens (one undo step)
+
+A session is runtime state, never saved. It solves by itself SOLVE_QUIET_S after the last edit (on the store's worker
+when it has one: a solve with its leave-one-out takes around a tenth of a second, too long for the render thread
+while a key repeats); `solve` and `accept` solve at once. What cannot be solved yet is not an error of the edit: the
+session's `note` says what to add. A refused command raises ValueError with the reason.
+"""
+import copy
+import math
+import time
+import zlib
+
+from .. import meshes as _mesh
+from . import pose as _pose
+from . import surfaces as S
+
+OPS = ("begin", "point_add", "point_move", "point_nudge", "point_select", "point_del", "solve", "accept", "cancel",
+       "remove", "lens_clear")
+MAX_POINTS = _pose.MAX_POINTS
+MAX_OBJECTS = 8
+MODEL_REACH = 4.0             # a model point's coordinates are kept within this (the model itself has radius 1)
+SOLVE_QUIET_S = 0.25          # a session solves this long after its last edit
+ASPECT_TOL = 0.005            # the window may differ this much in shape from the calibration's size
+FITS = ("free", "lens", "pose")
+NOTE_MAX = 160
+
+
+# ---------------------------------------------------------------------------------------------- validation
+
+def _model(v):
+    if _mesh.model_name(v) is None:
+        raise ValueError("'model' must be a 3D model's id, like model:box")
+    return v
+
+
+def validate_cmd(c):
+    """Normalized copy of one {"cmd": "objcal", "op": ...} command; ValueError if malformed. Unknown fields are
+    dropped; numbers are bounded here and clamped to the output's overscan when applied (as `surf` does)."""
+    if not isinstance(c, dict) or c.get("op") not in OPS:
+        raise ValueError("'op' must be one of " + ", ".join(OPS))
+    op = c["op"]
+    out = {"cmd": "objcal", "op": op}
+    if op in ("begin", "remove", "lens_clear") and "output" in c:
+        out["output"] = S._int(c["output"], 0, S.MAX_OUTPUTS - 1, "output")
+    if op in ("begin", "remove"):
+        out["model"] = _model(c.get("model"))
+    elif op == "point_add":
+        if ("p" in c) == ("vertex" in c):
+            raise ValueError("'point_add' needs p [x, y, z] or vertex, one of them")
+        if "p" in c:
+            p = c["p"]
+            if not isinstance(p, (list, tuple)) or len(p) != 3:
+                raise ValueError("'p' must be [x, y, z]")
+            out["p"] = [S._num(v, -MODEL_REACH, MODEL_REACH, "p") for v in p]
+        else:
+            out["vertex"] = S._int(c["vertex"], 0, 10 ** 7, "vertex")
+        if ("x" in c) != ("y" in c):
+            raise ValueError("'x' and 'y' go together")
+        if "x" in c:
+            out["x"], out["y"] = S._num(c["x"], -S.BIG, S.BIG, "x"), S._num(c["y"], -S.BIG, S.BIG, "y")
+    elif op in ("point_move", "point_nudge", "point_select", "point_del"):
+        out["i"] = S._int(c.get("i"), 0, MAX_POINTS - 1, "i")
+        if op == "point_move":
+            out["x"], out["y"] = S._num(c.get("x"), -S.BIG, S.BIG, "x"), S._num(c.get("y"), -S.BIG, S.BIG, "y")
+        elif op == "point_nudge":
+            out["dx"], out["dy"] = S._num(c.get("dx"), -S.BIG, S.BIG, "dx"), S._num(c.get("dy"), -S.BIG, S.BIG, "dy")
+            g = c.get("g")
+            if g is not None:
+                if isinstance(g, bool) or not isinstance(g, (int, str)) or len(str(g)) > 24:
+                    raise ValueError("'g' must be a short gesture id")
+                out["g"] = g
+    elif op == "solve":
+        out["mode"] = S._choice(c.get("mode", "auto"), _pose.MODES, "mode")
+    elif op == "accept":
+        out["keep_lens"] = S._flag(c.get("keep_lens", True), "keep_lens")
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- the saved data
+
+def _finite(v):
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+
+
+def _size(v):
+    if (not isinstance(v, (list, tuple)) or len(v) != 2
+            or any(isinstance(x, bool) or not isinstance(x, int) or not 16 <= x <= 16384 for x in v)):
+        raise ValueError("bad size")
+    return [int(v[0]), int(v[1])]
+
+
+def _when(v):
+    return "".join(ch for ch in v if ch.isprintable())[:40] if isinstance(v, str) else ""
+
+
+def clean_lens(raw, sized=True):
+    """A lens from untrusted JSON: {f, cx, cy} (and size, when), or ValueError."""
+    if not isinstance(raw, dict) or not all(_finite(raw.get(k)) for k in ("f", "cx", "cy")) or raw["f"] <= 0:
+        raise ValueError("bad lens")
+    out = dict(f=float(raw["f"]), cx=float(raw["cx"]), cy=float(raw["cy"]))
+    if sized:
+        out.update(size=_size(raw.get("size")), when=_when(raw.get("when")))
+    return out
+
+
+def clean_object(raw):
+    """One saved object from untrusted JSON, or ValueError with what is wrong with it."""
+    if not isinstance(raw, dict):
+        raise ValueError("not an object")
+    pts = raw.get("points")
+    if not isinstance(pts, list) or len(pts) > MAX_POINTS:
+        raise ValueError("bad points")
+    points = []
+    for q in pts:
+        if not isinstance(q, (list, tuple)) or len(q) != 5 or not all(_finite(v) for v in q):
+            raise ValueError("bad point")
+        points.append([float(v) for v in q])
+    p = raw.get("p")
+    if not isinstance(p, (list, tuple)) or len(p) != 12 or not all(_finite(v) for v in p):
+        raise ValueError("bad matrix")
+    if raw.get("fit") not in FITS:
+        raise ValueError("bad fit")
+    loo = raw.get("loo") if isinstance(raw.get("loo"), dict) else {}
+    return dict(points=points, p=[float(v) for v in p],
+                lens=None if raw.get("lens") is None else clean_lens(raw["lens"], sized=False), fit=raw["fit"],
+                loo={k: (float(loo[k]) if _finite(loo.get(k)) else None) for k in ("median", "max")},
+                rms=float(raw["rms"]) if _finite(raw.get("rms")) else None, size=_size(raw.get("size")),
+                when=_when(raw.get("when")))
+
+
+def clean_extra(raw):
+    """An output's {objects, lens} from its mapping.json entry, and notes on what had to be dropped. Never raises:
+    one broken object does not take the others, or the surfaces, down."""
+    notes, objects, lens = [], {}, None
+    src = raw.get("objects") if isinstance(raw, dict) else None
+    if src is not None and not isinstance(src, dict):
+        notes.append("the calibrated objects were not readable and were dropped")
+        src = None
+    for name, item in (src or {}).items():
+        if _mesh.model_name(name) is None:
+            notes.append(f"calibrated object {str(name)[:60]!r} dropped: not a model id")
+            continue
+        if len(objects) >= MAX_OBJECTS:
+            notes.append(f"calibrated object {name!r} dropped: at most {MAX_OBJECTS} an output")
+            continue
+        try:
+            objects[name] = clean_object(item)
+        except (ValueError, TypeError, KeyError) as ex:
+            notes.append(f"calibrated object {name!r} dropped: {ex}")
+    src = raw.get("lens") if isinstance(raw, dict) else None
+    if src is not None:
+        try:
+            lens = clean_lens(src)
+        except (ValueError, TypeError, KeyError):
+            notes.append("the saved lens was not readable and was dropped")
+    return dict(objects=objects, lens=lens), notes
+
+
+def lens_for(extra, size):
+    """The output's saved lens in pixels of `size`: {f, cx, cy} or None. A lens saved at another size of the same
+    shape is scaled; at another shape it cannot be used."""
+    lens = (extra or {}).get("lens")
+    if not lens:
+        return None
+    w, h = lens["size"]
+    if abs((size[0] / size[1]) / (w / h) - 1.0) > ASPECT_TOL:
+        return None
+    k = size[0] / w
+    return dict(f=lens["f"] * k, cx=lens["cx"] * k, cy=lens["cy"] * size[1] / h)
+
+
+def exactness(store, index, size):
+    """(exact, why): whether a model drawn with a pose calibrated at `size` on output `index` reaches the projector's
+    pixels unmoved. Not when the output has surfaces other than one full-frame surface showing the whole picture,
+    when the window's shape differs from the calibration's, or with more than one output window."""
+    if len(getattr(store, "windows", None) or {}) > 1:
+        return False, "several output windows: a calibrated object is exact with one window only"
+    if index != store.active:
+        return False, "this output is not the one the window shows"
+    o = store.outputs[index]
+    surfs = o.set.surfaces
+    if surfs:
+        ref = S.new_surface(1, o.size)
+        s = surfs[0]
+        full = (len(surfs) == 1 and s.get("enabled", True) and s.get("shape") == "quad" and not s.get("mask")
+                and s.get("content") == "main" and (s.get("source") or {}).get("mode") == "full"
+                and all(abs(a - b) <= 1.0e-6 for p, q in zip(s["corners"], ref["corners"]) for a, b in zip(p, q)))
+        if not full:
+            return False, ("the output has mapping surfaces that move the picture: a calibrated object is exact with "
+                           "none, or with one full-frame surface showing the whole picture")
+    win = store.window
+    if win and abs((win[0] / win[1]) / (size[0] / size[1]) - 1.0) > ASPECT_TOL:
+        return False, (f"the window's shape ({win[0]} x {win[1]}) differs from the calibration's "
+                       f"({size[0]} x {size[1]})")
+    return True, ""
+
+
+# ---------------------------------------------------------------------------------------------- a session
+
+class Session:
+    def __init__(self, model, output, points=()):
+        self.model, self.output = model, output
+        self.points = [list(p) for p in points]            # [x, y, z, px, py]
+        self.selected = len(self.points) - 1 if self.points else None
+        self.mode = "auto"
+        self.fit = None                                    # pose.solve's answer for the points as they are, or None
+        self.note = ""                                     # why there is no fit (what to add), or ""
+        self.gen = 0                                       # bumps on every edit of the points
+        self.solved = -1                                   # the gen `fit` / `note` belong to
+        self.due = None
+
+
+class ObjectCal:
+    """The store's object calibration: the session, the commands, what the panel and a draw are told."""
+
+    def __init__(self, store, wall=time.time):
+        self.store = store
+        self.wall = wall
+        self.points_of = None           # callable(model id) -> {"points": [[x, y, z], ...], "landmarks": n} | None
+        self.session = None
+        self._running = None            # the gen a solve is out for on the worker
+        self._result = None             # (session, gen, fit | None, note): written by the job, read in tick
+
+    # ---- commands
+    def command(self, c):
+        """One `objcal` command (render thread). Raises ValueError when malformed or refused; True when it did
+        something."""
+        v = validate_cmd(c)
+        op = v["op"]
+        st = self.store
+        if op == "begin":
+            return self._begin(v)
+        if op == "remove":
+            o = st.output(v.get("output"))
+            if v["model"] not in o.set.extra.get("objects", {}):
+                raise ValueError(f"no saved calibration of {v['model']} on this output")
+            extra = self._extra(o)
+            del extra["objects"][v["model"]]
+            o.set.edit_extra(extra)
+            return st._edited()
+        if op == "lens_clear":
+            o = st.output(v.get("output"))
+            if not o.set.extra.get("lens"):
+                raise ValueError("no lens is saved for this output")
+            extra = self._extra(o)
+            extra["lens"] = None
+            o.set.edit_extra(extra)
+            if self.session is not None:
+                self._touch()
+            return st._edited()
+        s = self.session
+        if s is None:
+            raise ValueError("no calibration is running: begin one first")
+        if op == "cancel":
+            self.session = None
+            st._bump()
+            return True
+        if op == "solve":
+            s.mode = v["mode"]
+            self._solve_now(strict=True)
+            st._bump()
+            return True
+        if op == "accept":
+            return self._accept(v)
+        o = st.output(s.output)
+        if op == "point_add":
+            if len(s.points) >= MAX_POINTS:
+                raise ValueError(f"at most {MAX_POINTS} points")
+            p = v["p"] if "p" in v else self._vertex(s.model, v["vertex"])
+            if "x" in v:
+                at = [v["x"], v["y"]]
+            else:
+                at = self._predict(s, p) or [o.size[0] / 2.0, o.size[1] / 2.0]
+            s.points.append([*p, *o.set._clamp(at)])
+            s.selected = len(s.points) - 1
+            return self._touch()
+        i = v["i"]
+        if i >= len(s.points):
+            raise ValueError(f"no point {i + 1}")
+        if op == "point_select":
+            if s.selected == i:
+                return False
+            s.selected = i
+            st._bump()
+            return True
+        if op == "point_del":
+            del s.points[i]
+            s.selected = min(i, len(s.points) - 1) if s.points else None
+            return self._touch()
+        q = s.points[i]
+        new = [v["x"], v["y"]] if op == "point_move" else [q[3] + v["dx"], q[4] + v["dy"]]
+        new = o.set._clamp(new)
+        if new == q[3:]:
+            return False
+        q[3:] = new
+        s.selected = i
+        return self._touch()
+
+    def _begin(self, v):
+        st = self.store
+        idx = st.active if v.get("output") is None else v["output"]
+        o = st.output(idx)
+        saved = o.set.extra.get("objects", {})
+        if v["model"] not in saved and len(saved) >= MAX_OBJECTS:
+            raise ValueError(f"at most {MAX_OBJECTS} calibrated objects an output: forget one first")
+        old = saved.get(v["model"])
+        pts = old["points"] if old and old["size"] == list(o.size) else ()
+        self.session = Session(v["model"], idx, pts)
+        self._touch()
+        return True
+
+    @staticmethod
+    def _extra(o):
+        extra = copy.deepcopy(o.set.extra)
+        extra.setdefault("objects", {})
+        extra.setdefault("lens", None)
+        return extra
+
+    def _vertex(self, model, n):
+        src = self.points_of(model) if self.points_of is not None else None
+        pts = (src or {}).get("points") or []
+        if n >= len(pts):
+            raise ValueError("'vertex' is not one of this model's points" if pts
+                             else "'vertex' needs the model's points, which are not loaded: send p [x, y, z]")
+        return [min(max(float(x), -MODEL_REACH), MODEL_REACH) for x in pts[n][:3]]
+
+    @staticmethod
+    def _predict(s, p):
+        if s.fit is None:
+            return None
+        try:
+            x, y = _pose.project(s.fit["p"], [p])[0]
+        except Exception:
+            return None
+        return [float(x), float(y)] if math.isfinite(x) and math.isfinite(y) else None
+
+    def _touch(self):
+        s = self.session
+        s.gen += 1
+        s.due = self.store._now() + SOLVE_QUIET_S
+        self.store._bump()
+        return True
+
+    # ---- solving
+    def _inputs(self, s):
+        o = self.store.output(s.output)
+        return [list(p) for p in s.points], tuple(o.size), lens_for(o.set.extra, o.size), s.mode
+
+    @staticmethod
+    def _run(points, size, lens, mode):
+        try:
+            return _pose.solve(points, size, lens=lens, mode=mode), ""
+        except ValueError as ex:
+            return None, str(ex)[:NOTE_MAX]
+        except Exception as ex:                             # numpy giving up on strange points: no fit, never a crash
+            return None, f"these points could not be solved ({type(ex).__name__})"
+
+    def _solve_now(self, strict=False):
+        s = self.session
+        if s.solved != s.gen or strict:
+            s.fit, s.note = self._run(*self._inputs(s))
+            s.solved, s.due = s.gen, None
+        if s.fit is None and strict:
+            raise ValueError(s.note)
+        return s.fit
+
+    def tick(self, now):
+        """Render thread, every frame: take a finished solve, start one when the edits have been quiet."""
+        res, self._result = self._result, None
+        s = self.session
+        if res is not None:
+            self._running = None
+            if s is not None and res[0] is s and res[1] == s.gen:
+                s.fit, s.note, s.solved, s.due = res[2], res[3], s.gen, None
+                self.store._bump()
+        if s is None or s.due is None or now < s.due or self._running is not None or s.solved == s.gen:
+            return
+        gen, args = s.gen, self._inputs(s)
+        post = self.store._post
+        if post is None:
+            s.fit, s.note = self._run(*args)
+            s.solved, s.due = gen, None
+            self.store._bump()
+            return
+        self._running = gen
+
+        def job():
+            fit, note = self._run(*args)
+            self._result = (s, gen, fit, note)
+        post(job)
+
+    def _accept(self, v):
+        st, s = self.store, self.session
+        o = st.output(s.output)
+        fit = self._solve_now(strict=s.solved != s.gen or s.fit is None)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.wall()))
+        extra = self._extra(o)
+        extra["objects"][s.model] = dict(
+            points=[list(p) for p in s.points], p=list(fit["p"]), lens=fit["lens"], fit=fit["fit"],
+            loo=dict(median=fit["loo"]["median"], max=fit["loo"]["max"]), rms=fit["rms"], size=list(o.size), when=when)
+        if v["keep_lens"] and fit["fit"] == "lens":
+            extra["lens"] = dict(fit["lens"], size=list(o.size), when=when)
+        o.set.edit_extra(extra)
+        self.session = None
+        return st._edited()
+
+    # ---- what others read
+    def pose_for(self, model, output=None):
+        """What rides on a draw of `model`: {p, size, rev} from the accepted calibration on the output the window
+        shows (or `output`), or None. `rev` changes when the pose does."""
+        st = self.store
+        try:
+            o = st.output(output)
+        except ValueError:
+            return None
+        obj = o.set.extra.get("objects", {}).get(model)
+        if obj is None:
+            return None
+        return dict(p=list(obj["p"]), size=list(obj["size"]), rev=zlib.crc32(repr(obj["p"]).encode()))
+
+    def aid(self):
+        """What the crosshair aid draws, in the session's output pixels: {output, size, points: [[x, y]], selected,
+        ghosts: [[x, y]] (where the fit puts the model's landmarks that are not used yet)}; None without a session."""
+        s = self.session
+        if s is None:
+            return None
+        o = self.store.output(s.output)
+        ghosts = []
+        if s.fit is not None and self.points_of is not None:
+            src = self.points_of(s.model) or {}
+            marks = (src.get("points") or [])[:max(int(src.get("landmarks") or 0), 0)][:64]
+            used = [p[:3] for p in s.points]
+            free = [m[:3] for m in marks if all(max(abs(a - b) for a, b in zip(m, u)) > 1.0e-4 for u in used)]
+            if free:
+                try:
+                    w, h = o.size
+                    ghosts = [[float(x), float(y)] for x, y in _pose.project(s.fit["p"], free)
+                              if math.isfinite(x) and math.isfinite(y) and -w < x < 2 * w and -h < y < 2 * h]
+                except Exception:
+                    ghosts = []
+        return dict(output=s.output, size=list(o.size), points=[[p[3], p[4]] for p in s.points], selected=s.selected,
+                    ghosts=ghosts)
+
+    def _session_dict(self, full):
+        s = self.session
+        if s is None:
+            return None
+        fit = s.fit if s.solved == s.gen else None
+        note = s.note if s.solved == s.gen else ""
+        if s.solved != s.gen:                               # not solved yet: say at once what is missing
+            o = self.store.output(s.output)
+            need = (4 if lens_for(o.set.extra, o.size) else 6) - len(s.points)
+            if need > 0:
+                note = f"add {need} more point{'s' if need != 1 else ''}"
+        d = dict(model=s.model, output=s.output, selected=s.selected, mode=s.mode,
+                 pending=s.solved != s.gen and not note, fit=fit["fit"] if fit else None,
+                 rms=round(fit["rms"], 3) if fit else None,
+                 loo=({k: (round(fit["loo"][k], 2) if fit["loo"][k] is not None else None) for k in ("median", "max")}
+                      if fit else None), note=note)
+        if full:
+            d.update(points=[list(p) for p in s.points], warnings=list(fit["warnings"]) if fit else [],
+                     lens=fit["lens"] if fit else None, residuals=fit["residuals"] if fit else None,
+                     t=fit["t"] if fit else None, fits=fit["fits"] if fit else None)
+            if fit:
+                d["loo"] = dict(fit["loo"])
+        else:
+            d.update(points=[[round(p[3], 1), round(p[4], 1)] for p in s.points],
+                     warnings=[w[:90] for w in fit["warnings"][:2]] if fit else [])
+        return d
+
+    def packet(self):
+        """The live packet's `mapping.objects`: {session, poses: [{model, fit, loo, when, exact}], why?}. Small: the
+        points' model coordinates and the per-point numbers are in api_session()."""
+        st = self.store
+        o = st.output()
+        poses, why = [], ""
+        for name, obj in o.set.extra.get("objects", {}).items():
+            ok, reason = exactness(st, st.active, obj["size"])
+            why = why or reason
+            med = obj["loo"].get("median")
+            poses.append(dict(model=name, fit=obj["fit"], loo=None if med is None else round(med, 2), when=obj["when"],
+                              exact=ok))
+        out = dict(session=self._session_dict(False), poses=poses)
+        if why:
+            out["why"] = why[:NOTE_MAX]
+        return out
+
+    def api_session(self):
+        """The session in full for GET /api/mapping (`objcal`): every point's five numbers, the leave-one-out error of
+        each, the residuals, the solved lens and translation, every fit that was run; None without a session."""
+        return self._session_dict(True)
