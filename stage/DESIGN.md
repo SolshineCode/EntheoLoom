@@ -2188,3 +2188,10 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
     in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
+
+## Local model
+
+A small model may run on this computer (`stage/localmodel.py`). The picture and the sound come first: processor only,
+at most 4 threads (a quarter of the machine), below normal priority, at least 4 GB left free, half as often on battery,
+and it stands aside when the frame rate or the audio falls behind. It picks one move from a list Stage makes, so an
+answer is a valid move or nothing. Only a server on this computer is asked. Not yet wired into Stage.
