@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -225,6 +226,82 @@ def _workdir(state_dir, name):
     d = Path(state_dir) / "assistant" / "work" / name
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+class OllamaBackend(Backend):
+    """A model on this computer, served by Ollama (stage.localmodel): nothing leaves the computer. It runs on the
+    processor, on a few threads, below normal priority, and only when there is memory to spare. `compact`: the Assistant
+    gives it the short context made from the live show (stage.assistant_context), not the full manual, which a small
+    model cannot use. This back end never downloads a model: `entheoloom model` does."""
+    name, label, compact = "local", "Local model (Ollama, on this computer)", True
+    CHECK_EVERY = 15.0
+
+    def __init__(self, model=None, url=None, post=None, tags=None, lower=None, plan=None, now=time.monotonic):
+        from . import localmodel as _lm
+        self._lm = _lm
+        self.model, self.url = model or _lm.DEFAULT_MODEL, (url or _lm.OLLAMA_URL).rstrip("/")
+        parts = urllib.parse.urlsplit(self.url)
+        if parts.scheme != "http" or parts.hostname not in _lm.LOOPBACK:
+            raise ValueError("a local model must be served on this computer (http://127.0.0.1:11434)")
+        self._post = post or _lm._post
+        self._background = tags is None                 # the real question goes to a server: never on the caller's thread
+        self._tags = tags or (lambda: _lm.local_models(self.url, timeout=2.0))
+        self._lower = lower or _lm.lower_runners
+        self._plan = plan or (lambda: _lm.plan(os.cpu_count(), _lm.ram_free_gb(), _lm.on_battery()))
+        self._now, self._ok, self._at = now, False, None
+
+    def available(self):
+        """Is the model there? Never waits: Ollama is asked on a thread of its own, at most every CHECK_EVERY seconds
+        (the panel asks often), and until the first answer is in this says no."""
+        t = self._now()
+        if self._at is None or t - self._at >= self.CHECK_EVERY:
+            self._at = t
+            if self._background:
+                threading.Thread(target=self._check, name="stage-assistant-local-check", daemon=True).start()
+            else:
+                self._check()
+        return self._ok
+
+    def _check(self):
+        try:
+            self._ok = self._lm.has_model(self._tags(), self.model)
+        except Exception:
+            self._ok = False
+
+    def run(self, prompt_text, timeout_s, cancel_event):
+        if cancel_event.is_set():
+            raise Cancelled("stopped")
+        pl = self._plan()
+        if not pl.allowed:
+            raise BackendError(pl.reason)
+        body = dict(model=self.model, prompt=prompt_text, stream=False, format="json", think=False, keep_alive="2m",
+                    options=dict(num_gpu=pl.num_gpu, num_thread=pl.threads, temperature=0.0, num_ctx=4096, num_predict=400))
+        box = {}
+
+        def work():
+            try:
+                box["reply"] = self._post(self.url + "/api/generate", body, max(float(timeout_s), 1.0))
+            except Exception as ex:
+                box["error"] = ex
+        th = threading.Thread(target=work, name="stage-assistant-local", daemon=True)
+        th.start()
+        end = time.monotonic() + float(timeout_s)
+        while th.is_alive():
+            if cancel_event.wait(POLL):
+                raise Cancelled("stopped")             # the request is left to finish by itself; its answer is dropped
+            if time.monotonic() > end:
+                raise Timeout(f"no answer after {timeout_s:g} seconds")
+        try:
+            self._lower()
+        except Exception:
+            pass
+        if "error" in box:
+            raise BackendError(f"the local model did not answer ({type(box['error']).__name__}). Is Ollama running, and the model "
+                               f"there? {self._lm.SETUP_HINT}")
+        text = box.get("reply", {}).get("response") if isinstance(box.get("reply"), dict) else None
+        if not isinstance(text, str):
+            raise BackendError("the local model gave no text")
+        return text
 
 
 class ClaudeCodeBackend(Backend):

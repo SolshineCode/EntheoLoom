@@ -353,3 +353,14 @@ def test_only_models_on_this_computer_are_listed():
     assert lm.has_model(["hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"], lm.DEFAULT_MODEL)
     assert lm.has_model(["HF.co/liquidai/lfm3-vl-2b-gguf:q4_k_m"], lm.DEFAULT_MODEL) and lm.has_model(["llama3:latest"], "llama3")
     assert not lm.has_model(["llama3:latest"], lm.DEFAULT_MODEL)
+
+
+def test_on_battery_it_is_asked_for_every_other_idea():
+    m = FakeModel(pick=0)
+    p = lm.LocalPicker(client=lambda name: m, tags=lambda: [lm.DEFAULT_MODEL], logical=lambda: 16, ram=lambda: 16.0,
+                       battery=lambda: True, thread=False)
+    got = []
+    for _ in range(6):
+        p.ask(CONTEXT, got.append)
+    assert len(m.asked) == 3 and [g is not None for g in got] == [True, False, True, False, True, False]
+    assert "battery" in p.status()["reason"] and p.status()["state"] == "ready"

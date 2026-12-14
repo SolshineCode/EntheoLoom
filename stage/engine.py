@@ -1629,6 +1629,8 @@ class Engine(TimelineMixin, LooksMixin):
                     "aside": "the local model is standing aside (" + str(st.get("reason", "")).split(": ", 1)[-1] + ")",
                     "memory": "not enough free memory for the local model",
                     "thinking": "the local model is still busy"}.get(st.get("state"), "the local model gave no answer")
+            if "battery" in str(st.get("reason", "")):
+                note = "on battery the local model is asked every other time"
             d = dict(note=note)
         self._copilot_answers.append(d)
 

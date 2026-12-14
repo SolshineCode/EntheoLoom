@@ -406,6 +406,9 @@ class LocalPicker:
         pl = self._ready()
         if pl is None:
             return None
+        if pl.interval_bars > 8 and self._asks % 2 == 0:       # on battery: half as often
+            self._set("ready", "on battery: every other idea is the pilot's own")
+            return None
         model = self._client(self.model)
         if shot is not None:
             t0 = time.perf_counter()

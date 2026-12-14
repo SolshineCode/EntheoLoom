@@ -749,13 +749,13 @@ def _unwind(stack):
             _say(f"[stage] closing {name}: {_one_line(ex)}")
 
 
-def make_assistant(engine, library):
+def make_assistant(engine, library, local_model=None):
     """The panel's Assistant (stage.assistant). It starts switched off with no back end chosen, so nothing is sent to any
     AI until the operator turns it on in the Assistant tab. Creating it also gives the Full show its AI direction hook.
     None if it cannot be made (the show goes on without it)."""
     try:
         from .assistant import Assistant
-        return Assistant(engine, library)
+        return Assistant(engine, library, local_model=local_model)
     except Exception as ex:                                   # never let the assistant stop a show from starting
         _say(f"[stage] the assistant is not available: {_one_line(ex)}")
         return None
@@ -940,7 +940,7 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        assistant = make_assistant(engine, library)
+        assistant = make_assistant(engine, library, local_model=getattr(args, "local_model", None))
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
