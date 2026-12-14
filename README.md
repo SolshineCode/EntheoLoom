@@ -21,6 +21,16 @@ EntheoLoom is the sister project of [EntheoControl](https://github.com/SolshineC
 projection-mapping engine. EntheoControl makes pictures from code and sound. EntheoLoom weaves finished loops,
 generators and live sources into a show. They talk to each other over Spout.
 
+## See it
+
+| Tunnels and a wheel of faces | A 3D scene |
+|---|---|
+| [![Tunnels and a wheel of faces](docs/media/demo_clip.webp)](docs/media/demo_clip.mp4) | [![Four models passing through each other](docs/media/demo_scenes.webp)](docs/media/demo_scenes.mp4) |
+| [Watch with sound](docs/media/demo_clip.mp4) (65 s) | [Watch with sound](docs/media/demo_scenes.mp4) (38 s) |
+
+Both recorded with Stage's record button, all following the sound.
+**[How to make them yourself, and where each 3D model came from](docs/DEMO_CLIPS.md).**
+
 > **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector. The Full show
 > has played unattended for a whole night (8.7 hours, no errors or restarts, on a laptop with no projector attached).
 > It has not yet been played in front of a room or on two real projectors. Read [Known limits](#known-limits) and the
@@ -176,6 +186,7 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   [keyboard shortcuts](docs/WALKTHROUGH.md#25-keyboard-shortcuts),
   [updating](docs/WALKTHROUGH.md#26-update-to-a-new-version) and
   [macOS and Linux](docs/WALKTHROUGH.md#27-macos-and-linux) (untested).
+- **[The demo clips, step by step](docs/DEMO_CLIPS.md)**: rebuild the two clips at the top of this page.
 - **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
   imports, sound, MIDI and frame rate.
 
