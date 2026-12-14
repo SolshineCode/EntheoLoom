@@ -1,0 +1,578 @@
+"""Where the projector stands, from points: the 3 x 4 matrix P that takes a point of a model (its normalised space, what
+the vertex buffer holds) to the projector pixel that lights it (pixels of the output's size, origin top left, y down).
+
+Pure numpy, no OpenCV. Three fits, one residual function (`residuals`):
+
+  free   `dlt`: 11 unknowns, 6 or more points not on one plane. It also swallows a keystone or a non-square scaler
+         inside the projector (a homography after the lens is still a 3 x 4 matrix).
+  lens   `fit_lens`: 9 unknowns (one focal length, the principal point, rotation, translation; square pixels, no skew).
+  pose   `fit_pose`: 6 unknowns with a lens known from an earlier calibration; 4 or more points, which may be on one face.
+
+`solve` checks the points, runs what the mode asks for and reports the leave-one-out error: for each point, where a
+fit made without it puts it. That, not the RMS, says whether a calibration is any good: six points fit eleven unknowns
+almost exactly whatever they are.
+
+Camera axes are OpenCV's (x right, y down, z forward), so `P = K [R | t]` with det R = +1 for a right-handed model."""
+import math
+
+import numpy as np
+
+MAX_POINTS = 32
+FLAT = 0.05                 # third singular value of the centred points under this share of the first: one plane
+SAME_MODEL = 1.0e-3         # two model points nearer than this share of the points' spread are one place
+SAME_PX = 0.5               # two crosshairs nearer than this many pixels are one place
+POSE_KEEPS = 1.5            # auto: a saved lens is used while its fit is within this factor of a fresh lens fit...
+POSE_SLACK = 0.25           # ...plus this many pixels
+KEYSTONE = 0.5              # free fit's leave-one-out under this share of the lens fit's: keystone or scaling is on
+KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than this many pixels
+MODES = ("auto", "free", "lens", "pose")
+
+
+class PoseError(ValueError):
+    """The points cannot give a pose; the message says what to do about it."""
+
+
+# ------------------------------------------------------------------ the one residual function
+
+def _h(pts):
+    pts = np.asarray(pts, np.float64)
+    return np.hstack([pts, np.ones((len(pts), 1))])
+
+
+def project(p, pts):
+    """Model points (n x 3) through P (3 x 4, or 12 numbers by rows) to pixels (n x 2)."""
+    h = _h(pts) @ np.asarray(p, np.float64).reshape(3, 4).T
+    return h[:, :2] / h[:, 2:3]
+
+
+def _res(p, ph, px):
+    h = ph @ p.T
+    return h[:, :2] / h[:, 2:3] - px
+
+
+def residuals(p, pts, px):
+    """Where P puts each point minus where it was placed, in pixels (n x 2). Every fit minimises this."""
+    return _res(np.asarray(p, np.float64).reshape(3, 4), _h(pts), np.asarray(px, np.float64))
+
+
+def _rms(p, pts, px):
+    return float(math.sqrt((residuals(p, pts, px) ** 2).sum(1).mean()))
+
+
+def depths(p, pts):
+    """How far in front of the projector each point is (negative: behind it), in model units, for a P whose left
+    3 x 3 has a positive determinant (as `dlt`, `decompose` and the fits give)."""
+    p = np.asarray(p, np.float64).reshape(3, 4)
+    return (_h(pts) @ p[2]) / np.linalg.norm(p[2, :3])
+
+
+def compose(k, r, t):
+    out = np.empty((3, 4))
+    out[:, :3] = r
+    out[:, 3] = t
+    return np.asarray(k, np.float64) @ out
+
+
+# ------------------------------------------------------------------ free fit
+
+def _normalise(x):
+    """Hartley: move the middle to the origin and scale the mean distance to sqrt(dimensions). Returns (points, T)."""
+    x = np.asarray(x, np.float64)
+    d = x.shape[1]
+    c = x.mean(0)
+    s = np.linalg.norm(x - c, axis=1).mean()
+    s = math.sqrt(d) / s if s > 0 else 1.0
+    t = np.eye(d + 1)
+    t[:d, :d] *= s
+    t[:d, d] = -s * c
+    return (x - c) * s, t
+
+
+def dlt(pts, px):
+    """The free fit: P (3 x 4) from 6 or more points by the direct linear transform, Hartley-normalised. Scaled so the
+    third row's first three numbers have length 1, signed so the left 3 x 3 has a positive determinant (then
+    `depths` is positive in front of the projector)."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    if len(pts) < 6:
+        raise PoseError(f"add {6 - len(pts)} more point{'s' if 6 - len(pts) != 1 else ''}")
+    xn, tx = _normalise(pts)
+    un, tu = _normalise(px)
+    xh = np.hstack([xn, np.ones((len(xn), 1))])
+    a = np.zeros((2 * len(pts), 12))
+    a[0::2, 0:4] = xh
+    a[0::2, 8:12] = -un[:, 0:1] * xh
+    a[1::2, 4:8] = xh
+    a[1::2, 8:12] = -un[:, 1:2] * xh
+    p = np.linalg.svd(a)[2][-1].reshape(3, 4)
+    p = np.linalg.inv(tu) @ p @ tx
+    n = np.linalg.norm(p[2, :3])
+    if not np.isfinite(p).all() or n <= 0:
+        raise PoseError("the points do not fix where the projector is: add points on other faces")
+    p = p / n
+    return -p if np.linalg.det(p[:, :3]) < 0 else p
+
+
+def _rq(m):
+    q, r = np.linalg.qr(np.flipud(m).T)
+    return np.fliplr(np.flipud(r.T)), np.flipud(q.T)
+
+
+def decompose(p):
+    """P (any scale, either sign) as (K, R, t): K upper triangular with a positive diagonal and K[2, 2] = 1, R a
+    rotation (det +1), and `K [R | t]` is P again, scaled."""
+    p = np.asarray(p, np.float64).reshape(3, 4)
+    if np.linalg.det(p[:, :3]) < 0:
+        p = -p
+    k, r = _rq(p[:, :3])
+    d = np.diag(np.where(np.diag(k) < 0, -1.0, 1.0))
+    k, r = k @ d, d @ r
+    t = np.linalg.solve(k, p[:, 3])
+    return k / k[2, 2], r, t
+
+
+# ------------------------------------------------------------------ least squares
+
+def _exp(w):
+    """The rotation about the vector w by its length (Rodrigues)."""
+    a = float(np.linalg.norm(w))
+    k = np.array([[0.0, -w[2], w[1]], [w[2], 0.0, -w[0]], [-w[1], w[0], 0.0]])
+    if a < 1.0e-9:
+        return np.eye(3) + k
+    return np.eye(3) + math.sin(a) / a * k + (1.0 - math.cos(a)) / (a * a) * k @ k
+
+
+def _lm(fun, x0, iters=60):
+    """Levenberg-Marquardt with a numeric Jacobian (Gauss-Newton, damped so a step never makes it worse). Returns
+    (x, sum of squares)."""
+    x = np.asarray(x0, np.float64).copy()
+    r = fun(x)
+    cost = float(r @ r)
+    lam = 1.0e-3
+    n = len(x)
+    for _ in range(iters):
+        if cost < 1.0e-22:
+            break
+        jac = np.empty((len(r), n))
+        for i in range(n):
+            h = 1.0e-7 * max(1.0, abs(x[i]))
+            e = x.copy()
+            e[i] += h
+            jac[:, i] = (fun(e) - r) / h
+        a, g = jac.T @ jac, jac.T @ r
+        d = np.diag(a).copy()
+        d[d < 1.0e-12] = 1.0e-12
+        better = False
+        for _ in range(10):
+            try:
+                step = np.linalg.solve(a + lam * np.diag(d), -g)
+            except np.linalg.LinAlgError:
+                lam *= 10.0
+                continue
+            rn = fun(x + step)
+            cn = float(rn @ rn)
+            if math.isfinite(cn) and cn < cost:
+                gain = cost - cn
+                x, r, cost, lam, better = x + step, rn, cn, max(lam / 5.0, 1.0e-10), True
+                break
+            lam *= 5.0
+        if not better or gain <= 1.0e-10 * cost:
+            break
+    return x, cost
+
+
+def _cost(matrix, pts, px):
+    """`residuals` as one long vector, as a function of a fit's unknowns (`matrix` makes P from them)."""
+    ph, px = _h(pts), np.asarray(px, np.float64)
+
+    return lambda x: _res(matrix(x), ph, px).ravel()
+
+
+def _lens_p(x, r0):
+    f = math.exp(x[0])
+    k = np.array([[f, 0.0, x[1]], [0.0, f, x[2]], [0.0, 0.0, 1.0]])
+    return compose(k, _exp(x[3:6]) @ r0, x[6:9])
+
+
+def _refine9(f, cx, cy, r, t, pts, px):
+    r0 = np.asarray(r, np.float64)
+    x0 = np.array([math.log(f), cx, cy, 0.0, 0.0, 0.0, *t], np.float64)
+    x, _ = _lm(_cost(lambda x: _lens_p(x, r0), pts, px), x0)
+    f = math.exp(x[0])
+    rr, tt = _exp(x[3:6]) @ r0, x[6:9].copy()
+    k = np.array([[f, 0.0, x[1]], [0.0, f, x[2]], [0.0, 0.0, 1.0]])
+    p = compose(k, rr, tt)
+    return dict(f=float(f), cx=float(x[1]), cy=float(x[2]), k=k, r=rr, t=tt, p=p, rms=_rms(p, pts, px))
+
+
+def _lens_start(p0, size):
+    """(f, cx, cy, R, t) of a free fit as a lens: one focal length, no skew. None when it is not a usable start."""
+    try:
+        k, r, t = decompose(p0)
+    except np.linalg.LinAlgError:
+        return None
+    f = math.sqrt(abs(k[0, 0] * k[1, 1]))
+    if not (np.isfinite(k).all() and np.isfinite(t).all() and 1.0e-3 * size[0] < f < 1.0e4 * size[0]):
+        return None
+    return f, float(k[0, 2]), float(k[1, 2]), r, t
+
+
+def refine_lens(p0, pts, px, size):
+    """The lens fit refined from a free fit `p0`: dict(f, cx, cy, k, r, t, p, rms, rms_start). `rms_start` is the
+    start's own error as a lens (focal lengths averaged, skew dropped); the result is never worse than that."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    s = _lens_start(p0, size)
+    if s is None:
+        raise PoseError("the points do not fix the lens: add points on other faces")
+    f, cx, cy, r, t = s
+    start = _rms(compose(np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]]), r, t), pts, px)
+    out = _refine9(f, cx, cy, r, t, pts, px)
+    out["rms_start"] = start
+    return out
+
+
+def fit_lens(pts, px, size):
+    """The lens fit from 5 or more points not on one plane: dict as `refine_lens`. Two starts, the better end wins:
+    the free fit read as a lens (6 or more points), and a plain lens in the middle of the picture with its own pose."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    if len(pts) < 5:
+        raise PoseError(f"add {5 - len(pts)} more point{'s' if 5 - len(pts) != 1 else ''}")
+    best = None
+    if len(pts) >= 6:
+        try:
+            best = refine_lens(dlt(pts, px), pts, px, size)
+        except (PoseError, np.linalg.LinAlgError):
+            best = None
+    if best is None or best["rms"] > 1.0e-6:
+        f, cx, cy = float(size[0]), size[0] / 2.0, size[1] / 2.0
+        try:
+            r, t = solve_pose(np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]]), pts, px)
+            other = _refine9(f, cx, cy, r, t, pts, px)
+            other["rms_start"] = other["rms"]
+            if best is None or other["rms"] < best["rms"]:
+                best = other
+        except (PoseError, np.linalg.LinAlgError):
+            pass
+    if best is None:
+        raise PoseError("the points do not fix the lens: add points on other faces")
+    return best
+
+
+# ------------------------------------------------------------------ pose with a known lens
+
+def _spread(x):
+    """Singular values of the centred points, and the axes they lie along (rows)."""
+    x = np.asarray(x, np.float64)
+    _, s, vt = np.linalg.svd(x - x.mean(0), full_matrices=False)
+    s = np.concatenate([s, np.zeros(x.shape[1] - len(s))])
+    return s, vt
+
+
+def _rotation(m):
+    u, _, vt = np.linalg.svd(m)
+    r = u @ vt
+    if np.linalg.det(r) < 0:
+        r = u @ np.diag([1.0, 1.0, -1.0]) @ vt
+    return r
+
+
+_STARTS = None
+
+
+def _start_rotations():
+    global _STARTS
+    if _STARTS is None:
+        rng = np.random.default_rng(20261214)
+        out = [np.eye(3)]
+        for q in rng.normal(size=(23, 4)):
+            w, x, y, z = q / np.linalg.norm(q)
+            out.append(np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                                 [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                                 [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]))
+        _STARTS = out
+    return _STARTS
+
+
+def _pose_starts(k, pts, px):
+    """Rotations and translations worth refining from: the free fit behind the known lens (6 or more points off one
+    plane), the plane's homography (points on or near one face), else a spread of rotations with the object put at
+    the distance its size in the picture asks for."""
+    n = len(pts)
+    rays = np.linalg.solve(k, _h(px).T).T
+    xn = rays[:, :2] / rays[:, 2:3]
+    s, axes = _spread(pts)
+    flat = s[2] < FLAT * s[0]
+    out = []
+    if n >= 6 and not flat:
+        try:
+            m = dlt(pts, xn)
+            u, sv, vt = np.linalg.svd(m[:, :3])
+            out.append((_rotation(m[:, :3]), m[:, 3] / sv.mean()))
+        except (PoseError, np.linalg.LinAlgError):
+            pass
+    if n >= 4 and s[2] < 0.2 * s[0]:
+        c = pts.mean(0)
+        e1, e2 = axes[0], axes[1]
+        ab = (pts - c) @ np.array([e1, e2]).T
+        an, ta = _normalise(ab)
+        un, tu = _normalise(xn)
+        a = np.zeros((2 * n, 9))
+        ah = np.hstack([an, np.ones((n, 1))])
+        a[0::2, 0:3] = ah
+        a[0::2, 6:9] = -un[:, 0:1] * ah
+        a[1::2, 3:6] = ah
+        a[1::2, 6:9] = -un[:, 1:2] * ah
+        hm = np.linalg.inv(tu) @ np.linalg.svd(a)[2][-1].reshape(3, 3) @ ta
+        lam = 2.0 / (np.linalg.norm(hm[:, 0]) + np.linalg.norm(hm[:, 1]))
+        if hm[2, 2] < 0:
+            lam = -lam
+        q1, q2, h3 = hm[:, 0] * lam, hm[:, 1] * lam, hm[:, 2] * lam
+        e = np.array([e1, e2, np.cross(e1, e2)]).T
+        r = _rotation(np.array([q1, q2, np.cross(q1, q2)]).T @ e.T)
+        out.append((r, h3 - r @ c))
+    if not out:
+        c, uc = pts.mean(0), xn.mean(0)
+        size_px = np.linalg.norm(xn - uc, axis=1).mean()
+        size_m = np.linalg.norm(pts - c, axis=1).mean()
+        z = size_m / size_px if size_px > 0 else 10.0
+        for r in _start_rotations():
+            out.append((r, z * np.array([uc[0], uc[1], 1.0]) - r @ c))
+    return out
+
+
+def _refine6(k, r, t, pts, px, iters=60):
+    r0 = np.asarray(r, np.float64)
+    x0 = np.array([0.0, 0.0, 0.0, *t], np.float64)
+    x, cost = _lm(_cost(lambda x: compose(k, _exp(x[:3]) @ r0, x[3:6]), pts, px), x0, iters)
+    return _exp(x[:3]) @ r0, x[3:6].copy(), cost
+
+
+def solve_pose(k, pts, px):
+    """(R, t) for a known lens K from 4 or more points, which may all be on one face."""
+    k = np.asarray(k, np.float64)
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    if len(pts) < 4:
+        raise PoseError(f"add {4 - len(pts)} more point{'s' if 4 - len(pts) != 1 else ''}")
+    starts = _pose_starts(k, pts, px)
+    many = len(starts) > 3
+    best = None
+    for r, t in starts:
+        got = _refine6(k, r, t, pts, px, 15 if many else 60)
+        if (compose(k, got[0], got[1])[2] @ _h(pts).T).min() <= 0:        # a mirror answer behind the lens
+            continue
+        if best is None or got[2] < best[2]:
+            best = got
+    if best is None:
+        raise PoseError("the points do not fix where the projector is: check that each is on the right spot")
+    if many:
+        best = _refine6(k, best[0], best[1], pts, px)
+    return best[0], best[1]
+
+
+def fit_pose(lens, pts, px):
+    """The pose fit: dict(f, cx, cy, k, r, t, p, rms) with the lens as given."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    f, cx, cy = float(lens["f"]), float(lens["cx"]), float(lens["cy"])
+    k = np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]])
+    r, t = solve_pose(k, pts, px)
+    p = compose(k, r, t)
+    return dict(f=f, cx=cx, cy=cy, k=k, r=r, t=t, p=p, rms=_rms(p, pts, px))
+
+
+def fit_free(pts, px):
+    """The free fit: dict(k, r, t, p, rms); K has two focal lengths and a skew."""
+    p = dlt(pts, px)
+    k, r, t = decompose(p)
+    p = compose(k, r, t)
+    return dict(k=k, r=r, t=t, p=p, rms=_rms(p, pts, px))
+
+
+# ------------------------------------------------------------------ what the points can carry
+
+def _shape_reason(pts, px, lens, need=None):
+    """Why these points cannot be fitted (None: they can). `lens`: a lens is known, so one face is enough. `need`: how
+    many points it takes (4 with a lens, else 6)."""
+    need = need or (4 if lens else 6)
+    n = len(pts)
+    if n < need:
+        return f"add {need - n} more point{'s' if need - n != 1 else ''}"
+    s, _ = _spread(pts)
+    scale = s[0] / math.sqrt(n) if s[0] > 0 else 0.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if np.linalg.norm(pts[i] - pts[j]) <= SAME_MODEL * max(scale, 1.0e-12):
+                return f"points {i + 1} and {j + 1} are at the same place on the model: move or delete one"
+            if np.linalg.norm(px[i] - px[j]) <= SAME_PX:
+                return f"points {i + 1} and {j + 1} are at the same place on the projector: move or delete one"
+    sp, _ = _spread(px)
+    if s[1] < FLAT * s[0] or sp[1] < FLAT * sp[0]:
+        return "the points are all on one line: add points off it"
+    if not lens and s[2] < FLAT * s[0]:
+        return ("the points are all on one face: add a point on another face, "
+                "or calibrate the lens on a box first")
+    return None
+
+
+def _fit(kind, pts, px, size, lens, inner=False):
+    """One fit of the points as they are. `inner`: for leave-one-out, where five points may carry a lens fit."""
+    reason = _shape_reason(pts, px, kind == "pose", 5 if kind == "lens" and inner else None)
+    if reason is not None:
+        raise PoseError(reason)
+    if kind == "free":
+        return fit_free(pts, px)
+    if kind == "lens":
+        return fit_lens(pts, px, size)
+    return fit_pose(lens, pts, px)
+
+
+def leave_one_out(pts, px, size, fit="lens", lens=None, only=None):
+    """For each point: how far (pixels) the fit made WITHOUT it lands from where it was placed. None where the other
+    points cannot carry the fit (a free fit needs 6 others, a lens fit 5, a pose fit 4). `only`: just these indices
+    (the rest None)."""
+    pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
+    out = []
+    for i in range(len(pts)):
+        if only is not None and i not in only:
+            out.append(None)
+            continue
+        keep = np.arange(len(pts)) != i
+        try:
+            sub = _fit(fit, pts[keep], px[keep], size, lens, inner=True)
+            e = float(np.linalg.norm(residuals(sub["p"], pts[i:i + 1], px[i:i + 1])))
+            out.append(e if math.isfinite(e) else None)
+        except (PoseError, np.linalg.LinAlgError):
+            out.append(None)
+    return out
+
+
+def _loo_summary(each):
+    good = [v for v in each if v is not None]
+    return dict(median=float(np.median(good)) if good else None, max=float(max(good)) if good else None, each=each)
+
+
+def _points(points, size):
+    if not (isinstance(size, (list, tuple)) and len(size) == 2 and all(isinstance(v, (int, float)) for v in size)
+            and size[0] >= 1 and size[1] >= 1):
+        raise PoseError("the output's size must be two positive numbers")
+    if not isinstance(points, (list, tuple)) or len(points) > MAX_POINTS:
+        raise PoseError(f"at most {MAX_POINTS} points")
+    rows = []
+    for q in points:
+        if not isinstance(q, (list, tuple)) or len(q) != 5:
+            raise PoseError("every point needs five numbers: x, y, z on the model and x, y on the projector")
+        try:
+            row = [float(v) for v in q]
+        except (TypeError, ValueError):
+            raise PoseError("every point needs five numbers: x, y, z on the model and x, y on the projector") from None
+        if not all(math.isfinite(v) for v in row):
+            raise PoseError("every number of a point must be finite")
+        rows.append(row)
+    a = np.array(rows, np.float64).reshape(-1, 5)
+    return a[:, :3], a[:, 3:]
+
+
+def _lens(lens):
+    if lens is None:
+        return None
+    try:
+        out = dict(f=float(lens["f"]), cx=float(lens["cx"]), cy=float(lens["cy"]))
+    except (TypeError, ValueError, KeyError):
+        raise PoseError("the saved lens is not readable: forget it and calibrate again") from None
+    if not all(math.isfinite(v) for v in out.values()) or out["f"] <= 0:
+        raise PoseError("the saved lens is not readable: forget it and calibrate again")
+    return out
+
+
+def _ratio(a, b):
+    """The number two fits are compared by: the leave-one-out median where both have one, else the RMS."""
+    if a["loo"]["median"] is not None and b["loo"]["median"] is not None:
+        return a["loo"]["median"], b["loo"]["median"]
+    return a["rms"], b["rms"]
+
+
+def solve(points, size, lens=None, mode="auto"):
+    """The pose from `points` [[x, y, z, px, py], ...] for an output of `size` (w, h), with the lens saved for that
+    output ({f, cx, cy} or None).
+
+    Returns {p: 12 numbers by rows (K [R | t]), fit: "free" | "lens" | "pose", k, r, t, lens: {f, cx, cy} | None (the
+    free fit has none), rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
+    {rms, loo: {median, max}}} of every fit that was run}. Raises PoseError with what to do when the points cannot
+    give it.
+
+    `auto` takes the pose fit when a lens is saved and it fits within POSE_KEEPS times a fresh lens fit (or the
+    points cannot carry a fresh one), else the lens fit, else (keystone seems to be on) the free fit."""
+    if mode not in MODES:
+        raise PoseError(f"mode must be one of {', '.join(MODES)}")
+    pts, px = _points(points, size)
+    lens = _lens(lens)
+    if mode == "pose" and lens is None:
+        raise PoseError("no lens is saved for this output: calibrate a box with six or more points first")
+    n = len(pts)
+    warnings, fits = [], {}
+
+    def run(kind):
+        if kind not in fits:
+            f = _fit(kind, pts, px, size, lens)
+            f["loo"] = _loo_summary(leave_one_out(pts, px, size, kind, lens))
+            fits[kind] = f
+        return fits[kind]
+
+    def can(kind):
+        return _shape_reason(pts, px, kind == "pose") is None
+
+    def keystone():
+        """True when the free fit is so much better that something bends the picture after the lens."""
+        if n < 7 or "lens" not in fits:
+            return False
+        try:
+            free = run("free")
+        except (PoseError, np.linalg.LinAlgError):
+            return False
+        a, b = free["loo"]["median"], fits["lens"]["loo"]["median"]
+        if a is None or b is None or not (b > KEYSTONE_FLOOR and a < KEYSTONE * b):
+            return False
+        warnings.append("keystone seems to be on: the free fit is much better than the lens fit. Switch keystone and "
+                        "digital zoom off in the projector's menu and calibrate again (it also costs sharpness)")
+        return True
+
+    if mode == "free":
+        chosen = "free"
+        run("free")
+    elif mode == "lens":
+        chosen = "lens"
+        run("lens")
+        keystone()
+    elif mode == "pose":
+        chosen = "pose"
+        run("pose")
+    elif lens is not None:
+        chosen = "pose"
+        run("pose")
+        if can("lens"):
+            try:
+                a, b = _ratio(run("pose"), run("lens"))
+                if a > POSE_KEEPS * b + POSE_SLACK:
+                    chosen = "lens"
+                    warnings.append("the lens seems to have changed (zoom or focus ring, or another projector): "
+                                    "this calibration found it again")
+            except (PoseError, np.linalg.LinAlgError):
+                pass
+            if chosen == "lens" and keystone():
+                chosen = "free"
+    else:
+        chosen = "lens"
+        run("lens")
+        if keystone():
+            chosen = "free"
+    fit = fits[chosen]
+    d = depths(fit["p"], pts)
+    if (d <= 0).any():
+        i = int(np.argmin(d))
+        raise PoseError(f"point {i + 1} would be behind the projector: it is on the wrong spot of the model or of "
+                        "the object")
+    res = np.linalg.norm(residuals(fit["p"], pts, px), axis=1)
+    return dict(p=[float(v) for v in fit["p"].ravel()], fit=chosen,
+                k=fit["k"].tolist(), r=fit["r"].tolist(), t=[float(v) for v in fit["t"]],
+                lens=None if chosen == "free" else dict(f=fit["f"], cx=fit["cx"], cy=fit["cy"]),
+                rms=fit["rms"], loo=fit["loo"], residuals=[float(v) for v in res], warnings=warnings,
+                fits={k: dict(rms=v["rms"], loo=dict(median=v["loo"]["median"], max=v["loo"]["max"]))
+                      for k, v in fits.items()})
