@@ -99,6 +99,29 @@ Keep the token out of shared config files where you can: pass it through the cli
 - The Host and Origin of each request are checked. With `--allow-remote` the server accepts the bind address and
   this computer's name; add other names clients use with `--allow-host NAME`. Web pages on other sites are refused.
 
+## What Stage writes down about agents
+
+Stage keeps a session log on the computer that runs it (`stage_state/sessions/`, one JSON object per line; see
+"The session log" in [WALKTHROUGH.md](WALKTHROUGH.md)). For agents it holds:
+
+- every command that reached the stage through the MCP server, labelled `"actor": {"kind": "mcp", ...}` with the
+  tool that was used, the stage's name, this server's name and version, and the name and version the MCP client gave
+  when it connected (`null` if it gave none);
+- whether the engine applied the command or refused it, and why;
+- the commands the MCP server refused by itself (PREVIEW-only stage, the allowlist, no safety or camera grant, the
+  rate limit), as `"kind": "refused"` lines with the reason;
+- what the show looked like around it: what played on each layer, key values, sound levels, the tempo and the bar.
+
+The labels are what each sender says about itself. Stage cannot prove them: an agent that found the panel token and
+calls the panel directly, without saying it is an agent, is logged as `unknown`, never as the human.
+
+No tool reads, switches or deletes the log. The switch is in the panel (Setup, Session log) and on the command line,
+and the panel's routes for it refuse any request that says it comes from an agent. This holds for the tools, in the
+same way as the other limits on this page: an agent with a shell on the same computer can reach the files.
+
+`tools/showlog.py summary` counts what each agent did; `tools/showlog.py export --actors mcp` writes its actions with
+the state before each one.
+
 ## The tools
 
 Layers, columns and decks count from 0 (the panel shows them from 1). Every result is short text with a

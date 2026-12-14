@@ -33,6 +33,7 @@ import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
+import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);
 const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();

@@ -6,8 +6,8 @@ graphics card, a projector on a second display output, and some music playing on
 Something not working? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline), [generators](#22-generators),
-[dials](#23-dials-macros), [clip autopilot](#24-clip-autopilot), [keyboard shortcuts](#25-keyboard-shortcuts),
-[updating](#26-update-to-a-new-version) and [macOS and Linux](#27-macos-and-linux).
+[dials](#23-dials-macros), [clip autopilot](#24-clip-autopilot), [keyboard shortcuts](#25-keyboard-shortcuts), [the session log](#26-the-session-log),
+[updating](#27-update-to-a-new-version) and [macOS and Linux](#28-macos-and-linux).
 
 ## 1. Install
 
@@ -733,7 +733,43 @@ undo and redo the mapping, and Delete does nothing.
 
 Esc does nothing in the output window.
 
-## 26. Update to a new version
+## 26. The session log
+
+Stage writes down what happens in a set: every control change and who made it (you at the panel, the keyboard, a MIDI
+controller, OSC, the Assistant, an AI agent, the co-pilot, the Full show, the clip autopilot), and about once a second a
+small picture in numbers of what was playing and how loud the sound was. You can look at a set afterwards with it, and
+the same files can later teach a small model to play.
+
+- **Where.** One text file per run in `stage_state/sessions/`, named `session_<date>_<time>_<number>.jsonl`. Each line
+  is one event.
+- **It is on unless you switch it off.** The file is small text (a few megabytes for a long night), it stays on your
+  computer, and a set that was not written down cannot be brought back afterwards. The **LOG** badge in the corner of
+  the OUTPUT monitor shows that it is on; it reads **LOG OFF** when it is not.
+- **Switch it off, or open the folder:** Setup, then **Session log**. The switch is remembered. To decide for one run
+  only, start with `.\entheoloom stage --session-log off` (or `on`).
+- **What is never in it:** no sound, no lyric lines, no camera pictures, no passwords or panel keys. File names are
+  kept without their folders. Nothing is sent anywhere.
+- **Pictures** are off. If you switch on **Pictures** in the same card (or start with `--session-thumbs`), Stage also
+  keeps a small picture of the output every 10 seconds. It keeps none while a camera is open.
+- **Recording.** While REC VIDEO runs, every line also holds its time in the video, so you can find the moment an
+  agent or you did something.
+- **Space.** A file is closed and a new part begun at 16 MB. The folder is kept under 512 MB: the oldest sessions are
+  deleted first. If the disk is full the show goes on and the log counts what it could not write.
+- The Assistant and AI agents cannot switch the log off, open it or delete it.
+
+To read one:
+
+```powershell
+.venv\Scripts\python tools\showlog.py summary stage_state\sessions
+.venv\Scripts\python tools\showlog.py at stage_state\sessions --seq 412
+.venv\Scripts\python tools\showlog.py export stage_state\sessions -o train.jsonl --actors human
+```
+
+`summary` says who sent how many commands, how the Assistant and the co-pilot did, and which recordings were made.
+`at` says where a line is in the recorded video. `export` writes one line per command with what its sender could see
+just before it (state, actor, action), for training. A folder means its newest session.
+
+## 27. Update to a new version
 
 You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
 PowerShell, in the EntheoLoom folder:
@@ -748,7 +784,7 @@ The second line picks up anything new that Stage needs. Your loops (`library/cli
 mapping (`stage_state`) are not part of the download, so `git pull` leaves them as they are. If you changed one of the
 program's own files, `git pull` may stop and name it. `.\entheoloom version` prints the version you have.
 
-## 27. macOS and Linux
+## 28. macOS and Linux
 
 EntheoLoom is developed and tested on Windows 11. **macOS and Linux are untested.** What follows comes from reading the
 program, not from running it there.

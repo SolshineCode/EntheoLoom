@@ -173,7 +173,13 @@ The show runs offline.
   preview. If a camera is on the output, the agent sees that picture.
 - **Lyric lines** (the experimental Lyrics sense) are shown in the panel. They are sent to the AI service, or given
   to an MCP agent, only if you switch on **Share lyrics with AI** in Setup, under Senses. It is off by default.
-- **Sound and camera pictures** are never saved and never sent by Stage.
+- **Sound and camera pictures** are never saved and never sent by Stage, except in a recording you start yourself
+  (REC VIDEO), which is a file on your computer.
+- **The session log** stays on your computer. Stage writes every control change and who made it into a text file in
+  `stage_state/sessions/`, for looking at a set afterwards and for training small models. It is on unless you switch
+  it off (Setup, Session log, or `--session-log off`). It holds no sound, no lyric lines, no camera pictures and no
+  passwords, and it is never sent anywhere. What you typed to the Assistant and what it answered are in it. Small
+  pictures of the output are kept only if you switch that on.
 
 ![Effects on a mandala](docs/img/effects_on_a_mandala.jpg)
 
@@ -203,8 +209,8 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   effects that follow the sound, importing your own videos, saving, MIDI, mapping and recording, step by step with
   screenshots. It also covers [the timeline](docs/WALKTHROUGH.md#21-the-timeline),
   [keyboard shortcuts](docs/WALKTHROUGH.md#25-keyboard-shortcuts),
-  [updating](docs/WALKTHROUGH.md#26-update-to-a-new-version) and
-  [macOS and Linux](docs/WALKTHROUGH.md#27-macos-and-linux) (untested).
+  [updating](docs/WALKTHROUGH.md#27-update-to-a-new-version) and
+  [macOS and Linux](docs/WALKTHROUGH.md#28-macos-and-linux) (untested).
 - **[The demo clips, step by step](docs/DEMO_CLIPS.md)**: rebuild the clips at the top of this page.
 - **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
   imports, sound, MIDI and frame rate.

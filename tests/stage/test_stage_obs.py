@@ -1073,3 +1073,124 @@ def test_the_mock_stage_shows_the_log_switch_like_the_real_one(mock):
     assert get("/api/obs/open", {}, PANEL) == (200, dict(ok=True))
     time.sleep(0.2)                                                    # the mock publishes its packet once a frame
     assert get("/api/live")[1]["obs"] == dict(on=False, dropped=0)
+
+
+# ================================================================== tools/showlog.py: a summary, and training examples
+
+import showlog  # noqa: E402
+
+
+@pytest.fixture
+def session(tmp_path):
+    """A short scripted session: a human, the assistant, an MCP agent, the co-pilot and the Full show, with a recording."""
+    clock = T(0.0)
+    packet = [live_packet(rec=dict(active=False))]
+    lg = obs.SessionLog(tmp_path / "sessions", clock=clock, thread=False, state_fn=lambda: packet[0],
+                        grid_fn=lambda: (7, json.dumps(dict(comp=dict(layers=[dict(name="A")], decks=[dict(columns=4, slots={
+                            "0:2": dict(name="Neon City", clip=dict(id="c1"))})])))))
+    human, agent = obs.actor("panel"), obs.actor("agent", dict(server="entheoloom-stage", tool="stage_cue", client=dict(name="claude-code", version="2")))
+
+    def step(dt, kind=None, who=None, **f):
+        clock.t += dt
+        lg.pos = (120.0, clock.t * 2.0, 4.0)
+        if kind:
+            lg.emit(kind, who, **f)
+        lg.tick()
+    step(0.0)
+    step(1.0, "cmd", human, id=1, ok=True, cmd=dict(cmd="launch_cell", deck=0, layer=0, column=2, unit="bar"))
+    clock.t += 0.5
+    lg.rec_started("stage_take.mp4", ago=0.0, fps=30)
+    step(0.5, "assistant", obs.actor("assistant"), what="request", request=1, text="make it calmer", mode="do", target="next", backend="claude", model=None, run=1)
+    step(2.0, "assistant", obs.actor("assistant"), what="reply", request=1, status="ready", latency_s=2.0, applied=1, refused=1, backend="claude", model=None,
+         commands=[dict(cmd=dict(cmd="set", path="layer/0/opacity", value=0.4), status="applied", reason=""),
+                   dict(cmd=dict(cmd="set", path="comp/master", value=0), status="rejected", reason="master is the operator's")])
+    step(0.01, "cmd", obs.actor("assistant", dict(request=1)), id=2, ok=True, cmd=dict(cmd="set", path="layer/0/opacity", value=0.4, adjust="next"))
+    packet[0] = live_packet(rec=dict(active=True), adjust=dict(pending=1))
+    step(1.5, "cmd", agent, id=3, ok=True, cmd=dict(cmd="cue_column", deck=0, column=3))
+    step(0.1, "refused", agent, by="mcp server", tool="stage_go", reason="PREVIEW-only", commands=[dict(cmd="go")])
+    step(0.5, "copilot", obs.actor("copilot"), what="offered", idea=1, label="Column 4", why="lifts the energy", made_by="pilot", energy=0.6)
+    step(1.0, "cmd", human, id=4, ok=True, cmd=dict(cmd="go"))
+    step(0.0, "copilot", obs.actor("copilot"), what="taken", idea=1, by=human)
+    step(0.5, "copilot", obs.actor("copilot"), what="offered", idea=2, label="Column 1", why="x", made_by="pilot", energy=0.5)
+    step(4.0, "copilot", obs.actor("copilot"), what="let_go", idea=2)
+    step(0.5, "showpilot", obs.actor("showpilot"), on=True, reason="scene 1 (flow): column 2", energy=0.7, phase="build", style="flow", scenes=1)
+    step(0.01, "cmd", obs.actor("showpilot"), id=5, ok=True, cmd=dict(cmd="go", unit="bar"))
+    step(0.5, "cmd", human, id=6, ok=False, error="no such layer", cmd=dict(cmd="set", path="layer/9/opacity", value=1))
+    step(0.2, "cmd", None, id=7, ok=True, cmd=dict(cmd="tap"))
+    step(0.2, "autopilot", obs.actor("autopilot"), layer=0, to=1, rule=dict(action="next", after=1, unit="bars"))
+    clock.t += 1.0
+    lg.rec_stopped("stage_take.mp4", seconds=12.5)
+    step(1.0)
+    lg.close()
+    return sorted((tmp_path / "sessions").glob("session_*.jsonl"))[0]
+
+
+def test_showlog_reads_a_session_from_a_file_or_its_folder_and_skips_a_torn_line(session):
+    rows = showlog.load(session)
+    assert rows[0]["kind"] == "session" and rows[-1]["kind"] == "session_end" and [r["seq"] for r in rows] == sorted(r["seq"] for r in rows)
+    assert showlog.load(session.parent) == rows                        # a folder: its newest session
+    with open(session, "a", encoding="utf-8") as f:
+        f.write('{"v":1,"seq":999,"kind":"cmd","t":')                   # the program was killed mid-line
+    assert showlog.load(session) == rows
+
+
+def test_showlog_summary_counts_by_actor_and_says_what_the_agents_did(session):
+    s = showlog.summarise(showlog.load(session))
+    assert s["commands"]["human"] == dict(applied=2, refused=1) and s["commands"]["assistant"] == dict(applied=1, refused=0)
+    assert s["commands"]["mcp"] == dict(applied=1, refused=0) and s["commands"]["showpilot"] == dict(applied=1, refused=0)
+    assert s["commands"]["unknown"] == dict(applied=1, refused=0)
+    assert s["assistant"] == dict(requests=1, replies=1, failed=0, applied=1, refused=1, mean_latency_s=2.0, backends=["claude"])
+    assert s["mcp"]["refused_by_server"] == 1 and s["mcp"]["clients"] == ["claude-code"]
+    assert s["copilot"] == dict(offered=2, taken=1, skipped=0, let_go=1, edited=0)
+    assert s["showpilot"]["decisions"] == 1 and s["autopilot"]["launches"] == 1
+    assert s["recordings"] == [dict(file="stage_take.mp4", seconds=12.5)]
+    assert s["seconds"] > 10 and s["states"] >= 2 and s["schema"] == 1 and s["dropped"] == 0
+    text = showlog.format_summary(s)
+    assert "human" in text and "claude-code" in text and "stage_take.mp4" in text
+
+
+def test_showlog_exports_state_actor_action_examples(session, tmp_path):
+    rows = showlog.load(session)
+    ex = list(showlog.examples(rows))
+    assert [e["action"]["cmd"] for e in ex] == ["launch_cell", "set", "cue_column", "go", "go", "tap"]      # applied commands only
+    assert [e["actor"]["kind"] for e in ex] == ["human", "assistant", "mcp", "human", "showpilot", "unknown"]
+    first = ex[0]
+    assert first["state"]["layers"][0]["clip"] == "Neon City" and first["state_age_s"] == pytest.approx(1.0)
+    assert first["bpm"] == 120.0 and first["bar"] == 0 and first["beat"] == 2.0 and first["session"] and first["seq"]
+    # each sees the newest picture written BEFORE it, never the one after (which would show the answer): the picture
+    # changed in the same moment as the agent's command, so that command still has the old one
+    assert ex[1]["state"]["next"] == 2 and ex[2]["state"]["next"] == 2 and ex[3]["state"]["next"] == 1
+    assert ex[1]["vt"] == pytest.approx(2.51) and ex[1]["video"] == "stage_take.mp4" and "vt" not in first
+    assert ex[1]["context"]["request"]["text"] == "make it calmer"      # the assistant's action, with the request it answered
+    assert ex[3]["context"]["copilot"]["idea"] == 1 and ex[3]["context"]["copilot"]["why"] == "lifts the energy"
+    assert ex[4]["context"]["showpilot"]["reason"].startswith("scene 1") and ex[4]["context"]["showpilot"]["energy"] == 0.7
+    assert [e["actor"]["kind"] for e in showlog.examples(rows, actors=["human"])] == ["human", "human"]
+    neg = [e for e in showlog.examples(rows, refused=True) if not e["ok"]]
+    assert [(e["actor"]["kind"], e["action"]["cmd"]) for e in neg] == [("mcp", "go"), ("human", "set")]
+    assert neg[0]["refused_by"] == "mcp server" and neg[0]["error"] == "PREVIEW-only" and neg[1]["error"] == "no such layer"
+    with_grid = list(showlog.examples(rows, grid=True))[0]
+    assert with_grid["grid"]["decks"][0]["cells"]["0:2"]["id"] == "c1"
+    out = tmp_path / "train.jsonl"
+    assert showlog.main(["export", str(session), "-o", str(out), "--actors", "human,assistant"]) == 0
+    got = [json.loads(l) for l in out.read_text("utf-8").splitlines()]
+    assert [g["actor"]["kind"] for g in got] == ["human", "assistant", "human"] and set(got[0]) >= {"state", "actor", "action"}
+
+
+def test_showlog_maps_an_event_to_its_place_in_the_video(session, capsys):
+    rows = showlog.load(session)
+    go = next(r for r in rows if r["kind"] == "cmd" and r["cmd"]["cmd"] == "go")
+    assert showlog.video_time(rows, go["seq"]) == ("stage_take.mp4", pytest.approx(go["t"] - 1.5))
+    assert showlog.video_time(rows, 2) is None                         # before the recording began
+    assert showlog.video_time(rows, t=5.0) == ("stage_take.mp4", 3.5) and showlog.video_time(rows, t=1.0) is None
+    assert showlog.video_time(rows, t=rows[-1]["t"]) is None            # after it stopped
+    assert showlog.main(["at", str(session), "--seq", str(go["seq"])]) == 0
+    out = capsys.readouterr().out
+    assert "stage_take.mp4" in out and "00:00:0" in out
+    assert showlog.main(["summary", str(session)]) == 0 and "copilot" in capsys.readouterr().out
+    assert showlog.main(["summary", str(session), "--json"]) == 0 and json.loads(capsys.readouterr().out)["schema"] == 1
+    assert showlog.main(["summary", str(session.parent / "nope.jsonl")]) == 2
+
+
+def test_showlog_bench_measures_the_cost(capsys):
+    r = showlog.bench(n=2000)
+    assert 0 < r["emit_us"] < 200 and r["emit_off_us"] < r["emit_us"] + 5 and r["written"] + r["dropped"] == 2000

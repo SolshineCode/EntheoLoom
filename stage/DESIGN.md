@@ -35,6 +35,7 @@ so a driver can act on part of a picture.
 | `stage/render/` | compositor, blend modes, effects, transitions, outputs | yes | lead |
 | `stage/server.py`, `stage/panel/` | control surface in the browser | no | lead |
 | `stage/app.py` | the main loop | yes | lead |
+| `stage/obs.py` | the session log: who did what, what they could see | no | agent |
 
 Tests: `tests/stage/test_stage_<module>.py` (unique file names; add the repo root to `sys.path` as the loopkit
 tests do; no `__init__.py` in the tests folder).
@@ -1754,6 +1755,74 @@ darkness warning stays at the top; both can show, `data-ui="monitors.copilot"`):
 pilot · goes in 3 bars", with Take (GO) (the normal GO), Skip, Next idea; a ghost reads "Co-pilot idea (your cue stays): ..." on a
 grey dashed bar without Take; "asking the AI for an idea..." while it waits. Keys: Space takes it (GO), N next idea, X skip (only
 while an idea is shown). The dev server runs the same `CoPilot` over its mock grid (no AI there: source `ai` falls back).
+
+## Session log (observability) (`stage/obs.py`, built 2026-12-14)
+
+What happened in a set, written so that it can be analysed and so that (state, actor, action) examples can be cut
+from it to train small models. Tests: `tests/stage/test_stage_obs.py`. Reader: `tools/showlog.py`.
+
+**File.** `<state>/sessions/session_<YYYYmmdd_HHMMSS>_<pid>[_pNNN].jsonl`, append only, one JSON object per line,
+UTF-8. The folder has a `.gitignore` of `*`. A part is closed at 16 MB (`FILE_MAX`) and the next one opened; the
+folder is kept under 512 MB (`TOTAL_MAX`) by deleting the oldest sessions first.
+
+**Every line:** `v` (schema, 1), `seq` (counts up by one per line in a session), `t` (seconds on the monotonic clock
+since the session began), `wall` (Unix time), `bpm`, `bar`, `beat` (in the bar, from 0), `abeat` (beats since the
+clock's start), `kind`, and while a recording runs `vt` (seconds into the video). Lines that somebody caused have
+`actor`.
+
+**Actor.** `{"kind": ...}` with `human` (`via`: `panel`, `keyboard`, `midi`, `osc`), `assistant` (`request`, `run`,
+`mode`), `mcp` (`server`, `version`, `tool`, `stage`, `client`: `{name, version}` or null), `copilot`, `showpilot`,
+`autopilot`, `system`, `unknown` (`via`: `http` or the word the sender gave). Never a guess: the engine labels a
+command from the `source` and `who` given to `Engine.submit(cmd, source=None, who=None)`; a command with no source is
+`unknown`. The server labels `/api/cmd` from what the sender says: `X-Stage-Client: panel` (the panel's pages),
+`X-Agent` with `X-Agent-Info` (the MCP server), otherwise `unknown, via http`. These are statements, not proof.
+
+**Kinds.**
+
+| kind | what | fields |
+| --- | --- | --- |
+| `session`, `session_end` | first line of each part; last line | `session`, `part`, `started`; `events`, `dropped` |
+| `cmd` | one command as the engine applied or refused it | `id`, `ok`, `cmd`, `error`, `wait_ms`; quick runs of `set` on one path by one actor are merged: `n`, `t0` |
+| `state` | what a decision maker could see | `state`: `layers` (`l`, `clip`, `cell`, `cued`, `op`), `vals` (the composition's values), `audio` (level, low, mid, high, hits, `bands`, `voice`), `pilot`, `safety`, `rec`, `next`, `sel`, `fps`, `pending` |
+| `grid` | which clip is in which cell, when the structure changed | `rev`, `layers`, `decks[].cells["layer:column"] = {id, name}` |
+| `assistant` | `what`: `request`, `reply`, `apply`, `stop`, `settings`, `direction`, `pick`, `autopilot_end` | `request`, `text`, `mode`, `target`, `backend`, `model` (null when Stage did not choose one), `latency_s`, `status`, `say`, `steps`, `commands[] = {cmd, status, reason}`, `applied`, `refused`, `ids` |
+| `refused` | a command an MCP server refused by itself | `by`, `tool`, `reason`, `target`, `commands` |
+| `copilot` | `what`: `offered`, `taken`, `skipped`, `let_go`, `edited` | `idea`, `label`, `why`, `made_by`, `cells`, `energy`, `phase`, `by` |
+| `showpilot` | a Full show decision, or it starting, pausing, stopping | `on`, `paused`, `reason`, `scenes`, `style`, `energy`, `phase`, `vocal`, `quiet`, `direction` |
+| `autopilot` | the clip autopilot launched the next clip | `layer`, `deck`, `from`, `to`, `rule`, `unit`, `at_beat` |
+| `rec` | `what`: `start`, `stop` | `file`, `t0` (session time of video time 0), `fps`, `source`; `seconds` |
+| `thumb` | a small picture of the output was kept (only when switched on) | `file`, `bytes`, or `skipped` |
+| `logging` | the log or its pictures were switched | `on`, `thumbs` |
+| `error` | an engine error that belongs to no command | `error` |
+
+**State pictures** are taken by the writer thread from `engine.live()` (the published snapshot), so they cost the
+render thread nothing: at most one a second when something changed, one every 10 seconds when nothing did, and one
+0.15 s after a command. `compact_state` picks its fields one by one; lyric lines, the room's numbers, device names
+and the spectrum are not among them.
+
+**Recording.** The recorder's video time 0 is `Session.t0` on its clock (frame k of the file shows the output at
+`t0 + k / fps`; frame 0 is the black primer). `Recorder.timing()` gives `{file, ago, fps, source}`; the engine turns
+it into the `rec` start line with `t0 = now - ago`, and from then on every line has `vt = t - t0`.
+
+**Cost.** `emit` appends one tuple to a deque and returns: no lock, no formatting, no file. A writer thread wakes 20
+times a second, formats and writes. The queue holds 4096 events; when it is full the event is dropped and counted
+(`dropped` on a later line and in the status). A disk that fails is retried every 10 seconds, the show goes on, and
+the lines that could not be written are counted. Measured with `tools/showlog.py bench --engine`.
+
+**The switch belongs to the human.** `GET /api/obs` (status), `POST /api/obs` `{on}` / `{thumbs}`, `POST
+/api/obs/open` (open the folder). They are routes, not engine commands, so the Assistant's allowlist and the MCP
+server's validators cannot reach them, and they answer 403 to a request with `X-Agent`. `POST /api/obs/event` is the
+other way round: only for an agent's server, only `kind: refused`. `--session-log on|off` decides for one run;
+`--session-thumbs` switches the pictures on. The settings `session_log` and `session_thumbs` remember the panel's
+switch. Default: on (text, local, capped; a set that was not logged cannot be recovered), pictures off. The live
+packet has `obs: {on, dropped}` for the panel's LOG badge.
+
+**Never written:** audio, lyric lines, camera pictures, tokens, panel keys (`clean` removes any key named like a
+secret), folders of file paths. The Assistant's words are left out while `share_lyrics` is on, because lyric lines
+are then part of what it reads and it may repeat them.
+
+**Not yet:** moves made by the timeline while it plays are not labelled as their own actor; replay saves are not
+logged; the output pictures are not linked to single commands.
 
 ## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
 

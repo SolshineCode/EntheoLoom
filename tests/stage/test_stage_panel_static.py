@@ -6534,3 +6534,44 @@ def test_a_skin_change_follows_adjust_next_like_any_clip_option():
     edits = re.search(r"const EDITS = new Set\(\[(.*?)\]\)", api, re.S).group(1)
     names = set(re.findall(r"'(\w+)'", edits))
     assert "slot_opts" in names and "slot_skin" in names
+
+
+# ---------------------------------------------------------------- the session log: the badge and the Setup card
+def test_browser_session_log_badge_and_setup_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    badge = page.locator('[data-ui="status.session_log"]')
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG'", timeout=5000)
+    assert "Nothing is sent anywhere" in badge.get_attribute("title")
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Session log"]')
+    card.wait_for()
+    on, thumbs = card.locator('button[data-ui="setup.session_log"]'), card.locator('button[data-ui="setup.session_thumbs"]')
+    page.wait_for_selector('button[data-ui="setup.session_log"][aria-pressed="true"]:not([disabled])', timeout=5000)
+    assert thumbs.get_attribute("aria-pressed") == "false" and on.get_attribute("title") and thumbs.get_attribute("title")
+    page.wait_for_function("document.querySelector('[data-ui=\"setup.session_status\"]').textContent.includes('session_mock.jsonl')", timeout=5000)
+    on.click()                                                          # the human switches it off: a route, not a command
+    page.wait_for_selector('button[data-ui="setup.session_log"][aria-pressed="false"]', timeout=5000)
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG OFF'", timeout=5000)
+    assert mock.obs["on"] is False and not [s for s in mock.senders if s["path"].startswith("/api/obs")]   # the panel does not call itself an agent
+    page.wait_for_function("document.querySelector('[data-ui=\"setup.session_status\"]').textContent.includes('nothing is written')", timeout=5000)
+    thumbs.click()
+    page.wait_for_selector('button[data-ui="setup.session_thumbs"][aria-pressed="true"]', timeout=5000)
+    assert mock.obs["thumbs"] is True
+    on.click()
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG'", timeout=5000)
+    card.locator('button[data-ui="setup.session_open"]').click()
+    page.wait_for_timeout(200)
+    assert mock.hits["/api/obs/open"] == 1
+    assert not bad, bad
+    page.close()
+
+
+def test_the_panel_says_it_is_the_panel_and_never_sends_a_log_command():
+    api = (ROOT / "stage" / "panel" / "api.js").read_text("utf-8")
+    assert "'X-Stage-Client': 'panel'" in api
+    for js in panel_files(".js"):                                       # the switch is a route: no command can reach it
+        text = "\n".join(code_lines(js))
+        assert not re.search(r"""cmd:\s*['"](obs|session_log|log)['"]""", text), js.name
+        assert "session_log:" not in text and "session_thumbs:" not in text, js.name
