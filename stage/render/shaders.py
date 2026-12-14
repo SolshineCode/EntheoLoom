@@ -2099,7 +2099,25 @@ vec4 skin_colour(vec3 p, vec3 wn) {
     if (w.z > 0.01 || ws == 0.0) { float z = max(w.z, 1.0e-4); c += z * skin_at(o + vec2(sign(wn.z) * q.x, -q.y)); ws += z; }
     return c / ws;
 }
+// A 3D scene member phasing out (`scene_phase`, stage.render.models._draw_scene): parts of its surface are cut away by a
+// smooth noise fixed to the model, more as m_fade grows (1: gone). Cut, not see-through, so the depth buffer still
+// decides what is in front and nothing depends on drawing order. 0 (every plain model) costs one comparison.
+uniform float m_fade;
+float dis_h(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float dis_noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(dis_h(i), dis_h(i + vec3(1, 0, 0)), f.x), mix(dis_h(i + vec3(0, 1, 0)), dis_h(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(dis_h(i + vec3(0, 0, 1)), dis_h(i + vec3(1, 0, 1)), f.x), mix(dis_h(i + vec3(0, 1, 1)), dis_h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+bool dissolved(vec3 p) {
+    if (m_fade <= 0.0) return false;
+    if (m_fade >= 0.999) return true;
+    float v = 0.6 * dis_noise(p * 7.0) + 0.4 * dis_noise(p * 19.0 + 3.1);
+    return smoothstep(0.25, 0.75, v) < m_fade;
+}
 void main() {
+    if (dissolved(v_objt)) discard;
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;               // an open shell's inside is lit like its outside
     vec3 wn = normalize(v_wn);
@@ -2124,6 +2142,7 @@ void main() {
 
 MODEL_AURA_FRAGMENT = """
 #version 330
+in vec3 v_objt;
 in vec3 v_nrm;
 in vec3 v_wn;
 in float v_w;
@@ -2135,7 +2154,25 @@ vec3 hsv2rgb(vec3 c) {
     vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
     return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
+// A 3D scene member phasing out (`scene_phase`, stage.render.models._draw_scene): parts of its surface are cut away by a
+// smooth noise fixed to the model, more as m_fade grows (1: gone). Cut, not see-through, so the depth buffer still
+// decides what is in front and nothing depends on drawing order. 0 (every plain model) costs one comparison.
+uniform float m_fade;
+float dis_h(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float dis_noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(dis_h(i), dis_h(i + vec3(1, 0, 0)), f.x), mix(dis_h(i + vec3(0, 1, 0)), dis_h(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(dis_h(i + vec3(0, 0, 1)), dis_h(i + vec3(1, 0, 1)), f.x), mix(dis_h(i + vec3(0, 1, 1)), dis_h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+bool dissolved(vec3 p) {
+    if (m_fade <= 0.0) return false;
+    if (m_fade >= 0.999) return true;
+    float v = 0.6 * dis_noise(p * 7.0) + 0.4 * dis_noise(p * 19.0 + 3.1);
+    return smoothstep(0.25, 0.75, v) < m_fade;
+}
 void main() {
+    if (dissolved(v_objt)) discard;
     vec3 n = normalize(v_nrm);
     vec3 wn = normalize(v_wn);
     float f = 1.0 - abs(n.z);                  // brightest where the surface turns away, like glass
@@ -2307,9 +2344,68 @@ def model_fragment(sample_glsl):
     return MODEL_FRAGMENT.replace("//SKIN_SAMPLE", sample_glsl, 1)
 
 
+# 3D scenes' crossing glow (stage.render.models._scene_seam): each member's distance at half size (MODEL_VERTEX with this
+# fragment, so explode, twist and the rest move the seam with the surface), then a full-frame pass that lights the pixels
+# where two members' nearest surfaces are at nearly the same distance: the line where they cut through each other. It is
+# added into the shells picture, which MODEL_LOOK levels off and adds (and the bloom takes).
+MODEL_SEAM_DEPTH_FRAGMENT = """
+#version 330
+in float v_dist;
+in vec3 v_objt;
+out vec4 frag;
+// A 3D scene member phasing out (`scene_phase`, stage.render.models._draw_scene): parts of its surface are cut away by a
+// smooth noise fixed to the model, more as m_fade grows (1: gone). Cut, not see-through, so the depth buffer still
+// decides what is in front and nothing depends on drawing order. 0 (every plain model) costs one comparison.
+uniform float m_fade;
+float dis_h(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float dis_noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(dis_h(i), dis_h(i + vec3(1, 0, 0)), f.x), mix(dis_h(i + vec3(0, 1, 0)), dis_h(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(dis_h(i + vec3(0, 0, 1)), dis_h(i + vec3(1, 0, 1)), f.x), mix(dis_h(i + vec3(0, 1, 1)), dis_h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+bool dissolved(vec3 p) {
+    if (m_fade <= 0.0) return false;
+    if (m_fade >= 0.999) return true;
+    float v = 0.6 * dis_noise(p * 7.0) + 0.4 * dis_noise(p * 19.0 + 3.1);
+    return smoothstep(0.25, 0.75, v) < m_fade;
+}
+void main() {
+    if (dissolved(v_objt)) discard;                // a dissolved part does not cross anything
+    frag = vec4(v_dist, 0.0, 0.0, 1.0);
+}
+"""
+
+MODEL_SEAM_FRAGMENT = """
+uniform sampler2D seam0, seam1, seam2, seam3;   // each member's nearest distance (1e9: none), half size
+uniform int n_seam;
+uniform float u_scene_glow, u_hue, u_saturation;
+uniform vec2 mres;
+void main() {
+    vec2 t = gl_FragCoord.xy / mres;
+    float d[4];
+    d[0] = texture(seam0, t).r; d[1] = texture(seam1, t).r; d[2] = texture(seam2, t).r; d[3] = texture(seam3, t).r;
+    float eps = 0.006 + 0.014 * u_scene_glow;           // view units (a member is about 0.4 across)
+    float g = 0.0;
+    for (int i = 0; i < 4; i++) {
+        if (i >= n_seam || d[i] > 1.0e8) continue;
+        for (int j = i + 1; j < 4; j++) {
+            if (j >= n_seam || d[j] > 1.0e8) continue;
+            g += exp(-abs(d[i] - d[j]) / eps);
+        }
+    }
+    g = min(g, 2.0) * u_scene_glow;
+    vec3 p = abs(fract(vec3(u_hue) + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    vec3 tint = mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), 0.6 * clamp(u_saturation, 0.0, 1.0));
+    frag = vec4(tint * g, g);
+}
+"""
+
+
 def model_passes():
     """{name: fragment source} for the full-frame passes stage.render.models runs itself (with VERTEX)."""
-    return {"neon": fragment(MODEL_LOOK + MODEL_NEON), "down": fragment(MODEL_DOWN), "up": fragment(MODEL_UP)}
+    return {"neon": fragment(MODEL_LOOK + MODEL_NEON), "down": fragment(MODEL_DOWN), "up": fragment(MODEL_UP),
+            "seam": fragment(MODEL_SEAM_FRAGMENT)}
 
 
 def fragment(body, sample_glsl=""):

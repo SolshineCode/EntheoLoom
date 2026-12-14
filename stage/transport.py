@@ -32,6 +32,7 @@ import math
 import random
 
 from . import model as _md
+from . import scene_physics as _scene
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -111,6 +112,26 @@ def _map_position(pos, length, direction, scrub, mode="loop", offset=0.0):
     return min(max(x - math.floor(x), 0.0), 1.0 - 1e-9)
 
 
+def _scene_members(slot):
+    """The model ids of a 3D scene (the cell's own model first), or None: no scene, or not a model."""
+    sc = getattr(slot, "scene", None)
+    cid = getattr(slot, "clip_id", "")
+    if not sc or not isinstance(cid, str) or not cid.startswith(_md._fx.MODEL_PREFIX):
+        return None
+    return [cid] + list(sc)[:_scene.MAX_MEMBERS - 1]
+
+
+def _scene_preview(slot, beat=None):
+    """A cued scene in the preview: its starting layout, not stepped (as the preview's drivers are peeked)."""
+    members = _scene_members(slot)
+    if not members:
+        return {}
+    g = slot.gen_peek() if hasattr(slot, "gen_peek") else {}
+    fade = _scene.fades(beat, len(members), g.get("scene_phase", 0.0))
+    return dict(scene=dict(models=members, at=[list(p) + [f] for p, f in zip(_scene.layout(len(members), slot.uid, g.get("size")),
+                                                                              fade)]))
+
+
 class _Cell:
     """A grid cell by the identity of its slot (uid), with the place it was last seen. uid None = by place only."""
 
@@ -137,6 +158,7 @@ class _Play(_Cell):
         self.start = None                # the beat it was launched on (autopilot bars)
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
         self.ap_done = False             # the autopilot has scheduled the next clip for this play
+        self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
 
 
 class _LayerState:
@@ -789,6 +811,13 @@ class Transport:
             if sk:                       # a 3D model's skin: a library loop at the frame the beat says, in its own length
                 pos = (_num(sig.get("beat"), 0.0) / max(sk["beats"], 1e-3)) % 1.0
                 out[-1]["skin"] = dict(clip_id=sk["id"], frame=min(pos * sk["frames"], sk["frames"] - 1.0))
+            members = _scene_members(slot)
+            if members:                  # a 3D scene: one simulation per play, stepped here once a tick (DESIGN.md "3D scenes")
+                if play.scene is None or play.scene.n != len(members):
+                    play.scene = _scene.SceneSim(len(members), slot.uid)
+                at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
+                fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
+                out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
         return out
 
     @staticmethod
@@ -948,7 +977,8 @@ class Transport:
                     values={k: vals[k] for k in ("scale", "x", "y", "rotate")},
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
-                    gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {})
+                    gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
+                    **_scene_preview(slot, sig.get("beat")))
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):

@@ -329,6 +329,27 @@ Files must be self-contained `.glb` (not `.gltf` with separate files), without D
 2 million triangles and 256 MB. Simple models cost well under a millisecond a frame; many copies, echo and glow on a
 detailed model cost the most. If a model does not show, see [Troubleshooting](TROUBLESHOOTING.md#a-3d-model-does-not-show).
 
+**Scenes: several models in one space.** A model cell can hold up to three more models. They share one depth, so
+they cross in front of, behind and through each other.
+
+1. Select the model's cell. The Clip panel has a **Scene** row.
+2. Drag a model from the 3D models list onto that row, or tap one in the list and press **Add the tapped model**.
+   The **x** on a name takes it out, and **Clear** takes them all out. Like a skin, a change on a playing clip
+   waits in NEXT until GO.
+3. Pick a ready-made look: **Drift through**, **Phase in turn**, **Crossing light**, **Ghosts**, **Kick scatter**,
+   **Sometimes bump** or **Bumper cars**.
+
+| Control | What it does |
+|---|---|
+| scene bounce | the share of meetings that bounce. 0 (the default) always passes through, 1 always bounces |
+| scene drift | how fast they wander |
+| scene kick | how hard each kick drum pushes them |
+| scene phase | the models dissolve and come back in turn (0 is off) |
+| scene glow | a line of light where two surfaces cross (0 is off) |
+
+They follow the sound like any other control. A smaller **size** gives them more room, so they overlap less. A cell
+with no extra models plays as before. Scenes cost more graphics time than one model, so watch the frame rate.
+
 **Making models: shape-forge.** The [`shape-forge`](../shape-forge/README.md) folder is a separate workspace for
 making models, not part of the show. It needs Node.js (`npm ci` in that folder installs Sculta) and Python with
 numpy, pytest and Pillow.

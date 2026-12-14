@@ -49,7 +49,8 @@ def test_tilt_and_roll_stay_screen_relative_whatever_the_heading():
 
 def test_the_bank_has_turn_last_wrapping_and_neutral():
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-1] == "turn" and names[-2] == "gap"
+    i = names.index("turn")
+    assert names[i - 1] == "gap" and names[i + 1:] == ["scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase"]   # then the 3D scene ones
     p = {q.name: q for q in fx.MODEL["params"]}["turn"]
     assert (p.lo, p.hi, p.default, p.wrap) == (-1, 1, 0, True)
     assert p.clean(1.5) == pytest.approx(-0.5) and p.clean(-1.0) == -1.0

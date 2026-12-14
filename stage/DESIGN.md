@@ -2035,3 +2035,80 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   (axis 0), `shaft.glb` (axis 2), pure numpy, one flat material colour per part. Each segment's two ends have the same
   section and nothing pokes past them (tested), so the extent along the travel axis is the period. It is in the
   export's file list (`tools/export_entheoloom.py`) so the release walkthrough can name it.
+
+
+### 3D scenes (2026-12-13)
+
+Several 3D models in one 3D space: they drift, bounce off the frame's edges and off each other, are pushed by kicks, or
+pass through each other. Measurements for it were taken on the test laptop (GTX 1650 Ti) with the gate below.
+
+- **The clip**: a model cell keeps its own model as member 0 and takes the slot option `scene`, a list of up to 3 more
+  model ids (`model.SCENE_MAX`; the same model may come twice). Set with the engine command `slot_scene`
+  `{deck, layer, column, models}` (names or ids; `[]` or null takes them off). The engine checks each file on the HTTP
+  thread, as `slot_skin` does, and turns it into a `slot_opts` with `scene`, so NEXT, undo, saving and loading work as for
+  any clip option. A missing file, a bad name or more than 3 is refused with the reason. Only a model cell takes one.
+  Agents may send it (MCP: a cell command, not a fill). The assistant checks the names against MODELS.
+- **Controls**: appended to `stage.effects.MODEL` after `turn`: `scene_bounce` (0..1, now 0: see below) how hard they bounce off each
+  other, 0 = they pass through each other; `scene_kick` (0..1, 0.5) the push each kick gives; `scene_drift` (0..1, 0.3)
+  their wandering speed, up to a frame half height per beat. They do nothing without a scene. `size` is each member's
+  radius (x 0.45). Randomize leaves them to the operator. In a scene `fly`, `copies` and `spread` do nothing; the rest of
+  the look (colours, edges, explode, `xray`, `echo`, glow, skin...) applies to every member. Each member faces the scene's
+  heading (spin, `turn`) turned on by the golden angle per member.
+- **Physics** (`stage/scene_physics.py`, pure Python): spheres in a box ASPECT (16/9) wide either way, 1 high, 0.6 deep
+  (frame half heights). Walls always bounce. Pairs: equal masses, restitution `scene_bounce`, pushed apart; at 0 no
+  response at all. A kick (a step of the audio's `kick_n` counter, at most 4 a tick) adds a push of `scene_kick` x 1.5 half
+  heights per beat to every member in a direction drawn from the scene's seed and the kick's number; speed relaxes back to
+  the drift speed at 2 per beat. Steps are a fixed grid of 1/120 beat from the first tick, so the motion depends on the beat
+  and the kicks, not on how frames slice it (tested bit for bit); a jump forward simulates at most a quarter beat, the beat going
+  back holds.
+- **Where it runs, and determinism**: one simulation per playing clip (`_Play.scene`, made on the first draw, seeded by the
+  slot's uid), stepped once per tick in `Transport._layer_draws`; the draw carries `scene = {models, at: [[x, y, z,
+  radius], ...]}`. So every output, the recording and the monitors show the same places. Not in the compositor: its state
+  is per pass and the preview pass would simulate differently. A relaunch starts again from the same layout. The motion is
+  chaotic: a kick one frame later ends up elsewhere within seconds, so a show with kicks is not the same twice, and a
+  recorded or captured loop of a bouncing scene does not loop seamlessly (spin and fly do). A cued scene in the preview
+  shows its starting layout, not stepped (`scene_physics.layout`).
+- **Drawing** (`Models.draw(..., scene=)`, `Models._draw_scene`): every member that is ready into the one surface and
+  geometry picture with one depth clear, so members hide and cut through each other where they meet; the `gen_model`
+  look pass, the bloom and the compositor are unchanged. x = +-16/9 maps to the frame's sides whatever the output's
+  shape. A member still loading is skipped; a broken one is skipped and listed in `stats()["models"]["issues"]`; members
+  past `SCENE_TRIANGLES` (700,000) are left out with a note. The shells (`xray`, `echo`) are drawn for every member. A
+  scene of one member at the middle is pixel-identical to the plain model (tested). A malformed `scene` draws the plain
+  model.
+- **Cost** (`stage/render/bench_scene.py`, the gate; 1280 x 720, GTX 1650 Ti, 4 clip layers with effects as background,
+  4 museum scans = 478k triangles): the scene adds 1.5 ms GPU and 0.6 ms CPU submit, wall p95 6.4 ms; with `xray` 2.8 ms
+  GPU; the same models as 4 layers cost more (3.0 ms GPU). A simulation tick of 4 members: 0.06 ms at p95 in normal play (about 1 ms at most after a stall).
+  Kicks that arrive while the beat stands still are ignored. The gate
+  exits 1 past: 2.0 ms GPU, 1.0 ms CPU, 10 ms p95, 3.5 ms GPU with xray, 0.3 ms a tick.
+- **Panel**: a Scene row in the Clip panel under Skin: the members as chips with an x each, "Add the tapped model" (tap a
+  model in the 3D models list first) or drag a model onto the row, Clear. The scene controls are in the 3D MODEL grid.
+- **Crossing glow** (`scene_glow`, 0..1, default 0, appended after `scene_drift`): a line of light where two members'
+  surfaces meet. When it is up, each member's view distance is drawn again (MODEL_VERTEX with
+  `MODEL_SEAM_DEPTH_FRAGMENT`, so explode, twist and the rest move the seam with the surface) into its own half-size
+  picture with one depth buffer, then `MODEL_SEAM_FRAGMENT` lights the pixels where two members' nearest distances are
+  within 0.006 + 0.014 x `scene_glow` view units (a falloff, so it fades in as they meet: tested, no frame-to-frame jump)
+  and adds it into the shells picture, which the look pass levels off and adds, tinted by `hue` and `saturation`, and
+  which the bloom takes. Members that do not touch get nothing (tested). Its programs compile with the other model
+  programs, so switching it on mid-show compiles nothing; its pictures are made on first use and kept. Off, it costs
+  nothing. The gate checks it at 4 scans (`GATE_GPU_GLOW`).
+- **Phasing through is the default (later 2026-12-13)**: the user prefers members phasing in and out of each other to
+  bumping. This supersedes the defaults above (the text above is kept as the history):
+  - `scene_bounce` now defaults to 0 and is the share of meetings that bounce: a meeting (a pair starting to overlap)
+    bounces when a number drawn from the scene's seed and the meeting's count is under it, and the choice holds until the
+    pair is apart again. 0 always passes through, 1 always bounces (elastic), 0.3 bumps about one meeting in three. The
+    same beats and kicks give the same choices (tested). The pair response is elastic now (restitution no longer scales).
+  - Wander: each member's course turns slowly (`scene_physics.WANDER`, rates spread evenly up to 0.5 rad per beat, each
+    member its own, from the seed), so members that pass through each other drift apart again. A pass-through that lasts
+    more than `LINGER` (2) beats is steered apart gently (`PART`). Tested: no meeting lasts 6 beats (it is about 4 at
+    most at the defaults).
+  - `scene_phase` (0..1, default 0, appended after `scene_glow`): the members dissolve and come back in turn, one pulse
+    per member every `PHASE_BEATS` (8) beats, staggered so at most one is past half at a time; the control is how far.
+    `scene_physics.fades(beat, n, amount)` is a function of the beat only, so it loops in 8 beats, the preview shows it,
+    and it is drivable like any control (sound, LFO, MIDI). Drawn as a noise cut fixed to the model (`m_fade` in
+    MODEL_FRAGMENT, MODEL_AURA_FRAGMENT and the seam depth pass: `discard`, not see-through), so the depth buffer still
+    decides what is in front and nothing depends on drawing order or blending. A plain model has `m_fade` 0 (pixel
+    identical). The draw's `at` entries take a fifth number, the fade (4 numbers still parse, as fade 0).
+  - Ready-made looks: `effects.GEN_PRESETS["model"]` (the generator presets row, `slot_gen_preset`): Drift through, Phase
+    in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
+  - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
+  - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).

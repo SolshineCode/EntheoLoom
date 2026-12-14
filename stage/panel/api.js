@@ -65,7 +65,7 @@ const RETRY_OK = new Set(['set', 'driver_update', 'layer_set', 'layer_select', '
 // fx_* commands already use `target` for the effect's owner path). Performance controls never carry it: master, the
 // crossfader and macros (comp/ paths), cueing and launching, tempo, undo, selection, deck tabs.
 export const adjustMode = { next: false };
-const EDITS = new Set(['set', 'driver_add', 'driver_update', 'driver_remove', 'slot_from_library', 'slot_set', 'slot_clear', 'slot_opts', 'slot_skin', 'slot_motion',
+const EDITS = new Set(['set', 'driver_add', 'driver_update', 'driver_remove', 'slot_from_library', 'slot_set', 'slot_clear', 'slot_opts', 'slot_skin', 'slot_scene', 'slot_motion',
   'slot_randomize_gen', 'slot_gen_preset',
   'layer_set', 'layer_select', 'layer_add', 'layer_remove', 'layer_move', 'column_add', 'column_remove', 'deck_add',
   'fx_add', 'fx_remove', 'fx_move', 'fx_set', 'fx_select']);

@@ -114,6 +114,7 @@ const TABLE = {
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   slot_from_model: (c) => 'Put the 3D model ' + q(c.model) + ' in ' + cellOf(c),
   slot_skin: (c) => (c.clip_id ? 'Wrap the loop ' + q(c.clip_id) + ' onto the 3D model in ' : 'Take the skin off the 3D model in ') + cellOf(c),
+  slot_scene: (c) => (Array.isArray(c.models) && c.models.length ? 'Put ' + c.models.map(q).join(', ') + ' into the 3D space of the model in ' : 'Leave the 3D model alone (no other models) in ') + cellOf(c),
   slot_randomize_gen: (c) => 'Randomize the controls of the generated picture at ' + cellOf(c),
   slot_gen_preset: (c) => 'Load the preset ' + q(c.preset) + ' into the generated picture at ' + cellOf(c),
   half: () => 'Halve the tempo',
