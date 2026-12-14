@@ -605,7 +605,7 @@ class Compositor:
         return min(max(m, 0.0), 1.0)
 
     def _vram(self):
-        n = sum(t.nbytes for t in self._targets.values()) + self.monitor.bytes_held()
+        n = sum(t.nbytes for t in self._targets.values()) + self.monitor.bytes_held() + self._models.texture_bytes()
         hs = [s["hist"] for s in self._state.values() if s.get("hist") is not None] + self._hist_free
         return n + sum(h["size"][0] * h["size"][1] * 8 for h in hs)
 

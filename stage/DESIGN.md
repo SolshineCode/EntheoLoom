@@ -1893,12 +1893,33 @@ are made somewhere else (an agent using a CAD tool such as Sculta, or any 3D pro
   has them (else the face normal). Centred on its bounding box and scaled to fit a sphere of radius 1. Lines, points,
   textures, skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
   `MAX_TRIANGLES` (2 million) and files over 256 MB are refused with the reason. Every read is bounds-checked.
-- **Drawing** (`stage/render/models.py`, `shaders.MODEL_*`). The triangles are drawn with a depth buffer into two
+- **Own photo texture** (2026-12-13, for museum scans). A material's `baseColorTexture` whose image is embedded in
+  the `.glb` (a `bufferView`, PNG or JPEG, texCoord 0, no texture extension) is decoded with Pillow, scaled so its
+  longest side is at most 2048, multiplied by `baseColorFactor`, and carried on the `Mesh` as `texture` with the
+  file's `uvs` (glTF and OpenGL both start the picture at the top left, so the rows go up as they are and v is not
+  flipped). External URIs, KTX2/basisu, WebP, a second UV set, `KHR_texture_transform` and unreadable or oversized
+  pictures fall back to the flat colour, with the reason listed in `stats()["models"]["issues"]`. Only one picture is
+  used: the one covering the most triangle corners (chosen after every part is read, because the order of the
+  parts says nothing about which is the main surface; a tie keeps the first listed; one that will not decode gives
+  way to the next). Parts with another picture (or another factor) keep their flat colour (the per-corner
+  `in_tx` attribute, `Mesh.tex_on`). Normal, occlusion and the other textures are ignored.
+- **Drawing** (`stage/render/models.py`, `shaders.MODEL_*`). With `own_colors` on and a picture, the surface colour
+  is the picture sampled at `v_uv` (mipmapped, texture unit `TEX_UNIT` = 8; 0-5 are the compositor's, 6 the skin, 7 the
+  bloom), lit like the flat colour; a skin still replaces it. The GL texture is released with the model (eviction,
+  reload, `release`) and its bytes with mip levels are in `stats()["models"]["texture_bytes"]` and the compositor's
+  `vram_bytes`. The triangles are drawn with a depth buffer into two
   pictures the size of the target: the lit surface, and the view-space normal and distance per pixel. The `gen_model`
   pass (a generator-style pass, so the draw's x, y, scale, rotate, a dive's zoom and a dive-out's dimming apply) makes
   the clip from those: the surface times `fill`, outlines where the normal or distance jumps (silhouette and creases)
   times `edges` (`width` in pixels), and a rim glow. Around the model the clip is transparent (premultiplied), so it
   is never brightness-keyed on an alpha layer. About 0.25 ms a frame for a few thousand triangles at 480 x 270.
+- **Facing by hand** (2026-12-13, object mode): `turn` (appended last in the bank, -1..1 = -180..180 degrees, wraps)
+  is added to the integrated spin inside `Models.draw`, so moving it never disturbs the spin's phase and with `speed` 0
+  it holds a heading. `roll` (already in the bank for the fly camera, same scale) banks the object about the view
+  axis, positive clockwise. `model_view(turn, tilt, size, roll)` composes heading (about the upright axis), then tilt
+  (towards the viewer), then roll (about the view axis): `Rz @ Rx @ Ry`, so tilt and roll are screen-relative at any
+  heading. In fly mode `turn` is ignored (and `roll` is the camera's barrel roll). Randomize gives `turn` any heading
+  and leaves `roll` as set. Like any clip control both can be driven (LFO, audio, MIDI).
 - **Controls**: the bank `stage.effects.MODEL`, at the generator paths `clip/<d>/<l>/<c>/gen/<ctl>`, so drivers,
   the timeline, looks, Randomize and undo work as for a generator. `speed` is turns per 4 beats (integrated, so a
   driven speed never jumps), `wobble` rocks it once every two beats.

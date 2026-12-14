@@ -239,7 +239,7 @@ GEN_PRESETS = {
 # `speed` is turns per 4 beats about the model's upright axis; `tilt` leans it towards you (1 is a quarter turn);
 # `wobble` rocks it with the beat; `size` 1 fits the model's bounding sphere to the frame height. The picture is the
 # lit surface (`fill`), its outline and creases (`edges`, `width` in pixels) and a glow on its rim (`rim`), coloured
-# by `hue` and `saturation`, or by the direction each face looks (`rainbow`), or by its own materials (`own_colors`).
+# by `hue` and `saturation`, or by the direction each face looks (`rainbow`), or by its own materials (`own_colors`, which also shows an embedded photo texture such as a museum scan's).
 # Everything around the model is transparent.
 MODEL_PREFIX = "model:"
 MODEL_BANK = "model"
@@ -271,10 +271,15 @@ MODEL = dict(label="3D model", params=(
     # the section (a fraction of its half width); `look_x` / `look_y` steer (60 degrees at 1); `roll` banks (180 degrees
     # at 1); `speed` does nothing (the barrel roll is `roll`), `wobble` sways the lane with the beat; `fov` 35 to 110 degrees; `fog` fades
     # the far repeats into the layer below (0 sees far, 1 only close by); `gap` is space between repeats, as a fraction
-    # of the segment. `tilt`, `size`, `rim` and the shells (`xray`, `echo`) do nothing in fly mode.
+    # of the segment. `tilt`, `size`, `rim`, `turn` and the shells (`xray`, `echo`) do nothing in fly mode.
     _p("fly", 0, 1, 0, kind="bool"), _p("fly_speed", -8, 8, 1.0), _p("axis", 0, 2, 0, kind="int"),
     _p("lane_x", -1, 1, 0.0), _p("lane_y", -1, 1, 0.0), _p("look_x", -1, 1, 0.0), _p("look_y", -1, 1, 0.0),
-    _p("roll", -1, 1, 0.0), _p("fov", 0, 1, 0.5), _p("fog", 0, 1, 0.5), _p("gap", 0, 1, 0.0)))
+    _p("roll", -1, 1, 0.0), _p("fov", 0, 1, 0.5), _p("fog", 0, 1, 0.5), _p("gap", 0, 1, 0.0),
+    # Facing the object by hand (object mode only; the bank is append-only, so `turn` comes last): `turn` is the
+    # heading about the upright axis, -1..1 = -180..180 degrees (wraps), added to the spin (with `speed` 0 it holds the
+    # object at that heading); `roll` (above) banks the object about the view axis, 180 degrees at 1, clockwise. The
+    # order is heading, then `tilt`, then `roll`, so tilt and roll are screen-relative. In fly mode `turn` does nothing.
+    _p("turn", -1, 1, 0.0, wrap=True)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

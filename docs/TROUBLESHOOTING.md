@@ -62,6 +62,10 @@ A model cell that cannot be drawn stays empty on the output; the panel does not 
   and 256 MB. Open it in another viewer (Blender, or any glTF viewer) to see whether it is broken.
 - **It is there but tiny, black or hidden.** Raise **size**, **fill** or **edges**; with fill and edges both at 0
   only the rim draws. A model's own colours can be dark: switch **own colors** off. Layers above it may cover it.
+- **A scanned model is a flat colour, not its photo.** Switch **own colors** on. Stage shows the base colour
+  picture only when it is a PNG or JPEG inside the `.glb` (not a separate image file, not KTX2/WebP), and only one
+  picture per model: when it has several, the one covering most of it. Pictures bigger than 2048 pixels are scaled down. Anything it cannot
+  use falls back to the flat colour, and the reason is listed with the model's issues.
 - **The skin does not show.** The skin is a library loop: it shows once that loop has loaded (a moment after it is
   set). **skin** at 0 hides it. Under ADJUST: NEXT a skin on a playing model waits for GO.
 - **Fly is on and you see a wall or nothing.** The camera is inside the model: it needs a hollow one, such as a street

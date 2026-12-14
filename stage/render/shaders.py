@@ -1941,6 +1941,7 @@ in vec3 in_col;
 in vec3 in_ctr;                                // the middle of this vertex's triangle
 in vec2 in_uv;
 in vec3 in_glow;                               // the material's emissive colour (0: it does not glow)
+in float in_tx;                                // 1: the model's own picture shows here (when it has one), 0: the flat colour
 uniform mat4 mv;
 uniform mat4 proj;
 uniform float u_explode, u_shrink, u_twist, u_ripple, u_spread, u_xray, u_echo, mbeat;
@@ -1952,6 +1953,7 @@ uniform float fly_len, fly_off;                // the length of one repeat; the 
 uniform int fly_k0;                            // the number of the first repeat (0 or less: those behind the camera)
 out vec3 v_objt;
 out vec3 v_glow;
+out float v_tx;
 out vec3 v_nrm;
 out vec3 v_col;
 out vec3 v_wn;
@@ -2036,6 +2038,7 @@ void main() {
     v_uv = in_uv;
     v_col = in_col;
     v_glow = in_glow;
+    v_tx = in_tx;
     v_dist = -q.z;
     gl_Position = proj * q;
 }
@@ -2051,11 +2054,14 @@ in vec3 v_obj;
 in vec3 v_objt;                               // v_obj in the travel frame (a fly-through), else the same
 in vec3 v_glow;                               // emissive colour of the material (own colours on: drawn unlit)
 in vec2 v_uv;
+in float v_tx;
 in float v_dist;
 layout(location = 0) out vec4 surf;
 layout(location = 1) out vec4 geo;
 uniform float u_hue, u_saturation, u_rainbow, u_own_colors, phase;
 uniform sampler2DArray skin_tex;              // the skin clip (stage.render.models.SKIN_UNIT)
+uniform sampler2D tex_pic;                    // the model's own base colour picture (stage.render.models.TEX_UNIT)
+uniform int has_tex;                          // 1 when the model has one (it replaces the flat colour where v_tx is 1)
 uniform float skin_amt;                       // the `skin` control, 0 when there is no skin to show
 uniform float skin_frame, skin_shift, u_skin_scale;
 uniform int skin_fmt, skin_map, skin_alpha;   // skin_alpha 0: opaque, 1: straight alpha, 2: premultiplied
@@ -2099,7 +2105,9 @@ void main() {
     vec3 wn = normalize(v_wn);
     float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / TAU + 0.5 * wn.y);
     vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
-    c = mix(c, v_col, u_own_colors);
+    vec3 own = v_col;
+    if (has_tex != 0 && v_tx > 0.5) own = texture(tex_pic, v_uv).rgb;     // glTF and GL both start the picture at the top
+    c = mix(c, own, u_own_colors);
     if (skin_amt > 0.0) {
         vec4 sk = skin_colour(v_obj, wn);
         if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;

@@ -7,8 +7,9 @@ with the controls in `stage.effects.MODEL` (compositor `_model_draw`).
 
 `load_glb` reads binary glTF 2.0 with plain numpy: triangle primitives of every mesh in the default scene, through the
 node tree's transforms, with each material's base colour. It returns flat-shaded triangles (three vertices each, the
-face normal on each, or the file's own normals where it has them, for smooth curved surfaces) centred on their bounding box and scaled to fit a sphere of radius 1. Lines, points, textures,
-skins, morph targets and animations are ignored; compressed meshes (Draco, meshopt) and external buffers are refused
+face normal on each, or the file's own normals where it has them, for smooth curved surfaces) centred on their bounding box and scaled to fit a sphere of radius 1. Lines, points, every texture but the base colour,
+skins, morph targets and animations are ignored (a material's base colour picture, when it is embedded in the file as a
+PNG or JPEG, is read: see `Mesh.texture`); compressed meshes (Draco, meshopt) and external buffers are refused
 with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
 """
 import json
@@ -37,7 +38,15 @@ _REFUSED = {"KHR_draco_mesh_compression": "Draco-compressed meshes",
 # `uvs`: the file's own texture coordinates (TEXCOORD_0) per triangle corner, (0, 0) the picture's top-left; None
 # when no part of the model has any (a part without them gets zeros).
 # `glows`: per triangle corner the material's emissiveFactor (rgb 0..1), None when no part of the model glows.
-Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows", defaults=(None, None))
+# `texture`: the first material's baseColorTexture (an embedded PNG or JPEG, a uint8 array h x w x 3, longest side at
+# most MAX_TEXTURE, the material's baseColorFactor already multiplied in), sampled with `uvs` (glTF and GL agree: (0, 0)
+# is the picture's top-left, the first row is the top, no flip). None when no part has a usable one. `tex_on`: per
+# triangle corner 1.0 where the texture is shown and 0.0 where the part has another picture (or none), which keep their
+# flat colour; None means every corner. `notes`: why part of a texture could not be used (listed with the issues).
+Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows texture tex_on notes",
+                  defaults=(None, None, None, None, ()))
+MAX_TEXTURE = 2048                  # longest side of a model's picture, in texels (bigger ones are scaled down)
+MAX_TEXTURE_PIXELS = 100_000_000    # a picture with more pixels than this is not decoded at all
 CORRIDOR_GRID = 64                  # cells across each side of the section when looking for the open corridor
 
 
@@ -216,6 +225,104 @@ def _material_emissive(js, prim):
         return np.clip(f, 0.0, 1.0).astype(np.float32)
     except (KeyError, IndexError, TypeError, ValueError):
         return np.zeros(3, np.float32)
+
+
+def _texture_ref(js, prim, has_uv):
+    """(image index, baseColorFactor rgb, None) for a primitive whose material has a base colour picture we can try to
+    read, else (None, None, why or None). Nothing here raises: a broken description is simply no texture."""
+    try:
+        mat = js["materials"][prim["material"]]
+        pbr = mat["pbrMetallicRoughness"]
+        info = pbr["baseColorTexture"]
+    except (KeyError, IndexError, TypeError):
+        return None, None, None
+    try:
+        if not has_uv:
+            return None, None, "texture ignored: no TEXCOORD_0"
+        if int(info.get("texCoord", 0)) != 0 or info.get("extensions"):
+            return None, None, "texture ignored: it needs a second UV set or KHR_texture_transform"
+        src = js["textures"][int(info["index"])]["source"]
+        f = pbr.get("baseColorFactor")
+        f = np.ones(3) if f is None else np.clip(np.asarray(f[:3], np.float64), 0.0, 1.0)
+        if f.shape != (3,) or not np.isfinite(f).all():
+            f = np.ones(3)
+        return int(src), tuple(float(x) for x in f), None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None, None, "texture ignored: its description is broken"
+
+
+def _choose_picture(js, bin_, parts):
+    """The one picture a model shows: of the parts' (image, factor) pairs, the one covering the most corners that
+    decodes (the order parts are listed in says nothing about which is the main surface: a scan may list a small
+    fitting first). Returns ((image, factor) or None, the decoded picture or None, notes, per-corner 1/0 array)."""
+    notes, bad, cover = [], {}, {}
+    for ref, factor, why, n in parts:
+        if why and why not in notes:
+            notes.append(why)
+        if ref is not None:
+            cover[(ref, factor)] = cover.get((ref, factor), 0) + n
+    key, img = None, None
+    for k in sorted(cover, key=lambda k: -cover[k]):                # stable: a tie keeps the first listed
+        if k[0] in bad:
+            continue
+        pic, why = _decode_image(js, bin_, k[0])
+        if pic is None:
+            bad[k[0]] = why
+            if why and why not in notes:
+                notes.append(why)
+            continue
+        key, img = k, pic
+        break
+    on = []
+    for ref, factor, why, n in parts:
+        hit = key is not None and (ref, factor) == key
+        on.append(np.full(n, 1.0 if hit else 0.0, np.float32))
+        if key is not None and ref is not None and not hit and ref not in bad:
+            why = ("a part's own base colour factor differs from the main picture's: it is drawn flat" if ref == key[0]
+                   else "the model has several pictures: only the one covering most of it is shown, other parts are drawn flat")
+            if why not in notes:
+                notes.append(why)
+    return key, img, notes, (np.concatenate(on) if on else np.zeros(0, np.float32))
+
+
+def _decode_image(js, bin_, i):
+    """The embedded image `i` as uint8 h x w x 3 (longest side at most MAX_TEXTURE), or (None, why)."""
+    try:
+        from PIL import Image
+    except ImportError:                                                  # pragma: no cover
+        return None, "texture ignored: Pillow is not installed"
+    try:
+        img = js["images"][i]
+        if "bufferView" not in img:
+            return None, "texture ignored: the picture is a separate file (only pictures inside the .glb are read)"
+        if img.get("mimeType") not in ("image/png", "image/jpeg"):
+            return None, f"texture ignored: {img.get('mimeType', 'unknown')} pictures are not supported (PNG and JPEG only)"
+        v = js["bufferViews"][img["bufferView"]]
+        if v.get("buffer", 0) != 0 or bin_ is None:
+            return None, "texture ignored: the picture is not in the file's data"
+        start = int(v.get("byteOffset", 0))
+        end = start + int(v["byteLength"])
+        if start < 0 or end > len(bin_) or end <= start:
+            return None, "texture ignored: the picture runs past the end of the file"
+        import io
+        im = Image.open(io.BytesIO(bytes(bin_[start:end])))
+        w, h = im.size
+        if w < 1 or h < 1 or w * h > MAX_TEXTURE_PIXELS:
+            return None, "texture ignored: the picture is too big to read"
+        if im.format == "JPEG":
+            im.draft("RGB", (MAX_TEXTURE, MAX_TEXTURE))                  # the decoder skips ahead: a 4096 px photo is fast
+        im.load()
+        if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+            im = im.convert("RGBA")
+            bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+            im = Image.alpha_composite(bg, im)                           # glTF base colour alpha is blending, not colour
+        im = im.convert("RGB")
+        if max(im.size) > MAX_TEXTURE:
+            k = MAX_TEXTURE / float(max(im.size))
+            im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
+        return np.asarray(im, np.uint8).copy(), None
+    except Exception as ex:                                              # Pillow raises many kinds; none may escape
+        return None, f"texture ignored: the picture cannot be read ({type(ex).__name__})"
 
 
 class CorridorGaveUp(Exception):
@@ -407,6 +514,7 @@ def _load(src):
         raise ModelError("the model's scene is broken") from None
 
     tris, cols, vnorms, uvs, glows, total = [], [], [], [], [], 0
+    tex_parts = []                                          # (image, factor, why not, corners) per part
     stack, seen = [(int(r), np.eye(4)) for r in roots], 0
     while stack:
         ni, parent = stack.pop()
@@ -463,6 +571,8 @@ def _load(src):
             cols.append(np.broadcast_to(_material_colour(js, prim), (len(idx), 3)))
             glows.append(np.broadcast_to(_material_emissive(js, prim), (len(idx), 3)))
             uvs.append(uv[idx] if uv is not None else None)
+            ref, factor, why = _texture_ref(js, prim, uv is not None)
+            tex_parts.append((ref, factor, why, len(idx)))           # the picture is chosen once every part is read
     if not tris or total == 0:
         raise ModelError("the model has no triangles to draw")
     pos = np.concatenate(tris)
@@ -478,6 +588,17 @@ def _load(src):
     uv = None
     if any(u is not None for u in uvs):
         uv = np.concatenate([u if u is not None else np.zeros((len(t_), 2)) for u, t_ in zip(uvs, tris)])
+    tex_key, tex_img, tex_notes, texon = _choose_picture(js, bin_, tex_parts)
+    texture = None
+    if tex_img is not None and texon.any():
+        pic = tex_img.astype(np.float32) * np.asarray(tex_key[1], np.float32)
+        texture = np.clip(np.rint(pic), 0, 255).astype(np.uint8)
+        if uv is None:                                                   # cannot happen (a textured part has uvs)
+            texture = None
+    if texture is None:
+        texon = None
+    elif texon.all():
+        texon = None
     t = pos.reshape(-1, 3, 3)
     fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     if np.einsum("ij,ij->i", fn, t[:, 0]).sum() < 0:      # a closed shape wound inside out: turn every face round
@@ -485,6 +606,7 @@ def _load(src):
         order = np.arange(len(pos)).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
         pos, cols, own, glow = pos[order], cols[order], own[order], glow[order]
         uv = uv[order] if uv is not None else None
+        texon = texon[order] if texon is not None else None
     ln = np.linalg.norm(fn, axis=1, keepdims=True)
     fn = np.where(ln > 1e-20, fn / np.maximum(ln, 1e-30), np.array([0.0, 0.0, 1.0]))
     normals = np.repeat(fn, 3, axis=0)
@@ -494,4 +616,5 @@ def _load(src):
     good = np.isfinite(own).all(1) & (lo_[:, 0] > 1e-12)
     normals[good] = own[good]
     return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
-                None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None)
+                None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None,
+                texture, texon, tuple(tex_notes))

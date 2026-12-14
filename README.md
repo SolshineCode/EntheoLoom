@@ -103,7 +103,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **3D models**: `.glb` files in the library's `models` folder play in a grid cell like a clip, drawn live on a
   transparent background so they float over the layers below. They turn with the beat and can lean, wobble and
   grow. They can be lit, drawn as glowing outlines of their edges and creases, given a rim glow, coloured in one hue,
-  in rainbow colours by the way each face points, or in their own material colours. They can burst apart into
+  in rainbow colours by the way each face points, or in their own material colours (and their own photo texture,
+  so museum 3D scans show as photographed). They can burst apart into
   tumbling faces, shrink into separate faces, twist, ripple, repeat round a ring into a mandala, turn see-through,
   throw echo shells, glow with real bloom, shimmer like oil on water, or carry depth bands toward you.
   **Skins:** any loop from the library can be wrapped onto a model (box, sphere, cylinder, or the model's own texture

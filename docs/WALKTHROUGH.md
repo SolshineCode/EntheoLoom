@@ -276,8 +276,14 @@ case letters, digits, `-` and `_`.
    for any clip. The model is drawn on a transparent background, so the layers below show around it.
 3. Select the cell. The Clip panel shows **3D MODEL · NAME** and its controls:
    - **Motion:** speed (turns per 4 beats, negative turns the other way), tilt, wobble (a rock on the beat), size.
+     To face the object by hand: **turn** sets the heading about its upright axis (-1 to 1 is half a turn each way,
+     and it adds to the spin: with speed 0 it holds it there), **tilt** leans it towards you and **roll** banks it
+     like a plane (clockwise, half a turn each way). Heading comes first, then tilt, then roll, so tilt and roll
+     always mean "towards me" and "round the view" whichever way it faces. In a fly-through turn does nothing.
    - **Drawing:** fill (lit surface), edges (glowing outlines of edges and creases), width, rim, hue, saturation,
-     rainbow (colour by the way each face points), own colors (the file's material colours).
+     rainbow (colour by the way each face points), own colors (the file's material colours, and its own photo
+     texture when it has one, as museum 3D scans do: only a base colour picture inside the `.glb` is shown, a skin
+     replaces it).
    - **Looks:** explode (faces fly apart and come back: drive it with the bass), shrink (gaps between faces), twist,
      ripple (a bulge travelling up the model), copies and spread (a ring of copies: a mandala; spread 0 gives a
      star), xray (see-through), echo (shells flying outward, one per beat), glow (bloom on lines and rim),
