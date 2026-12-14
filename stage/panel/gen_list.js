@@ -179,7 +179,7 @@ function sceneRow(s, deck, layer, column) {
   const clear = btn('Clear', () => send([]), '', { title: 'Take the other models out: this model is alone again.' });
   const chips = h('span', { class: 'grow scenechips' });
   const row = h('div', { class: 'scenerow', 'data-ui': 'clippanel.scene', 'data-d': deck, 'data-l': layer, 'data-c': column,
-    title: 'Scene: up to ' + SCENE_MAX + ' more 3D models in this model\'s space. They bounce off each other and the frame, kicks push them; scene bounce 0 lets them pass through each other.' },
+    title: 'Scene: up to ' + SCENE_MAX + ' more 3D models in this model\'s space. They pass through each other and bounce off the frame; kicks push them. Raise scene bounce to make some of them bounce off each other.' },
   h('span', { class: 'clabel', text: 'Scene' }), chips, use, clear);
   paintScene(row, sceneNames(s));
   row.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-model')) { e.preventDefault(); row.classList.add('over'); } });
