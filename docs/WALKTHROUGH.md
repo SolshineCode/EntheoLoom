@@ -424,6 +424,8 @@ MIDI needs the `mido` and `python-rtmidi` packages (in `requirements.txt`). `--n
 
 ## 16. Projection mapping
 
+For a curtain, a framed wall or plant leaves, see **[Mapping a real room](MAPPING_A_ROOM.md)**.
+
 Press **MAPPING** above the grid (or the M key). Press **+ Quad** to add a surface, then drag its corners onto the real
 wall, screen or object. Everything outside the surfaces is black. With no surfaces, the picture goes to the projector
 as it is. Test pictures and calibration aids show on the projector only.

@@ -176,6 +176,7 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   [keyboard shortcuts](docs/WALKTHROUGH.md#25-keyboard-shortcuts),
   [updating](docs/WALKTHROUGH.md#26-update-to-a-new-version) and
   [macOS and Linux](docs/WALKTHROUGH.md#27-macos-and-linux) (untested).
+- **[Mapping a real room](docs/MAPPING_A_ROOM.md)**: fit a curtain, frame a wall, and find plant leaves with a webcam.
 - **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
   imports, sound, MIDI and frame rate.
 
