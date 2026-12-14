@@ -586,3 +586,208 @@ def test_cost_of_the_mapping_pass_at_1280x800(ctx, cache, capsys):
     finally:
         mo.release()
         big.release()
+
+
+# ------------------------------------------------------------------ the crosshair aid (calibrating a real object)
+
+CW, CH = 1280, 800
+
+
+def oc(st, op, **kw):
+    return st.object_command(dict(kw, cmd="objcal", op=op))
+
+
+def cross_env(ctx, cache, window_size=(CW, CH), clip=None, blend=False):
+    st = O.MappingStore(None, program_size=(PW, PH))
+    st.attach_output(None, (CW, CH))
+    if blend:
+        st.command({"cmd": "surf", "op": "blend", "edge": "right", "width": 60, "gamma": 1.0})
+    comp = Compositor(ctx, cache, size=(OW, OH), flash_limit=False, **R.EXACT)
+    mo = MappingOutput(ctx, st, program_size=(PW, PH))
+    f = window(ctx, window_size)
+    pl = R.lp(R.plain(clip)) if clip else R.lp()
+
+    def frames(n=1):
+        for _ in range(n):
+            mode = mo.render(comp, pl, f, window_size[0], window_size[1], 1 / 60)
+        return rd(f), mode
+    return st, comp, mo, f, frames
+
+
+def arms(img, x, y, level=0.6, reach=45):
+    """The middle of the bright pixels of the selected crosshair's arms round (x, y), weighted by their brightness."""
+    x0, y0 = int(x) - reach, int(y) - reach
+    part = img[y0:y0 + 2 * reach + 1, x0:x0 + 2 * reach + 1].max(-1)
+    yy, xx = np.mgrid[0:part.shape[0], 0:part.shape[1]]
+    r = np.hypot(xx + x0 + 0.5 - x, yy + y0 + 0.5 - y)
+    w = np.where((part > 0.2) & ((r > 17) | (r < 11)), part, 0.0)          # the arms, not the ring round the middle
+    assert w.sum() > 20 * level
+    return (w * (xx + x0 + 0.5)).sum() / w.sum(), (w * (yy + y0 + 0.5)).sum() / w.sum()
+
+
+@pytest.mark.parametrize("at", [(400.0, 300.0), (901.3, 512.7), (150.5, 650.25)])
+def test_the_crosshair_is_where_the_session_says(ctx, cache, at):
+    st, comp, mo, f, frames = cross_env(ctx, cache)
+    try:
+        oc(st, "begin", model="model:box")
+        oc(st, "point_add", p=[0.1, 0.2, 0.3], x=at[0], y=at[1])
+        out, mode = frames(60)
+        assert mode == "direct", "the aid needs no mapping"
+        cx, cy = arms(out, *at)
+        assert abs(cx - at[0]) < 0.15 and abs(cy - at[1]) < 0.15, (cx, cy, at)
+        xi, yi = int(at[0]), int(at[1])
+        assert out[yi, xi].max() < 0.02, "the middle is left open: the real corner shows through the gap"
+        assert out[yi, xi + 20].max() > 0.3 and out[yi - 20, xi].max() > 0.3 and out[yi + 20, xi - 20].max() < 0.02
+        assert out.max() <= 190 / 255 + 1e-6
+    finally:
+        for o in (comp, mo, f):
+            o.release()
+
+
+def test_the_crosshair_scales_with_the_window_and_goes_through_a_blend(ctx, cache):
+    for size, blend in (((640, 400), False), ((CW, CH), True), ((1280, 720), False)):
+        st, comp, mo, f, frames = cross_env(ctx, cache, size, blend=blend)
+        try:
+            oc(st, "begin", model="model:box")
+            oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.0)
+            out, mode = frames(60)
+            assert mode == ("mapped" if blend else "direct")
+            wx, wy = 400.0 * size[0] / CW, 300.0 * size[1] / CH
+            cx, cy = arms(out, wx, wy)
+            assert abs(cx - wx) < 0.15 and abs(cy - wy) < 0.15, (size, cx, cy)
+        finally:
+            for o in (comp, mo, f):
+                o.release()
+
+
+def test_the_show_is_dimmed_behind_the_crosshair_and_never_brighter_than_190(ctx, cache):
+    st, comp, mo, f, frames = cross_env(ctx, cache, clip="white")
+    try:
+        assert frames(5)[0].min() > 0.98
+        oc(st, "begin", model="model:box")
+        oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.0)
+        oc(st, "point_add", p=[0.5, 0, 0], x=700.0, y=500.0)
+        out, _ = frames(60)
+        assert abs(out[50, 50].max() - 0.15) < 0.02, "85 % black over the show, so the object is seen by the room's light"
+        assert out.max() <= 190 / 255 + 1e-6 and out.max() > 0.7
+    finally:
+        for o in (comp, mo, f):
+            o.release()
+
+
+def test_other_points_are_numbered_dots_and_unused_landmarks_hollow_ones(ctx, cache):
+    st, comp, mo, f, frames = cross_env(ctx, cache)
+    try:
+        marks = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+        st.objcal.points_of = lambda model: dict(points=marks, landmarks=3)
+        oc(st, "begin", model="model:box")
+        oc(st, "point_add", vertex=0, x=300.0, y=300.0)
+        oc(st, "point_add", p=[0.2, 0.2, 0.2], x=600.0, y=400.0)
+        oc(st, "point_select", i=1)
+        s = st.objcal.session                                  # as if a fit had been found: the landmarks get ghosts
+        s.fit = dict(p=[100.0, 0, 0, 900.0, 0, 100.0, 0, 200.0, 0, 0, 0, 1.0], fit="lens", rms=0.0, warnings=[],
+                     loo=dict(median=0.0, max=0.0, each=[]), lens=None, residuals=[], t=[0, 0, 1], fits={})
+        s.solved = s.gen
+        assert st.objcal.aid()["ghosts"] == [[1000.0, 200.0], [900.0, 300.0]]
+        out, _ = frames(60)
+        assert out[300, 300].max() > 0.4, "a filled dot on the point that is not selected"
+        assert out[300, 300 + 20].max() < 0.02, "and no cross arms on it"
+        number = out[300 - 20:300 - 5, 300 + 5:300 + 16].max(-1) > 0.3
+        assert 5 <= number.sum() <= 40, "its number beside it"
+        assert out[400, 600 + 20].max() > 0.3, "the cross is on the selected one"
+        for gx, gy in ((1000, 200), (900, 300)):
+            assert out[gy, gx].max() < 0.02 and out[gy, gx + 5].max() > 0.2 and out[gy - 5, gx].max() > 0.2, "a hollow dot"
+        assert out.max() <= 190 / 255 + 1e-6
+    finally:
+        for o in (comp, mo, f):
+            o.release()
+
+
+def test_the_crosshair_is_never_in_the_program_picture(ctx, cache):
+    st, comp, mo, f, frames = cross_env(ctx, cache, clip="patw")
+    rec = window(ctx, (OW, OH))
+    try:
+        clean = None
+        frames(3)
+        draw_fn, size = comp.final_output
+        draw_fn(rec, size)
+        clean = rd(rec)
+        oc(st, "begin", model="model:box")
+        oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.5)
+        out, _ = frames(60)
+        assert out[300, 420].max() > 0.3                         # the window has it...
+        draw_fn, size = comp.final_output
+        draw_fn(rec, size)
+        assert np.array_equal(rd(rec), clean), "...the recording and the preview do not"
+    finally:
+        for o in (comp, mo, f, rec):
+            o.release()
+
+
+def test_the_crosshair_fades_goes_with_the_session_and_blackout_hides_it(ctx, cache):
+    st, comp, mo, f, frames = cross_env(ctx, cache)
+    try:
+        oc(st, "begin", model="model:box")
+        oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.5)
+        first = frames(1)[0][300, 420].max()
+        mid = frames(12)[0][300, 420].max()
+        full = frames(40)[0][300, 420].max()
+        assert first < 0.1 and 0.1 < mid < full - 0.1 and full > 0.6, "it fades in"
+        st.dark = True                                            # BLACKOUT: nothing on the wall, the aid included
+        assert frames(40)[0].max() == 0.0
+        st.dark = False
+        assert frames(40)[0][300, 420].max() > 0.6
+        oc(st, "cancel")
+        assert 0.0 < frames(8)[0][300, 420].max() < full          # on its way out, still in its place
+        fade = O.AID_FADE_S["cross"] + O.AID_HOLD_S
+        assert frames(int(fade * 60) + 2)[0].max() == 0.0, "gone within the fade time"
+    finally:
+        for o in (comp, mo, f):
+            o.release()
+
+
+def test_the_crosshair_cannot_flash_however_fast_sessions_start_and_stop(ctx, lcache):
+    st = O.MappingStore(None, program_size=(LW, LH))
+    st.attach_output(None, (MW, MH))
+    comp = Compositor(ctx, lcache, size=(LW, LH), **R.EXACT)
+    mo = MappingOutput(ctx, st, program_size=(LW, LH))
+    f = window(ctx, (MW, MH))
+    out = []
+    try:
+        for i in range(int(4 * FPS)):
+            if i % 2:
+                oc(st, "begin", model="model:box")
+                oc(st, "point_add", p=[0, 0, 0], x=float(10 + i % 70), y=30.0)
+            elif st.objcal.session is not None:
+                oc(st, "cancel")
+            mo.render(comp, R.lp(R.plain("white")), f, MW, MH, 1 / FPS)
+            out.append(rd(f))
+    finally:
+        for o in (comp, mo, f):
+            o.release()
+    assert R.flashes_ok(np.stack(out))
+
+
+def test_a_second_window_shows_the_crosshair_only_on_its_own_output(ctx, cache):
+    """OutputView (another projector's window): the session names its output."""
+    from stage.mapping.output_pass import OutputView
+    st = O.MappingStore(None, program_size=(PW, PH))
+    st.attach_window(0, (CW, CH))
+    st.attach_window(1, (CW, CH))
+    owner = MappingOutput(ctx, st, program_size=(PW, PH))
+    view = OutputView(ctx, st, owner.program_tex, (PW, PH), index=1)
+    f = window(ctx, (CW, CH))
+    try:
+        oc(st, "begin", model="model:box", output=1)
+        oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.5)
+        for _ in range(60):
+            view.draw(f, CW, CH, 1 / 60)
+        assert rd(f)[300, 420].max() > 0.3
+        oc(st, "begin", model="model:box", output=0)
+        oc(st, "point_add", p=[0, 0, 0], x=400.0, y=300.5)
+        for _ in range(60):
+            view.draw(f, CW, CH, 1 / 60)
+        assert rd(f).max() < 0.02
+    finally:
+        for o in (owner, view, f):
+            o.release()

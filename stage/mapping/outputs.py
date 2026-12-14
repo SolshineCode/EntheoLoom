@@ -46,7 +46,7 @@ PUBLISH_EVERY = 0.1                    # the editor's JSON (GET /api/mapping) is
 MAX_FILE_BYTES = 2 * 1024 * 1024
 EDGE_DEFAULT = dict(width=0.0, gamma=2.2, lift=0.0)
 BLEND_POWER = 2.0                      # the S-curve's exponent (fixed)
-AID_FADE_S = dict(grid=0.25, outline=0.25, black=0.5, white=1.0)
+AID_FADE_S = dict(grid=0.25, outline=0.25, black=0.5, white=1.0, cross=0.25)
 AID_HOLD_S = 0.2
 
 
@@ -115,7 +115,7 @@ class AidFader:
 
 class Aids:
     """The faders of every aid, driven from the store's switches (render thread)."""
-    NAMES = ("grid", "outline", "black", "white")
+    NAMES = ("grid", "outline", "black", "white", "cross")
 
     def __init__(self):
         self.f = {n: AidFader(AID_FADE_S[n]) for n in self.NAMES}
@@ -125,6 +125,7 @@ class Aids:
         self.f["outline"].set(switches.get("outline"))
         self.f["black"].set(switches.get("pattern") == "black")
         self.f["white"].set(switches.get("pattern") == "white")
+        self.f["cross"].set(switches.get("cross"))            # an object calibration's crosshairs (output_pass)
         return {n: f.step(dt) for n, f in self.f.items()}
 
     def levels(self):
@@ -268,6 +269,7 @@ class MappingStore:
         self.window = None                              # (w, h) of the window showing the active output
         self.windows = {}                               # several windows: window k -> its (w, h) (it shows output k)
         self.render_mode = "direct"                     # set by the GL side each frame: direct | mapped | fallback
+        self.dark = False                               # the engine's BLACKOUT is on: the crosshair aid goes dark too
         self.can_save, self.backup_first, self.status = True, False, "empty"
         self.outputs = []
         self.active = 0
