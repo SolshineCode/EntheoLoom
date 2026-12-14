@@ -307,6 +307,15 @@ case letters, digits, `-` and `_`.
    - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
      Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
      fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
+   - **Exploring inside a fly-through** (the last three controls): fly glide (the time the camera takes to follow lane,
+     look, roll, fov, reach, along and fly speed: 0 at once, 1 about three seconds, eased in and out, and it banks into
+     a sideways move, so a knob thrown over is a smooth turn), reach (how far lane x and lane y go: 1 stays in the
+     clear middle, up to 4 takes the camera out of it, into a side chamber or right up to a far wall; nothing stops it
+     at a wall, so go where there is an opening) and along (moves the camera further along the model: with fly speed 0
+     you stop at a detail and place yourself by hand). To go into a detail: turn fly glide up to about 0.7, slow fly
+     speed down, turn look x towards the side, then push lane x over with reach above 1. The preset buttons **Fly: along
+     the left wall**, **Fly: along the right wall**, **Fly: low over the floor**, **Fly: into the left side**, **Fly:
+     into the right side** and **Fly: back to the middle** do those moves in one tap.
    - **Close flight** (the last seven controls; the model stays an object and the camera comes to it): close (brings
      the camera from its usual place down to just above the surface), aim x and aim y (the spot it flies to and looks
      at, across and up the model: a face, a crown), graze (lays the view over so you look along the surface instead

@@ -272,6 +272,57 @@ def close_view(points, turn, tilt, size, roll, aim_x, aim_y, close, graze=0.0, m
     return mv.astype(np.float32), max(near, 1.0e-3)
 
 
+FLY_REACH_MAX = 4.0         # `reach`: lane +-1 goes at most this many corridor half widths (x FLY_LANE) from its middle
+FLY_BANK_PER_SPEED = 0.25   # radians of bank per corridor half width a second of sideways lane
+
+
+def fly_glide_step(state, target, dt, glide):
+    """One frame of the fly-through camera's glide. `target` is (lane_x, lane_y, look_x, look_y, roll, fov, along,
+    reach) as the controls stand; `state` a dict this function keeps between frames (empty at first), `dt` the seconds
+    since the last frame, `glide` 0..1 (`fly_glide`). Returns those eight eased towards the target with the close
+    flight's critically damped spring (glide_step: 90 % of a change in glide x GLIDE_SECONDS, no jump, no overshoot,
+    the same path at any frame rate; the roll (-1..1) and the place along (0..1) wrap and go the short way round) and,
+    ninth, the bank in radians to add to the roll: into a sideways move of the lane, with its own inertia. `glide` 0
+    follows at once and never banks, so the camera is then exactly the old one. A first frame, or one after
+    GLIDE_RESTART seconds, starts on the target. Values that have arrived are exactly the target."""
+    g = np.array([float(t) for t in target], np.float64)
+    T = min(max(float(glide), 0.0), 1.0) * GLIDE_SECONDS
+    if "x" not in state or len(state["x"]) != len(g) or T <= 0.0 or not 0.0 <= dt <= GLIDE_RESTART:
+        state["x"], state["v"], state["bank"] = g, np.zeros(len(g)), 0.0
+        return (*g.tolist(), 0.0)
+    w = 3.89 / T
+    x, v = state["x"], state["v"]
+    e = x - g
+    e[4] = (e[4] + 1.0) % 2.0 - 1.0                               # the roll: -1 and 1 are the same bank
+    e[6] = (e[6] + 0.5) % 1.0 - 0.5                               # along: 0 and 1 are the same place
+    k = (v + w * e) * dt
+    decay = math.exp(-w * dt)
+    e, v = (e + k) * decay, (v - w * k) * decay
+    if np.abs(e).max() < 1.0e-5 and np.abs(v).max() < 1.0e-4:
+        x, v = g, np.zeros(len(g))
+    else:
+        x = g + e
+        x[4] = (x[4] + 1.0) % 2.0 - 1.0
+        x[6] = x[6] % 1.0
+    lim = math.radians(BANK_MAX_DEG)
+    want = lim * math.tanh(FLY_BANK_PER_SPEED * v[0] * max(x[7], 1.0) / lim)
+    bank = want + (state["bank"] - want) * math.exp(-dt / BANK_SECONDS)
+    bank = 0.0 if abs(bank) < 1.0e-6 and want == 0.0 else bank
+    state["x"], state["v"], state["bank"] = x, v, bank
+    return (*x.tolist(), bank)
+
+
+def fly_speed_step(speed, target, dt, glide):
+    """The flight's speed after `dt` more seconds: eased towards `target` (the `fly_speed` control), 90 % of a change
+    in glide x GLIDE_SECONDS, the same at any frame rate. `speed` None (a first frame) or `glide` 0: the target."""
+    T = min(max(float(glide), 0.0), 1.0) * GLIDE_SECONDS
+    target = float(target)
+    if speed is None or T <= 0.0 or not 0.0 <= dt <= GLIDE_RESTART:
+        return target
+    v = target + (float(speed) - target) * math.exp(-2.3026 * dt / T)
+    return target if abs(v - target) < 1.0e-4 else v
+
+
 def fly_frac(pos):
     """The position along the segment, in [0, 1): whole lengths are the same picture, so the flight loops."""
     f = float(pos) % 1.0
@@ -391,28 +442,34 @@ def fly_section(lo, hi, corridor, coord):
     return centre, half
 
 
-def fly_clear(axis, centre, half, lane_x, lane_y):
-    """How far the camera is from the nearest edge of the section it moves across."""
+def _reach(reach):
+    return min(max(float(reach), 1.0), FLY_REACH_MAX)
+
+
+def fly_clear(axis, centre, half, lane_x, lane_y, reach=1.0):
+    """How far the camera is from the nearest edge of the section it moves across; 0 once `reach` has taken it out of
+    that section (nothing is known to be clear there)."""
     b, fwd, right, up = _fly_frame(axis)
     he = np.abs(b) @ np.asarray(half, np.float64)
     hr, hu = float(np.abs(right) @ he), float(np.abs(up) @ he)
-    lx = min(abs(float(lane_x)), 1.0) * FLY_LANE
-    ly = min(abs(float(lane_y)), 1.0) * FLY_LANE
-    return min(hr * (1.0 - lx), hu * (1.0 - ly))
+    lx = min(abs(float(lane_x)), 1.0) * FLY_LANE * _reach(reach)
+    ly = min(abs(float(lane_y)), 1.0) * FLY_LANE * _reach(reach)
+    return max(min(hr * (1.0 - lx), hu * (1.0 - ly)), 0.0)
 
 
-def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll):
+def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll, reach=1.0):
     """The view matrix (4 x 4) of the camera inside the model, in the travel frame (+Y is the way it flies).
     `centre` and `half` (model axes) are the middle and half size of the section the camera moves across (see
     fly_section); lane_x / lane_y (-1..1) put the camera across it, 0.9 of the half size at +-1; look_x / look_y steer
-    (60 degrees at 1) and roll (-1..1) banks half a turn either way."""
+    (60 degrees at 1) and roll (-1..1) banks half a turn either way. `reach` (1..FLY_REACH_MAX) multiplies how far the
+    lane goes: past 1 the camera leaves the section (into a side chamber, or through a wall where there is none)."""
     b, fwd, right, up = _fly_frame(axis)
     he = np.abs(b) @ np.asarray(half, np.float64)                  # half size of the section in the travel frame
     mid = b @ np.asarray(centre, np.float64)
     mid[1] = 0.0                                                   # the camera stays at the start of the way
     base = np.array([right, up, -fwd])
-    lx = min(max(float(lane_x), -1.0), 1.0) * FLY_LANE
-    ly = min(max(float(lane_y), -1.0), 1.0) * FLY_LANE
+    lx = min(max(float(lane_x), -1.0), 1.0) * FLY_LANE * _reach(reach)
+    ly = min(max(float(lane_y), -1.0), 1.0) * FLY_LANE * _reach(reach)
     pos = mid + right * lx * float(np.abs(right) @ he) + up * ly * float(np.abs(up) @ he)
     rot = (_turn("z", float(roll) * math.pi) @ _turn("x", -float(look_y) * FLY_YAW)
            @ _turn("y", float(look_x) * FLY_YAW) @ base)
@@ -989,9 +1046,22 @@ class Models:
             notes.append("fly: no open corridor along that axis (the model is solid across): the camera starts at the middle of its box")
         centre, half = fly_section(lo, hi, corridor, coord)
         sway = wobble_angle / WOBBLE_MAX * FLY_SWAY
-        lane_x, lane_y = vals.get("lane_x", 0.0) + sway, vals.get("lane_y", 0.0)
-        look_x, look_y = vals.get("look_x", 0.0), vals.get("look_y", 0.0)
-        fov = fly_fov(vals.get("fov", 0.5))
+        key = (cid, cell, "fly")                                     # this cell's camera inside the model: its glide
+        st = self._cams.get(key)
+        if st is None:
+            if len(self._cams) >= 256:
+                del self._cams[min(self._cams, key=lambda k: self._cams[k]["t"] or 0.0)]
+            st = self._cams[key] = dict(glide={}, mem={}, t=None)
+        now = self._clock()
+        dt = GLIDE_RESTART + 1.0 if st["t"] is None else now - st["t"]
+        st["t"] = now
+        lane_x, lane_y, look_x, look_y, roll, fov_v, along, reach, bank = fly_glide_step(
+            st["glide"], (vals.get("lane_x", 0.0), vals.get("lane_y", 0.0), vals.get("look_x", 0.0), vals.get("look_y", 0.0),
+                          vals.get("roll", 0.0), vals.get("fov", 0.5), vals.get("along", 0.0) % 1.0, vals.get("reach", 1.0)),
+            dt, vals.get("fly_glide", 0.0))
+        lane_x, roll = lane_x + sway, roll + bank / math.pi
+        st["at"] = fly_frac(fly_pos + along)                         # where in the segment it is (stats()["flying"])
+        fov = fly_fov(fov_v)
         aspect = size[0] / float(size[1])
         t = math.tan(fov / 2.0)
         delta = math.atan(math.hypot(t * aspect, t))                  # the corner of the view, off its axis
@@ -1006,15 +1076,15 @@ class Models:
             self.notes[(cid, cell)] = tuple(notes)
         else:
             self.notes.pop((cid, cell), None)
-        mv = fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, vals.get("roll", 0.0))
+        mv = fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll, reach)
         radius = float(np.linalg.norm(ext)) / 2.0
-        near = fly_near(fly_clear(axis, centre, half, lane_x, lane_y), math.cos(delta), plan.length, radius,
+        near = fly_near(fly_clear(axis, centre, half, lane_x, lane_y, reach), math.cos(delta), plan.length, radius,
                         float(min(cross)) if min(cross) > 0 else None)
         proj = perspective(aspect, near, plan.far + lateral + 2.0 * near, fov)
         ydir = mv[:3, :3] @ np.array([0.0, 1.0, 0.0])
         prog["fly_b"].write(fly_basis(axis).T.astype(np.float32).tobytes())
         self._uni(prog, "fly_len", float(plan.length))
-        self._uni(prog, "fly_off", float(fly_frac(fly_pos)))
+        self._uni(prog, "fly_off", float(st["at"]))
         self._uni(prog, "fly_k0", int(plan.k0))
         self._uni(prog, "fly_y0", float(lo[coord]))
         self._uni(prog, "fly_ylen", float(max(ext[coord], 1.0e-6)))
@@ -1090,6 +1160,8 @@ class Models:
                     triangles=sum(e["n"] // 3 for e in self._gpu.values()),
                     textures=sum(1 for e in self._gpu.values() if e.get("tex") is not None),
                     texture_bytes=self.texture_bytes(),
+                    flying=[dict(clip_id=k[0], at=round(c["at"], 4)) for k, c in self._cams.items()   # drawn in the last second
+                            if len(k) == 3 and c.get("at") is not None and c["t"] is not None and 0.0 <= self._clock() - c["t"] < 1.0],
                     issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()]
                     + [dict(clip_id=k, reason=r) for k, e in self._gpu.items() if e.get("vao") is not None for r in e.get("notes") or ()]
                     + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)])

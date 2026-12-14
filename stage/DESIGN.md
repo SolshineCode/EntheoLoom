@@ -2004,6 +2004,12 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   sideways looks). The near plane is computed from the camera's clearance to the corridor wall. Heavy models: copies
   are cut before repeats go below 3 (with fewer than 3, none is kept behind the camera); the cut is listed in
   `Models.stats()['issues']`.
+- **Exploring (2026-12-14)**: three controls appended after `orbit`, neutral by default. `fly_glide` (0..1, 0): per cell
+  `models.fly_glide_step` eases lane, look, roll, fov, `along` and `reach` with the close flight's critically damped
+  spring (roll and along wrap, short way round) and adds a bank from the lane's sideways speed; the compositor eases
+  the integrated speed with `fly_speed_step`. `reach` (1..4, 1) multiplies the lane's travel past the corridor's
+  edge (no collision test; the near plane drops to its floor outside the corridor). `along` (0..1, wraps) is added
+  to `fly_pos`. `Models.stats()['flying']` lists `at`, the place in the segment, for cells drawn in the last second.
 - **Open corridor and emissive**: on the loader thread each model gets `meshes.find_corridor` per axis (cached per
   entry, recomputed on hot reload): the largest clear axis-aligned rectangle through the clear cell nearest the
   centre. Lane 0,0 is its centre, +-1 its edges x 0.9. Nothing clear: the box middle is used and an issue is noted.

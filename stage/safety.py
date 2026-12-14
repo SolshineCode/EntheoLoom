@@ -339,6 +339,11 @@ class Health:
                        budget_mb=round(num(cache.get("budget")) / mb, 1)),
             flash_limit=dict(engaged=bool(fl.get("engaged", False)), engaged_s=round(num(fl.get("engaged_s")), 2)),
             uptime_s=round(max(0.0, t - self._t0), 1), live_sources=live)
+        models = comp.get("models") if isinstance(comp.get("models"), dict) else {}
+        flying = [dict(clip_id=str(f.get("clip_id")), at=round(num(f.get("at")), 4))
+                  for f in (models.get("flying") or []) if isinstance(f, dict)][:8]
+        if flying:                                   # only while a model is flown through: where in its segment the camera is
+            self._built["flying"] = flying
         self._at = t
         self._dog(t, p95)
         return self._built

@@ -538,6 +538,9 @@ class Hub:
             autopilot=bool((live.get("autopilot") or {}).get("on")), master=_fmt(master),
             blackout=bool(sf.get("blackout")), frozen=bool(sf.get("frozen")), warnings=warnings,
             agent_may=s.rights())
+        flying = (live.get("health") or {}).get("flying")
+        if flying:                                   # models being flown through: where in the segment the camera is (0..1)
+            out["flying"] = flying
         if palette:
             out["palette"] = self.palette(s)
         return out
@@ -587,6 +590,8 @@ class Hub:
         if pal:
             L.append("palette: " + " ".join(f"{c['hex']} {c['share']:.0%}" for c in pal["colors"])
                      + f"; brightness {pal['brightness']}, warmth {pal['warmth']}")
+        for f in d.get("flying") or []:
+            L.append(f"flying through {f.get('clip_id')}: at {f.get('at')} of its segment")
         L.append("warnings: " + ("; ".join(d["warnings"]) if d["warnings"] else "none"))
         L.append(f"you may: {d['agent_may']}")
         if detail:

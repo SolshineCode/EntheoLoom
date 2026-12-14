@@ -322,6 +322,9 @@ _MODEL_MEAN = {
     "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
     "orbit": "-1..1 camera round the aimed spot (wraps)",
+    "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
+    "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers)",
+    "along": "0..1 flying: place along the segment, added to the distance flown (wraps)",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):

@@ -206,6 +206,19 @@ GEN_PRESETS = {
                                                                  orbit=0.0, glide=0.6, speed=0.25, wobble=0.0)),
         dict(id="flight_skim_round", label="Skim round and over", values=dict(fly=0, close=0.95, graze=0.75, cruise=0.3, aim_x=0.0,
                                                                               aim_y=0.0, orbit=0.0, glide=0.6, speed=0.12, wobble=0.0)),
+        # one-tap moves inside a fly-through: each glides (`fly_glide`) and leaves the speed and the axis alone
+        dict(id="fly_wall_left", label="Fly: along the left wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=-1.0, lane_y=0.0,
+                                                                              look_x=0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_wall_right", label="Fly: along the right wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=1.0, lane_y=0.0,
+                                                                                look_x=-0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_floor", label="Fly: low over the floor", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=-1.0,
+                                                                         look_x=0.0, look_y=-0.2, roll=0.0)),
+        dict(id="fly_side_left", label="Fly: into the left side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=-1.0, lane_y=0.0,
+                                                                             look_x=-0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_side_right", label="Fly: into the right side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=1.0, lane_y=0.0,
+                                                                               look_x=0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_middle", label="Fly: back to the middle", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=0.0,
+                                                                          look_x=0.0, look_y=0.0, roll=0.0)),
         dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
                                                                  orbit=0.0, glide=0.6, speed=0.25)),
     ],
@@ -329,7 +342,15 @@ MODEL = dict(label="3D model", params=(
     _p("close", 0, 1, 0.0), _p("aim_x", -1, 1, 0.0), _p("aim_y", -1, 1, 0.0), _p("graze", 0, 1, 0.0),
     # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
     # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
-    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True)))
+    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
+    # Exploring inside a fly-through (appended last, the bank is append-only; all three change nothing at their
+    # defaults). `fly_glide` is the time the camera takes to follow `lane_x`, `lane_y`, `look_x`, `look_y`, `roll`, `fov`,
+    # `along`, `reach` and `fly_speed` (0 at once, as before; 1 three seconds to cover 90 %), eased in and out; it also
+    # banks into a sideways move. `reach` is how far lane +-1 goes, in corridor half widths: 1 stays in the clear
+    # corridor, more takes the camera out of it, into a side chamber or close along a far wall (and through a wall
+    # where there is no opening: nothing stops it). `along` moves the camera that fraction of a segment further on, on
+    # top of the distance flown: with `fly_speed` 0 it is the place in the segment, to stop at a detail (it wraps).
+    _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 
