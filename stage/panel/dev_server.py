@@ -1328,12 +1328,10 @@ class Handler(BaseHTTPRequestHandler):
                 if agent:
                     m.senders.append(dict(path=path, agent=agent, info=said))
                     del m.senders[:-200]
-                if path in ("/api/obs", "/api/obs/open"):
+                if path == "/api/obs":
                     if agent:
-                        raise Reply(403, "the session log belongs to the human: an agent cannot switch it, open it or delete it")
+                        raise Reply(403, "the session log belongs to the human: an agent cannot switch it or delete it")
                     d = json.loads(body.decode())
-                    if path == "/api/obs/open":
-                        return self.js(dict(ok=True))
                     if not isinstance(d, dict) or not d or any(k not in ("on", "thumbs") or not isinstance(v, bool) for k, v in d.items()):
                         raise Reply(400, "expected {on: true | false} and / or {thumbs: true | false}")
                     m.obs.update(d)

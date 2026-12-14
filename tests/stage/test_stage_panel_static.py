@@ -6561,9 +6561,9 @@ def test_browser_session_log_badge_and_setup_card(browser, fresh):
     assert mock.obs["thumbs"] is True
     on.click()
     page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG'", timeout=5000)
-    card.locator('button[data-ui="setup.session_open"]').click()
+    card.locator('button[data-ui="setup.session_copy"]').click()
     page.wait_for_timeout(200)
-    assert mock.hits["/api/obs/open"] == 1
+    assert mock.hits.get("/api/obs/open", 0) == 0
     assert not bad, bad
     page.close()
 

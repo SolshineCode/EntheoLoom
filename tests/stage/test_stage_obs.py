@@ -462,20 +462,6 @@ def test_events_carry_their_time_in_the_recording(tmp_path):
     assert stop["seconds"] == 8.7 and stop["vt"] == pytest.approx(8.75)
 
 
-def test_open_folder_uses_the_opener_and_never_raises(tmp_path):
-    seen = []
-    lg = obs.SessionLog(tmp_path / "s", thread=False, clock=T(), opener=seen.append)
-    assert lg.open_folder() is True and seen == [str(tmp_path / "s")]
-    lg.opener = lambda p: (_ for _ in ()).throw(OSError("no"))
-    assert lg.open_folder() is False
-    lg.close()
-
-
-# ================================================================== the engine: every control change, with who did it
-
-import math  # noqa: E402
-
-
 @pytest.fixture
 def env(tmp_path):
     now = T(1000.0)
@@ -727,7 +713,7 @@ def srv(tmp_path):
     eng = se.Engine(root, tmp_path / "state", analyzer=Analyzer(), clock=Clock(bpm=120.0, now=now), now=now, library=lib)
     eng.now, eng.an = now, eng.analyzer
     eng.opened = []
-    eng.log = obs.SessionLog(tmp_path / "state" / "sessions", clock=now, thread=False, opener=eng.opened.append)
+    eng.log = obs.SessionLog(tmp_path / "state" / "sessions", clock=now, thread=False)
     eng.attach_obs(eng.log)
     (tmp_path / "panel").mkdir()
     server = ss.StageServer(eng, lib, tmp_path / "panel", port=0, token=TOKEN)
@@ -787,17 +773,12 @@ def test_the_human_sees_the_log_and_switches_it_off_and_on(srv):
 
 
 def test_an_agent_cannot_switch_the_log_off_or_open_the_folder(srv):
-    for path, body in (("/api/obs", dict(on=False)), ("/api/obs", dict(thumbs=True)), ("/api/obs/open", {})):
+    for path, body in (("/api/obs", dict(on=False)), ("/api/obs", dict(thumbs=True))):
         st, d = call(srv, path, body, AGENT)
         assert st == 403 and "human" in d["error"]
     assert srv.obs_status()["on"] is True and srv.obs_status()["thumbs"] is False and srv.opened == []
     for method in ("DELETE", "PUT"):                                    # and there is no way to delete a log at all
         assert call(srv, "/api/obs", headers=PANEL, method=method)[0] == 405
-
-
-def test_open_folder_is_the_humans_button(srv):
-    st, d = call(srv, "/api/obs/open", {}, PANEL)
-    assert st == 200 and d["ok"] is True and srv.opened == [str(srv.log.folder)]
 
 
 def test_an_mcp_server_reports_its_own_refusals(srv):
@@ -828,7 +809,6 @@ def test_the_routes_without_a_log(tmp_path):
     try:
         assert call(eng, "/api/obs") == (200, dict(available=False, on=False))
         assert call(eng, "/api/obs", dict(on=True), PANEL)[0] == 409
-        assert call(eng, "/api/obs/open", {}, PANEL)[0] == 409
         assert call(eng, "/api/obs/event", dict(kind="refused", reason="x"), AGENT) == (200, dict(ok=False))
     finally:
         server.stop()
@@ -1125,8 +1105,7 @@ def test_the_mock_stage_shows_the_log_switch_like_the_real_one(mock):
     st, d = get("/api/obs")
     assert st == 200 and d["available"] is True and d["on"] is True
     assert get("/api/obs", dict(on=False), PANEL)[1]["on"] is False
-    assert get("/api/obs", dict(on=True), AGENT)[0] == 403 and get("/api/obs/open", {}, AGENT)[0] == 403
-    assert get("/api/obs/open", {}, PANEL) == (200, dict(ok=True))
+    assert get("/api/obs", dict(on=True), AGENT)[0] == 403
     time.sleep(0.2)                                                    # the mock publishes its packet once a frame
     assert get("/api/live")[1]["obs"] == dict(on=False, dropped=0)
 
@@ -1491,31 +1470,11 @@ def test_the_assistant_is_never_left_busy_by_the_log(env, monkeypatch):
     a.close()
 
 
-def test_open_folder_says_no_when_the_file_manager_cannot_be_started(tmp_path, monkeypatch):
-    lg = obs.SessionLog(tmp_path / "s", thread=False, clock=T())
-    assert lg.open_folder() in (True, False)
-    import subprocess
 
-    class P:
-        def __init__(self, *a, **k):
-            raise FileNotFoundError("xdg-open")
-    monkeypatch.setattr(obs, "_WINDOWS", False)
-    monkeypatch.setattr(subprocess, "Popen", P)
-    lg2 = obs.SessionLog(tmp_path / "s2", thread=False, clock=T())
-    assert lg2.open_folder() is False
-    waited = []
 
-    class Q:
-        def __init__(self, *a, **k):
-            pass
-
-        def wait(self, *a, **k):
-            waited.append(1)
-            return 0
-    monkeypatch.setattr(subprocess, "Popen", Q)
-    assert lg2.open_folder() is True
-    for _ in range(100):
-        if waited:
-            break
-        time.sleep(0.01)
-    assert waited                                                      # the child is collected: no zombie is left
+def test_stage_never_opens_windows_for_the_session_log():
+    from pathlib import Path
+    stage = Path(obs.__file__).resolve().parent
+    for name in ("obs.py", "server.py", "panel/setup_log.js"):
+        text = (stage / name).read_text(encoding="utf-8")
+        assert not any(w in text for w in ("startfile", "xdg-open", "explorer", "/api/obs/open")), name

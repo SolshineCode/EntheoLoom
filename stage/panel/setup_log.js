@@ -1,5 +1,6 @@
 // The Setup sheet's Session log card, and what it needs from the server: GET /api/obs (is it on, where is the file, how many
-// lines), POST /api/obs {on} / {thumbs} (the switch) and POST /api/obs/open (open the folder on the computer that runs Stage).
+// lines) and POST /api/obs {on} / {thumbs} (the switch). Where the log is kept is shown as text to copy: the panel never
+// opens windows on the computer that runs Stage.
 // The log is written by Stage (stage/obs.py): who changed what, and what the show looked like. These are routes, not commands:
 // the Assistant and AI agents cannot send them. The LOG badge on the OUTPUT monitor is in status.js.
 import { h, btn } from './ui.js';
@@ -39,7 +40,7 @@ function paint(live) {
     b.textContent = v ? 'On' : 'Off';
     b.disabled = !has;
   }
-  L.open.disabled = !has;
+  L.copy.disabled = !has;
   let t = 'This Stage keeps no session log.';
   if (has) {
     t = onv ? 'Writing ' + (st.file || 'a new file') + ': ' + (st.events || 0) + ' lines, ' + size(st.bytes || 0) + '.' : 'Off: nothing is written.';
@@ -58,15 +59,18 @@ addSetupCard({
     L.on.addEventListener('click', () => send('on', L.on.getAttribute('aria-pressed') !== 'true'));
     L.thumbs = h('button', { type: 'button', class: 'btn toggle setup-switch', 'aria-label': 'Session log pictures', 'aria-pressed': 'false', title: THUMB_TIP, 'data-ui': 'setup.session_thumbs' });
     L.thumbs.addEventListener('click', () => send('thumbs', L.thumbs.getAttribute('aria-pressed') !== 'true'));
-    L.open = btn('Open folder', () => postJson('/api/obs/open', {}).then((d) => { if (!d || d.ok === false) pushNotice('The folder could not be opened.', false); }).catch(() => pushNotice('The folder could not be opened.', false)), '',
-      { 'aria-label': 'Open the session log folder', title: 'Open the folder with the session logs, on the computer that runs Stage.', 'data-ui': 'setup.session_open' });
+    L.copy = btn('Copy folder location', () => {
+      const where = L.status && L.status.folder;
+      if (where && navigator.clipboard) navigator.clipboard.writeText(where).then(() => pushNotice('Copied.', true), () => pushNotice('Copy it from the line below.', false));
+      else pushNotice('Copy it from the line below.', false);
+    }, '', { 'aria-label': 'Copy the session log folder location', title: 'Copy where the session logs are kept.', 'data-ui': 'setup.session_copy' });
     L.note = h('p', { class: 'dim', role: 'status', 'data-ui': 'setup.session_status' });
     asked = -1e9;
     return h('section', { class: 'setup-card', 'aria-label': 'Session log', title: TIP },
       h('h3', { text: 'Session log' }),
       h('div', { class: 'setup-line' }, L.on, h('span', { text: 'Write down every control change and who made it' })),
       h('div', { class: 'setup-line' }, L.thumbs, h('span', { text: 'Pictures: a small picture of the output every 10 seconds' })),
-      h('div', { class: 'setup-line' }, L.open),
+      h('div', { class: 'setup-line' }, L.copy),
       L.note,
       h('p', { class: 'dim', text: 'For looking at a set afterwards and for teaching small models to play. A text file on this computer: nothing is sent anywhere, and it holds no sound, no lyrics, no camera pictures and no passwords. The Assistant and AI agents cannot switch it off or delete it.' }));
   },

@@ -95,7 +95,6 @@ _WORD = re.compile(r"\A[\w./:+#-]{0,80}\Z")
 _HUSH_KEEP = frozenset("cmd path unit mode target status what backend model tool kind via by server version stage adjust type "
                        "op action style phase id clip_id source_id generator look_id to g _as category made_by where".split())
 _HUSH_ACTORS = ("assistant", "mcp", "unknown")
-_WINDOWS = os.name == "nt"
 _AUDIO_KEYS = ("level", "low", "mid", "high", "kick", "snare", "hat", "silence")
 
 
@@ -264,17 +263,6 @@ def compact_grid(struct):
         return dict(layers=[], decks=[])
 
 
-def _open_in_file_manager(path):
-    """Raises when the file manager cannot be started (the caller answers "no")."""
-    if _WINDOWS:
-        os.startfile(path)                                # noqa: S606 (the file manager, on this computer)
-        return
-    import subprocess
-    p = subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    threading.Thread(target=p.wait, name="stage-open-folder", daemon=True).start()   # collect it: no zombie is left
-
-
 # ------------------------------------------------------------------ the log
 
 class SessionLog:
@@ -283,13 +271,12 @@ class SessionLog:
 
     def __init__(self, folder, enabled=True, thumbs=False, clock=time.perf_counter, wall=time.time, queue_max=QUEUE_MAX,
                  file_max=FILE_MAX, total_max=TOTAL_MAX, state_fn=None, grid_fn=None, thumb_fn=None, camera_fn=None,
-                 thread=True, opener=None, info=None):
+                 thread=True, info=None):
         self.folder = Path(folder)
         self._clock, self._wall = clock, wall
         self._t0 = clock()
         self.queue_max, self.file_max, self.total_max = int(queue_max), int(file_max), int(total_max)
         self.state_fn, self.grid_fn, self.thumb_fn, self.camera_fn = state_fn, grid_fn, thumb_fn, camera_fn
-        self.opener = opener or _open_in_file_manager
         self.info = clean(info) if isinstance(info, dict) else {}
         self.pos = (0.0, 0.0, 4.0)                        # (bpm, absolute beat, beats per bar): the engine sets it each frame
         self.hush = False                                 # lyric lines are shared with the AI: its free text is not written
@@ -369,14 +356,6 @@ class SessionLog:
     def brief(self):
         """For the live packet (every frame): is it on, and how many events were lost."""
         return dict(on=self._on, dropped=self._dropped_now())
-
-    def open_folder(self):
-        try:
-            self.folder.mkdir(parents=True, exist_ok=True)
-            self.opener(str(self.folder))
-            return True
-        except Exception:
-            return False
 
     def flush(self, timeout=3.0):
         """Write what waits. With a writer thread: wait for it (bounded). Never raises."""

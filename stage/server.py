@@ -503,10 +503,6 @@ class StageServer:
         except ValueError as ex:
             raise _bad(str(ex)[:200]) from None
 
-    def r_obs_open(self, h, q, body):
-        self._humans_only(h)
-        return self._json(dict(ok=bool(self._obs_log().open_folder())))
-
     def r_obs_event(self, h, q, body):
         """An MCP server tells the log what it refused by itself (those commands never reach `/api/cmd`). Only that
         one kind of line, only from a sender that says it is an agent, every field cut to size."""
@@ -547,7 +543,7 @@ class StageServer:
         return self._json(dict(ok=True))
 
     def _obs_routes(self):
-        return {"/api/obs": ("GET", self.r_obs), "/api/obs/open": ("POST", self.r_obs_open), "/api/obs/event": ("POST", self.r_obs_event)}
+        return {"/api/obs": ("GET", self.r_obs), "/api/obs/event": ("POST", self.r_obs_event)}
 
     def r_library(self, h, q, body):
         text = q.get("text", [""])[0][:200]
