@@ -71,7 +71,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
@@ -465,6 +465,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     raise ValueError(f"slot_skin: {cid!r} is not a clip in the library (a skin is a library loop)")
                 skin = self.slot_clip(rec)
             cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), skin=skin)
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name == "slot_scene":                      # as stage/engine.py: a slot_opts with the model ids (no file check here)
+            ms = c.get("models")
+            ids = [m if str(m).startswith("model:") else "model:" + str(m) for m in (ms or [])] if isinstance(ms, list) or ms is None else ms
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), scene=ids or None)
             for k in ("g", "target", "adjust"):
                 if k in c:
                     cmd[k] = c[k]

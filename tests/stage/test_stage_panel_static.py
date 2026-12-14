@@ -109,7 +109,7 @@ def contract_commands():
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-             "slot_from_model", "slot_skin"}                # "3D model clips"
+             "slot_from_model", "slot_skin", "slot_scene"}  # "3D model clips"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
@@ -5102,7 +5102,9 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     meta = gj(d["port"], "/api/meta")["model"]
     assert page.locator(".p-clip .genbank .ctl[data-path]").count() == len(meta["params"])
     assert "3D MODEL" in page.locator(".p-clip .genbank").inner_text()
-    assert page.locator(".p-clip .gen-presets").count() == 0                  # no factory presets for a model
+    # (2026-12-13: a model now has factory presets, the 3D scene looks: effects.GEN_PRESETS["model"])
+    assert page.locator(".p-clip .gen-presets").count() == 1
+    assert page.locator(".p-clip .gen-presets .gen-pre").count() == len(meta["presets"]) > 0
     n1 = len(mock.log)
     page.locator('.p-clip .ctl[data-path="clip/0/3/0/gen/speed"] input[type=range]').fill("2")
     assert wait_for(lambda: [c for c in sent(mock, "set", n1) if c["path"] == "clip/0/3/0/gen/speed"])
@@ -5183,6 +5185,47 @@ def test_browser_a_3d_model_is_skinned_with_a_library_loop_and_the_skin_taken_of
     n2 = len(mock.log)
     drag_to(card, page.locator(".p-clip .skinrow"))
     assert wait_for(lambda: sent(mock, "slot_skin", n2))
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_3d_model_gets_more_models_in_its_scene_and_loses_them(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator("#browser [role=tab]", has_text="Sources").click()
+    page.locator(".modellist .modelrow").first.wait_for()
+    cell_at(page, 3, 0).click()
+    page.locator('.modelrow[data-model="lattice"]').click()
+    assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
+    row = page.wait_for_selector(".p-clip .scenerow", timeout=8000)
+    assert "alone" in row.inner_text()
+    # the cell is filled, so tapping another model arms it; Add the tapped model puts it into the scene
+    page.locator('.modelrow[data-model="temple"]').click()
+    n0 = len(mock.log)
+    page.locator(".p-clip .scenerow .btn", has_text="Add the tapped model").click()
+    assert wait_for(lambda: sent(mock, "slot_scene", n0))
+    got = sent(mock, "slot_scene", n0)[0]
+    assert (got["deck"], got["layer"], got["column"], got["models"]) == (0, 3, 0, ["temple"])
+    assert wait_for(lambda: slot_of(mock, 3, 0).scene == ["model:temple"])
+    page.wait_for_function("document.querySelector('.p-clip .scenerow').textContent.includes('temple')", timeout=8000)
+    # a drag of a model onto the row adds it too
+    n1 = len(mock.log)
+    drag_to(page.locator('.modelrow[data-model="lattice"]'), page.locator(".p-clip .scenerow"))
+    assert wait_for(lambda: sent(mock, "slot_scene", n1) and sent(mock, "slot_scene", n1)[0]["models"] == ["temple", "lattice"])
+    assert wait_for(lambda: slot_of(mock, 3, 0).scene == ["model:temple", "model:lattice"])
+    page.wait_for_function("document.querySelectorAll('.p-clip .scenerow .scenechip').length === 2", timeout=8000)
+    # the x on a member takes it out
+    n2 = len(mock.log)
+    page.locator(".p-clip .scenerow .scenechip").first.locator(".btn").click()
+    assert wait_for(lambda: sent(mock, "slot_scene", n2) and sent(mock, "slot_scene", n2)[0]["models"] == ["lattice"])
+    assert wait_for(lambda: slot_of(mock, 3, 0).scene == ["model:lattice"])
+    # Clear takes them all off
+    page.wait_for_function("document.querySelectorAll('.p-clip .scenerow .scenechip').length === 1", timeout=8000)
+    n3 = len(mock.log)
+    page.locator(".p-clip .scenerow .btn", has_text="Clear").click()
+    assert wait_for(lambda: sent(mock, "slot_scene", n3) and sent(mock, "slot_scene", n3)[0]["models"] == [])
+    assert wait_for(lambda: slot_of(mock, 3, 0).scene is None)
     assert not bad, bad
     page.close()
 

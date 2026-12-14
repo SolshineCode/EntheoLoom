@@ -54,6 +54,36 @@ FLY_LANE = 0.9                               # lane +-1 puts the camera this fra
 FLY_AHEAD = (1.5, 54.0)                      # segments seen at fog 1 and at fog 0 (added to 1.5, shaped by (1 - fog)^2)
 FLY_YAW = math.radians(60.0)
 FLY_SWAY = 0.4                               # half widths of lane sway at wobble 1
+SCENE_MEMBERS = 4                            # a 3D scene: the cell's model and up to three more (stage.scene_physics)
+SCENE_ASPECT = 16.0 / 9.0                    # x = +-SCENE_ASPECT in a scene's places is the frame's side (scene_physics.ASPECT)
+SCENE_TRIANGLES = 700_000                    # most triangles a scene draws: members past it are left out, with a note
+SCENE_TURN = math.pi * (3.0 - math.sqrt(5.0))   # each member's heading is turned on by the golden angle from the last
+
+
+def scene_parse(scene):
+    """A draw's `scene` {models: [model ids], at: [[x, y, z, radius], ...]} checked: (models, places) or None (no
+    scene, or a malformed one: the plain model is drawn). At most SCENE_MEMBERS; the places are frame half heights
+    (x reaches the sides at +-SCENE_ASPECT) and the radius is the member's `size`; a fifth number is how far the member
+    is dissolved (`scene_phase`: 0 whole, 1 gone; 0 when missing). Places come back as (x, y, z, radius, fade)."""
+    if not isinstance(scene, dict):
+        return None
+    models, at = scene.get("models"), scene.get("at")
+    if not isinstance(models, list) or not isinstance(at, list) or not models or len(models) != len(at):
+        return None
+    if len(models) > SCENE_MEMBERS or any(not isinstance(m, str) for m in models):
+        return None
+    places = []
+    for p in at:
+        if not isinstance(p, (list, tuple)) or len(p) not in (4, 5):
+            return None
+        try:
+            q = tuple(float(v) for v in p)
+        except (TypeError, ValueError):
+            return None
+        if not all(math.isfinite(v) for v in q) or q[3] <= 0.0 or max(abs(v) for v in q) > 10.0:
+            return None
+        places.append(q[:4] + (min(max(q[4], 0.0), 1.0) if len(q) == 5 else 0.0,))
+    return models, places
 
 
 def perspective(aspect, near=0.05, far=50.0, fov=FOV_Y):
@@ -233,6 +263,7 @@ class Models:
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
         self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
         self._aprog = None                       # the see-through shells
+        self._sprog = None                       # a scene's crossing glow: each member's distance
         self._fx = None                          # name -> (program, vertex array) of the full-frame passes
         self._extra = {}                         # size -> dict(aura=(tex, fbo), bloom=[(tex, fbo, size)])
         self._gpu = OrderedDict()                # clip id -> dict(state, mtime, vbo, vao, n, error, t_check, t_fail, fut)
@@ -257,6 +288,8 @@ class Models:
         if self._prog is None:
             self._prog = self._compile("model", _sh.MODEL_VERTEX, _sh.model_fragment(self._sample))
             self._aprog = self._compile("model_aura", _sh.MODEL_VERTEX, _sh.MODEL_AURA_FRAGMENT)
+            self._sprog = self._compile("model_seam_depth", _sh.MODEL_VERTEX, _sh.MODEL_SEAM_DEPTH_FRAGMENT)   # with the rest:
+            # a scene's crossing glow switched on mid-show compiles nothing
             u = self._prog.get("skin_tex", None)
             if u is not None:
                 u.value = SKIN_UNIT
@@ -270,7 +303,8 @@ class Models:
             self._fx = {}
             for name, src in _sh.model_passes().items():
                 prog = self._compile("model_" + name, _sh.VERTEX, src)
-                for uname, unit in (("src", 0), ("clip", 2), ("aux3", 3), ("aux4", 4)):
+                for uname, unit in (("src", 0), ("clip", 2), ("aux3", 3), ("aux4", 4), ("seam0", 0), ("seam1", 1),
+                                    ("seam2", 2), ("seam3", 3)):
                     u = prog.get(uname, None)
                     if u is not None:
                         u.value = unit
@@ -428,7 +462,7 @@ class Models:
         return c, ("ready" if c is not None else "none")
 
     def _drop_gpu(self, e):
-        for k in ("vao", "vao_aura", "vbo", "tex"):
+        for k in ("vao", "vao_aura", "vao_seam", "vbo", "tex"):
             if e.get(k) is not None:
                 e[k].release()
                 e[k] = None
@@ -515,14 +549,18 @@ class Models:
         self._uni(prog, "copies", int(copies))
         self._uni(prog, "shell0", int(shell0))
 
-    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None):
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
         dict(handle, frame, fmt, alpha, shift): a clip to wrap onto the surface (alpha 0 opaque, 1 straight,
         2 premultiplied; shift is the scroll so far, in pictures). With `fly` on (vals) the camera is inside the model
         and flies along it: `fly_pos` is how far (in lengths, only its fraction counts), `turn` the barrel roll and
-        `wobble_angle` sways the lane; see `fly_plan` and `fly_view`."""
+        `wobble_angle` sways the lane; see `fly_plan` and `fly_view`. `scene` (see scene_parse) draws several models
+        into the one picture with a shared depth buffer instead (`_draw_scene`)."""
+        sc = scene_parse(scene) if scene is not None else None
+        if sc is not None:
+            return self._draw_scene(cid, sc, vals, turn, wobble_angle, size, beat, skin, cell)
         e = self._entry(cid)
         if e is None:
             return None
@@ -572,6 +610,171 @@ class Models:
         aura = None if flying else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through
         bloom = self._bloom(vals, beat, size, surf, geo, aura, info) if vals.get("glow", 0.0) > 0.0 else None
         return Pics(surf, geo, aura, bloom, info)
+
+    def _draw_scene(self, cid, sc, vals, turn, wobble_angle, size, beat, skin, cell):
+        """A 3D scene: every member that is ready (loading or broken ones are skipped; `issues` lists the broken) into the
+        one surface and geometry picture with one depth buffer, so members hide and cut through each other where they
+        meet. Each is placed by the plan (x, y, z, radius), faces the scene's heading turned on by SCENE_TURN per member,
+        and shares the bank's look. No fly-through and no copies; the shells (`xray`, `echo`) are drawn for every member.
+        Members past SCENE_TRIANGLES are left out, with a note."""
+        models, places = sc
+        vals = dict(vals, fly=0.0, copies=1, spread=0.0)
+        members, total, notes = [], 0, []
+        for i, (m, p) in enumerate(zip(models, places)):
+            e = self._entry(m)
+            if e is None:
+                continue
+            t = max(e["n"] // 3, 1)
+            if members and total + t > SCENE_TRIANGLES:
+                notes.append(f"scene: {m} left out (the scene would draw more than {SCENE_TRIANGLES:,} triangles)")
+                continue
+            total += t
+            members.append((i, e, p))
+        if notes:
+            self.notes[(cid, cell)] = tuple(notes)
+        else:
+            self.notes.pop((cid, cell), None)
+        if not members:
+            return None
+        _, surf, geo, _, fbo = self._target(size)
+        prog = self._program()
+        aspect = size[0] / float(size[1])
+        proj = perspective(aspect).T.tobytes()
+        tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
+        heading = turn + vals.get("turn", 0.0) * math.pi
+        roll = vals.get("roll", 0.0) * math.pi
+        mvs = []
+        for i, e, (x, y, z, r, _) in members:
+            m = model_view(heading + i * SCENE_TURN, tilt, r, roll)
+            m[0, 3], m[1, 3], m[2, 3] = x * aspect / SCENE_ASPECT, y, -DIST + z
+            mvs.append(m.T.tobytes())
+        self._uni(prog, "fly", 0)
+        self._shape(prog, vals, mvs[0], proj, beat, 1, -1)
+        self._uni(prog, "phase", 0.0)
+        amt = self._bind_skin(prog, vals, skin)
+        fbo.use()
+        fbo.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
+        ctx = self.ctx
+        ctx.enable(moderngl.DEPTH_TEST)
+        try:
+            for (i, e, p), mv in zip(members, mvs):
+                prog["mv"].write(mv)
+                self._uni(prog, "m_fade", p[4])
+                if amt > 0.0:
+                    mp = int(round(vals.get("mapping", 0)))
+                    self._uni(prog, "skin_map", 0 if mp == 3 and not e.get("has_uv") else mp)
+                tex = e.get("tex")
+                self._uni(prog, "has_tex", 1 if tex is not None else 0)
+                if tex is not None:
+                    tex.use(TEX_UNIT)
+                e["vao"].render(moderngl.TRIANGLES, vertices=e["n"])
+        finally:
+            ctx.disable(moderngl.DEPTH_TEST)
+            self._uni(prog, "m_fade", 0.0)                          # a plain model after this is whole
+        aura = self._scene_aura(members, mvs, vals, proj, beat, total, size)
+        if vals.get("scene_glow", 0.0) > 0.0 and len(members) >= 2:
+            aura = self._scene_seam(members, mvs, vals, proj, beat, size, aura)
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom, None)
+
+    def _bind_skin(self, prog, vals, skin):
+        """The skin's uniforms (all but the mapping, which depends on the model): returns its amount (0: none)."""
+        amt = float(vals.get("skin", 0.0)) if skin is not None else 0.0
+        self._uni(prog, "skin_amt", amt)
+        if amt > 0.0:
+            self._uni(prog, "skin_frame", float(skin["frame"]))
+            self._uni(prog, "skin_fmt", int(skin["fmt"]))
+            self._uni(prog, "skin_alpha", int(skin["alpha"]))
+            self._uni(prog, "skin_shift", float(skin["shift"]))
+            self._uni(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
+            skin["handle"].bind(SKIN_UNIT)
+        return amt
+
+    def _scene_aura(self, members, mvs, vals, proj, beat, total, size):
+        """The see-through shells of every member of a scene (as `_aura` for one model)."""
+        xray, echo = vals.get("xray", 0.0) > 0.0, vals.get("echo", 0.0) > 0.0
+        if not (xray or echo):
+            return None
+        tex, fbo = self._aura_target(size)
+        shells = min((1 if xray else 0) + (_sh.MODEL_SHELLS if echo else 0), max(DRAW_TRIANGLES // max(total, 1), 1))
+        self._shape(self._aprog, vals, mvs[0], proj, beat, 1, 0 if xray else 1)
+        fbo.use()
+        fbo.clear(0.0, 0.0, 0.0, 0.0)
+        ctx = self.ctx
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE
+        try:
+            for (_, e, p), mv in zip(members, mvs):
+                self._aprog["mv"].write(mv)
+                self._uni(self._aprog, "m_fade", p[4])
+                e["vao_aura"].render(moderngl.TRIANGLES, vertices=e["n"], instances=shells)
+        finally:
+            self._uni(self._aprog, "m_fade", 0.0)
+            ctx.disable(moderngl.BLEND)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+        return tex
+
+    def _seam_targets(self, size):
+        """[(texture, framebuffer)] x SCENE_MEMBERS at half size: each member's nearest distance (one depth buffer)."""
+        x = self._extra.setdefault(size, {})
+        if "seam" not in x:
+            half = (max(size[0] // 2, 1), max(size[1] // 2, 1))
+            depth = self.ctx.depth_renderbuffer(half)
+            out = []
+            for _ in range(SCENE_MEMBERS):
+                t = self.ctx.texture(half, 1, dtype="f4")
+                t.filter = (moderngl.NEAREST, moderngl.NEAREST)
+                t.repeat_x = t.repeat_y = False
+                out.append((t, self.ctx.framebuffer([t], depth)))
+            x["seam"] = out
+            x["seam_depth"] = depth
+            self.created["model_target"] += 2 * SCENE_MEMBERS + 1
+        return x["seam"]
+
+    def _scene_seam(self, members, mvs, vals, proj, beat, size, aura):
+        """The crossing glow (`scene_glow`): each member's distance at half size, then the line where two members'
+        surfaces meet, added into the shells picture (made here when there are no shells)."""
+        if aura is None:
+            tex, afbo = self._aura_target(size)
+            afbo.use()
+            afbo.clear(0.0, 0.0, 0.0, 0.0)
+            aura = tex
+        else:
+            tex, afbo = self._aura_target(size)
+        sprog = self._sprog
+        self._shape(sprog, vals, mvs[0], proj, beat, 1, -1)
+        self._uni(sprog, "fly", 0)
+        targets = self._seam_targets(size)
+        ctx = self.ctx
+        ctx.enable(moderngl.DEPTH_TEST)
+        try:
+            for k, ((_, e, p), mv) in enumerate(zip(members, mvs)):
+                self._uni(sprog, "m_fade", p[4])
+                if e.get("vao_seam") is None:
+                    e["vao_seam"] = self._vao(sprog, e["vbo"])
+                    self.created["model_buffers"] += 1
+                sprog["mv"].write(mv)
+                t, f = targets[k]
+                f.use()
+                f.clear(1.0e9, 0.0, 0.0, 0.0, depth=1.0)
+                e["vao_seam"].render(moderngl.TRIANGLES, vertices=e["n"])
+        finally:
+            ctx.disable(moderngl.DEPTH_TEST)
+        prog, vao = self._passes()["seam"]
+        for k, (t, _) in enumerate(targets):
+            t.use(k)
+        self._uni(prog, "n_seam", len(members))
+        self._uniforms(prog, vals, ("scene_glow", "hue", "saturation"))
+        self._uni(prog, "mres", (float(size[0]), float(size[1])))
+        afbo.use()
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE
+        try:
+            vao.render(moderngl.TRIANGLES, vertices=3)
+        finally:
+            ctx.disable(moderngl.BLEND)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+        return aura
 
     def _fly(self, cid, cell, e, vals, wobble_angle, size, fly_pos, tris):
         """The fly-through's camera and repeats: (Plan, (fog distance, tan across, tan up, the way in camera space), view
@@ -707,9 +910,11 @@ class Models:
 
     def _release_extra(self, size):
         x = self._extra.pop(size, None) or {}
-        for tex, fbo, *_ in ([x["aura"]] if "aura" in x else []) + x.get("bloom", []):
+        for tex, fbo, *_ in ([x["aura"]] if "aura" in x else []) + x.get("bloom", []) + x.get("seam", []):
             fbo.release()
             tex.release()
+        if x.get("seam_depth") is not None:
+            x["seam_depth"].release()
 
     def release(self):
         for e in self._gpu.values():
@@ -727,7 +932,7 @@ class Models:
             vao.release()
             prog.release()
         self._fx = None
-        for k in ("_prog", "_aprog"):
+        for k in ("_prog", "_aprog", "_sprog"):
             if getattr(self, k) is not None:
                 getattr(self, k).release()
                 setattr(self, k, None)

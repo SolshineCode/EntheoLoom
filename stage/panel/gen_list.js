@@ -114,6 +114,7 @@ export function initGenerators() {
   models.list.addEventListener('dragstart', (e) => { const r = mrow(e); if (!r) return; e.dataTransfer.setData('text/x-stage-model', r.dataset.model); e.dataTransfer.effectAllowed = 'copy'; });
   on('browsertab', (name) => { if (name === 'src') loadModels(); });
   on('structure', paintSkins); on('adjust', paintSkins);
+  on('structure', paintScenes); on('adjust', paintScenes);
   loadModels();
 }
 
@@ -156,6 +157,64 @@ function paintSkins() {             // the Clip panel is not rebuilt for a new s
   }
 }
 
+// A 3D scene: up to three more models share this model's 3D space (slot_scene), passing through each other (the
+// default) or bouncing. Tap a model in the 3D models list (the cell is filled, so it waits) and press "Add the tapped model", or drag
+// one onto this row; the x on a member takes it out, Clear takes them all off. The scene_* controls below say how they move.
+const SCENE_MAX = 3;
+const sceneNames = (s) => (Array.isArray(s && s.scene) ? s.scene.map((id) => String(id).replace(/^model:/, '')) : []);
+function sceneRow(s, deck, layer, column) {
+  const send = (names) => cmd({ cmd: 'slot_scene', deck, layer, column, models: names });
+  const current = () => sceneNames(slotView(deck, layer, column) || s);
+  const add = (name) => {
+    const now = current();
+    if (now.length >= SCENE_MAX) { pushNotice('A scene is this model and at most ' + SCENE_MAX + ' more.'); return; }
+    send([...now, name]);
+  };
+  const use = btn('Add the tapped model', () => {
+    const a = S.armed && S.armed.model ? S.armed : null;
+    if (!a) { pushNotice('Tap a model in the 3D models list first, then press this.'); return; }
+    add(a.id);
+    S.armed = null; emit('ui');
+  }, '', { title: 'Put the model you tapped in the 3D models list into this model\'s space.' });
+  const clear = btn('Clear', () => send([]), '', { title: 'Take the other models out: this model is alone again.' });
+  const chips = h('span', { class: 'grow scenechips' });
+  const row = h('div', { class: 'scenerow', 'data-ui': 'clippanel.scene', 'data-d': deck, 'data-l': layer, 'data-c': column,
+    title: 'Scene: up to ' + SCENE_MAX + ' more 3D models in this model\'s space. They bounce off each other and the frame, kicks push them; scene bounce 0 lets them pass through each other.' },
+  h('span', { class: 'clabel', text: 'Scene' }), chips, use, clear);
+  paintScene(row, sceneNames(s));
+  row.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-model')) { e.preventDefault(); row.classList.add('over'); } });
+  row.addEventListener('dragleave', () => row.classList.remove('over'));
+  row.addEventListener('drop', (e) => {
+    row.classList.remove('over');
+    const name = e.dataTransfer && e.dataTransfer.getData('text/x-stage-model');
+    if (!name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    add(name);
+  });
+  return row;
+}
+function paintScene(row, names) {
+  const chips = row.querySelector('.scenechips');
+  const d = Number(row.dataset.d), l = Number(row.dataset.l), c = Number(row.dataset.c);
+  if (chips) {
+    chips.replaceChildren(...(names.length ? names.map((n, i) => h('span', { class: 'scenechip', title: n },
+      h('b', { text: n }), btn('x', () => cmd({ cmd: 'slot_scene', deck: d, layer: l, column: c, models: names.filter((_, j) => j !== i) }),
+        '', { title: 'Take ' + n + ' out of the scene.', 'aria-label': 'Take ' + n + ' out of the scene' })))
+      : [h('span', { class: 'dim', text: 'alone (no other models)' })]));
+  }
+  const clear = [...row.querySelectorAll(':scope > .btn')].find((b) => b.textContent === 'Clear');
+  if (clear) clear.disabled = !names.length;
+  const use = [...row.querySelectorAll(':scope > .btn')].find((b) => b.textContent === 'Add the tapped model');
+  if (use) use.disabled = names.length >= SCENE_MAX;
+}
+function paintScenes() {            // as paintSkins: each scene row reads its cell again
+  for (const row of document.querySelectorAll('.scenerow')) {
+    const s = slotView(Number(row.dataset.d), Number(row.dataset.l), Number(row.dataset.c));
+    paintScene(row, sceneNames(s));
+  }
+}
+
 // The Clip panel's GENERATOR section for a generator slot (null for a clip).
 export function genSection(target, s) {
   const model = isModelId(s.clip.id);
@@ -190,8 +249,10 @@ export function genSection(target, s) {
     : null;
 
   const skin = model && hasCell ? skinRow(s, deck, layer, column) : null;
+  const scene = model && hasCell ? sceneRow(s, deck, layer, column) : null;
   return h('div', { class: 'genbank' },
     skin,
+    scene,
     h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
     actions,
     presets,

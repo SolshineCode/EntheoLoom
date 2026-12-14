@@ -1224,9 +1224,12 @@ class Compositor:
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
+            scene = d.get("scene") if _models.scene_parse(d.get("scene")) is not None else None
+            if scene is not None:                     # a 3D scene: no fly-through, no copies (DESIGN.md "3D scenes")
+                vals = dict(vals, fly=0.0, copies=1, spread=0.0)
             pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
-                                     cell=(fs["name"], uid))
+                                     cell=(fs["name"], uid), scene=scene)
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)

@@ -180,8 +180,25 @@ GENERATORS = {
     "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
 }
 
-# Curated factory presets for procedural scenes (name -> list of {id, label, values}).
+# Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks
+# (values of the scene controls and a few looks; they only move models when the cell has a scene).
 GEN_PRESETS = {
+    "model": [
+        dict(id="scene_drift_through", label="Drift through", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.4,
+                                                                          scene_phase=0.0, scene_glow=0.0)),
+        dict(id="scene_phase_in_turn", label="Phase in turn", values=dict(scene_bounce=0.0, scene_drift=0.25, scene_kick=0.3,
+                                                                          scene_phase=1.0, scene_glow=0.0)),
+        dict(id="scene_crossing_light", label="Crossing light", values=dict(scene_bounce=0.0, scene_drift=0.35, scene_kick=0.4,
+                                                                            scene_phase=0.0, scene_glow=0.7, glow=0.4)),
+        dict(id="scene_ghosts", label="Ghosts", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.3, scene_phase=0.6,
+                                                            scene_glow=0.5, xray=0.4)),
+        dict(id="scene_kick_scatter", label="Kick scatter", values=dict(scene_bounce=0.0, scene_drift=0.15, scene_kick=1.0,
+                                                                        scene_phase=0.0)),
+        dict(id="scene_sometimes_bump", label="Sometimes bump", values=dict(scene_bounce=0.3, scene_drift=0.4, scene_kick=0.5,
+                                                                            scene_phase=0.0)),
+        dict(id="scene_bumper_cars", label="Bumper cars", values=dict(scene_bounce=1.0, scene_drift=0.5, scene_kick=0.6,
+                                                                      scene_phase=0.0)),
+    ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
         dict(id="crystal_spire", label="Crystal Spire", values=dict(zoom=1.45, tilt=0.22, spin=0.15, twist=0.65, speed=0.75, detail=0.85, layers=7, color=0.52, kaleido=6, mirror=0, echo=0.4, shockwave=0.12, prism=0.35)),
@@ -279,7 +296,19 @@ MODEL = dict(label="3D model", params=(
     # heading about the upright axis, -1..1 = -180..180 degrees (wraps), added to the spin (with `speed` 0 it holds the
     # object at that heading); `roll` (above) banks the object about the view axis, 180 degrees at 1, clockwise. The
     # order is heading, then `tilt`, then `roll`, so tilt and roll are screen-relative. In fly mode `turn` does nothing.
-    _p("turn", -1, 1, 0.0, wrap=True)))
+    _p("turn", -1, 1, 0.0, wrap=True),
+    # 3D scenes (DESIGN.md "3D scenes", 2026-12-13): with the slot option `scene` (up to three more models) the models
+    # share one 3D space, as spheres that drift (`scene_drift`, up to a frame half height per beat), bounce off the frame's
+    # walls, pass through each other or bounce off each other (`scene_bounce`: the share of meetings that bounce, chosen
+    # per meeting from the seed; 0, the default, always passes through) and are pushed by each kick (`scene_kick`). They
+    # do nothing without a scene. Appended after `turn` (the bank is append-only).
+    _p("scene_bounce", 0, 1, 0.0), _p("scene_kick", 0, 1, 0.5), _p("scene_drift", 0, 1, 0.3),
+    # `scene_glow` (off by default): a line of light where two members' surfaces cross (each member's depth drawn again
+    # at half size; costs about 1.5 ms of GPU at four museum scans, nothing when off).
+    _p("scene_glow", 0, 1, 0.0),
+    # `scene_phase` (off by default): the members dissolve and come back in turn, one every 8 beats / members (a function
+    # of the beat, so it loops in 8 beats); how far each goes. Drive it (sound, LFO, MIDI) to phase them with the music.
+    _p("scene_phase", 0, 1, 0.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 
@@ -337,5 +366,6 @@ def meta():
                 generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
                                     presets=list(GEN_PRESETS.get(k, ())))
                             for k, v in GENERATORS.items()},
-                model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"])),
+                model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"]),
+                           presets=list(GEN_PRESETS.get(MODEL_BANK, ()))),
                 effect_targets=["comp", "layer/<i>", "clip/<deck>/<layer>/<column>"])

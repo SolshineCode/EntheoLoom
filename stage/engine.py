@@ -236,6 +236,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_model_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_skin":
             cmd = self._resolve_skin_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_scene":
+            cmd = self._resolve_scene_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -358,6 +360,52 @@ class Engine(TimelineMixin, LooksMixin):
             return cmd
         except Exception:
             return c
+
+    def _scene_ids(self, c):
+        """The model ids of a `slot_scene` command's `models` (names or ids), checked: (ids, None) or (None, reason).
+        An empty list or null is ([], None): the scene comes off."""
+        from .meshes import model_name, path_of
+        from .model import SCENE_MAX
+        ms = c.get("models")
+        if ms is None:
+            return [], None
+        if not isinstance(ms, (list, tuple)):
+            return None, "models is a list of 3D model names"
+        if len(ms) > SCENE_MAX:
+            return None, f"at most {SCENE_MAX} more models (a scene is the cell's model and at most {SCENE_MAX} more)"
+        ids = []
+        for m in ms:
+            mid = self._model_id_of(dict(model=m))
+            if model_name(mid) is None:
+                return None, "a model name is lower case letters, digits, - and _ (the file name without .glb)"
+            p = path_of(self.models_dir, mid)
+            if p is None or not p.is_file():
+                return None, f"no model {model_name(mid)!r} (no {model_name(mid)}.glb in the models folder)"
+            ids.append(mid)
+        return ids, None
+
+    def _resolve_scene_cmd(self, c):
+        """`slot_scene {deck, layer, column, models}`: up to SCENE_MAX more 3D models (names or ids) that share the
+        cell's 3D space with its own model (an empty list or null takes them off). Each file must exist; checked here
+        (it stats files) and turned into a `slot_opts` with `scene`, so NEXT, undo and saving work as for any clip
+        option. Anything wrong keeps the original command, which the render thread refuses with the reason."""
+        try:
+            ids, why = self._scene_ids(c)
+            if why is not None:
+                return c
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       scene=ids or None, _as="slot_scene")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _cmd_slot_scene(self, cid, c, ts):
+        """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
+        _, why = self._scene_ids(c)
+        raise ValueError(f"slot_scene: {why or 'the models could not be checked'}")
 
     def _cmd_slot_skin(self, cid, c, ts):
         """Only reached when the clip was not a library clip (a good one arrives as slot_opts)."""
@@ -975,8 +1023,9 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name == "own_colors":
                 val = 0
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
-                                      "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap"):
-                continue                                  # the skin and the fly-through are the operator's choice: Randomize leaves them
+                                      "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
+                                      "scene_drift", "scene_glow", "scene_phase"):
+                continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
             elif model and p.name in ("twist", "xray"):
@@ -1830,7 +1879,7 @@ class Engine(TimelineMixin, LooksMixin):
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
-    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "showpilot", "copilot", "copilot_skip",
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",

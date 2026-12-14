@@ -97,6 +97,7 @@ COMMANDS = {
     "slot_from_generator": _e("edit", "put a generator (a picture made with no file: a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
     "slot_from_model": _e("edit", "put a 3D model (a name from MODELS) into a grid cell; its gen/ controls: speed tilt size fill edges rim hue rainbow", "deck layer column model"),
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
+    "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -317,6 +318,7 @@ _MODEL_MEAN = {
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
+    "scene_bounce": "share of meetings that bounce, 0 pass through", "scene_kick": "kick push", "scene_drift": "wander speed", "scene_glow": "light where they cross", "scene_phase": "dissolve in turn",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
@@ -718,6 +720,13 @@ def _field_check(cmd, key, v):
     if cmd == "slot_from_model" and key == "model":
         if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("model must be a name from the MODELS list")
+        return v
+    if cmd == "slot_scene" and key == "models":
+        if v is None:
+            return v
+        if (not isinstance(v, list) or len(v) > _md.SCENE_MAX
+                or any(not isinstance(m, str) or len(m) > 64 or any(ord(ch) < 32 for ch in m) for m in v)):
+            raise _Bad(f"models must be a list of at most {_md.SCENE_MAX} names from the MODELS list")
         return v
     if cmd == "slot_from_source" and key == "source_id":
         if not isinstance(v, str) or not v.startswith("live:") or len(v) > 64 or any(ord(ch) < 32 for ch in v):
@@ -1695,6 +1704,18 @@ class Assistant:
                     from .meshes import clip_dict
                     scratch.apply(dict(cmd="slot_set", deck=c["deck"], layer=c["layer"], column=c["column"],
                                        clip=clip_dict("model:" + name)))
+                except ValueError as ex:
+                    raise _Bad(str(ex)[:160]) from None
+            return
+        if cmd == "slot_scene":                             # models the folder holds now; the copy gets the scene too
+            names = [m[len("model:"):] if m.startswith("model:") else m for m in (c.get("models") or [])]
+            have = {m["name"] for m in self._models()}
+            if any(n not in have for n in names):
+                raise _Bad("not one of the 3D models the program lists now (see MODELS)")
+            if scratch is not None:
+                try:
+                    scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
+                                       scene=["model:" + n for n in names] or None))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return
