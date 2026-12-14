@@ -34,6 +34,7 @@ from . import importer as _imp
 from . import starter_job as _sj
 from entheoloom import starter as _starter
 from . import model as _md
+from . import obs as _obs
 
 log = logging.getLogger("stage.server")
 
@@ -183,6 +184,26 @@ class _HTTPD(ThreadingHTTPServer):
     def server_close(self):
         self._reaper_stop.set()
         super().server_close()
+
+
+def agent_info(text):
+    """What an MCP server said about itself in `X-Agent-Info` (JSON): {server, version, tool, stage, client: {name,
+    version}}, every word cut short and nothing else kept. None when there is none or it is not that."""
+    if not isinstance(text, str) or not text or len(text) > 2048:
+        return None
+    try:
+        d = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(d, dict):
+        return None
+
+    def word(v):
+        return v[:80] if isinstance(v, str) and v else None
+    out = {k: word(d.get(k)) for k in ("server", "version", "tool", "stage") if word(d.get(k))}
+    c = d.get("client")
+    out["client"] = ({k: word(c.get(k)) for k in ("name", "version") if word(c.get(k))} or None) if isinstance(c, dict) else None
+    return out
 
 
 class StageServer:
@@ -421,9 +442,80 @@ class StageServer:
         for c in cmds:
             if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
                 raise _bad("every command must be an object with a text 'cmd'")
-        if h.headers.get("X-Agent"):                     # the MCP server says so: an AI sent these, not a hand
-            return self._json(dict(ok=True, ids=[self.engine.submit(c, source="agent") for c in cmds]))
-        return self._json(dict(ok=True, ids=[self.engine.submit(c) for c in cmds]))
+        source, who = self.sender(h)                     # an MCP server says so itself: an AI sent these, not a hand
+        return self._json(dict(ok=True, ids=[self._submit(c, source, who) for c in cmds]))
+
+    # ---- who is asking (for the session log, stage.obs). What a sender says about itself, never a guess
+    @staticmethod
+    def sender(h):
+        """(source, who) for `engine.submit`: an `X-Agent` header is an AI agent (with what `X-Agent-Info` says of the MCP
+        server, its client and the tool), the panel's pages say `X-Stage-Client: panel`, and anything else that holds the
+        token is unknown (a script, another program)."""
+        if h.headers.get("X-Agent"):
+            return "agent", agent_info(h.headers.get("X-Agent-Info"))
+        if h.headers.get("X-Stage-Client") == "panel":
+            return "panel", None
+        return None, dict(via="http")
+
+    def _submit(self, c, source, who):
+        try:
+            return self.engine.submit(c, source=source, who=who)
+        except TypeError:                                # an engine whose submit takes no `who` (or no `source`)
+            if source == "agent":
+                return self.engine.submit(c, source="agent")
+            return self.engine.submit(c)
+
+    # ---- the session log (stage.obs): the human's switch. These are routes, not commands, so nothing an assistant or
+    # an agent may send reaches them, and a request that says it comes from an agent is refused here too
+    def _obs_log(self):
+        fn = getattr(self.engine, "obs_status", None)
+        if not callable(fn) or getattr(self.engine, "obs", None) is None:
+            raise _Reply(409, "the session log is not available in this run")
+        return self.engine.obs
+
+    @staticmethod
+    def _humans_only(h):
+        if h.headers.get("X-Agent"):
+            raise _Reply(403, "the session log belongs to the human: an agent cannot switch it, open it or delete it")
+
+    def r_obs(self, h, q, body):
+        fn = getattr(self.engine, "obs_status", None)
+        return self._json(fn() if callable(fn) else dict(available=False, on=False))
+
+    def r_obs_set(self, h, q, body):
+        self._humans_only(h)
+        d = self._object_body(body)
+        if not d or any(k not in ("on", "thumbs") for k in d) or any(not isinstance(v, bool) for v in d.values()):
+            raise _bad("expected {on: true | false} and / or {thumbs: true | false}")
+        self._obs_log()
+        try:
+            return self._json(self.engine.set_session_log(on=d.get("on"), thumbs=d.get("thumbs"), who=_obs.actor(*self.sender(h))))
+        except ValueError as ex:
+            raise _bad(str(ex)[:200]) from None
+
+    def r_obs_open(self, h, q, body):
+        self._humans_only(h)
+        return self._json(dict(ok=bool(self._obs_log().open_folder())))
+
+    def r_obs_event(self, h, q, body):
+        """An MCP server tells the log what it refused by itself (those commands never reach `/api/cmd`). Only that
+        one kind of line, only from a sender that says it is an agent, every field cut to size."""
+        if not h.headers.get("X-Agent"):
+            raise _Reply(403, "only an agent's own server reports here")
+        d = self._object_body(body)
+        if d.get("kind") != "refused":
+            raise _bad("kind must be refused")
+        log = getattr(self.engine, "obs", None)
+        if log is None:
+            return self._json(dict(ok=False))
+        cmds = d.get("commands") if isinstance(d.get("commands"), list) else []
+        log.emit("refused", _obs.actor(*self.sender(h)), by="mcp server", tool=str(d.get("tool") or "")[:60],
+                 reason=str(d.get("reason") or ""), target=str(d.get("target") or "")[:12],
+                 commands=[c for c in cmds[:64] if isinstance(c, dict)])
+        return self._json(dict(ok=True))
+
+    def _obs_routes(self):
+        return {"/api/obs": ("GET", self.r_obs), "/api/obs/open": ("POST", self.r_obs_open), "/api/obs/event": ("POST", self.r_obs_event)}
 
     def r_library(self, h, q, body):
         text = q.get("text", [""])[0][:200]
@@ -853,7 +945,7 @@ class StageServer:
         return {"/api/looks": ("GET", self.r_looks)}
 
     def routes(self):
-        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), "/api/meta": ("GET", self.r_meta), "/api/structure": ("GET", self.r_structure),
+        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), "/api/meta": ("GET", self.r_meta), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
@@ -990,6 +1082,8 @@ class _Handler(BaseHTTPRequestHandler):
             route = srv.routes().get(path)
             if route is None and path.startswith("/api/looks/"):
                 route = ("GET", lambda h, q, body, _id=path[len("/api/looks/"):]: srv.r_look(_id))
+            if path == "/api/obs" and method == "POST":  # the one path with a GET (the status) and a POST (the switch)
+                route = ("POST", srv.r_obs_set)
             if route is None:
                 return self._error(404, "not found")
             if method != route[0]:

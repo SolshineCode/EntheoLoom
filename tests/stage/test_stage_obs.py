@@ -646,3 +646,209 @@ def test_logging_costs_the_frame_almost_nothing(env):
         env.frame(1 / 60)
         took = time.perf_counter() - t0
     assert took < 0.05 and len(env.log._q) > 0
+
+
+# ================================================================== the server: who is asking, and the human's switch
+
+import urllib.error  # noqa: E402
+import urllib.request  # noqa: E402
+
+from stage import library as sl  # noqa: E402
+from stage import server as ss  # noqa: E402
+
+TOKEN = "obs-test-token"
+PANEL = {"X-Stage-Client": "panel"}
+AGENT = {"X-Agent": "mcp", "X-Agent-Info": json.dumps(dict(server="entheoloom-stage", version="1", tool="stage_set", stage="main",
+                                                            client=dict(name="claude-code", version="2.1.0")))}
+
+
+@pytest.fixture
+def srv(tmp_path):
+    now = T(1000.0)
+    root = tmp_path / "lib"
+    root.mkdir()
+    lib = sl.Library(root)
+    eng = se.Engine(root, tmp_path / "state", analyzer=Analyzer(), clock=Clock(bpm=120.0, now=now), now=now, library=lib)
+    eng.now, eng.an = now, eng.analyzer
+    eng.opened = []
+    eng.log = obs.SessionLog(tmp_path / "state" / "sessions", clock=now, thread=False, opener=eng.opened.append)
+    eng.attach_obs(eng.log)
+    (tmp_path / "panel").mkdir()
+    server = ss.StageServer(eng, lib, tmp_path / "panel", port=0, token=TOKEN)
+    server.start()
+    eng.base = f"http://127.0.0.1:{server.port}"
+    yield eng
+    server.stop()
+    eng.close()
+    lib.close()
+
+
+def call(eng, path, body=None, headers=None, token=TOKEN, method=None):
+    h = {"X-Token": token} if token else {}
+    h.update(headers or {})
+    data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
+    rq = urllib.request.Request(eng.base + path, data=data, headers=h, method=method or ("GET" if body is None else "POST"))
+    try:
+        with urllib.request.urlopen(rq, timeout=10) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+
+
+def test_http_commands_are_labelled_by_what_the_sender_says_and_unknown_otherwise(srv):
+    go = [dict(cmd="tap")]
+    assert call(srv, "/api/cmd", go, PANEL)[0] == 200
+    assert call(srv, "/api/cmd", go)[0] == 200
+    assert call(srv, "/api/cmd", go, AGENT)[0] == 200
+    assert call(srv, "/api/cmd", go, {"X-Agent": "mcp"})[0] == 200
+    assert call(srv, "/api/cmd", go, {"X-Agent": "mcp", "X-Agent-Info": "{not json"})[0] == 200
+    assert call(srv, "/api/cmd", go, {"X-Agent": "mcp", "X-Agent-Info": json.dumps(dict(client="x" * 5000, token="SECRET"))})[0] == 200
+    run(srv, 0.1)
+    a = [r["actor"] for r in cmds(srv, "tap")]
+    assert a[0] == dict(kind="human", via="panel")
+    assert a[1] == dict(kind="unknown", via="http")
+    assert a[2] == dict(kind="mcp", server="entheoloom-stage", version="1", tool="stage_set", stage="main",
+                        client=dict(name="claude-code", version="2.1.0"))
+    assert a[3] == dict(kind="mcp", client=None) and a[4] == dict(kind="mcp", client=None)
+    assert a[5]["kind"] == "mcp" and "SECRET" not in json.dumps(a[5]) and len(json.dumps(a[5])) < 300
+
+
+def test_the_human_sees_the_log_and_switches_it_off_and_on(srv):
+    st, d = call(srv, "/api/obs")
+    assert st == 200 and d["available"] is True and d["on"] is True and d["folder"].endswith("sessions") and d["thumbs"] is False
+    assert call(srv, "/api/obs", token=None)[0] == 403
+    st, d = call(srv, "/api/obs", dict(on=False), PANEL)
+    assert st == 200 and d["on"] is False
+    call(srv, "/api/cmd", [dict(cmd="tap")], PANEL)
+    run(srv, 0.1)
+    assert srv.live()["obs"]["on"] is False and cmds(srv, "tap") == []
+    st, d = call(srv, "/api/obs", dict(on=True, thumbs=True), PANEL)
+    assert st == 200 and d["on"] is True and d["thumbs"] is True
+    sw = kinds(lines(srv.log), "logging")
+    assert [r.get("on") for r in sw if "on" in r] == [False, True] and sw[0]["actor"] == dict(kind="human", via="panel")
+    for bad in (dict(on="yes"), dict(), [1], dict(on=True, delete=True)):
+        assert call(srv, "/api/obs", bad, PANEL)[0] == 400
+
+
+def test_an_agent_cannot_switch_the_log_off_or_open_the_folder(srv):
+    for path, body in (("/api/obs", dict(on=False)), ("/api/obs", dict(thumbs=True)), ("/api/obs/open", {})):
+        st, d = call(srv, path, body, AGENT)
+        assert st == 403 and "human" in d["error"]
+    assert srv.obs_status()["on"] is True and srv.obs_status()["thumbs"] is False and srv.opened == []
+    for method in ("DELETE", "PUT"):                                    # and there is no way to delete a log at all
+        assert call(srv, "/api/obs", headers=PANEL, method=method)[0] == 405
+
+
+def test_open_folder_is_the_humans_button(srv):
+    st, d = call(srv, "/api/obs/open", {}, PANEL)
+    assert st == 200 and d["ok"] is True and srv.opened == [str(srv.log.folder)]
+
+
+def test_an_mcp_server_reports_its_own_refusals(srv):
+    body = dict(kind="refused", tool="stage_go", reason="refused on stage main: go (it launches). This stage is PREVIEW-only",
+                commands=[dict(cmd="go", unit="bar")], target="next")
+    assert call(srv, "/api/obs/event", body, AGENT) == (200, dict(ok=True))
+    rows = kinds(lines(srv.log), "refused")
+    assert len(rows) == 1 and rows[0]["actor"]["kind"] == "mcp" and rows[0]["actor"]["client"]["name"] == "claude-code"
+    assert rows[0]["tool"] == "stage_go" and "PREVIEW-only" in rows[0]["reason"] and rows[0]["commands"] == [dict(cmd="go", unit="bar")]
+    assert rows[0]["by"] == "mcp server"
+    assert call(srv, "/api/obs/event", body, PANEL)[0] == 403           # only for a program that says it is an agent
+    assert call(srv, "/api/obs/event", dict(body, kind="logging"), AGENT)[0] == 400
+    assert call(srv, "/api/obs/event", dict(body, kind="cmd"), AGENT)[0] == 400
+    big = dict(kind="refused", tool="t" * 500, reason="r" * 5000, commands=[dict(cmd="go")] * 500, token="SECRET", extra=1)
+    assert call(srv, "/api/obs/event", big, AGENT)[0] == 200
+    last = kinds(lines(srv.log), "refused")[-1]
+    assert len(last["commands"]) <= 64 and len(last["reason"]) <= obs.TEXT_MAX + 3 and "SECRET" not in json.dumps(last) and "extra" not in last
+
+
+def test_the_routes_without_a_log(tmp_path):
+    now = T()
+    lib = sl.Library(tmp_path)
+    eng = se.Engine(tmp_path, tmp_path / "state", analyzer=Analyzer(), clock=Clock(now=now), now=now, library=lib)
+    (tmp_path / "panel").mkdir()
+    server = ss.StageServer(eng, lib, tmp_path / "panel", port=0, token=TOKEN)
+    server.start()
+    eng.base = f"http://127.0.0.1:{server.port}"
+    try:
+        assert call(eng, "/api/obs") == (200, dict(available=False, on=False))
+        assert call(eng, "/api/obs", dict(on=True), PANEL)[0] == 409
+        assert call(eng, "/api/obs/open", {}, PANEL)[0] == 409
+        assert call(eng, "/api/obs/event", dict(kind="refused", reason="x"), AGENT) == (200, dict(ok=False))
+    finally:
+        server.stop()
+        eng.close()
+        lib.close()
+
+
+# ================================================================== the program: the default, the switch, the labels
+
+from stage import app  # noqa: E402
+
+
+def app_args(tmp_path, *more):
+    return app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden", "--no-browser", *more])
+
+
+@pytest.fixture
+def bare(tmp_path):
+    now = T()
+    eng = se.Engine(tmp_path / "lib", tmp_path / "state", analyzer=Analyzer(), clock=Clock(now=now), now=now)
+    yield eng
+    eng.close()
+
+
+def test_the_log_is_on_by_default_and_the_command_line_can_switch_it_off_for_one_run(tmp_path, bare):
+    assert app.parse_args([]).session_log is None and app.parse_args([]).session_thumbs is False
+    assert app.parse_args(["--session-log", "off"]).session_log == "off"
+    lg = app.make_session_log(bare, app_args(tmp_path))
+    assert lg is bare.obs and lg.status()["on"] is True and lg.status()["thumbs"] is False
+    assert Path(lg.status()["folder"]) == tmp_path / "state" / "sessions"
+    lg = app.make_session_log(bare, app_args(tmp_path, "--session-log", "off"))
+    assert bare.obs is lg and lg.status()["on"] is False
+    assert bare.settings.get("session_log") is None                    # the switch on the command line is for this run only
+    lg = app.make_session_log(bare, app_args(tmp_path, "--session-thumbs"))
+    assert lg.status()["on"] is True and lg.status()["thumbs"] is True
+
+
+def test_the_humans_saved_choice_is_kept_and_the_command_line_wins_for_one_run(tmp_path, bare):
+    bare.settings.update(session_log=False, session_thumbs=True)
+    lg = app.make_session_log(bare, app_args(tmp_path))
+    assert lg.status()["on"] is False and lg.status()["thumbs"] is True
+    lg = app.make_session_log(bare, app_args(tmp_path, "--session-log", "on"))
+    assert lg.status()["on"] is True and bare.settings.get("session_log") is False
+
+
+def test_a_program_without_the_log_still_starts(tmp_path):
+    class Old:
+        pass
+    assert app.make_session_log(Old(), app_args(tmp_path)) is None
+
+
+def test_keys_and_osc_say_where_they_come_from(bare):
+    seen = []
+    bare.submit = lambda c, source=None, who=None: seen.append((c, source))
+    app.labelled(bare, "keyboard")(dict(cmd="go"))
+    app.labelled(bare, "osc")(dict(cmd="tap"))
+    assert seen == [(dict(cmd="go"), "keyboard"), (dict(cmd="tap"), "osc")]
+
+    class Old:
+        def submit(self, c):
+            seen.append(c)
+    app.labelled(Old(), "keyboard")(dict(cmd="x"))                     # an engine whose submit has no `source`
+    assert seen[-1] == dict(cmd="x")
+
+
+def test_the_recorder_says_when_its_video_began(tmp_path):
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_stage_recorder as tr
+    r, clock, _ = tr.make(tmp_path)
+    assert r.timing() is None
+    r.command(dict(cmd="rec", op="start"))
+    clock.t += 2.0
+    tm = r.timing()
+    assert tm["file"] == r.rec.name and tm["file"].endswith(".mp4") and tm["fps"] == r.rec.fps and tm["source"] == "output"
+    assert tm["ago"] == pytest.approx(clock.t - r.rec.t0) and tm["ago"] > 2.0     # video time 0 is the primer frame
+    r.command(dict(cmd="rec", op="stop"))
+    assert r.timing() is None
+    tr.wait_idle(r)
+    r.close()
