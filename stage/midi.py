@@ -624,7 +624,7 @@ class Pickup:
 
 # ================================================================== targets
 _IDX = r"(?:0|[1-9][0-9]{0,2})"
-_REST = r"(?:fx/" + _IDX + r"/)?(?:(?:sel|motion)/)?[a-z][a-z0-9_]{0,31}"
+_REST = r"(?:fx/" + _IDX + r"/)?(?:(?:sel|motion|gen)/)?[a-z][a-z0-9_]{0,31}"
 _PATHS = (re.compile(r"comp/[a-z][a-z0-9_]{0,31}"), re.compile(r"layer/" + _IDX + r"/" + _REST),
           re.compile(r"clip/" + _IDX + "/" + _IDX + "/" + _IDX + "/" + _REST),
           re.compile(r"selected_layer/" + _REST), re.compile(r"selected_clip/" + _REST))
@@ -662,7 +662,7 @@ def target_label(t):
     m = re.fullmatch(r"comp/macro(\d)", t) or re.fullmatch(r"macro:(\d)", t)
     if m:
         return f"Macro {int(m.group(1)) + 1}"
-    m = re.fullmatch(r"selected_clip/([a-z_]+)", t)
+    m = re.fullmatch(r"selected_clip/(?:gen/)?([a-z_]+)", t)
     if m:
         return f"Selected clip: {m.group(1)}"
     m = re.fullmatch(r"launch_cell:(\d+):(\d+)", t)

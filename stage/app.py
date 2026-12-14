@@ -35,6 +35,7 @@ from pathlib import Path
 from . import audio as audio_mod
 from . import overlay as overlay_mod
 from . import safety as safety_mod
+from . import awake
 from .audio_input import AudioInput
 from .engine import Engine
 from .keys import HELP_LINES, HelpState, key_commands
@@ -929,6 +930,8 @@ def run(args, backend):
         _say(f"[stage] control panel: {server.url}")
         if not (args.no_browser or args.hidden):
             _quiet(lambda: webbrowser.open(server.url), warn, "open browser")
+        if not args.hidden:                                           # the screen timeout must not stall a show
+            stack.append(("keep awake", awake.keep_awake(), True))
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember)
     except KeyboardInterrupt:
