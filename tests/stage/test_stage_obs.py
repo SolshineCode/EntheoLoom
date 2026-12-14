@@ -1486,3 +1486,28 @@ def test_stage_never_opens_windows_for_the_session_log():
     for name in ("obs.py", "server.py", "panel/setup_log.js"):
         text = (stage / name).read_text(encoding="utf-8")
         assert not any(w in text for w in ("startfile", "xdg-open", "explorer", "/api/obs/open")), name
+
+
+def test_showlog_summary_says_what_the_flight_and_the_local_model_did(tmp_path):
+    clock = T(0.0)
+    lg = obs.SessionLog(tmp_path / "sessions", clock=clock, thread=False)
+    fl, lo = dict(kind="showpilot", part="flight"), dict(kind="copilot", part="local")
+    for ev in (dict(what="move", move="approach", clip="model:ship", why="the music is loud", energy=0.8, targets=dict(close=0.7)),
+               dict(what="move", move="orbit", clip="model:ship", why="a turn", energy=0.5, targets=dict(orbit=0.3)),
+               dict(what="hands_off", clip="model:ship", control="orbit"), dict(what="restore", clip="model:ship")):
+        clock.t += 1.0
+        lg.emit("flight", fl, **ev)
+    m = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"
+    for ev in (dict(what="pick", ok=True, model=m, pick=2, latency_s=4.0, options=[]), dict(what="pick", ok=True, model=m, pick=1, latency_s=2.0, options=[]),
+               dict(what="pick", ok=False, model=m, pick=None, latency_s=60.0, error="TimeoutError", options=[]),
+               dict(what="aside", why="the frame rate dropped", wait_s=30.0, model=m), dict(what="look", model=m, seen=dict(busyness="calm"), latency_s=9.0)):
+        clock.t += 1.0
+        lg.emit("local", lo, **ev)
+    lg.flush()
+    lg.close()
+    s = showlog.summarise(showlog.load(tmp_path / "sessions"))
+    assert s["flight"] == dict(moves=2, hands_off=1, by_move=dict(approach=1, orbit=1))
+    assert s["local"] == dict(picks=2, no_pick=1, stood_aside=1, looks=1, mean_latency_s=3.0, models=[m])
+    text = showlog.format_summary(s)
+    assert "camera moves on 3D models: 2" in text and "local model: 2 picks" in text and "mean 3.0 s" in text and "stood aside 1" in text
+    assert "local model" not in showlog.format_summary(showlog.summarise(showlog.load(tmp_path / "sessions")) | dict(local=dict(picks=0, no_pick=0, stood_aside=0, looks=0, mean_latency_s=None, models=[])))

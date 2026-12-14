@@ -176,6 +176,33 @@ Set **glide** to about 0.3 before moving anything, so that each new value is a s
 The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
 
+*Since 2026-12-14 the Full show does fly the camera* (the sentence above describes the versions before): with **Fly 3D
+models** on (it is, unless switched off) it makes slow moves on a playing model with `close`, `aim_x`, `aim_y`,
+`orbit`, `graze` and `glide`, one small step a beat, a new move every 8 bars. What this means for an agent:
+
+- Its sets are logged as `"actor": {"kind": "showpilot", "part": "flight"}`, and each move as a `flight` line with the
+  move, the reason and the targets.
+- A value an agent (or a human) sets on one of those controls is respected: the flight leaves that model alone for 16
+  bars and does not put its own value back. An agent's command also pauses the Full show, like any operator command.
+- The live packet has `flight: {on, flying, move, reason, holding}`. `holding` lists the layers whose model the Full
+  show will not replace yet (the first 32 bars a model plays); its scene changes use the other layers meanwhile.
+- `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
+  flight stops, the clip's own values come back.
+
+## The local model is not an agent
+
+The co-pilot's **From: Local model** (a small model served by Ollama on the same computer; `entheoloom model` sets it
+up) is not an MCP client and has no tools. Stage asks it one question, off the render thread: which of these few
+ideas fits best. The list it is given can only hold cues to PREVIEW (`cue_column`, `cue_cell`, `cue_only`, `uncue`);
+GO, launches, stops, the pilots' switches, tempo and safety controls are never on it, and a test checks that. Its
+picks are logged as `"kind": "local"` lines with the model's name and the latency. An agent that wants the same
+restraint should use the co-pilot pattern below.
+
+Measured here: from a list it picks the right move 56 times in 62; asked to change nothing it pressed GO both times;
+writing commands itself it gets about two requests in three right, and only with a text that writes out the commands
+for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`). If you build an agent on a
+small model, give it a list to choose from, keep GO with the human, and write the commands out with real numbers.
+
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO
 
 By default a stage is **preview only** for agents:

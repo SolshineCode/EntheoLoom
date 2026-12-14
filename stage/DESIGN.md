@@ -1559,6 +1559,38 @@ true}`. The dev server runs the same `ShowPilot` over its mock grid.
   still go out for the empty cell.
 - A change of beats per bar moves the bar number (an off-grid scene); the energy model always counts 4 beats to the bar.
 
+### The Full show flies 3D models (`stage/flightpilot.py`, built 2026-12-14)
+
+Tests: `tests/stage/test_stage_flightpilot.py`. Pure Python, no GL, no threads; the engine calls it after the Full show
+each frame and submits what it returns with `source="showpilot"` and `who={"part": "flight"}`, so its sets are
+validated like any command, are not undo steps, do not make the show dirty and are not the operator's hand.
+
+- **Controls.** `clip/<d>/<l>/<c>/gen/` `close`, `aim_x`, `aim_y`, `orbit`, `graze`, and `glide`. Never `fly`, `cruise`
+  or anything else; a model whose `fly` is on is left alone.
+- **Moves.** `approach`, `orbit`, `drift`, `pull_back`, chosen on a phrase line (`PHRASE_BARS`: 8 bars, 16 in calm)
+  from the energy and the phase the Full show already tracks (loud and drops: closer; breaks and quiet: back out),
+  with a seeded generator, so a run is repeatable. Each move sets targets; every beat each control goes at most `STEP`
+  toward its target (close 0.03, aim 0.025, orbit 0.02, graze 0.03). `glide` is raised to 0.8 first. `orbit` wraps in
+  the renderer, so a move never crosses the wrap. Nothing ever jumps.
+- **Ownership.** As the Full show: it remembers the clip's own value of each control (the home) and what it last
+  wrote. A control whose value is no longer what it wrote was moved by somebody else: a `hands_off` event, that clip
+  is left alone for `HANDS_OFF_BARS` (16) and nothing is put back. Homes are what a saved show holds.
+- **Stopping.** Full show off, `flight: false`, the clip no longer playing, or `fly` switched on: the homes are put
+  back step by step and `glide` last, `LAND_BEATS` (8) later. A pause (the operator took the controls) freezes it and
+  restores nothing.
+- **Scenes behind it.** `ShowPilot.keep` is the set of layers the engine asks the Full show to leave alone: the layer
+  of a playing model for its first `HOLD_BARS` (32) bars. `_allowed` skips those layers and `_cue_cmds` then never
+  sends `cue_column`, so scenes are composed cell by cell on the other layers and the kept layer is `uncue`d. After
+  the hold the layer is the Full show's again. A model on a layer the Full show may not use (`layers`, ignore-column)
+  is flown too and never replaced. Checked on the real output (2026-12-14, one take: 15 scene changes and 7 camera
+  moves at about 60 fps, no error lines).
+- **With the co-pilot alone** a model is flown only once the human pressed GO on a co-pilot idea that brought it on
+  (`Engine._flight_ok`); a clip the human launched by hand is never flown.
+- **Setting and packet.** `showpilot {flight: bool}` (default true, in `ShowPilot.packet()`); live key `flight:
+  {on, flying, move, reason, holding}`. Panel: a checkbox in the Full show popover and a `Camera: ...` line.
+- **Not done.** It flies one model at a time (the first playing one). It does not use `cruise` or fly-through. The
+  step sizes were judged on one model in one take.
+
 ## Senses: voice, lyrics and the room (built 2026-12-10)
 
 Three optional senses, each a small module with its own worker thread, each simply off (with a sentence that says what
@@ -1830,6 +1862,20 @@ are then part of what it reads and it may repeat them.
 
 **Not yet:** moves made by the timeline while it plays are not labelled as their own actor; replay saves are not
 logged; the output pictures are not linked to single commands.
+
+**Changed after review (2026-12-14).** There is no route and no button that opens the folder any more (`POST
+/api/obs/open` is gone): the panel shows the folder as text with a Copy button, and `tests/conftest.py` stops any test
+from opening a window. Added line kinds: `grid_more` (a grid of more than 150 cells continues on these lines),
+`flight` (the Full show's camera moves on a 3D model: `what` move | hands_off | restore, `move`, `why`, `clip`,
+`targets`, `energy`, actor `{kind: showpilot, part: flight}`; its sets are `cmd` lines with the same actor) and
+`local` (the co-pilot's local model: `what` pick | look | aside, `model`, `latency_s`, `pick`, `options`, `ok`,
+`error`, actor `{kind: copilot, part: local}`). `refused` lines carry a `category` (invalid, permission, safety,
+rate_limit, other); `tools/showlog.py export` counts only invalid and permission as negative examples. A line over
+32 KB is replaced by a stub (`cut: true, bytes`). Repeated `error` lines are written once a minute with `repeats`.
+A `cmd` line holds the command as it was sent and, for commands the engine fills in, `resolved`. Thumbnails are taken
+in two steps so that no picture older than the ask is ever kept (`Monitor.jpeg_at`). `POST /api/obs/event` takes at
+most 30 events a minute. A co-pilot line made by the local model keeps its label while lyric lines are shared: that
+model is never given lyric lines.
 
 ## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
 
@@ -2189,6 +2235,73 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
 
+## Assistant: a compact context for a local back end (`stage/assistant_context.py`, built 2026-12-14)
+
+Tests: `tests/stage/test_stage_assistant_context.py`. Measurements: this section.
+
+**Why.** The manual the Assistant sends (`build_manual`, about 33,000 characters) lists every command with
+placeholders. Small local models cannot write commands from that, nor from a 1,500-character placeholder manual (LFM3
+1.7B and LFM3-VL 2B: 1 right in 10). They can when the text holds only what applies to the show as it is, written out
+whole, with three worked examples of which one changes nothing (9 in 11 for both, with a hand-written text).
+
+**What.** `assistant_context.build(structure_json, live, mode, target)` makes that text from the live show: the layers
+and what plays or is ready on each, the tempo, then one line per thing that can be done now. Each line is a whole
+command with the show's real numbers: opacity and blend of each playing layer, tempo, launch (LIVE) or cue (NEXT) of
+each ready clip, a column cue, stop, add an effect, strength and removal of each effect that is there, a 3D model's
+close / orbit / size / glide if a model plays, two controls of a playing generator, a loop's speed, a kick pulse and a
+slow sweep. Then three examples built from the same lines. No placeholders. Names from the show are reduced to
+letters, digits and a few signs, so a clip name cannot pose as an instruction. About 4,500 characters for a four-layer
+show.
+
+**Rules kept.** Every line is passed through `check_command` before it is written, and the whole context is applied
+to a copy of the show in a test without one error. Nothing the Assistant may not do is ever offered (GO, the pilots,
+blackout, master, show files, recording). Aimed at NEXT it offers cues, not launches, and no tempo or stop: every
+offered line has `next_refusal(...) == ""`. The answer then goes through `parse_answer` and the same screening, budget
+and PREVIEW rule as any other back end's. The context is only what the model reads; it grants nothing.
+
+**Back end.** `assistant_backends.OllamaBackend` (`name` local, `compact = True`): loopback only, processor only
+(`num_gpu` 0), `localmodel.plan` threads, JSON format, 4,096-token window, refuses to run when memory is short, lowers
+the runner's priority, never downloads. `available()` never waits (it asks Ollama on its own thread, at most every 15
+seconds). A back end with `compact` true gets `build(...)` plus the request; the others get the manual as before.
+
+**Measured (2026-12-14, this laptop, 4 threads, temperature 0, one run each).** The requests were written by the same
+person who wrote the builder, after the builder, without looking at its examples; the scorer is Stage's own
+`parse_answer` plus a check that the commands do what was asked. Set A: 18 requests on a show with a loop, a 3D model,
+a generator and an effect. Set B: 16 requests on a second show, written after set A had been used to adjust the
+header. Both include two requests to change nothing.
+
+| | set A, first wording | set A, second wording | set B (fresh) |
+|---|---|---|---|
+| LFM3-VL 2B, compact | 11 / 18 | 12 / 18 | 12 / 16 |
+| LFM3 1.7B, compact | 8 / 18 | 12 / 18 | 12 / 16 |
+| Claude Haiku, compact | | 18 / 18 | 16 / 16 |
+| Claude Haiku, full manual | | 10 / 18 | 10 / 16 |
+| Claude Haiku, full manual + the show's lines | | 16 / 18 | 15 / 16 |
+
+Honest reading. (1) The generated context does worse for the small models than the hand-written one did (about 2 in 3
+against 9 in 11): these requests use other words than the context ("the statue" for the 3D model, "kill", "swap"),
+and there are more lines to choose from. (2) Changing the header to say "do what is asked; only then is commands
+empty" moved set A by one request for LFM3-VL 2B (noise) and by four for LFM3 1.7B. Set A was the set used to make
+that change, so only set B counts as untouched. (3) Almost every answer parsed and almost nothing was
+rejected by the validator: the misses are an empty answer or the wrong line, not an invalid command. (4) Latency was
+7 s a request alone and 9 to 15 s with another test running beside it. (5) The scorer accepts fewer equivalent answers
+for the full manual than a person would: it counted an effect put on the clip in place of the layer, and a column
+counted from 1 as the manual teaches, as wrong (3 of the full manual's misses). Counting those as right the full
+manual has 23 of 34 on sets A and B.
+
+**Larger back ends.** A third set, C: 8 requests the manual covers and the compact context does not list (halve the
+tempo, add a layer, rename a layer, undo, put a generator in a cell, a layer transition, bypass, a spin). Haiku:
+compact 1 / 8, full manual 6 / 8, full manual + the show's lines 6 / 8 (the two misses are a layer counted from 1).
+So the compact context is **not** offered in place of the manual for the larger back ends: it loses everything it
+does not list. What the measurement does support is giving them the show's own lines beside the manual
+(`Assistant.written_out`, on): 37 of 42 over the three sets against 26 of 42 without, and no set got worse. The full
+manual alone left most 3D camera requests unanswered (`commands: []`). One run, one model, 42 requests: enough to
+switch it on, not to call the size of the gain. Set `written_out = False` to get the prompt as it was.
+
+**Not done.** No test with a person's real requests during a set. No test of the compact context with other small
+models. The examples are always about opacity and glow, so the model has seen no worked launch or 3D example. A
+larger show (more than six layers, more than four ready clips) is cut to the first ones and the model is not told.
+
 ## Local model
 
 A small model may run on this computer (`stage/localmodel.py`). The picture and the sound come first: processor only,
@@ -2199,3 +2312,41 @@ answer is a valid move or nothing. Only a server on this computer is asked. Not 
 Chosen 2026-12-14 (Ollama, this laptop, 4 threads): LFM3-VL-2B picked the right move 30 of 30 times (10 requests, three
 orderings, 23 moves), LFM3-1.7B 27, LFM2.5-2.6B 22. None could write commands itself. Brightness of a still is measured
 (`exposure`); the vision model is asked only what counting cannot tell.
+
+**Wired into Stage (2026-12-14).** Tests: `tests/stage/test_stage_localmodel.py`, `test_stage_copilot_local.py`,
+`tests/entheoloom/test_model_setup.py`.
+
+- **One name.** `localmodel.DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"`; `MODEL_INFO` holds its source,
+  size, licence and the licence's main condition; `SETUP_HINT = "run: entheoloom model"`. `--local-model NAME` picks
+  another for one run. The repository ships no weights (a test lists the tracked files).
+- **Co-pilot source `local`** (`copilot {source: "local", look?: bool}`). As `ai`, the co-pilot makes its own best
+  `AI_OPTIONS` (4) ideas and asks for a pick, through `Engine.copilot_local` (set by `attach_local_model`). Each
+  option carries `kinds`, the commands the idea would send. `localmodel.menu` lists only options whose every kind is
+  in `CUE_ONLY` (`cue_column`, `cue_cell`, `cue_only`, `uncue`), so GO, launches, stops, the pilots' switches, tempo and
+  safety controls cannot be on the list whatever a caller passes. This rule comes from a measurement: asked "that's
+  perfect, don't touch anything" with a 31-move menu, LFM3-VL 2B chose "press GO on what is cued" both times. So
+  the model never decides whether to act: the co-pilot's cadence, the operator's own cue, the Full show and the
+  governor do. No pick (missing model, standing aside, busy, a bad answer, on battery every other time) falls back to
+  the pilot's own idea with a note that says why.
+- **`LocalPicker`.** `ask(context, done)` returns at once; the model answers on one worker thread, one question at a
+  time. `sample(fps, audio_behind)` feeds the `Governor` about once a second from `Engine._local_frame`: the smoothed
+  frame rate against the best this run has held (or `Engine.target_fps`), and whether the sound input reported a
+  dropped block since the last sample. `status()` is the live key `copilot.local: {state, reason, model, hint,
+  latency_s, wait_s, picks}` with state off | ready | thinking | aside | missing | no_ollama | memory | error.
+  `probe()` runs when the source is chosen, so the panel can say `run: entheoloom model` before the first idea.
+- **Looking** (`look`, off by default): one question in `LOOK_EVERY` (4) the engine hands it a still of the OUTPUT
+  monitor (`Engine._local_still`): never while a live source that is not a Spout sender is open, never a picture older
+  than two seconds, never more than `STILL_MAX` bytes. The model answers `busyness` and `clear_subject`; `exposure` is
+  counted from the pixels. All three go into the text of the next questions.
+- **`entheoloom model`** (`entheoloom/model_setup.py`): Ollama found and answering, disk (size + 1 GB) and memory
+  (`plan`) checked, the model, source, size and licence said, then `ollama pull`. It never installs Ollama. `--check`,
+  `--model`, `--force`. Every outside call is injected (`Env`), so the tests download nothing.
+- **Request wording.** "Choose the idea whose energy is closest to the energy of the music." picked the closest of
+  four 11 times in 16 on this laptop; "fits the music best" 7 in 16. Sixteen cases of my own: a hint, not a result.
+
+**Wider test (2026-12-14).** LFM3-VL 2B, 31 requests from a 31-move menu in two orders, 4 threads: 56 of 62 right,
+median 5.2 s. Layers 8/8, effects 8/8, sound reactions 6/6, 3D looks 6/6, tempo 4/4, generators, selections and
+transitions 2/2 each, launch 7/8, 3D flight 7/8, pilot 3/4, sweep 1/2. Restraint 0/2: asked to change nothing it chose
+"press GO on what is cued" both times, and twice confused GO with starting the auto-pilot. Hence the rule above that
+its menu can hold cues only. None of this measures taste: whether its pick is a better look than the pilot's own was
+not tested.

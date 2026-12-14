@@ -32,6 +32,23 @@ python -m venv .venv
 capture. It says what to do about anything missing. Optional parts (MIDI, Spout, cameras) only switch their feature off
 when they are missing.
 
+**Optional: a local model for the co-pilot.** The co-pilot (step 18) can let a small AI model that runs on this
+computer pick among its ideas, with nothing sent anywhere. Stage works without it. To set it up:
+
+1. Install [Ollama](https://ollama.com/download), the free program that runs the model. EntheoLoom never installs it
+   for you.
+2. Run `.\entheoloom model`.
+
+It checks that Ollama is running and that this computer has the disk space and free memory, says what it is about to
+fetch, and then downloads it with `ollama pull`: the model **LFM3-VL 2B** by Liquid AI
+(`hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`), about 1.3 GB, from
+[Hugging Face](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF). The model comes under the **LFM Open License v1.0**:
+free to use, change and share, also commercially, unless you or your organisation has a yearly revenue of 10 million
+US dollars or more, in which case commercial use is not licensed. That is a summary;
+[read the licence](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE) before you rely on it. Run the
+command again and it downloads nothing. `--check` only says whether the model is there, `--model NAME` fetches another
+Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom repository holds no model files.
+
 ## 2. Get some loops
 
 Stage plays loops from the `library` folder. Pick any of these:
@@ -530,6 +547,59 @@ the pilot proposes. Both need the Assistant switched on (browser, Assistant tab)
 own ideas and says so. With AI or Both, each request sends the sound energy, the tags of what plays and the names of
 the looks to choose from to the AI service. MIDI: learn the actions `copilot_skip` and `copilot_next` to a pad.
 
+**From: Local model** lets a small model on this computer pick among the pilot's best ideas (up to four). Nothing
+leaves the computer. Set it up once with `.\entheoloom model` (step 1). It is off until you choose it.
+
+- **What it can do.** Only choose one of the ideas the pilot already made, and those only ever go to PREVIEW. It is
+  never offered GO, a launch, a stop, the Full show or co-pilot switches, the tempo, BLACKOUT, FREEZE or Master, so
+  nothing it answers can do any of those. When it is asked, and whether an idea is shown at all, is decided by Stage's
+  own rules (the phrase, your own cue, the Full show), not by the model. You still press GO.
+- **It stays out of the show's way.** It runs on the processor, never the graphics card, on at most four threads, at
+  below normal priority, and only when at least 4 GB of memory stays free. It answers on its own thread, so the picture
+  never waits for it. On battery it is asked for every other idea only.
+- **It stands aside.** When the frame rate drops below nine tenths of what this run has held, or the sound input was
+  dropped, three seconds in a row, it stops being asked for 30 seconds (longer each time, up to 10 minutes). The
+  popover says **Local model: standing aside for N s: the frame rate dropped** and the pilot proposes meanwhile.
+- **When it is missing** the popover says **Local model: not on this computer. run: entheoloom model** (or that
+  Ollama is not running), and the pilot proposes. Stage never downloads a model by itself.
+- **Let it look at the output** (off unless you tick it): for one idea in four it is shown one small still of the
+  OUTPUT and says how busy the picture is and whether it has a clear subject; how bright it is gets measured, not
+  guessed. Never a camera picture, and no still at all while a camera is open. A look takes several seconds.
+- **What to expect.** A pick takes about 2 to 7 seconds on a laptop processor, so the idea appears a little after the
+  bar line. See "How well the local model does" below for what was measured, and what was not.
+- **The Assistant can use it too.** In the browser's **Assistant** tab the **Tool** list shows **Local model** once
+  the model is installed. Nothing is sent anywhere with that tool. It is slower and weaker than the other tools (see
+  below), and its commands go through the same checks, limits and PREVIEW rules as theirs.
+
+### How well the local model does
+
+Measured on one laptop (16 processor threads, the model on 4 of them, no graphics card), in December 2026. These are
+small tests on shows we made up. They say whether the model does what it is asked, not whether it has taste.
+
+- **Picking from a list** (what the co-pilot uses it for). Ten plain requests, a list of 23 possible moves, each
+  request asked in three different orders of the list: LFM3-VL 2B picked the right move 30 times in 30, LFM3 1.7B 27,
+  LFM2.5 2.6B 22. About 7 seconds a pick. A wider test, 31 requests from a list of 31 moves in two orders: LFM3-VL 2B
+  56 in 62, median 5.2 seconds (layers 8 of 8, effects 8 of 8, sound reactions 6 of 6, 3D looks 6 of 6, tempo 4 of 4,
+  generators, selections and transitions 2 of 2 each, launches 7 of 8, 3D flight 7 of 8, pilots 3 of 4, sweeps 1 of 2).
+- **It has no restraint.** Asked "that's perfect, don't touch anything" it chose "press GO on what is cued" both times
+  (0 in 2), and twice mixed up GO with starting the auto-pilot. This is why the co-pilot never lets it decide whether
+  to act and never shows it GO, a launch, a stop, a pilot switch, the tempo or a safety control: it only chooses among
+  ideas that go to PREVIEW.
+- **Matching the energy.** Asked for the idea whose energy is closest to the music's, it picked the closest of four
+  11 times in 16. The pilot's own choice already uses the energy, so expect the local model to pick differently from
+  the pilot now and then, not better.
+- **Writing commands itself** (the Assistant's tool **Local model**). With the short manual of commands none of the
+  small models could do it (1 right in 10; Claude Haiku 9 in 10). When Stage writes out only the commands that apply
+  to the show as it is, with its real layer numbers, and three worked examples, LFM3 1.7B and LFM3-VL 2B got 9 in 11
+  on the requests that text was first written around. On requests written afterwards, on two made-up shows:
+  LFM3-VL 2B 12 in 18 and 12 in 16, LFM3 1.7B 12 in 18 and 12 in 16, at 7 to 15 seconds an answer. So about two
+  requests in three come out right, and a wrong one is usually "nothing happened" or the wrong control, never a
+  command outside the list. Use it aimed at **NEXT** (the default), look at PREVIEW, and press GO yourself.
+- **The Assistant with the Local model tool** only knows the everyday moves on what is in the show now: opacity,
+  blend, effects on and off, tempo, starting and stopping clips, cueing a column, a 3D model's camera and size, a
+  pulse on the drum, a slow sweep. For anything else (the timeline, new layers, clips from the library, questions about
+  the panel) choose Claude Code or Antigravity as the tool.
+
 ## 19. Full show
 
 The Full show plays the whole set by itself. It needs no AI service and no network.
@@ -570,6 +640,29 @@ below 60 % opacity, and never a strobe, invert, threshold or solarize effect. Th
 always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
 
 While the Full show plays, the co-pilot (step 18) waits. Pause or stop the Full show to get its ideas again.
+
+### The Full show flies 3D models
+
+When a 3D model plays (see [3D models](#3d-models)), the Full show also moves its camera: in close, slowly round the
+spot it looks at, a drift to another spot, back out. The switch is **Fly 3D models** in the Full show popover. It is on
+unless you switch it off.
+
+- **Slow, on the phrase.** A new move starts every 8 bars (16 in Calm). The camera then moves one small step a beat
+  with **Glide** turned up, so it never jumps. Loud music brings it closer more often; quiet music and breaks pull it
+  back.
+- **Which controls.** Only the model's **Close**, **Aim** (left-right and up-down), **Orbit**, **Graze** and
+  **Glide**. It leaves the model alone while **Fly** (fly-through) is on.
+- **Your hand wins.** Touch any of those controls and the camera is yours: the Full show leaves that model alone for
+  16 bars and puts nothing back. (Touching a control also pauses the Full show, as always.)
+- **Scenes change behind it.** For the first 32 bars a model plays, the Full show does not replace it: it changes the
+  scenes on the other layers, cell by cell, and the model flies on in front. After that the model's layer is the Full
+  show's again. To keep a model for a whole set, put it on a layer with **Ignore column** on, or give the Full show
+  only the other layers: it is then flown for as long as it plays and never replaced.
+- **When it stops.** Stop the Full show, switch **Fly 3D models** off, or let the model stop playing, and the clip gets
+  its own camera values back (Glide a few beats later, so the way home is smooth too). A saved show always holds the
+  clip's own values, never the flight.
+- The popover shows what the camera is doing (**Camera: in close: the music is loud**). With the co-pilot alone
+  (no Full show), a model is flown only after you pressed GO on a co-pilot idea that brought it on.
 
 ## 20. Performing safely
 
@@ -756,6 +849,10 @@ the same files can later teach a small model to play.
 - **Space.** A file is closed and a new part begun at 16 MB. The folder is kept under 512 MB: the oldest sessions are
   deleted first. If the disk is full the show goes on and the log counts what it could not write.
 - The Assistant and AI agents cannot switch the log off, open it or delete it.
+- The card shows the folder as text with a **Copy** button (there is no button that opens a folder window): paste
+  it into your file manager.
+- **Also written down:** each camera move the Full show makes on a 3D model and why (`flight`), and each pick of the
+  co-pilot's local model with the model's name and how long it took (`local`).
 
 To read one:
 
@@ -766,6 +863,7 @@ To read one:
 ```
 
 `summary` says who sent how many commands, how the Assistant and the co-pilot did, and which recordings were made.
+It also counts the Full show's camera moves on 3D models and the local model's picks with their mean time.
 `at` says where a line is in the recorded video. `export` writes one line per command with what its sender could see
 just before it (state, actor, action), for training. A folder means its newest session.
 

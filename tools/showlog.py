@@ -125,6 +125,16 @@ def summarise(rows):
     s["copilot"] = {k: cp.count(k) for k in ("offered", "taken", "skipped", "let_go", "edited")}
     s["showpilot"] = dict(decisions=sum(1 for r in rows if r["kind"] == "showpilot" and r.get("on") and r.get("reason")))
     s["autopilot"] = dict(launches=sum(1 for r in rows if r["kind"] == "autopilot"))
+    moves = [r.get("move") for r in rows if r["kind"] == "flight" and r.get("what") == "move"]
+    s["flight"] = dict(moves=len(moves), hands_off=sum(1 for r in rows if r["kind"] == "flight" and r.get("what") == "hands_off"),
+                       by_move={m: moves.count(m) for m in sorted({x for x in moves if isinstance(x, str)})})
+    loc = [r for r in rows if r["kind"] == "local"]
+    good = [r for r in loc if r.get("what") == "pick" and r.get("ok")]
+    lat = [r["latency_s"] for r in good if isinstance(r.get("latency_s"), (int, float))]
+    s["local"] = dict(picks=len(good), no_pick=sum(1 for r in loc if r.get("what") == "pick" and not r.get("ok")),
+                      stood_aside=sum(1 for r in loc if r.get("what") == "aside"), looks=sum(1 for r in loc if r.get("what") == "look"),
+                      mean_latency_s=round(sum(lat) / len(lat), 3) if lat else None,
+                      models=sorted({r["model"] for r in loc if isinstance(r.get("model"), str)}))
     recs = []
     for r in rows:
         if r["kind"] == "rec" and r.get("what") == "start":
@@ -165,6 +175,15 @@ def format_summary(s):
         out.append(f"copilot: {c['offered']} ideas offered, {c['taken']} taken, {c['skipped']} skipped, {c['let_go']} let go, {c['edited']} edited")
     if s["showpilot"]["decisions"] or s["autopilot"]["launches"]:
         out.append(f"full show: {s['showpilot']['decisions']} decisions; clip autopilot: {s['autopilot']['launches']} launches")
+    f = s.get("flight") or {}
+    if f.get("moves") or f.get("hands_off"):
+        out.append(f"camera moves on 3D models: {f['moves']} (" + ", ".join(f"{k} x{v}" for k, v in f["by_move"].items())
+                   + f"); a hand took the camera {f['hands_off']} times")
+    lo = s.get("local") or {}
+    if lo.get("picks") or lo.get("no_pick") or lo.get("stood_aside"):
+        lat = f"mean {lo['mean_latency_s']} s" if lo["mean_latency_s"] is not None else "no latency"
+        out.append(f"local model: {lo['picks']} picks ({lat}), {lo['no_pick']} without a pick, stood aside {lo['stood_aside']}, "
+                   f"looked {lo['looks']}; {', '.join(lo['models']) or '?'}")
     for r in s["recordings"]:
         out.append(f"recording: {r['file']}" + (f" ({r['seconds']} s)" if r["seconds"] is not None else " (no stop line)"))
     return "\n".join(out)
