@@ -2192,6 +2192,8 @@ uniform vec2 mres;                            // the size of the model's picture
 uniform float fly_far;                        // a fly-through: where the fog has taken everything (0: not flying)
 uniform vec2 fly_tan;                         // and the tangent of half the view's angle across and up
 uniform vec3 fly_ydir;                        // the way it flies, in camera space
+uniform float m_dist = MODEL_DIST;            // how far away the model's middle is: its usual place, or (a calibrated
+                                              // pose, models.pose_view) as far as the projector really stands
 // Fog in a fly-through, by the distance along the way (ahead or behind) of the surface seen at t, at view depth z:
 // fully visible near, gone at the far distance, smooth between. 1 when not flying.
 float fog_vis(vec2 t, float z) {
@@ -2225,7 +2227,9 @@ float edge_at(vec2 t, vec4 g0) {
         }
         if (!h0) continue;
         float crease = smoothstep(0.12, 0.3, 1.0 - dot(normalize(g0.xyz), normalize(g.xyz)));
-        float step_ = smoothstep(0.04, 0.1, abs(g.w - g0.w) / max(min(g.w, g0.w), 1.0e-3));
+        // a step in distance, as a share of the distance; counted as from the usual place, so a model seen from a
+        // projector ten radii away keeps the inner edges it has on the screen
+        float step_ = smoothstep(0.04, 0.1, abs(g.w - g0.w) / max(min(g.w, g0.w), 1.0e-3) * (m_dist / MODEL_DIST));
         if (fly_far > 0.0) {      // distances span a huge range and walls run away at a slant: where would this
             step_ = 0.0;          // pixel's own plane put the neighbour? Only a step off that is an edge.
             float dn = dot(n0, vec3((2.0 * tt - 1.0) * fly_tan, -1.0));
@@ -2250,7 +2254,7 @@ vec4 model_px(vec2 t, out vec3 neon) {
     // Inside a street or a tunnel nearly every wall is grazing: no rim there (it would wash everything in the hue).
     float rim = fly_far > 0.0 ? 0.0 : inside * u_rim * pow(1.0 - clamp(abs(nv.z), 0.0, 1.0), 2.5) * vis;
     if (u_iridescence > 0.0 && inside > 0.0) {                    // thin-film colours: by the angle the surface is seen at
-        float x = u_hue + 1.6 * (1.0 - abs(nv.z)) + 0.45 * nv.x + 0.3 * nv.y + 0.5 * (fly_far > 0.0 ? 3.0 * g.w / fly_far : g.w - MODEL_DIST);
+        float x = u_hue + 1.6 * (1.0 - abs(nv.z)) + 0.45 * nv.x + 0.3 * nv.y + 0.5 * (fly_far > 0.0 ? 3.0 * g.w / fly_far : g.w - m_dist);
         vec3 film = 0.5 + 0.5 * cos(TAU * (x + vec3(0.0, 0.33, 0.67)));
         s.rgb = mix(s.rgb, film * (0.2 + 0.95 * max(s.r, max(s.g, s.b))), u_iridescence);
     }
@@ -2261,7 +2265,7 @@ vec4 model_px(vec2 t, out vec3 neon) {
     col = col * (1.0 - e) + edge_col * e + tint * rim;
     float a = clamp(max(inside * mix(u_fill, 1.0, em) * vis, max(e, rim)), 0.0, 1.0);
     if (u_scan > 0.0 && inside > 0.0) {                           // bands of equal distance, coming towards the viewer
-        float x = (fly_far > 0.0 ? g.w / (0.1 * fly_far) : (g.w - MODEL_DIST) / (2.0 * max(u_size, 0.05)) * 5.0) + 0.5 * mbeat;
+        float x = (fly_far > 0.0 ? g.w / (0.1 * fly_far) : (g.w - m_dist) / (2.0 * max(u_size, 0.05)) * 5.0) + 0.5 * mbeat;
         float b = u_scan * pow(0.5 + 0.5 * cos(TAU * x), 8.0) * vis;
         vec3 light = mix(tint, vec3(1.0), 0.5) * b;
         col += light;

@@ -44,11 +44,17 @@ FALLBACK_SAMPLE = ("vec4 stage_sample(sampler2DArray tex, vec2 uv, float frame, 
 _ATTRS = (("3f", "in_pos"), ("3f", "in_nrm"), ("3f", "in_col"), ("3f", "in_ctr"), ("2f", "in_uv"), ("3f", "in_glow"), ("1f", "in_tx"))
 _SHAPE = ("explode", "shrink", "twist", "ripple", "spread", "xray", "echo")
 assert abs(_sh.MODEL_DIST - DIST) < 1e-9
+LOOK_DIST = round(_sh.MODEL_DIST, 9)         # the look shaders' usual distance, digit for digit as they have it
 
 # What `draw` returns: the lit surface, the normal and distance, and (or None) the see-through shells and the bloom.
 # `fly` is None in orbit mode, else (fog distance along the way, tan of half the field of view across, tan up, the way
-# it flies in camera space as a 3-tuple): what the look pass needs for the fog and the depth edges.
-Pics = namedtuple("Pics", "surf geo aura bloom fly", defaults=(None,))
+# it flies in camera space as a 3-tuple): what the look pass needs for the fog and the depth edges. `pose` is None, or
+# (the camera stood at the projector, see `pose_view`) how far away the model's middle is: the caller must then place
+# the picture untransformed, and the look pass takes that distance in place of DIST.
+Pics = namedtuple("Pics", "surf geo aura bloom fly pose", defaults=(None, None))
+POSE_IN_FLY = "projector: the calibrated pose is not used in a fly-through (fly is on)"
+POSE_IN_SCENE = "projector: the calibrated pose is not used in a 3D scene"
+POSE_BEHIND = "projector: the saved pose cannot be drawn (part of the model would be behind the projector): calibrate it again"
 Plan = namedtuple("Plan", "length n far copies k0 notes")
 FLY_MAX_REPEATS = 64                         # most copies of the segment in a fly-through
 FLY_FOV = (35.0, 110.0)                      # degrees, `fov` 0 to 1 (vertical)
@@ -815,7 +821,13 @@ class Models:
             return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None
         return ax, ay, close, graze, bank, orbit, st["mem"], dt
 
-    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0):
+    def _note(self, cid, cell, text):
+        key = (cid, cell)
+        if text not in self.notes.get(key, ()):
+            self.notes[key] = self.notes.get(key, ()) + (text,)
+
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0,
+             pose=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
@@ -823,13 +835,25 @@ class Models:
         2 premultiplied; shift is the scroll so far, in pictures). With `fly` on (vals) the camera is inside the model
         and flies along it: `fly_pos` is how far (in lengths, only its fraction counts), `turn` the barrel roll and
         `wobble_angle` sways the lane; see `fly_plan` and `fly_view`. `scene` (see scene_parse) draws several models
-        into the one picture with a shared depth buffer instead (`_draw_scene`)."""
+        into the one picture with a shared depth buffer instead (`_draw_scene`).
+
+        `pose` (see pose_parse: a calibrated {p, size}) stands the camera at the projector (`pose_view`): the model is
+        drawn where the real object is, whatever the target's resolution. The camera's own controls (the spin, `tilt`,
+        `wobble`, `size`, `turn`, `roll`, close flight, the cruise) and `spread` then do nothing, and Pics.pose is set.
+        A fly-through and a scene do not use it, and a pose the model cannot be drawn with falls back to the plain
+        draw: each says so in `notes` (listed with the issues)."""
+        pp = pose_parse(pose) if pose is not None else None
         sc = scene_parse(scene) if scene is not None else None
         if sc is not None:
-            return self._draw_scene(cid, sc, vals, turn, wobble_angle, size, beat, skin, cell)
+            pics = self._draw_scene(cid, sc, vals, turn, wobble_angle, size, beat, skin, cell)
+            if pp is not None:
+                self._note(cid, cell, POSE_IN_SCENE)
+            return pics
         e = self._entry(cid)
         if e is None:
             return None
+        pv = pose_view(pp[0], pp[1], e["probe"]) if pp is not None and vals.get("fly", 0.0) < 0.5 else None
+        dist = None
         _, surf, geo, _, fbo = self._target(size)
         prog = self._program()
         tris = max(e["n"] // 3, 1)
@@ -838,6 +862,13 @@ class Models:
         if flying:
             plan, info, mv, proj, instances = self._fly(cid, cell, e, vals, wobble_angle, size, fly_pos, tris)
             copies = plan.copies
+        elif pv is not None:
+            vals = dict(vals, size=1.0, spread=0.0)                    # the model is the object: its own size, in its place
+            mv = pv[0].astype(np.float32).T.tobytes()
+            proj = pv[1].astype(np.float32).T.tobytes()
+            dist = float(-pv[0][2, 3])
+            copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+            instances = copies
         else:
             tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
             heading = turn + vals.get("turn", 0.0) * math.pi          # the spin (integrated by the caller) plus the set heading
@@ -851,6 +882,8 @@ class Models:
             instances = copies
         if not flying:
             self.notes.pop((cid, cell), None)
+        if pp is not None and pv is None:
+            self._note(cid, cell, POSE_IN_FLY if flying else POSE_BEHIND)
         self._uni(prog, "fly", 1 if flying else 0)
         self._shape(prog, vals, mv, proj, beat, copies, -1)
         self._uni(prog, "phase", 0.0)
@@ -878,8 +911,8 @@ class Models:
         finally:
             ctx.disable(moderngl.DEPTH_TEST)
         aura = None if flying else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, info) if vals.get("glow", 0.0) > 0.0 else None
-        return Pics(surf, geo, aura, bloom, info)
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, info, dist) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom, info, dist)
 
     def _draw_scene(self, cid, sc, vals, turn, wobble_angle, size, beat, skin, cell):
         """A 3D scene: every member that is ready (loading or broken ones are skipped; `issues` lists the broken) into the
@@ -1117,7 +1150,7 @@ class Models:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
         return tex
 
-    def _bloom(self, vals, beat, size, surf, geo, aura, fly=None):
+    def _bloom(self, vals, beat, size, surf, geo, aura, fly=None, dist=None):
         """The model's light (MODEL_NEON) at half size, halved BLOOM_LEVELS times, then each level added back into
         the one above it: a tight core with a wide, soft halo. Returns the half-size picture MODEL_MAIN adds."""
         fx, chain = self._passes(), self._bloom_targets(size)
@@ -1126,6 +1159,7 @@ class Models:
         self._uni(prog, "mbeat", float(beat))
         self._uni(prog, "has_aura", 1.0 if aura is not None else 0.0)
         self._uni(prog, "mres", (float(size[0]), float(size[1])))
+        self._uni(prog, "m_dist", float(dist) if dist else LOOK_DIST)
         self._uni(prog, "fly_far", fly[0] if fly else 0.0)
         self._uni(prog, "fly_tan", (fly[1], fly[2]) if fly else (0.0, 0.0))
         self._uni(prog, "fly_ydir", fly[3] if fly else (0.0, 0.0, 0.0))
