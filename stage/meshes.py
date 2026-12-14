@@ -46,7 +46,7 @@ _REFUSED = {"KHR_draco_mesh_compression": "Draco-compressed meshes",
 Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows texture tex_on notes",
                   defaults=(None, None, None, None, ()))
 MAX_TEXTURE = 2048                  # longest side of a model's picture, in texels (bigger ones are scaled down)
-MAX_TEXTURE_PIXELS = 100_000_000    # a picture with more pixels than this is not decoded at all
+MAX_TEXTURE_PIXELS = 8192 * 8192          # decoding costs about 12 bytes a pixel at the peak
 CORRIDOR_GRID = 64                  # cells across each side of the section when looking for the open corridor
 
 
@@ -247,7 +247,7 @@ def _texture_ref(js, prim, has_uv):
         if f.shape != (3,) or not np.isfinite(f).all():
             f = np.ones(3)
         return int(src), tuple(float(x) for x in f), None
-    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):
         return None, None, "texture ignored: its description is broken"
 
 
@@ -265,6 +265,8 @@ def _choose_picture(js, bin_, parts):
     for k in sorted(cover, key=lambda k: -cover[k]):                # stable: a tie keeps the first listed
         if k[0] in bad:
             continue
+        if len(bad) >= 2:                                           # each try can cost seconds: a file full of broken
+            break                                                   # pictures must not hold the loader for all of them
         pic, why = _decode_image(js, bin_, k[0])
         if pic is None:
             bad[k[0]] = why
@@ -305,7 +307,7 @@ def _decode_image(js, bin_, i):
         if start < 0 or end > len(bin_) or end <= start:
             return None, "texture ignored: the picture runs past the end of the file"
         import io
-        im = Image.open(io.BytesIO(bytes(bin_[start:end])))
+        im = Image.open(io.BytesIO(bytes(bin_[start:end])), formats=("PNG", "JPEG"))    # by content, not by the label
         w, h = im.size
         if w < 1 or h < 1 or w * h > MAX_TEXTURE_PIXELS:
             return None, "texture ignored: the picture is too big to read"
@@ -314,8 +316,9 @@ def _decode_image(js, bin_, i):
         im.load()
         if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
             im = im.convert("RGBA")
-            bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
-            im = Image.alpha_composite(bg, im)                           # glTF base colour alpha is blending, not colour
+            bg = Image.new("RGB", im.size, (255, 255, 255))              # over white: base colour alpha is blending,
+            bg.paste(im, mask=im.getchannel("A"))                        # not colour (one copy less than compositing)
+            im = bg
         im = im.convert("RGB")
         if max(im.size) > MAX_TEXTURE:
             k = MAX_TEXTURE / float(max(im.size))

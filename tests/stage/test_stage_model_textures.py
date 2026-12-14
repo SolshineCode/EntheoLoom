@@ -338,3 +338,30 @@ def test_a_picture_that_could_not_be_used_is_listed_with_the_issues(ctx, tmp_pat
         assert any("separate file" in r for r in why), why
     finally:
         m.release()
+
+
+# ---------------------------------------------------------------- hostile files
+
+@pytest.mark.parametrize("fmt", ["BMP", "GIF", "TIFF", "WEBP"])
+def test_only_real_png_and_jpeg_are_decoded_whatever_the_file_calls_them(fmt):
+    js, blob = meshes._chunks(memoryview(textured(png(picture(), fmt))))
+    js["images"][0]["mimeType"] = "image/png"                     # the label lies
+    pic, why = meshes._decode_image(js, blob, 0)
+    assert pic is None and "cannot be read" in why
+
+
+def test_the_picture_size_cap_is_8192_squared():
+    assert meshes.MAX_TEXTURE_PIXELS == 8192 * 8192
+
+
+def test_after_two_pictures_that_fail_to_decode_no_more_are_tried(monkeypatch):
+    tried = []
+    monkeypatch.setattr(meshes, "_decode_image", lambda js, b, i: (tried.append(i), (None, "texture ignored: broken"))[1])
+    key, img, notes, on = meshes._choose_picture({}, b"", [(i, (1.0, 1.0, 1.0), None, 10 - i) for i in range(6)])
+    assert img is None and tried == [0, 1] and len(on) == sum(10 - i for i in range(6))
+
+
+def test_a_nonsense_texcoord_costs_the_texture_not_the_model():
+    js = dict(materials=[dict(pbrMetallicRoughness=dict(baseColorTexture=dict(index=0, texCoord=float("inf"))))], textures=[dict(source=0)])
+    ref, factor, why = meshes._texture_ref(js, dict(material=0), True)
+    assert ref is None and "broken" in why

@@ -2106,7 +2106,8 @@ void main() {
     float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / TAU + 0.5 * wn.y);
     vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
     vec3 own = v_col;
-    if (has_tex != 0 && v_tx > 0.5) own = texture(tex_pic, v_uv).rgb;     // glTF and GL both start the picture at the top
+    vec3 pictured = texture(tex_pic, v_uv).rgb;       // sampled for every fragment: mipmap levels need even flow
+    if (has_tex != 0 && v_tx > 0.5) own = pictured;     // glTF and GL both start the picture at the top
     c = mix(c, own, u_own_colors);
     if (skin_amt > 0.0) {
         vec4 sk = skin_colour(v_obj, wn);

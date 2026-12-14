@@ -361,9 +361,13 @@ class Models:
         e["pos"], e["corr"], e["cancel"] = pos, {}, threading.Event()    # the corridors are found when first flown
         self._drop_gpu(e)
         prog = self._program()
+        notes = tuple(getattr(mesh, "notes", ()) or ())
         if pic is not None:
-            e["tex"], e["tex_bytes"] = self._picture(pic)
-        e["notes"] = tuple(getattr(mesh, "notes", ()) or ())
+            try:
+                e["tex"], e["tex_bytes"] = self._picture(pic)
+            except Exception as ex:                                       # out of graphics memory: the model draws flat
+                notes += (f"texture ignored: the graphics card could not take it ({type(ex).__name__})",)
+        e["notes"] = notes
         e["vbo"] = self.ctx.buffer(data.tobytes())
         e["vao"] = self._vao(prog, e["vbo"])
         e["vao_aura"] = self._vao(self._aprog, e["vbo"])
@@ -376,7 +380,11 @@ class Models:
         """The model's picture as a GL texture (mipmapped, repeating) and the bytes it takes with its mip levels."""
         h, w = pic.shape[:2]
         tex = self.ctx.texture((w, h), 3, np.ascontiguousarray(pic).tobytes(), alignment=1)
-        tex.build_mipmaps()
+        try:
+            tex.build_mipmaps()
+        except Exception:
+            tex.release()
+            raise
         tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
         tex.repeat_x = tex.repeat_y = True
         try:

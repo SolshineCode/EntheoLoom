@@ -1891,7 +1891,7 @@ are made somewhere else (an agent using a CAD tool such as Sculta, or any 3D pro
 - **Reading** (`stage/meshes.load_glb`, plain numpy, on a worker thread). Every triangle primitive in the default
   scene, through the node tree's transforms, with each material's base colour and the file's own normals where it
   has them (else the face normal). Centred on its bounding box and scaled to fit a sphere of radius 1. Lines, points,
-  textures, skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
+  textures other than the base colour picture (below), glTF skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
   `MAX_TRIANGLES` (2 million) and files over 256 MB are refused with the reason. Every read is bounds-checked.
 - **Own photo texture** (2026-12-13, for museum scans). A material's `baseColorTexture` whose image is embedded in
   the `.glb` (a `bufferView`, PNG or JPEG, texCoord 0, no texture extension) is decoded with Pillow, scaled so its
@@ -1919,7 +1919,8 @@ are made somewhere else (an agent using a CAD tool such as Sculta, or any 3D pro
   axis, positive clockwise. `model_view(turn, tilt, size, roll)` composes heading (about the upright axis), then tilt
   (towards the viewer), then roll (about the view axis): `Rz @ Rx @ Ry`, so tilt and roll are screen-relative at any
   heading. In fly mode `turn` is ignored (and `roll` is the camera's barrel roll). Randomize gives `turn` any heading
-  and leaves `roll` as set. Like any clip control both can be driven (LFO, audio, MIDI).
+  and leaves `roll` as set. Like any clip control both can be driven (LFO, audio, MIDI). Changed with this: `roll` used
+  to act only in fly mode, so a saved show that set or drives `roll` now also banks the object when `fly` is off.
 - **Controls**: the bank `stage.effects.MODEL`, at the generator paths `clip/<d>/<l>/<c>/gen/<ctl>`, so drivers,
   the timeline, looks, Randomize and undo work as for a generator. `speed` is turns per 4 beats (integrated, so a
   driven speed never jumps), `wobble` rocks it once every two beats.
