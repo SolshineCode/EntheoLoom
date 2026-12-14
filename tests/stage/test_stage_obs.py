@@ -413,3 +413,236 @@ def test_open_folder_uses_the_opener_and_never_raises(tmp_path):
     lg.opener = lambda p: (_ for _ in ()).throw(OSError("no"))
     assert lg.open_folder() is False
     lg.close()
+
+
+# ================================================================== the engine: every control change, with who did it
+
+import math  # noqa: E402
+
+
+@pytest.fixture
+def env(tmp_path):
+    now = T(1000.0)
+    an = Analyzer()
+    root = tmp_path / "lib"
+    root.mkdir()
+    eng = se.Engine(root, tmp_path / "state", analyzer=an, clock=Clock(bpm=120.0, now=now), now=now)
+    eng.now, eng.an = now, an
+    eng.log = obs.SessionLog(tmp_path / "state" / "sessions", clock=now, thread=False)
+    eng.attach_obs(eng.log)
+    yield eng
+    eng.close()
+
+
+def run(eng, seconds, dt=1 / 30):
+    for _ in range(max(1, int(round(seconds / dt)))):
+        eng.now.t += dt
+        eng.an.f["level"] = 0.6
+        eng.an.f["kick_n"] = float(math.floor(eng.clock.state().beat))
+        eng.frame(dt)
+
+
+def fill(eng, cols=4, layers=2):
+    for l in range(layers):
+        for c in range(cols):
+            eng.submit(dict(cmd="slot_set", deck=0, layer=l, column=c,
+                            clip=dict(id=f"c{l}{c}", name=f"C {l} {c}", beats=4, frames=48, fps=24)), source="panel")
+    run(eng, 0.1)
+
+
+def cmds(eng, name=None):
+    rows = kinds(lines(eng.log), "cmd")
+    return [r for r in rows if name is None or r["cmd"].get("cmd") == name]
+
+
+def test_every_command_is_logged_with_its_actor_result_and_position(env):
+    run(env, 1.0)                                                       # 2 beats in at 120 bpm
+    ids = [env.submit(dict(cmd="bpm", value=100), source="panel"),
+           env.submit(dict(cmd="tap"), source="keyboard"),
+           env.submit(dict(cmd="set", path="layer/0/opacity", value=0.5), source="osc"),
+           env.submit(dict(cmd="freeze", op="on")),
+           env.submit(dict(cmd="set", path="layer/9/opacity", value=0.5), source="panel"),
+           env.submit(dict(cmd="cue_column", deck=0, column=1), source="agent",
+                      who=dict(server="entheoloom-stage", client=dict(name="claude-code", version="2.1"), tool="stage_cue")),
+           env.submit(dict(cmd="set", path="layer/1/opacity", value=0.2), source="assistant", who=dict(request=7))]
+    run(env, 0.1)
+    rows = cmds(env)
+    assert [r["id"] for r in rows] == ids
+    assert [r["actor"]["kind"] for r in rows] == ["human", "human", "human", "unknown", "human", "mcp", "assistant"]
+    assert [r["actor"].get("via") for r in rows[:3]] == ["panel", "keyboard", "osc"]
+    assert [r["ok"] for r in rows] == [True, True, True, True, False, True, True]
+    assert "error" in rows[4] and rows[4]["error"] and "error" not in rows[0]
+    assert rows[5]["actor"]["client"] == dict(name="claude-code", version="2.1") and rows[5]["actor"]["tool"] == "stage_cue"
+    assert rows[6]["actor"]["request"] == 7
+    assert rows[0]["cmd"] == dict(cmd="bpm", value=100) and rows[0]["bpm"] == 120.0 and rows[0]["abeat"] > 1.9
+    assert rows[0]["wait_ms"] >= 0
+
+
+def test_the_engine_still_treats_the_new_human_sources_as_the_operator(env):
+    before = env.live()["operator_commands"]
+    for src in ("panel", "keyboard", "osc", None):
+        env.submit(dict(cmd="tap"), source=src)
+    env.submit(dict(cmd="tap"), source="assistant")
+    run(env, 0.1)
+    assert env.live()["operator_commands"] == before + 4
+    assert env.flash_limit_state()["by"] == "assistant"
+
+
+def test_without_a_log_nothing_changes_and_the_packet_says_so(tmp_path):
+    now = T()
+    eng = se.Engine(tmp_path / "lib", tmp_path / "state", analyzer=Analyzer(), clock=Clock(now=now), now=now)
+    try:
+        eng.submit(dict(cmd="tap"), source="panel", who=dict(x=1))
+        eng.frame(1 / 60)
+        assert eng.live()["obs"] is None and eng.obs_status() == dict(available=False, on=False)
+        assert not eng._who
+    finally:
+        eng.close()
+
+
+def test_the_live_packet_shows_the_human_that_logging_is_on(env):
+    run(env, 0.1)
+    assert env.live()["obs"] == dict(on=True, dropped=0)
+    env.set_session_log(False, obs.actor("panel"))
+    run(env, 0.1)
+    assert env.live()["obs"]["on"] is False and env.obs_status()["on"] is False
+    assert env.settings.get("session_log") is False                     # remembered for the next start
+    env.set_session_log(True, obs.actor("panel"))
+    assert env.settings.get("session_log") is True
+
+
+def test_no_command_can_switch_the_log_off(env):
+    for c in (dict(cmd="settings", session_log=False), dict(cmd="session_log", on=False), dict(cmd="obs", on=False)):
+        env.submit(c, source="agent")
+    run(env, 0.1)
+    assert env.live()["obs"]["on"] is True and env.settings.get("session_log") is not False
+    assert all(r["ok"] is False for r in cmds(env)[-3:])
+    from stage import assistant as sa
+    for name in ("session_log", "obs", "settings"):
+        with pytest.raises(sa._Bad):
+            sa.check_command(dict(cmd=name, on=False, session_log=False))
+
+
+def test_a_dropped_command_and_a_midi_move_are_logged(env, monkeypatch):
+    env._midi_emit(dict(cmd="set", path="layer/0/opacity", value=0.3))
+    monkeypatch.setattr(se, "MAX_QUEUE", 0)
+    cid = env.submit(dict(cmd="go"), source="panel")
+    run(env, 0.1)
+    rows = cmds(env)
+    assert rows[0]["actor"] == dict(kind="human", via="midi") and rows[0]["ok"] is True
+    assert rows[1]["id"] == cid and rows[1]["ok"] is False and "queue full" in rows[1]["error"]
+
+
+def test_engine_errors_that_belong_to_no_command_are_logged_once(env):
+    for _ in range(3):
+        env._err(0, "audio", "the sound card went away")
+    rows = kinds(lines(env.log), "error")
+    assert len(rows) == 1 and rows[0]["error"] == "the sound card went away" and rows[0]["actor"] == dict(kind="system")
+
+
+def test_snapshots_and_the_grid_come_from_the_real_engine(env):
+    fill(env)
+    env.submit(dict(cmd="launch_cell", deck=0, layer=0, column=2, unit="now"), source="panel")
+    run(env, 0.3)
+    env.log.tick()
+    rows = lines(env.log)
+    st = kinds(rows, "state")[-1]["state"]
+    assert st["layers"][0]["clip"] == "C 0 2" and st["layers"][0]["cell"] == [0, 2] and "master" in st["vals"]
+    assert st["audio"]["level"] == 0.6 and st["fps"] > 0
+    g = kinds(rows, "grid")[-1]
+    assert g["decks"][0]["cells"]["0:2"] == dict(id="c02", name="C 0 2") and len(g["layers"]) == 4
+
+
+def test_full_show_commands_and_decisions_are_logged_with_reason_and_energy(env):
+    fill(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4), source="panel")
+    run(env, 20.0)
+    rows = lines(env.log)
+    mine = [r for r in kinds(rows, "cmd") if r["actor"]["kind"] == "showpilot"]
+    assert any(r["cmd"]["cmd"] == "go" for r in mine) and all(r["ok"] for r in mine)
+    dec = kinds(rows, "showpilot")
+    scenes = [d for d in dec if d["reason"].startswith("scene")]
+    assert len(scenes) >= 2 and all(d["actor"] == dict(kind="showpilot") for d in dec)
+    assert all(0.0 <= d["energy"] <= 1.0 and d["phase"] and d["style"] == "flow" for d in scenes)
+    assert [d["scenes"] for d in scenes] == sorted(d["scenes"] for d in scenes)
+    assert [r["actor"] for r in cmds(env, "showpilot")] == [dict(kind="human", via="panel")]
+
+
+def test_copilot_ideas_offered_taken_skipped_and_let_go(env):
+    fill(env)
+    env.submit(dict(cmd="copilot", on=True, every_bars=4, source="pilot", expire_bars=2), source="panel")
+    run(env, 2.5)
+    offered = [r for r in kinds(lines(env.log), "copilot") if r["what"] == "offered"]
+    assert len(offered) == 1 and offered[0]["why"] and offered[0]["label"] and offered[0]["made_by"] == "pilot"
+    assert offered[0]["actor"] == dict(kind="copilot") and offered[0]["cells"] and 0.0 <= offered[0]["energy"] <= 1.0
+    cue = [r for r in kinds(lines(env.log), "cmd") if r["actor"]["kind"] == "copilot"]
+    assert cue and all(r["cmd"]["cmd"].startswith("cue") for r in cue)
+    env.submit(dict(cmd="go", unit="now"), source="midi")
+    run(env, 0.2)
+    taken = [r for r in kinds(lines(env.log), "copilot") if r["what"] == "taken"]
+    assert len(taken) == 1 and taken[0]["idea"] == offered[0]["idea"] and taken[0]["by"] == dict(kind="human", via="midi")
+    run(env, 8.0)                                                      # the next idea comes and nobody takes it: it expires
+    whats = [r["what"] for r in kinds(lines(env.log), "copilot")]
+    assert whats.count("offered") >= 2 and "let_go" in whats
+    for _ in range(400):                                               # until the next idea is in the PREVIEW
+        if (env.live()["copilot"]["proposal"] or {}).get("state") == "cued":
+            break
+        run(env, 0.25)
+    env.submit(dict(cmd="copilot_skip"), source="panel")
+    run(env, 0.2)
+    last = [r for r in kinds(lines(env.log), "copilot") if r["what"] == "skipped"]
+    assert last and last[-1]["by"] == dict(kind="human", via="panel")
+
+
+def test_the_clip_autopilot_logs_the_launch_it_schedules_and_its_rule(env):
+    fill(env, cols=3, layers=1)
+    env.submit(dict(cmd="layer_set", layer=0, autopilot=dict(action="next", after=1, unit="bars")), source="panel")
+    env.submit(dict(cmd="autopilot", on=True), source="panel")
+    env.submit(dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), source="panel")
+    run(env, 6.0)
+    rows = kinds(lines(env.log), "autopilot")
+    assert len(rows) >= 2 and rows[0]["actor"] == dict(kind="autopilot")
+    assert rows[0]["layer"] == 0 and rows[0]["from"] == 0 and rows[0]["to"] == 1
+    assert rows[0]["rule"] == dict(action="next", after=1, unit="bars") and rows[0]["at_beat"] > 0
+
+
+def test_recording_start_and_stop_are_logged_with_the_file_and_the_video_clock(env):
+    rec = dict(file=None)
+    env.recorder_timing = lambda: dict(file=rec["file"], ago=0.5, fps=30, source="output") if rec["file"] else None
+    run(env, 1.0)
+    rec["file"] = "stage_20261214_210000.mp4"
+    run(env, 2.0)
+    env.submit(dict(cmd="tap"), source="panel")
+    run(env, 0.1)
+    rec["file"] = None
+    run(env, 0.5)
+    rows = lines(env.log)
+    start, stop = [r for r in kinds(rows, "rec") if r["what"] == "start"], [r for r in kinds(rows, "rec") if r["what"] == "stop"]
+    assert len(start) == 1 and len(stop) == 1 and start[0]["file"] == stop[0]["file"] == "stage_20261214_210000.mp4"
+    assert start[0]["t0"] == pytest.approx(start[0]["t"] - 0.5, abs=1e-6) and start[0]["fps"] == 30
+    tap = cmds(env, "tap")[0]
+    assert tap["vt"] == pytest.approx(tap["t"] - start[0]["t0"], abs=1e-3) and 2.4 < tap["vt"] < 2.8
+    assert stop[0]["seconds"] == pytest.approx(stop[0]["vt"], abs=0.05)
+
+
+def test_closing_the_engine_ends_the_session_file(tmp_path):
+    now = T()
+    eng = se.Engine(tmp_path / "lib", tmp_path / "state", analyzer=Analyzer(), clock=Clock(now=now), now=now)
+    lg = obs.SessionLog(tmp_path / "state" / "sessions", clock=now, thread=False)
+    eng.attach_obs(lg)
+    eng.submit(dict(cmd="tap"), source="panel")
+    eng.frame(1 / 60)
+    eng.close()
+    rows = lines(lg)
+    assert rows[0]["kind"] == "session" and rows[-1]["kind"] == "session_end" and kinds(rows, "cmd")
+
+
+def test_logging_costs_the_frame_almost_nothing(env):
+    """Not a benchmark (tools/showlog.py bench is): only that a frame with 64 logged commands stays cheap."""
+    for _ in range(3):
+        for i in range(64):
+            env.submit(dict(cmd="set", path="layer/0/opacity", value=i / 64), source="panel")
+        t0 = time.perf_counter()
+        env.frame(1 / 60)
+        took = time.perf_counter() - t0
+    assert took < 0.05 and len(env.log._q) > 0

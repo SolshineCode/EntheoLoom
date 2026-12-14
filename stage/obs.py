@@ -317,6 +317,10 @@ class SessionLog:
                     events=self._written, dropped=self._dropped_now(), bytes=self._bytes, waiting=len(self._q),
                     error=self.error, schema=SCHEMA)
 
+    def brief(self):
+        """For the live packet (every frame): is it on, and how many events were lost."""
+        return dict(on=self._on, dropped=self._dropped_now())
+
     def open_folder(self):
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
