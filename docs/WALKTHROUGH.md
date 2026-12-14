@@ -187,6 +187,11 @@ Up to four sources per control. The sound meters in the middle bar (Level, Low, 
 kick, snare and hat) show what Stage hears. **Tap the meters** to choose the sound input: "What this laptop is playing"
 (loopback) or a microphone or line input.
 
+**Music that is not playing from this laptop** (a DJ's sound system, a band, a renegade wall at a festival): tap the
+meters and pick a microphone, or a line input fed from the mixer. A line feed is far cleaner than a microphone. With a
+microphone, put it where the music is louder than the crowd. Stage remembers the choice, so switch back to "What this
+laptop is playing" at home. A recording made this way records what the microphone hears, voices included.
+
 ### A voice in the music
 
 A Sound band or Breath source can listen to **Voice (singing or speech)** instead of a band: it rises while someone
@@ -390,6 +395,8 @@ Plug in a controller. It shows up within a few seconds. Press **MIDI** in the mi
   layer opacities, dials), then pads (GO, CANCEL, TAP, BLACKOUT, then the grid).
 - **Learn MIDI**: right-click a slider, or right-click (or hold) a button such as GO, CANCEL or TAP, and choose **Learn
   MIDI**. Then move a knob or press a pad. The **MIDI** button in a control's Sound sheet does the same.
+
+Learn works on a clip's generator and 3D model controls too.
 
 MIDI needs the `mido` and `python-rtmidi` packages (in `requirements.txt`). `--no-midi` starts Stage without it.
 
