@@ -458,7 +458,7 @@ class SessionLog:
                 row[key] = hush(row[key], key)
         elif kind == "showpilot" and "direction" in row:
             row["direction"] = hush(row["direction"], "direction")
-        elif kind == "copilot" and row.get("made_by") != "pilot":
+        elif kind == "copilot" and row.get("made_by") not in ("pilot", "local"):      # the local model is never given lyric lines
             for key in ("label", "why", "note"):
                 if key in row:
                     row[key] = hush(row[key], key)

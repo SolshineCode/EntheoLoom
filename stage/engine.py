@@ -32,6 +32,7 @@ from . import safety as _sf
 from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
+from . import localmodel as _lm
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot
@@ -135,6 +136,11 @@ class Engine(TimelineMixin, LooksMixin):
         self._pilot_dirs = collections.deque(maxlen=4)
         # Co-pilot (stage.copilot): proposals in PREVIEW. Off at every start, never saved
         self.copilot = CoPilot(seed=0)
+        self.copilot_local = None                  # as copilot_ai, for source "local" (attach_local_model sets it)
+        self.local_model = None                    # stage.localmodel.LocalPicker, or None
+        self.target_fps = None                     # the frame rate the output aims for; None: the best this run has held
+        self.audio_glitches_fn = None              # set by the app: fn() -> how many times the sound was dropped so far
+        self._local_at, self._local_glitches, self._local_best = None, None, 0.0
         self.copilot_ai = None                     # fn(context, done) -> None, non-blocking; done(answer | None) from any thread
         self._copilot_answers = collections.deque(maxlen=4)
         self._errors = collections.deque(maxlen=MAX_ERRORS)
@@ -617,6 +623,11 @@ class Engine(TimelineMixin, LooksMixin):
                 self._autosave()
         except Exception:
             pass
+        if self.local_model is not None:
+            try:
+                self.local_model.close()
+            except Exception:
+                pass
         if self._worker is not None:
             self.flush(2.0)
         try:
@@ -878,6 +889,7 @@ class Engine(TimelineMixin, LooksMixin):
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("flight", self._flight_frame, st)
+            self._guard("local model", self._local_frame, self._now())
             self._guard("copilot", self._copilot_frame, st, sig)
             if ob is not None:
                 self._guard("obs", self._obs_frame, ob, st)
@@ -1579,15 +1591,99 @@ class Engine(TimelineMixin, LooksMixin):
         self._copilot_apply(cmds)
         want = cp.wants_ai()
         if want is not None:
-            hook = self.copilot_ai
+            local = want.get("via") == "local"
+            hook = self.copilot_local if local else self.copilot_ai
             if hook is None:
                 cp.set_ai(None)
             else:
                 try:
-                    hook(want, self._copilot_answers.append)
+                    hook(want, self._local_answer if local else self._copilot_answers.append)
                 except Exception as ex:
                     cp.set_ai(None)
                     self._err(0, "copilot", f"AI: {type(ex).__name__}: {ex}")
+
+    # ---- the co-pilot's local model (stage.localmodel): off the render thread, never more than a pick among cues
+    _LOCAL = dict(kind="copilot", part="local")
+
+    def attach_local_model(self, picker):
+        """Give the co-pilot a local model to ask (source "local"). It is asked only while that source is chosen."""
+        self.local_model = picker
+        picker.log = self._local_log
+        if picker.still is None:
+            picker.still = self._local_still
+        self.copilot_local = picker.ask
+
+    def _local_log(self, ev):
+        """Any thread: one line in the session log for what the local model did (pick, look, standing aside)."""
+        ob = self.obs
+        if ob is not None:
+            ob.emit("local", self._LOCAL, **ev)
+
+    def _local_answer(self, d):
+        """Any thread: the local model's answer for the co-pilot. No pick: say why, so the bar can show it."""
+        if d is None:
+            p = self.local_model
+            st = p.status() if p is not None else {}
+            note = {"missing": "the local model is not installed (" + _lm.SETUP_HINT + ")",
+                    "no_ollama": "Ollama is not running (" + _lm.SETUP_HINT + ")",
+                    "aside": "the local model is standing aside (" + str(st.get("reason", "")).split(": ", 1)[-1] + ")",
+                    "memory": "not enough free memory for the local model",
+                    "thinking": "the local model is still busy"}.get(st.get("state"), "the local model gave no answer")
+            d = dict(note=note)
+        self._copilot_answers.append(d)
+
+    def _local_still(self):
+        """(JPEG of the OUTPUT, its pixels) for the local model to look at, or None. Never while a camera is open, and
+        never a picture older than two seconds (a camera may have been in it)."""
+        if self._obs_camera_open():
+            return None
+        fn = getattr(self, "monitor_jpeg_at", None)
+        got = fn("output") if callable(fn) else None
+        if not got or not got[0] or got[1] is None or got[1] > 2.0 or len(got[0]) > _lm.STILL_MAX:
+            return None
+        try:
+            import io
+
+            import numpy as np
+            from PIL import Image
+            rgb = np.asarray(Image.open(io.BytesIO(got[0])).convert("RGB"))
+        except Exception:
+            rgb = None
+        return got[0], rgb
+
+    def _local_status(self):
+        cp, p = self.copilot, self.local_model
+        if p is None or not cp.on or cp.source != "local":
+            return dict(state="off", reason="", model=p.model if p is not None else _lm.DEFAULT_MODEL, hint="", latency_s=None, wait_s=0, picks=0)
+        return p.status()
+
+    def _local_frame(self, t):
+        """Render thread: about once a second, tell the local model's governor how the show is doing."""
+        p, cp = self.local_model, self.copilot
+        if p is None or not cp.on or cp.source != "local":
+            self._local_at = None
+            return
+        first = self._local_at is None
+        if not first and t - self._local_at < 1.0:
+            return
+        self._local_at = t
+        p.look = cp.look
+        if self._fps > self._local_best:
+            self._local_best = self._fps                         # the best this run has held: what "dropped" is measured against
+        target = float(self.target_fps) if self.target_fps else self._local_best
+        if target > 0:
+            p.gov.target_fps = target
+        n = None
+        try:
+            n = (self.audio_glitches_fn() if self.audio_glitches_fn is not None else 0) + int(getattr(self.analyzer, "dropped", 0) or 0)
+        except Exception:
+            pass
+        behind = 1.0 if (n is not None and self._local_glitches is not None and n > self._local_glitches) else 0.0
+        self._local_glitches = n
+        if first:
+            p.probe()                                            # so the panel says at once when the model is missing
+            return
+        p.sample(self._fps if target > 0 and self._fps > 0 else None, behind)
 
     def _cmd_settings(self, cid, c, ts):
         """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase}: remembered. Every
@@ -2158,7 +2254,7 @@ class Engine(TimelineMixin, LooksMixin):
             obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
-            copilot=self.copilot.packet(),
+            copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),

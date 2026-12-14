@@ -6580,3 +6580,38 @@ def test_the_panel_says_it_is_the_panel_and_never_sends_a_log_command():
         text = "\n".join(code_lines(js))
         assert not re.search(r"""cmd:\s*['"](obs|session_log|log)['"]""", text), js.name
         assert "session_log:" not in text and "session_thumbs:" not in text, js.name
+
+
+def test_copilot_local_model_panel_static():
+    from stage import localmodel as lm
+    js = (PANEL / "copilot.js").read_text("utf-8")
+    assert "['local', 'Local model']" in js and "local: 'local model'" in js and "run: entheoloom model" in js
+    assert "midbar.copilot_local" in js and "send({ look: lookBox.checked })" in js
+    assert "cannot press GO" in js and "Nothing leaves the computer" in js and "never a camera picture" in js
+    dev = (PANEL / "dev_server.py").read_text("utf-8")
+    assert f'model = "{lm.DEFAULT_MODEL}"' in dev and lm.SETUP_HINT in dev
+
+
+def test_browser_copilot_local_model_says_what_to_run_when_the_model_is_missing(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=(1280, 720))
+    page.locator('#midbar button[data-ui="midbar.copilot"]').click()
+    pop = page.locator(".cp-pop")
+    pop.wait_for()
+    note = pop.locator('[data-ui="midbar.copilot_local"]')
+    assert note.is_hidden() and pop.get_by_label("Let the local model look at the output").is_hidden()
+    pop.get_by_role("button", name="Local model").click()
+    assert wait_for(lambda: mock.copilot.source == "local")
+    note.wait_for(state="visible", timeout=5000)
+    pop.get_by_role("button", name="Switch the co-pilot on or off").click()
+    assert wait_for(lambda: mock.copilot.on)
+    page.wait_for_function("document.querySelector('[data-ui=\"midbar.copilot_local\"]').textContent.includes('run: entheoloom model')", timeout=5000)
+    look = pop.get_by_label("Let the local model look at the output")
+    assert look.is_visible() and not look.is_checked()                  # off unless switched on
+    look.check()
+    assert wait_for(lambda: mock.copilot.look is True)
+    pop.get_by_role("button", name="Pilot", exact=True).click()
+    assert wait_for(lambda: mock.copilot.source == "pilot")
+    note.wait_for(state="hidden", timeout=5000)
+    assert not bad

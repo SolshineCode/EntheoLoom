@@ -17,7 +17,10 @@ Rules (each has a test):
   changes that cue in any way, the cue is theirs (`edited`) and the co-pilot lets go of it.
 - Scene choice is the Full show's (`ShowPilot.candidates` on a pilot of its own that is never switched on, so the energy
   model, the history and the seeded choice are the same), or the AI's pick among the pilot's best few (`source: "ai"`), or
-  the pilot steered by an AI direction (`source: "both"`).
+  the pilot steered by an AI direction (`source: "both"`), or a small model on this computer picking among the pilot's
+  best few (`source: "local"`, stage.localmodel). The local model is only ever shown ideas that are cues to PREVIEW (each
+  option carries `kinds`, the commands it would send), and when it is asked is decided here, never by the model. `look`
+  lets it glance at a small still of the output now and then (off unless switched on).
 - Adapting: three ignored proposals in a row (skipped or expired) double the interval (up to 32 bars); one taken puts it back.
 
 The engine owns the transport: it calls `tick` once per frame with the transport's state, applies the commands it returns
@@ -29,8 +32,8 @@ from . import showpilot as _sp
 
 EVERY_BARS = (4, 8, 16, 32)
 EXPIRE_BARS = (2, 4, 8, 16)
-SOURCES = ("pilot", "ai", "both")
-CONFIG_KEYS = ("on", "every_bars", "source", "expire_bars")
+SOURCES = ("pilot", "ai", "both", "local")
+CONFIG_KEYS = ("on", "every_bars", "source", "expire_bars", "look")
 _SKIP_KEYS = ("cmd", "g", "adjust", "target")
 EMITS = frozenset(("cue_column", "cue_cell", "cue_only", "uncue"))
 ADAPT_AFTER = 3                  # ignored proposals in a row before the interval doubles
@@ -69,6 +72,10 @@ def clean_field(key, v):
     if key == "source":
         if v not in SOURCES:
             raise ValueError("copilot: source must be one of " + ", ".join(SOURCES))
+        return v
+    if key == "look":
+        if not isinstance(v, bool):
+            raise ValueError("copilot: look must be true or false")
         return v
     if key in ("every_bars", "expire_bars"):
         allowed = EVERY_BARS if key == "every_bars" else EXPIRE_BARS
@@ -171,6 +178,7 @@ class CoPilot:
     def __init__(self, seed=0):
         self.brain = _sp.ShowPilot(seed=seed)            # never switched on: its energy model and scene choice only
         self.on, self.every_bars, self.source, self.expire_bars = False, 8, "pilot", 4
+        self.look = False                                # source "local": the model may look at a still of the output
         self.taken = self.skipped = self.expired = self.edited = self.nexts = 0
         self.streak = 0
         self.proposal = None
@@ -239,7 +247,7 @@ class CoPilot:
         nxt = None
         if self.on and self._next_bar is not None:
             nxt = round(max(0.0, (self._next_bar * self._bb - self._beat) / self._bb), 2)
-        return dict(on=self.on, every_bars=self.every_bars, source=self.source, expire_bars=self.expire_bars,
+        return dict(on=self.on, every_bars=self.every_bars, source=self.source, expire_bars=self.expire_bars, look=self.look,
                     effective_every_bars=self.effective_every(), proposal=prop, thinking=bool(self.on and self._ai_wait),
                     next_in_bars=nxt, taken=self.taken, skipped=self.skipped, expired=self.expired, edited=self.edited,
                     nexts=self.nexts, ignored=self.skipped + self.expired, note=self.note)
@@ -363,18 +371,19 @@ class CoPilot:
     def _make(self, s, fp, ai_failed=False, extra_avoid=()):
         """`ai_failed`: true, or the note that says why the pilot's own idea comes in place of the AI's."""
         drop, self._drop, self._due = self._drop, False, False
-        if self.source == "ai" and not ai_failed:
+        if self.source in ("ai", "local") and not ai_failed:
             choices = self._choices(s, drop, extra_avoid)
             if not choices:
                 self.note = self.brain.reason
                 return []
             opts = choices[:AI_OPTIONS]
-            self._ai_wait = dict(bar=self._bar, options=opts, drop=drop)
-            self._want_ai = dict(ask="pick", energy=round(self.brain.energy.energy, 3), phase=self.brain.energy.phase,
-                                 options=[dict(n=i + 1, label=label_for(o, s), where=o["where"],
-                                               energy=round(o["energy"], 2)) for i, o in enumerate(opts)],
+            local = self.source == "local"
+            self._ai_wait = dict(bar=self._bar, options=opts, drop=drop, via="local" if local else "ai")
+            self._want_ai = dict(ask="pick", via="local" if local else "ai", energy=round(self.brain.energy.energy, 3), phase=self.brain.energy.phase,
+                                 options=[dict(n=i + 1, label=label_for(o, s), where=o["where"], energy=round(o["energy"], 2),
+                                               kinds=sorted({str(c.get("cmd")) for c in o["cmds"]})) for i, o in enumerate(opts)],
                                  **{k: v for k, v in self.brain.direction_context().items() if k in ("playing_tags",)})
-            self.note = "asking the AI for an idea"
+            self.note = "asking the local model for an idea" if local else "asking the AI for an idea"
             return []
         if self.source == "both" and not self._dir_out and self._made % DIRECTION_EVERY == 0:
             self._dir_out = True
@@ -399,14 +408,18 @@ class CoPilot:
             return []
         self._ai_wait = None
         pick = clean_pick(ans, len(w["options"]))
+        local = w.get("via") == "local"
         if pick is None:
-            return self._make(s, fp, ai_failed=True)
+            note = ans.get("note") if isinstance(ans, dict) else None
+            if local:
+                note = (" ".join(str(note).split())[:WHY_MAX] if isinstance(note, str) and note else "the local model gave no answer") + ": the pilot's idea"
+            return self._make(s, fp, ai_failed=note if local else True)
         i, why = pick
         key = w["options"][i]["key"]                         # the answer may be bars late: the grid and what plays as they are now
         choice = next((c for c in self._choices(s, w["drop"]) if c["key"] == key), None)
         if choice is None:
-            return self._make(s, fp, ai_failed="the AI's pick is no longer there to take: the pilot's idea")
-        return self._propose(choice, s, fp, "ai", why or why_for(choice, self.brain.energy.phase, self.brain.energy.energy, w["drop"]), "")
+            return self._make(s, fp, ai_failed=("the local model's" if local else "the AI's") + " pick is no longer there to take: the pilot's idea")
+        return self._propose(choice, s, fp, "local" if local else "ai", why or why_for(choice, self.brain.energy.phase, self.brain.energy.energy, w["drop"]), "")
 
     def _propose(self, choice, s, fp, made_by, why, note):
         self._ids += 1

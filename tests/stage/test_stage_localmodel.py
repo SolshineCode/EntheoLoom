@@ -162,3 +162,194 @@ def test_exposure_is_measured_not_guessed():
     figure_on_black[60:160, 150:250] = (200, 150, 60)      # a lit subject on a black ground is how a projector show looks
     assert lm.exposure(figure_on_black) == "good"
     assert lm.exposure(np.full((216, 384, 3), 128, np.uint8)) == "good"
+
+
+# ================================================================== the co-pilot's "Local model" (LocalPicker)
+
+import threading  # noqa: E402
+import time  # noqa: E402
+
+OPTIONS = [dict(n=1, label="Column 2: Neon City", where="column 2", energy=0.7, kinds=["cue_column"]),
+           dict(n=2, label="Column 3: Slow Water", where="column 3", energy=0.2, kinds=["cue_only", "cue_cell"]),
+           dict(n=3, label="Column 4: Fire", where="column 4", energy=0.9, kinds=["cue_column"])]
+CONTEXT = dict(ask="pick", via="local", energy=0.3, phase="break", options=OPTIONS, playing_tags=["neon"])
+
+
+class FakeModel:
+    """Stands in for lm.Ollama: records what it was asked; answers `pick` (an index) after `delay`."""
+
+    def __init__(self, pick=1, delay=0.0, seen=None):
+        self.pick, self.delay, self.asked, self.looked, self.last_error, self.seen = pick, delay, [], 0, "", seen
+
+    def choose(self, state, moves, request, plan):
+        self.asked.append(dict(state=state, moves=list(moves), request=request, plan=plan))
+        time.sleep(self.delay)
+        return self.pick
+
+    def look(self, jpeg, plan):
+        self.looked += 1
+        return self.seen
+
+
+def picker(model=None, have=("hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",), ram=16.0, **kw):
+    model = model or FakeModel()
+    tags = (lambda: list(have)) if have is not None else (lambda: (_ for _ in ()).throw(OSError("refused")))
+    p = lm.LocalPicker(client=lambda name: model, tags=tags, logical=lambda: 16, ram=lambda: ram, battery=lambda: False,
+                       thread=False, **kw)
+    p.fake = model
+    return p
+
+
+def ask(p, ctx=CONTEXT):
+    got = []
+    p.ask(ctx, got.append)
+    assert len(got) == 1                                               # with thread=False the answer is there at once
+    return got[0]
+
+
+def test_the_default_model_has_one_name_everywhere():
+    assert lm.DEFAULT_MODEL == "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"
+    assert lm.LocalPicker(thread=False).model == lm.DEFAULT_MODEL
+    assert lm.MODEL_INFO["page"] == "https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF" and lm.MODEL_INFO["licence"] == "LFM Open License v1.0"
+    assert "10 million" in lm.MODEL_INFO["condition"] and lm.SETUP_HINT == "run: entheoloom model"
+
+
+def test_it_picks_one_of_the_pilots_ideas_and_says_what_it_took():
+    events = []
+    p = picker(FakeModel(pick=1), log=events.append)
+    assert ask(p) == dict(pick=2, why="")
+    q = p.fake.asked[0]
+    assert len(q["moves"]) == 3 and "Slow Water" in q["moves"][1] and q["plan"].num_gpu == 0 and q["plan"].threads == 4
+    assert "0.3" in q["state"] and "break" in q["state"]
+    st = p.status()
+    assert st["state"] == "ready" and st["model"] == lm.DEFAULT_MODEL and st["picks"] == 1 and st["latency_s"] >= 0.0 and st["hint"] == ""
+    assert len(events) == 1 and events[0]["what"] == "pick" and events[0]["model"] == lm.DEFAULT_MODEL and events[0]["pick"] == 2
+    assert events[0]["ok"] is True and events[0]["latency_s"] >= 0.0 and [o["label"] for o in events[0]["options"]] == [o["label"] for o in OPTIONS]
+
+
+FORBIDDEN = ("go", "launch_cell", "launch_column", "stop_layer", "cancel", "showpilot", "autopilot", "copilot", "tap", "bpm", "half", "double",
+             "resync", "nudge", "tempo_pause", "tempo_resume", "blackout", "freeze", "set", "settings", "rec")
+
+
+@pytest.mark.parametrize("kind", FORBIDDEN)
+def test_the_menu_never_holds_go_launch_stop_pilot_tempo_or_safety_moves(kind):
+    """Measured: the model pressed GO when asked to change nothing. So it is only ever offered ideas that go to PREVIEW,
+    and whether to act at all is Stage's decision, never its own."""
+    bad = dict(n=2, label="Press GO on what is cued", where="", energy=0.5, kinds=[kind])
+    mixed = dict(n=3, label="Cue column 4 and go", where="column 4", energy=0.5, kinds=["cue_column", kind])
+    lines, index = lm.menu([OPTIONS[0], bad, mixed, OPTIONS[2], dict(n=5, label="no kinds given", where="")])
+    assert len(lines) == 2 and index == [0, 3] and "GO" not in "".join(lines)
+    p = picker(FakeModel(pick=1))
+    assert ask(p, dict(CONTEXT, options=[OPTIONS[0], bad, mixed, OPTIONS[2]])) == dict(pick=4, why="")     # the 2nd line it saw is option 4
+    assert p.fake.asked[0]["moves"] == lines
+    p2 = picker(FakeModel(pick=0))
+    assert ask(p2, dict(CONTEXT, options=[bad, mixed])) is None and p2.fake.asked == []      # nothing it may choose: not asked at all
+    assert not any(w in lm.REQUEST.lower() for w in ("go", "launch", "stop", "tempo", "blackout"))
+
+
+def test_every_idea_the_real_copilot_offers_is_a_cue_to_preview():
+    from stage import copilot as cp
+    assert lm.CUE_ONLY == cp.EMITS == frozenset(("cue_column", "cue_cell", "cue_only", "uncue"))
+    assert not lm.CUE_ONLY & set(FORBIDDEN)
+
+
+def test_a_missing_model_or_no_ollama_says_what_to_run_and_never_downloads():
+    p = picker(have=("llama3:latest",))
+    assert ask(p) is None and p.fake.asked == []
+    st = p.status()
+    assert st["state"] == "missing" and st["hint"] == "run: entheoloom model" and "ollama pull hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M" in st["reason"]
+    p = picker(have=None)
+    assert ask(p) is None
+    st = p.status()
+    assert st["state"] == "no_ollama" and st["hint"] == "run: entheoloom model" and "Ollama" in st["reason"]
+    p = picker(ram=4.5)
+    assert ask(p) is None and p.status()["state"] == "memory" and "memory" in p.status()["reason"]
+
+
+def test_it_stands_aside_when_the_show_struggles_and_says_why():
+    now = [0.0]
+    events = []
+    p = picker(clock=lambda: now[0], log=events.append)
+    for t in range(4):
+        now[0] = float(t)
+        p.sample(fps=41.0, audio_behind=0.0)
+    assert ask(p) is None and p.fake.asked == []
+    st = p.status()
+    assert st["state"] == "aside" and "frame rate" in st["reason"] and 0 < st["wait_s"] <= 30
+    assert [e["what"] for e in events] == ["aside"] and "frame rate" in events[0]["why"]
+    now[0] = 40.0
+    p.sample(fps=60.0, audio_behind=0.0)
+    assert ask(p) == dict(pick=2, why="") and p.status()["state"] == "ready"
+    for t in range(3):
+        now[0] += 1.0
+        p.sample(fps=60.0, audio_behind=0.4)
+    assert ask(p) is None and "sound" in p.status()["reason"]
+
+
+def test_it_never_blocks_the_caller_and_takes_one_question_at_a_time():
+    m = FakeModel(pick=0, delay=0.3)
+    p = lm.LocalPicker(client=lambda name: m, tags=lambda: [lm.DEFAULT_MODEL], logical=lambda: 16, ram=lambda: 16.0, battery=lambda: False)
+    got, ev = [], threading.Event()
+    t0 = time.perf_counter()
+    p.ask(CONTEXT, lambda d: (got.append(d), ev.set()))
+    second = []
+    p.ask(CONTEXT, second.append)
+    assert time.perf_counter() - t0 < 0.1 and second == [None] and p.status()["state"] == "thinking"
+    assert ev.wait(5) and got == [dict(pick=1, why="")]
+    assert p.status()["latency_s"] >= 0.25
+    p.close()
+
+
+def test_a_model_that_fails_or_answers_nothing_gives_no_pick():
+    m = FakeModel(pick=None)
+    m.last_error = "TimeoutError: timed out"
+    events = []
+    p = picker(m, log=events.append)
+    assert ask(p) is None
+    assert events[0]["ok"] is False and events[0]["pick"] is None and "timed out" in events[0]["error"]
+    assert "timed out" in p.status()["reason"]
+
+    class Boom:
+        last_error = ""
+
+        def choose(self, *a):
+            raise RuntimeError("boom")
+    assert ask(picker(Boom())) is None
+
+
+def test_looking_at_the_output_is_optional_rare_and_never_a_camera():
+    import numpy as np
+    seen = dict(busyness="chaotic", clear_subject=True)
+    stills = []
+
+    def still():
+        stills.append(1)
+        return b"\xff\xd8jpeg", np.zeros((4, 4, 3), np.uint8)
+    p = picker(FakeModel(pick=0, seen=seen), still=still)
+    for _ in range(3):
+        ask(p)
+    assert stills == [] and p.fake.looked == 0                          # off unless switched on
+    p.look = True
+    events = []
+    p.log = events.append
+    for _ in range(lm.LOOK_EVERY * 2):
+        ask(p)
+    assert len(stills) == 2 and p.fake.looked == 2                      # every few questions, not every one
+    with_look = [q for q in p.fake.asked if "chaotic" in q["state"]]
+    assert with_look and "too_dark" in with_look[0]["state"] and "clear subject" in with_look[0]["state"]
+    assert any(e["what"] == "look" and e["seen"] == dict(seen, exposure="too_dark") for e in events)
+    p2 = picker(FakeModel(pick=0, seen=seen), still=lambda: None)        # a camera is open: the engine hands out no still
+    p2.look = True
+    for _ in range(lm.LOOK_EVERY * 2):
+        ask(p2)
+    assert p2.fake.looked == 0 and all("busyness" not in q["state"] for q in p2.fake.asked)
+
+
+def test_only_models_on_this_computer_are_listed():
+    with pytest.raises(ValueError):
+        lm.local_models("http://example.com:11434")
+    got = lm.local_models(get=lambda url, timeout: dict(models=[dict(name="a:latest"), dict(name="hf.co/x/y:Q4"), dict(nope=1)]))
+    assert got == ["a:latest", "hf.co/x/y:Q4"]
+    assert lm.has_model(["hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"], lm.DEFAULT_MODEL)
+    assert lm.has_model(["HF.co/liquidai/lfm3-vl-2b-gguf:q4_k_m"], lm.DEFAULT_MODEL) and lm.has_model(["llama3:latest"], "llama3")
+    assert not lm.has_model(["llama3:latest"], lm.DEFAULT_MODEL)

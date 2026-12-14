@@ -79,6 +79,8 @@ def parse_args(argv=None):
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--local-model", default=None, metavar="NAME",
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
     ap.add_argument("--session-log", choices=("on", "off"), default=None,
                     help="the session log (who changed what, in <state>/sessions/) on or off for this run; default: as the "
                          "Setup sheet's switch was left, on at first")
@@ -886,6 +888,7 @@ def run(args, backend):
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        _attach_local_model(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
             engine.live_source_ids_fn = lambda: list(live_sources())
@@ -1158,6 +1161,18 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
         frames += 1
         if args.frames and frames >= args.frames:
             break
+
+
+def _attach_local_model(engine, args, warn):
+    """The co-pilot's local model (stage.localmodel). Nothing is asked, loaded or downloaded until the operator chooses
+    "From: Local model" in the co-pilot; a problem here never stops the show."""
+    try:
+        from . import audio as _audio
+        from . import localmodel as _lm
+        engine.audio_glitches_fn = _audio.discontinuities
+        engine.attach_local_model(_lm.LocalPicker(model=getattr(args, "local_model", None) or _lm.DEFAULT_MODEL))
+    except Exception as ex:
+        warn(f"local model: {type(ex).__name__}: {ex}")
 
 
 def main(argv=None):

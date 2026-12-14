@@ -7,14 +7,29 @@ answers is either a valid move or nothing. Only a server on this computer is eve
 import base64
 import ctypes
 import json
+import math
 import os
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"      # the one name for the default local model (Ollama pulls it from Hugging Face)
+MODEL_INFO = dict(                                         # what `entheoloom model` says before it downloads the default
+    name="LFM3-VL 2B (Liquid AI), 4-bit", source="Hugging Face", page="https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF",
+    size_gb=1.3, licence="LFM Open License v1.0", licence_url="https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE",
+    condition="free to use, change and share, also commercially, unless you or your organisation has a yearly revenue of "
+              "10 million US dollars or more: then commercial use is not licensed (qualified non-profits may still use it "
+              "for non-commercial or research purposes)")
+SETUP_HINT = "run: entheoloom model"
+OLLAMA_URL = "http://127.0.0.1:11434"
+CUE_ONLY = frozenset(("cue_column", "cue_cell", "cue_only", "uncue"))     # all an idea offered to the model may do: PREVIEW
+REQUEST = "Choose the idea whose energy is closest to the energy of the music."   # 11 of 16 closest picks here; the plainer "fits best" 7 of 16
+LOOK_EVERY = 4               # with looking switched on: one look at the output per this many questions
 SPARE_GB = 4.0               # memory left for the show and the system after the model has loaded
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 RUNNERS = ("llama-server", "ollama_llama_server")     # the processes that do the work (Ollama loads them on demand)
@@ -220,3 +235,226 @@ def exposure(rgb):
     if float(lum.mean()) > 190 or float((lum >= 240).mean()) > 0.5:
         return "too_bright"
     return "good"
+
+
+def _get(url, timeout):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def local_models(url=OLLAMA_URL, get=_get, timeout=3.0):
+    """The names of the models Ollama has on this computer. OSError when Ollama does not answer."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "http" or parts.hostname not in LOOPBACK:
+        raise ValueError("a local model must be served on this computer (http://127.0.0.1:11434)")
+    data = get(url.rstrip("/") + "/api/tags", timeout)
+    return [m["name"] for m in (data.get("models") or []) if isinstance(m, dict) and isinstance(m.get("name"), str)]
+
+
+def has_model(names, model):
+    want = model.lower()
+    return any(n.lower() in (want, want + ":latest") for n in names)
+
+
+def menu(options):
+    """(lines, index) for the co-pilot's options: only ideas whose every command is a cue to PREVIEW are listed, so
+    whatever the model answers cannot press GO, launch, stop, switch a pilot, touch the tempo or a safety control.
+    `index[i]` is the place of line i in `options`."""
+    lines, index = [], []
+    for i, o in enumerate(options or []):
+        kinds = o.get("kinds") if isinstance(o, dict) else None
+        if not kinds or not set(kinds) <= CUE_ONLY or not isinstance(o.get("label"), str):
+            continue
+        e = o.get("energy")
+        lines.append(o["label"] + (f", energy {e:.1f}" if isinstance(e, (int, float)) and not isinstance(e, bool) else ""))
+        index.append(i)
+    return lines, index
+
+
+class LocalPicker:
+    """The co-pilot's "Local model": picks one of the pilot's own ideas. `ask` never blocks (the model answers on a
+    thread of its own, one question at a time) and never raises; `done(None)` means "no pick" and the pilot's own idea
+    is used. It only ever sees ideas that go to PREVIEW (`menu`), and when it is asked is the co-pilot's decision."""
+
+    def __init__(self, model=DEFAULT_MODEL, client=None, tags=local_models, logical=os.cpu_count, ram=ram_free_gb,
+                 battery=on_battery, clock=time.monotonic, log=None, still=None, thread=True, target_fps=60.0):
+        self.model, self.look, self.log, self.still = model or DEFAULT_MODEL, False, log, still
+        self.gov = Governor(target_fps)
+        self._client = client or (lambda name: Ollama(name))
+        self._tags, self._logical, self._ram, self._battery, self._clock, self._thread = tags, logical, ram, battery, clock, thread
+        self._lock = threading.Lock()
+        self._busy, self._closed, self._worker, self._asks, self._seen = False, False, None, 0, None
+        self._state, self._reason, self._latency, self._picks, self._told_aside = "ready", "", None, 0, False
+
+    # ---- the show's health (about once a second, from the render thread)
+    def sample(self, fps, audio_behind):
+        self.gov.sample(self._clock(), fps, audio_behind)
+
+    def status(self):
+        """For the panel: {state: ready | thinking | aside | missing | no_ollama | memory | error, reason, model, hint,
+        latency_s (the last pick), wait_s (while standing aside), picks}."""
+        now = self._clock()
+        wait = self.gov.wait_left(now)
+        with self._lock:
+            state, reason = self._state, self._reason
+            if self._busy:
+                state, reason = "thinking", ""
+            elif wait > 0.0:
+                state, reason = "aside", f"standing aside for {math.ceil(wait)} s: {self.gov.reason}"
+            elif state == "aside":
+                state, reason = "ready", ""
+            return dict(state=state, reason=reason, model=self.model, hint=SETUP_HINT if state in ("missing", "no_ollama") else "",
+                        latency_s=self._latency, wait_s=int(math.ceil(wait)), picks=self._picks)
+
+    def _event(self, **ev):
+        if self.log is not None:
+            try:
+                self.log(ev)
+            except Exception:
+                pass
+
+    def _set(self, state, reason=""):
+        with self._lock:
+            self._state, self._reason = state, reason
+
+    def _ready(self):
+        """A plan when the model can be asked now, else None (and the state says why). Asks only this computer."""
+        try:
+            pl = plan(self._logical(), self._ram(), self._battery())
+        except Exception:
+            pl = plan(None, None, False)
+        if not pl.allowed:
+            self._set("memory", pl.reason)
+            return None
+        try:
+            names = self._tags()
+        except Exception:
+            self._set("no_ollama", "Ollama is not running on this computer (it runs the local model). Start it, or " + SETUP_HINT)
+            return None
+        if not has_model(names, self.model):
+            self._set("missing", f"the model is not on this computer. {SETUP_HINT}  (or: ollama pull {self.model})")
+            return None
+        return pl
+
+    def probe(self):
+        """Check, off the caller's thread, that the model can be asked, so the panel can say what is missing."""
+        self._start(lambda: self._ready() and self._set("ready") and None)
+
+    def _start(self, work):
+        with self._lock:
+            if self._busy or self._closed:
+                return False
+            self._busy = True
+
+        def run():
+            after = None
+            try:
+                after = work()
+            except Exception as ex:
+                self._set("error", f"{type(ex).__name__}: {ex}"[:200])
+            finally:
+                with self._lock:
+                    self._busy = False
+            if callable(after):                     # the answer goes out once this is no longer busy
+                try:
+                    after()
+                except Exception:
+                    pass
+        if self._thread:
+            self._worker = threading.Thread(target=run, name="stage-local-model", daemon=True)
+            self._worker.start()
+        else:
+            run()
+        return True
+
+    def ask(self, context, done):
+        """`context`: the co-pilot's {ask: "pick", options: [{n, label, energy, kinds}], energy, phase, playing_tags}.
+        `done({pick: n, why: ""})` or `done(None)`, from another thread (or at once)."""
+        now = self._clock()
+        options = context.get("options") if isinstance(context, dict) else None
+        lines, index = menu(options)
+        may = self.gov.may_ask(now)
+        if may:
+            self._told_aside = False
+        if not lines or not may:
+            if lines and not self._told_aside:      # said once for each time it stands aside
+                self._told_aside = True
+                self._event(what="aside", why=self.gov.reason, wait_s=round(self.gov.wait_left(now), 1), model=self.model)
+            done(None)
+            return
+        self._asks += 1
+        shot = None
+        if self.look and self.still is not None and self._asks % LOOK_EVERY == 0:
+            try:
+                shot = self.still()                 # the engine's still of the OUTPUT (None while a camera is open)
+            except Exception:
+                shot = None
+        if shot is None and not self.look:
+            self._seen = None
+
+        def work():
+            answer = None
+            try:
+                answer = self._pick(context, options, lines, index, shot)
+            except Exception as ex:
+                self._set("error", f"{type(ex).__name__}: {ex}"[:200])
+            return lambda: done(answer)
+        if not self._start(work):
+            done(None)
+
+    def _pick(self, context, options, lines, index, shot):
+        pl = self._ready()
+        if pl is None:
+            return None
+        model = self._client(self.model)
+        if shot is not None:
+            t0 = time.perf_counter()
+            jpeg, rgb = shot
+            seen = model.look(jpeg, pl)
+            if seen is not None:
+                seen = dict(seen, exposure=exposure(rgb)) if rgb is not None else dict(seen)
+                self._event(what="look", model=self.model, seen=seen, latency_s=round(time.perf_counter() - t0, 3))
+            self._seen = seen
+        state = show_text(context, self._seen)
+        t0 = time.perf_counter()
+        i = model.choose(state, lines, REQUEST, pl)
+        latency = round(max(time.perf_counter() - t0, 0.0), 3)
+        ok = type(i) is int and 0 <= i < len(lines)
+        pick = index[i] + 1 if ok else None
+        err = "" if ok else (getattr(model, "last_error", "") or "no usable answer")
+        with self._lock:
+            self._latency = latency
+            self._picks += 1 if ok else 0
+            self._state, self._reason = ("ready", "") if ok else ("error", "the model gave no pick: " + err)
+        self._event(what="pick", ok=ok, model=self.model, pick=pick, latency_s=latency, threads=pl.threads,
+                    options=[dict(n=options[j].get("n"), label=options[j].get("label"), energy=options[j].get("energy")) for j in index],
+                    **({} if ok else dict(error=err)))
+        return dict(pick=pick, why="") if ok else None
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+        w = self._worker
+        if w is not None and w.is_alive():
+            w.join(1.0)
+
+
+def show_text(context, seen=None):
+    """The few facts the model is given about the show (never audio, lyrics or a camera picture)."""
+    out = []
+    e, phase = context.get("energy"), context.get("phase")
+    if isinstance(e, (int, float)) and not isinstance(e, bool):
+        out.append(f"Energy of the music: {round(float(e), 2)} (0 is quiet, 1 is loud).")
+    if isinstance(phase, str) and phase:
+        out.append(f"Part of the track: {phase[:24]}.")
+    tags = [t for t in (context.get("playing_tags") or []) if isinstance(t, str)][:8]
+    if tags:
+        out.append("Playing now: " + ", ".join(t[:24] for t in tags) + ".")
+    if seen:
+        bits = [f"busyness {seen['busyness']}"] if seen.get("busyness") else []
+        if "clear_subject" in seen:
+            bits.append("a clear subject" if seen["clear_subject"] else "no clear subject")
+        if seen.get("exposure"):
+            bits.append(f"exposure {seen['exposure']}")
+        out.append("The picture now: " + ", ".join(bits) + ".")
+    return "\n".join(out) or "A live show."

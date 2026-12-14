@@ -281,6 +281,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
         return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
 
+    def local_status(self):
+        """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
+        on = self.copilot.on and self.copilot.source == "local"
+        model = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"         # stage.localmodel.DEFAULT_MODEL (a test checks they agree)
+        return dict(state="missing" if on else "off", model=model, hint="run: entheoloom model" if on else "", latency_s=None, wait_s=0, picks=0,
+                    reason=f"the model is not on this computer. run: entheoloom model  (or: ollama pull {model})" if on else "")
+
     def copilot_apply(self, cmds):
         """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
         for c in cmds:
@@ -817,7 +824,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
