@@ -5,6 +5,10 @@ graphics card, a projector on a second display output, and some music playing on
 
 Something not working? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
+Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline), [generators](#22-generators),
+[dials](#23-dials-macros), [clip autopilot](#24-clip-autopilot), [keyboard shortcuts](#25-keyboard-shortcuts),
+[updating](#26-update-to-a-new-version) and [macOS and Linux](#27-macos-and-linux).
+
 ## 1. Install
 
 You need:
@@ -242,7 +246,11 @@ Senses) that needs a pose model file; Setup says where to put it.
 - **RESYNC** (or R) makes this moment beat 1 of the phrase, without changing the tempo.
 - **−** and **+** nudge the beat earlier or later while you hold them. **½** and **2×** halve or double the tempo.
 - **MIDI clock**: if a controller or DJ software sends MIDI clock, Stage follows it. Turn this off with **Follow MIDI
-  clock** in the MIDI settings.
+  clock** in the MIDI settings. While a MIDI clock is driving the beat, TAP does not change the tempo.
+- **Pause** (the button next to TAP) holds the beat. Clips that follow the tempo and waiting launches wait, while free
+  clips keep running. Press it again to carry on from the same beat.
+- **Ableton Link**: Stage does not join a Link session yet. There is code for it, but nothing in the program switches
+  it on. To follow other software, send Stage MIDI clock, or tap along.
 
 Loops are locked to the beat, so an 8-beat loop stays 8 beats long at any tempo.
 
@@ -391,8 +399,54 @@ Press **MAPPING** above the grid (or the M key). Press **+ Quad** to add a surfa
 wall, screen or object. Everything outside the surfaces is black. With no surfaces, the picture goes to the projector
 as it is. Test pictures and calibration aids show on the projector only.
 
-**Setup** (under the GO row) adds output windows for a second or third projector, and has **Two projectors side by
-side** for one wide picture with a blended overlap.
+![The mapping view with two surfaces](img/walkthrough_mapping.jpg)
+
+Mapping belongs to the room, not to the show. It is saved by itself, apart from your shows, so loading another show
+keeps the surfaces where they are. The top of the view says **Saved** or **Saving...**, and says so if it could not
+save.
+
+**Add and remove surfaces** with the buttons above the picture:
+
+- **+ Quad**: a surface with four corners.
+- **+ Polygon**: a surface cut to a shape with 3 to 8 points that you can drag. **+ Point** and **- Point** (in the
+  side card) add and remove points.
+- **Duplicate** copies the selected surface. **Remove** takes it away (tap twice). **Clear all** asks first and takes
+  every surface away.
+
+**Line them up.** Drag a corner onto the real corner, or drag inside a surface to move the whole thing. For fine work,
+pick a corner and use the arrow keys: one pixel at a time, ten with Shift. **Undo mapping** and **Redo mapping** (or
+Ctrl+Z and Ctrl+Y while this view is open) work on the mapping only, not on your show.
+
+**The Surfaces list** selects a surface and switches it **ON** or **OFF**. Surfaces lower in the list are drawn on
+top: **Draw earlier** and **Draw later** change the order.
+
+**The selected surface** has these settings:
+
+| Setting | What it does |
+|---|---|
+| Name | The name on the list and on the outlines. |
+| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. |
+| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
+| Shape | **Four corners** or **Polygon**. |
+| Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
+| Soft edge | Fades the picture out over up to 200 pixels at the edge. |
+| Rotate | Turns the surface to an exact angle. |
+| Square it up, Level it | Makes it the nearest rectangle. **Level it** also takes the tilt out. |
+| Full frame | Puts the surface back to the whole projector picture (tap twice). |
+
+**Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
+each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
+surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
+show in PREVIEW or in a recording, and are not saved.
+
+**Edge blend**, for two projectors whose pictures overlap: for each edge set **Width px** (use the same width on the
+two facing edges), **Gamma** (2.2 suits most projectors) and **Black lift** (match it with the Black level picture).
+
+**More than one projector.** **Setup** (under the GO row) adds output windows for a second or third projector. For
+each one you can set a name, the display it goes to, full screen or a window, and a size. **Two projectors side by
+side** has **Span the picture**, which spreads one wide picture over two or three projectors with a blended overlap.
+Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
+the main output only. It has no control for picking another output.
 
 ## 17. Recording
 
@@ -420,7 +474,7 @@ never onto the audience's screen, and never over a cue you made yourself.
 7. Or just keep playing: the idea goes away by itself when it expires, and a new one comes before the next phrase.
 
 If you cue something yourself, your cue stays: the co-pilot's idea shows as grey words only ("your cue stays") and
-waits until your cue is gone. If you change its cue, the cue is yours and the co-pilot leaves it alone. Let several
+waits until your cue is gone. If you change its cue, the cue is yours and the co-pilot leaves it alone. Let
 three ideas go in a row and it proposes half as often (up to every 32 bars); take one and it goes back to your
 setting. The popover counts what you took and what you let go. While the Full show plays, the co-pilot waits
 ("waiting: the Full show is playing").
@@ -487,3 +541,193 @@ Two more safety nets:
 - **Keys in the output window** keep working if the browser tab dies (step 12).
 
 When you are done, close the output window or run `entheoloom stop`.
+
+## 21. The timeline
+
+The grid is for playing by hand. The timeline is for arranging a set ahead: which clip plays on which layer, on which
+bar. Press **TIMELINE** above the grid (or the G key). **GRID** (or G again) takes you back.
+
+![The timeline: clips on layer tracks, a marker, a hold section, a cue and an opacity lane](img/walkthrough_timeline.jpg)
+
+Each layer is a track, with bars and beats running from left to right. The timeline is saved with the show.
+
+**Put clips on it.** Drag a loop from the Library onto a track, or tap the loop and then tap the track. If that layer
+has no cell with this loop, Stage puts it in the first empty cell of the layer. Then:
+
+- Drag a block to move it, or drag an edge to make it longer or shorter.
+- **Delete** removes the selected blocks. **Ctrl+D** copies each one to right after itself. Shift-click picks several.
+- Where two blocks on one track overlap, the one that starts later takes over. When a block ends with nothing after
+  it, the layer stops.
+- **Cue track** (top row): click it to add a cue that launches a whole column on that beat.
+
+**Play it.** **PLAY** starts from the playhead and **STOP** pauses there (the P key does both). The layers keep playing
+what they are playing. While stopped, click the ruler to move the playhead. You can still play the grid by hand: a
+clip you launch on a layer stays until that layer's next block.
+
+**Move around.** The wheel scrolls sideways over the ruler (or with Shift), **Ctrl** and the wheel zooms, and **+** and
+**-** do the same. **FOLLOW** keeps the playhead in view. **Snap** sets where edits land: Off, 1/4 beat, Beat or Bar.
+
+**Markers.** Double-click the ruler, type a name and press Enter. Click a marker to jump there (on the Launch on timing
+while the timeline plays, at once when it is stopped). Drag it to move it. Click it and press Delete to remove it.
+
+**Sections and loops.** Drag across the lower half of the ruler to pick a range. **LOOP** or **Loop this** repeats it,
+and LOOP again switches that off. **Make section** gives the range a name. A section with **HOLD** on repeats until you
+press **RELEASE**, which is handy when you do not know how long a part of the night will last. Double-click a section
+to rename it, change HOLD or remove it.
+
+**Record your moves.** Switch on **REC MOVES** and press PLAY. The clips you launch and the controls you move are
+written into the timeline. It does not record video: that is REC VIDEO (step 17).
+
+**Automation lanes** draw a curve for one control over time. Open a track with the small arrow on it, press **+ lane**
+and pick a control. Click the lane to add a point, drag a point to move it, and double-click or right-click it for
+**Hold**, **Linear**, **Smooth** or **Remove point**. The arrow beside **Cues** holds the lanes for the whole show. If
+you move a control that a lane drives while the timeline plays, your hand wins until you press **RELEASE** on the lane.
+
+The timeline has its own undo: the **Undo** and **Redo** buttons in its bar, or Ctrl+Z and Ctrl+Y while it is showing.
+
+## 22. Generators
+
+Generators are pictures made live, with no file. They are at the top of the **Sources** tab in the browser. There are
+10 simple ones (colour, gradients, noise, tunnel lines, rings, grid, stripes, starfield, spectrum) and 8 3D and
+fractal scenes (Ascend Portal, Glass Torus, Hilbert Torus, Twirl Tunnel, Sacred Lotus, Hyper Cube, Plasma Nebula,
+Fractal Temple).
+
+Drag one onto a grid cell, or tap it and then tap a cell. The cell shows a **GEN** tag, and you cue it and press GO like
+any clip. Select the cell and the Clip panel shows its **GENERATOR** controls. Each has a **Sound** button (step 9).
+The scenes also have preset buttons, **Randomize scene** and **Save preset** (which adds it to the Looks tab).
+
+Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
+the OUTPUT monitor.
+
+## 23. Dials (macros)
+
+A dial is one knob that moves several controls at once. There are eight. Press **Dials** in the middle bar to show
+them.
+
+1. On each control you want to move, press **Sound**, add a source of kind **Dial**, and choose which dial.
+2. Turn the dial. Every control that follows it moves.
+
+A dial does nothing until a control follows it. Point at a dial to see what it moves, type over its name to rename it,
+and double-tap it to put it back to 0. The names are remembered in this browser only, not in the show file. To put a
+dial on a hardware knob, right-click the dial and choose **Learn MIDI**.
+
+## 24. Clip autopilot
+
+The clip autopilot moves a layer along its own row of clips. It is a simpler thing than the Full show (step 19): it
+only does what you set on a layer or a clip.
+
+1. Select a layer. In the Layer panel open **LAUNCH OPTIONS** and set **Autopilot, this layer** to **Then: next clip**,
+   **previous clip**, **random clip** or **first clip**.
+2. Set **after** how many loops of the clip, or bars of music.
+3. Press **AUTO PILOT** in the middle bar. It is off at every start.
+
+A single clip can do something else: select it, open **PLAYBACK** in the Clip panel and set **Autopilot, this clip**
+(**Follow the layer**, **Hold this clip**, or its own next step). The next clip launches on its Launch on timing, so it
+can come a little after the count is up. Switching AUTO PILOT off takes back a launch it had waiting.
+
+## 25. Keyboard shortcuts
+
+**In the control panel.** Keys do nothing while you are typing in a text field. While a sheet is open (Sound, Setup,
+MIDI, import, a question), only Esc works. On a Mac, use Ctrl: the panel ignores the Command key.
+
+| Key | What it does |
+|---|---|
+| Space | GO, on the Launch on timing |
+| Shift+Space | NOW: launch at once |
+| Esc | Close what is open, else cancel the cue |
+| 1 to 9 | Cue column 1 to 9 |
+| T | Tap the tempo |
+| R | Resync: this moment is beat 1 |
+| Tab | Switch ADJUST between LIVE and NEXT |
+| Shift+B | BLACKOUT / RESTORE |
+| Ctrl+Z | Undo |
+| Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Ctrl+S | Save the show |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste the selected cell |
+| Delete | Clear the selected cell or cells |
+| Enter | Tap the focused cell (cue it, or take it out of the cue) |
+| F2 | Rename the focused layer |
+| G | Timeline, and back to the grid |
+| M | Projection mapping, and back to the grid |
+| N, X | Co-pilot: next idea, skip (while it shows an idea) |
+| ? | Quick start and key list |
+
+With the mouse: **Alt-tap** cues only that clip, **Shift-tap** picks several cells, and dragging a cell moves it (hold
+**Ctrl** to copy, **Alt** to swap).
+
+**While the timeline is showing**, these change:
+
+| Key | What it does |
+|---|---|
+| P | PLAY / STOP the timeline |
+| Delete or Backspace | Remove the selected items |
+| Ctrl+D | Copy the selected blocks |
+| Ctrl+Z, Ctrl+Y | Undo and redo timeline edits |
+| + and - | Zoom in and out |
+| Esc | Drop the selection or picked range first |
+
+**While the mapping view is showing**, the arrow keys move the chosen corner (ten pixels with Shift), Ctrl+Z and Ctrl+Y
+undo and redo the mapping, and Delete does nothing.
+
+**In the output window** (these work with the browser closed):
+
+| Key | What it does |
+|---|---|
+| B | Blackout, press again to restore |
+| F | Freeze the picture, press again to let it go |
+| Space | GO, on the Launch on timing |
+| Enter | GO now |
+| Backspace | Cancel the cue |
+| 1 to 9, 0 | Cue column 1 to 10 |
+| [ and ] | Previous and next deck |
+| T | Tap the tempo |
+| R | Resync |
+| Ctrl+R | Start or stop a video recording |
+| H | Show the key list. Hold it to peek, tap it to keep the list up |
+
+Esc does nothing in the output window.
+
+## 26. Update to a new version
+
+You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
+PowerShell, in the EntheoLoom folder:
+
+```powershell
+git pull
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\entheoloom doctor
+```
+
+The second line picks up anything new that Stage needs. Your loops (`library/clips`) and your shows, settings and
+mapping (`stage_state`) are not part of the download, so `git pull` leaves them as they are. If you changed one of the
+program's own files, `git pull` may stop and name it. `.\entheoloom version` prints the version you have.
+
+## 27. macOS and Linux
+
+EntheoLoom is developed and tested on Windows 11. **macOS and Linux are untested.** What follows comes from reading the
+program, not from running it there.
+
+To try it, use the Python module in place of the `entheoloom` command, which is a Windows file:
+
+```bash
+git clone https://github.com/SolshineCode/EntheoLoom
+cd EntheoLoom
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m entheoloom doctor
+.venv/bin/python -m entheoloom --windowed
+```
+
+`requirements.txt` also lists two Windows packages, `SpoutGL` and `pywinpty`. If pip stops on either, delete its line
+and install again. You still need an ffmpeg with the Hap encoder on your PATH.
+
+Not expected to work outside Windows:
+
+- **Spout sources.**
+- **Cameras**, and so the Room sense. Stage opens them through DirectShow, which only Windows has.
+- **Keeping the display awake.** Switch off sleep and the screen saver yourself before a show.
+- **Open folder** for recordings. Look in `stage_state/recordings/`.
+- **The Antigravity choice for the Assistant**, which needs `pywinpty`.
+
+Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
+if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.

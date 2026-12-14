@@ -172,7 +172,10 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
 
 - **[Your first show](docs/WALKTHROUGH.md)**: install, get loops, start Stage on a projector, cue and GO, layers,
   effects that follow the sound, importing your own videos, saving, MIDI, mapping and recording, step by step with
-  screenshots.
+  screenshots. It also covers [the timeline](docs/WALKTHROUGH.md#21-the-timeline),
+  [keyboard shortcuts](docs/WALKTHROUGH.md#25-keyboard-shortcuts),
+  [updating](docs/WALKTHROUGH.md#26-update-to-a-new-version) and
+  [macOS and Linux](docs/WALKTHROUGH.md#27-macos-and-linux) (untested).
 - **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
   imports, sound, MIDI and frame rate.
 
