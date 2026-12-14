@@ -51,8 +51,12 @@ def _accessor(doc, binary, i):
     start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
     stride = view.get("byteStride", 0) or dt.itemsize * n
     count = acc["count"]
-    raw = np.frombuffer(binary, dtype=np.uint8, count=view["byteLength"] - acc.get("byteOffset", 0),
-                        offset=start)
+    inside = acc.get("byteOffset", 0)
+    length = view["byteLength"]
+    last = inside + stride * (count - 1) + dt.itemsize * n          # one past the last byte the accessor reads
+    if count < 0 or stride < 0 or start < 0 or inside < 0 or view.get("byteOffset", 0) + length > len(binary) or (count and last > length):
+        raise ValueError(f"accessor {i} reaches past its data")
+    raw = np.frombuffer(binary, dtype=np.uint8, count=length - inside, offset=start)
     rows = np.lib.stride_tricks.as_strided(raw, shape=(count, dt.itemsize * n), strides=(stride, 1))
     return np.ascontiguousarray(rows).view(dt).reshape(count, n)
 

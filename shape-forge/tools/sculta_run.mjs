@@ -5,6 +5,7 @@
 //   node tools/sculta_run.mjs --out model.glb [--render preview.png] scene.sculta
 //
 // Exit codes follow the Sculta CLI: 0 ok, 1 script or file error, 2 bad usage, 3 strict check failed.
+import { pathToFileURL } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -24,7 +25,7 @@ if (!out || !src) {
   process.exit(2);
 }
 
-const { loadSculta } = await import(new URL("file:///" + path.join(pkg, "lib", "edge.mjs").replace(/\\/g, "/")));
+const { loadSculta } = await import(pathToFileURL(path.join(pkg, "lib", "edge.mjs")).href);
 const engine = await loadSculta(await readFile(path.join(pkg, "wasm", "sculta.wasm")));
 const session = engine.createSession();
 const code = await readFile(src, "utf8");

@@ -1,6 +1,6 @@
 ---
 name: entheoloom-shapes
-description: Make 3D models for EntheoLoom live visuals with Sculta in the shape-forge workspace - objects to spin on stage, tileable fly-through segments (city streets, tunnels, shafts, canyons) that EntheoLoom repeats end to end, and museum scans (Smithsonian Open Access, CC0) fetched as they are or remixed with Sculta. Use when asked to create, change or install shapes, models, scenes, cityscapes or tunnel-scapes for EntheoLoom / Stage, to find or use Smithsonian / museum 3D scans, or to check a .glb for it.
+description: Make 3D models for EntheoLoom live visuals with Sculta in the shape-forge workspace - objects to spin on stage, tileable fly-through segments (city streets, tunnels, shafts, canyons) that EntheoLoom repeats end to end, and museum scans (Smithsonian Open Access, CC0) fetched as they are or remixed with Sculta. Use when asked to create, change or install shapes, models, scenes, cityscapes or tunnel-scapes for EntheoLoom / Stage, to find or use Smithsonian / museum 3D scans.
 ---
 
 # EntheoLoom shapes (Sculta + shape-forge)
@@ -127,8 +127,8 @@ the official API through this tool instead, never the website.
   are good for psychedelic variations (radial copies of a mask make a mandala). Remeshing drops the photo texture:
   a remixed scan shows its Sculta materials, or a skin.
 - **Paths:** `load()` paths are relative to the shape-forge folder. In the Sculta MCP server use absolute paths.
-- **Example:** `scenes/lincoln_halo.sculta`. Scenes whose scan is not fetched are skipped by the tests, with the
-  fetch command in the skip reason.
+- **Example:** `scenes/lincoln_halo.sculta`. Scenes whose scan is not fetched are skipped by the tests; the skip
+  reason says which scan to fetch with `shape_forge.smithsonian`.
 
 ## Do not
 

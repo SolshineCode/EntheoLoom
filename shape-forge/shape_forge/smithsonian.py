@@ -294,6 +294,8 @@ def ply_to_glb(src, out):
     tris = [(f[0], f[i], f[i + 1]) for f in faces if len(f) >= 3 for i in range(1, len(f) - 1)]
     if not tris:
         raise SmithsonianError(f"{Path(src).name} is a point cloud (no faces), not a surface")
+    if min(min(t) for t in tris) < 0 or max(max(t) for t in tris) >= len(verts):
+        raise SmithsonianError(f"{Path(src).name} has a face that names a vertex it does not have")
     _write_glb(out, verts, np.array(tris, dtype=np.int64))
     return Path(out)
 
@@ -304,7 +306,14 @@ def _download(url, dest):
     if not url.startswith(FILES_HOST):
         raise SmithsonianError(f"not a Smithsonian 3D file: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": _AGENT})
-    with urllib.request.urlopen(req, timeout=300) as r, open(dest, "wb") as f:
+    with urllib.request.urlopen(req, timeout=300) as r:
+        if not r.geturl().startswith(FILES_HOST):               # urllib follows redirects anywhere, even to http
+            raise SmithsonianError(f"{url} redirected off the Smithsonian's file host: refused")
+        _save(r, url, dest)
+
+
+def _save(r, url, dest):
+    with open(dest, "wb") as f:
         got = 0
         while True:
             chunk = r.read(1 << 20)
@@ -317,11 +326,15 @@ def _download(url, dest):
 
 
 def _glb_refusal(path):
-    data = Path(path).read_bytes()[:1 << 20]
-    if data[:4] != b"glTF":
-        return "the download is not a .glb file"
-    n = struct.unpack_from("<I", data, 12)[0]
-    doc = json.loads(data[20:20 + n])
+    with open(path, "rb") as f:
+        head = f.read(20)
+        if len(head) < 20 or head[:4] != b"glTF":
+            return "the download is not a .glb file"
+        n = struct.unpack_from("<I", head, 12)[0]
+        try:
+            doc = json.loads(f.read(min(n, MAX_BYTES)))          # the whole JSON chunk, however long
+        except ValueError:
+            return "the download is a broken .glb file"
     used = set(doc.get("extensionsRequired", [])) | set(doc.get("extensionsUsed", []))
     if {"KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression"} & used:
         return "it is a compressed (Draco/meshopt) .glb, which EntheoLoom does not read"
@@ -358,6 +371,8 @@ def fetch(scan, name, scans=SCANS, download=None):
 
 def install(name, library, scans=SCANS):
     """Copy scans/<name>.glb (and its source record) into LIBRARY/models for EntheoLoom."""
+    if not _NAME.fullmatch(name or ""):
+        raise SmithsonianError(f"a model name is lower case letters, digits, - and _: {name!r}")
     src = Path(scans) / f"{name}.glb"
     if not src.exists():
         raise SmithsonianError(f"no {src}: fetch it first")

@@ -37,9 +37,8 @@ def test_a_missing_file_is_named_in_the_error(tmp_path):
         run_sculta(src, tmp_path / "m.glb")
 
 
-def test_an_unhealed_open_scan_fails_strict_with_a_hint_to_remesh(tmp_path, sculta):
-    # a bisected sphere without its cap is open; build the open shell by loading and cutting off-strict is not possible,
-    # so check the hint on Sculta's own watertight error for any open import instead
+def test_the_hint_for_sculta_s_non_manifold_error_says_to_remesh():
+    # the hint only, on the text of Sculta's watertight error: no open shell is built here
     from shape_forge.build import hint_for
     msg = "invariant violation on 'bust': non-manifold result (WT=false, CW=true, NM=0, NMV=0, B=12, NaN=0)"
     assert "remesh" in hint_for(msg)

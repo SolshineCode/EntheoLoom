@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ sys.path.insert(0, str(ROOT))
 def sculta(tmp_path):
     """Build a Sculta-Pipe script into a .glb and return its path."""
     from shape_forge.build import run_sculta
+    if not shutil.which("node") or not (ROOT / "node_modules" / "sculta-3d").is_dir():
+        pytest.skip("Sculta is not installed: run npm ci in shape-forge")
 
     def make(code, name="part"):
         src = tmp_path / f"{name}.sculta"
