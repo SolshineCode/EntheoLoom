@@ -13,6 +13,7 @@ PNG or JPEG, is read: see `Mesh.texture`); compressed meshes (Draco, meshopt) an
 with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
 """
 import json
+import math
 import time
 import re
 import struct
@@ -480,6 +481,104 @@ def find_corridor(positions, axis, grid=CORRIDOR_GRID, cancel=None, deadline=COR
     a = lo + np.array([x0, y0]) * cell
     b = lo + np.array([x1 + 1, y1 + 1]) * cell
     return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
+
+
+SPACE_GRID = (96, 96, 128)            # cells across, across and along the segment for `occupancy`
+SPACE_SECONDS = 20.0
+SPACE_SAMPLES = 2_000_000             # points of the surface marked per step
+
+
+def occupancy(positions, axis, grid=SPACE_GRID, cancel=None, deadline=SPACE_SECONDS):
+    """Where a segment flown along model axis `axis` (0 x, 1 y, 2 z) has surface: dict(occ, lo, cell, a0, length) with
+    `occ` a (ga, gb, gl) bool array over the model's box (the two other axes in order, then along), `lo` and `cell` the
+    corner and cell size on the two other axes, `a0` and `length` where the box starts along the axis and how long it
+    is. A cell is taken when a triangle passes through it or through a cell next to it (every triangle is marked at
+    points at most half a cell apart, then the result is grown by one cell): the growth closes what the sampling
+    could miss and is the room a camera keeps from a wall. None for no triangles or a flat or broken box. `cancel` and
+    `deadline` as in `coverage`: CorridorGaveUp."""
+    pos = np.asarray(positions, np.float64).reshape(-1, 3, 3)
+    ci = [i for i in range(3) if i != axis] + [axis]
+    q = pos[:, :, ci]
+    if len(q) == 0 or not np.isfinite(q).all():
+        return None
+    lo, hi = q.reshape(-1, 3).min(0), q.reshape(-1, 3).max(0)
+    size = hi - lo
+    if not (size > 1e-9).all():
+        return None
+    g = np.array([max(int(v), 2) for v in grid], np.int64)
+    cell = size / g
+    q = (q - lo) / cell                                       # cell units
+    a, ab, ac = q[:, 0], q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+    longest = np.sqrt(np.maximum(np.maximum((ab ** 2).sum(1), (ac ** 2).sum(1)), ((ac - ab) ** 2).sum(1)))
+    steps = np.clip(np.ceil(longest / 0.5), 1, 4096).astype(np.int64)      # points half a cell apart along the longest side
+    key = np.ceil(np.log2(steps)).astype(np.int64)
+    occ = np.zeros(tuple(g), bool)
+    t_end = None if deadline is None else time.monotonic() + float(deadline)
+    for k in np.unique(key):
+        n = 1 << int(k)
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = i + j <= n
+        u, v = i[keep] / n, j[keep] / n                       # the same points for every triangle of this size
+        idx = np.nonzero(key == k)[0]
+        per = max(SPACE_SAMPLES // len(u), 1)
+        for s in range(0, len(idx), per):
+            if (cancel is not None and cancel.is_set()) or (t_end is not None and time.monotonic() > t_end):
+                raise CorridorGaveUp("the search for open space was stopped")
+            t = idx[s:s + per]
+            p = a[t][:, None, :] + ab[t][:, None, :] * u[None, :, None] + ac[t][:, None, :] * v[None, :, None]
+            c = np.clip(np.floor(p.reshape(-1, 3)).astype(np.int64), 0, g - 1)
+            occ[c[:, 0], c[:, 1], c[:, 2]] = True
+    grown = occ.copy()
+    for ax in range(3):                                       # one cell every way; along the segment it wraps (the next repeat)
+        src = grown.copy()
+        if ax == 2:
+            grown |= np.roll(src, 1, 2) | np.roll(src, -1, 2)
+        else:
+            sl = [slice(None)] * 3
+            a_, b_ = list(sl), list(sl)
+            a_[ax], b_[ax] = slice(1, None), slice(None, -1)
+            grown[tuple(a_)] |= src[tuple(b_)]
+            grown[tuple(b_)] |= src[tuple(a_)]
+    return dict(occ=grown, lo=lo[:2].copy(), cell=cell[:2].copy(), a0=float(lo[2]), length=float(size[2]))
+
+
+def reachable(space, start, want, at, ahead=0.0, period=None):
+    """How far a camera may go from `start` towards `want` (points of the section, on the two axes other than the one
+    flown, as in `occupancy`) before it meets surface: the share 0..1 of the way that is clear. `at` is where along
+    the segment it is and `ahead` how much further it will soon be (both in the units of the axis, `at` measured from
+    the start of the box; `ahead` may be negative, flying backwards): the way must be clear in every slice between, and
+    one more each side. The segment repeats every `period` (its own length by default; longer with a gap between
+    repeats, where there is nothing). Outside the box across is
+    open too. A `start` that is itself taken gives 1 (nothing is known: the caller's place is not in open space)."""
+    if space is None:
+        return 1.0
+    occ, lo, cell = space["occ"], space["lo"], space["cell"]
+    ga, gb, gl = occ.shape
+    start, want = np.asarray(start, np.float64), np.asarray(want, np.float64)
+    if not (np.isfinite(start).all() and np.isfinite(want).all() and math.isfinite(at) and math.isfinite(ahead)):
+        return 0.0
+    length = space["length"]
+    period = max(float(period), length) if period else length
+    step = length / gl
+    a, b = sorted((float(at), float(at) + float(ahead)))
+    a, b = a - step, min(b + step, a - step + period)             # one slice more each side; never more than a whole repeat
+    y = (a + np.arange(int(math.ceil((b - a) / (0.5 * step))) + 1) * 0.5 * step) % period
+    ks = np.unique(np.floor(y[y < length] / step).astype(np.int64).clip(0, gl - 1))
+    if len(ks) == 0:
+        return 1.0
+    plane = occ[:, :, ks].any(2)
+    d = (want - start) / cell
+    n = int(math.ceil(float(np.abs(d).max()) * 2.0)) + 1          # steps of at most half a cell
+    t = np.linspace(0.0, 1.0, n + 1)
+    c = np.floor((start[None, :] + (want - start)[None, :] * t[:, None] - lo) / cell).astype(np.int64)
+    inside = (c[:, 0] >= 0) & (c[:, 0] < ga) & (c[:, 1] >= 0) & (c[:, 1] < gb)
+    hit = np.zeros(len(t), bool)
+    hit[inside] = plane[c[inside, 0], c[inside, 1]]
+    if hit[0]:
+        return 1.0
+    if not hit.any():
+        return 1.0
+    return float(t[max(int(np.argmax(hit)) - 1, 0)])
 
 
 def load_glb(src):

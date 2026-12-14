@@ -166,8 +166,8 @@ With `fly` on the camera is inside the model (a tunnel, a cave, a street) and th
 
 Set `fly_glide` to 0.6 or more first: every later change is then a smooth move, and the camera banks into turns. To
 visit a detail: lower `fly_speed` (or set it to 0), turn `look_x` towards it, then move `lane_x` / `lane_y` with
-`reach` above 1 to go to it; set them back to return. Nothing stops the camera at a wall, so look (`stage_look`)
-before going far. Where the camera is in the segment (0..1) is in `stage_state` (the line "flying through ...", or `flying[].at` in
+`reach` above 1 to go to it; set them back to return. The camera stops just short of walls and gives way to what
+comes up as it flies, so a far lane is safe; look (`stage_look`) to see where it ended up. Where the camera is in the segment (0..1) is in `stage_state` (the line "flying through ...", or `flying[].at` in
 the json format; refreshed twice a second); a scene's source in `shape-forge/scenes/` says where its details are. With `fly_speed`
 0, `along` alone places the camera: step it by less than 0.5 at a time (it goes the short way round).
 

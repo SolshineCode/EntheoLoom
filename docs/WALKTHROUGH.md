@@ -310,8 +310,8 @@ case letters, digits, `-` and `_`.
    - **Exploring inside a fly-through** (the last three controls): fly glide (the time the camera takes to follow lane,
      look, roll, fov, reach, along and fly speed: 0 at once, 1 about three seconds, eased in and out, and it banks into
      a sideways move, so a knob thrown over is a smooth turn), reach (how far lane x and lane y go: 1 stays in the
-     clear middle, up to 4 takes the camera out of it, into a side chamber or right up to a far wall; nothing stops it
-     at a wall, so go where there is an opening) and along (moves the camera further along the model: with fly speed 0
+     clear middle, up to 4 takes the camera out of it, into a side chamber or right up to a far wall; it stops just
+     short of anything solid and moves aside for what comes up as it flies, so it never goes through a wall) and along (moves the camera further along the model: with fly speed 0
      you stop at a detail and place yourself by hand). To go into a detail: turn fly glide up to about 0.7, slow fly
      speed down, turn look x towards the side, then push lane x over with reach above 1. The preset buttons **Fly: along
      the left wall**, **Fly: along the right wall**, **Fly: low over the floor**, **Fly: into the left side**, **Fly:

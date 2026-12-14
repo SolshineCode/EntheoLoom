@@ -111,8 +111,9 @@ def psy_cavern():
         "it: a crystal grotto in the left wall (x < 0) about y = 5.3, a mushroom grotto in the right wall about y = 14.6 and",
         "a dome in the roof about y = 10 with a crystal chandelier. Stalactites, stalagmites, two columns to fly round and",
         "glowing veins the whole length. The middle (the corridor above) is clear; the chambers are outside it: fly into",
-        "them with `reach` above 1 (docs/WALKTHROUGH.md, exploring inside a fly-through). `along` 0.27 is the crystal",
-        "grotto, 0.5 the dome, 0.73 the mushroom grotto. An original design, made for EntheoLoom."])
+        "them with `reach` above 1 (docs/WALKTHROUGH.md, exploring inside a fly-through). The flight goes towards -y, so",
+        "`along` is 0.5 - y / 20: the crystal grotto is at 0.24 on the camera's right, the dome at 0.0 overhead, the mushroom",
+        "grotto at 0.76 on its left. An original design, made for EntheoLoom."])
     rows = [[(wall(2 * pi * j / m, ss(i))[0], L * i / n, wall(2 * pi * j / m, ss(i))[2]) for j in range(m)] for i in range(n + 1)]
     sc.part("rock", "sheet([" + ", ".join(pts(r) for r in rows) + "], t=0.12, closed=true)",
             mat("rock", (0.20, 0.10, 0.28), roughness=0.9))
@@ -306,8 +307,9 @@ def stair_city():
         "in each corner a 45 degree flight is a staircase for two grounds at once (its risers are the other side's",
         "treads). Each side also has an arcade of arches inside arches (8 m, 4 m, 2 m, 1 m) and a pyramid standing on its",
         "point. The four sides are the same city turned a quarter and moved on 6 m, so the pattern screws round the way",
-        "you fly. The middle is clear; fly between the towers with `reach` above 1. Per side, along its 24 m: towers,",
-        "stairs, arcade, pyramid and corner flight (`along` 0.12, 0.37, 0.62, 0.87 for the floor; each next side 0.25 on).",
+        "you fly. The middle is clear; fly between the towers with `reach` above 1. The flight goes towards -y, so `along`",
+        "is 0.5 - y / 24: on the floor the towers are at 0.375, the long stair at 0.125, the arcade at 0.875, the pyramid and",
+        "the corner flight at 0.625; each next side has them 0.25 earlier.",
         "An original design, made for EntheoLoom: no existing picture or building was copied."])
     # the four grounds: slabs side by side, the whole length, so both ends match
     T = 0.4
@@ -407,7 +409,187 @@ def stair_city():
     sc.write("stair_city")
 
 
-WORLDS = dict(psy_cavern=psy_cavern, stair_city=stair_city)
+# ---------------------------------------------------------------- stair_well
+
+def stair_well():
+    L, HALF = 12.0, 6.0
+    sc = Scene("fly travel=z period=12 corridor=x:-1.9..1.9,y:-1.9..1.9", [
+        "A square stairwell without top or bottom, one 12 m storey along z (fly it with axis 2). A stair climbs round the",
+        "four walls, a quarter of the storey on each, and since the storey repeats it never arrives. A second stair runs",
+        "the same way hanging upside down under it, and from every wall a third one walks straight out into the well, for",
+        "people who stand on the wall. Each wall has a tall lit doorway on a landing and an arcade of arches inside arches.",
+        "The middle is clear; fly out to the stairs with `reach` above 1. `along` is 0.5 + z / 12.",
+        "An original design, made for EntheoLoom: no existing picture or building was copied."])
+    T = 0.4
+    for k, name in enumerate(("wall_front", "wall_right", "wall_back", "wall_left")):
+        c = (0.0, -HALF - T / 2) if k == 0 else (HALF + T / 2, 0.0) if k == 1 else (0.0, HALF + T / 2) if k == 2 else (-HALF - T / 2, 0.0)
+        size = (2 * HALF, T, L) if k % 2 == 0 else (T, 2 * HALF, L)
+        sc.part(name, f"box({f(size[0])}, {f(size[1])}, {f(size[2])}, at={pt((c[0], c[1], L / 2))})",
+                mat("well_" + name, ((0.11, 0.09, 0.17), (0.08, 0.12, 0.17))[k % 2], roughness=0.85))
+    kit = Kit(sc)
+    for nm, col in (("stone_a", (0.36, 0.26, 0.52)), ("stone_b", (0.17, 0.40, 0.44))):
+        kit.proto(nm, "box(1, 1, 1)", mat(nm, col, roughness=0.7))
+    kit.proto("glow_warm", "box(1, 1, 1)", mat("glow_warm", (1.0, 0.72, 0.3), (1.0, 0.6, 0.15), 2.5))
+    kit.proto("glow_cold", "box(1, 1, 1)", mat("glow_cold", (0.35, 0.9, 1.0), (0.2, 0.8, 1.0), 2.5))
+    steps, tread, rise, width = 10, 0.8, 0.29, 1.5
+    kit.proto("stair", flight_across(steps, tread, rise, width), mat("stair", (0.66, 0.62, 0.74), roughness=0.6))
+    kit.proto("stair_under", flight_across(steps, tread, rise, width) + " | rot(0, 180, 0)", mat("stair_under", (0.74, 0.5, 0.62), roughness=0.6))
+    kit.proto("stair_out", flight_along(8, 0.35, 0.3, 1.2, slab=0.3) + " | rot(-90, 0, 0)", mat("stair_out", (0.5, 0.7, 0.72), roughness=0.6))
+    arc = "arc_tube(center=(0, 0, 0), rx=1, rz=1, start=0, end=180, r=0.04)"
+    for lvl, col in enumerate(((1.0, 0.3, 0.8), (0.3, 0.9, 1.0), (1.0, 0.8, 0.25))):
+        kit.proto(f"well_arch_{lvl}", arc, mat(f"well_arch_{lvl}", col, col, 3.0))
+    kit.proto("well_lamp", "sphere(0.1, segs=8)", mat("well_lamp", (1.0, 0.95, 0.7), (1.0, 0.9, 0.55), 3.0))
+
+    for k in range(4):
+        th = math.radians(90.0 * k)
+        turn = (0.0, 0.0, 90.0 * k)
+
+        def place(u, z, h):
+            x, y = u, -HALF + h
+            return (x * math.cos(th) - y * math.sin(th), x * math.sin(th) + y * math.cos(th), z)
+
+        def block(name, u, z, h, w, d, t_):
+            """A box w along the wall, d out from it, t_ high, its middle at (u, z), standing h out from the wall. One
+            that would cross the end of the storey is made as two, cut there: the same section on both ends."""
+            z = z % L
+            lo, hi = z - t_ / 2, z + t_ / 2
+            spans = [(lo, hi)] if lo >= 0 and hi <= L else [(max(lo, 0.0), L), (0.0, hi - L)] if hi > L else [(lo + L, L), (0.0, hi)]
+            for z0_, z1_ in spans:
+                if z1_ - z0_ > 1e-6:
+                    size = (w, d, z1_ - z0_) if k % 2 == 0 else (d, w, z1_ - z0_)
+                    kit.put(name, place(u, (z0_ + z1_) / 2, h + d / 2), (0, 0, 0), size)
+        stone = ("stone_a", "stone_b")[k % 2]
+        glow = ("glow_warm", "glow_cold")[k % 2]
+        slot = lambda j: 0.2 + 2.95 * ((k + j) % 4)              # each wall's storey in four parts: its own flight first
+        z0 = slot(0)
+        u0 = -HALF + width + 0.3                                  # after the landing in the corner
+        kit.put("stair", place(u0, z0, width / 2), turn)
+        top = z0 + steps * rise
+        block(stone, HALF - width / 2 - 0.15, top - 0.125, 0.0, width + 0.3, width, 0.25)                 # the landing it reaches
+        block(glow, HALF - width / 2 - 0.15, top + 1.1, 0.0, 0.8, 0.07, 1.9)                              # a doorway on the landing
+        block(stone, HALF - width / 2 - 0.15, top + 2.15, 0.0, 1.1, 0.16, 0.14)                           # and its lintel
+        # the same stair hanging upside down, where the wall opposite has its flight
+        kit.put("stair_under", place(u0 + steps * tread, slot(2) + steps * rise, width / 2 + 1.8), turn)
+        # a stair straight out of the wall, for those who stand on it
+        kit.put("stair_out", place(-1.6, slot(1) + 2.85, 0.0), turn)
+        block(glow, -1.6, slot(1) + 1.4, 0.0, 0.5, 0.05, 0.9)                                             # the door at its foot
+        # the arcade: arches inside arches on the wall
+        za = slot(3) + 0.95
+        for lvl in range(3):
+            r = 1.6 / 2 ** lvl
+            for j in range(2 ** lvl):
+                kit.put(f"well_arch_{lvl}", place(-0.6 + r + 2 * r * j, za, 0.12 + 0.2 * lvl), turn, r)
+            for j in range(2 ** lvl + 1):
+                block(stone, -0.6 + 2 * r * j, za - 0.45, 0.05 + 0.2 * lvl, 0.12, 0.14, 0.9)
+        for j in range(4):
+            kit.put("well_lamp", place(-4.6 + 0.5 * j, slot(3) + 0.5 + 0.6 * j, 0.25))
+        # bands of light round the wall
+        for j in range(3):
+            block(glow, 3.6, slot(2) + 0.4 + 0.9 * j, 0.0, 2.6 - 0.6 * j, 0.05, 0.12)
+    kit.write()
+    sc.write("stair_well")
+
+
+# ---------------------------------------------------------------- glow_burrow
+
+def glow_burrow():
+    L, n, m = 16.0, 52, 44
+    ph = lambda s: 2 * pi * s / L
+    relu = lambda x: max(x, 0.0)
+    ss = lambda i: L * min(max((i - 1) / (n - 2), 0.0), 1.0)
+    yy = lambda s: L / n + s * (n - 2) / n
+
+    def centre(s):                                               # the burrow corkscrews round the straight way through
+        return (1.0 * math.cos(ph(s)), 1.0 * math.sin(ph(s)))
+
+    def rr(a, s):
+        lobes = 0.16 * math.sin(5 * (a - ph(s)))                 # five folds that turn once per segment
+        ribs = 0.07 * math.sin(11 * ph(s))                       # and ribs along it
+        side = 0.9 * relu(math.cos(a - 0.3)) ** 4 * relu(math.cos(ph(s - 4))) ** 3 \
+            + 0.9 * relu(math.cos(a - 3.5)) ** 4 * relu(math.cos(ph(s - 12))) ** 3
+        return 3.0 * (1 + lobes + ribs + side)
+
+    def wall(a, s, d=0.0):
+        c, r = centre(s), rr(a, s) - d
+        return (c[0] + r * math.cos(a), yy(s), c[1] + r * math.sin(a))
+
+    sc = Scene("fly travel=y period=16 corridor=x:-0.95..0.95,z:-0.95..0.95", [
+        "A burrow that corkscrews round the straight way through it, one 16 m segment along y: five soft folds that turn",
+        "once per segment, ribs, strands of light strung across it, pods and eyes on the walls, and two side burrows (off",
+        "the wall about y = 4.5 and y = 12) lined with rings that shrink into the dark and a nest of eggs at the end.",
+        "The straight middle is clear; fly out along the corkscrew and into the side burrows with `reach` above 1. The",
+        "flight goes towards -y, so `along` is 0.5 - y / 16: the side burrows are at 0.22 and 0.72.",
+        "An original design, made for EntheoLoom."])
+    rows = [[(wall(2 * pi * j / m, ss(i))[0], L * i / n, wall(2 * pi * j / m, ss(i))[2]) for j in range(m)] for i in range(n + 1)]
+    sc.part("flesh", "sheet([" + ", ".join(pts(r) for r in rows) + "], t=0.12, closed=true)",
+            mat("flesh", (0.26, 0.08, 0.2), roughness=0.85))
+    # strands along the folds' ridges
+    for name, a0, col in (("strand_gold", 0.31, (1.0, 0.75, 0.2)), ("strand_mint", 0.31 + 2 * pi / 5 * 2, (0.3, 1.0, 0.7)),
+                          ("strand_pink", 0.31 + 2 * pi / 5 * 4, (1.0, 0.3, 0.75))):
+        out = []
+        for i in range(n + 1):
+            p = wall(a0 + ph(ss(i)), ss(i), 0.04)
+            out.append((p[0], min(max(L * i / n, 0.02), L - 0.02), p[2]))
+        sc.part(name, f"tube({pts(out)}, r=0.05)", mat(name, col, col, 3.0))
+    kit = Kit(sc)
+    kit.proto("web", "cyl(0.5, 1, segs=6)", mat("web", (0.7, 0.9, 1.0), (0.5, 0.8, 1.0), 2.0))
+    kit.proto("pod", "revolve([(0.0, -0.5), (0.22, -0.3), (0.3, 0.0), (0.2, 0.32), (0.06, 0.5), (0.0, 0.52)], segs=10)",
+              mat("pod", (0.9, 0.5, 0.15), (0.8, 0.35, 0.05), 1.5))
+    kit.proto("eye_ring", "torus(0.3, 0.05, segs=16)", mat("eye_ring", (0.3, 1.0, 0.6), (0.2, 1.0, 0.5), 2.5))
+    kit.proto("eye_ball", "sphere(0.2, segs=10)", mat("eye_ball", (0.95, 0.95, 1.0), (0.8, 0.8, 1.0), 1.5))
+    kit.proto("eye_pupil", "sphere(0.09, segs=8)", mat("eye_pupil", (0.5, 0.1, 0.9), (0.5, 0.05, 1.0), 3.0))
+    kit.proto("burrow_ring", "torus(1.0, 0.03, segs=32)", mat("burrow_ring", (1.0, 0.5, 0.2), (1.0, 0.4, 0.1), 3.0))
+    kit.proto("egg", "sphere(0.16, segs=10)", mat("egg", (0.6, 0.9, 1.0), (0.4, 0.8, 1.0), 2.5))
+    kit.proto("egg_small", "sphere(0.07, segs=8)", mat("egg_small", (1.0, 0.9, 0.5), (1.0, 0.8, 0.3), 3.0))
+    inward = lambda a, s: tuple(wall(a, s, 1.0)[i] - wall(a, s, 0.0)[i] for i in range(3))
+    clear = lambda p, r=0.0: max(abs(p[0]), abs(p[2])) - r > 1.1     # outside the corridor, with room
+
+    def strand(p, q, thick):
+        d = tuple(q[i] - p[i] for i in range(3))
+        ln = math.sqrt(sum(c * c for c in d))
+        kit.put("web", tuple((p[i] + q[i]) / 2 for i in range(3)), toward(d), (thick, thick, ln))
+    # webs: threads strung between the folds, across the corners of the section, never through the middle
+    for k in range(46):
+        s = 0.5 + (L - 1.0) * hh(k, 40)
+        a = 2 * pi * hh(k, 41)
+        b = a + 0.5 + 0.5 * hh(k, 42)
+        p, q = wall(a, s, 0.05), wall(b, s + (hh(k, 43) - 0.5) * 0.8, 0.05)
+        mid = tuple((p[i] + q[i]) / 2 for i in range(3))
+        if clear(mid, 0.1) and 0.2 < q[1] < L - 0.2:
+            strand(p, q, 0.03 + 0.03 * hh(k, 44))
+    for k in range(40):
+        s, a = 0.6 + (L - 1.2) * hh(k, 50), 2 * pi * hh(k, 51)
+        size = 0.5 + 1.0 * hh(k, 52) ** 2
+        d = inward(a, s)
+        p = wall(a, s, 0.3 * size)
+        if clear(p, 0.5 * size):
+            kit.put("pod", p, toward(d), size)
+    for k in range(26):
+        s, a = 0.6 + (L - 1.2) * hh(k, 60), 2 * pi * hh(k, 61)
+        size = 0.6 + 1.2 * hh(k, 62) ** 2
+        d = inward(a, s)
+        p = wall(a, s, 0.02)
+        if clear(p, 0.5 * size):
+            kit.put("eye_ring", p, toward(d), size)
+            kit.put("eye_ball", tuple(p[i] - d[i] * 0.06 * size for i in range(3)), (0, 0, 0), size)
+            kit.put("eye_pupil", tuple(p[i] + d[i] * 0.15 * size for i in range(3)), (0, 0, 0), size)
+    # the side burrows: rings that shrink into them, eggs at the end
+    for a0, s0 in ((0.3, 4.0), (3.5, 12.0)):
+        d = inward(a0, s0)
+        mouth, end = wall(a0, s0, 2.6), wall(a0, s0, 0.25)
+        for j in range(7):
+            t_ = j / 6
+            c = tuple(mouth[i] + (end[i] - mouth[i]) * t_ for i in range(3))
+            kit.put("burrow_ring", c, toward(d), 1.25 - 0.95 * t_)
+        for j in range(60):
+            r, t_ = 0.11 * math.sqrt(j), j * 2.39996
+            a, s = a0 + r * math.sin(t_) / 3.0, s0 + r * math.cos(t_)
+            kit.put("egg" if j % 3 == 0 else "egg_small", wall(a, s, 0.1), (0, 0, 0), 0.6 + 0.8 * hh(j, 70))
+    kit.write()
+    sc.write("glow_burrow")
+
+
+WORLDS = dict(psy_cavern=psy_cavern, glow_burrow=glow_burrow, stair_city=stair_city, stair_well=stair_well)
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or WORLDS:

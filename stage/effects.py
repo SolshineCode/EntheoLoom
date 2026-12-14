@@ -347,8 +347,8 @@ MODEL = dict(label="3D model", params=(
     # defaults). `fly_glide` is the time the camera takes to follow `lane_x`, `lane_y`, `look_x`, `look_y`, `roll`, `fov`,
     # `along`, `reach` and `fly_speed` (0 at once, as before; 1 three seconds to cover 90 %), eased in and out; it also
     # banks into a sideways move. `reach` is how far lane +-1 goes, in corridor half widths: 1 stays in the clear
-    # corridor, more takes the camera out of it, into a side chamber or close along a far wall (and through a wall
-    # where there is no opening: nothing stops it). `along` moves the camera that fraction of a segment further on, on
+    # corridor, more takes the camera out of it, into a side chamber or close along a far wall; it stops a little
+    # short of any surface in the way (meshes.occupancy), and gives way to one that comes up as it flies. `along` moves the camera that fraction of a segment further on, on
     # top of the distance flown: with `fly_speed` 0 it is the place in the segment, to stop at a detail (it wraps).
     _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from

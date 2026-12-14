@@ -5,8 +5,9 @@
 # in each corner a 45 degree flight is a staircase for two grounds at once (its risers are the other side's
 # treads). Each side also has an arcade of arches inside arches (8 m, 4 m, 2 m, 1 m) and a pyramid standing on its
 # point. The four sides are the same city turned a quarter and moved on 6 m, so the pattern screws round the way
-# you fly. The middle is clear; fly between the towers with `reach` above 1. Per side, along its 24 m: towers,
-# stairs, arcade, pyramid and corner flight (`along` 0.12, 0.37, 0.62, 0.87 for the floor; each next side 0.25 on).
+# you fly. The middle is clear; fly between the towers with `reach` above 1. The flight goes towards -y, so `along`
+# is 0.5 - y / 24: on the floor the towers are at 0.375, the long stair at 0.125, the arcade at 0.875, the pyramid and
+# the corner flight at 0.625; each next side has them 0.25 earlier.
 # An original design, made for EntheoLoom: no existing picture or building was copied.
 # Written by tools/make_worlds.py: change the design there, not the numbers here.
 
