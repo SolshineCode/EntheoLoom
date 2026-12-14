@@ -966,3 +966,110 @@ def test_assistant_stop_settings_and_the_pilots_questions_are_logged(env):
     sw = arows(env, "settings")
     assert [r["enabled"] for r in sw] == [True, False] and sw[0]["backend"] == "fake"
     a.close()
+
+
+# ================================================================== an MCP agent: it says who it is, and what it refused
+
+from stage import mcp_server as ms  # noqa: E402
+from stage.panel import dev_server  # noqa: E402
+
+
+@pytest.fixture
+def mock():
+    httpd, m, stop = dev_server.serve(0, TOKEN, quiet=True)
+    m.url = f"http://127.0.0.1:{httpd.server_address[1]}"
+    yield m
+    stop()
+
+
+def hub_for(mock, **kw):
+    return ms.Hub([ms.Stage("main", mock.url, TOKEN, **kw)], settle_s=0.05)
+
+
+def test_the_mcp_server_says_who_it_is_with_every_command(mock):
+    hub = hub_for(mock)
+    hub.caller(client=dict(name="claude-code", version="2.1.0"))
+    hub.tool_cue(column=1)
+    info = mock.senders[-1]
+    assert info["agent"] == "mcp" and info["path"] == "/api/cmd"
+    assert info["info"] == dict(server="entheoloom-stage", version=ms.VERSION, tool="stage_cue", stage="main",
+                                client=dict(name="claude-code", version="2.1.0"))
+    hub2 = hub_for(mock)                                               # a caller that never said who it is: null, not a guess
+    hub2.tool_cue(column=2)
+    assert mock.senders[-1]["info"]["client"] is None and mock.senders[-1]["info"]["tool"] == "stage_cue"
+    assert ss.agent_info(json.dumps(info["info"])) == info["info"]     # and the real server reads exactly this
+
+
+def test_refusals_the_mcp_server_makes_itself_are_reported_to_the_stage(mock):
+    hub = hub_for(mock)
+    hub.caller(client=dict(name="hermes", version="1"))
+    with pytest.raises(ms.StageError) as ex:
+        hub.tool_go(unit="bar")                                        # a PREVIEW-only stage: GO is refused by the server
+    ev = mock.obs_events[-1]
+    assert ev["body"]["kind"] == "refused" and ev["body"]["tool"] == "stage_go" and ev["body"]["commands"] == [dict(cmd="go", unit="bar")]
+    assert "PREVIEW-only" in ev["body"]["reason"] and ev["body"]["reason"] in str(ex.value)
+    assert ev["info"]["client"] == dict(name="hermes", version="1") and ev["info"]["tool"] == "stage_go"
+    assert not [s for s in mock.senders if s["path"] == "/api/cmd"]    # and nothing was sent
+    n = len(mock.obs_events)
+    with pytest.raises(ms.StageError):
+        hub.tool_set(path="comp/master", value=0.0)                    # the validators' refusal
+    with pytest.raises(ms.StageError):
+        hub.tool_safety(action="blackout_on")                          # the safety grant
+    with pytest.raises(ms.StageError):
+        hub.tool_command(commands=[dict(cmd="settings", session_log=False)])   # the log's switch is not a command at all
+    got = mock.obs_events[n:]
+    assert [e["body"]["tool"] for e in got] == ["stage_set", "stage_safety", "stage_command"]
+    assert "master" in got[0]["body"]["reason"] and "human" in got[1]["body"]["reason"]
+    assert got[2]["body"]["commands"] == [dict(cmd="settings", session_log=False)]
+
+
+def test_the_rate_limit_refusal_is_reported_too(mock):
+    hub = hub_for(mock, per_minute=1)
+    hub.tool_cue(column=1)
+    with pytest.raises(ms.StageError):
+        hub.tool_cue(column=2)
+    ev = mock.obs_events[-1]["body"]
+    assert "rate limit" in ev["reason"] and ev["commands"][0]["cmd"] == "cue_column"
+
+
+def test_a_stage_that_cannot_take_the_report_changes_nothing_for_the_agent(mock):
+    mock.obs_broken = True                                             # an older Stage: no such route
+    hub = hub_for(mock)
+    with pytest.raises(ms.StageError) as ex:
+        hub.tool_go(unit="bar")
+    assert "PREVIEW-only" in str(ex.value) and "obs" not in str(ex.value)
+    gone = ms.Hub([ms.Stage("main", "http://127.0.0.1:9", TOKEN)], timeout_s=0.3)
+    with pytest.raises(ms.StageError) as ex:
+        gone.tool_go(unit="bar")
+    assert "unreachable" in str(ex.value)
+
+
+def test_through_a_real_mcp_session_the_client_names_itself_and_no_tool_touches_the_log(mock):
+    mcp = pytest.importorskip("mcp")
+    anyio = pytest.importorskip("anyio")
+    types = pytest.importorskip("mcp_types")
+    server = ms.build_server(hub_for(mock))
+
+    async def go():
+        async with mcp.Client(server, client_info=types.Implementation(name="test-agent", version="9.9")) as c:
+            await c.call_tool("stage_cue", dict(column=1))
+            return await c.list_tools()
+    tools = anyio.run(go)
+    info = mock.senders[-1]["info"]
+    assert info["client"] == dict(name="test-agent", version="9.9") and info["tool"] == "stage_cue"
+    names = [t.name for t in getattr(tools, "tools", tools)]
+    assert sorted(names) == sorted(ms.TOOLS) and not any("log" in n or "obs" in n for n in names)
+    assert not any("ctx" in json.dumps(getattr(t, "input_schema", None) or getattr(t, "inputSchema", {})) for t in getattr(tools, "tools", tools))
+
+
+def test_the_mock_stage_shows_the_log_switch_like_the_real_one(mock):
+    def get(path, body=None, headers=None):
+        srv = type("E", (), dict(base=mock.url))
+        return call(srv, path, body, headers)
+    st, d = get("/api/obs")
+    assert st == 200 and d["available"] is True and d["on"] is True
+    assert get("/api/obs", dict(on=False), PANEL)[1]["on"] is False
+    assert get("/api/obs", dict(on=True), AGENT)[0] == 403 and get("/api/obs/open", {}, AGENT)[0] == 403
+    assert get("/api/obs/open", {}, PANEL) == (200, dict(ok=True))
+    time.sleep(0.2)                                                    # the mock publishes its packet once a frame
+    assert get("/api/live")[1]["obs"] == dict(on=False, dropped=0)
