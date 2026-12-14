@@ -31,6 +31,7 @@ from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
 from .settings import Settings
 from . import senses as _senses
+from . import flightpilot as _flight
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot
@@ -214,6 +215,9 @@ class Engine(TimelineMixin, LooksMixin):
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
+        self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
+        self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
+        self._flight_was, self._flight_taken = False, 0
         self._cur_who = None                       # ... of the command being applied now
         self.recorder_timing = None                # set by the app: fn() -> {file, ago, fps, source} while a take records, else None
         self._obs_rec, self._obs_rec_t0 = None, 0.0
@@ -872,6 +876,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
             self._guard("showpilot", self._showpilot_frame, st, sig)
+            self._guard("flight", self._flight_frame, st)
             self._guard("copilot", self._copilot_frame, st, sig)
             if ob is not None:
                 self._guard("obs", self._obs_frame, ob, st)
@@ -1306,6 +1311,77 @@ class Engine(TimelineMixin, LooksMixin):
                     sp.set_direction(None)
                     self._err(0, "showpilot", f"AI direction: {type(ex).__name__}: {ex}")
 
+    # ---- the Full show flies 3D models (stage.flightpilot)
+    _FLIGHT_WHO = dict(part="flight")
+
+    def _flight_models(self):
+        """Every 3D model clip on the current deck as the flight pilot reads it (built once a beat, while it is needed)."""
+        comp = self.comp
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1) if comp.decks else 0
+        if not comp.decks:
+            return []
+        playing = {}
+        try:
+            for k, v in self.transport.state()["playing"].items():
+                cell = v.get("cell")
+                if cell and cell[0] == di:
+                    playing[int(k)] = cell[1]
+        except Exception:
+            pass
+        only = None if (self.showpilot.on and not self.showpilot.paused) else self._flight_ok
+        allowed = set(self.showpilot._allowed(dict(layers=[dict(fx=bool(l.fx_layer)) for l in comp.layers]))) if self.showpilot.on else None
+        out = []
+        for (li, col), s in sorted(comp.decks[di].slots.items()):
+            if s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
+                continue
+            plays = playing.get(li) == col
+            if plays and only is not None and (di, li, col) not in only:
+                plays = False                                # with the co-pilot alone: only what a taken idea brought on
+            if plays and only is None and allowed is not None and li not in allowed:
+                plays = False                                # a layer the Full show may not use
+            b = s.gen
+            out.append(dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, layer=li, playing=plays,
+                            values={n: float(b.base(n)) for n in ("close", "aim_x", "aim_y", "orbit", "graze", "glide", "fly")}))
+        return out
+
+    def _flight_frame(self, st):
+        """Render thread, every frame, after the Full show: slow camera moves on a playing 3D model, as the Full show's
+        own commands. Active while the Full show runs (not paused) or, with the co-pilot alone, for the models a taken
+        idea brought on. Going inactive puts the clips' own values back."""
+        fl, sp, cp = self.flight, self.showpilot, self.copilot
+        if cp.on and cp.taken != self._flight_taken:             # the human pressed GO on an idea: its models may be flown
+            self._flight_taken = cp.taken
+            try:
+                di = int(getattr(self.comp, "deck", 0) or 0)
+                for k, v in self.transport.state()["playing"].items():
+                    cell = v.get("cell")
+                    if cell and cell[0] == di:
+                        self._flight_ok.add((di, int(k), cell[1]))
+            except Exception:
+                pass
+        if not cp.on and self._flight_ok:
+            self._flight_ok.clear()
+            self._flight_taken = cp.taken
+        active = bool(sp.flight and ((sp.on and not sp.paused) or (cp.on and self._flight_ok)))
+        if not active and not self._flight_was and not fl.landing():
+            return
+        cmds = []
+        if self._flight_was and not active and not (sp.on and sp.paused and sp.flight):
+            cmds += fl.restore(self._flight_models(), math.floor(st.beat))      # switched off: the clips' own values come back
+            self._flight_was = False
+        elif active:
+            self._flight_was = True
+        e = sp.energy if sp.on else cp.brain.energy
+        cmds += fl.tick(st.beat, st.beats_per_bar, self._flight_models, energy=e.energy, phase=e.phase,
+                        style=sp.effective_style() if sp.on else "flow", active=active)
+        for c in cmds:
+            self.submit(c, source="showpilot", who=self._FLIGHT_WHO)
+        ob = self.obs
+        while fl.events:
+            ev = fl.events.popleft()
+            if ob is not None:
+                ob.emit("flight", _FLIGHT, **ev)
+
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
         never make it dirty or start an autosave), and nothing it does is a hand on the timeline (see _tl_after_set)."""
@@ -1331,6 +1407,16 @@ class Engine(TimelineMixin, LooksMixin):
         """For what is saved and autosaved (see _show_json): the values the Full show is breathing are written at their
         homes, so its small moves never reach a file (a Save pauses it mid-breath; a quit autosaves)."""
         sp = self.showpilot
+        try:                                                  # nor does the flight: a model clip is saved with its own camera
+            for path, home in self.flight.held(self._flight_models()) if self.flight._mine else ():
+                part = path.split("/")
+                node = data["decks"][int(part[1])]["slots"][f"{part[2]}:{part[3]}"]["gen"]
+                node = node["params"] if "params" in node else node
+                node = node[part[5]]
+                if isinstance(node, dict):
+                    node["base"] = home
+        except Exception as ex:
+            self._err(0, "flight", f"save: {type(ex).__name__}: {ex}")
         if sp.on and sp._mine:
             try:
                 for path, home in sp.held(self._showpilot_state()):
@@ -2053,6 +2139,7 @@ class Engine(TimelineMixin, LooksMixin):
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
+            flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was)),
             copilot=self.copilot.packet(),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
@@ -2061,6 +2148,7 @@ class Engine(TimelineMixin, LooksMixin):
 
 
 _SYSTEM, _SHOWPILOT, _COPILOT, _AUTOPILOT = (dict(kind=k) for k in ("system", "showpilot", "copilot", "autopilot"))
+_FLIGHT = dict(kind="showpilot", part="flight")
 _MIDI = ("midi", None)
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",

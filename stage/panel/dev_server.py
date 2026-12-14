@@ -816,6 +816,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
+            flight=dict(flying=None, move=None, reason="", on=False),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))

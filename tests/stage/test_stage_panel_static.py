@@ -5936,6 +5936,11 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     assert wait_for(lambda: mock.showpilot.resume_after_bars == 16)
     pop.get_by_label("Let the AI set direction").check()
     assert wait_for(lambda: mock.showpilot.ai is True)
+    assert mock.showpilot.flight is True and pop.get_by_label("Fly 3D models").is_checked()      # on unless switched off
+    pop.get_by_label("Fly 3D models").uncheck()
+    assert wait_for(lambda: mock.showpilot.flight is False)
+    pop.get_by_label("Fly 3D models").check()
+    assert wait_for(lambda: mock.showpilot.flight is True)
     assert wait_for(lambda: mock.transport.state()["playing"], secs=12)       # it launched a scene by itself
     # the operator touches a control: it pauses and says so
     post(d["port"], "/api/cmd", [dict(cmd="set", path="layer/0/opacity", value=0.7)])
