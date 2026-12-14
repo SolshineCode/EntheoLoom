@@ -1,0 +1,5 @@
+# entheoloom: fly travel=z period=6 corridor=x:-0.8..0.8,y:-0.8..0.8
+# A square vertical shaft with ledges and light rings: one 6 m storey, repeating straight up (fly with axis Y).
+walls = box(0.4, 4.8, 6) | align(z, min, 0) | move(2.2, 0, 0) | add(box(0.4, 4.8, 6) | align(z, min, 0) | move(-2.2, 0, 0)) | add(box(4.0, 0.4, 6) | align(z, min, 0) | move(0, 2.2, 0)) | add(box(4.0, 0.4, 6) | align(z, min, 0) | move(0, -2.2, 0)) | mat("shaft_stone", color=(0.3, 0.22, 0.18), roughness=0.9)
+ledges = box(0.8, 3.0, 0.15) | align(z, min, 1.5) | move(1.6, 0, 0) | add(box(3.0, 0.8, 0.15) | align(z, min, 4.5) | move(0, -1.6, 0)) | mat("ledge", color=(0.55, 0.45, 0.35))
+rings = pipe(1.95, 1.85, 0.12, segs=40) | align(z, min, 3.0) | mat("ring_glow", color=(1.0, 0.55, 0.1), emissive=(1.0, 0.45, 0.05))

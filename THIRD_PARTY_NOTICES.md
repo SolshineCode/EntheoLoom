@@ -47,6 +47,15 @@ Not bundled; used only if you install them.
 - faster-whisper: MIT. The Whisper model weights it downloads: MIT (OpenAI).
 - MediaPipe and its pose landmarker model: Apache-2.0.
 
+## Optional model-making tools (shape-forge)
+
+Not bundled; used only if you make models with `shape-forge/`.
+
+- Sculta (`sculta-3d` on npm, pinned in `shape-forge/package.json`): GPL-3.0. A separate program run through Node;
+  none of its code is copied into EntheoLoom or into the models it makes.
+- Smithsonian Open Access 3D scans: CC0 (public domain dedication). Fetched on request into `shape-forge/scans/`;
+  none are included. Each fetch saves the record it came from beside the model.
+
 ## Data the drum detector was trained on
 
 See `stage/models/README.md`.

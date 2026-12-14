@@ -1,0 +1,113 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "rowCount": 3,
+    "rows": [
+      {
+        "id": "rec-mask",
+        "title": "Abraham Lincoln",
+        "unitCode": "NPG",
+        "content": {
+          "descriptiveNonRepeating": {
+            "record_link": "http://n2t.net/ark:/65665/mask",
+            "metadata_usage": {"access": "CC0"},
+            "online_media": {
+              "media": [
+                {"id": "media:img", "type": "Images", "usage": {"access": "CC0"}, "content": "https://ids.si.edu/x"},
+                {
+                  "id": "3d_package:aaaa1111-0000-0000-0000-000000000001",
+                  "type": "3d_voyager",
+                  "usage": {"access": "CC0"},
+                  "thumbnail": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/scene-image-thumb.jpg",
+                  "voyagerId": "3d_package:aaaa1111-0000-0000-0000-000000000001",
+                  "resources": [
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/resources/mask-full-res.zip",
+                     "name": "Life mask", "category": "Full resolution", "filename": "mask-full-res.zip",
+                     "attributes": [{"FILE_TYPE": "zip"}, {"FILE_SIZE": 337393238}]},
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/resources/mask-100k-4096_std_draco.glb",
+                     "name": "Life mask", "category": "Low resolution", "filename": "mask-100k-4096_std_draco.glb",
+                     "attributes": [{"FILE_TYPE": "draco compressed glb"}, {"FILE_SIZE": 5852848}]},
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/resources/mask-150k-4096-web.glb",
+                     "name": "Life mask", "category": "Medium resolution", "filename": "mask-150k-4096-web.glb",
+                     "attributes": [{"FILE_TYPE": "glb"}, {"FILE_SIZE": 19000000}]},
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/resources/mask-100k-web.glb",
+                     "name": "Life mask", "category": "Low resolution", "filename": "mask-100k-web.glb",
+                     "attributes": [{"FILE_TYPE": "glb"}, {"FILE_SIZE": 11868788}]},
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:aaaa1111-0000-0000-0000-000000000001/resources/mask.usdz",
+                     "name": "Life mask", "category": "iOS AR model", "filename": "mask.usdz",
+                     "attributes": [{"FILE_TYPE": "usdz"}, {"FILE_SIZE": 6359087}]}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "rec-bones",
+        "title": "Pan troglodytes troglodytes",
+        "unitCode": "NMNHMAMMALS",
+        "content": {
+          "descriptiveNonRepeating": {
+            "record_link": "http://n2t.net/ark:/65665/bones",
+            "metadata_usage": {"access": "CC0"},
+            "online_media": {
+              "media": [
+                {
+                  "id": "3d_package:bbbb2222-0000-0000-0000-000000000002",
+                  "type": "3d_voyager",
+                  "usage": {"access": "CC0"},
+                  "voyagerId": "3d_package:bbbb2222-0000-0000-0000-000000000002",
+                  "thumbnail": "https://3d-api.si.edu/t.jpg",
+                  "resources": [
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:bbbb2222-0000-0000-0000-000000000002/resources/talus.ply",
+                     "name": "Pan troglodytes troglodytes: Talus Right", "category": "Full resolution", "filename": "talus.ply",
+                     "attributes": [{"UNITS": "mm"}, {"FILE_TYPE": "ply"}, {"FILE_SIZE": 3559404}]}
+                  ]
+                },
+                {
+                  "id": "3d_package:cccc3333-0000-0000-0000-000000000003",
+                  "type": "3d_voyager",
+                  "usage": {"access": "CC0"},
+                  "voyagerId": "3d_package:cccc3333-0000-0000-0000-000000000003",
+                  "resources": [
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:cccc3333-0000-0000-0000-000000000003/resources/only.usdz",
+                     "name": "AR only", "category": "iOS AR model", "filename": "only.usdz",
+                     "attributes": [{"FILE_TYPE": "usdz"}, {"FILE_SIZE": 100}]}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "rec-restricted",
+        "title": "Restricted thing",
+        "unitCode": "XYZ",
+        "content": {
+          "descriptiveNonRepeating": {
+            "record_link": "http://n2t.net/ark:/65665/restricted",
+            "metadata_usage": {"access": "CC0"},
+            "online_media": {
+              "media": [
+                {
+                  "id": "3d_package:dddd4444-0000-0000-0000-000000000004",
+                  "type": "3d_voyager",
+                  "usage": {"access": "Usage conditions apply"},
+                  "voyagerId": "3d_package:dddd4444-0000-0000-0000-000000000004",
+                  "resources": [
+                    {"url": "https://3d-api.si.edu/content/document/3d_package:dddd4444-0000-0000-0000-000000000004/resources/r-web.glb",
+                     "name": "Restricted", "category": "Low resolution", "filename": "r-web.glb",
+                     "attributes": [{"FILE_TYPE": "glb"}, {"FILE_SIZE": 1000}]}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}
