@@ -2040,7 +2040,7 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
 ### 3D scenes (2026-12-13)
 
 Several 3D models in one 3D space: they drift, bounce off the frame's edges and off each other, are pushed by kicks, or
-pass through each other. Feasibility and measurements: `docs/plans/3d-scene-feasibility.md`.
+pass through each other. Measurements for it were taken on the test laptop (GTX 1650 Ti) with the gate below.
 
 - **The clip**: a model cell keeps its own model as member 0 and takes the slot option `scene`, a list of up to 3 more
   model ids (`model.SCENE_MAX`; the same model may come twice). Set with the engine command `slot_scene`
@@ -2048,7 +2048,7 @@ pass through each other. Feasibility and measurements: `docs/plans/3d-scene-feas
   thread, as `slot_skin` does, and turns it into a `slot_opts` with `scene`, so NEXT, undo, saving and loading work as for
   any clip option. A missing file, a bad name or more than 3 is refused with the reason. Only a model cell takes one.
   Agents may send it (MCP: a cell command, not a fill). The assistant checks the names against MODELS.
-- **Controls**: appended to `stage.effects.MODEL` after `turn`: `scene_bounce` (0..1, 0.5) how hard they bounce off each
+- **Controls**: appended to `stage.effects.MODEL` after `turn`: `scene_bounce` (0..1, now 0: see below) how hard they bounce off each
   other, 0 = they pass through each other; `scene_kick` (0..1, 0.5) the push each kick gives; `scene_drift` (0..1, 0.3)
   their wandering speed, up to a frame half height per beat. They do nothing without a scene. `size` is each member's
   radius (x 0.45). Randomize leaves them to the operator. In a scene `fly`, `copies` and `spread` do nothing; the rest of
@@ -2059,7 +2059,7 @@ pass through each other. Feasibility and measurements: `docs/plans/3d-scene-feas
   response at all. A kick (a step of the audio's `kick_n` counter, at most 4 a tick) adds a push of `scene_kick` x 1.5 half
   heights per beat to every member in a direction drawn from the scene's seed and the kick's number; speed relaxes back to
   the drift speed at 2 per beat. Steps are a fixed grid of 1/120 beat from the first tick, so the motion depends on the beat
-  and the kicks, not on how frames slice it (tested bit for bit); a jump forward simulates at most one beat, the beat going
+  and the kicks, not on how frames slice it (tested bit for bit); a jump forward simulates at most a quarter beat, the beat going
   back holds.
 - **Where it runs, and determinism**: one simulation per playing clip (`_Play.scene`, made on the first draw, seeded by the
   slot's uid), stepped once per tick in `Transport._layer_draws`; the draw carries `scene = {models, at: [[x, y, z,
@@ -2077,7 +2077,8 @@ pass through each other. Feasibility and measurements: `docs/plans/3d-scene-feas
   model.
 - **Cost** (`stage/render/bench_scene.py`, the gate; 1280 x 720, GTX 1650 Ti, 4 clip layers with effects as background,
   4 museum scans = 478k triangles): the scene adds 1.5 ms GPU and 0.6 ms CPU submit, wall p95 6.4 ms; with `xray` 2.8 ms
-  GPU; the same models as 4 layers cost more (3.0 ms GPU). A simulation tick of 4 members: 0.06 ms at p95. The gate
+  GPU; the same models as 4 layers cost more (3.0 ms GPU). A simulation tick of 4 members: 0.06 ms at p95 in normal play (about 1 ms at most after a stall).
+  Kicks that arrive while the beat stands still are ignored. The gate
   exits 1 past: 2.0 ms GPU, 1.0 ms CPU, 10 ms p95, 3.5 ms GPU with xray, 0.3 ms a tick.
 - **Panel**: a Scene row in the Clip panel under Skin: the members as chips with an x each, "Add the tapped model" (tap a
   model in the 3D models list first) or drag a model onto the row, Clear. The scene controls are in the 3D MODEL grid.
@@ -2110,5 +2111,4 @@ pass through each other. Feasibility and measurements: `docs/plans/3d-scene-feas
   - Ready-made looks: `effects.GEN_PRESETS["model"]` (the generator presets row, `slot_gen_preset`): Drift through, Phase
     in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
-  - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs:
-    `docs/plans/3d-scene-bench/gate-phase.txt`, `gate-phase-2.txt`); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
+  - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).

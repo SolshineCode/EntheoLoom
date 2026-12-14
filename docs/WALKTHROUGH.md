@@ -334,7 +334,8 @@ they cross in front of, behind and through each other.
 
 1. Select the model's cell. The Clip panel has a **Scene** row.
 2. Drag a model from the 3D models list onto that row, or tap one in the list and press **Add the tapped model**.
-   The **x** on a name takes it out, and **Clear** takes them all out. A change on a playing clip waits for GO.
+   The **x** on a name takes it out, and **Clear** takes them all out. Like a skin, a change on a playing clip
+   waits in NEXT until GO.
 3. Pick a ready-made look: **Drift through**, **Phase in turn**, **Crossing light**, **Ghosts**, **Kick scatter**,
    **Sometimes bump** or **Bumper cars**.
 

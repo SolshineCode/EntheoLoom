@@ -18,7 +18,7 @@ import random
 
 MAX_MEMBERS = 4                  # the model of the cell and up to three more
 STEPS_PER_BEAT = 120
-MAX_CATCHUP = STEPS_PER_BEAT     # at most one beat simulated in one tick
+MAX_CATCHUP = STEPS_PER_BEAT // 4   # after a stall only a quarter beat is simulated: a long catch-up would lengthen it
 ASPECT = 16.0 / 9.0
 DEPTH = 0.6
 RADIUS = 0.45                    # sphere radius at size 1 (each model's bounding sphere is fitted to it)
@@ -100,6 +100,7 @@ class SceneSim:
         self.beat0 = None
         self.steps_done = 0
         self.kick_seen = None
+        self.last_beat = None
         self.kicks = 0
         self.r = radius(DEFAULTS["size"])
         rng = random.Random(self.seed * 31337 + self.n)
@@ -124,13 +125,15 @@ class SceneSim:
         k = _num(kick_n, None)
         if b is not None and self.beat0 is None:
             self.beat0 = b
+        still = b is not None and self.last_beat is not None and b <= self.last_beat    # paused, or the beat went back
+        self.last_beat = b if b is not None else self.last_beat
         if k is not None:
             if self.kick_seen is None or k < self.kick_seen:
                 self.kick_seen = k
             elif k - self.kick_seen >= 1.0:
                 n = min(int(k - self.kick_seen), MAX_KICKS)
                 self.kick_seen = k
-                if kick > 0.0:
+                if kick > 0.0 and not still:       # no step would slow them: kicks would pile up into a burst
                     for _ in range(n):
                         self._kick(kick * KICK_MAX)
         if b is not None:

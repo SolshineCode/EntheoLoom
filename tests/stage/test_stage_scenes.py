@@ -247,3 +247,23 @@ def test_the_scene_presets_are_ready_made_and_easy(env, models):
     g = env.comp.slot(0, 0, 0).gen
     for k, v in presets[1]["values"].items():
         assert g.base(k) == pytest.approx(v), k
+
+
+# ---------------------------------------------------------------- pause and stall
+
+def test_kicks_while_the_beat_stands_still_do_not_pile_up_into_a_burst():
+    from stage import scene_physics as sp
+    sim, vals = sp.SceneSim(4, 3), dict(size=0.85, scene_kick=1.0, scene_drift=0.3)
+    sim.advance(0.0, vals, 0)
+    sim.advance(1.0, vals, 0)
+    for k in range(1, 121):                                       # tempo paused at beat 1: the music goes on
+        sim.advance(1.0, vals, k)
+    assert max(sum(c * c for c in v) ** 0.5 for v in sim.v) < 2.0
+    before = sim.kicks
+    sim.advance(1.1, vals, 121)                                   # playing again: the next kick counts
+    assert sim.kicks == before + 1
+
+
+def test_catching_up_after_a_stall_is_at_most_a_quarter_beat():
+    from stage import scene_physics as sp
+    assert sp.MAX_CATCHUP == sp.STEPS_PER_BEAT // 4
