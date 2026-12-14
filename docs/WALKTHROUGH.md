@@ -307,6 +307,21 @@ case letters, digits, `-` and `_`.
    - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
      Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
      fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
+   - **Close flight** (the last seven controls; the model stays an object and the camera comes to it): close (brings
+     the camera from its usual place down to just above the surface), aim x and aim y (the spot it flies to and looks
+     at, across and up the model: a face, a crown), graze (lays the view over so you look along the surface instead
+     of straight down at it), glide (how long the camera takes to follow those four and orbit: 0 at once, 1 about three
+     seconds; it eases in and out and banks into sideways moves, so a knob thrown over or a preset is a smooth flight,
+     never a jump) and cruise (flies on by itself: the model pitches under the camera, once round in 32 beats at 1,
+     negative backwards; back at 0 the model comes upright again) and orbit (carries the camera round the spot it is
+     aimed at, half a turn each way, so you circle a hand or a face rather than the model's middle; put a saw LFO
+     on it with **Sound** to keep circling). One tap does it: the preset buttons **Fly low over
+     it**, **Orbit close** and **Skim round and over** glide the camera down into a flight, and **Fly back out**
+     brings it home. With speed the model also turns under you. The camera follows the ground and does not go inside the model's resting shape (explode, ripple, twist, copies and spread move the surface and can
+     reach the camera, so keep them off while you are close).
+
+   An AI agent or the Assistant can fly it too ([flying round 3D models](AGENTS.md#flying-round-3d-models)); a clip
+   that does is in [the demo clips](DEMO_CLIPS.md#4-flying-over-the-gwaneum).
 
    Every control can follow the sound like any other (step 9). **Randomize look** picks a new motion, colour and
    glow, but never breaks the model apart and never changes the skin.
