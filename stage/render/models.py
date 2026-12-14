@@ -22,6 +22,7 @@ import moderngl
 import numpy as np
 
 from .. import meshes as _mesh
+from ..mapping import pose as _pose
 from . import shaders as _sh
 
 RECHECK_S = 2.0
@@ -107,6 +108,80 @@ def model_view(turn, tilt, size, roll=0.0):
     m[:3, :3] = rz @ rx @ ry * size
     m[2, 3] = -DIST
     return m.astype(np.float32)
+
+
+POSE_NEAR = 1.0e-3          # the nearest a calibrated camera's near plane comes (model radii)
+POSE_PAD = 2.0              # its near and far planes stand this factor clear of the model
+_GL_AXES = np.diag([1.0, -1.0, -1.0])       # OpenCV's camera (y down, z forward) to GL's (y up, looking down -z)
+
+
+def pose_parse(pose):
+    """A draw's `pose` {p: [12 numbers, P by rows], size: [w, h], ...} checked: (P 3 x 4, (w, h)) or None (no pose, or
+    a malformed one: the plain model is drawn). P takes a model point to pixels of `size` (origin top left, y down)."""
+    if not isinstance(pose, dict):
+        return None
+    p, size = pose.get("p"), pose.get("size")
+    if not isinstance(p, (list, tuple)) or len(p) != 12 or not isinstance(size, (list, tuple)) or len(size) != 2:
+        return None
+    try:
+        p = np.array([float(v) for v in p], np.float64).reshape(3, 4)
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(p).all() or not (math.isfinite(w) and math.isfinite(h) and w >= 1.0 and h >= 1.0):
+        return None
+    return p, (w, h)
+
+
+def pose_view(p, size, points):
+    """The model camera standing at the projector: (model_view 4 x 4, projection 4 x 4, near, far) as float64, or None
+    when `p` cannot be a camera in front of the model (the plain model is drawn then).
+
+    `p` is the calibrated 3 x 4 matrix (12 numbers by rows: model space to pixels of `size` = (w, h), origin top left,
+    y down). It is split as K [R | t] (stage.mapping.pose.decompose): the model view is [R | t] in GL's axes, a pure
+    rotation and a move, which is what the shaders' `mat3(mv) * normal` needs; everything the lens does (two focal
+    lengths, skew, an off-centre principal point, so a keystone as well) goes into the projection. Only the shape of
+    `size` matters, not its numbers: the result is in the picture's own -1..1, so it draws at any resolution.
+
+    Near and far come from `points` (the model's probe points; none: a ball of radius 1) through the view, POSE_PAD
+    clear of them, and near is never under POSE_NEAR."""
+    try:
+        p = np.asarray(p, np.float64)
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if p.size != 12 or len(size) != 2 or not np.isfinite(p).all() or not (w >= 1.0 and h >= 1.0):
+        return None
+    p = p.reshape(3, 4)
+    if not np.linalg.norm(p[2, :3]) > 0.0:
+        return None
+    try:
+        with np.errstate(all="ignore"):
+            k, r, t = _pose.decompose(p)
+    except np.linalg.LinAlgError:
+        return None
+    if not (np.isfinite(k).all() and np.isfinite(r).all() and np.isfinite(t).all() and k[0, 0] > 0.0 and k[1, 1] > 0.0):
+        return None
+    pts = None if points is None else np.asarray(points, np.float64).reshape(-1, 3)
+    if pts is None or not len(pts):
+        mid = float(t[2])                                        # the model's middle, and its radius either way
+        lo, hi = mid - 1.0, mid + 1.0
+    else:
+        depth = pts @ r[2] + t[2]
+        lo, hi = float(depth.min()), float(depth.max())
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo <= 0.0:
+        return None                                              # part of the model is behind the projector
+    near = max(lo / POSE_PAD, POSE_NEAR)
+    far = max(hi * POSE_PAD, near * 2.0)
+    mv = np.eye(4)
+    mv[:3, :3] = _GL_AXES @ r
+    mv[:3, 3] = _GL_AXES @ t
+    fx, skew, cx, fy, cy = k[0, 0], k[0, 1], k[0, 2], k[1, 1], k[1, 2]
+    proj = np.array([[2.0 * fx / w, -2.0 * skew / w, (w - 2.0 * cx) / w, 0.0],
+                     [0.0, 2.0 * fy / h, (2.0 * cy - h) / h, 0.0],
+                     [0.0, 0.0, (far + near) / (near - far), 2.0 * far * near / (near - far)],
+                     [0.0, 0.0, -1.0, 0.0]])
+    return mv, proj, near, far
 
 
 CLOSE_CLEAR = 0.12          # all the way in: the camera's distance from the surface, in units of the model's radius x size
