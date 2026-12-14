@@ -931,7 +931,7 @@ def run(args, backend):
         if not (args.no_browser or args.hidden):
             _quiet(lambda: webbrowser.open(server.url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
-            stack.append(("keep awake", awake.keep_awake(), True))
+            stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember)
     except KeyboardInterrupt:

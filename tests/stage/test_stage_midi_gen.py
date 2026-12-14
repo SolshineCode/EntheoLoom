@@ -30,8 +30,8 @@ def test_a_generator_control_is_a_midi_target(target):
     assert sm.target_kind(target) == "continuous"
 
 
-def test_a_selected_clip_generator_control_reads_as_the_control_name():
-    assert sm.target_label("selected_clip/gen/octaves") == "Selected clip: octaves"
+def test_a_selected_clip_generator_control_reads_as_a_generator_control():
+    assert sm.target_label("selected_clip/gen/octaves") == "Selected clip generator: octaves"
 
 
 def test_a_knob_learned_on_a_generator_control_moves_it(cell):
@@ -58,3 +58,17 @@ def test_a_selected_clip_binding_moves_the_selected_generator_control(cell):
     cell.cc(31, 127)
     assert cell.errors() == []
     assert base(cell) == pytest.approx(span()[1])
+
+
+def test_a_generator_control_and_the_clip_control_of_the_same_name_read_differently():
+    a, b = sm.target_label("selected_clip/speed"), sm.target_label("selected_clip/gen/speed")
+    assert a != b and "speed" in b and "generator" in b.lower()
+
+
+def test_control_names_with_digits_get_a_readable_label():
+    assert sm.target_label("selected_clip/gen/r1") != "selected_clip/gen/r1"
+
+
+def test_every_model_control_can_be_learned():
+    bank = fx.GEN_SPECS[fx.MODEL_BANK]["params"]                # the model bank is not one of fx.GENERATORS
+    assert bank and all(sm.valid_target(f"selected_clip/gen/{p.name}") for p in bank)

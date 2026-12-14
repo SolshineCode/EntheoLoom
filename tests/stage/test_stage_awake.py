@@ -1,5 +1,7 @@
 """A running show keeps the display and the computer awake: without it Windows drops into Modern Standby at the
 screen timeout, in the middle of a show, and every step of the frame loop slows about three times."""
+import threading
+
 import pytest
 
 from stage import app
@@ -38,6 +40,17 @@ def test_a_show_with_a_window_stays_awake_until_it_closes(fakes, held):
                            "--no-browser", "--no-audio", "--no-midi"])
     assert app.run(args, FakeBackend(fakes)) == 0
     assert held == ["on", "off"]
+
+
+def test_the_request_is_withdrawn_on_the_thread_that_made_it(fakes, monkeypatch):
+    """Windows ties the request to the calling thread: releasing it from a close-down worker releases nothing."""
+    who = []
+    monkeypatch.setattr(app.awake, "keep_awake",
+                        lambda: who.append(threading.get_ident()) or (lambda: who.append(threading.get_ident())))
+    args = app.parse_args(["--library", fakes.args.library, "--state", fakes.args.state, "--port", "0",
+                           "--no-browser", "--no-audio", "--no-midi"])
+    assert app.run(args, FakeBackend(fakes)) == 0
+    assert len(who) == 2 and who[0] == who[1]
 
 
 def test_a_hidden_run_leaves_the_power_settings_alone(fakes, held):
