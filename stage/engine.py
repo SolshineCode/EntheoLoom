@@ -212,6 +212,8 @@ class Engine(TimelineMixin, LooksMixin):
         # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
+        self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
+        self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self._cur_who = None                       # ... of the command being applied now
         self.recorder_timing = None                # set by the app: fn() -> {file, ago, fps, source} while a take records, else None
         self._obs_rec, self._obs_rec_t0 = None, 0.0
@@ -237,6 +239,7 @@ class Engine(TimelineMixin, LooksMixin):
             t = self._now()
         except Exception:
             t = None
+        sent = cmd                                        # as it was sent: the session log writes this, not what it became
         if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
             cmd = self._resolve_library_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_source":
@@ -255,11 +258,13 @@ class Engine(TimelineMixin, LooksMixin):
                 name = cmd.get("cmd") if isinstance(cmd, dict) else None
                 self._errors.append(dict(id=cid, cmd=str(name)[:32], error="queue full: command dropped"))
                 if self.obs is not None:
-                    self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None)
+                    self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
                 if self.obs is not None:
                     self._who[cid] = (source, who)
+                    if sent is not cmd:
+                        self._sent[cid] = sent
                 if source in AGENT_SOURCES and t is not None:
                     self._agent_t = t
                 if source in ("assistant", "showpilot"):
@@ -669,7 +674,8 @@ class Engine(TimelineMixin, LooksMixin):
         return any(not str(i).startswith("live:spout:") for i in fn()) if fn is not None else False
 
     def _obs_thumb(self):
-        fn = getattr(self, "monitor_jpeg", None)
+        """(JPEG of the output, how many seconds old it is) or None. Each call also asks the monitor for new ones."""
+        fn = getattr(self, "monitor_jpeg_at", None)
         return fn("output") if callable(fn) else None
 
     def obs_status(self):
@@ -696,10 +702,16 @@ class Engine(TimelineMixin, LooksMixin):
             ob.set_thumbs(thumbs, who)
         return self.obs_status()
 
-    def _obs_cmd(self, ob, cid, cmd, who, failed, ts, t):
-        """One `cmd` line: the command as it was applied, who sent it, whether the engine took it."""
+    def _obs_cmd(self, ob, cid, cmd, who, failed, ts, t, sent=None):
+        """One `cmd` line: the command as it was sent, who sent it, whether the engine took it. A command that
+        submit() rewrote (slot_from_library and its kin become slot_set) is written as sent, with what it became."""
         src, w = who if who is not None else (None, None)
         f = dict(id=cid, ok=failed is None, cmd=dict(cmd) if isinstance(cmd, dict) else cmd)
+        if isinstance(sent, dict) and sent is not cmd:
+            f["cmd"] = dict(sent)
+            if isinstance(cmd, dict):
+                clip = cmd.get("clip") if isinstance(cmd.get("clip"), dict) else None
+                f["resolved"] = dict(cmd=cmd.get("cmd"), **(dict(clip={k: clip.get(k) for k in ("id", "name", "beats") if k in clip}) if clip else {}))
         if failed is not None:
             f["error"] = str(failed)[:200]
         if ts is not None and t is not None:
@@ -710,6 +722,7 @@ class Engine(TimelineMixin, LooksMixin):
         """Render thread, once a frame, a few comparisons: the musical position for every line, and the pilots' and the
         recorder's news."""
         ob.pos = (st.bpm, st.beat, st.beats_per_bar)
+        ob.hush = self.senses_config.get("share_lyrics") is True     # the AI may repeat lyric lines: its free text is not kept
         sp = self.showpilot
         key = (sp.on, sp.paused, sp.reason, sp._scenes)
         if key != self._obs_sp:
@@ -757,9 +770,12 @@ class Engine(TimelineMixin, LooksMixin):
             what = ("taken" if n[0] > was[0] else "skipped" if n[1] > was[1] else "let_go" if n[2] > was[2]
                     else "edited" if n[3] > was[3] else "let_go")
             f = dict(what=what, idea=old, note=cp.note)
-            if who is not None:
-                f["by"] = _obs.actor(*who)
+            by = who if who is not None else (self._obs_cp_by if what in ("taken", "skipped") else None)
+            if by is not None:                                   # a GO for the next bar lands frames after its command
+                f["by"] = _obs.actor(*by)
             ob.emit("copilot", _COPILOT, **f)
+        if pid != old:
+            self._obs_cp_by = None
         if pid is not None and pid != old:
             ob.emit("copilot", _COPILOT, what="offered", idea=pid, label=p["label"], why=p["why"], made_by=p["made_by"],
                     state=p["state"], cells=[list(x) for x in p["cells"]], note=cp.note,
@@ -783,6 +799,7 @@ class Engine(TimelineMixin, LooksMixin):
                 pilot = cid in self._pilot_ids
                 self._pilot_ids.discard(cid)
                 who = self._who.pop(cid, None) if self._who else None
+                sent = self._sent.pop(cid, None) if self._sent else None
             failed = None
             name = cmd.get("cmd") if isinstance(cmd, dict) else None
             if not isinstance(name, str):                # anything else (a list, a dict) is not a command: rejected below
@@ -806,8 +823,10 @@ class Engine(TimelineMixin, LooksMixin):
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
             if ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
-                self._obs_cmd(ob, cid, cmd, who, failed, ts, t)
+                self._obs_cmd(ob, cid, cmd, who, failed, ts, t, sent)
                 if self.copilot.on or self._obs_cp is not None:   # GO, skip, next: the idea's fate, with who decided it
+                    if who is not None and name in ("go", "copilot", "launch_cell", "launch_column") and self._obs_cp is not None:
+                        self._obs_cp_by = who
                     self._guard("obs", self._obs_copilot, ob, who)
             self._guard("frame", self._sync_rev, name != "set")   # a plain value change is not a structural one
         ticked = False

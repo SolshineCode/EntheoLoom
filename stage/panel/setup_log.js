@@ -58,7 +58,7 @@ addSetupCard({
     L.on.addEventListener('click', () => send('on', L.on.getAttribute('aria-pressed') !== 'true'));
     L.thumbs = h('button', { type: 'button', class: 'btn toggle setup-switch', 'aria-label': 'Session log pictures', 'aria-pressed': 'false', title: THUMB_TIP, 'data-ui': 'setup.session_thumbs' });
     L.thumbs.addEventListener('click', () => send('thumbs', L.thumbs.getAttribute('aria-pressed') !== 'true'));
-    L.open = btn('Open folder', () => postJson('/api/obs/open', {}).catch(() => pushNotice('The folder could not be opened.', false)), '',
+    L.open = btn('Open folder', () => postJson('/api/obs/open', {}).then((d) => { if (!d || d.ok === false) pushNotice('The folder could not be opened.', false); }).catch(() => pushNotice('The folder could not be opened.', false)), '',
       { 'aria-label': 'Open the session log folder', title: 'Open the folder with the session logs, on the computer that runs Stage.', 'data-ui': 'setup.session_open' });
     L.note = h('p', { class: 'dim', role: 'status', 'data-ui': 'setup.session_status' });
     asked = -1e9;

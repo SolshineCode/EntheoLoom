@@ -10,6 +10,7 @@ general web server: it serves only the panel folder, library thumbnails and the 
 provides, and it holds no composition state of its own.
 """
 import hmac
+import collections
 import json
 import logging
 import math
@@ -186,6 +187,11 @@ class _HTTPD(ThreadingHTTPServer):
         super().server_close()
 
 
+OBS_EVENTS_PER_MINUTE = 30           # refusal reports an agent's server may write into the session log
+OBS_EVENT_COMMAND_BYTES = 2048       # ... and how much of the refused commands one report keeps
+_obs_categories = ("invalid", "permission", "safety", "rate_limit", "other")
+
+
 def agent_info(text):
     """What an MCP server said about itself in `X-Agent-Info` (JSON): {server, version, tool, stage, client: {name,
     version}}, every word cut short and nothing else kept. None when there is none or it is not that."""
@@ -223,6 +229,7 @@ class StageServer:
         self.token = token if token else secrets.token_urlsafe(24)
         self._httpd, self._thread = None, None
         self._lock = threading.Lock()
+        self._obs_seen = collections.deque()                 # when the last refusal reports came (their rate limit)
         self._rescan = dict(running=False, result=None, error=None)
         self._logged_500 = False
 
@@ -480,7 +487,10 @@ class StageServer:
 
     def r_obs(self, h, q, body):
         fn = getattr(self.engine, "obs_status", None)
-        return self._json(fn() if callable(fn) else dict(available=False, on=False))
+        d = fn() if callable(fn) else dict(available=False, on=False)
+        if h.headers.get("X-Agent"):                     # an agent may know that it is logged, not where the files are
+            d = {k: v for k, v in d.items() if k not in ("folder", "file", "session")}
+        return self._json(d)
 
     def r_obs_set(self, h, q, body):
         self._humans_only(h)
@@ -508,10 +518,32 @@ class StageServer:
         log = getattr(self.engine, "obs", None)
         if log is None:
             return self._json(dict(ok=False))
-        cmds = d.get("commands") if isinstance(d.get("commands"), list) else []
-        log.emit("refused", _obs.actor(*self.sender(h)), by="mcp server", tool=str(d.get("tool") or "")[:60],
-                 reason=str(d.get("reason") or ""), target=str(d.get("target") or "")[:12],
-                 commands=[c for c in cmds[:64] if isinstance(c, dict)])
+        now = time.monotonic()
+        with self._lock:                                 # at most OBS_EVENTS_PER_MINUTE: an agent cannot fill the disk with refusals
+            seen = self._obs_seen
+            while seen and now - seen[0] > 60.0:
+                seen.popleft()
+            over = len(seen) >= OBS_EVENTS_PER_MINUTE
+            if not over:
+                seen.append(now)
+        if over:
+            log.emit("error", dict(kind="system"), where="obs", error=f"refusal reports over the limit of {OBS_EVENTS_PER_MINUTE} a minute were not written")
+            raise _Reply(429, "too many reports: slow down")
+        cat = d.get("category") if d.get("category") in _obs_categories else "other"
+        cmds, used, cut = [], 0, False
+        for c in (d.get("commands") if isinstance(d.get("commands"), list) else []):
+            c = _obs.clean(c) if isinstance(c, dict) else None
+            size = len(json.dumps(c)) if c is not None else 0
+            if c is None or used + size > OBS_EVENT_COMMAND_BYTES or len(cmds) >= 16:
+                cut = True
+                continue
+            cmds.append(c)
+            used += size
+        f = dict(by="mcp server", tool=str(d.get("tool") or "")[:60], reason=str(d.get("reason") or "")[:400], category=cat,
+                 target=str(d.get("target") or "")[:12], commands=cmds)
+        if cut:
+            f["commands_cut"] = True
+        log.emit("refused", _obs.actor(*self.sender(h)), **f)
         return self._json(dict(ok=True))
 
     def _obs_routes(self):

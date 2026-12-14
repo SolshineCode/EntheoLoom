@@ -66,6 +66,16 @@ STATE_AFTER_CMD = 0.15                 # a command brings a snapshot this soon a
 STATE_MIN_GAP = 0.25
 SET_MERGE_S = 0.1                      # `set` on one control by one actor: one line per this many seconds
 THUMB_EVERY = 10.0                     # seconds between two thumbnails, when they are on
+THUMB_WAIT = 5.0                       # after asking for a picture: how long a fresh one is waited for
+THUMB_MARGIN = 0.5                     # a picture counts as fresh when it was made this long after the ask (a frame on its
+#                                        way through the read-back when the log asked is older than its time stamp says)
+LINE_MAX = 32 * 1024                   # bytes: no line is longer; a longer one is written as a stub that says so
+ERROR_EVERY = 60.0                     # the same error (where, text) is written once per this many seconds, with a count
+ERROR_KINDS = 64                       # different errors counted at one time
+LIVE_SPARE_S = 900.0                   # the folder cap never deletes a file written to in the last 15 minutes (another
+#                                        Stage may be running: a live log writes at least every STATE_IDLE_EVERY seconds)
+GRID_CELLS_PER_LINE = 150
+LEFT_OUT = "[left out]"                # a free text an AI wrote, while lyric lines are shared with it
 RETRY_S = 10.0                         # after a failed write the file is tried again this much later
 TEXT_MAX = 400
 LIST_MAX = 64
@@ -74,7 +84,18 @@ STRUCT_MAX = 4 * 1024 * 1024
 HUMAN_VIA = ("panel", "keyboard", "midi", "osc")
 ACTOR_KINDS = ("human", "assistant", "mcp", "copilot", "showpilot", "autopilot", "system", "unknown")
 _SECRET = re.compile(r"token|secret|passw|api[_-]?key|authori[sz]ation|cookie|bearer|\Ak\Z", re.I)
-_FILE_PATH = re.compile(r"\A(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|mnt|var|tmp|private|Volumes)/)")
+_TAIL = r"""(?:[^\\/:*?"<>|\r\n]+[\\/])*[^\\/:*?"<>|\r\n\s'),;\]]*"""     # folders (may hold spaces), then the last name
+_PATHS = re.compile(r"""file:/{2,3}[^\s"'<>]+"""
+                    r"""|(?<![A-Za-z0-9])[A-Za-z]:[\\/]""" + _TAIL
+                    + r"""|\\\\[^\\/\s]+[\\/]""" + _TAIL
+                    + r"""|(?<![\w.])/(?:Users|home|mnt|var|tmp|private|Volumes|root|opt|etc)/[^\s"'<>:,;)\]]*"""
+                    r"""|(?<![\w/])~[\\/][^\s"'<>:,;)\]]*""")
+_WORD = re.compile(r"\A[\w./:+#-]{0,80}\Z")
+# keys whose text is a name from a fixed set or an address in the show (kept while lyric lines are shared, if it is one word)
+_HUSH_KEEP = frozenset("cmd path unit mode target status what backend model tool kind via by server version stage adjust type "
+                       "op action style phase id clip_id source_id generator look_id to g _as category made_by where".split())
+_HUSH_ACTORS = ("assistant", "mcp", "unknown")
+_WINDOWS = os.name == "nt"
 _AUDIO_KEYS = ("level", "low", "mid", "high", "kick", "snare", "hat", "silence")
 
 
@@ -98,24 +119,48 @@ def actor(source, who=None):
     return dict(who, kind="unknown")
 
 
+def _last_name(m):
+    """A path found in a text -> its last name (the folders, which hold the user's name, are not written)."""
+    part = [x for x in re.split(r"[\\/]", m.group(0)) if x]
+    name = part[-1] if part else ""
+    if len(part) < 2 or name.endswith(":") or name in ("~", "file:"):
+        return "[path]"
+    return name
+
+
+def hush(v, key=None):
+    """`v` with every free text replaced by LEFT_OUT: a text stays only under a key that names one of a fixed set of
+    words or an address in the show (cmd, path, status, ...) and only if it is one word. Numbers and switches stay."""
+    if isinstance(v, str):
+        return v if (key in _HUSH_KEEP and _WORD.match(v)) else LEFT_OUT
+    if isinstance(v, dict):
+        return {k: hush(x, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [hush(x, key) for x in v]
+    return v
+
+
 def clean(v, depth=0):
-    """A value made safe to write: secrets removed by key name, long text cut, folders cut off file paths, numbers
-    that are not finite turned into null, anything that is not JSON turned into a short word."""
+    """A value made safe to write: secrets removed by key name, long text cut, file paths anywhere in a text cut down
+    to their last name, numbers that are not finite turned into null, anything that is not JSON turned into a short
+    word."""
     if v is None or isinstance(v, bool) or isinstance(v, int):
         return v
     if isinstance(v, float):
         return round(v, 6) if math.isfinite(v) else None
     if isinstance(v, str):
-        if _FILE_PATH.match(v):
-            v = re.split(r"[\\/]", v.rstrip("\\/"))[-1]
+        if ("/" in v or "\\" in v) and _PATHS.search(v):
+            v = _PATHS.sub(_last_name, v)
         return v if len(v) <= TEXT_MAX else v[:TEXT_MAX] + "..."
     if depth >= DEPTH_MAX:
         return "[...]"
     if isinstance(v, dict):
         out = {}
         for k, x in itertools.islice(v.items(), 200):
-            k = str(k)[:80]
+            k = clean(str(k)[:80])
             out[k] = "[removed]" if _SECRET.search(k) else clean(x, depth + 1)
+        if len(v) > 200:
+            out["..."] = f"{len(v) - 200} more"                # never cut without saying so
         return out
     if isinstance(v, (list, tuple, set, frozenset, collections.deque)):
         return [clean(x, depth + 1) for x in itertools.islice(v, LIST_MAX)]
@@ -220,12 +265,14 @@ def compact_grid(struct):
 
 
 def _open_in_file_manager(path):
-    if os.name == "nt":
+    """Raises when the file manager cannot be started (the caller answers "no")."""
+    if _WINDOWS:
         os.startfile(path)                                # noqa: S606 (the file manager, on this computer)
         return
     import subprocess
-    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=p.wait, name="stage-open-folder", daemon=True).start()   # collect it: no zombie is left
 
 
 # ------------------------------------------------------------------ the log
@@ -245,6 +292,8 @@ class SessionLog:
         self.opener = opener or _open_in_file_manager
         self.info = clean(info) if isinstance(info, dict) else {}
         self.pos = (0.0, 0.0, 4.0)                        # (bpm, absolute beat, beats per bar): the engine sets it each frame
+        self.hush = False                                 # lyric lines are shared with the AI: its free text is not written
+        self._errs = collections.OrderedDict()            # (where, error) -> [t written, repeats since, the row]
         self.session = time.strftime("%Y%m%d_%H%M%S", time.localtime(wall())) + f"_{os.getpid()}"
         self._on, self._thumbs = bool(enabled), bool(thumbs)
         self._q = collections.deque()
@@ -257,7 +306,7 @@ class SessionLog:
         self._sets = collections.OrderedDict()            # merged `set` lines waiting: key -> [t first, row, n]
         self._state_key, self._state_t, self._state_due, self._state_seen = None, -math.inf, None, -math.inf
         self._grid_rev = object()
-        self._thumb_t, self._thumb_n, self._cam_said = None, 0, False
+        self._thumb_t, self._thumb_n, self._cam_said, self._thumb_req = None, 0, False, None
         self._rec = None                                  # (file, session time of the video's first frame) while recording
         self._closed = False
         self._stop, self._wake = threading.Event(), threading.Event()
@@ -282,7 +331,7 @@ class SessionLog:
             if len(self._q) >= self.queue_max:
                 next(self._drops)
                 return False
-            self._q.append((self._clock() - self._t0, self._wall(), self.pos, kind, who, fields))
+            self._q.append((self._clock() - self._t0, self._wall(), self.pos, kind, who, fields, self.hush))
             return True
         except Exception:
             return False
@@ -381,6 +430,8 @@ class SessionLog:
             with self._io:
                 now = self.now()
                 self._drain(now, final)
+                if self._closed and final:
+                    self._errors_end(now)
                 if not self._closed and self._on and (not final or self._thread is not None):
                     self._look(now)
                     self._thumb(now)
@@ -399,17 +450,41 @@ class SessionLog:
         n = len(q)
         for _ in range(n):
             try:
-                t, wall, pos, kind, who, fields = q.popleft()
+                t, wall, pos, kind, who, fields, quiet = q.popleft()
             except IndexError:
                 break
             try:
-                self._take(t, wall, pos, kind, who, fields)
+                self._take(t, wall, pos, kind, who, fields, quiet)
             except Exception as ex:
                 self._lost(1, f"{type(ex).__name__}: {ex}")
         for key in [k for k, v in self._sets.items() if final or now - v[0] >= SET_MERGE_S]:
             self._put(self._sets.pop(key)[1])
 
-    def _take(self, t, wall, pos, kind, who, fields):
+    def _errors_end(self, now):
+        """At the end: the errors that were still being counted are said once more, with their count."""
+        for key, e in list(self._errs.items()):
+            if e[1]:
+                row = dict(e[2], t=round(now, 6), repeats=e[1])
+                e[1] = 0
+                self._put(row)
+
+    def _quiet(self, kind, row):
+        """Lyric lines are shared with the AI, so what it writes may repeat them: its free text is left out (the
+        human's own words stay)."""
+        who = row.get("actor")
+        k = who.get("kind") if isinstance(who, dict) else None
+        base = ("v", "seq", "t", "wall", "bpm", "bar", "beat", "abeat", "kind", "vt", "actor")
+        if k in _HUSH_ACTORS and not (kind == "assistant" and row.get("what") == "request"):
+            for key in [x for x in row if x not in base]:
+                row[key] = hush(row[key], key)
+        elif kind == "showpilot" and "direction" in row:
+            row["direction"] = hush(row["direction"], "direction")
+        elif kind == "copilot" and row.get("made_by") != "pilot":
+            for key in ("label", "why", "note"):
+                if key in row:
+                    row[key] = hush(row[key], key)
+
+    def _take(self, t, wall, pos, kind, who, fields, quiet=False):
         bpm, beat, bpb = pos
         bpb = bpb if bpb and bpb > 0 else 4.0
         row = dict(v=SCHEMA, seq=0, t=round(t, 6), wall=round(wall, 3), bpm=_n(bpm, 3), bar=int(beat // bpb) if beat >= 0 else 0,
@@ -427,6 +502,20 @@ class SessionLog:
         for k, v in fields.items():
             if k not in row:
                 row[k] = "[removed]" if _SECRET.search(k) else clean(v)
+        if quiet:
+            self._quiet(kind, row)
+        if kind == "error":                                  # the same error again and again: one line a minute, with a count
+            key = (str(row.get("where")), str(row.get("error")))
+            e = self._errs.get(key)
+            if e is not None and t - e[0] < ERROR_EVERY:
+                e[1] += 1
+                return
+            if e is not None and e[1]:
+                row["repeats"] = e[1]
+            self._errs[key] = [t, 0, {k: v for k, v in row.items() if k != "repeats"}]
+            self._errs.move_to_end(key)
+            while len(self._errs) > ERROR_KINDS:
+                self._errs.popitem(last=False)
         cmd = row.get("cmd")
         if kind == "cmd":
             self._state_due = t + STATE_AFTER_CMD
@@ -458,6 +547,16 @@ class SessionLog:
         except (ValueError, TypeError) as ex:
             text = json.dumps(dict(v=SCHEMA, seq=self._seq, t=row.get("t"), kind="error", actor=dict(kind="system"),
                                    error=f"a line could not be written: {ex}"[:200])) + "\n"
+        if len(text) > LINE_MAX:                             # the hard cap: what it was and how big, not the thing itself
+            stub = {k: row[k] for k in ("v", "seq", "t", "wall", "bpm", "bar", "beat", "abeat", "kind", "vt") if k in row}
+            who = row.get("actor")
+            if who is not None and len(json.dumps(who)) <= 1024:
+                stub["actor"] = who
+            for k in ("what", "id", "ok", "tool", "category", "rev", "deck"):
+                if isinstance(row.get(k), (bool, int)) or (isinstance(row.get(k), str) and len(row[k]) <= 80):
+                    stub[k] = row[k]
+            stub.update(cut=True, bytes=len(text))
+            text = json.dumps(stub, separators=(",", ":")) + "\n"
         try:
             self._write_text(text)
         except OSError as ex:
@@ -536,31 +635,63 @@ class SessionLog:
         return True
 
     def _prune(self, keep):
-        """Keep the folder under total_max: the oldest files of other sessions go first, then this session's own oldest
-        parts (never the part being written). A thumbnail folder goes with its session's last file."""
+        """Keep the folder under total_max. Whole sessions of other runs go first, the oldest first: all their parts and
+        their thumbnail folder together. A session with a file written to in the last LIVE_SPARE_S seconds is never
+        touched (another Stage may be writing it). Then this session's own oldest parts (never the part being written,
+        never its thumbnails)."""
         try:
-            files = [p for p in self.folder.glob("session_*.jsonl") if p.name != keep]
-            sizes = {p: p.stat().st_size for p in files}
-            for d in self.folder.glob("session_*.thumbs"):
-                sizes[d] = sum(f.stat().st_size for f in d.glob("*") if f.is_file())
-            total = sum(sizes.values())
+            mine = f"session_{self.session}"
+            groups, own = {}, []                               # session name -> [files and folders]; own parts
+            for p in self.folder.glob("session_*"):
+                if p.name == keep:
+                    continue
+                m = re.match(r"(session_.+?)(?:_p\d{3})?\.(jsonl|thumbs)\Z", p.name)
+                if m is None:
+                    continue
+                if m.group(1) == mine:
+                    if p.suffix == ".jsonl":
+                        own.append(p)
+                    continue
+                groups.setdefault(m.group(1), []).append(p)
+
+            def measure(p):
+                """(bytes, newest change) of a file, or of a folder with its files."""
+                if p.is_dir():
+                    st = [f.stat() for f in p.glob("*") if f.is_file()]
+                    return sum(x.st_size for x in st), max([x.st_mtime for x in st] + [p.stat().st_mtime])
+                st = p.stat()
+                return st.st_size, st.st_mtime
+            sizes, newest = {}, {}
+            for name, parts in groups.items():
+                got = [measure(p) for p in parts]
+                sizes[name], newest[name] = sum(g[0] for g in got), max(g[1] for g in got)
+            own_size = {p: p.stat().st_size for p in own}
+            total = sum(sizes.values()) + sum(own_size.values())
             if total <= self.total_max:
                 return
-            mine = f"session_{self.session}"
-            order = sorted(sizes, key=lambda p: (p.name.startswith(mine), p.stat().st_mtime))
-            for p in order:
+            spare = time.time() - LIVE_SPARE_S
+            for name in sorted(groups, key=lambda n: newest[n]):
                 if total <= self.total_max:
-                    break
+                    return
+                if newest[name] >= spare:
+                    continue
                 try:
-                    if p.is_dir():
-                        if p.name.startswith(mine):
-                            continue
-                        for f in p.glob("*"):
-                            f.unlink()
-                        p.rmdir()
-                    else:
-                        p.unlink()
-                    total -= sizes[p]
+                    for p in sorted(groups[name], key=lambda p: p.is_dir()):
+                        if p.is_dir():
+                            for f in p.glob("*"):
+                                f.unlink()
+                            p.rmdir()
+                        else:
+                            p.unlink()
+                    total -= sizes[name]
+                except OSError:
+                    continue
+            for p in sorted(own, key=lambda p: p.name):
+                if total <= self.total_max:
+                    return
+                try:
+                    p.unlink()
+                    total -= own_size[p]
                 except OSError:
                     continue
         except OSError:
@@ -596,6 +727,8 @@ class SessionLog:
         self.emit("state", None, state=snap)
 
     def _grid(self, rev):
+        """The whole grid, never cut: a `grid` line with the layers and the first GRID_CELLS_PER_LINE cells, then
+        `grid_more` lines ({rev, deck, cells}) for the rest; the `grid` line says how many follow (`more`)."""
         try:
             got = self.grid_fn()
             text = got[1] if isinstance(got, (tuple, list)) else got
@@ -605,38 +738,66 @@ class SessionLog:
         except Exception:
             return
         self._grid_rev = rev
-        self.emit("grid", None, rev=rev, **g)
+        room, head, more = GRID_CELLS_PER_LINE, [], []
+        for d, deck in enumerate(g["decks"]):
+            items = list(deck["cells"].items())
+            head.append(dict(columns=deck["columns"], cells=dict(items[:room])))
+            rest, room = items[room:], max(0, room - len(items))
+            for k in range(0, len(rest), GRID_CELLS_PER_LINE):
+                more.append(dict(deck=d, cells=dict(rest[k:k + GRID_CELLS_PER_LINE])))
+        self.emit("grid", None, rev=rev, layers=g["layers"], decks=head, more=len(more))
+        for m in more:
+            self.emit("grid_more", None, rev=rev, **m)
 
     def _thumb(self, now):
+        """A small picture of the output every THUMB_EVERY seconds, in two steps: ask (which also wakes the monitor),
+        then on a later turn keep the picture only if it was made after the ask. The monitor hands out the last picture
+        it made, which may be seconds old. Never while a camera is open, and not if one was open since the ask."""
         fn = self.thumb_fn
         if not self._thumbs or fn is None:
-            self._thumb_t = None
+            self._thumb_t = self._thumb_req = None
             return
         if self._thumb_t is None:
             self._thumb_t = now                              # the first one comes a whole interval after switching on
             return
-        if now - self._thumb_t < THUMB_EVERY:
+        req = self._thumb_req
+        if req is None and now - self._thumb_t < THUMB_EVERY:
             return
-        self._thumb_t = now
         try:
             cam = bool(self.camera_fn()) if self.camera_fn is not None else False
         except Exception:
             cam = True                                       # it could not be asked: no picture
         if cam:
+            self._thumb_req = None
+            self._thumb_t = now
             if not self._cam_said:
                 self._cam_said = True
                 self.emit("thumb", None, skipped="a camera is open: no picture of the output is kept")
             return
-        self._cam_said = False
         try:
-            data = fn()
+            if req is None:
+                self._thumb_t, self._cam_said = now, False
+                fn()                                         # the ask; what comes back now is old
+                self._thumb_req = now
+                return
+            if now - req > THUMB_WAIT:
+                self._thumb_req = None                       # no new picture came (nothing is drawn): next time
+                return
+            got = fn()
+            if not isinstance(got, (tuple, list)) or len(got) != 2:
+                return
+            data, age = got
             if not isinstance(data, (bytes, bytearray)) or not data or len(data) > 2 * 1024 * 1024:
                 return
+            if not isinstance(age, (int, float)) or not math.isfinite(age) or age < 0 or now - age - THUMB_MARGIN <= req:
+                return                                       # made before the ask: wait for the next one
+            self._thumb_req = None
             d = self.folder / f"session_{self.session}.thumbs"
             d.mkdir(parents=True, exist_ok=True)
             self._thumb_n += 1
             name = f"{self._thumb_n:06d}.jpg"
             (d / name).write_bytes(bytes(data))
-            self.emit("thumb", None, file=f"{d.name}/{name}", bytes=len(data))
+            self.emit("thumb", None, file=f"{d.name}/{name}", bytes=len(data), age_s=round(float(age), 3))
         except Exception as ex:
+            self._thumb_req = None
             self.error = f"a thumbnail could not be saved: {ex}"[:200]

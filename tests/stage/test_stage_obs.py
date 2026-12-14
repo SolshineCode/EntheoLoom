@@ -1,5 +1,7 @@
 """stage.obs: the session log (who did what, what they could see, where it is in the recording). No GL, no sound."""
 import json
+import math
+import os
 import sys
 import threading
 import time
@@ -140,6 +142,7 @@ def test_rotation_at_the_file_cap_and_the_folder_cap_deletes_the_oldest(tmp_path
     folder.mkdir()
     old = folder / "session_20200101_000000_1.jsonl"
     old.write_text("x" * 5000)
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
     lg = obs.SessionLog(folder, file_max=2000, total_max=9000, thread=False, clock=T())
     for i in range(60):
         lg.emit("note", None, pad="y" * 100, i=i)
@@ -349,34 +352,87 @@ def test_the_grid_is_logged_when_the_structure_changes(tmp_path):
     assert rows[0]["layers"] == [dict(name="Back"), dict(name="Front", fx=True)]
 
 
-def test_thumbnails_are_off_by_default_low_rate_and_never_show_a_camera(tmp_path):
+def thumb_log(tmp_path, cams, frame):
+    """A log whose picture source is `frame` = [bytes, the log time it was captured at]; `shots` counts the asks."""
     clock = T()
-    cams = [False]
     shots = [0]
 
     def thumb():
         shots[0] += 1
-        return b"\xff\xd8jpeg-bytes"
+        return (frame[0], (clock.t - 100.0) - frame[1]) if frame[0] else None    # (the picture, how old it is)
     lg = obs.SessionLog(tmp_path / "s", clock=clock, thread=False, thumb_fn=thumb, camera_fn=lambda: cams[0])
-    for _ in range(30):
-        clock.t += 1.0
+    return lg, clock, shots
+
+
+def turns(lg, clock, seconds, dt=0.05):
+    for _ in range(int(round(seconds / dt))):
+        clock.t += dt
         lg.tick()
+
+
+def test_thumbnails_are_off_by_default_and_low_rate(tmp_path):
+    cams, frame = [False], [b"\xff\xd8first", 0.0]
+    lg, clock, shots = thumb_log(tmp_path, cams, frame)
+    turns(lg, clock, 30.0, 1.0)
     assert shots[0] == 0 and lg.status()["thumbs"] is False            # off unless asked for
     lg.set_thumbs(True, obs.actor("panel"))
-    for _ in range(int(obs.THUMB_EVERY * 3)):
-        clock.t += 1.0
+    for k in range(int(obs.THUMB_EVERY * 3 / 0.5)):
+        clock.t += 0.5
+        frame[0], frame[1] = b"\xff\xd8fresh%d" % k, clock.t - 100.0   # the renderer keeps making new pictures
         lg.tick()
-    assert 2 <= shots[0] <= 4
-    rows = kinds(lines(lg), "thumb")
+    rows = [r for r in kinds(lines(lg), "thumb") if r.get("file")]
+    assert 2 <= len(rows) <= 3
     f = Path(lg.folder) / rows[0]["file"]
-    assert f.read_bytes() == b"\xff\xd8jpeg-bytes" and f.parent.name.endswith(".thumbs")
-    cams[0], before = True, shots[0]
-    for _ in range(int(obs.THUMB_EVERY * 3)):
-        clock.t += 1.0
+    assert f.read_bytes().startswith(b"\xff\xd8fresh") and f.parent.name.endswith(".thumbs") and rows[0]["age_s"] < 1.0
+    lg.close()
+
+
+def test_a_thumbnail_is_never_an_old_picture(tmp_path):
+    """The monitor hands out the last picture it made, which can be seconds old (made when a camera, since closed, was
+    still on the output). Only a picture captured after the log asked for one is kept."""
+    cams, frame = [False], [b"\xff\xd8STALE-with-a-face", 0.0]
+    lg, clock, shots = thumb_log(tmp_path, cams, frame)
+    lg.set_thumbs(True, obs.actor("panel"))
+    turns(lg, clock, obs.THUMB_EVERY * 2.5)                            # the same old picture every time it asks
+    assert shots[0] >= 2 and not [r for r in kinds(lines(lg), "thumb") if r.get("file")]
+    assert not list(Path(lg.folder).glob("*.thumbs/*.jpg"))
+    turns(lg, clock, obs.THUMB_EVERY)                                  # ... until the renderer makes a new one after an ask
+    for _ in range(int(obs.THUMB_EVERY * 2 / 0.05)):
+        clock.t += 0.05
+        frame[0], frame[1] = b"\xff\xd8NEW", clock.t - 100.0
         lg.tick()
-    assert shots[0] == before                                          # a camera is open: no picture is taken at all
+    files = list(Path(lg.folder).glob("*.thumbs/*.jpg"))
+    assert files and all(f.read_bytes() == b"\xff\xd8NEW" for f in files)
+    lg.close()
+
+
+def test_no_thumbnail_while_a_camera_is_open_or_was_open_since_the_ask(tmp_path):
+    cams, frame = [True], [b"\xff\xd8x", 0.0]
+    lg, clock, shots = thumb_log(tmp_path, cams, frame)
+    lg.set_thumbs(True, obs.actor("panel"))
+    for _ in range(int(obs.THUMB_EVERY * 3 / 0.05)):
+        clock.t += 0.05
+        frame[1] = clock.t - 100.0
+        lg.tick()
+    assert shots[0] == 0                                               # a camera is open: the picture is not even asked for
     skipped = [r for r in kinds(lines(lg), "thumb") if r.get("skipped")]
     assert len(skipped) == 1 and "camera" in skipped[0]["skipped"]
+    # the camera closes; the log asks; the camera opens for a moment before the fresh picture arrives: not kept
+    cams[0] = False
+    frame[1] = -1000.0
+    n = shots[0]
+    while shots[0] == n:
+        clock.t += 0.05
+        lg.tick()
+    cams[0] = True
+    clock.t += 0.05
+    lg.tick()
+    cams[0] = False
+    clock.t += 0.05
+    frame[1] = clock.t - 100.0                                         # fresh, but a camera was open since the ask
+    lg.tick()
+    turns(lg, clock, 1.0)
+    assert not list(Path(lg.folder).glob("*.thumbs/*.jpg"))
     lg.close()
 
 
@@ -1107,7 +1163,7 @@ def session(tmp_path):
     step(0.01, "cmd", obs.actor("assistant", dict(request=1)), id=2, ok=True, cmd=dict(cmd="set", path="layer/0/opacity", value=0.4, adjust="next"))
     packet[0] = live_packet(rec=dict(active=True), adjust=dict(pending=1))
     step(1.5, "cmd", agent, id=3, ok=True, cmd=dict(cmd="cue_column", deck=0, column=3))
-    step(0.1, "refused", agent, by="mcp server", tool="stage_go", reason="PREVIEW-only", commands=[dict(cmd="go")])
+    step(0.1, "refused", agent, by="mcp server", tool="stage_go", reason="PREVIEW-only", category="permission", commands=[dict(cmd="go")])
     step(0.5, "copilot", obs.actor("copilot"), what="offered", idea=1, label="Column 4", why="lifts the energy", made_by="pilot", energy=0.6)
     step(1.0, "cmd", human, id=4, ok=True, cmd=dict(cmd="go"))
     step(0.0, "copilot", obs.actor("copilot"), what="taken", idea=1, by=human)
@@ -1152,8 +1208,8 @@ def test_showlog_summary_counts_by_actor_and_says_what_the_agents_did(session):
 def test_showlog_exports_state_actor_action_examples(session, tmp_path):
     rows = showlog.load(session)
     ex = list(showlog.examples(rows))
-    assert [e["action"]["cmd"] for e in ex] == ["launch_cell", "set", "cue_column", "go", "go", "tap"]      # applied commands only
-    assert [e["actor"]["kind"] for e in ex] == ["human", "assistant", "mcp", "human", "showpilot", "unknown"]
+    assert [e["action"]["cmd"] for e in ex] == ["launch_cell", "set", "cue_column", "go", "go", "tap", "launch_cell"]      # applied commands only
+    assert [e["actor"]["kind"] for e in ex] == ["human", "assistant", "mcp", "human", "showpilot", "unknown", "autopilot"]
     first = ex[0]
     assert first["state"]["layers"][0]["clip"] == "Neon City" and first["state_age_s"] == pytest.approx(1.0)
     assert first["bpm"] == 120.0 and first["bar"] == 0 and first["beat"] == 2.0 and first["session"] and first["seq"]
@@ -1194,3 +1250,272 @@ def test_showlog_maps_an_event_to_its_place_in_the_video(session, capsys):
 def test_showlog_bench_measures_the_cost(capsys):
     r = showlog.bench(n=2000)
     assert 0 < r["emit_us"] < 200 and r["emit_off_us"] < r["emit_us"] + 5 and r["written"] + r["dropped"] == 2000
+
+
+
+# ================================================================== after the review (2026-12-14)
+
+def test_paths_are_cut_out_wherever_they_stand_in_a_text():
+    c = obs.clean
+    assert c(r"could not open C:\Users\caleb\Videos\take 1\loop.mp4: permission denied") == "could not open loop.mp4: permission denied"
+    assert c("FileNotFoundError: [Errno 2] No such file: 'C:/Users/Some Body/lib/a.hap'") == "FileNotFoundError: [Errno 2] No such file: 'a.hap'"
+    assert c("see /home/caleb/.config/stage/x.json and /Users/caleb/Movies/b.mov") == "see x.json and b.mov"
+    assert c(r"\\nas\share\caleb\clip.mov failed") == "clip.mov failed"
+    assert c("file:///C:/Users/caleb/a.png was read; ~/secret/notes.txt too") == "a.png was read; notes.txt too"
+    assert c(r"C:\Users\caleb\Videos\loop.mp4") == "loop.mp4" and c("D:\\") == "[path]"
+    assert "caleb" not in json.dumps(c(dict(error=r"x C:\Users\caleb\a.txt y", deep=[dict(msg="at /home/caleb/b.py line 3")])))
+    for plain in ("layer/0/opacity", "comp/master", "clip/0/1/2", "a/b", "12:30", "http://127.0.0.1:8770/api", "gen:solid", "1/2 and 3/4"):
+        assert c(plain) == plain                                       # control paths and ordinary words stay
+
+
+def test_a_dict_that_is_cut_says_so(log):
+    out = obs.clean({f"k{i}": i for i in range(250)})
+    assert len(out) == 201 and out["..."] == "50 more"
+
+
+def test_a_line_has_a_hard_size_cap(log):
+    log.emit("note", obs.actor("agent", dict(tool="stage_command")), blob=[dict(text="x" * 399, n=i) for i in range(64)] * 1,
+             more={f"k{i}": "y" * 399 for i in range(190)})
+    log.emit("note", None, i=2)
+    rows = kinds(lines(log), "note")
+    raw = [ln for p in sorted(Path(log.folder).glob("session_*.jsonl")) for ln in p.read_bytes().splitlines()]
+    assert all(len(ln) <= obs.LINE_MAX for ln in raw)
+    assert rows[0]["cut"] is True and rows[0]["bytes"] > obs.LINE_MAX and rows[0]["actor"]["kind"] == "mcp" and "blob" not in rows[0]
+    assert rows[1]["i"] == 2 and "cut" not in rows[1]
+
+
+def test_repeated_errors_are_one_line_with_a_count_even_when_they_alternate(tmp_path):
+    clock = T()
+    lg = obs.SessionLog(tmp_path / "s", clock=clock, thread=False)
+    for i in range(600):                                               # two errors taking turns, 20 a second for 30 s
+        clock.t += 0.05
+        lg.emit("error", dict(kind="system"), where="decode" if i % 2 else "audio", error="it broke" if i % 2 else "no device")
+        lg.tick()
+    rows = kinds(lines(lg), "error")
+    assert len(rows) == 2 and {r["where"] for r in rows} == {"decode", "audio"}
+    clock.t += obs.ERROR_EVERY
+    lg.emit("error", dict(kind="system"), where="audio", error="no device")
+    lg.emit("error", dict(kind="system"), where="midi", error="new one")
+    rows = kinds(lines(lg), "error")
+    assert len(rows) == 4 and rows[2]["where"] == "audio" and rows[2]["repeats"] == 299 and "repeats" not in rows[3]
+    lg.close()                                                         # what was still being counted is said at the end
+    last = [r for r in kinds(lines_of(lg.folder), "error") if r["where"] == "decode"][-1]
+    assert last["repeats"] == 299
+
+
+def lines_of(folder):
+    return [json.loads(ln) for p in sorted(Path(folder).glob("session_*.jsonl")) for ln in p.read_text("utf-8").splitlines()]
+
+
+def test_the_folder_cap_never_deletes_a_file_another_running_stage_is_writing(tmp_path):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    other = folder / "session_20200101_000000_1.jsonl"                 # old by its name, but written to a moment ago
+    other.write_text("x" * 6000)
+    gone = folder / "session_20190101_000000_2.jsonl"
+    gone.write_text("x" * 3000)
+    thumbs = folder / "session_20190101_000000_2.thumbs"
+    thumbs.mkdir()
+    (thumbs / "000001.jpg").write_bytes(b"j" * 3000)
+    for f in (gone, thumbs / "000001.jpg", thumbs):
+        os.utime(f, (time.time() - 7200, time.time() - 7200))
+    lg = obs.SessionLog(folder, file_max=2000, total_max=9000, thread=False, clock=T())
+    for i in range(60):
+        lg.emit("note", None, pad="y" * 100, i=i)
+        lg.flush()
+    assert other.exists() and other.stat().st_size == 6000
+    assert not gone.exists() and not thumbs.exists()                   # a session goes whole: its files and its pictures
+    lg.close()
+
+
+def test_a_big_grid_is_written_whole_over_several_lines(tmp_path):
+    slots = {f"{l}:{c}": dict(name=f"N{l}-{c}", clip=dict(id=f"c{l}-{c}")) for l in range(8) for c in range(60)}       # 480 cells
+    struct = json.dumps(dict(comp=dict(layers=[dict(name=f"L{i}") for i in range(8)], decks=[dict(columns=60, slots=slots), dict(columns=4, slots={"0:1": dict(name="B", clip=dict(id="b"))})])))
+    clock = T()
+    lg = obs.SessionLog(tmp_path / "s", clock=clock, thread=False, state_fn=live_packet, grid_fn=lambda: (7, struct))
+    lg.tick()
+    rows = lines(lg)
+    head, more = kinds(rows, "grid"), kinds(rows, "grid_more")
+    assert len(head) == 1 and head[0]["more"] == len(more) >= 2
+    cells = dict(head[0]["decks"][0]["cells"])
+    other = dict(head[0]["decks"][1]["cells"])
+    for m in more:
+        assert m["rev"] == 7 and m["deck"] in (0, 1) and len(m["cells"]) <= obs.GRID_CELLS_PER_LINE
+        (cells if m["deck"] == 0 else other).update(m["cells"])
+    assert len(cells) == 480 and cells["7:59"] == dict(id="c7-59", name="N7-59") and "..." not in cells
+    assert other == {"0:1": dict(id="b", name="B")} and head[0]["decks"][1]["columns"] == 4
+    ex_rows = rows + [dict(v=1, seq=rows[-1]["seq"] + 1, t=1.0, kind="cmd", actor=dict(kind="human"), ok=True, cmd=dict(cmd="go"))]
+    g = next(showlog.examples(ex_rows, grid=True))["grid"]
+    assert len(g["decks"][0]["cells"]) == 480 and g["decks"][0]["cells"]["3:30"]["id"] == "c3-30" and g["decks"][1]["cells"]["0:1"]["id"] == "b"
+    lg.close()
+
+
+def test_free_text_from_ai_is_left_out_while_lyrics_are_shared(log):
+    words = "these are the secret lyric words"
+    ai, human = obs.actor("agent", dict(tool="stage_command", client=dict(name="claude-code", version="2"))), obs.actor("panel")
+    log.hush = True
+    log.emit("cmd", ai, id=1, ok=True, cmd=dict(cmd="deck_rename", deck=0, name=words))
+    log.emit("cmd", obs.actor(None, dict(via="http")), id=2, ok=False, error=words, cmd=dict(cmd="fx_add", target="layer/0", type="kaleido", note=words))
+    log.emit("refused", ai, by="mcp server", tool="stage_command", reason=f"bad: {words}", category="invalid", commands=[dict(cmd="set", path="layer/0/opacity", value=0.5, why=words)])
+    log.emit("assistant", obs.actor("assistant"), what="reply", request=1, status="ready", notes=[words], backend="claude", model="m",
+             commands=[dict(cmd=dict(cmd="set", path="comp/crossfade", value=0.2), status="rejected", reason=words)])
+    log.emit("showpilot", obs.actor("showpilot"), on=True, reason="scene 2 (flow): column 3", style="flow", direction=dict(style="calm", mood=words))
+    log.emit("copilot", obs.actor("copilot"), what="offered", idea=1, label=words, why=words, made_by="ai")
+    log.emit("copilot", obs.actor("copilot"), what="offered", idea=2, label="Column 2", why="lifts the energy", made_by="pilot")
+    log.emit("cmd", human, id=3, ok=True, cmd=dict(cmd="deck_rename", deck=0, name="Friday night"))
+    rows = lines(log)
+    assert "secret lyric" not in json.dumps(rows)
+    c = kinds(rows, "cmd")
+    assert c[0]["cmd"] == dict(cmd="deck_rename", deck=0, name=obs.LEFT_OUT) and c[0]["actor"]["client"]["name"] == "claude-code"
+    assert c[1]["cmd"]["type"] == "kaleido" and c[1]["cmd"]["target"] == "layer/0" and c[1]["error"] == obs.LEFT_OUT
+    r = kinds(rows, "refused")[0]
+    assert r["tool"] == "stage_command" and r["category"] == "invalid" and r["commands"][0]["path"] == "layer/0/opacity" and r["commands"][0]["value"] == 0.5
+    a = kinds(rows, "assistant")[0]
+    assert a["backend"] == "claude" and a["commands"][0]["status"] == "rejected" and a["commands"][0]["cmd"]["path"] == "comp/crossfade"
+    sp = kinds(rows, "showpilot")[0]
+    assert sp["reason"].startswith("scene 2") and sp["direction"]["style"] == "calm" and sp["direction"]["mood"] == obs.LEFT_OUT
+    cp = kinds(rows, "copilot")
+    assert cp[0]["label"] == obs.LEFT_OUT and cp[1]["label"] == "Column 2" and cp[1]["why"] == "lifts the energy"
+    assert c[2]["cmd"]["name"] == "Friday night"                       # the human's own words stay
+    log.hush = False
+    log.emit("cmd", ai, id=4, ok=True, cmd=dict(cmd="deck_rename", deck=0, name="Agent deck"))
+    assert kinds(lines(log), "cmd")[-1]["cmd"]["name"] == "Agent deck"
+
+
+def test_the_engine_tells_the_log_when_lyrics_are_shared(env):
+    run(env, 0.1)
+    assert env.log.hush is False
+    env.submit(dict(cmd="settings", senses=dict(lyrics=True, share_lyrics=True)), source="panel")
+    run(env, 0.1)
+    assert env.log.hush is True
+
+
+def test_a_clip_from_the_library_is_logged_as_it_was_sent(env):
+    env.submit(dict(cmd="slot_from_generator", deck=0, layer=0, column=1, generator="solid"), source="panel")
+    env.submit(dict(cmd="slot_from_library", deck=0, layer=0, column=2, clip_id="no-such-clip"), source="panel")
+    run(env, 0.1)
+    rows = cmds(env)
+    assert rows[0]["cmd"] == dict(cmd="slot_from_generator", deck=0, layer=0, column=1, generator="solid") and rows[0]["ok"] is True
+    assert rows[0]["resolved"]["cmd"] == "slot_set" and rows[0]["resolved"]["clip"]["id"] == "gen:solid"
+    assert rows[1]["cmd"]["cmd"] == "slot_from_library" and rows[1]["cmd"]["clip_id"] == "no-such-clip" and rows[1]["ok"] is False
+
+
+def test_a_go_that_lands_later_still_says_who_took_the_copilots_idea(env):
+    fill(env)
+    env.submit(dict(cmd="copilot", on=True, every_bars=4, source="pilot", expire_bars=4), source="panel")
+    for _ in range(200):
+        run(env, 0.1)
+        if (env.copilot.proposal or {}).get("state") == "cued":
+            break
+    env.submit(dict(cmd="go", unit="bar"), source="keyboard")          # lands on the next bar, frames after the command
+    run(env, 3.0)
+    taken = [r for r in kinds(lines(env.log), "copilot") if r["what"] == "taken"]
+    assert len(taken) == 1 and taken[0]["by"] == dict(kind="human", via="keyboard")
+
+
+def test_engine_thumbnail_source_gives_the_picture_with_its_age(env):
+    assert env._obs_thumb() is None                                    # no renderer
+    env.monitor_jpeg_at = lambda name: (b"\xff\xd8pic", 0.25) if name == "output" else None
+    assert env._obs_thumb() == (b"\xff\xd8pic", 0.25)
+
+
+def test_refusal_reports_are_small_and_rate_limited(srv):
+    big = [dict(cmd="set", path="layer/0/opacity", value=0.5, pad="p" * 5000) for _ in range(40)]
+    st, d = call(srv, "/api/obs/event", dict(kind="refused", tool="stage_command", reason="r" * 9000, category="invalid", commands=big), AGENT)
+    assert st == 200 and d["ok"] is True
+    row = kinds(lines(srv.log), "refused")[0]
+    assert len(json.dumps(row)) <= 4096 and len(row["reason"]) <= 403 and row["category"] == "invalid"
+    assert row["commands"] and all(c["cmd"] == "set" for c in row["commands"]) and row["commands_cut"] is True
+    assert call(srv, "/api/obs/event", dict(kind="refused", tool="t", reason="x", category="made up", commands=[]), AGENT)[0] == 200
+    assert kinds(lines(srv.log), "refused")[1]["category"] == "other"
+    codes = [call(srv, "/api/obs/event", dict(kind="refused", tool="t", reason="x", commands=[]), AGENT)[0] for _ in range(ss.OBS_EVENTS_PER_MINUTE + 20)]
+    assert codes.count(200) <= ss.OBS_EVENTS_PER_MINUTE and codes[-1] == 429
+    rows = lines(srv.log)
+    assert len(kinds(rows, "refused")) <= ss.OBS_EVENTS_PER_MINUTE
+    over = [r for r in rows if r["kind"] == "error" and "refusal reports" in r["error"]]
+    assert len(over) == 1                                              # said once, not once per report
+
+
+def test_an_agent_is_not_told_where_the_log_is(srv):
+    st, d = call(srv, "/api/obs", None, AGENT)
+    assert st == 200 and d["on"] is True and "folder" not in d and "file" not in d
+    assert "folder" in call(srv, "/api/obs", None, PANEL)[1]
+
+
+def test_mcp_refusals_say_what_kind_they_are(mock):
+    hub = hub_for(mock, per_minute=2)
+    for fn, kw in ((hub.tool_go, dict(unit="bar")), (hub.tool_set, dict(path="comp/master", value=0.0)), (hub.tool_safety, dict(action="blackout_on"))):
+        with pytest.raises(ms.StageError):
+            fn(**kw)
+    hub.tool_cue(column=1)
+    hub.tool_cue(column=1)
+    with pytest.raises(ms.StageError):
+        hub.tool_cue(column=2)
+    assert [e["body"]["category"] for e in mock.obs_events] == ["permission", "invalid", "safety", "rate_limit"]
+    big = [dict(cmd="set", path="comp/master", value=0.0, pad="p" * 3000)] * 40
+    with pytest.raises(ms.StageError):
+        hub.tool_command(commands=big)
+    assert len(json.dumps(mock.obs_events[-1]["body"])) <= 4096
+
+
+def test_export_does_not_turn_rate_limits_and_safety_refusals_into_bad_commands(tmp_path):
+    lg = obs.SessionLog(tmp_path / "s", clock=T(), thread=False)
+    ai = obs.actor("agent", dict(tool="stage_go"))
+    lg.emit("refused", ai, by="mcp server", tool="stage_cue", reason="rate limit", category="rate_limit", commands=[dict(cmd="cue_column", deck=0, column=1)])
+    lg.emit("refused", ai, by="mcp server", tool="stage_safety", reason="belongs to the human", category="safety", commands=[dict(action="blackout_on")])
+    lg.emit("refused", ai, by="mcp server", tool="stage_go", reason="PREVIEW-only", category="permission", commands=[dict(cmd="go")])
+    lg.emit("refused", ai, by="mcp server", tool="stage_set", reason="master is off limits", category="invalid", commands=[dict(cmd="set", path="comp/master", value=0)])
+    lg.emit("refused", ai, by="mcp server", tool="stage_set", reason="old log, no category", commands=[dict(cmd="set", path="comp/master", value=1)])
+    lg.emit("autopilot", obs.actor("autopilot"), layer=1, deck=0, to=3, rule=dict(action="next", after=1, unit="bars"), unit="bar", at_beat=16.0, **{"from": 2})
+    lg.emit("cmd", obs.actor("panel"), id=1, ok=True, cmd=None)        # not a command object
+    lg.close()
+    rows = showlog.load(tmp_path / "s")
+    neg = [e for e in showlog.examples(rows, refused=True) if not e["ok"]]
+    assert [(e["action"]["cmd"], e["refused_category"]) for e in neg] == [("go", "permission"), ("set", "invalid")]
+    auto = [e for e in showlog.examples(rows) if e["actor"]["kind"] == "autopilot"]
+    assert len(auto) == 1 and auto[0]["action"] == dict(cmd="launch_cell", deck=0, layer=1, column=3, unit="bar") and auto[0]["derived"] is True
+    assert auto[0]["context"]["autopilot"]["rule"] == dict(action="next", after=1, unit="bars") and auto[0]["context"]["autopilot"]["from"] == 2
+    s = showlog.summarise(rows)                                        # and a line whose cmd is not an object does not stop it
+    assert s["mcp"]["refused_by_server"] == 5 and s["mcp"]["refused_by_category"]["rate_limit"] == 1 and s["commands"]["human"]["applied"] == 1
+
+
+def test_the_assistant_is_never_left_busy_by_the_log(env, monkeypatch):
+    a = assistant(env, sb.FakeBackend([reply(), reply()]))
+    monkeypatch.setattr(a, "_log_reply", lambda *x, **k: 1 / 0)
+    wait_reply(env, a, a.ask("one", mode="coach"))
+    for _ in range(200):
+        if not a._busy:
+            break
+        time.sleep(0.01)
+    assert a._busy is False
+    a.close()
+
+
+def test_open_folder_says_no_when_the_file_manager_cannot_be_started(tmp_path, monkeypatch):
+    lg = obs.SessionLog(tmp_path / "s", thread=False, clock=T())
+    assert lg.open_folder() in (True, False)
+    import subprocess
+
+    class P:
+        def __init__(self, *a, **k):
+            raise FileNotFoundError("xdg-open")
+    monkeypatch.setattr(obs, "_WINDOWS", False)
+    monkeypatch.setattr(subprocess, "Popen", P)
+    lg2 = obs.SessionLog(tmp_path / "s2", thread=False, clock=T())
+    assert lg2.open_folder() is False
+    waited = []
+
+    class Q:
+        def __init__(self, *a, **k):
+            pass
+
+        def wait(self, *a, **k):
+            waited.append(1)
+            return 0
+    monkeypatch.setattr(subprocess, "Popen", Q)
+    assert lg2.open_folder() is True
+    for _ in range(100):
+        if waited:
+            break
+        time.sleep(0.01)
+    assert waited                                                      # the child is collected: no zombie is left

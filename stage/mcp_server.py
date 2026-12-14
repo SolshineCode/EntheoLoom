@@ -91,7 +91,13 @@ INSTRUCTIONS = (
 
 
 class StageError(Exception):
-    """A refusal or failure meant for the agent, as a tool error."""
+    """A refusal or failure meant for the agent, as a tool error. `category` says what kind of refusal it is, for the
+    Stage's session log: "invalid" (the command itself is not allowed or malformed), "permission" (this stage does not
+    let agents do it: PREVIEW-only, no camera), "safety", "rate_limit"."""
+
+    def __init__(self, *a, category=None):
+        super().__init__(*a)
+        self.category = category
 
 
 # ------------------------------------------------------------------------------------------------ configuration
@@ -219,12 +225,30 @@ class Hub:
         return dict(server=SERVER_NAME, version=VERSION, tool=getattr(self._who, "tool", None), stage=s.name,
                     client=getattr(self._who, "client", None))
 
-    def _refused(self, s, reason, commands=(), target=None):
+    def _refused(self, s, reason, commands=(), target=None, category=None):
         """Tell the stage's session log about a refusal this server made by itself (the command never reaches the
-        stage otherwise). Best effort: a stage that cannot take it changes nothing for the agent."""
+        stage otherwise), with its kind. Small: long texts are cut and at most about 2 KB of commands go along. Best
+        effort: a stage that cannot take it changes nothing for the agent."""
         try:
+            def short(v, depth=0):
+                if isinstance(v, str):
+                    return v if len(v) <= 200 else v[:200] + "..."
+                if isinstance(v, dict) and depth < 4:
+                    return {str(k)[:60]: short(x, depth + 1) for k, x in list(v.items())[:32]}
+                if isinstance(v, (list, tuple)) and depth < 4:
+                    return [short(x, depth + 1) for x in list(v)[:16]]
+                return v if isinstance(v, (int, float, bool)) or v is None else str(v)[:60]
+            cmds, used = [], 0
+            for c in list(commands)[:64]:
+                c = short(c) if isinstance(c, dict) else None
+                size = len(json.dumps(c, default=str)) if c is not None else 0
+                if c is None or used + size > 2048 or len(cmds) >= 16:
+                    continue
+                cmds.append(c)
+                used += size
+            cat = category or getattr(reason, "category", None) or "other"
             self._http(s, "/api/obs/event", dict(kind="refused", tool=getattr(self._who, "tool", None), reason=str(reason)[:400],
-                                                 target=target, commands=[c for c in list(commands)[:64] if isinstance(c, dict)]))
+                                                 category=cat, target=target, commands=cmds))
         except Exception:
             pass
 
@@ -316,8 +340,8 @@ class Hub:
         if left < len(cmds):
             why = (f"rate limit on stage {s.name}: at most {s.per_minute} commands per minute "
                    f"({max(0, left)} left now); slow down and try again shortly")
-            self._refused(s, why, cmds)
-            raise StageError(why)
+            self._refused(s, why, cmds, category="rate_limit")
+            raise StageError(why, category="rate_limit")
         d = self._http(s, "/api/cmd", cmds)
         t = self._now()
         with s._lock:
@@ -333,18 +357,20 @@ class Hub:
         try:
             return self._prepare(s, raw, target, live)
         except StageError as ex:
+            if ex.category is None:                              # past the validators: this stage does not let agents do it
+                ex.category = "permission"
             self._refused(s, ex, [raw], target)
             raise
 
     def _prepare(self, s, raw, target="next", live=None):
         if not isinstance(raw, dict):
-            raise StageError("a command must be an object like {\"cmd\": \"cue_cell\", ...}")
+            raise StageError("a command must be an object like {\"cmd\": \"cue_cell\", ...}", category="invalid")
         if target not in _as.TARGETS:
-            raise StageError("target must be next or live")
+            raise StageError("target must be next or live", category="invalid")
         try:
             c = _as.check_command(raw)
         except _as._Bad as ex:
-            raise StageError(f"{str(raw.get('cmd'))[:32]}: {ex}") from None
+            raise StageError(f"{str(raw.get('cmd'))[:32]}: {ex}", category="invalid") from None
         name = c["cmd"]
         if name in ("showpilot", "autopilot") and c.get("on") is False:
             return dict(cmd=name, on=False)                              # handing back control is always allowed, and nothing rides along
@@ -771,8 +797,8 @@ class Hub:
         if not s.allow_safety:
             why = (f"refused on stage {s.name}: blackout and freeze belong to the human. Restart the server "
                    "with the stage's safety flag to allow it.")
-            self._refused(s, why, [dict(action=action)])
-            raise StageError(why)
+            self._refused(s, why, [dict(action=action)], category="safety")
+            raise StageError(why, category="safety")
         what, op = action.split("_")
         text, failed = self.run(s, [], extra=[dict(cmd="blackout" if what == "blackout" else "freeze", op=op)])
         return self._finish(text, failed)
@@ -812,7 +838,7 @@ class Hub:
                     raws = list(commands)
                 cmds = [self.prepare(s, r, target, live) for r in raws]
                 if self._budget(s) < len(cmds):
-                    self._refused(s, f"rate limit: at most {s.per_minute} commands per minute", cmds, target)
+                    self._refused(s, f"rate limit: at most {s.per_minute} commands per minute", cmds, target, category="rate_limit")
                     raise StageError(f"rate limit: at most {s.per_minute} commands per minute; try again shortly")
             except StageError as ex:
                 plans.append((s, None, str(ex)))

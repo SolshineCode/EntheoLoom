@@ -1660,9 +1660,14 @@ class Assistant:
             entry["status"] = status
             if status == "ready" and entry["mode"] == "do":
                 self._apply_entry(entry, None)
-            self._log_reply(entry, status, backend)
-            self._after_run(entry, status)
-            self._busy = False
+            try:                                                 # the log never leaves the assistant busy
+                self._log_reply(entry, status, backend)
+            except Exception:
+                pass
+            try:
+                self._after_run(entry, status)
+            finally:
+                self._busy = False
 
     def _fill(self, entry, r):
         entry["say"], entry["steps"], entry["highlight"], entry["notes"] = r["say"], r["steps"], r["highlight"], list(r["notes"])

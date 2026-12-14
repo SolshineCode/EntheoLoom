@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FOLDER = ROOT / "stage_state" / "sessions"
 _PART = re.compile(r"^(session_.+?)(?:_p\d{3})?\.jsonl$")
+NEGATIVE_REFUSALS = ("invalid", "permission")      # refusals that say something about the command itself
 ACTORS = ("human", "assistant", "mcp", "copilot", "showpilot", "autopilot", "system", "unknown")
 
 
@@ -97,7 +98,8 @@ def summarise(rows):
         if r["kind"] == "cmd":
             c = s["commands"].setdefault(_kind(r), dict(applied=0, refused=0))
             c["applied" if r.get("ok") else "refused"] += 1
-            name = (r.get("cmd") or {}).get("cmd") or "?"
+            name = (r["cmd"].get("cmd") if isinstance(r.get("cmd"), dict) else None) or "?"
+            name = name if isinstance(name, str) else "?"
             s["by_command"][name] = s["by_command"].get(name, 0) + 1
     a = [r for r in rows if r["kind"] == "assistant"]
     replies = [r for r in a if r.get("what") == "reply"]
@@ -113,7 +115,12 @@ def summarise(rows):
         if _kind(r) == "mcp":
             c = r["actor"].get("client")
             clients.add(c.get("name") if isinstance(c, dict) and c.get("name") else "(no name given)")
-    s["mcp"] = dict(clients=sorted(clients), refused_by_server=sum(1 for r in rows if r["kind"] == "refused"))
+    cats = {}
+    for r in rows:
+        if r["kind"] == "refused":
+            c = r.get("category") if isinstance(r.get("category"), str) else "other"
+            cats[c] = cats.get(c, 0) + 1
+    s["mcp"] = dict(clients=sorted(clients), refused_by_server=sum(cats.values()), refused_by_category=cats)
     cp = [r.get("what") for r in rows if r["kind"] == "copilot"]
     s["copilot"] = {k: cp.count(k) for k in ("offered", "taken", "skipped", "let_go", "edited")}
     s["showpilot"] = dict(decisions=sum(1 for r in rows if r["kind"] == "showpilot" and r.get("on") and r.get("reason")))
@@ -166,8 +173,11 @@ def format_summary(s):
 # ---------------------------------------------------------------- training examples
 def examples(rows, actors=None, refused=False, grid=False):
     """Yield one example per command, with the state its sender could see. `actors`: keep only these kinds.
-    `refused`: also the commands the engine or an MCP server refused (ok false, with the reason), as negatives.
-    `grid`: add which clip sits in which cell (the newest grid line before the command)."""
+    `refused`: also the commands that were refused (ok false, with the reason), as negatives: those the engine refused,
+    and those an MCP server refused because the command is not allowed (`refused_category` "invalid") or this stage does
+    not let agents do it ("permission"). A rate limit or a missing safety grant says nothing about the command, so
+    those refusals are never examples. `grid`: add which clip sits in which cell (the newest grid before the command).
+    The clip autopilot's launches are examples too: its `autopilot` line becomes a `launch_cell` (marked `derived`)."""
     actors = set(actors) if actors else None
     session = next((r.get("session") for r in rows if r["kind"] == "session"), None)
     state = state_t = last_grid = video = None
@@ -177,7 +187,12 @@ def examples(rows, actors=None, refused=False, grid=False):
         if k == "state":
             state, state_t = r.get("state"), r.get("t")
         elif k == "grid":
-            last_grid = {x: r[x] for x in ("rev", "layers", "decks") if x in r}
+            last_grid = dict(rev=r.get("rev"), layers=r.get("layers") or [],
+                             decks=[dict(columns=d.get("columns"), cells=dict(d.get("cells") or {})) for d in r.get("decks") or [] if isinstance(d, dict)])
+        elif k == "grid_more":                               # the rest of a big grid
+            d = r.get("deck")
+            if last_grid is not None and last_grid["rev"] == r.get("rev") and isinstance(d, int) and 0 <= d < len(last_grid["decks"]):
+                last_grid["decks"][d]["cells"].update(r.get("cells") or {})
         elif k == "rec":
             video = r.get("file") if r.get("what") == "start" else None
         elif k == "assistant" and r.get("what") == "request":
@@ -189,10 +204,16 @@ def examples(rows, actors=None, refused=False, grid=False):
                 idea = None
         elif k == "showpilot":
             pilot = {x: r.get(x) for x in ("reason", "energy", "phase", "style", "vocal", "quiet", "direction") if r.get(x) is not None}
+        auto = None
         if k == "cmd":
             todo = [(r.get("cmd"), bool(r.get("ok")), r.get("error"))]
         elif k == "refused":
-            todo = [(c, False, r.get("reason")) for c in r.get("commands") or []]
+            if r.get("category") not in NEGATIVE_REFUSALS:
+                continue
+            todo = [(c, False, r.get("reason")) for c in r.get("commands") or [] if isinstance(c, dict) and isinstance(c.get("cmd"), str)]
+        elif k == "autopilot" and isinstance(r.get("to"), int) and isinstance(r.get("layer"), int):
+            auto = {x: r.get(x) for x in ("rule", "from", "at_beat") if x in r}
+            todo = [(dict(cmd="launch_cell", deck=r.get("deck") or 0, layer=r["layer"], column=r["to"], unit=r.get("unit") or "bar"), True, None)]
         else:
             continue
         who = r.get("actor") if isinstance(r.get("actor"), dict) else dict(kind="unknown")
@@ -206,7 +227,9 @@ def examples(rows, actors=None, refused=False, grid=False):
             if not ok:
                 ex["error"] = error
                 if k == "refused":
-                    ex["refused_by"] = r.get("by")
+                    ex["refused_by"], ex["refused_category"] = r.get("by"), r.get("category")
+            if auto is not None:
+                ex["derived"] = True
             ex["state"] = state
             ex["state_age_s"] = round(r["t"] - state_t, 3) if state is not None and isinstance(r.get("t"), (int, float)) else None
             ctx = {}
@@ -216,6 +239,8 @@ def examples(rows, actors=None, refused=False, grid=False):
                 ctx["copilot"] = idea
             if who.get("kind") == "showpilot" and pilot:
                 ctx["showpilot"] = pilot
+            if auto is not None:
+                ctx["autopilot"] = auto
             if ctx:
                 ex["context"] = ctx
             if grid and last_grid is not None:

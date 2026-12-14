@@ -554,6 +554,9 @@ class GlfwPipeline:
     def monitor_jpeg(self, name):
         return self.comp.monitor_jpeg(name)
 
+    def monitor_jpeg_at(self, name):
+        return self.comp.monitor_jpeg_at(name)
+
     def forget_failed(self):
         """Library paths changed (a scan found clips): let clips that failed for want of a path try again. Called from
         the scan and import threads, so it only raises a flag; service() (render thread) does it: the cache is never
@@ -882,6 +885,7 @@ def run(args, backend):
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
+        engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
             engine.live_source_ids_fn = lambda: list(live_sources())
