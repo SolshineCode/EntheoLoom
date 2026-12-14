@@ -143,6 +143,9 @@ other: `clip/<deck>/<layer>/<column>/gen/<name>`. `stage_controls` lists them al
 | `glide` | 0..1 | how long the camera takes to follow (1 is about three seconds) |
 | `cruise` | -1..1 | flies on by itself |
 
+A model keeps whatever heading its spin had reached when **speed** is set to 0, so it may face sideways. To start
+from the front, set speed 0 before the clip is first launched; **turn** then sets the heading.
+
 Set **glide** to about 0.3 before moving anything, so that each new value is a smooth flight. Then change `aim_x`,
 `aim_y` and `close` a phrase at a time. To bring the model home set `close`, `aim_x`, `aim_y`, `graze`, `orbit` and
 `cruise` to 0.
