@@ -216,6 +216,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
+        self._flight_hold, self._flight_hold_beat = {}, None
         self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
         self._flight_was, self._flight_taken = False, 0
         self._cur_who = None                       # ... of the command being applied now
@@ -1329,7 +1330,6 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             pass
         only = None if (self.showpilot.on and not self.showpilot.paused) else self._flight_ok
-        allowed = set(self.showpilot._allowed(dict(layers=[dict(fx=bool(l.fx_layer)) for l in comp.layers]))) if self.showpilot.on else None
         out = []
         for (li, col), s in sorted(comp.decks[di].slots.items()):
             if s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
@@ -1337,8 +1337,6 @@ class Engine(TimelineMixin, LooksMixin):
             plays = playing.get(li) == col
             if plays and only is not None and (di, li, col) not in only:
                 plays = False                                # with the co-pilot alone: only what a taken idea brought on
-            if plays and only is None and allowed is not None and li not in allowed:
-                plays = False                                # a layer the Full show may not use
             b = s.gen
             out.append(dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, layer=li, playing=plays,
                             values={n: float(b.base(n)) for n in ("close", "aim_x", "aim_y", "orbit", "graze", "glide", "fly")}))
@@ -1376,11 +1374,31 @@ class Engine(TimelineMixin, LooksMixin):
                         style=sp.effective_style() if sp.on else "flow", active=active)
         for c in cmds:
             self.submit(c, source="showpilot", who=self._FLIGHT_WHO)
+        self._flight_hold_frame(st, active and sp.on)
         ob = self.obs
         while fl.events:
             ev = fl.events.popleft()
             if ob is not None:
                 ob.emit("flight", _FLIGHT, **ev)
+
+    def _flight_hold_frame(self, st, on):
+        """Once a beat: the layers whose playing 3D model the Full show must not change yet (`ShowPilot.keep`). A model
+        is held for HOLD_BARS bars from when it was first seen playing; after that its layer is the Full show's again."""
+        sp = self.showpilot
+        if not on:
+            if self._flight_hold or sp.keep:
+                self._flight_hold, sp.keep, self._flight_hold_beat = {}, frozenset(), None
+            return
+        bi = math.floor(st.beat)
+        if bi == self._flight_hold_beat:
+            return
+        last, self._flight_hold_beat = self._flight_hold_beat, bi
+        if last is not None and bi < last:
+            self._flight_hold = {}                               # the beat went back: a new time line
+        now = {m["key"]: m["layer"] for m in self._flight_models() if m["playing"] and m["values"].get("fly", 0.0) < 0.5}
+        self._flight_hold = {k: self._flight_hold.get(k, st.beat) for k in now}
+        span = _flight.HOLD_BARS * max(float(st.beats_per_bar), 1.0)
+        sp.keep = frozenset(now[k] for k, since in self._flight_hold.items() if st.beat - since < span)
 
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
@@ -2139,7 +2157,7 @@ class Engine(TimelineMixin, LooksMixin):
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
-            flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was)),
+            flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=self.copilot.packet(),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),

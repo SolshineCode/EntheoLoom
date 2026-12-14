@@ -29,6 +29,7 @@ STEP = dict(close=0.03, aim_x=0.025, aim_y=0.025, orbit=0.02, graze=0.03)      #
 PHRASE_BARS = dict(calm=16, flow=8, peak=8)
 GLIDE = 0.8                    # the camera smoothing while it flies
 HANDS_OFF_BARS = 16            # bars it leaves a clip alone after a human moved one of its flight controls
+HOLD_BARS = 32                 # bars the Full show leaves a model's layer alone once the model plays (then it may change it)
 LAND_BEATS = 8                 # beats after putting the camera back before `glide` goes back to the clip's own value
 SAME = 1e-6
 

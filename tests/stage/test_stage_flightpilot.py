@@ -294,3 +294,80 @@ def test_with_the_copilot_alone_only_a_model_from_a_taken_idea_is_flown(env):
     env.submit(dict(cmd="copilot", on=False), source="panel")
     run(env, (fp.LAND_BEATS + 4) / 2.0)
     assert abs(gen(env, "close") - 0.1) < 1e-9 and abs(gen(env, "glide") - 0.4) < 1e-9
+
+
+# ---- the model flies in front while the Full show changes the scenes behind it
+
+def backdrop_show(eng, model_layer=2):
+    """Loops on layers 0 and 1 (four columns), a 3D model on its own layer, everything in column 0 playing."""
+    for l in (0, 1):
+        for c in range(4):
+            eng.submit(dict(cmd="slot_set", deck=0, layer=l, column=c, clip=dict(id=f"c{l}{c}", name=f"Loop {l} {c}", beats=4, frames=48, fps=24)), source="panel")
+    eng.submit(dict(cmd="slot_set", deck=0, layer=model_layer, column=0, clip=dict(id="model:ship", name="ship", beats=4, frames=1, fps=60)), source="panel")
+    run(eng, 0.1)
+    for l in (0, 1, model_layer):
+        eng.submit(dict(cmd="launch_cell", deck=0, layer=l, column=0, unit="now"), source="panel")
+    run(eng, 0.5)
+    assert cell(eng, model_layer) == 0
+
+
+def cell(eng, layer):
+    v = eng.live()["transport"]["playing"].get(str(layer))
+    return v["cell"][1] if v and v.get("cell") else None
+
+
+def watch(eng, seconds, model_layer=2):
+    seen = dict(scenes=set(), model=set())
+    for _ in range(int(seconds * 2)):
+        run(eng, 0.5)
+        seen["scenes"].add((cell(eng, 0), cell(eng, 1)))
+        seen["model"].add(cell(eng, model_layer))
+    return seen
+
+
+def test_the_scenes_change_behind_a_model_in_flight_and_the_model_is_not_cut_away(env):
+    backdrop_show(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4), source="panel")
+    seen = watch(env, fp.HOLD_BARS * 2.0 - 4.0)                         # 120 BPM: a bar is two seconds
+    assert seen["model"] == {0}                                         # the model played the whole time
+    assert len(seen["scenes"]) >= 3                                     # ... while the layers behind it changed scenes
+    rows = lines(env)
+    moves = [r for r in rows if r["kind"] == "flight" and r["what"] == "move"]
+    assert len(moves) >= 2 and all(r["clip"] == "model:ship" for r in moves)
+    flown = [r for r in rows if r["kind"] == "cmd" and r["actor"].get("part") == "flight"]
+    assert flown and all(r["cmd"]["path"].startswith("clip/0/2/0/gen/") for r in flown)
+    launched = [r["cmd"] for r in rows if r["kind"] == "cmd" and r["actor"]["kind"] == "showpilot" and r["cmd"]["cmd"] == "cue_column"]
+    assert launched == []                                               # scene by scene, cell by cell: never the whole column
+    assert env.live()["flight"]["holding"] == [2]
+    assert env.live()["showpilot"]["paused_by_operator"] is False
+
+
+def test_after_the_hold_the_full_show_may_change_the_model_and_its_values_come_back(env):
+    backdrop_show(env)
+    env.submit(dict(cmd="slot_set", deck=0, layer=2, column=1, clip=dict(id="c21", name="Loop 2 1", beats=4, frames=48, fps=24)), source="panel")
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4), source="panel")
+    seen = watch(env, fp.HOLD_BARS * 2.0 - 4.0)
+    assert seen["model"] == {0}
+    watch(env, 8.0)
+    assert env.live()["flight"]["holding"] == []                        # the hold is over: the layer is the Full show's again
+    later = watch(env, 120.0)
+    if later["model"] != {0}:                                           # it chose to change it: the clip's own camera is back
+        run(env, (fp.LAND_BEATS + 4) / 2.0)
+        g = env.comp.decks[0].slots[(2, 0)].gen
+        if cell(env, 2) != 0:
+            assert all(abs(g.base(k)) < 1e-9 for k in ("aim_x", "aim_y", "orbit", "graze"))
+
+
+def test_a_model_on_a_layer_the_full_show_leaves_alone_is_flown_too(env):
+    backdrop_show(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4, layers=[0, 1]), source="panel")
+    seen = watch(env, 150.0)
+    assert seen["model"] == {0} and len(seen["scenes"]) >= 3            # never its layer, however long
+    assert [r for r in lines(env) if r["kind"] == "flight" and r["what"] == "move"]
+
+
+def test_the_hold_ends_with_the_switch(env):
+    backdrop_show(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4, flight=False), source="panel")
+    run(env, 4.0)
+    assert env.live()["flight"]["holding"] == [] and env.showpilot.keep == frozenset()

@@ -35,6 +35,8 @@ What it does, every frame:
   whose value is no longer the one it wrote belongs to whoever moved it. Homes survive a pause, so nothing drifts.
 - A beat that jumps backwards (resync, MIDI Start, Link join) starts the plan again on the new time line.
 - `flight` (on unless switched off) lets the engine's stage.flightpilot make slow camera moves on a playing 3D model.
+  While a model is held (`keep`, the first flightpilot.HOLD_BARS bars it plays) scenes are composed cell by cell on
+  the other layers, so the scenes change behind the model and the model is not cut away.
 """
 import collections
 import colorsys
@@ -346,6 +348,7 @@ class ShowPilot:
     def __init__(self, seed=0):
         self.rng = random.Random(seed)
         self.on, self.style, self.scene_bars, self.layers, self.resume_after_bars, self.ai = False, "flow", 8, None, 0, False
+        self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
         self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
         self.energy = EnergyModel()
         self.reason = "off"
@@ -572,6 +575,8 @@ class ShowPilot:
         for i, l in enumerate(s.get("layers") or ()):
             if not isinstance(l, dict) or l.get("fx") or l.get("ignore"):
                 continue
+            if i in self.keep:                                  # a 3D model in flight: its layer is left as it is
+                continue
             if self.layers is None or i in self.layers:
                 out.append(i)
         return out
@@ -716,7 +721,7 @@ class ShowPilot:
         return "*" in w or any(self._sig_peak.get(x, 0.0) >= ACCENT_ALIVE for x in w)
 
     def _cue_cmds(self, s, deck, allowed, key, sc):
-        if key[0] == "col" and self.layers is None:
+        if key[0] == "col" and self.layers is None and not self.keep:
             return [dict(cmd="cue_column", deck=deck, column=key[1])]
         out = [dict(cmd="cue_only", deck=deck, layer=sc[0][0], column=sc[0][1])]
         for l, c in sc[1:]:
