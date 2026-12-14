@@ -110,10 +110,11 @@ def test_secrets_long_text_and_file_paths_never_reach_the_file(log):
 
 def test_a_full_queue_drops_and_counts_and_never_blocks(tmp_path):
     lg = obs.SessionLog(tmp_path / "s", queue_max=10, thread=False, clock=T())
-    t0 = time.perf_counter()
-    for i in range(1000):
-        lg.emit("note", None, i=i)
-    assert time.perf_counter() - t0 < 0.5
+    writes, real = [], lg._write_text
+    lg._write_text = lambda text: (writes.append(text), real(text))[1]  # (no stopwatch: a busy machine made that one flaky)
+    took = [lg.emit("note", None, i=i) for i in range(1000)]
+    assert all(took[:5]) and not any(took[10:])                         # a full queue says no at once: it never waits for room
+    assert writes == []                                                 # and emit never touches the disk
     st = lg.status()
     assert st["dropped"] >= 990
     rows = lines(lg)
@@ -681,13 +682,17 @@ def test_closing_the_engine_ends_the_session_file(tmp_path):
 
 def test_logging_costs_the_frame_almost_nothing(env):
     """Not a benchmark (tools/showlog.py bench is): only that a frame with 64 logged commands stays cheap."""
+    env.log.flush()
+    writes = []
+    real = env.log._write_text
+    env.log._write_text = lambda text: (writes.append(len(text)), real(text))[1]
     for _ in range(3):
         for i in range(64):
             env.submit(dict(cmd="set", path="layer/0/opacity", value=i / 64), source="panel")
-        t0 = time.perf_counter()
         env.frame(1 / 60)
-        took = time.perf_counter() - t0
-    assert took < 0.05 and len(env.log._q) > 0
+    assert writes == [] and len(env.log._q) >= 3 * 64                   # the frame only queues: no disk, no JSON text (no stopwatch here:
+    env.log.flush()                                                     # a wall-clock limit failed now and then on a busy machine)
+    assert writes
 
 
 # ================================================================== the server: who is asking, and the human's switch
@@ -1106,7 +1111,10 @@ def test_the_mock_stage_shows_the_log_switch_like_the_real_one(mock):
     assert st == 200 and d["available"] is True and d["on"] is True
     assert get("/api/obs", dict(on=False), PANEL)[1]["on"] is False
     assert get("/api/obs", dict(on=True), AGENT)[0] == 403
-    time.sleep(0.2)                                                    # the mock publishes its packet once a frame
+    for _ in range(250):                                               # the mock publishes its packet once a frame: wait for that
+        if get("/api/live")[1]["obs"] == dict(on=False, dropped=0):
+            break
+        time.sleep(0.02)
     assert get("/api/live")[1]["obs"] == dict(on=False, dropped=0)
 
 
