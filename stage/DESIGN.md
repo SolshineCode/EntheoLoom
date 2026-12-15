@@ -3182,7 +3182,10 @@ rules replace it for the Assistant (the panel's own AI helper), and are what the
   longer names `record` or `seconds`.
 - The Assistant starts a theme show only when the operator's own words ask for one: `assistant.asks_for_theme` (the
   word "theme" in the request) guards `theme` op `start` in the answer loop (`theme_needs_ask`), as
-  `asks_for_showpilot` guards the Full show. Planning is free (it shows nothing); stop, skip, hold and reorder only
+  `asks_for_showpilot` guards the Full show. (Second review, same day: the word alone let "change the colour theme"
+  and "make the theme darker" through. The request must now name the show itself: "theme show", "themed show" or "a
+  show on / about the theme ...". "start a theme show about oceans" passes; "what theme is this clip" does not, and
+  neither does "start a story show about oceans": say "theme show".) Planning is free (it shows nothing); stop, skip, hold and reorder only
   steer a show that already runs.
 - An MCP agent's `stage_theme` is unchanged: `record` needs the stage's live grant, has a fixed length of 10 to 1800
   s, and is now the ONLY way an AI can start a recording.

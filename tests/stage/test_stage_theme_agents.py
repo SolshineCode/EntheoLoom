@@ -41,9 +41,12 @@ def test_only_planning_is_harmless_everything_else_changes_the_output():
 
 
 def test_the_assistant_starts_a_theme_show_only_when_the_operator_s_words_ask_for_one():
-    for text in ("start the theme show", "Play a show on the theme Human Evolution", "a themed show about the ocean please", "THEME: apes"):
+    for text in ("start the theme show", "Play a show on the theme Human Evolution", "a themed show about the ocean please",
+                 "start a theme show about oceans", "Theme-show: apes", "a show about the theme of fire", "show on a theme, please"):
         assert sa.asks_for_theme(text), text
-    for text in ("make it calmer", "play the full show", "start", "record a video", "", None, 7):
+    for text in ("make it calmer", "play the full show", "start", "record a video", "", None, 7,
+                 "change the colour theme", "make the theme darker", "what theme is this clip",       # the word alone is not the show
+                 "start a story show about oceans", "THEME: apes"):
         assert not sa.asks_for_theme(text), text
     assert sa.theme_needs_ask(dict(cmd="theme", op="start")) is True
     for c in (dict(cmd="theme", op="plan", theme="x"), dict(cmd="theme", op="stop"), dict(cmd="theme", op="skip"), dict(cmd="go"), None):

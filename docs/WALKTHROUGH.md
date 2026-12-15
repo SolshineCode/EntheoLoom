@@ -931,7 +931,9 @@ waits on the chapter it is at while the recording runs on.
 face-on or a little to one side, and the camera stays near its front. A model without anchors turns round as
 usual, because Stage cannot know where its face is; the line under the storyboard says how many of those there are.
 
-The Assistant can make a storyboard for you and, when you ask for a theme show in your own words, start it. It
+The Assistant can make a storyboard for you and, when you ask for a theme show in your own words, start it. Use
+the words "theme show" ("start a theme show about oceans"): "start a story show about oceans" is refused, and so is
+anything that only mentions a theme ("make the theme darker"). It
 cannot record: **Record a video** is yours to press.
 
 If a local model is set up (section 18), the sheet also offers **Ask the local model**: it picks which of your

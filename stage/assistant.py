@@ -253,12 +253,13 @@ def asks_for_showpilot(text):
     return isinstance(text, str) and bool(_SHOWPILOT_WORDS.search(text))
 
 
-_THEME_WORDS = re.compile(r"\btheme", re.I)
+_THEME_WORDS = re.compile(r"\bthemed?[\s_-]?show|\bshow (?:on|about) (?:a |the )?theme", re.I)
 
 
 def asks_for_theme(text):
     """True when the operator's own words ask for a theme show (the only time the assistant may start one: it fills
-    cells of the grid and switches the Full show on)."""
+    cells of the grid and switches the Full show on). The show itself must be named ("theme show", "themed show",
+    "a show on the theme ..."): the word "theme" alone is not enough ("make the theme darker" is about colours)."""
     return isinstance(text, str) and bool(_THEME_WORDS.search(text))
 
 
