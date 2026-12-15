@@ -953,6 +953,7 @@ def run(args, backend):
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
             engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            engine.recorder_ready = getattr(recorder, "ready", None)      # (a stand-in recorder may have none)
             engine.recorder_timing = getattr(recorder, "timing", None)     # the session log maps its lines into the video
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:

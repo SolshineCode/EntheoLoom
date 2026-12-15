@@ -117,6 +117,12 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
   energy of the music and hands the controls back the moment you touch one. It needs no AI service.
 - **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.
+- **Theme show**: say a theme ("Human Evolution") and Stage makes a storyboard of chapters out of your own clips and
+  3D models, in the order of the story where it knows one, and the Full show plays it; each chapter's 3D model
+  re-forms into the next. You can change the storyboard, steer it while it plays, or record it as a video of a fixed
+  length with a credits file beside it. An agent can do the same through `stage_theme`. It works from words (tags,
+  names, a model's `.json`), and it says so when your library has little on the theme. See
+  [A show on a theme](docs/WALKTHROUGH.md#a-show-on-a-theme).
 - **Full show flies 3D models**: while a 3D model plays, the Full show moves its camera slowly, phrase by phrase (in
   close, round it, back out), while it changes the scenes on the layers behind. Touch the camera and it is yours.
 - **A local model, if you want one**: a small AI model on your own computer (LFM3-VL 2B through Ollama, set up with

@@ -49,6 +49,7 @@ from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
 from stage.transport import Transport  # noqa: E402
 from stage import senses as _senses  # noqa: E402
+from stage.themedesk import ThemeDesk  # noqa: E402     the real theme desk (pure Python): storyboards from the mock's clips and models
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
 from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
@@ -72,7 +73,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -231,6 +232,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # the Full show: the engine's own pilot over the mock's grid; its commands go straight into the queue, never into the
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
+        self.who, self._cur_who = {}, None
+        self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
+                                             [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
         self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
@@ -295,12 +299,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     nrm.append([float(s) if i == a else 0.0 for i in range(3)])
         return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214)
 
-    def submit(self, c):
+    def submit(self, c, who=None):
         with self.lock:
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors")):
+            if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
+                self.who[self.ids] = who
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -408,10 +414,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             batch = [self.queue.popleft() for _ in range(min(64, len(self.queue)))]
         for cid, c in batch:
             name = c.get("cmd") if isinstance(c, dict) else None
+            self._cur_who = self.who.pop(cid, None)
             try:
                 self.dispatch(c)
             except Exception as ex:
                 self.err(cid, name if isinstance(name, str) else "?", ex)
+            finally:
+                self._cur_who = None
         if not self.paused:                              # tempo_pause holds the beat (stage.clock.Clock.pause)
             self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
         b = self.beat
@@ -439,6 +448,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._tl_frame(st)
         self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
         self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        if self.theme_desk.run is not None:              # as the engine: the chapter clock tells the Full show its chapter
+            d = self.theme_desk.frame(int(b // 4), False, self.showpilot.on and not self.showpilot.paused)
+            if d is not None or (self.showpilot.theme is None and self.showpilot.on):
+                self.showpilot.set_theme(d or self.theme_desk.direction())
+        elif self.showpilot.theme is not None:
+            self.showpilot.set_theme(None)
         if self.showpilot.on:
             for c in self.showpilot.tick(b, 4.0, sig, self.pilot_state, operator_commands=self.pilot_ops):
                 self.pilot_submit(c)
@@ -706,6 +721,20 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.copilot_apply(self.copilot.configure(c, tr.state()))
         elif name == "anchors":                         # morph anchors (stage.anchor_desk): the mock keeps them in memory
             self.anchors_apply(c)
+        elif name == "theme":                           # a show on a stated theme (stage.themedesk): the real desk, the mock's grid
+            out = self.theme_desk.command(c, who=self._cur_who, ctx=self.theme_ctx)
+            if out:
+                if out.get("clear"):
+                    self.showpilot.set_theme(None)
+                for c2 in out.get("place") or ():
+                    self.dispatch(c2)
+                if out.get("pilot_on"):
+                    self.showpilot.set_theme(self.theme_desk.direction())
+                    if not self.showpilot.on or self.showpilot.paused:
+                        for c2 in self.showpilot.configure(dict(cmd="showpilot", on=True, resume=True)):
+                            self.pilot_submit(c2)
+                if out.get("rec"):
+                    self.rec_command(out["rec"])
         elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
             self.humanfly.configure(c, time.monotonic())
             self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
@@ -736,6 +765,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.swap(_md.Composition.from_json(json.loads(self.shows[slug])), slug)
         elif name == "show_new":
             self.swap(_md.Composition.new(4, 8), None)
+
+    def theme_ctx(self):
+        st = self.pilot_state()
+        lays = [i for i, l in enumerate(st["layers"]) if not l["fx"] and not l["ignore"]]
+        return dict(grid=dict(deck=st["deck"], columns=st["columns"], layers=lays, cells={(r[0], r[1]): r[2] for r in st["cells"]}),
+                    bpm=self.bpm, bar_beats=4)
 
     # ---- recording (the shape of stage.recorder's command and state: the encoder takes a moment to start and to finish)
     def rec_notice(self, msg, level="info"):
@@ -794,6 +829,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._sel_layer_uid, self._sel_ref = comp.layers[0].uid, None
         if self.showpilot.on:                            # as the engine: the Full show does not carry over into another show
             self.showpilot.off("off: a show was loaded")
+        self.theme_desk.reset_run()
+        self.showpilot.set_theme(None)
         self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     # ---- publishing
@@ -913,6 +950,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
             humanfly=self.humanfly.packet(time.monotonic()),
+            theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
@@ -1493,7 +1531,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not self.quiet:
                         for c in cmds:
                             print("cmd", json.dumps(c, separators=(",", ":")), flush=True)
-                    return self.js(dict(ok=True, ids=[m.submit(c) for c in cmds]))
+                    who = "agent" if self.headers.get("X-Agent") else "panel" if self.headers.get("X-Stage-Client") == "panel" else "http"
+                    return self.js(dict(ok=True, ids=[m.submit(c, who) for c in cmds]))
                 if path.startswith("/api/assistant/"):
                     d = json.loads(body.decode())
                     if not isinstance(d, dict):

@@ -34,12 +34,14 @@ from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
 from . import anchor_desk as _anchor_desk
+from . import themedesk as _themedesk
+from . import anchors as _anchors
 from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
-from .showpilot import ShowPilot
+from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
 from .copilot import CoPilot
 
 MAX_PER_FRAME = 64
@@ -55,10 +57,13 @@ _RESERVED = {"con", "prn", "aux", "nul", "autosave"} | {f"com{i}" for i in range
 _UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.clock)
 LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
 GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
+THEME_WAIT_FRAMES = 60                 # frames a theme show waits for its chapters to lie in the grid before it starts anyway
+THEME_ORBIT_REACH = 0.2        # while a theme show runs the camera orbits at most this far from a model's front (36 degrees)
+MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are read (title, source, license, tags)
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
@@ -167,6 +172,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.live_source_ids_fn = None      # set by the app: fn() -> ids of the live sources that are open (cameras in use)
         self.recorder_command = None        # set by the app: fn(cmd dict) on the render thread, ValueError when malformed
         self.recorder_state = None          # set by the app: fn() -> the `rec` dict of the live packet
+        self.recorder_ready = None          # set by the app: fn() -> "" when a take can start, else why not
         self._rec_failed = False
         self._known_ids = set()
         self._show = None
@@ -233,6 +239,8 @@ class Engine(TimelineMixin, LooksMixin):
         # nothing placed unasked: the app sets the agent, and `--anchor-agent on` opts in to the automatic way
         self.anchor_desk = _anchor_desk.AnchorDesk(lambda: self.models_dir, post=self._post_job, emit=self._anchors_emit)
         self._anchors_at, self._anchors_seen = None, frozenset()
+        self.theme_desk = _themedesk.ThemeDesk(self._theme_sources, post=self._post_job, emit=self._theme_emit)
+        self._theme_wait = None                    # a theme show that starts once its chapters lie in the grid
         self._hf_held, self._hf_dt, self._hf_who, self._ai_ids = False, 0.0, None, set()
         self._flight_hold, self._flight_hold_beat = {}, None
         self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
@@ -942,6 +950,7 @@ class Engine(TimelineMixin, LooksMixin):
             if self._plan is None:
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
+            self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
             self._guard("anchors", self._anchors_frame)
@@ -1476,6 +1485,119 @@ class Engine(TimelineMixin, LooksMixin):
             names = sorted(new)
             self._post_job(lambda: desk.want(names))
 
+    # ------------------------------------------------------------------ theme show (stage.themeshow, stage.themedesk)
+    _THEME = dict(kind="showpilot", part="theme")
+    _THEME_WHO = dict(part="theme")
+
+    def _cmd_theme(self, cid, c, ts):
+        """{op: plan, theme, chapters?, chapter_bars?, advance?, seed?, planner?} | {op: set, plan} | {op: start, loop?} |
+        {op: stop} | {op: skip, by?} | {op: hold, on} | {op: reorder, order} | {op: record, seconds, music?}: a show on a
+        stated theme. The plan is a storyboard of chapters made of what the library and the models folder hold; start
+        puts its chapters into empty cells of the grid and switches the Full show on, which then plays them in order.
+        A plan is made off the render thread; it is not part of the show file. Not the operator taking over."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        if not isinstance(src, str):                     # a sender that named no source: "http" when it came over HTTP
+            via = who[1].get("via") if isinstance(who, (tuple, list)) and len(who) > 1 and isinstance(who[1], dict) else None
+            src = via if via == "http" else None
+        if c.get("op") == "record":
+            if self.recorder_command is None:
+                raise ValueError("theme: recording is not available")
+            why = self.recorder_ready() if self.recorder_ready is not None else ""
+            if why:                                      # before the show is started: no themed show without its video
+                raise ValueError(f"theme: not recording: {why}")
+        out = self.theme_desk.command(c, who=src, ctx=self._theme_ctx)
+        if not out:
+            return
+        sp = self.showpilot
+        if out.get("clear"):
+            sp.set_theme(None)
+        for cmd in out.get("place") or ():
+            if cmd.get("cmd") == "slot_from_library":
+                self._pilot_submit(cmd)
+            else:
+                self.submit(cmd, source="showpilot", who=self._THEME_WHO)
+        for cmd in out.get("face") or ():                # after its cell exists: the model faces the camera (stage.anchors.facing)
+            self.submit(cmd, source="showpilot", who=self._THEME_WHO)
+        if out.get("clear"):
+            self._theme_wait = None
+        if out.get("pilot_on"):                          # once the chapters lie in the grid (they are applied next frame): the
+            self._theme_wait = dict(cells=[(x["layer"], x["column"]) for x in out.get("place") or ()], frames=0)   # Full show
+        if out.get("rec"):
+            self.recorder_command(out["rec"])
+
+    def _theme_ctx(self):
+        """Render thread, for start and record: the grid the chapters go into (the current deck, the layers the Full
+        show may use and that show), and the tempo."""
+        st, sp = self._showpilot_state(), self.showpilot
+        lays = st.get("layers") or ()
+        allowed = [i for i, l in enumerate(lays) if isinstance(l, dict) and not l.get("fx") and not l.get("ignore")
+                   and (sp.layers is None or i in sp.layers)]
+        shown = [i for i in allowed if _showpilot_layer_kind(lays[i]) == "shown"]
+        cells = {(int(r[0]), int(r[1])): r[2] for r in st.get("cells") or ()}
+        cs = self.clock.state() if hasattr(self.clock, "state") else None
+        return dict(grid=dict(deck=st.get("deck", 0), columns=st.get("columns", 0), layers=shown or allowed, cells=cells),
+                    bpm=getattr(cs, "bpm", None) or getattr(self.clock, "bpm", None) or 120.0,
+                    bar_beats=getattr(cs, "beats_per_bar", None) or 4)
+
+    def _theme_sources(self):
+        """File worker: what a storyboard may use. The library's clips (the same copy the Full show places from, made
+        fresh) and the 3D models, each with what its <name>.json beside the .glb says (title, source, license, tags)."""
+        pool = self._pilot_pool_read()
+        if pool is not None:
+            self._pilot_pool, self._pilot_pool_t = pool, self._now()
+        models = []
+        from .meshes import list_models
+        for m in list_models(self.models_dir):
+            row = dict(name=m["name"])
+            got = _anchors.load(self.models_dir, m["name"])      # which way it faces, where anchors are placed
+            if got is not None:
+                row["anchors"] = [[float(v) for v in p] for p in got["points"]]
+            try:
+                f = Path(self.models_dir) / f"{m['name']}.json"
+                if f.is_file() and f.stat().st_size <= MODEL_SIDECAR_MAX:
+                    side = json.loads(f.read_text(encoding="utf-8"))
+                    if isinstance(side, dict):
+                        for k in ("title", "tags", "themes", "source", "license", "licence", "commercial", "credit"):
+                            if k in side:
+                                row[k] = side[k]
+            except Exception:
+                pass                                         # a sidecar that cannot be read: the model is known by its name
+            models.append(row)
+        return [dict(id=r["id"], name=r["clip"].get("name") or r["name"], tags=r["tags"]) for r in (pool or self._pilot_pool)], models
+
+    def _theme_emit(self, kind, **fields):
+        ob = self.obs
+        if ob is not None:
+            ob.emit(kind, self._THEME, **fields)
+
+    def _theme_frame(self, st):
+        """Render thread, every frame, before the Full show: the chapter clock. A new chapter is told to the Full show
+        (its columns, style and words); the story waits while the Full show is off or paused."""
+        desk, sp = self.theme_desk, self.showpilot
+        self.flight.orbit_reach = THEME_ORBIT_REACH if desk.run is not None else 1.0     # a chapter's model keeps its face in view
+        if desk.run is None:
+            self._theme_wait = None
+            if sp.theme is not None:
+                sp.set_theme(None)
+            return
+        w = self._theme_wait
+        if w is not None:
+            w["frames"] += 1
+            have = {(int(r[0]), int(r[1])) for r in self._showpilot_state().get("cells") or ()} if w["cells"] else ()
+            if w["frames"] < THEME_WAIT_FRAMES and not all(x in have for x in w["cells"]):
+                return
+            self._theme_wait = None
+            sp.set_theme(desk.direction())               # before its first scene: it never plays something else first
+            if not sp.on or sp.paused:
+                self._cmd_showpilot(0, dict(cmd="showpilot", on=True, resume=True), None)
+        bar = int(math.floor((st.beat + 1e-9) / max(float(st.beats_per_bar), 1.0)))
+        d = desk.frame(bar, sp.energy.phase == "drop", sp.on and not sp.paused)
+        if d is not None:
+            sp.set_theme(d)
+        elif sp.theme is None and sp.on:
+            sp.set_theme(desk.direction())
+
     # ------------------------------------------------------------------ hands-on flying (stage.humanfly)
     def _cmd_humanfly(self, cid, c, ts):
         """{on?, mode?: camera|model, idle_s?, on_output?, axes?: {x y z lx ly}, fast?, slow?, stop?, reset?}: a human
@@ -1656,6 +1778,9 @@ class Engine(TimelineMixin, LooksMixin):
         self._flight_hold = {k: self._flight_hold.get(k, st.beat) for k in now}
         span = _flight.HOLD_BARS * max(float(st.beats_per_bar), 1.0)
         sp.keep = frozenset(now[k] for k, since in self._flight_hold.items() if st.beat - since < span)
+        if self.theme_desk.run is not None:
+            sp.keep = frozenset()                # a theme show: a model is held for its chapter, and the next chapter's model
+            #                                      re-forms out of it (a hand that flies still keeps its layer: _flight_frame)
 
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
@@ -1724,20 +1849,26 @@ class Engine(TimelineMixin, LooksMixin):
         self._pilot_pool_busy, self._pilot_pool_t = True, t
 
         def work():
-            pool = []
             try:
-                for r in self._get_library().search(limit=PILOT_POOL_MAX):
-                    if getattr(r, "missing", False):
-                        continue
-                    pool.append(dict(id=r.id, tags=list(r.tags), palette=list(r.palette), name=r.slug, clip=r.slot_clip(),
-                                     video=str(r.video)))
-            except Exception:
-                pool = None
+                pool = self._pilot_pool_read()
             finally:
                 self._pilot_pool_busy = False
             if pool is not None:
                 self._pilot_pool = pool
         self._post_job(work)
+
+    def _pilot_pool_read(self):
+        """File worker: the library as the Full show (and a theme's storyboard) sees it, or None when it cannot be read."""
+        pool = []
+        try:
+            for r in self._get_library().search(limit=PILOT_POOL_MAX):
+                if getattr(r, "missing", False):
+                    continue
+                pool.append(dict(id=r.id, tags=list(r.tags), palette=list(r.palette), name=r.slug, clip=r.slot_clip(),
+                                 video=str(r.video)))
+        except Exception:
+            return None
+        return pool
 
     def _showpilot_state(self):
         """What the pilot reads (built only on the frames it needs it): the current deck's cells, the layers, what plays."""
@@ -1858,6 +1989,8 @@ class Engine(TimelineMixin, LooksMixin):
         if picker.still is None:
             picker.still = self._local_still
         self.copilot_local = picker.ask
+        if hasattr(picker, "pick_one"):
+            self.theme_desk.chooser = picker.pick_one    # a theme's storyboard may ask it too: one pick from a short list at a time
 
     def _local_log(self, ev):
         """Any thread: one line in the session log for what the local model did (pick, look, standing aside)."""
@@ -2272,6 +2405,8 @@ class Engine(TimelineMixin, LooksMixin):
         self._flight_hold, self._flight_hold_beat, self._flight_was = {}, None, False
         self._flight_taken = self.copilot.taken
         self.showpilot.keep = frozenset()
+        self.theme_desk.reset_run()                      # a theme's run was built into the old show's grid (the plan stays)
+        self.showpilot.set_theme(None)
         self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     def _cmd_show_load(self, cid, c, ts):
@@ -2516,6 +2651,7 @@ class Engine(TimelineMixin, LooksMixin):
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
             anchors=self.anchor_desk.status(),
+            theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
@@ -2541,4 +2677,5 @@ _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "t
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

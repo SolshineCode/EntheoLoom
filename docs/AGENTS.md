@@ -139,6 +139,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
+| `stage_theme` | a show on a stated theme ("Human Evolution"): plan a storyboard of chapters from what the library and the 3D models hold, read it, submit your own, start it (the Full show plays the chapters in order), steer it (skip, back, hold, release, reorder, stop), or record it as a video of a fixed length with a credits file | `state`, `plan` and `set` change nothing that is shown and need no flag; everything else needs live |
 | `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
 | `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | live for everything but `state` (anchors change how the model morphs on LIVE); never over anchors a person placed by hand; the vision agent is off for AIs by default, and all placings with it are limited to 15 per run |
 | `stage_safety` | blackout and freeze | safety |
@@ -339,6 +340,44 @@ by the end. Nothing else changes: the same transition kinds, the same chain, the
 - **Off for one clip.** `{"cmd": "set", "path": "clip/0/2/0/gen/morph_anchor", "value": 0}` gives each model its own
   pose again; 1 (the default) lines them up.
 - A whole figure against a head: the scale is held to 0.4..2.5, so the faces meet in place and angle, not in size.
+
+## A show on a theme
+
+Say a theme and Stage makes a **storyboard**: three to eight chapters, each with one 3D model in front and one clip
+behind, taken only from the stage's own library and models folder, in an order that tells the theme's story where
+Stage knows one (for "Human Evolution": ape skulls first, then the human face, then the portrait). The Full show then
+plays the chapters in order; because a model follows a model on the same layer, each chapter's model re-forms into
+the next (and models with anchors meet eye to eye).
+
+- **Plan.** `stage_theme` with `action: "plan"`, `theme: "Human Evolution"` and, if you like, `chapters` (3 to 8),
+  `chapter_bars` (8, 16, 32, 64) and `advance` (`bars`, or `energy` to move on with the music's drops). The answer
+  is the storyboard: one line per chapter (`0: 1. Gibbon skull | calm, 16 bars | Gibbon skull [model:gibbon_skull],
+  bone field [clip id]`), how many things are on the theme, and how many are **fillers**. A filler does not carry a
+  word of the theme; it is there because nothing else was. Read that line before you start: a plan that is mostly
+  fillers is not a show on the theme, and the honest thing is to tell the human which tags or models are missing.
+- **Your own storyboard.** `action: "set"` with `plan: {theme, chapters: [{items: [...ids], title?, style?, bars?,
+  tags?}]}`. Ids come from `stage_library_search` (clips) and `stage_state` (3D MODELS, as `model:<name>`). It is
+  checked like any plan: an id the stage does not have, a second 3D model in a chapter, or a length that is not 8,
+  16, 32 or 64 bars is refused with the reason, and the old plan stays.
+- **Start, steer, stop** (live). `start` puts the chapters into EMPTY cells (the operator's cells are never
+  overwritten) and switches the Full show on. `skip`, `back`, `hold`, `release`, `reorder` and `stop` steer it;
+  `state` says where it is. `stop` ends the theme show only: the Full show goes on with the whole grid.
+- **Facing the camera.** A model that `start` places is put still and turned face-on or three-quarter where it has
+  anchors (`stage_anchors`), and the camera then stays near its front. A model without anchors spins as usual, and
+  the start's answer says how many there are: place anchors first if the faces matter.
+- **A video** (live). `action: "record"` with `seconds` (10 to 1800) and, if there is music, `music` (its credit
+  line with the licence). The story is fitted to the length and played once from the start; the recording stops by
+  itself and lies in the stage's recordings folder with `<name>.credits.txt` beside it: what was shown, each licence,
+  and a plain sentence when something is non-commercial (then the video is too). Pass that file on with the video.
+  Clips carry no licence in the library, so the file also says how many things have no licence that is plainly a
+  free one: check before publishing, and never publish a video whose credits say "keep private".
+- **`planner: "model"`** lets the stage's own small local model pick the theme's words. It can only pick entries of
+  a list of the library's own words, and when it picks nothing usable the rule is used and the storyboard says so.
+  You, a larger model, will usually do better by reading the library and sending `set`.
+- While a human flies a model by hand, a chapter change leaves that model on: their hands come first.
+  A recording is refused, before anything is shown, while another take runs or when the recordings drive has less
+  than 500 MB free. This tool with the live grant is the only way an AI starts a recording: the panel's Assistant
+  cannot (not with `rec`, not with `theme`), and it starts a theme show only when the operator's words ask for one.
 
 ## The local model is not an agent
 

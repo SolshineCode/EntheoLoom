@@ -354,6 +354,9 @@ def menu(options):
     return lines, index
 
 
+PICK_ONE_MAX, PICK_LINE_MAX, PICK_QUESTION_MAX = 48, 80, 400     # `pick_one`: entries of a list, and the length of each text
+
+
 class LocalPicker:
     """The co-pilot's "Local model": picks one of the pilot's own ideas. `ask` never blocks (the model answers on a
     thread of its own, one question at a time) and never raises; `done(None)` means "no pick" and the pilot's own idea
@@ -456,6 +459,40 @@ class LocalPicker:
         else:
             run()
         return True
+
+    def pick_one(self, question, options):
+        """BLOCKING (seconds; never call it on the render thread): the index of the ONE entry of `options` the model
+        picks for `question`, or None (the model is not here, it stands aside because the show struggles, it is busy,
+        or it gave no usable answer). The model is shown the question and the entries, nothing else. Used by a theme's
+        storyboard (stage.themeshow.plan_with), which checks every pick."""
+        if (not isinstance(question, str) or not question.strip() or not isinstance(options, (list, tuple))
+                or not 2 <= len(options) <= PICK_ONE_MAX or not all(isinstance(o, str) and o.strip() for o in options)):
+            return None
+        if self.gov.wait_left(self._clock()) > 0.0:
+            return None
+        with self._lock:
+            if self._busy or self._closed:
+                return None
+            self._busy = True
+        try:
+            pl = self._ready()
+            if pl is None:
+                return None
+            if self._made is None:
+                self._made = self._client(self.model)
+            t0 = time.perf_counter()
+            i = self._made.choose("(a show is being planned: nothing plays yet)", [" ".join(o.split())[:PICK_LINE_MAX] for o in options],
+                                  " ".join(question.split())[:PICK_QUESTION_MAX], pl)
+            ok = type(i) is int and 0 <= i < len(options)
+            self._event(what="choice", ok=ok, model=self.model, options=len(options), latency_s=round(max(time.perf_counter() - t0, 0.0), 3),
+                        threads=pl.threads)
+            return i if ok else None
+        except Exception as ex:
+            self._set("error", f"{type(ex).__name__}: {ex}"[:200])
+            return None
+        finally:
+            with self._lock:
+                self._busy = False
 
     def ask(self, context, done):
         """`context`: the co-pilot's {ask: "pick", options: [{n, label, energy, kinds}], energy, phase, playing_tags}.

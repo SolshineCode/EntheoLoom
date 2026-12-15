@@ -256,3 +256,46 @@ def test_a_ray_is_cast_in_pieces_and_says_which_triangle(monkeypatch):
     assert i == 300 and np.allclose(hit, [0.0, 0.0, 0.0], atol=1e-6)
     assert np.allclose(an.ray_hit(tris, [0.0, 0.0, 3.0], [0.0, 0.0, -1.0]), hit)
     assert an.ray_hit(tris, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0]) is None
+
+
+# ------------------------------------------------------------------ facing the camera (a theme show's chapters)
+def _rot(axis, deg):
+    a = np.radians(deg)
+    c, s = np.cos(a), np.sin(a)
+    return dict(x=np.array([[1, 0, 0], [0, c, -s], [0, s, c]]), y=np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]),
+                z=np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]))[axis]
+
+
+FACE_ON = np.array([[-0.2, 0.3, 0.5], [0.2, 0.3, 0.5], [0.0, 0.0, 0.5]])         # looks along +z (at the camera), upright
+
+
+def test_a_face_that_already_looks_at_the_camera_needs_no_turn():
+    f = an.facing(FACE_ON)
+    assert set(f) == {"turn", "tilt", "roll"} and all(abs(v) < 1e-6 for v in f.values())
+
+
+@pytest.mark.parametrize("turns", [[("y", 90)], [("y", -135)], [("x", -90)], [("x", 60), ("y", 40)], [("z", 90)], [("z", 170), ("x", 30), ("y", -100)],
+                                   [("y", 180)], [("x", 89)]])
+def test_facing_gives_the_controls_that_show_any_face_face_on_and_upright(turns):
+    """The controls are the 3D model clip's own (`turn` and `roll` in half turns, `tilt` in quarter turns): put through
+    the renderer's own view (heading, then tilt, then roll) the face looks at the camera with its eyes above its mouth."""
+    from stage.render.models import TILT_MAX, model_view
+    r = np.eye(3)
+    for axis, deg in turns:
+        r = _rot(axis, deg) @ r
+    pts = FACE_ON @ r.T
+    f = an.facing(pts)
+    assert -1.0 <= f["turn"] < 1.0 and -1.0 <= f["tilt"] <= 1.0 and -1.0 <= f["roll"] <= 1.0
+    m = model_view(f["turn"] * np.pi, f["tilt"] * TILT_MAX, 1.0, f["roll"] * np.pi)[:3, :3].astype(np.float64)
+    seen = pts @ m.T
+    front = an.front(seen)
+    up = (seen[0] + seen[1]) / 2.0 - seen[2]
+    assert np.allclose(front, [0, 0, 1], atol=1e-4), front
+    assert abs(up[0]) < 1e-4 and up[1] > 0, up
+
+
+def test_facing_takes_a_three_quarter_offset_and_refuses_nothing_usable():
+    f = an.facing(FACE_ON, offset=0.14)
+    assert abs(f["turn"] - 0.14) < 1e-6 and abs(f["tilt"]) < 1e-6
+    assert abs(an.facing(FACE_ON @ _rot("y", 170).T, offset=0.14)["turn"]) <= 1.0           # wraps, never out of the control's range
+    assert an.facing(None) is None and an.facing([[0, 0, 0]] * 3) is None and an.facing("x") is None

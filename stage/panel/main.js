@@ -1,5 +1,6 @@
 // Wires the modules together: panels, toasts, the connection banner and the keyboard.
 import { anchorsOpen } from './anchors.js';
+import { themeOpen } from './theme.js';
 import { h, btn } from './ui.js';
 import { runBinders, isTyping, popoverOpen, closePopover } from './ui.js';
 import { cmd } from './api.js';
@@ -38,7 +39,7 @@ import './setup_outputs.js';                 // the Setup sheet's Outputs and OS
 import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);
-const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen();
+const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen() || themeOpen();
 const modalOpen = () => sheetOpen() || popoverOpen();
 
 initMonitors($('monitors'));

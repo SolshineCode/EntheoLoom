@@ -1,0 +1,43 @@
+{
+ "version": 1,
+ "about": "Theme words for the theme show's rule planner (stage/themeshow.py). `related`: for a word of a stated theme, the tag words of library clips and 3D models that belong to it. `sequence`: for a theme word that tells a story, the order its tag words come in (earlier first); the planner sorts chapters by it. `arcs`: the style of each chapter for a show of that many chapters. Plain data: add words freely, lower case, one word each. Nothing here is matched by pattern: a theme's words are looked up as they are.",
+ "related": {
+  "evolution": ["fossil", "bone", "bones", "skull", "skulls", "ape", "apes", "primate", "primates", "gibbon", "orangutan", "hominin", "ancestor", "ancestors", "human", "humans", "face", "faces", "head", "mask", "bust", "portrait", "figure", "animal", "animals", "origin", "cave", "fire", "tool", "tools"],
+  "human": ["human", "humans", "face", "faces", "head", "mask", "bust", "portrait", "figure", "people", "person", "hand", "hands", "body", "eye", "eyes", "skull", "hominin", "ancestor"],
+  "ancestors": ["ancestor", "ancestors", "skull", "skulls", "bone", "bones", "mask", "portrait", "bust", "figure", "elder", "spirit"],
+  "animal": ["animal", "animals", "jaguar", "owl", "serpent", "snake", "ape", "gibbon", "orangutan", "ox", "bird", "fish", "cat", "wolf", "horse", "deer", "insect", "butterfly", "skull"],
+  "animals": ["animal", "animals", "jaguar", "owl", "serpent", "snake", "ape", "gibbon", "orangutan", "ox", "bird", "fish", "cat", "wolf", "horse", "deer", "insect", "butterfly"],
+  "jungle": ["jungle", "forest", "fern", "plants", "leaf", "leaves", "vine", "jaguar", "serpent", "snake", "owl", "ape", "kene", "green", "rain", "river"],
+  "forest": ["forest", "tree", "trees", "fern", "plants", "leaf", "leaves", "moss", "mushroom", "owl", "deer", "green", "mist", "fog", "garden", "nature"],
+  "nature": ["nature", "forest", "tree", "trees", "plants", "fern", "flower", "flowers", "garden", "water", "river", "ocean", "mountain", "sky", "clouds", "leaf", "leaves", "animal", "animals"],
+  "ocean": ["ocean", "sea", "water", "waves", "wave", "fish", "coral", "reef", "deep", "blue", "jellyfish", "whale", "tide", "bubbles", "underwater"],
+  "water": ["water", "ocean", "sea", "river", "rain", "waves", "wave", "drops", "ripples", "flow", "blue", "mist", "ice"],
+  "fire": ["fire", "flames", "flame", "sparks", "ember", "embers", "lava", "sun", "heat", "red", "orange", "smoke", "explosion"],
+  "space": ["space", "stars", "star", "galaxy", "nebula", "planet", "planets", "moon", "sun", "cosmos", "cosmic", "orbit", "void", "astronaut", "rocket"],
+  "cosmos": ["cosmos", "cosmic", "space", "stars", "galaxy", "nebula", "planet", "void", "mandala", "geometry"],
+  "city": ["city", "street", "streets", "building", "buildings", "neon", "traffic", "night", "lights", "skyline", "urban", "tunnel", "subway"],
+  "machine": ["machine", "machines", "robot", "gear", "gears", "metal", "chrome", "circuit", "wires", "factory", "engine", "glitch", "digital", "grid"],
+  "future": ["future", "robot", "neon", "city", "digital", "grid", "glitch", "chrome", "space", "laser", "lasers", "circuit"],
+  "spirit": ["spirit", "buddha", "temple", "mandala", "guardian", "deity", "mask", "meditation", "sacred", "geometry", "light", "prayer", "gwaneum", "bodhisattva", "figure"],
+  "temple": ["temple", "buddha", "guardian", "deity", "statue", "figure", "sacred", "mandala", "gold", "stone", "relief"],
+  "dream": ["dream", "dreamy", "clouds", "cloud", "mist", "fog", "float", "floating", "soft", "night", "moon", "stars", "haze", "drift"],
+  "death": ["skull", "skulls", "bone", "bones", "mask", "night", "smoke", "ash", "void", "dark", "shadow"],
+  "rebirth": ["flower", "flowers", "bloom", "seed", "sun", "dawn", "light", "butterfly", "garden", "water", "spring"],
+  "geometry": ["geometry", "mandala", "fractal", "fractals", "kaleidoscope", "pattern", "patterns", "grid", "lattice", "tunnel", "symmetry", "sacred"],
+  "psychedelic": ["fractal", "fractals", "kaleidoscope", "mandala", "tunnel", "kene", "pattern", "patterns", "liquid", "melt", "rainbow", "neon", "geometry"]
+ },
+ "sequence": {
+  "evolution": ["origin", "fossil", "bone", "bones", "animal", "animals", "ape", "apes", "primate", "primates", "gibbon", "orangutan", "skull", "skulls", "hominin", "ancestor", "ancestors", "cave", "fire", "tool", "tools", "human", "humans", "face", "faces", "head", "mask", "bust", "portrait", "figure"],
+  "human": ["skull", "hominin", "ancestor", "body", "hand", "hands", "eye", "eyes", "head", "face", "faces", "mask", "bust", "portrait", "figure", "people"],
+  "rebirth": ["seed", "water", "spring", "dawn", "sun", "light", "bloom", "flower", "flowers", "garden", "butterfly"],
+  "death": ["shadow", "dark", "night", "smoke", "ash", "bone", "bones", "skull", "skulls", "mask", "void"]
+ },
+ "arcs": {
+  "3": ["calm", "flow", "peak"],
+  "4": ["calm", "flow", "peak", "flow"],
+  "5": ["calm", "flow", "peak", "flow", "calm"],
+  "6": ["calm", "flow", "flow", "peak", "flow", "calm"],
+  "7": ["calm", "flow", "flow", "peak", "peak", "flow", "calm"],
+  "8": ["calm", "calm", "flow", "flow", "peak", "peak", "flow", "calm"]
+ }
+}

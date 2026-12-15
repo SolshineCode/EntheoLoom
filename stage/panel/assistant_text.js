@@ -111,6 +111,10 @@ const TABLE = {
   copilot_next: () => 'Ask the co-pilot for another idea',
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
+  theme: (c) => ({ plan: 'Make a storyboard for the theme ' + q(c.theme) + (c.chapters ? ' in ' + num(c.chapters) + ' chapters' : '') + (c.planner === 'model' ? ', asking the local model' : ''),
+    start: 'Start the theme show: put its chapters into empty cells and let the Full show play them', stop: 'Stop the theme show', skip: c.by === -1 ? 'Go back one chapter of the theme show' : 'Go on to the next chapter of the theme show',
+    hold: c.on === false ? 'Let the theme show move on again' : 'Hold the theme show on this chapter', reorder: 'Play the chapters of the theme show in another order',
+    record: 'Record a video of the theme show, ' + num(c.seconds) + ' seconds long, with its credits beside it' }[c.op] || 'Change the theme show'),
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : ' follow the launch unit of the whole show'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),

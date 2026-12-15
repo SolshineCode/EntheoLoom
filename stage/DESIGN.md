@@ -3046,3 +3046,244 @@ this machine show; one take recorded while the machine was busy had 134 and was 
 
 Open: anchors for whole figures (the scale clamp); more than three points; the automatic way looks at morph chains
 only, not at models that merely follow each other on a layer (place those with the batch command or the sheet).
+
+
+## Theme show (`stage/themeshow.py`, `stage/themedesk.py`, built 2026-12-15)
+
+The user asked: can I tell the local agent that runs the show to produce a show on a stated theme, such as "Human
+Evolution", and have it produce the show to that theme, or a recorded music video with that theme and story?
+
+**The answer before this section: no.** The Full show took a style and a few favoured words from an AI's direction,
+and only while its `ai` switch was on; nothing made a show *to* a theme, nothing told a story in an order, and a 3D
+model had no words at all (the models folder was listed by file name; a model's `<name>.json` was never read). This
+section adds it. The command is `"theme"`.
+
+**The pieces** (`stage/themeshow.py`, pure Python: no GL, no thread, no model call of its own):
+
+| piece | what it does |
+|---|---|
+| `clean_brief` | what was asked for: `{theme (up to 80 characters), chapters 3..8 (5), chapter_bars 8, 16, 32 or 64 (16), advance "bars" or "energy", seed}` |
+| `index(library, models)` | what there is to show, by id: the library's clips (tags and name) and the 3D models (file name, and from `<name>.json` beside the `.glb`: `title`, `tags`, `themes`, `source`, `license`, `commercial`). Missing clips are left out |
+| `plan_rules` | the storyboard by rule, from data. The same brief, library and seed give the same plan |
+| `plan_with(chooser, ...)` | the storyboard with a small model's help. The model is only ever asked to pick ONE entry of a short numbered list |
+| `clean_plan` | checks a whole plan, whoever wrote it (a planner, an agent, a hand in the panel) |
+| `build(plan, grid)` | the placing commands that put the chapters into EMPTY cells |
+| `ThemeRun` | the chapter clock while the Full show plays the plan: skip, hold, reorder |
+| `credits(plan, index)` | the credit lines of what is shown, with each licence |
+
+**The data** is `stage/themes.json` (plain lower-case words, hand-editable, nothing in it is code): `related` maps a
+theme word to the tag words that belong to it (`evolution` to `fossil`, `skull`, `ape`, `human`, `face`, ...);
+`sequence` gives, for a theme word that tells a story, the order its words come in (for `evolution`: fossils and
+bones, animals and apes, skulls, ancestors, then the human face and the portrait); `arcs` gives the style of each
+chapter for a show of 3 to 8 chapters (`calm, flow, peak, flow, calm` for five). A theme's words are looked up as they
+are: there is no pattern matching and no classifier in this feature. Words come from splitting text at anything that
+is not a letter or a digit.
+
+**The rule planner.** The theme's own words count double, related words once; everything with a score above zero is
+"on the theme". Of the models and of the clips that are on the theme, the best-scoring ones (as many as there are
+chapters) are put in the story's order: by the `sequence` where it knows a word (a thing stands where the LATEST of
+its words stands, so a skull that is also tagged `animal` goes with the skulls), else best first. They are spread
+over the chapters: one 3D model in front and one clip behind per chapter; with fewer things than chapters a thing is
+held for a stretch of chapters. A chapter that would be empty takes a clip that is not on the theme, marked `filler`,
+and the plan's `notes` and counts (`matched`, `fillers`) say so; a model alone on black is preferred to a stray clip
+behind it. When nothing at all carries a word of the theme the plan is made of what there is and its first note says
+that the chapters are not on the theme. With an empty library and no models, planning fails with "nothing to show".
+
+**A small model only picks from lists.** `plan_with` asks three kinds of question, each with a short numbered list
+to pick ONE entry from: (1) which of these words of the library fits the theme (the library's 120 most used words in
+pages of 30, plus "none of these"; every page twice, up to 6 words; words the theme already has, its own and the
+data's, are not asked about); (2) for each word it picked, does it belong to the theme, yes or no; (3) only when the
+data has no story order for the theme, which of its words comes first, and next. At most 20 questions. Its words are
+ADDED to the data's at half the weight of a data word: where the data knows a theme the data leads (its things and
+its story order stay), and the model fills in what the data does not know. An answer that is not the index of an
+entry (text, a number out of range, a command, nothing) is ignored; with no usable word the rule planner's plan is
+returned and its first note says "the model picked nothing usable". The model never writes a plan, an id or a
+command. In the engine the chooser is the co-pilot's local model
+(`LocalPicker.pick_one`, blocking, on a thread of its own, the processor only, standing aside while the show
+struggles, 90 s in all, then the rules finish).
+
+**A plan** is `{version, theme, planner: rules | model | agent | hand, seed, advance, words, chapters: [{title,
+style, tags, bars, items: [{id, kind: clip | model, role, filler?}]}], matched, fillers, notes}`. `clean_plan` refuses
+an id that is not in the index (so not a path either), a style or a length that is not allowed, a chapter that shows
+nothing, more than one 3D model in a chapter (the next chapter's model is what it morphs into) and more than 3
+things in a chapter. Keys it does not know are dropped: a plan holds no commands.
+
+**Into the grid.** `build` writes only empty cells of the current deck: the clip on the lowest layer the Full show
+may use and that shows, the 3D model on the next one up, one column per chapter (the first column that is empty on
+the layers the chapter needs). A chapter whose things already lie in a column uses that column, so starting twice
+places nothing twice. With one usable layer a chapter shows its model or its clip, not both; with too few empty
+columns the chapters that fit are played and a note says how many. No column at all: the command fails ("no room in
+the grid").
+
+**The Full show plays it** (`ShowPilot.set_theme({style, tags, columns, title})`). While a chapter is set, the pilot
+chooses its scenes among the chapter's columns only and launches them whole, in the chapter's style, favouring its
+words; it puts nothing from the library into the grid; a chapter with other columns than the last is brought on the
+next bar line. This does not need the `ai` switch: the theme is the operator's own direction. Because a 3D model then
+follows a 3D model on the same layer, the change is a 3D morph (the Full show's existing rule), and models with
+anchors meet eye to eye. `ThemeRun` gives a chapter's direction one bar BEFORE its line, because the Full show cues
+during the last bar before it launches. With `advance: "energy"` a drop moves on once half the chapter has played,
+and without a drop the chapter ends after twice its length. The story waits while the Full show is off or paused
+(bars spent waiting do not count). After the last chapter it stays on (or begins again with `loop`).
+
+In the engine (`Engine._cmd_theme`, `_theme_frame`): the Full show is switched on only once the chapters lie in the
+grid, with the first chapter already set, so it never plays something else first. The 32-bar hold of a newly playing
+model (`flightpilot.HOLD_BARS`) gives way while a theme show runs: a model is held for its chapter. A hand that is
+flying keeps its layer exactly as before (`_flight_frame`), so the hand-flown model stays on through a chapter
+change, and the flight pilot flies each chapter's model as it does any other. A show load ends the run and keeps the
+plan. `theme` is in `PILOT_NOT_OPERATOR`: it is not the operator taking the controls.
+
+**The command** `theme` (one `op` each):
+
+| op | fields | what happens |
+|---|---|---|
+| `plan` | `theme`, `chapters?`, `chapter_bars?`, `advance?`, `seed?`, `planner?: rules \| model` | makes the storyboard off the render thread (the library is read on the file worker). Nothing on the output changes |
+| `set` | `plan` | a whole storyboard, checked by `clean_plan`; marked `agent` when an AI sent it, else `hand` |
+| `start` | `loop?` | places the chapters, switches the Full show on |
+| `stop` | | ends the theme show; the Full show goes on with the whole grid, the cells stay |
+| `skip` | `by?: 1 \| -1` | the next (or the previous) chapter, on the next bar line |
+| `hold` | `on` | stay on this chapter until released |
+| `reorder` | `order` | the chapters' numbers in the order to play them; the one that is on stays on |
+| `record` | `seconds` (10..1800), `music?` | see below |
+
+The live packet's `theme` is `{busy, error, plan, run, notes, model, rev}`; `run` is `{theme, chapter, of, title,
+order, hold, done, bars_left, columns, bars, titles, loop, recording}`; `model` says whether a local model is
+attached. A plan is not part of the show file. The session log gets `theme` lines (`planned`, `started`, `chapter`,
+`skip`, `hold`, `reorder`, `record`, `stopped`, `failed`) from the actor `{kind: showpilot, part: theme}`, and
+`tools/showlog.py --summary` counts them.
+
+**A themed video.** `record` fits the story to the length (every chapter gets the same number of bars, the largest
+of 8, 16, 32, 64 that still fits at the current tempo; too short for the shortest chapters is refused with "record
+longer, or plan fewer chapters"), starts the show from its first chapter, and sends the recorder `rec {op: start,
+seconds, credits}`. Both fields are new for every `rec start`: with `seconds` the take stops by itself, and
+`credits` (text lines) are written beside the video as `<name>.credits.txt`. The lines are the theme, each thing
+shown once with its source and licence, the music line when one was given, "Made with EntheoLoom.", and, when
+anything shown (or the music) is non-commercial, "Parts of this are licensed for non-commercial use only: so is this
+video."; things with no licence that is plainly a free one are counted ("check before you publish"). A licence is
+read conservatively (`commercial_ok`): non-commercial when the text says NC or non-commercial anywhere; free only
+when the whole text is a plain licence name (CC0, CC BY, CC BY-SA, Public Domain, with or without a version); a
+sentence such as "not CC0: keep private" is neither, is printed as it is, and is counted as unclear. A sidecar's
+own `"commercial": false` wins over the text. The recorder records what it records
+for any take (the output, with the sound setting it has): a themed recording opens no device of its own.
+
+**Who may do what.** The panel: everything (the Theme show sheet, opened from the Full show's popover: theme box,
+Make storyboard, the chapter list with title, style, length, Up, Down, Remove and Save changes, then Start, Loop,
+Stop, Previous, Next, Hold, and Record a video with its length and music credit). The Assistant may send `theme`
+with every op but `set`; a back end that only prepares NEXT (the local model) gets `plan` only, since every other op
+changes the output (`assistant.next_refusal`). An MCP agent has `stage_theme`: `state`, `plan` and `set` need no
+grant; `start`, `stop`, `skip`, `back`, `hold`, `release`, `reorder` and `record` need the stage's live flag. This is
+the one way an AI can start a recording (plain `rec` stays forbidden to the Assistant): the length is fixed and at
+most 30 minutes, it stops by itself, and it writes only into the recordings folder.
+
+**After review (2026-12-15): what the Assistant may not do.** The paragraph above is how it was first built; these
+rules replace it for the Assistant (the panel's own AI helper), and are what the code does now:
+
+- The Assistant can NOT record. `theme` op `record` is refused by `assistant.check_command` like `set` is (and like
+  plain `rec`): "a video is recorded in the Theme sheet (Record a video), not by the Assistant". Its manual line no
+  longer names `record` or `seconds`.
+- The Assistant starts a theme show only when the operator's own words ask for one: `assistant.asks_for_theme` (the
+  word "theme" in the request) guards `theme` op `start` in the answer loop (`theme_needs_ask`), as
+  `asks_for_showpilot` guards the Full show. (Second review, same day: the word alone let "change the colour theme"
+  and "make the theme darker" through. The request must now name the show itself: "theme show", "themed show" or "a
+  show on / about the theme ...". "start a theme show about oceans" passes; "what theme is this clip" does not, and
+  neither does "start a story show about oceans": say "theme show".) Planning is free (it shows nothing); stop, skip, hold and reorder only
+  steer a show that already runs.
+- An MCP agent's `stage_theme` is unchanged: `record` needs the stage's live grant, has a fixed length of 10 to 1800
+  s, and is now the ONLY way an AI can start a recording.
+- `theme record` is refused before the show is started when a take cannot begin (`Recorder.ready`): "a recording is
+  already running: stop it first", or "less than 500 MB free on the recordings drive".
+- Who sent a plan: a sender that named no source over HTTP (a script that holds the token) is logged as `by: "http"`
+  and a storyboard it sets is labelled `planner: "unknown"` ("by another program" in the sheet), not "panel" or
+  "hand". "hand" is only the panel, the keyboard or MIDI; with no sender at all the log says `by: "unknown"`.
+- `stage_theme` looks at the stage's theme state every 0.25 s (`THEME_POLL_S`) while it waits for a plan or a start.
+
+Tests: `test_stage_theme_agents.py` (the record refusal, `asks_for_theme`, the answer loop's guard, the unknown
+sender in the mock, the poll interval), `test_stage_theme_engine.py` (record refused while a take runs or the disk is
+low; `by: "http"`), `test_stage_themedesk.py` (the labels), `test_stage_recorder.py` (`ready`).
+
+**The chapter camera (2026-12-15).** In the first test take the models were seen from wherever their spin had them:
+backs of heads, skulls from above. Now a model that a theme start places is put still and turned to the camera,
+where its anchors say which way it faces: `anchors.facing(points, offset)` gives the model clip's own `turn`, `tilt`
+and `roll` that show the anchors' triangle face-on and upright (front as `anchors.front`, up from the mouth to the
+eyes), and `theme start` sets them and `speed` 0 on the cells it places (`ThemeDesk` returns them as `face`; the
+engine sends them after the placing commands, as the Full show's own). Chapters alternate face-on, 25 degrees to one
+side and 25 to the other (`FACE_OFFSETS` 0, 0.14, -0.14 half turns). While a theme show runs the flight pilot's orbit
+stays within 36 degrees of that (`FlightPilot.orbit_reach` = `THEME_ORBIT_REACH` 0.2; 1.0 again when the theme
+stops), so the camera's moves never show the back. A model WITHOUT anchors is left as it was (it spins): Stage does
+not know its front, and the start's notes say how many such models there are and where to place anchors. Cells that
+were already in the grid (the operator's, or an earlier start's) are not touched. Only as good as the anchors: in
+the take below the gibbon skull, whose anchors came from the geometry finder, sits visibly turned down and to the
+side. Tests: `test_stage_anchors.py` (facing, through the renderer's own `model_view`), `test_stage_themedesk.py`
+(the `face` commands and the note), `test_stage_theme_engine.py` (the real cells, the orbit reach),
+`test_stage_flightpilot.py` (`orbit_reach`).
+
+**Evidence for the takes** is in `docs/research/theme_show_take/` (no video, no scans): for each of the three takes
+the theme, recorder, Full show and flight lines of the session log, the recorder's own console lines, the driving
+script and its output, the credits file, and the two sound and picture checks with the scripts that made them. Take
+3 (after the camera change): 68 s, 2041 frames, 4 repeated frames, 0 dropped by the recorder, all 68 seconds of
+sound at one offset to the track, chapters at 14.5, 31.1 and 47.8 s.
+
+**Measured with the local model (LFM3-VL 2B, Q4_K_M, on the processor, 4 threads; 2026-12-15).**
+`tools/eval/themebench.py` plans three themes over one made-up library (30 clips, 15 models; what is on each theme
+was decided by hand before the first run and is in the script) in three ways. "On theme" is the share of the
+different things a 5-chapter plan shows that are on the theme; a plan can show 10 things.
+
+| theme | rules alone | the model picks words (as Stage uses it) | the model writes the whole plan, unaided |
+|---|---|---|---|
+| Human Evolution (the data has it, with a story order) | 9 of 9, story order right | 9 of 10, story order right | 5 of 8, no 3D model used |
+| Deep Ocean (the data has it) | 6 of 7 | 7 of 8 | 5 of 7, no 3D model used |
+| Desert caravan at dusk (not in the data; one tag matches) | 1 of 1 (one clip for all five chapters) | 3 of 6 | 5 of 9, no 3D model used |
+
+What this says, plainly. The rules are the better planner wherever the data knows the theme, and the model did not
+improve on them there (it added one thing that is off the theme to Human Evolution). For the theme the data does not
+know, the model found more (3 things on the theme against 1) but half of what its plan shows is off the theme: the
+six words it picked were "camel", "dunes", "light", "savanna", "field" and "forest". For Human Evolution, where the
+fitting words were already the data's and so not offered, it still picked six ("geometry", "dawn", "light", "robot",
+"deep", "dark"): it never answered "none of these". And it said yes to all 18 words when asked to confirm them, so
+the confirmation step filtered nothing with this model. Unaided, it wrote a
+storyboard that passed the plan check 3 times of 3, but never used a 3D model and showed between 56% and 71% on the
+theme. A planning call took 40 to 50 s for 12 to 17 questions (median 2.2 to 2.8 s a question); the unaided plan 27
+to 31 s. So: "by rule" is the default, "ask the local model" is worth trying only for a theme Stage has no words
+for, and its storyboard should be read (the sheet marks nothing as wrong: a human or a larger agent has to look).
+
+The first design let the model's picks REPLACE the data's words and showed it only the first 40 words of the library
+by alphabet. Measured the same way it gave 5 of 7 (story order half right), 3 of 6 and 3 of 6: worse than the rules
+on both themes the data knows. That is why the picks now add at half weight and the words are asked about in pages.
+Both runs are kept: `docs/research/local_model_eval/themebench_first_design.log` and `themebench.log` (with the
+`.json` beside each). One run each, one model, one library, labels by one person: small numbers, read them as such.
+
+**By hand.** The sheet's chapter rows carry two pickers (`theme.chapter_model`, `theme.chapter_clip`) filled from
+`/api/models` and `/api/library?limit=200&order=name`, and "Add a chapter": a person can put any model and any clip
+into a chapter whatever the tags say, and the plan goes through `clean_plan` like any other (`theme set`). A chapter
+with nothing in it cannot be saved (the button is disabled; `clean_plan` would drop it).
+
+**A test take (2026-12-15, GTX 1650 Ti, 1280x720, 30 fps, silent feed).** Theme "Human Evolution", 4 chapters of 8
+bars, a scratch library of 8 clips and 6 Smithsonian Open Access scans (CC0) whose `.json` files were given `tags`
+for the test (as downloaded they have a title and a licence but no tags: "Abraham Lincoln" and "Pongo pygmaeus"
+carry no word of the theme, so without tags the rule planner finds neither). The rule planner put orangutan skull,
+gibbon skull, bust, life mask in that order with 8 of 8 things on the theme; the show was played through once by
+hand (Start, Next, Next, Next), then "Record a video" for 68 s. Result: 68.03 s, 2041 frames, 5 repeated frames, 0
+frames dropped by the recorder, every second of the sound at the same offset to the track (no dropout), chapters
+changed at 14.6, 31.3 and 47.4 s (8 bars at 116.65 BPM are 16.5 s), credits file written with the music line and the
+non-commercial sentence (the music was CC BY-NC-SA). A first take showed one chapter for all 68 s: the driving
+script sent a tempo resync after the take began, which is a hand on the controls, so the Full show paused and the
+story waited. That is the handover rule working, and it is why the walkthrough says hands off during a take. The
+video and the scans are not in the repository.
+
+**What it does not do (open).** A themed recording does not load the chapters' models ahead: the first time a model
+is shown it is loaded then (play it through once first). A hand on the controls during a take pauses the story for
+the rest of the take unless the Full show is resumed. It knows words only: tags, names and what a model's `<name>.json` says. A model with
+no sidecar tags is found by its file name and title alone, and no picture is looked at. `themes.json` knows 23
+theme words; any other theme works only through its own words matching tags (or through a model's picks). Library
+clips carry no licence field, so every clip in a credits file counts as having no clear licence. The credits are a text
+file beside the video, not burned into the picture. Chapters go into the current deck only and each needs an empty
+column. The live packet carries the whole plan (up to 8 chapters). A new plan replaces the one in the sheet, also a
+hand-made one (the show that runs keeps its own). Model planning and the co-pilot's local model share one model:
+while one asks, the other gets no answer.
+
+Tests: `tests/stage/test_stage_themeshow.py` (the planners, the checks, build, the clock, credits),
+`test_stage_showpilot_theme.py` (the Full show under a chapter's direction, end to end through the clock),
+`test_stage_themedesk.py` (the command's state), `test_stage_theme_engine.py` (the real engine: sidecars, the grid,
+chapters in order as 3D morphs, the hold giving way, record, the session log), `test_stage_theme_agents.py` (the
+Assistant, the mock, `stage_theme` and its grants), `test_stage_theme_panel.py` (the sheet in a browser),
+`test_stage_recorder.py` (a take of a fixed length and its credits file), `test_stage_localmodel.py` (`pick_one`),
+`test_stage_themeshow.py::test_the_benchmark_s_rule_numbers_are_what_the_design_says` (the "rules alone" column).

@@ -217,3 +217,21 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .anchor-side p { margin: 0; }
 .anchor-row { text-align: left; min-height: 36px; }
 .anchor-status { font-weight: 600; }
+
+/* Theme show sheet (theme.js) */
+.theme-sheet { width: min(980px, 100%); }
+.theme-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.theme-brief, .theme-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.theme-name { flex: 1 1 220px; min-width: 160px; }
+.theme-music { flex: 1 1 240px; min-width: 160px; }
+.theme-secs { width: 84px; }
+.theme-status { font-weight: 600; margin: 0; }
+.theme-notes { margin: 0; }
+.theme-h { margin: 6px 0 0; font-size: 13px; }
+.theme-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.theme-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.theme-row.on { border-color: var(--accent, #f0a030); }
+.theme-n { width: 1.4em; text-align: right; font-weight: 600; }
+.theme-title { flex: 1 1 180px; min-width: 120px; }
+.theme-items { flex: 2 1 220px; min-width: 120px; }
+.theme-pick { flex: 1 1 150px; min-width: 110px; max-width: 240px; }

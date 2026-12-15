@@ -179,6 +179,31 @@ def clean_direction(d):
     return out or None
 
 
+THEME_COLUMNS = 8              # columns one chapter of a theme may name
+
+
+def clean_theme(d):
+    """A theme chapter's direction (stage.themeshow.ThemeRun), `{style?, tags?: [words], columns?: [column numbers],
+    title?, chapter?, of?}`, cleaned; None when it has no style, no words and no columns."""
+    if not isinstance(d, dict):
+        return None
+    out = clean_direction(dict(style=d.get("style"), tags=d.get("tags"))) or {}
+    cols = []
+    for c in (d.get("columns") if isinstance(d.get("columns"), (list, tuple)) else ()):
+        if isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= MAX_LAYER_INDEX and c not in cols:
+            cols.append(c)
+    if cols:
+        out["columns"] = cols[:THEME_COLUMNS]
+    if not out:
+        return None
+    if isinstance(d.get("title"), str) and d["title"].strip():
+        out["title"] = " ".join("".join(ch if ch.isprintable() else " " for ch in d["title"]).split())[:48]
+    for k in ("chapter", "of"):
+        if isinstance(d.get(k), int) and not isinstance(d.get(k), bool) and 0 <= d[k] <= 64:
+            out[k] = d[k]
+    return out
+
+
 # ---------------------------------------------------------------- clips: energy and coherence from tags and palette
 
 def _words(tags):
@@ -367,6 +392,8 @@ class ShowPilot:
         self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
         self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
         self.morph = True                          # may a 3D model re-form into the next one (a 3D morph, not a fade)?
+        self.theme = None                          # a theme show's chapter (set_theme): its columns, style and words
+        self._theme_due, self._theme_note = False, ""
         self._grid_now = ({}, {})                  # (layer -> playing column, (layer, column) -> clip info) of the last look
         self.energy = EnergyModel()
         self.reason = "off"
@@ -429,8 +456,20 @@ class ShowPilot:
         self.on, self.paused, self.reason = False, False, why
 
     def effective_style(self):
+        if self.theme and self.theme.get("style"):
+            return self.theme["style"]                              # a theme's chapter says its own style
         d = self._direction
         return d["style"] if (self.ai and d and d.get("style") in STYLES) else self.style
+
+    def set_theme(self, d):
+        """A theme show's chapter (see `clean_theme`), or None for no theme. While one is set the pilot chooses its
+        scenes among the chapter's columns only (whole columns), in the chapter's style, favouring its words, and puts
+        nothing from the library into the grid. A chapter with other columns than the last is brought on the next bar
+        line. It does not need the `ai` switch: the theme is the operator's own direction."""
+        d = clean_theme(d)
+        if (d or {}).get("columns") != (self.theme or {}).get("columns"):
+            self._theme_due = d is not None
+        self.theme = d
 
     # ---------------------------------------------------------------- AI hook
     def wants_direction(self):
@@ -515,6 +554,10 @@ class ShowPilot:
             if self.quiet:
                 nxt += (QUIET_SLOW - 1) * self.scene_bars
             self._next_change = nxt
+        if self._theme_due and self._emitted_for != self._next_change:
+            self._theme_due = False                                 # a theme's next chapter: on the next bar line
+            if self._next_change - bar > 1:
+                self._next_change = bar + 1
         young = self._scene_bar is not None and bar + 1 - self._scene_bar < MIN_SCENE_BARS
         if ev and ev["drop"] and self._next_change - bar > 1 and self._emitted_for != self._next_change and not young:
             self._next_change, self._drop_pending = bar + 1, True   # (a scene that has only just come is not cut)
@@ -644,6 +687,18 @@ class ShowPilot:
         if calm:
             target = _clamp(target - VOCAL_CALM)
         fav = set(self._direction.get("tags", []) + self._direction.get("mood", [])) if (self.ai and self._direction) else set()
+        theme, chapter, self._theme_note = self.theme, None, ""
+        if theme:
+            fav |= set(theme.get("tags", ()))
+            place = False                                            # a theme show's grid is built from its plan
+            if theme.get("columns"):
+                chapter = sorted({c for (_, c) in cells} & set(theme["columns"]))
+                name = f'"{theme["title"]}"' if theme.get("title") else "this chapter"
+                if chapter:
+                    cells = {k: v for k, v in cells.items() if k[1] in chapter}
+                    self._theme_note = f". Theme: {name}"
+                else:
+                    self._theme_note = f". Theme: {name}: the chapter's column is empty, so it plays the whole grid"
         playing = {}
         for k, col in (s.get("playing") or {}).items():
             try:
@@ -665,7 +720,7 @@ class ShowPilot:
             self.reason = "nothing to play: put clips in the grid, or in the library"
             return [], placed_cmd
         cands = []
-        if len(prepared) >= 2:
+        if len(prepared) >= 2 or chapter:
             for c in prepared:
                 sc = [(l, c) for l in allowed if (l, c) in cells]
                 cands.append((("col", c), sc))
@@ -775,7 +830,7 @@ class ShowPilot:
         best = choices[0]
         key = best["key"]
         if best["playing"]:                                         # the one usable choice: never restart what already plays
-            self.reason = f"holding {best['where']}: it is the only choice and it already plays"
+            self.reason = f"holding {best['where']}: it is the only choice and it already plays" + self._theme_note
             return out
         style = self.effective_style()
         current, lib = self._ctx
@@ -787,6 +842,7 @@ class ShowPilot:
         self.shown(key)
         self._scenes += 1
         self.reason = ("drop: " if drop else "") + f"scene {self._scenes} ({style}{', vocals' if (self.vocal and not drop) else ''}): {best['where']}"
+        self.reason += self._theme_note
         if self.quiet:
             self.reason += f". No sound: slow changes (every {self.scene_bars * QUIET_SLOW} bars)"
         if self.ai and not self._dir_pending and (self._scenes - 1) % AI_EVERY == 0:

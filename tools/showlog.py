@@ -135,6 +135,14 @@ def summarise(rows):
                       stood_aside=sum(1 for r in loc if r.get("what") == "aside"), looks=sum(1 for r in loc if r.get("what") == "look"),
                       mean_latency_s=round(sum(lat) / len(lat), 3) if lat else None,
                       models=sorted({r["model"] for r in loc if isinstance(r.get("model"), str)}))
+    th = [r for r in rows if r["kind"] == "theme"]
+    planned = [r for r in th if r.get("what") == "planned"]
+    s["theme"] = dict(planned=len(planned), started=sum(1 for r in th if r.get("what") == "started"),
+                      chapters=sum(1 for r in th if r.get("what") == "chapter"), recorded=sum(1 for r in th if r.get("what") == "record"),
+                      failed=sum(1 for r in th if r.get("what") == "failed"),
+                      by_planner={k: sum(1 for r in planned if r.get("planner") == k) for k in sorted({r.get("planner") for r in planned if isinstance(r.get("planner"), str)})},
+                      model_asked=sum(int(r.get("asked") or 0) for r in planned), model_used=sum(int(r.get("used") or 0) for r in planned),
+                      fillers=sum(int(r.get("fillers") or 0) for r in planned))
     recs = []
     for r in rows:
         if r["kind"] == "rec" and r.get("what") == "start":
@@ -184,6 +192,11 @@ def format_summary(s):
         lat = f"mean {lo['mean_latency_s']} s" if lo["mean_latency_s"] is not None else "no latency"
         out.append(f"local model: {lo['picks']} picks ({lat}), {lo['no_pick']} without a pick, stood aside {lo['stood_aside']}, "
                    f"looked {lo['looks']}; {', '.join(lo['models']) or '?'}")
+    t = s.get("theme") or {}
+    if t.get("planned") or t.get("started") or t.get("failed"):
+        out.append(f"theme show: {t['planned']} storyboards (" + (", ".join(f"{k} x{v}" for k, v in t["by_planner"].items()) or "none")
+                   + f"; {t['fillers']} fillers; the local model was asked {t['model_asked']} times and {t['model_used']} answers were usable), "
+                   f"started {t['started']} times, {t['chapters']} chapters played, {t['recorded']} recorded, {t['failed']} plans failed")
     for r in s["recordings"]:
         out.append(f"recording: {r['file']}" + (f" ({r['seconds']} s)" if r["seconds"] is not None else " (no stop line)"))
     return "\n".join(out)
