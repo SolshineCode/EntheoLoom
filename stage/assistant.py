@@ -164,6 +164,7 @@ COMMANDS = {
     "tl_undo": _e("timeline", "undo the last timeline edit"), "tl_redo": _e("timeline", "redo the last timeline edit"),
     "tl_rec": _e("timeline", "arm recording", "on", allow=False, why="the assistant does not record arrangements"),
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
+    "bake": _e("files", "offline scene baking and Lean Pack bundling", "op", allow=False, why="the assistant does not start offline bakes or pack builds"),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",

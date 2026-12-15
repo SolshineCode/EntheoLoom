@@ -17,11 +17,15 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from stage import meshes
+from stage.lean.budgets import (
+    DEFAULT_MAX_TEXTURE_PX,
+    DEFAULT_MAX_TRIANGLES,
+    clamp_texture_size,
+    decimate_arrays,
+    decimate_mesh,
+)
 
-DEFAULT_MAX_TRIANGLES = 50_000
-DEFAULT_MAX_TEXTURE_PX = 1024
 _MAGIC, _JSON, _BIN = 0x46546C67, 0x4E4F534A, 0x004E4942
-_MAX_GRID = 512
 
 
 @dataclass(frozen=True)
@@ -57,172 +61,8 @@ def _check_budgets(max_triangles: int, max_texture_px: int) -> Tuple[int, int]:
     return max_triangles, max_texture_px
 
 
-def _cluster_triangles(pos3: np.ndarray, grid: int, lo: np.ndarray, scale: float):
-    """Assign each triangle corner in `pos3` (N, 3, 3) to an isotropic 3D grid cell and return surviving triangle
-    indices, their cluster IDs (K, 3), and cluster centroids (C, 3). Degenerate and duplicate cluster triangles are
-    dropped, keeping the largest-area original triangle per unique cluster triple."""
-    n = len(pos3)
-    if n == 0:
-        return np.empty(0, dtype=np.int64), np.empty((0, 3), dtype=np.int64), np.empty((0, 3), dtype=np.float64)
-    flat = pos3.reshape(-1, 3)
-    cell = np.floor((flat - lo) / scale * grid).astype(np.int64)
-    cell = np.clip(cell, 0, grid - 1)
-    g1 = grid
-    cid_flat = (cell[:, 0] * g1 + cell[:, 1]) * g1 + cell[:, 2]
-
-    # Map sparse cell keys to compact 0..C-1 cluster indices
-    uniq_keys, inv = np.unique(cid_flat, return_inverse=True)
-    num_c = len(uniq_keys)
-    counts = np.bincount(inv, minlength=num_c).astype(np.float64)
-    centroids = np.empty((num_c, 3), dtype=np.float64)
-    for ax in range(3):
-        centroids[:, ax] = np.bincount(inv, weights=flat[:, ax], minlength=num_c) / counts
-
-    tri_c = inv.reshape(n, 3)
-    non_deg = (tri_c[:, 0] != tri_c[:, 1]) & (tri_c[:, 1] != tri_c[:, 2]) & (tri_c[:, 0] != tri_c[:, 2])
-    cand_idx = np.nonzero(non_deg)[0]
-    if len(cand_idx) == 0:
-        return cand_idx, np.empty((0, 3), dtype=np.int64), centroids
-
-    # Keep the largest original triangle when multiple triangles collapse to the same 3 clusters
-    cand_pos = pos3[cand_idx]
-    areas = 0.5 * np.linalg.norm(
-        np.cross(cand_pos[:, 1] - cand_pos[:, 0], cand_pos[:, 2] - cand_pos[:, 0]), axis=1
-    )
-    order = np.argsort(-areas, kind="stable")
-    cand_idx = cand_idx[order]
-    cand_c = tri_c[cand_idx]
-
-    sorted_c = np.sort(cand_c, axis=1)
-    _, first = np.unique(sorted_c, axis=0, return_index=True)
-    first.sort()
-    keep_idx = cand_idx[first]
-    keep_c = cand_c[first]
-
-    # Drop triangles whose centroids became collinear
-    cp = centroids[keep_c]
-    fn = np.cross(cp[:, 1] - cp[:, 0], cp[:, 2] - cp[:, 0])
-    good = np.linalg.norm(fn, axis=1) > 1e-12
-    return keep_idx[good], keep_c[good], centroids
-
-
-def _decimate_arrays(
-    positions: np.ndarray,
-    normals: Optional[np.ndarray],
-    colors: Optional[np.ndarray],
-    uvs: Optional[np.ndarray],
-    glows: Optional[np.ndarray],
-    max_triangles: int,
-):
-    """Core pure-numpy triangle decimation on flat triangle-corner arrays of shape (T*3, ...)."""
-    pos = np.asarray(positions, dtype=np.float64).reshape(-1, 3, 3)
-    n_tris = len(pos)
-    if n_tris <= max_triangles:
-        return (
-            pos.reshape(-1, 3).astype(np.float32),
-            None if normals is None else np.asarray(normals, dtype=np.float32),
-            None if colors is None else np.asarray(colors, dtype=np.float32),
-            None if uvs is None else np.asarray(uvs, dtype=np.float32),
-            None if glows is None else np.asarray(glows, dtype=np.float32),
-            n_tris,
-        )
-
-    flat = pos.reshape(-1, 3)
-    lo = flat.min(axis=0)
-    hi = flat.max(axis=0)
-    scale = float(max((hi - lo).max(), 1e-9))
-
-    # Binary search highest grid resolution G in [2, _MAX_GRID] that yields <= max_triangles
-    best = None
-    g_lo, g_hi = 2, _MAX_GRID
-    while g_lo <= g_hi:
-        g_mid = (g_lo + g_hi) // 2
-        keep_idx, keep_c, centroids = _cluster_triangles(pos, g_mid, lo, scale)
-        count = len(keep_idx)
-        if count <= max_triangles:
-            if count > 0:
-                best = (keep_idx, keep_c, centroids)
-            g_lo = g_mid + 1
-        else:
-            g_hi = g_mid - 1
-
-    if best is None:
-        # Either even G=2 exceeded max_triangles (very small budget) or every G<=_MAX_GRID collapsed everything
-        keep_idx, keep_c, centroids = _cluster_triangles(pos, 2, lo, scale)
-        if len(keep_idx) == 0:
-            # Extremely tiny or flat degenerate input: keep largest original triangles directly
-            areas = 0.5 * np.linalg.norm(np.cross(pos[:, 1] - pos[:, 0], pos[:, 2] - pos[:, 0]), axis=1)
-            take = np.argsort(-areas, kind="stable")[:max_triangles]
-            out_pos = pos[take].reshape(-1, 3).astype(np.float32)
-            out_nrm = _recompute_normals(out_pos, None if normals is None else normals.reshape(-1, 3, 3)[take])
-            out_col = None if colors is None else colors.reshape(-1, 3, 3)[take].reshape(-1, 3).astype(np.float32)
-            out_uv = None if uvs is None else uvs.reshape(-1, 3, 2)[take].reshape(-1, 2).astype(np.float32)
-            out_glow = None if glows is None else glows.reshape(-1, 3, 3)[take].reshape(-1, 3).astype(np.float32)
-            return out_pos, out_nrm, out_col, out_uv, out_glow, len(take)
-        if len(keep_idx) > max_triangles:
-            keep_idx = keep_idx[:max_triangles]
-            keep_c = keep_c[:max_triangles]
-        best = (keep_idx, keep_c, centroids)
-
-    keep_idx, keep_c, centroids = best
-    new_pos3 = centroids[keep_c]  # (K, 3, 3)
-    new_pos = new_pos3.reshape(-1, 3).astype(np.float32)
-
-    # Preserve original corner normals averaged per cluster when available, falling back to face normals
-    out_nrm = None
-    if normals is not None:
-        orig_n3 = np.asarray(normals, dtype=np.float64).reshape(-1, 3, 3)[keep_idx]
-        num_c = len(centroids)
-        c_flat = keep_c.reshape(-1)
-        n_flat = orig_n3.reshape(-1, 3)
-        c_nrm = np.empty((num_c, 3), dtype=np.float64)
-        for ax in range(3):
-            c_nrm[:, ax] = np.bincount(c_flat, weights=n_flat[:, ax], minlength=num_c)
-        n_len = np.linalg.norm(c_nrm, axis=1, keepdims=True)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            c_nrm = c_nrm / np.maximum(n_len, 1e-30)
-        cand_n = c_nrm[keep_c]
-        out_nrm = _recompute_normals(new_pos, cand_n)
-    else:
-        out_nrm = _recompute_normals(new_pos, None)
-
-    out_col = None if colors is None else np.asarray(colors, dtype=np.float32).reshape(-1, 3, 3)[keep_idx].reshape(-1, 3)
-    out_uv = None if uvs is None else np.asarray(uvs, dtype=np.float32).reshape(-1, 3, 2)[keep_idx].reshape(-1, 2)
-    out_glow = None if glows is None else np.asarray(glows, dtype=np.float32).reshape(-1, 3, 3)[keep_idx].reshape(-1, 3)
-    return new_pos, out_nrm, out_col, out_uv, out_glow, len(keep_idx)
-
-
-def _recompute_normals(pos_flat: np.ndarray, candidate_n3: Optional[np.ndarray]) -> np.ndarray:
-    """Compute valid unit normals for flat triangles (T*3, 3), using `candidate_n3` where finite and non-zero."""
-    t = np.asarray(pos_flat, dtype=np.float64).reshape(-1, 3, 3)
-    fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    ln = np.linalg.norm(fn, axis=1, keepdims=True)
-    fn = np.where(ln > 1e-20, fn / np.maximum(ln, 1e-30), np.array([0.0, 0.0, 1.0]))
-    out = np.repeat(fn, 3, axis=0)
-    if candidate_n3 is not None:
-        cn = np.asarray(candidate_n3, dtype=np.float64).reshape(-1, 3)
-        cl = np.linalg.norm(cn, axis=1, keepdims=True)
-        good = np.isfinite(cn).all(axis=1) & (cl[:, 0] > 1e-6)
-        # Ensure cluster normal points in the same hemisphere as the face normal
-        dot = np.einsum("ij,ij->i", cn, out)
-        good &= dot > 0.0
-        out[good] = cn[good] / cl[good]
-    return out.astype(np.float32)
-
-
-def decimate_mesh(mesh: meshes.Mesh, max_triangles: int = DEFAULT_MAX_TRIANGLES) -> meshes.Mesh:
-    """Reduce an in-memory `stage.meshes.Mesh` to at most `max_triangles` triangles, keeping UVs and glows."""
-    _check_budgets(max_triangles, 1)
-    if mesh.triangles <= max_triangles:
-        return mesh
-    pos, nrm, col, uv, glow, count = _decimate_arrays(
-        mesh.positions, mesh.normals, mesh.colors, mesh.uvs, mesh.glows, max_triangles
-    )
-    return meshes.Mesh(pos, nrm, col, count, uv, glow)
-
-
 def _resize_image_bytes(raw: bytes, mime: str, max_px: int) -> Tuple[bytes, bool]:
-    """Downscale PNG/JPEG/WebP bytes so max(w, h) <= max_px, preserving aspect ratio. Returns (bytes, resized)."""
+    """Downscale PNG/JPEG/WebP bytes so max(w, h) <= max_px using stage.lean.budgets.clamp_texture_size."""
     try:
         from PIL import Image
     except ImportError:
@@ -232,9 +72,7 @@ def _resize_image_bytes(raw: bytes, mime: str, max_px: int) -> Tuple[bytes, bool
         w, h = img.size
         if max(w, h) <= max_px:
             return raw, False
-        scale = max_px / float(max(w, h))
-        nw = max(1, int(round(w * scale)))
-        nh = max(1, int(round(h * scale)))
+        nw, nh = (1, 1) if max_px <= 1 else clamp_texture_size(w, h, max_px)
         resized = img.resize((nw, nh), Image.LANCZOS)
         fmt_map = {"image/png": "PNG", "image/jpeg": "JPEG", "image/jpg": "JPEG", "image/webp": "WEBP"}
         fmt = fmt_map.get((mime or "").lower(), img.format or "PNG")
@@ -488,7 +326,7 @@ def decimate_glb(
                 axis=0,
             )
 
-        d_pos, d_nrm, _, d_uv, _, count = _decimate_arrays(pos_cat, nrm_cat, None, uv_cat, None, budget)
+        d_pos, d_nrm, _, d_uv, _, count = decimate_arrays(pos_cat, nrm_cat, None, uv_cat, None, budget)
         if count == 0:
             continue
         final_tris += count

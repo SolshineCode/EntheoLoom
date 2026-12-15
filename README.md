@@ -242,6 +242,8 @@ run takes about 20 minutes):
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
 | `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
+| `entheoloom bake ...` | Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips (`model`, `fly`, `morph`, `chapter`, `decimate`, `status`, `verify-pack`). |
+| `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. |
 | `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
 | `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
@@ -270,6 +272,28 @@ runs per state folder: a second `entheoloom` says so and stops. When something d
   network resources.
 - **Every contract is written down** in [`stage/DESIGN.md`](stage/DESIGN.md), [`loopkit/FORMAT.md`](loopkit/FORMAT.md)
   and [`studio/DESIGN.md`](studio/DESIGN.md).
+
+## Lean Mode (low-power & headless projector setups)
+
+For tiny laptops or tablets with weak integrated graphics (such as a Dell Venue 11 Pro 7130 with Intel HD 4200 and
+4 GB RAM), **Lean Mode** runs Stage headless directly to the projector while you control the show from a smartphone
+browser over Wi-Fi or a phone hotspot:
+
+- **Profiles, budgets & capability gate (`--lean on|off|auto`, `--lean-preset venue11`, `--fps-cap 30`):** caps
+  resolution (`854x480`), frame rate, VRAM cache (`224 MB`), model triangles (`50,000`, auto-decimated in pure NumPy),
+  and working buffer format (`RGBA8`), switches off unused subsystems and strictly blocks microphones/webcams, keeps
+  the output flash limiter untouched, and degrades or routes heavy scenes/effects to pre-baked loops. Lean OFF leaves
+  standard behaviour unchanged.
+- **Headless launch & phone panel (`--headless`, `--qr-overlay`):** binds the LAN control panel (`--host 0.0.0.0`,
+  `--no-browser`), displays a scannable pairing QR code with token rotation, and serves a mobile-first phone UI
+  (`/?phone=1`) showing live controls, Fly pads, and the Lean capability gate.
+- **Offline baking & Lean Pack (`entheoloom bake`, `entheoloom pack`):** bakes heavy 3D models, fly-through worlds,
+  morphs, and show chapters into 480p Hap/H.264 loops and packages them with decimated models, credits sidecars, and
+  SHA-256 checksums.
+
+See **[docs/LEAN_MODE.md](docs/LEAN_MODE.md)** for the complete setup guide, commands, and feature matrix (note:
+real Dell Venue 11 Pro 7130 hardware, real GPU baking, and phone hotspot field use are currently **UNTESTED ON THE
+TARGET**).
 
 ## Drum detection
 

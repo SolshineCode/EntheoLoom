@@ -331,3 +331,247 @@ def test_engine_blocks_cameras_and_server_and_mcp_expose_lean_capability_gate(tm
         srv.stop()
         eng.close()
         lib.close()
+
+
+# ------------------------------------------------------------------ Cross-stream integration (core + phone + bake)
+
+def test_end_to_end_profile_selection_gate_stage_state_phone_panel_and_bake_budget_refusal(tmp_path):
+    """End-to-end GPU-free integration across all three streams:
+    profile selection -> gate state in stage_state -> phone panel routes serving lean block ->
+    bake recipe refused when over budget (both disk budget and Lean profile clip VRAM cap).
+    """
+    import http.client
+    import shutil
+    import subprocess
+
+    from stage.bake import queue as bq
+    from stage.bake import recipe as br
+    from stage.lean import bench as lbench
+
+    # 1. Profile selection (Dell Venue 11 Pro 7130 synthetic probe -> venue11 preset)
+    venue_probe = lbench.HardwareProbe(
+        renderer="Intel(R) HD Graphics 4200",
+        vendor="Intel",
+        gl_version="4.3.0 - Build 20.19.15.5126",
+        version_code=430,
+        software_gl=False,
+        usable_gpu=True,
+        ram_mb=4096,
+        logical_cores=4,
+        gpu_score=0.18,
+        cpu_score=0.45,
+        bench_ms=14.2,
+    )
+    sel = lp.select_profile(mode="auto", probe=venue_probe)
+    assert sel.auto_triggered is True
+    assert sel.profile.active is True
+    assert sel.profile.name == "venue11"
+    assert sel.profile.output_size == (854, 480)
+    assert sel.profile.fps_cap == 30
+    assert sel.profile.vram_budget_mb == 224
+
+    # 2. Gate state in stage_state & phone panel routes serving real stage/panel assets + lean block
+    root = tmp_path / "lib"
+    root.mkdir()
+    baked_id = _make_clip(root, "temple-orbit-baked", width=852, height=480, frames=120, codec="hap", tags=["baked", "temple"])
+    lib = sl.Library(root)
+    lib.rescan()
+    panel_dir = ROOT / "stage" / "panel"
+
+    t = [2000.0]
+    eng = se.Engine(root, tmp_path / "state", analyzer=DummyAnalyzer(), clock=Clock(now=lambda: t[0]),
+                    now=lambda: t[0], library=lib)
+    gate = lg.CapabilityGate(sel.profile, probe=venue_probe)
+    dog = lb.MemoryWatchdog(budget_mb=sel.profile.process_memory_mb, read_rss_mb=lambda: 680.0,
+                            now=lambda: t[0], log=lambda m: None)
+    eng.attach_lean(sel, gate=gate, memory_watchdog=dog)
+    eng.frame(1.0 / 30.0)
+
+    srv = ss.StageServer(eng, lib, panel_dir, port=0, token=TOKEN)
+    srv.start()
+    try:
+        # 2a. MCP stage_state exposes the exact lean block + capability gate
+        hub = ms.Hub([ms.Stage("main", f"http://127.0.0.1:{srv.port}", TOKEN)])
+        st = json.loads(hub.tool_state("main", fmt="json"))
+        assert st["lean"]["active"] is True
+        assert st["lean"]["preset"] == "venue11"
+        assert st["lean"]["budgets"]["output_size"] == [854, 480]
+        assert st["lean"]["budgets"]["fps_cap"] == 30
+        assert st["lean"]["budgets"]["vram_budget_mb"] == 224
+        assert st["lean"]["features"]["sdf_morph"] == lg.DEGRADED
+        assert st["lean"]["features"]["smoke_particles"] == lg.OFF
+        assert st["lean"]["features"]["flash_limit"] == lg.ON
+        assert st["lean"]["degraded_transitions"]["morph"] == "fade"
+        assert "glow" in st["lean"]["blocked_effects"]
+        assert "ascend_portal" in st["lean"]["blocked_generators"]
+
+        # 2b. Phone panel route flow: /?phone=1&k=TOKEN -> 302 /?phone=1 + cookie -> HTML + /api/live + /api/lean
+        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+        conn.request("GET", f"/?phone=1&k={TOKEN}", headers={"Host": f"127.0.0.1:{srv.port}"})
+        r0 = conn.getresponse()
+        r0.read()
+        assert r0.status == 302
+        assert r0.getheader("Location") == "/?phone=1"
+        cookie = r0.getheader("Set-Cookie").split(";")[0]
+
+        conn.request("GET", "/?phone=1", headers={"Host": f"127.0.0.1:{srv.port}", "Cookie": cookie})
+        r1 = conn.getresponse()
+        html = r1.read().decode("utf-8")
+        assert r1.status == 200
+        assert 'id="phone-root"' in html and "/static/phone.css" in html
+
+        conn.request("GET", "/api/live", headers={"Host": f"127.0.0.1:{srv.port}", "X-Token": TOKEN})
+        r2 = conn.getresponse()
+        live_pkt = json.loads(r2.read().decode("utf-8"))
+        assert r2.status == 200
+        assert live_pkt["lean"]["preset"] == "venue11"
+        assert live_pkt["lean"]["memory"]["rss_mb"] == 680.0
+
+        conn.request("GET", "/api/lean", headers={"Host": f"127.0.0.1:{srv.port}", "X-Token": TOKEN})
+        r3 = conn.getresponse()
+        lean_cat = json.loads(r3.read().decode("utf-8"))
+        assert r3.status == 200
+        assert lean_cat["summary"]["preset"] == "venue11"
+        assert baked_id in lean_cat["items"]["generators"]["ascend_portal"]["baked_alternative"]
+        conn.close()
+
+        # 2c. Verify phone_logic.js formats both the live packet / stage_state lean block and /api/lean catalog
+        node = shutil.which("node")
+        if node:
+            js_payload = json.dumps({"live": live_pkt, "stageState": st, "catalog": lean_cat})
+            script = (
+                "import { formatLeanState, formatCapabilityGate } from './phone_logic.js';"
+                f"const data = {js_payload};"
+                "console.log(JSON.stringify({"
+                "  fromLive: formatLeanState(data.live),"
+                "  fromStageState: formatLeanState({ stage_state: data.stageState }),"
+                "  fromCatalog: formatCapabilityGate(data.catalog),"
+                "}));"
+            )
+            proc = subprocess.run([node, "--input-type=module", "-e", script],
+                                  cwd=str(panel_dir), capture_output=True, text=True, timeout=15)
+            assert proc.returncode == 0, proc.stderr
+            parsed = json.loads(proc.stdout)
+            for key in ("fromLive", "fromStageState"):
+                fl = parsed[key]
+                assert fl["active"] is True
+                assert fl["preset"] == "venue11"
+                assert "854x480" in fl["summary"] and "30 fps" in fl["summary"]
+                assert any("224 MB" in d for d in fl["details"])
+                assert any("680 / 1200 MB" in d for d in fl["details"])
+                assert fl["gate"] is not None
+                assert fl["gate"]["degradedTransitions"]["morph"] == "fade"
+                assert "glow" in fl["gate"]["blockedEffects"]
+                assert any(x["id"] == "flash_limit" for x in fl["gate"]["on"])
+            cat_gate = parsed["fromCatalog"]
+            assert any(x["id"] == "sdf_morph" and x["degradedTo"] == "fade" for x in cat_gate["degraded"])
+            assert any(x["id"] == "smoke_particles" for x in cat_gate["off"])
+    finally:
+        srv.stop()
+        eng.close()
+        lib.close()
+
+    # 3. Bake recipe refused when over budget (both disk budget and core LeanProfile clip VRAM cap)
+    # 3a. Refused when over disk budget
+    rec_v11 = br.model_recipe("temple", camera_move="orbit", preset="venue11")
+    assert rec_v11.size == sel.profile.output_size and rec_v11.fps == sel.profile.fps_cap
+    q_disk = bq.BakeQueue(tmp_path / "bake_lib_disk", budget_bytes=64 * 1024, profile=sel.profile)
+    q_disk.add([rec_v11])
+    rendered_disk = []
+    with pytest.raises(bq.BudgetExceededError, match="budget"):
+        q_disk.run(bake_fn=lambda r, d: rendered_disk.append(r))
+    assert rendered_disk == []
+    assert q_disk.progress()["refused_budget"] == 1
+
+    # 3b. Refused when over the venue11 profile's single-clip decoded VRAM budget (even with a 4 GB disk budget)
+    rec_huge = br.model_recipe("temple", camera_move="orbit", preset="venue11", size=(3840, 2160), beats=32, fps=30)
+    q_vram = bq.BakeQueue(tmp_path / "bake_lib_vram", budget_bytes=4 * 1024 ** 3, profile=sel.profile)
+    q_vram.add([rec_huge])
+    rendered_vram = []
+    with pytest.raises(bq.BudgetExceededError, match="VRAM"):
+        q_vram.run(bake_fn=lambda r, d: rendered_vram.append(r))
+    assert rendered_vram == []
+    assert q_vram.progress()["refused_budget"] == 1
+
+
+def test_unified_decimation_and_core_budgets_shared_between_core_bake_and_pack(tmp_path):
+    """Bake and Pack use stage.lean's single decimation helper and preset budgets (no duplicate helpers)."""
+    from stage.bake import decimate as bd
+    from stage.bake import pack as bpack
+    from stage.bake import recipe as br
+
+    # Single canonical decimate_mesh function shared by core and bake
+    assert bd.decimate_mesh is lb.decimate_mesh
+    v11 = lp.get_preset("venue11")
+    lgen = lp.get_preset("lean-generic")
+    assert bd.DEFAULT_MAX_TRIANGLES == v11.model_max_triangles == 50_000
+    assert bd.DEFAULT_MAX_TEXTURE_PX == v11.model_max_texture_px == 1024
+
+    # Bake presets match core LeanProfile presets
+    assert br.PRESETS["venue11"]["size"] == v11.output_size
+    assert br.PRESETS["venue11"]["fps"] == v11.fps_cap
+    assert br.PRESETS["lean-generic"]["size"] == lgen.output_size
+    assert br.PRESETS["lean-generic"]["fps"] == lgen.fps_cap
+
+    # Pack defaults derive from core profile budgets for the requested preset
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    out_dir = tmp_path / "pack_lgen"
+    res = bpack.build_pack(lib, out_dir, preset="lean-generic")
+    manifest = json.loads(res.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["max_triangles"] == lgen.model_max_triangles == 75_000
+    assert manifest["max_texture_px"] == lgen.model_max_texture_px == 1024
+
+
+def test_cli_flags_help_coherence_and_lean_off_unchanged(capsys):
+    """--lean, --host, --no-browser, --headless, bake, and pack live together coherently with --help text."""
+    from entheoloom import cli as ecli
+    from stage.bake import cli as bcli
+
+    # Combined Lean + Headless flags
+    combined = app.parse_args(["--lean", "on", "--lean-preset", "venue11", "--headless", "--qr-overlay"])
+    assert combined.lean == "on"
+    assert combined.lean_preset == "venue11"
+    assert combined.headless is True
+    assert combined.host == "0.0.0.0"
+    assert combined.no_browser is True
+    assert combined.no_midi is True
+    assert combined.qr_overlay is True
+
+    # Lean OFF preserves existing defaults unchanged
+    std = app.parse_args(["--lean", "off"])
+    assert std.lean == "off"
+    assert std.host == "127.0.0.1"
+    assert std.no_browser is False
+    assert std.no_midi is False
+    assert std.headless is False
+    assert std.vram == 1200
+
+    # stage.app --help includes all Lean + Headless + LAN flags
+    with pytest.raises(SystemExit) as ex:
+        app.parse_args(["--help"])
+    assert ex.value.code == 0
+    stage_help = capsys.readouterr().out
+    for flag in ("--lean", "--lean-preset", "--fps-cap", "--host", "--no-browser", "--headless", "--qr-overlay"):
+        assert flag in stage_help
+
+    # entheoloom help covers play (with --lean/--host/--no-browser), bake, lean-pack, and pack alias
+    assert ecli.main(["help", "play"]) == 0
+    play_help = capsys.readouterr().out
+    for flag in ("--lean", "--lean-preset", "--fps-cap", "--host", "--no-browser", "--headless"):
+        assert flag in play_help
+
+    assert ecli.main(["help", "bake"]) == 0
+    bake_help = capsys.readouterr().out
+    assert "model" in bake_help and "decimate" in bake_help
+
+    assert ecli.main(["help", "pack"]) == 0
+    pack_help = capsys.readouterr().out
+    assert "lean-pack" in pack_help and "--preset" in pack_help
+
+    # stage.bake pack --help exposes presets and model budget options
+    with pytest.raises(SystemExit) as ex2:
+        bcli.main(["pack", "--help"])
+    assert ex2.value.code == 0
+    bpack_help = capsys.readouterr().out
+    assert "venue11" in bpack_help and "lean-generic" in bpack_help and "--max-triangles" in bpack_help

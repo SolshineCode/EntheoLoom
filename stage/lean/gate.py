@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from .. import effects as _fx
 from .. import model as _md
 from .bench import HardwareProbe
-from .budgets import subsystem_policy
+from .budgets import estimate_clip_vram_mb, max_clip_vram_mb, subsystem_policy
 from .profile import LeanProfile, Selection
 
 # Cost classes
@@ -78,17 +78,13 @@ def _tokens(text: str) -> Set[str]:
 
 
 def _estimate_clip_vram_mb(clip: Dict[str, Any]) -> float:
-    """Estimate Hap DXT VRAM footprint in MB from clip metadata (width, height, frames, codec)."""
-    w = max(int(clip.get("width") or 0), 0)
-    h = max(int(clip.get("height") or 0), 0)
-    frames = max(int(clip.get("frames") or 1), 1)
-    if w <= 0 or h <= 0:
-        return 0.0
-    bw = (w + 3) // 4
-    bh = (h + 3) // 4
-    codec = str(clip.get("codec") or "hap").lower()
-    block_bytes = 8 if codec == "hap" else 16        # DXT1 = 8 B/block, DXT5 (hap_alpha, hap_q) = 16 B/block
-    return (bw * bh * block_bytes * frames) / (1024.0 * 1024.0)
+    """Estimate Hap DXT VRAM footprint in MB from clip metadata (delegates to stage.lean.budgets)."""
+    return estimate_clip_vram_mb(
+        clip.get("width") or 0,
+        clip.get("height") or 0,
+        clip.get("frames") or 1,
+        str(clip.get("codec") or "hap"),
+    )
 
 
 def _is_baked_clip(clip: Dict[str, Any], max_dim: int = 856, max_mb: float = 96.0) -> bool:

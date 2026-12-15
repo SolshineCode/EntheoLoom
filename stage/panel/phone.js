@@ -11,7 +11,7 @@ import { confirmDialog } from './dialog.js';
 import { addSetupCard, closeSetup } from './setup.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
-import { detectPhoneMode, parseTelemetryRate, formatLeanState } from './phone_logic.js';
+import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
 let built = false;
@@ -138,8 +138,9 @@ function buildPhoneUi(root) {
 
   const leanSummary = h('span');
   const leanDetails = h('span', { class: 'phone-lean-details', hidden: true });
+  const leanGateLine = h('span', { class: 'phone-lean-gate-line', hidden: true });
   const leanBox = h('div', { class: 'phone-lean', role: 'status', hidden: true, 'data-ui': 'phone.lean' },
-    leanSummary, leanDetails);
+    leanSummary, leanDetails, leanGateLine);
 
   // ---------------------------------------------------------------- 3. Panic & Master Fader
   const blackBtn = btn('BLACKOUT', () => {
@@ -202,7 +203,14 @@ function buildPhoneUi(root) {
     cmd({ cmd: 'settings', launch_unit: v });
   });
   unitSel.el.setAttribute('aria-label', 'Launch on');
-  const trOpts = () => [['layer', 'Layer default'], ...LISTS.transitions.map((k) => [k, TRANSITION_LABEL[k] || k])];
+  let lastDegTrSig = '';
+  const trOpts = (degMap) => {
+    const dm = (degMap && typeof degMap === 'object') ? degMap : {};
+    return [['layer', 'Layer default'], ...LISTS.transitions.map((k) => {
+      const base = TRANSITION_LABEL[k] || k;
+      return [k, dm[k] ? base + ' (' + (TRANSITION_LABEL[dm[k]] || dm[k]) + ' in Lean)' : base];
+    })];
+  };
   const trSel = makeSelect(trOpts(), S.ui.trKind, (v) => {
     S.ui.trKind = v;
     trBeatsWrap.hidden = v === 'layer' || v === 'cut';
@@ -217,14 +225,15 @@ function buildPhoneUi(root) {
   const trBeatsWrap = h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Length' }), trBeats.el);
   trBeatsWrap.hidden = S.ui.trKind === 'layer' || S.ui.trKind === 'cut';
 
+  const fillSelect = (el, pairs) => {
+    const prev = el.value;
+    el.replaceChildren(...pairs.map(([v, l]) => h('option', { value: String(v), text: l })));
+    el.value = prev;
+  };
   on('meta', () => {
-    const fill = (el, pairs) => {
-      const prev = el.value;
-      el.replaceChildren(...pairs.map(([v, l]) => h('option', { value: String(v), text: l })));
-      el.value = prev;
-    };
-    fill(unitSel.el, LISTS.units);
-    fill(trSel.el, trOpts());
+    fillSelect(unitSel.el, LISTS.units);
+    const dm = S.live && S.live.lean && S.live.lean.active ? S.live.lean.degraded_transitions : null;
+    fillSelect(trSel.el, trOpts(dm));
   });
   on('ui', () => {
     unitSel.set(S.ui.unit);
@@ -439,16 +448,80 @@ function buildPhoneUi(root) {
     try { paintPairing(await getJson('/api/pairing', 4000)); } catch { /* older server */ }
   }
 
+  const leanGateBox = h('div', { class: 'phone-gate', hidden: true, 'data-ui': 'phone.lean_gate' });
+  let lastGateSig = '';
+  let cachedLeanCatalog = null;
+
+  function renderGateBox(gate) {
+    if (!gate) {
+      leanGateBox.hidden = true;
+      return;
+    }
+    const sig = JSON.stringify({
+      on: gate.on.map((x) => x.id),
+      deg: gate.degraded.map((x) => x.id + ':' + (x.degradedTo || '')),
+      off: gate.off.map((x) => x.id),
+      tr: gate.degradedTransitions,
+      fx: gate.blockedEffects,
+      gn: gate.blockedGenerators,
+    });
+    if (sig === lastGateSig) return;
+    lastGateSig = sig;
+    const rows = [h('div', { class: 'sub', text: 'CAPABILITY GATE' })];
+    if (gate.on.length) {
+      rows.push(h('div', { class: 'phone-gate-row' },
+        h('span', { class: 'phone-gate-tag on', text: 'ON' }),
+        h('span', { text: gate.on.map((x) => x.id).join(', ') })));
+    }
+    if (gate.degraded.length) {
+      rows.push(h('div', { class: 'phone-gate-row' },
+        h('span', { class: 'phone-gate-tag deg', text: 'DEGRADED' }),
+        h('span', { text: gate.degraded.map((x) => x.degradedTo ? x.id + ' -> ' + x.degradedTo : x.id).join(', ') })));
+    }
+    if (gate.off.length) {
+      rows.push(h('div', { class: 'phone-gate-row' },
+        h('span', { class: 'phone-gate-tag off', text: 'OFF' }),
+        h('span', { text: gate.off.map((x) => x.id).join(', ') })));
+    }
+    if (gate.blockedEffects.length) {
+      rows.push(h('div', { class: 'phone-gate-row' },
+        h('span', { class: 'phone-gate-tag baked', text: 'BAKED FX' }),
+        h('span', { text: gate.blockedEffects.join(', ') })));
+    }
+    if (gate.blockedGenerators.length) {
+      rows.push(h('div', { class: 'phone-gate-row' },
+        h('span', { class: 'phone-gate-tag baked', text: 'BAKED SCENES' }),
+        h('span', { text: gate.blockedGenerators.join(', ') })));
+    }
+    leanGateBox.replaceChildren(...rows);
+    leanGateBox.hidden = false;
+  }
+
+  async function refreshLeanCatalog() {
+    try {
+      cachedLeanCatalog = await getJson('/api/lean', 4000);
+      if (cachedLeanCatalog && cachedLeanCatalog.summary && cachedLeanCatalog.summary.active) {
+        renderGateBox(formatCapabilityGate(cachedLeanCatalog));
+      }
+    } catch { /* older server without /api/lean */ }
+  }
+
   const sysAcc = h('details', { class: 'phone-acc' },
     h('summary', { text: 'Status, Telemetry & Pairing' }),
     h('div', { class: 'phone-acc-body' },
       statusDetail,
+      leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
       h('div', { class: 'phone-row' }, qrOverlayBtn, rotateBtn),
       pairInfo,
       snapBtn,
       snapImg));
-  sysAcc.addEventListener('toggle', () => { if (sysAcc.open) refreshPairing(); });
+  sysAcc.addEventListener('toggle', () => {
+    if (sysAcc.open) {
+      refreshPairing();
+      if (S.live && S.live.lean && S.live.lean.active) refreshLeanCatalog();
+    }
+  });
 
   root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
@@ -557,17 +630,31 @@ function buildPhoneUi(root) {
     statSub.textContent = playingNames.length ? 'Live: ' + playingNames.join(', ') : 'Nothing playing';
     tempoBpm.textContent = bpmTxt;
 
-    // Defensive Lean state rendering: hidden and empty when absent
+    // Lean state & capability gate rendering: hidden when absent or Lean OFF (preserves standard view)
     const lean = formatLeanState(live);
-    if (!lean) {
+    const degMap = (lean && lean.active && lean.gate) ? lean.gate.degradedTransitions : {};
+    const degSig = JSON.stringify(degMap);
+    if (degSig !== lastDegTrSig) {
+      lastDegTrSig = degSig;
+      fillSelect(trSel.el, trOpts(degMap));
+    }
+    if (!lean || !lean.active) {
       leanBox.hidden = true;
+      leanGateBox.hidden = true;
     } else {
       leanBox.hidden = false;
-      leanBox.classList.toggle('off', !lean.active);
+      leanBox.classList.remove('off');
       leanSummary.textContent = lean.summary;
-      const dTxt = lean.details.join(' · ');
+      const dTxt = lean.details.filter((d) => !d.startsWith('Gate: ')).join(' · ');
       leanDetails.hidden = !dTxt;
       leanDetails.textContent = dTxt;
+      const gTxt = lean.gate && lean.gate.summaryLine ? 'Capability gate: ' + lean.gate.summaryLine : '';
+      leanGateLine.hidden = !gTxt;
+      leanGateLine.textContent = gTxt;
+      if (sysAcc.open) {
+        renderGateBox(cachedLeanCatalog && cachedLeanCatalog.summary && cachedLeanCatalog.summary.active
+          ? formatCapabilityGate(cachedLeanCatalog) : lean.gate);
+      }
     }
 
     // Panic & Master

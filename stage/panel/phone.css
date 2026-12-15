@@ -117,6 +117,39 @@ body.phone-mode {
   font-weight: 400;
   color: #b7d7f5;
 }
+.phone-lean-gate-line {
+  font-size: 12px;
+  font-weight: 500;
+  color: #ffe2a8;
+}
+.phone-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #101b26;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.phone-gate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.phone-gate-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.phone-gate-tag.on { background: #193b27; color: #9af0b9; }
+.phone-gate-tag.deg { background: #3f3014; color: #ffd98a; }
+.phone-gate-tag.off { background: #332024; color: #f5a6b0; }
+.phone-gate-tag.baked { background: #1b2d47; color: #a7d0ff; }
 
 /* Cards */
 .phone-card {

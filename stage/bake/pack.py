@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from loopkit import library as _lk_lib
 from loopkit import sidecar as _lk_sc
 from stage import meshes as _meshes
+from stage.lean import budgets as _lean_budgets
 
 from . import decimate as _dec
 from . import library_entry as _entry
@@ -327,17 +328,21 @@ def build_pack(
     themes: Sequence[Any] = (),
     preset: str = "venue11",
     budget_bytes: int = DEFAULT_PACK_BUDGET_BYTES,
-    max_triangles: int = _dec.DEFAULT_MAX_TRIANGLES,
-    max_texture_px: int = _dec.DEFAULT_MAX_TEXTURE_PX,
+    max_triangles: Optional[int] = None,
+    max_texture_px: Optional[int] = None,
     include_show_deps: bool = True,
     private_ids: Iterable[str] = (),
 ) -> PackResult:
     """Bundle chosen scenes into `out_dir` with manifest, checksums, decimated models, and credits sidecars.
 
+    Uses `stage.lean.budgets.profile_model_budgets(preset)` when `max_triangles` / `max_texture_px` are omitted.
     Raises `PackBudgetError` if the pack exceeds `budget_bytes`, leaving no partial manifest behind.
     """
     if isinstance(budget_bytes, bool) or not isinstance(budget_bytes, int) or budget_bytes <= 0:
         raise ValueError(f"budget_bytes must be a positive whole number, got {budget_bytes!r}")
+    def_tris, def_tex = _lean_budgets.profile_model_budgets(preset)
+    max_triangles = def_tris if max_triangles is None else max_triangles
+    max_texture_px = def_tex if max_texture_px is None else max_texture_px
 
     lib_root = Path(library_root)
     dest_dir = Path(out_dir)

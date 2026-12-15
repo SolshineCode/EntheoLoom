@@ -22,11 +22,28 @@ from loopkit import library as _lk_lib
 from loopkit import sidecar as _lk_sc
 from stage import effects as _fx
 from stage import meshes as _meshes
+from stage.lean import profile as _lean_profile
 
 BAKE_VERSION = 1
 
+_V11 = _lean_profile.get_preset("venue11")
+_LGEN = _lean_profile.get_preset("lean-generic")
+
 PRESETS: Dict[str, dict] = {
-    "venue11": {"size": (854, 480), "fps": 30, "codec": "auto", "beats": 8, "bpm": 120.0},
+    "venue11": {
+        "size": tuple(_V11.output_size or (854, 480)),
+        "fps": int(_V11.fps_cap or 30),
+        "codec": "auto",
+        "beats": 8,
+        "bpm": 120.0,
+    },
+    "lean-generic": {
+        "size": tuple(_LGEN.output_size or (960, 540)),
+        "fps": int(_LGEN.fps_cap or 30),
+        "codec": "auto",
+        "beats": 8,
+        "bpm": 120.0,
+    },
     "hd720": {"size": (1280, 720), "fps": 30, "codec": "auto", "beats": 8, "bpm": 120.0},
 }
 

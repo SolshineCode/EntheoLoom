@@ -684,6 +684,9 @@ COMMANDS = {
                     "  --headless             headless projector run (--host 0.0.0.0, --no-browser, --no-midi, fullscreen)\n"
                     "  --qr-overlay           show the phone pairing QR on the projector output at start (Q hides it)\n"
                     "  --no-qr                do not print the pairing QR in the terminal\n"
+                    "  --lean on|off|auto     Lean Mode for low-power hardware (default: auto, off unless machine is weak)\n"
+                    "  --lean-preset NAME     named Lean preset: venue11 (854x480@30fps), lean-generic, or off\n"
+                    "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
@@ -736,8 +739,10 @@ COMMANDS = {
                          "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
                          cmd_lean_pack,
                          "  --clips a,b  --models m1,m2  --shows s.json  --themes t.json\n"
-                         "  --budget-mb 2048  --max-triangles 50000  --max-texture 1024\n"
-                         "Private items are excluded; non-CC0 and non-commercial assets are flagged with credits."),
+                         "  --preset venue11|lean-generic|hd720  --budget-mb 2048\n"
+                         "  --max-triangles N  --max-texture N  (defaults from --preset, e.g. 50000 / 1024 for venue11)\n"
+                         "Private items are excluded; non-CC0 and non-commercial assets are flagged with credits.\n"
+                         "Other names for this command: pack."),
     "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
@@ -767,7 +772,7 @@ COMMANDS = {
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
-ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor"}
+ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor", "pack": "lean-pack"}
 
 
 def cmd_help(argv):

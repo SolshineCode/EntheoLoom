@@ -178,10 +178,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pack.add_argument("--models", default="", help="comma-separated model names or model:<name>")
     p_pack.add_argument("--shows", default="", help="comma-separated show JSON paths")
     p_pack.add_argument("--themes", default="", help="comma-separated theme JSON paths")
-    p_pack.add_argument("--preset", default="venue11", choices=sorted(_rec.PRESETS))
+    p_pack.add_argument("--preset", default="venue11", choices=sorted(_rec.PRESETS),
+                        help="target preset (controls default model triangle and texture budgets)")
     p_pack.add_argument("--budget-mb", type=float, default=2048.0, help="pack size budget in MB (default 2048)")
-    p_pack.add_argument("--max-triangles", type=int, default=_dec.DEFAULT_MAX_TRIANGLES)
-    p_pack.add_argument("--max-texture", type=int, default=_dec.DEFAULT_MAX_TEXTURE_PX)
+    p_pack.add_argument("--max-triangles", type=int, default=None,
+                        help="3D model triangle budget (default from --preset, e.g. 50000 for venue11)")
+    p_pack.add_argument("--max-texture", type=int, default=None,
+                        help="embedded model texture pixel cap (default from --preset, e.g. 1024 for venue11)")
     p_pack.add_argument("--no-show-deps", action="store_true", help="do not auto-include clips/models referenced by shows")
 
     p_ver = sub.add_parser("verify-pack", parents=[common], help="verify a Lean Pack's manifest and checksums")
@@ -208,8 +211,11 @@ def _shared_recipe_kwargs(args) -> dict:
 
 
 def _run_recipes(args, recipes: Sequence[_rec.BakeRecipe]) -> int:
+    from stage.lean import profile as _lean_profile
+
     budget_bytes = int(round(max(args.budget_gb, 0.001) * (1024 ** 3)))
-    q = _queue.BakeQueue(args.library, queue_path=args.queue, budget_bytes=budget_bytes)
+    prof = _lean_profile.PRESETS.get(getattr(args, "preset", ""))
+    q = _queue.BakeQueue(args.library, queue_path=args.queue, budget_bytes=budget_bytes, profile=prof)
     q.add(recipes)
     if args.enqueue_only:
         prog = q.progress()

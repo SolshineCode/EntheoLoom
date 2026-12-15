@@ -14,11 +14,43 @@ from typing import Any, Callable, Dict, Optional, Tuple
 import numpy as np
 
 from ..meshes import Mesh, ModelError
-from .profile import LeanProfile
+from .profile import LeanProfile, PRESETS, get_preset
+
+DEFAULT_MAX_TRIANGLES = PRESETS["venue11"].model_max_triangles
+DEFAULT_MAX_TEXTURE_PX = PRESETS["venue11"].model_max_texture_px
+_MAX_CLUSTER_GRID = 512
 
 
 class ModelBudgetError(ModelError):
     """Raised when a .glb model exceeds the active Lean triangle budget and decimation is off."""
+
+
+def profile_model_budgets(preset: str = "venue11") -> Tuple[int, int]:
+    """Return `(max_triangles, max_texture_px)` for a named Lean preset (falls back to `venue11` for non-Lean presets)."""
+    prof = PRESETS.get(preset)
+    if prof is not None and prof.active:
+        return int(prof.model_max_triangles), int(prof.model_max_texture_px)
+    v11 = get_preset("venue11")
+    return int(v11.model_max_triangles), int(v11.model_max_texture_px)
+
+
+def estimate_clip_vram_mb(width: int, height: int, frames: int, codec: str = "hap") -> float:
+    """Estimate decoded texture VRAM footprint in MB for a looping clip (DXT1=8 B/block, DXT5=16 B/block)."""
+    w = max(int(width or 0), 0)
+    h = max(int(height or 0), 0)
+    n = max(int(frames or 1), 1)
+    if w <= 0 or h <= 0:
+        return 0.0
+    bw = (w + 3) // 4
+    bh = (h + 3) // 4
+    c = str(codec or "hap").lower()
+    block_bytes = 8 if c == "hap" else 16            # DXT1 = 8 B/block, DXT5 (hap_alpha, hap_q) = 16 B/block
+    return (bw * bh * block_bytes * n) / (1024.0 * 1024.0)
+
+
+def max_clip_vram_mb(profile: LeanProfile) -> float:
+    """Single-clip VRAM budget in MB for `profile` (matches CapabilityGate.classify_clip)."""
+    return max(32.0, float(profile.vram_budget_mb) * 0.45)
 
 
 # ------------------------------------------------------------------ resolution, textures, frame pacing
@@ -80,136 +112,181 @@ class FramePacer:
 
 # ------------------------------------------------------------------ .glb mesh decimation & budget enforcement
 
-def _recompute_normals(pos_tris: np.ndarray) -> np.ndarray:
-    """Flat unit face normals repeated per triangle corner for (T, 3, 3) positions."""
-    fn = np.cross(pos_tris[:, 1] - pos_tris[:, 0], pos_tris[:, 2] - pos_tris[:, 0])
+def _recompute_normals(pos_flat: np.ndarray, candidate_n3: Optional[np.ndarray] = None) -> np.ndarray:
+    """Compute valid unit normals for flat triangles (T*3, 3), using `candidate_n3` where finite and same-hemisphere."""
+    t = np.asarray(pos_flat, dtype=np.float64).reshape(-1, 3, 3)
+    fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     ln = np.linalg.norm(fn, axis=1, keepdims=True)
-    fn = np.where(ln > 1e-12, fn / np.maximum(ln, 1e-20), np.array([0.0, 0.0, 1.0], dtype=np.float32))
-    return np.repeat(fn.astype(np.float32), 3, axis=0)
+    fn = np.where(ln > 1e-20, fn / np.maximum(ln, 1e-30), np.array([0.0, 0.0, 1.0]))
+    out = np.repeat(fn, 3, axis=0)
+    if candidate_n3 is not None:
+        cn = np.asarray(candidate_n3, dtype=np.float64).reshape(-1, 3)
+        cl = np.linalg.norm(cn, axis=1, keepdims=True)
+        good = np.isfinite(cn).all(axis=1) & (cl[:, 0] > 1e-6)
+        dot = np.einsum("ij,ij->i", cn, out)
+        good &= dot > 0.0
+        out[good] = cn[good] / cl[good]
+    return np.ascontiguousarray(out, dtype=np.float32)
 
 
-def _cluster_once(pos_tris: np.ndarray, cols_tris: np.ndarray, uvs_tris: Optional[np.ndarray],
-                  glows_tris: Optional[np.ndarray], grid_n: int) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
-    """Vertex-clustering decimation on a uniform 3D grid of resolution `grid_n`."""
-    flat_pos = pos_tris.reshape(-1, 3)
-    lo = flat_pos.min(axis=0)
-    span = np.maximum(flat_pos.max(axis=0) - lo, 1.0e-6)
-    cell = np.floor((flat_pos - lo) / span * float(grid_n - 1)).astype(np.int64)
-    cell = np.clip(cell, 0, grid_n - 1)
-    gn = np.int64(grid_n)
-    keys = (cell[:, 0] * gn + cell[:, 1]) * gn + cell[:, 2]
-    uniq, inv = np.unique(keys, return_inverse=True)
-    m = len(uniq)
+def _cluster_triangles(pos3: np.ndarray, grid: int, lo: np.ndarray, scale: float):
+    """Assign each triangle corner in `pos3` (N, 3, 3) to an isotropic 3D grid cell and return surviving triangle
+    indices, their cluster IDs (K, 3), and cluster centroids (C, 3). Degenerate and duplicate cluster triangles are
+    dropped, keeping the largest-area original triangle per unique cluster triple."""
+    n = len(pos3)
+    if n == 0:
+        return np.empty(0, dtype=np.int64), np.empty((0, 3), dtype=np.int64), np.empty((0, 3), dtype=np.float64)
+    flat = pos3.reshape(-1, 3)
+    cell = np.floor((flat - lo) / scale * grid).astype(np.int64)
+    cell = np.clip(cell, 0, grid - 1)
+    g1 = grid
+    cid_flat = (cell[:, 0] * g1 + cell[:, 1]) * g1 + cell[:, 2]
 
-    counts = np.bincount(inv, minlength=m).astype(np.float64)[:, None]
-    counts = np.maximum(counts, 1.0)
+    uniq_keys, inv = np.unique(cid_flat, return_inverse=True)
+    num_c = len(uniq_keys)
+    counts = np.bincount(inv, minlength=num_c).astype(np.float64)
+    centroids = np.empty((num_c, 3), dtype=np.float64)
+    for ax in range(3):
+        centroids[:, ax] = np.bincount(inv, weights=flat[:, ax], minlength=num_c) / counts
 
-    def _avg(arr: np.ndarray) -> np.ndarray:
-        out = np.zeros((m, arr.shape[1]), dtype=np.float64)
-        np.add.at(out, inv, arr)
-        return (out / counts).astype(np.float32)
+    tri_c = inv.reshape(n, 3)
+    non_deg = (tri_c[:, 0] != tri_c[:, 1]) & (tri_c[:, 1] != tri_c[:, 2]) & (tri_c[:, 0] != tri_c[:, 2])
+    cand_idx = np.nonzero(non_deg)[0]
+    if len(cand_idx) == 0:
+        return cand_idx, np.empty((0, 3), dtype=np.int64), centroids
 
-    c_pos = _avg(flat_pos)
-    c_col = _avg(cols_tris.reshape(-1, 3))
-    c_uv = _avg(uvs_tris.reshape(-1, 2)) if uvs_tris is not None else None
-    c_glow = _avg(glows_tris.reshape(-1, 3)) if glows_tris is not None else None
+    cand_pos = pos3[cand_idx]
+    areas = 0.5 * np.linalg.norm(
+        np.cross(cand_pos[:, 1] - cand_pos[:, 0], cand_pos[:, 2] - cand_pos[:, 0]), axis=1
+    )
+    order = np.argsort(-areas, kind="stable")
+    cand_idx = cand_idx[order]
+    cand_c = tri_c[cand_idx]
 
-    tri_idx = inv.reshape(-1, 3)
-    non_deg = (tri_idx[:, 0] != tri_idx[:, 1]) & (tri_idx[:, 1] != tri_idx[:, 2]) & (tri_idx[:, 0] != tri_idx[:, 2])
-    tri_idx = tri_idx[non_deg]
-    if len(tri_idx) == 0:
+    sorted_c = np.sort(cand_c, axis=1)
+    _, first = np.unique(sorted_c, axis=0, return_index=True)
+    first.sort()
+    keep_idx = cand_idx[first]
+    keep_c = cand_c[first]
+
+    cp = centroids[keep_c]
+    fn = np.cross(cp[:, 1] - cp[:, 0], cp[:, 2] - cp[:, 0])
+    good = np.linalg.norm(fn, axis=1) > 1e-12
+    return keep_idx[good], keep_c[good], centroids
+
+
+def decimate_arrays(
+    positions: np.ndarray,
+    normals: Optional[np.ndarray],
+    colors: Optional[np.ndarray],
+    uvs: Optional[np.ndarray],
+    glows: Optional[np.ndarray],
+    max_triangles: int,
+):
+    """Canonical pure-numpy triangle decimation on flat triangle-corner arrays of shape (T*3, ...).
+
+    Uses binary search over isotropic 3D vertex clustering resolution, preserving UV seams, vertex colors,
+    emissive glows, and unit normals. Shared by Lean Mode runtime loading and offline Lean Pack decimation.
+    """
+    if isinstance(max_triangles, bool) or not isinstance(max_triangles, int) or max_triangles < 1:
+        raise ValueError(f"max_triangles must be a positive whole number, got {max_triangles!r}")
+    pos = np.asarray(positions, dtype=np.float64).reshape(-1, 3, 3)
+    n_tris = len(pos)
+    if n_tris <= max_triangles:
         return (
-            np.zeros((0, 3, 3), dtype=np.float32),
-            np.zeros((0, 3, 3), dtype=np.float32),
-            np.zeros((0, 3, 2), dtype=np.float32) if c_uv is not None else None,
-            np.zeros((0, 3, 3), dtype=np.float32) if c_glow is not None else None,
+            np.ascontiguousarray(pos.reshape(-1, 3), dtype=np.float32),
+            None if normals is None else np.ascontiguousarray(normals, dtype=np.float32),
+            None if colors is None else np.ascontiguousarray(colors, dtype=np.float32),
+            None if uvs is None else np.ascontiguousarray(uvs, dtype=np.float32),
+            None if glows is None else np.ascontiguousarray(glows, dtype=np.float32),
+            n_tris,
         )
 
-    # Deduplicate identical vertex triples (same unordered triple collapsed to one cell set)
-    sorted_tri = np.sort(tri_idx, axis=1)
-    _, keep = np.unique(sorted_tri, axis=0, return_index=True)
-    keep.sort()
-    tri_idx = tri_idx[keep]
+    flat = pos.reshape(-1, 3)
+    lo = flat.min(axis=0)
+    hi = flat.max(axis=0)
+    scale = float(max((hi - lo).max(), 1e-9))
 
-    out_pos = c_pos[tri_idx]
-    out_col = c_col[tri_idx]
-    out_uv = c_uv[tri_idx] if c_uv is not None else None
-    out_glow = c_glow[tri_idx] if c_glow is not None else None
-    return out_pos, out_col, out_uv, out_glow
+    best = None
+    g_lo, g_hi = 2, _MAX_CLUSTER_GRID
+    while g_lo <= g_hi:
+        g_mid = (g_lo + g_hi) // 2
+        keep_idx, keep_c, centroids = _cluster_triangles(pos, g_mid, lo, scale)
+        count = len(keep_idx)
+        if count <= max_triangles:
+            if count > 0:
+                best = (keep_idx, keep_c, centroids)
+            g_lo = g_mid + 1
+        else:
+            g_hi = g_mid - 1
+
+    if best is None:
+        keep_idx, keep_c, centroids = _cluster_triangles(pos, 2, lo, scale)
+        if len(keep_idx) == 0:
+            areas = 0.5 * np.linalg.norm(np.cross(pos[:, 1] - pos[:, 0], pos[:, 2] - pos[:, 0]), axis=1)
+            take = np.argsort(-areas, kind="stable")[:max_triangles]
+            out_pos = np.ascontiguousarray(pos[take].reshape(-1, 3), dtype=np.float32)
+            out_nrm = _recompute_normals(out_pos, None if normals is None else normals.reshape(-1, 3, 3)[take])
+            out_col = None if colors is None else np.ascontiguousarray(colors.reshape(-1, 3, 3)[take].reshape(-1, 3), dtype=np.float32)
+            out_uv = None if uvs is None else np.ascontiguousarray(uvs.reshape(-1, 3, 2)[take].reshape(-1, 2), dtype=np.float32)
+            out_glow = None if glows is None else np.ascontiguousarray(glows.reshape(-1, 3, 3)[take].reshape(-1, 3), dtype=np.float32)
+            return out_pos, out_nrm, out_col, out_uv, out_glow, len(take)
+        if len(keep_idx) > max_triangles:
+            keep_idx = keep_idx[:max_triangles]
+            keep_c = keep_c[:max_triangles]
+        best = (keep_idx, keep_c, centroids)
+
+    keep_idx, keep_c, centroids = best
+    new_pos3 = centroids[keep_c]
+    new_pos = np.ascontiguousarray(new_pos3.reshape(-1, 3), dtype=np.float32)
+
+    if normals is not None:
+        orig_n3 = np.asarray(normals, dtype=np.float64).reshape(-1, 3, 3)[keep_idx]
+        num_c = len(centroids)
+        c_flat = keep_c.reshape(-1)
+        n_flat = orig_n3.reshape(-1, 3)
+        c_nrm = np.empty((num_c, 3), dtype=np.float64)
+        for ax in range(3):
+            c_nrm[:, ax] = np.bincount(c_flat, weights=n_flat[:, ax], minlength=num_c)
+        n_len = np.linalg.norm(c_nrm, axis=1, keepdims=True)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            c_nrm = c_nrm / np.maximum(n_len, 1e-30)
+        out_nrm = _recompute_normals(new_pos, c_nrm[keep_c])
+    else:
+        out_nrm = _recompute_normals(new_pos, None)
+
+    out_col = None if colors is None else np.ascontiguousarray(
+        np.asarray(colors, dtype=np.float32).reshape(-1, 3, 3)[keep_idx].reshape(-1, 3), dtype=np.float32
+    )
+    out_uv = None if uvs is None else np.ascontiguousarray(
+        np.asarray(uvs, dtype=np.float32).reshape(-1, 3, 2)[keep_idx].reshape(-1, 2), dtype=np.float32
+    )
+    out_glow = None if glows is None else np.ascontiguousarray(
+        np.asarray(glows, dtype=np.float32).reshape(-1, 3, 3)[keep_idx].reshape(-1, 3), dtype=np.float32
+    )
+    return new_pos, out_nrm, out_col, out_uv, out_glow, len(keep_idx)
 
 
-def decimate_mesh(mesh: Mesh, max_triangles: int) -> Mesh:
+def decimate_mesh(mesh: Mesh, max_triangles: int = DEFAULT_MAX_TRIANGLES) -> Mesh:
     """Deterministically reduce `mesh` to at most `max_triangles` triangles using pure-numpy vertex clustering.
 
     Preserves finite positions, unit normals, vertex colors, UVs, and emissive glows. Returns `mesh` untouched
     when it is already within budget.
     """
-    budget = max(1, int(max_triangles))
-    if mesh.triangles <= budget:
+    if isinstance(max_triangles, bool) or not isinstance(max_triangles, int) or max_triangles < 1:
+        raise ValueError(f"max_triangles must be a positive whole number, got {max_triangles!r}")
+    if mesh.triangles <= max_triangles:
         return mesh
-
-    pos_tris = np.asarray(mesh.positions, dtype=np.float32).reshape(-1, 3, 3)
-    col_tris = np.asarray(mesh.colors, dtype=np.float32).reshape(-1, 3, 3)
-    uv_tris = np.asarray(mesh.uvs, dtype=np.float32).reshape(-1, 3, 2) if mesh.uvs is not None else None
-    glow_tris = np.asarray(mesh.glows, dtype=np.float32).reshape(-1, 3, 3) if mesh.glows is not None else None
-
-    # Pick initial grid resolution from desired reduction ratio (triangle count scales roughly with grid_n^2 on a surface).
-    ratio = math.sqrt(budget / float(max(mesh.triangles, 1)))
-    grid_n = max(4, min(256, int(round(math.sqrt(budget) * 1.15 * max(ratio, 0.25) + 4))))
-
-    best = None
-    for _ in range(6):
-        cand_pos, cand_col, cand_uv, cand_glow = _cluster_once(pos_tris, col_tris, uv_tris, glow_tris, grid_n)
-        n = len(cand_pos)
-        if 0 < n <= budget:
-            best = (cand_pos, cand_col, cand_uv, cand_glow)
-            if n >= budget * 0.55 or grid_n >= 256:
-                break
-            grid_n = min(256, max(grid_n + 2, int(round(grid_n * math.sqrt(budget / float(n)) * 0.92))))
-        elif n > budget:
-            if best is None:
-                best = (cand_pos, cand_col, cand_uv, cand_glow)
-            next_g = max(2, int(round(grid_n * math.sqrt(budget / float(n)) * 0.88)))
-            if next_g >= grid_n:
-                next_g = max(2, grid_n - 1)
-            if next_g == grid_n:
-                break
-            grid_n = next_g
-        else:
-            # Collapsed everything — refine grid
-            next_g = min(256, max(grid_n + 4, int(round(grid_n * 1.6))))
-            if next_g == grid_n:
-                break
-            grid_n = next_g
-
-    if best is None or len(best[0]) == 0:
-        # Degenerate geometry: deterministic strided sample of original triangles
-        idx = np.linspace(0, len(pos_tris) - 1, budget, dtype=np.int64)
-        out_pos, out_col = pos_tris[idx], col_tris[idx]
-        out_uv = uv_tris[idx] if uv_tris is not None else None
-        out_glow = glow_tris[idx] if glow_tris is not None else None
-    else:
-        out_pos, out_col, out_uv, out_glow = best
-        if len(out_pos) > budget:
-            # Final deterministic cap: keep largest-area triangles first so silhouette is preserved
-            areas = np.linalg.norm(
-                np.cross(out_pos[:, 1] - out_pos[:, 0], out_pos[:, 2] - out_pos[:, 0]), axis=1
-            )
-            keep = np.argpartition(areas, -budget)[-budget:]
-            keep.sort()
-            out_pos, out_col = out_pos[keep], out_col[keep]
-            out_uv = out_uv[keep] if out_uv is not None else None
-            out_glow = out_glow[keep] if out_glow is not None else None
-
-    out_nrm = _recompute_normals(out_pos)
-    n_tris = len(out_pos)
+    pos, nrm, col, uv, glow, n_tris = decimate_arrays(
+        mesh.positions, mesh.normals, mesh.colors, mesh.uvs, mesh.glows, max_triangles
+    )
     return Mesh(
-        positions=np.ascontiguousarray(out_pos.reshape(-1, 3), dtype=np.float32),
-        normals=np.ascontiguousarray(out_nrm, dtype=np.float32),
-        colors=np.ascontiguousarray(out_col.reshape(-1, 3), dtype=np.float32),
+        positions=pos,
+        normals=nrm,
+        colors=col,
         triangles=n_tris,
-        uvs=np.ascontiguousarray(out_uv.reshape(-1, 2), dtype=np.float32) if out_uv is not None else None,
-        glows=np.ascontiguousarray(out_glow.reshape(-1, 3), dtype=np.float32) if out_glow is not None else None,
+        uvs=uv,
+        glows=glow,
     )
 
 

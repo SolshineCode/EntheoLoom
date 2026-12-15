@@ -142,7 +142,75 @@ export function findActiveModelCell(comp, live, selCell) {
   return null;
 }
 
+// Format the capability gate from either a live `lean` packet or a `/api/lean` catalog response.
+export function formatCapabilityGate(source) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const pkt = (source.summary && typeof source.summary === 'object') ? source.summary : source;
+  const featRaw = (source.features && typeof source.features === 'object' && !Array.isArray(source.features))
+    ? source.features
+    : (pkt.features && typeof pkt.features === 'object' && !Array.isArray(pkt.features) ? pkt.features : null);
+
+  const on = [];
+  const degraded = [];
+  const off = [];
+  if (featRaw) {
+    for (const [k, v] of Object.entries(featRaw)) {
+      const state = typeof v === 'string' ? v : (v && typeof v === 'object' ? v.state : null);
+      const degTo = (v && typeof v === 'object' && typeof v.degraded_to === 'string' && v.degraded_to) ? v.degraded_to : null;
+      const reason = (v && typeof v === 'object' && typeof v.reason === 'string' && v.reason) ? v.reason : '';
+      const alt = (v && typeof v === 'object' && typeof v.baked_alternative === 'string' && v.baked_alternative) ? v.baked_alternative : null;
+      const item = { id: k, state, degradedTo: degTo, reason, bakedAlternative: alt };
+      if (state === 'ON') on.push(item);
+      else if (state === 'DEGRADED') degraded.push(item);
+      else if (state === 'OFF') off.push(item);
+    }
+  }
+
+  const degTr = {};
+  if (pkt.degraded_transitions && typeof pkt.degraded_transitions === 'object' && !Array.isArray(pkt.degraded_transitions)) {
+    for (const [k, v] of Object.entries(pkt.degraded_transitions)) {
+      if (typeof v === 'string' && v.trim()) degTr[k] = v.trim();
+    }
+  }
+  const blockedEffects = Array.isArray(pkt.blocked_effects)
+    ? pkt.blocked_effects.filter((x) => typeof x === 'string' && x.trim())
+    : [];
+  const blockedGenerators = Array.isArray(pkt.blocked_generators)
+    ? pkt.blocked_generators.filter((x) => typeof x === 'string' && x.trim())
+    : [];
+
+  if (!on.length && !degraded.length && !off.length && !Object.keys(degTr).length
+      && !blockedEffects.length && !blockedGenerators.length) {
+    return null;
+  }
+
+  const parts = [];
+  const degKeys = Object.keys(degTr);
+  if (degKeys.length) {
+    const targets = [...new Set(Object.values(degTr))];
+    parts.push(degKeys.join('/') + ' -> ' + targets.join('/'));
+  }
+  const bakedCount = blockedEffects.length + blockedGenerators.length;
+  if (bakedCount > 0) {
+    parts.push(bakedCount + ' baked-only');
+  }
+  if (degraded.length) parts.push(degraded.length + ' degraded');
+  if (off.length) parts.push(off.length + ' off');
+
+  return {
+    on,
+    degraded,
+    off,
+    degradedTransitions: degTr,
+    blockedEffects,
+    blockedGenerators,
+    summaryLine: parts.join(' · '),
+  };
+}
+
 // Defensively read `lean` from live packet or nested `stage_state.lean`.
+// Supports both the canonical Stage `lean` packet (`budgets`, `features`, `memory`,
+// `degraded_transitions`, `blocked_effects`, `blocked_generators`) and legacy flat keys.
 // Returns null when absent so the phone UI renders nothing.
 export function formatLeanState(live) {
   if (!live || typeof live !== 'object') return null;
@@ -152,7 +220,7 @@ export function formatLeanState(live) {
   }
   if (raw === undefined || raw === null) return null;
   if (typeof raw === 'boolean') {
-    return raw ? { active: true, preset: null, summary: 'LEAN ON', details: [] } : null;
+    return raw ? { active: true, preset: null, summary: 'LEAN ON', details: [], gate: null } : null;
   }
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
 
@@ -162,40 +230,50 @@ export function formatLeanState(live) {
   const active = Boolean(flag);
   const preset = typeof raw.preset === 'string' && raw.preset.trim() ? raw.preset.trim() : null;
   if (!active) {
-    return { active: false, preset, summary: 'Lean mode off', details: [] };
+    return { active: false, preset, summary: 'Lean mode off', details: [], gate: null };
   }
+
+  const budgets = (raw.budgets && typeof raw.budgets === 'object' && !Array.isArray(raw.budgets)) ? raw.budgets : {};
+  const memObj = (raw.memory && typeof raw.memory === 'object' && !Array.isArray(raw.memory)) ? raw.memory : {};
 
   const head = ['LEAN'];
   if (preset) head.push(preset);
-  const res = raw.resolution || raw.size;
+  const res = raw.resolution || raw.size || budgets.output_size;
   if (Array.isArray(res) && res.length === 2 && Number(res[0]) > 0 && Number(res[1]) > 0) {
     head.push(Math.round(Number(res[0])) + 'x' + Math.round(Number(res[1])));
   } else if (typeof res === 'string' && res.trim()) {
     head.push(res.trim());
   }
-  const fps = raw.target_fps ?? raw.fps_cap ?? raw.fps;
+  const fps = raw.target_fps ?? raw.fps_cap ?? raw.fps ?? budgets.fps_cap;
   if (typeof fps === 'number' && Number.isFinite(fps) && fps > 0) {
     head.push(Math.round(fps) + ' fps');
   }
 
   const details = [];
   const tier = raw.hardware_tier || raw.tier;
-  if (typeof tier === 'string' && tier.trim()) details.push('Tier: ' + tier.trim());
-  const cacheMb = raw.vram_budget_mb ?? raw.cache_mb ?? raw.cache_cap_mb;
+  if (typeof tier === 'string' && tier.trim() && tier.trim() !== preset) details.push('Tier: ' + tier.trim());
+  const cacheMb = raw.vram_budget_mb ?? raw.cache_mb ?? raw.cache_cap_mb ?? budgets.vram_budget_mb;
   if (typeof cacheMb === 'number' && Number.isFinite(cacheMb) && cacheMb > 0) {
     details.push('Cache cap: ' + Math.round(cacheMb) + ' MB');
   }
-  const memMb = raw.memory_mb ?? raw.rss_mb;
-  const memTarget = raw.memory_target_mb;
+  const memMb = raw.memory_mb ?? raw.rss_mb ?? memObj.rss_mb;
+  const memTarget = raw.memory_target_mb ?? memObj.budget_mb ?? budgets.process_memory_mb;
   if (typeof memMb === 'number' && Number.isFinite(memMb) && memMb >= 0) {
-    details.push('Memory: ' + Math.round(memMb) + (typeof memTarget === 'number' && memTarget > 0 ? ' / ' + Math.round(memTarget) : '') + ' MB');
+    const warnTag = (memObj.state === 'warn' || memObj.state === 'over') ? ' [' + memObj.state.toUpperCase() + ']' : '';
+    details.push('Memory: ' + Math.round(memMb) + (typeof memTarget === 'number' && memTarget > 0 ? ' / ' + Math.round(memTarget) : '') + ' MB' + warnTag);
   }
-  if (raw.software_gl === true || raw.llvmpipe === true) {
+  if (raw.software_gl === true || raw.llvmpipe === true || tier === 'software-gl') {
     details.push('Renderer: software GL (llvmpipe)');
+  } else if (tier === 'no-gpu') {
+    details.push('Renderer: no usable GPU');
   }
   const gpuWait = raw.gpu_wait_ms;
   if (typeof gpuWait === 'number' && Number.isFinite(gpuWait) && gpuWait >= 0) {
     details.push('GPU wait: ' + gpuWait.toFixed(1) + ' ms');
+  }
+  const gate = formatCapabilityGate(raw);
+  if (gate && gate.summaryLine) {
+    details.push('Gate: ' + gate.summaryLine);
   }
   const warns = raw.warnings || raw.notes;
   if (Array.isArray(warns)) {
@@ -203,5 +281,5 @@ export function formatLeanState(live) {
       if (typeof w === 'string' && w.trim()) details.push(w.trim());
     }
   }
-  return { active: true, preset, summary: head.join(' · '), details };
+  return { active: true, preset, summary: head.join(' · '), details, gate };
 }

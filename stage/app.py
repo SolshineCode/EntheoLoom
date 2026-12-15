@@ -802,13 +802,16 @@ def make_assistant(engine, library):
 
 def format_pairing_banner(server, show_qr=True, stream=None):
     """Lines printed at startup for the control panel (and phone link + terminal QR when LAN-bound)."""
+    host = getattr(server, "host", "127.0.0.1")
+    lan_host = getattr(server, "lan_host", None)
+    phone_url = getattr(server, "phone_url", server.url)
     lines = [f"[stage] control panel: {server.url}"]
-    if server.host not in ("127.0.0.1", "localhost", "::1"):
-        if server.lan_host:
-            lines.append(f"[stage] phone panel: {server.phone_url}")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        if lan_host:
+            lines.append(f"[stage] phone panel: {phone_url}")
             if show_qr:
                 try:
-                    lines.append(pairing_mod.terminal_qr(server.phone_url, stream=stream))
+                    lines.append(pairing_mod.terminal_qr(phone_url, stream=stream))
                 except ValueError:
                     pass
         else:
@@ -1048,7 +1051,8 @@ def run(args, backend):
         for line in format_pairing_banner(server, show_qr=show_qr):
             _say(line)
         if not (args.no_browser or args.hidden):
-            open_url = server.local_url if server.host in ("0.0.0.0", "") else server.url
+            srv_host = getattr(server, "host", "127.0.0.1")
+            open_url = getattr(server, "local_url", server.url) if srv_host in ("0.0.0.0", "") else server.url
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)

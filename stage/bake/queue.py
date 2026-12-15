@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 
 from loopkit import library as _lk_lib
+from stage.lean import budgets as _lean_budgets
+from stage.lean.profile import LeanProfile
 
 from . import library_entry as _entry
 from . import recipe as _rec
@@ -95,6 +97,7 @@ class BakeQueue:
         queue_path=None,
         budget_bytes: int = DEFAULT_LIBRARY_BUDGET_BYTES,
         has_hap: bool = True,
+        profile: Optional[LeanProfile] = None,
     ):
         if isinstance(budget_bytes, bool) or not isinstance(budget_bytes, int) or budget_bytes <= 0:
             raise ValueError(f"budget_bytes must be a positive whole number, got {budget_bytes!r}")
@@ -102,6 +105,7 @@ class BakeQueue:
         self.queue_path = Path(queue_path) if queue_path is not None else (self.library_root / ".stage" / "bake_queue.json")
         self.budget_bytes = int(budget_bytes)
         self.has_hap = bool(has_hap)
+        self.profile = profile
         self._lock = threading.Lock()
         self._items: List[dict] = []
         self._load()
@@ -270,6 +274,27 @@ class BakeQueue:
                     self._save()
                 _emit()
                 continue
+
+            # Pre-bake Lean profile VRAM budget check (when a LeanProfile is attached)
+            if self.profile is not None and self.profile.active:
+                codec = _rec.choose_codec(rec.codec, has_hap=self.has_hap, alpha=rec.alpha)
+                aw, ah = _rec.align_size(rec.size, codec)
+                est_vram = _lean_budgets.estimate_clip_vram_mb(aw, ah, rec.frames(), codec)
+                vram_lim = _lean_budgets.max_clip_vram_mb(self.profile)
+                if est_vram > vram_lim:
+                    msg = (
+                        f"Lean profile {self.profile.name!r} clip VRAM budget exceeded for {rec.title!r}: "
+                        f"estimated {est_vram:.1f} MB ({aw}x{ah}, {rec.frames()} frames, {codec}) "
+                        f"exceeds {vram_lim:.1f} MB single-clip cap (cache budget {self.profile.vram_budget_mb} MB)"
+                    )
+                    with self._lock:
+                        it["status"] = "refused_budget"
+                        it["error"] = msg
+                        self._save()
+                    _emit()
+                    if raise_on_budget:
+                        raise BudgetExceededError(msg)
+                    break
 
             # Pre-bake size budget check
             used = measure_library_bytes(self.library_root)

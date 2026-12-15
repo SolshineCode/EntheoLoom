@@ -2013,3 +2013,22 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   (axis 0), `shaft.glb` (axis 2), pure numpy, one flat material colour per part. Each segment's two ends have the same
   section and nothing pokes past them (tested), so the extent along the travel axis is the period. It is in the
   export's file list (`tools/export_entheoloom.py`) so the release walkthrough can name it.
+
+
+### Lean Mode (profiles, headless phone panel, offline baking & Lean Pack)
+
+Lean Mode runs Stage on constrained/weak-iGPU hardware with a headless projector output and smartphone control panel
+over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
+
+- `stage/lean/` (`profile.py`, `bench.py`, `budgets.py`, `gate.py`, `gl_audit.py`): presets (`off`, `venue11`,
+  `lean-generic`), startup hardware probe, canonical pure-NumPy mesh decimation & resource budgets, `MemoryWatchdog`,
+  `CapabilityGate` (`live-ok` / `baked-only` / `unavailable`, `ON` / `DEGRADED` / `OFF`), and OpenGL 4.3 fallbacks
+  (preserving the output flash limiter untouched). See [`docs/LEAN_CORE.md`](../docs/LEAN_CORE.md).
+- `stage/pairing.py`, `stage/panel/phone*.js`, `stage/panel/fly.js`: headless flags (`--headless`, `--qr-overlay`),
+  pure-Python QR pairing, LAN URL & token rotation (`/api/pairing*`), and mobile-first phone panel displaying the
+  `lean` block and capability gate from `/api/live` and `/api/lean`. See [`docs/LEAN_PHONE.md`](../docs/LEAN_PHONE.md).
+- `stage/bake/` (`recipe.py`, `runner.py`, `queue.py`, `library_entry.py`, `decimate.py`, `pack.py`, `cli.py`):
+  offline scene baking through `stage.render.Compositor` + `loopkit.encode.LoopWriter`, restart-safe budgeted queue,
+  `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
+  `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
+- Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
