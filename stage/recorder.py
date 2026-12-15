@@ -1742,6 +1742,16 @@ class Recorder:
                 self.notice(f"low disk space: {free / 2 ** 30:.1f} GB free (recording stops at 0.5 GB + the "
                             f"size of the recording)", "warn")
 
+    def timing(self):
+        """For the session log (stage.obs): while a take is being written, {file, ago, fps, source}; `ago` is how many
+        seconds ago the video's time 0 was (frame k of the file shows the output at time 0 + k / fps, so an event that
+        happened `x` seconds after time 0 is at `x` seconds into the video). None before the encoder is open and after
+        the take stops. Render thread; a few attribute reads."""
+        s = self.rec
+        if s is None or not s.ready or s.stopping or s.failed or s.t0 is None:
+            return None
+        return dict(file=s.name, ago=self.clock() - s.t0, fps=s.fps, source=s.source)
+
     def auto_pending(self):
         """Headless --record-seconds: True until the timed recording has stopped and been written."""
         return self.auto_stop_at is not None or self.busy()

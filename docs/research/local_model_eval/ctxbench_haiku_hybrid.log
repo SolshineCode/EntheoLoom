@@ -1,0 +1,14 @@
+set a
+
+haiku full manual + the show's lines: right 16/18, parsed 18, nothing rejected 18, median 4.0 s, prompt 37761 chars
+   - Make the statue layer blend with s :: [] rej=[] 
+   - Get column 1 ready for the next ch :: [{"cmd": "cue_column", "deck": 0, "column": 0}] rej=[] 
+set b
+
+haiku full manual + the show's lines: right 15/16, parsed 16, nothing rejected 16, median 3.3 s, prompt 37769 chars
+   - Make the mirror effect on the neon :: [{"cmd": "set", "path": "layer/2/fx/0/mix", "value": 0.7}] rej=[] 
+set c
+
+haiku full manual + the show's lines: right 6/8, parsed 8, nothing rejected 8, median 4.6 s, prompt 37756 chars
+   - Rename layer 1 to Statue. :: [{"cmd": "layer_set", "layer": 0, "name": "Statue"}] rej=[] 
+   - Put a starfield generator in layer :: [{"cmd": "slot_from_generator", "deck": 0, "layer": 1, "column": 2, "generator": "starfield"}] rej=[]

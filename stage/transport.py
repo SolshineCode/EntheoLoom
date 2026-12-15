@@ -28,6 +28,7 @@ ignore_column and fader_start, and the deterministic autopilot (off unless `auto
 
 What this module is not: it draws nothing and decodes nothing.
 """
+import collections
 import math
 import random
 
@@ -189,6 +190,7 @@ class Transport:
         self._auto = {}                  # layer uid -> the _Cell the autopilot scheduled for it (still waiting, maybe)
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
+        self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
 
     # ---------------------------------------------------------------- lookups
     def _uid(self, layer):
@@ -618,6 +620,8 @@ class Transport:
         cell = _Cell(play.deck, target, tslot.uid)
         self._schedule({layer.uid: cell}, "now", None, at=at)
         self._auto[layer.uid] = cell                                        # so switching off or a resync can take it back
+        self.auto_log.append({"layer": index, "deck": play.deck, "from": play.column, "to": target, "rule": dict(spec),
+                              "unit": unit, "at_beat": round(at, 3)})        # for the session log (the engine empties it)
         play.ap_done = True
 
     @property

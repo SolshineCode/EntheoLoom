@@ -157,6 +157,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.live = {}
         self.text_dirty, self.val_dirty = False, False
         self.hits = collections.Counter()          # requests seen per route (tests count /api/structure)
+        # the session log's switch (stage.obs; the real Stage writes a file, the mock only keeps the switch) and what
+        # agents said about themselves: senders [{path, agent, info}], obs_events [{body, info}] (the MCP tests read them)
+        self.obs = dict(available=True, on=True, thumbs=False, session="mock", file="session_mock.jsonl", folder="(mock)",
+                        events=0, dropped=0, bytes=0, waiting=0, error=None, schema=1)
+        self.senders, self.obs_events, self.obs_broken = [], [], False
         self.stall, self.stall_after, self.requests = False, None, 0
         self.stall_only = None                     # a tuple of path prefixes: stall only those (None: every route)
         self.imports, self.import_log = [], []     # fake import jobs (newest last) and what each upload carried
@@ -275,6 +280,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
         """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
         return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+
+    def local_status(self):
+        """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
+        on = self.copilot.on and self.copilot.source == "local"
+        model = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"         # stage.localmodel.DEFAULT_MODEL (a test checks they agree)
+        return dict(state="missing" if on else "off", model=model, hint="run: entheoloom model" if on else "", latency_s=None, wait_s=0, picks=0,
+                    reason=f"the model is not on this computer. run: entheoloom model  (or: ollama pull {model})" if on else "")
 
     def copilot_apply(self, cmds):
         """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
@@ -810,7 +822,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
+            obs=dict(on=bool(self.obs["on"]), dropped=0),
+            flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
@@ -1275,6 +1289,10 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if path.startswith("/api/obs") and m.obs_broken:
+                raise Reply(404, "not found")
+            if method == "GET" and path == "/api/obs":
+                return self.js(dict(m.obs))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
             if method == "GET" and path == "/api/sources":
@@ -1310,6 +1328,31 @@ class Handler(BaseHTTPRequestHandler):
                 if int(n) > BODY_MAX:
                     raise Reply(413, "body too large")
                 body = self.rfile.read(int(n))
+                agent = self.headers.get("X-Agent")
+                try:
+                    said = json.loads(self.headers.get("X-Agent-Info") or "null")
+                except ValueError:
+                    said = None
+                if agent:
+                    m.senders.append(dict(path=path, agent=agent, info=said))
+                    del m.senders[:-200]
+                if path == "/api/obs":
+                    if agent:
+                        raise Reply(403, "the session log belongs to the human: an agent cannot switch it or delete it")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or not d or any(k not in ("on", "thumbs") or not isinstance(v, bool) for k, v in d.items()):
+                        raise Reply(400, "expected {on: true | false} and / or {thumbs: true | false}")
+                    m.obs.update(d)
+                    return self.js(dict(m.obs))
+                if path == "/api/obs/event":
+                    if not agent:
+                        raise Reply(403, "only an agent's own server reports here")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or d.get("kind") != "refused":
+                        raise Reply(400, "kind must be refused")
+                    m.obs_events.append(dict(body=d, info=said))
+                    del m.obs_events[:-200]
+                    return self.js(dict(ok=True))
                 if path == "/api/cmd":
                     cmds = json.loads(body.decode())
                     if not isinstance(cmds, list) or len(cmds) > COMMANDS_MAX:

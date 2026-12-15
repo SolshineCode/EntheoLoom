@@ -117,6 +117,18 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
   energy of the music and hands the controls back the moment you touch one. It needs no AI service.
 - **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.
+- **Full show flies 3D models**: while a 3D model plays, the Full show moves its camera slowly, phrase by phrase (in
+  close, round it, back out), while it changes the scenes on the layers behind. Touch the camera and it is yours.
+- **A local model, if you want one**: a small AI model on your own computer (LFM3-VL 2B through Ollama, set up with
+  `entheoloom model`) can pick among the co-pilot's ideas. Nothing is sent anywhere, and it can only ever choose an
+  idea for PREVIEW. Optional: everything works without it. Measured on one laptop, on 4 processor threads: it picked
+  the right move from a list of 23 in 30 of 30 tries (56 of 62 from a list of 31), in 5 to 7 seconds for lists that
+  long and 2 to 4 seconds among the co-pilot's own four ideas. Asked to change nothing, it pressed GO anyway, which is
+  why Stage never offers it GO. Writing commands itself (as the Assistant's tool) it got about two requests in three
+  right while it could still launch, stop and change the tempo; the Assistant now keeps it to NEXT, where it got 9 of
+  18 and 9 of 16. These tests say it follows requests, not that it has a DJ's taste.
+  [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does); the scripts and the raw results
+  are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
@@ -173,7 +185,17 @@ The show runs offline.
   preview. If a camera is on the output, the agent sees that picture.
 - **Lyric lines** (the experimental Lyrics sense) are shown in the panel. They are sent to the AI service, or given
   to an MCP agent, only if you switch on **Share lyrics with AI** in Setup, under Senses. It is off by default.
-- **Sound and camera pictures** are never saved and never sent by Stage.
+- **Sound and camera pictures** are never saved and never sent by Stage, except in a recording you start yourself
+  (REC VIDEO), which is a file on your computer.
+- **The session log** stays on your computer. Stage writes every control change and who made it into a text file in
+  `stage_state/sessions/`, for looking at a set afterwards and for training small models. It is on unless you switch
+  it off (Setup, Session log, or `--session-log off`). It holds no sound, no lyric lines, no camera pictures and no
+  passwords, and it is never sent anywhere. What you typed to the Assistant and what it answered are in it. Small
+  pictures of the output are kept only if you switch that on.
+- **The local model** (co-pilot set to **Local model**, or the Assistant's tool **Local model**) runs on your computer
+  through Ollama. Stage talks to it only at `127.0.0.1` and sends it nothing over the network. Downloading it
+  (`entheoloom model`) fetches the model file from Hugging Face through Ollama, once; that request is the only thing
+  that leaves, and it carries nothing about your show.
 
 ![Effects on a mandala](docs/img/effects_on_a_mandala.jpg)
 
@@ -203,8 +225,8 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   effects that follow the sound, importing your own videos, saving, MIDI, mapping and recording, step by step with
   screenshots. It also covers [the timeline](docs/WALKTHROUGH.md#21-the-timeline),
   [keyboard shortcuts](docs/WALKTHROUGH.md#25-keyboard-shortcuts),
-  [updating](docs/WALKTHROUGH.md#26-update-to-a-new-version) and
-  [macOS and Linux](docs/WALKTHROUGH.md#27-macos-and-linux) (untested).
+  [updating](docs/WALKTHROUGH.md#27-update-to-a-new-version) and
+  [macOS and Linux](docs/WALKTHROUGH.md#28-macos-and-linux) (untested).
 - **[The demo clips, step by step](docs/DEMO_CLIPS.md)**: rebuild the clips at the top of this page.
 - **[Troubleshooting](docs/TROUBLESHOOTING.md)**: a black projector, a clip that does not show, a refused panel link,
   imports, sound, MIDI and frame rate.
@@ -232,6 +254,9 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```powershell
 # 0. download the starter loops (sacred geometry, tunnels, wormholes, kene, flights, show recordings)
 .\entheoloom starter
+
+# optional: a small AI model on this computer for the co-pilot (about 1.3 GB, needs Ollama: https://ollama.com/download)
+.\entheoloom model
 
 # 1. render a few seamless loops into the library
 .\entheoloom make metatron --palettes gold,ultraviolet
@@ -277,6 +302,7 @@ run takes about 20 minutes):
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
+| `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
 | `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom cutout CLIP` | Cut the subject out of a clip (needs torch and a GPU). |
@@ -364,6 +390,11 @@ interviews are in [`docs/research/`](docs/research/).
   [starter-clips-v1 release](https://github.com/SolshineCode/EntheoLoom/releases/tag/starter-clips-v1)):
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Use them in your shows, paid gigs included; credit
   "EntheoLoom starter loops by SolshineCode" and share changed versions under the same licence.
+- **The local model** is not part of this repository and no model weights are in it. `entheoloom model` downloads
+  [LFM3-VL 2B](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF) by Liquid AI to your computer through Ollama, under
+  the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE): free to use, change
+  and share, also commercially, unless you or your organisation has a yearly revenue of 10 million US dollars or
+  more (then commercial use is not licensed). Read the licence itself before you rely on this summary.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Copyright (C) 2026 SolshineCode and contributors. See [NOTICE.md](NOTICE.md).

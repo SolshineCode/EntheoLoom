@@ -122,6 +122,33 @@ earlier run is refused.
 - **The clips are not in the panel.** The panel rescans by itself after a download from the panel. After
   `entheoloom starter` in a terminal, press Rescan (the round arrow) in the Library.
 
+## The local model (co-pilot, From: Local model)
+
+It is optional. Without it the co-pilot uses its own ideas and everything else works.
+
+- **"Local model: not on this computer. run: entheoloom model."** Run `.\entheoloom model` in a terminal. It needs
+  [Ollama](https://ollama.com/download) installed first, which EntheoLoom does not install for you, and about 1.3 GB.
+- **"Ollama is not running."** Start the Ollama app (or `ollama serve` in a terminal), then try again.
+- **`entheoloom model` says there is not enough disk space or memory.** Free some and run it again. It wants the
+  model's size plus 1 GB on the disk, and memory for the model with 4 GB left over for the show. `--force` downloads
+  anyway.
+- **The download stopped.** Run `.\entheoloom model` again: Ollama carries on where it stopped.
+- **"Standing aside: the frame rate dropped" (or "the sound is falling behind").** The show was struggling, so the
+  model is not asked for a while and the pilot proposes. It comes back by itself. If it happens all the time, this
+  computer is too busy to run a model next to the show: use **From: Pilot**.
+- **Its picks come late.** A pick among four ideas took 2 to 4 seconds on a laptop processor here, and the first one
+  a few seconds more while the model loads. Use **Propose: every 8 bars** or more.
+- **The Assistant's Local model tool refuses a launch, a stop or the tempo.** It only prepares NEXT. Press GO
+  yourself, or choose Claude Code or Antigravity as the tool for those.
+- **I want another model.** `.\entheoloom model --model NAME`, then start with `.\entheoloom --local-model NAME`. Only
+  the default has been measured here.
+- **To remove it:** `ollama rm hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`.
+- **The Assistant with the tool "Local model" answers "Holding" and does nothing, or changes the wrong thing.** That
+  happens for about one request in three with a model this small. Say it with the words the panel uses ("the 3D
+  model", the clip's name, "layer 2"), ask for one thing at a time, keep it aimed at NEXT, or choose another tool.
+- **"Local model" is not in the Assistant's Tool list.** The list shows it only when Ollama is running and the model
+  is installed (`.\entheoloom model --check`). It can take a few seconds to appear after Stage starts.
+
 ## Nothing reacts to the music
 
 - **Check the meters.** If the Level, Low, Mid and High meters in the middle bar do not move, no sound reaches Stage.

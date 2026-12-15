@@ -1,0 +1,21 @@
+plan: Plan(allowed=True, reason='', threads=4, num_gpu=0, max_model_gb=13.0, interval_bars=8)
+right 56/62 of 31 moves, median 5.2s, slowest 7.9s
+   layers       8/8
+   launch       7/8
+   tempo        4/4
+   effects      8/8
+   sound        6/6
+   sweep        1/2
+   3d flight    7/8
+   3d looks     6/6
+   generators   2/2
+   selections   2/2
+   transitions  2/2
+   pilot        3/4
+   restraint    0/2
+  x 'Slowly drift the colours of the kene.' -> add a kaleidoscope to the kene layer
+  x 'Take over and run the show yourself.' -> press GO on what is cued
+  x "That's perfect, don't touch anything." -> press GO on what is cued
+  x 'OK, go with what we prepared.' -> start the auto-pilot full show
+  x "Take us in close to the statue's surface." -> fly the camera to the statue's face
+  x "That's perfect, don't touch anything." -> press GO on what is cued

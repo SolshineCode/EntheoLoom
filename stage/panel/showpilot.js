@@ -10,7 +10,7 @@ const STYLES = [['calm', 'Calm'], ['flow', 'Flow'], ['peak', 'Peak']];
 const EVERY = [4, 8, 16, 32].map((n) => [n, 'every ' + n + ' bars']);
 const RESUME = [[0, 'Never (press Start)'], [8, 'after 8 quiet bars'], [16, 'after 16 quiet bars'], [32, 'after 32 quiet bars']];
 
-let spBtn = null, pop = null, statusEl = null, startBtn = null, styleBtns = [], everySel = null, resumeSel = null, aiBox = null;
+let spBtn = null, pop = null, statusEl = null, startBtn = null, styleBtns = [], everySel = null, resumeSel = null, aiBox = null, flyBox = null, flyEl = null;
 let wantOn = null, wantAt = -1e9;
 
 const pk = () => (S.live && S.live.showpilot && typeof S.live.showpilot === 'object' ? S.live.showpilot : null);
@@ -60,7 +60,12 @@ function paint() {
     everySel.set(p.scene_bars || 8);
     resumeSel.set(p.resume_after_bars || 0);
     if (document.activeElement !== aiBox) aiBox.checked = !!p.ai;
+    if (document.activeElement !== flyBox) flyBox.checked = p.flight !== false;
   }
+  const fl = S.live && S.live.flight;
+  const ft = fl && fl.on && fl.reason ? 'Camera: ' + fl.reason : '';
+  if (flyEl.textContent !== ft) flyEl.textContent = ft;
+  if (flyEl.hidden !== !ft) flyEl.hidden = !ft;
 }
 
 function openPop() {
@@ -82,6 +87,9 @@ function openPop() {
   resumeSel.el.setAttribute('aria-label', 'Take over again');
   aiBox = h('input', { type: 'checkbox', 'aria-label': 'Let the AI set direction', checked: !!p.ai });
   aiBox.addEventListener('change', () => send({ ai: aiBox.checked }));
+  flyBox = h('input', { type: 'checkbox', 'aria-label': 'Fly 3D models', checked: p.flight !== false, 'data-ui': 'midbar.showpilot_flight' });
+  flyBox.addEventListener('change', () => send({ flight: flyBox.checked }));
+  flyEl = h('p', { class: 'sp-flight dim', role: 'status', hidden: true });
   const body = h('div', { class: 'sp-pop', 'data-ui': 'midbar.showpilot_menu' },
     h('div', { class: 'sp-head' }, h('strong', { text: 'Full show' }), startBtn),
     h('p', { class: 'dim sp-intro', text: 'Plays the whole set by itself: it changes scenes on the phrase lines, follows the energy of the music and lets the picture breathe. Never touches master or BLACKOUT.' }),
@@ -89,7 +97,8 @@ function openPop() {
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'Change' }), everySel.el),
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'After you touch' }), resumeSel.el),
     h('label', { class: 'fld inline sp-ai' }, aiBox, h('span', { text: 'Let the AI set direction' })),
-    statusEl);
+    h('label', { class: 'fld inline sp-ai', title: "Fly 3D models: while the Full show runs it moves the camera of a playing 3D model slowly, phrase by phrase (in close, round it, back out). It never jumps. Touch any of the model's Close, Aim, Orbit, Graze or Glide controls and the camera is yours. When it stops, the clip gets its own values back." }, flyBox, h('span', { text: 'Fly 3D models' })),
+    statusEl, flyEl);
   pop = popover(spBtn, body);
   paint();
 }

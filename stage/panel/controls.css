@@ -78,6 +78,8 @@
 .audiomenu .btn { text-align: left; justify-content: flex-start; }
 .statrow { position: absolute; right: 4px; bottom: 3px; z-index: 2; display: flex; align-items: center; gap: 4px; }
 .statrow .fpsread { position: static; }
+.logbadge { padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .6); color: var(--ok); font: 10px var(--mono); }
+.logbadge.off { color: var(--dim); }
 .membar { display: block; width: 36px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, .6); overflow: hidden; border: 1px solid var(--line2); }
 .membar i { display: block; height: 100%; width: 0; background: var(--ok); }
 .membar.late i { background: var(--orange); } .membar.bad i { background: #ff5555; }

@@ -1,0 +1,13 @@
+short manual 975 chars; full manual 32982 chars
+claude haiku, full manual          done 9/10  all-valid 9/10  parsed 10/10  median 5.2s
+      Launch the wormhole loop.: []
+LFM2.5-2.6B-GGUF:Q4_K_M, short     done 3/10  all-valid 5/10  parsed 10/10  median 16.2s  10 tok/s
+      Bring the 3D model's layer d: [{"cmd": "layer_set", "layer": 3, "blend": "alpha"}, {"cmd": "set", "path": "layer/3/opacity", "value": 0.5}]
+      Fly the camera close over th: [{"command": {"cmd": "glide", "layer": 2, "glide": 0.8}, "reason": "'glide' is not on the allowlist of command
+      Make the 3D model pulse in s: [{"command": {"cmd": "set", "path": "layer/3/gen/NAME", "value": 1.0}, "reason": "'layer/3/gen/NAME' is not a 
+      Cue the third column (column: [{"command": {"cmd": "cue_column", "column": 2}, "reason": "missing field 'deck' for cue_column"}]
+qwen3.5:0.8b, short                done 0/10  all-valid 2/10  parsed 10/10  median 4.9s  20 tok/s
+      Bring the 3D model's layer d: []
+      Put a kaleidoscope effect on: []
+      Fly the camera close over th: []
+      Make the 3D model pulse in s: [{"cmd": "bpm", "value": 120}, {"cmd": "fx_add", "target": "layer/0", "type": "kaleidoscope"}]

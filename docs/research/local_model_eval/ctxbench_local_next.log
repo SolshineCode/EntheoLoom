@@ -1,0 +1,22 @@
+set a target next
+
+LFM3-VL-2B-GGUF:Q4_K_M compact: right 9/18, parsed 18, nothing rejected 16, median 13.8 s, prompt 4335 chars
+   - Set the tempo to 100. :: [] rej=[] 
+   - Start the wormhole loop. :: [] rej=[] 
+   - Swap the kene loop for tide pools. :: [] rej=['layer must be a whole number from 0 to 1'] 
+   - Make the statue layer blend with s :: [] rej=[] 
+   - Fade the rings out completely. :: [] rej=[] 
+   - Stop the statue. :: [] rej=[] 
+   - Have the camera circle the statue  :: [] rej=[] 
+   - Make the kene layer's opacity brea :: [] rej=["unknown field 'spec' for set"] 
+   - Get column 1 ready for the next ch :: [] rej=[] 
+set b target next
+
+LFM3-VL-2B-GGUF:Q4_K_M compact: right 9/16, parsed 16, nothing rejected 16, median 14.7 s, prompt 4334 chars
+   - Drop the tempo to 90. :: [] rej=[] 
+   - Bring in the starfall loop. :: [{"cmd": "cue_cell", "deck": 0, "layer": 1, "column": 2}] rej=[] 
+   - Change the neon grid over to ember :: [{"cmd": "cue_cell", "deck": 0, "layer": 2, "column": 2}] rej=[] 
+   - Pull the camera all the way back f :: [] rej=[] 
+   - Kill the neon grid layer. :: [{"cmd": "fx_remove", "target": "layer/2", "index": 0}] rej=[] 
+   - Let the 3D model's size jump on ev :: [{"cmd": "set", "path": "clip/0/0/0/gen/size", "value": 2.0}] rej=[] 
+   - Line up column 2 for the next chan :: [] rej=[] 

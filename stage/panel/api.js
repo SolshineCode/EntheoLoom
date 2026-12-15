@@ -3,7 +3,8 @@
 const meta = document.querySelector('meta[name="stage-token"]');
 export const TOKEN = meta ? meta.content : '';
 // Every /api/* request and every POST carries this header; the cookie only serves the page, /static, /thumb and /monitor.
-const HEADERS = { 'X-Token': TOKEN };
+// X-Stage-Client says these requests come from the panel's pages: the session log labels them "human, via panel" (stage/obs.py).
+const HEADERS = { 'X-Token': TOKEN, 'X-Stage-Client': 'panel' };
 
 export const API_TIMEOUT_MS = 2500;
 export const BULK_TIMEOUT_MS = 8000;       // thumbnails, monitor frames, structure, meta
