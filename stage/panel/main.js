@@ -33,10 +33,14 @@ import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
+import { initPhone } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
 const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();
 const modalOpen = () => sheetOpen() || popoverOpen();
+
+// Detect phone mode before starting monitors, thumbs, or telemetry so phone sessions stay low-overhead from frame 1.
+initPhone($('phone-root'));
 
 initMonitors($('monitors'));
 initGrid(mountTimeline($('grid')));         // the grid draws into a pane inside its region; the timeline is the other pane

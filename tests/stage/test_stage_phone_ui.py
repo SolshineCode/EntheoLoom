@@ -1,0 +1,119 @@
+"""Tests for the mobile-first phone panel files (phone.css, phone.js, fly.js, index.html, main.js)
+served through StageServer and verified statically without needing a real browser."""
+import http.client
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+PANEL = ROOT / "stage" / "panel"
+NODE = shutil.which("node")
+sys.path.insert(0, str(ROOT))
+
+from stage import engine as se  # noqa: E402
+from stage import library as sl  # noqa: E402
+from stage import server as ss  # noqa: E402
+from stage.clock import Clock  # noqa: E402
+
+
+class _DummyAnalyzer:
+    def features(self):
+        return {k: 0.0 for k in ("level", "low", "mid", "high", "flux", "silence", "stale",
+                                  "kick", "snare", "hat", "onset", "kick_n", "snare_n", "hat_n", "onset_n")}
+
+
+def test_phone_panel_files_exist_and_index_hooks_phone_mode():
+    for name in ("phone.css", "phone.js", "phone_logic.js", "fly.js"):
+        assert (PANEL / name).is_file(), f"missing {name}"
+    html = (PANEL / "index.html").read_text("utf-8")
+    assert '/static/phone.css' in html
+    assert 'id="phone-root"' in html
+    assert html.count("__STAGE_TOKEN__") == 1
+
+
+def test_phone_js_imports_fly_and_logic_and_follows_security_rules():
+    phone_js = (PANEL / "phone.js").read_text("utf-8")
+    fly_js = (PANEL / "fly.js").read_text("utf-8")
+    phone_css = (PANEL / "phone.css").read_text("utf-8")
+
+    # Phone panel reuses fly.js and phone_logic.js
+    assert "from './fly.js'" in phone_js
+    assert "from './phone_logic.js'" in phone_js
+    assert "formatLeanState" in phone_js
+
+    # Pairing endpoints wired
+    assert "/api/pairing/overlay" in phone_js
+    assert "/api/pairing/rotate" in phone_js
+    assert "setToken" in phone_js
+
+    # Essentials present: blackout, master, transitions, showpilot/theme, telemetry rate, stale banner
+    for token in ("BLACKOUT", "comp/master", "showpilot", "phone-stale", "phone-lean", "setTelemetryConfig"):
+        assert token in phone_js, f"expected {token!r} in phone.js"
+
+    # Mobile-first CSS rules: touch targets >= 48px, phone-mode hides desktop #app
+    assert "body.phone-mode" in phone_css
+    assert "min-height: 48px" in phone_css or "min-height: 52px" in phone_css or "min-height: 56px" in phone_css
+
+    # Security: no innerHTML, no external URLs, no eval
+    for name, txt in (("phone.js", phone_js), ("fly.js", fly_js), ("phone.css", phone_css)):
+        assert "innerHTML" not in txt, name
+        assert "eval(" not in txt, name
+        assert not re.search(r"https?://", txt), name
+
+
+def test_server_serves_real_phone_assets_and_preserves_phone_query(tmp_path):
+    lib_root = tmp_path / "lib"
+    (lib_root / "clips").mkdir(parents=True)
+    lib = sl.Library(lib_root)
+    eng = se.Engine(lib_root, tmp_path / "state", analyzer=_DummyAnalyzer(), clock=Clock(), library=lib)
+    tok = "phone-ui-test-token-999"
+    srv = ss.StageServer(eng, lib, PANEL, port=0, token=tok)
+    srv.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+        # 1. Scanning the QR link redirects to /?phone=1 with cookie set and token stripped
+        conn.request("GET", f"/?phone=1&k={tok}", headers={"Host": f"127.0.0.1:{srv.port}"})
+        r = conn.getresponse()
+        r.read()
+        assert r.status == 302
+        assert r.getheader("Location") == "/?phone=1"
+        cookie = r.getheader("Set-Cookie").split(";")[0]
+
+        # 2. Loading /?phone=1 with cookie returns index.html with token and phone assets linked
+        conn.request("GET", "/?phone=1", headers={"Host": f"127.0.0.1:{srv.port}", "Cookie": cookie})
+        r = conn.getresponse()
+        html = r.read().decode("utf-8")
+        assert r.status == 200
+        assert tok in html and "/static/phone.css" in html and 'id="phone-root"' in html
+
+        # 3. Every new static asset serves 200 with expected content-type
+        for rel, ctype in (
+            ("/static/phone.css", "text/css"),
+            ("/static/phone.js", "text/javascript"),
+            ("/static/phone_logic.js", "text/javascript"),
+            ("/static/fly.js", "text/javascript"),
+        ):
+            conn.request("GET", rel, headers={"Host": f"127.0.0.1:{srv.port}", "Cookie": cookie})
+            r = conn.getresponse()
+            body = r.read()
+            assert r.status == 200, rel
+            assert r.getheader("Content-Type").startswith(ctype), (rel, r.getheader("Content-Type"))
+            assert len(body) > 50
+        conn.close()
+    finally:
+        srv.stop()
+        eng.close()
+        lib.close()
+
+
+def test_modified_and_new_js_modules_have_valid_es_syntax():
+    if not NODE:
+        pytest.skip("node is not installed")
+    for name in ("phone_logic.js", "fly.js", "phone.js", "api.js", "state.js", "monitors.js", "thumbs.js", "main.js"):
+        p = subprocess.run([NODE, "--check", str(PANEL / name)], capture_output=True, text=True, timeout=10)
+        assert p.returncode == 0, f"JS syntax error in {name}:\n{p.stderr}"
+
