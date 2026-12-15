@@ -5,10 +5,14 @@ import { getBlob } from './api.js';
 import { S } from './state.js';
 
 let cap = 300;
+let thumbsEnabled = true;
 const cache = new Map();   // clip id -> {url: string | null | undefined (pending)}, oldest use first
 const waiting = [];        // ids not yet requested
 let running = 0;
 const MAX_RUNNING = 3;
+
+// Low-overhead phone mode skips heavy thumbnail fetches by default.
+export function setThumbsEnabled(on) { thumbsEnabled = !!on; }
 
 // Clips on the grid are pinned: their thumbnails are on screen, so the cache limit never revokes them.
 let pinnedFn = () => {
@@ -59,7 +63,7 @@ function load(id) {
 }
 
 export function thumbInto(img, id) {
-  if (id.startsWith('live:')) { img.classList.add('nothumb'); return; }          // a live input has no thumbnail: nothing is asked for
+  if (!thumbsEnabled || id.startsWith('live:')) { img.classList.add('nothumb'); return; }          // no thumbnail asked for in phone mode or for live inputs
   const e = load(id);
   const apply = (url) => { if (url) { img.src = url; img.classList.remove('nothumb'); } else { img.classList.add('nothumb'); e.imgs.push(img); } };
   if (e.url !== undefined) apply(e.url); else e.subs.push(apply);
