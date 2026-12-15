@@ -90,6 +90,30 @@ When a check fails, the message says which rule and how to fix it. Fix the scene
    **own colors** on to see the scene's materials; emissive parts then glow and feed **glow**. Wrap a loop onto the walls with the **Skin** row (box mapping suits buildings, cylinder suits
    tunnels).
 
+## Worlds to explore (caves, impossible cities)
+
+`psy_cavern`, `glow_burrow`, `stair_city` and `stair_well` are bigger segments with places off the straight way:
+grottoes, side burrows, streets between towers, stairs. Their shapes need thousands of worked-out numbers (a folded
+cave wall, hundreds of placed crystals), more than a Sculta script may compute (2,048 macro calls), so each is written
+by `tools/make_worlds.py` from a design in Python; Sculta still builds every shape. Change the design there, run
+`.venv\Scripts\python.exe tools/make_worlds.py`, then build and test as usual (a test fails if the scene in the folder
+is not what the design writes).
+
+- **A cave wall** is one `sheet([[...], ...], closed=true)`: rows of points round the section. Give the first two and
+  the last two rows the same section, so both ends are flat and match. Keep `tube` veins 2 cm short of each end.
+- **Many small things** (crystals, windows, steps) are one shape placed many times with `inst(shape, at=[...],
+  rot=[...], scale=[...], name="...")`: the material goes on the shape, and every `inst` needs its own name.
+- **Keep the corridor clear, put the interest beside it.** The straight corridor is only where the camera starts.
+  In Stage, **reach** above 1 lets lane x / lane y leave it, **fly glide** makes every move smooth, and the camera
+  stops short of walls by itself. Say in the scene's first comment where things are along the segment: the flight
+  goes towards -y, so the control **along** is 0.5 - y / period (0.5 + z / period up a shaft).
+- **Stay light**: under 80,000 triangles (a test), since several repeats are drawn in every frame.
+- **Any loop may be wrapped on it**, so do not count on one skin. Give walls and floors a mid-bright colour of their
+  own (0.2 to 0.55, not near black): the VJ's **skin floor** keeps a share of it under a dark loop. Keep the big
+  surfaces plain (lit, they take the skin) and make only the small accents emissive (they ignore the skin and stay
+  lit): a large emissive face is a flat blob when the camera comes close.
+- Designs must be your own: do not copy a print, a building or another artist's scene.
+
 ## Museum scans (Smithsonian Open Access, CC0)
 
 The Smithsonian publishes thousands of 3D scans (sculpture, masks, fossils, bones, aircraft, tools) as CC0: free to

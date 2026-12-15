@@ -173,6 +173,27 @@ Set **glide** to about 0.3 before moving anything, so that each new value is a s
 `aim_y` and `close` a phrase at a time. To bring the model home set `close`, `aim_x`, `aim_y`, `graze`, `orbit` and
 `cruise` to 0.
 
+### Inside a fly-through
+
+With `fly` on the camera is inside the model (a tunnel, a cave, a street) and these steer it:
+
+| Control | Range | What it does |
+|---|---|---|
+| `fly_speed` | -8..8 | segments per 4 beats; 0 stops |
+| `lane_x`, `lane_y` | -1..1 | the camera across the clear corridor (camera right and up) |
+| `look_x`, `look_y` | -1..1 | turns the view, 60 degrees at 1 |
+| `roll` | -1..1 | banks, half a turn at 1 |
+| `fly_glide` | 0..1 | how long the camera takes to follow all of these (0 at once, 1 about three seconds) |
+| `reach` | 1..4 | how far lane +-1 goes: past 1 the camera leaves the corridor, into side chambers |
+| `along` | 0..1 | moves the camera that fraction of a segment further on (wraps) |
+
+Set `fly_glide` to 0.6 or more first: every later change is then a smooth move, and the camera banks into turns. To
+visit a detail: lower `fly_speed` (or set it to 0), turn `look_x` towards it, then move `lane_x` / `lane_y` with
+`reach` above 1 to go to it; set them back to return. The camera stops just short of walls and gives way to what
+comes up as it flies, so a far lane is safe; look (`stage_look`) to see where it ended up. Where the camera is in the segment (0..1) is in `stage_state` (the line "flying through ...", or `flying[].at` in
+the json format; refreshed twice a second); a scene's source in `shape-forge/scenes/` says where its details are. With `fly_speed`
+0, `along` alone places the camera: step it by less than 0.5 at a time (it goes the short way round).
+
 The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
 
@@ -263,6 +284,8 @@ you switch it on in Setup. An agent cannot switch it off.
 the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto
 the model in a cell (no `clip_id` takes it off). It follows the same rules as any clip edit: in NEXT on a playing
 clip, live only with the live grant on one that is not playing.
+If the skin leaves the model dark (`stage_look` shows shapes lost in black), set `skin_floor` 0.5 and `skin_gain` up
+to 2 before trying another loop; `edges` and `glow` add lit outlines.
 
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and

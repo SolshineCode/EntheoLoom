@@ -319,7 +319,8 @@ _MODEL_MEAN = {
     "copies": "1..12 ring", "spread": "0..2", "xray": "see-through", "echo": "shells fly out",
     "glow": "line bloom", "iridescence": "oil colours", "scan": "depth bands",
     "skin": "amount", "mapping": "0..3 box sphere cylinder own", "skin_scale": "0.25..8",
-    "skin_scroll": "-4..4",
+    "skin_scroll": "-4..4", "skin_gain": "0..4 the skin's brightness (1 as it is; up when a dark loop leaves the model dark)",
+    "skin_floor": "0..1 never darker than this share of its own colour (up when a loop's black parts hide the shapes)",
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
@@ -328,6 +329,9 @@ _MODEL_MEAN = {
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
     "orbit": "-1..1 camera round the aimed spot (wraps)",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
+    "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
+    "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
+    "along": "0..1 flying: place along the segment, added to the distance flown (wraps)",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):

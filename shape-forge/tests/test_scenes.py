@@ -15,7 +15,8 @@ LOADS = __import__("re").compile(r"""\bload\(\s*["']([^"']+)["']""")
 
 def test_the_starter_set_is_there():
     names = {p.stem for p in ALL}
-    assert {"city_street", "tunnel_ribs", "shaft", "arch_canyon", "temple", "crystal_cluster", "crystal_cave"} <= names
+    assert {"city_street", "tunnel_ribs", "shaft", "arch_canyon", "temple", "crystal_cluster", "crystal_cave",
+            "psy_cavern", "glow_burrow", "stair_city", "stair_well"} <= names
 
 
 @pytest.mark.parametrize("src", ALL, ids=[p.stem for p in ALL])

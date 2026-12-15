@@ -24,6 +24,15 @@ MODEL_CTLS = (("close", 0.9, "camera close over the 3D model", "0 far, 1 touchin
               ("orbit", 0.3, "camera circles the 3D model", "-1 to 1"),
               ("size", 1.0, "3D model size", "0.1 to 3"),
               ("glide", 0.8, "camera smoothness", "0 to 1"))
+# a model that is flown through (`fly` on): the camera is inside it, and the controls above do nothing there
+FLY_CTLS = (("fly_speed", 0.3, "flying speed through the 3D model", "-8 to 8, 0 stands still"),
+            ("lane_x", 0.6, "fly to the left or right side", "-1 to 1"),
+            ("look_x", 0.4, "turn the view left or right while flying", "-1 to 1"),
+            ("reach", 2.5, "fly out of the middle, into a side chamber (with lane)", "1 stays in the middle, up to 4"),
+            ("fly_glide", 0.7, "smoothness of the flight", "0 to 1"),
+            ("along", 0.25, "place along the 3D model's length", "0 to 1"),
+            ("skin_gain", 2.0, "brightness of the video on the 3D model", "1 as it is, up to 4"),
+            ("skin_floor", 0.5, "keep the 3D model's own colours under a dark video", "0 to 1"))
 HEADER = """You control a live visuals show. Do what the request asks, with commands from the list below.
 Answer with ONE JSON object and nothing else: {"mode":"%(mode)s","say":"a short sentence","commands":[the commands]}
 Copy a line from the list exactly and change only its number, or its word for one from the brackets. Most requests need one command.
@@ -172,7 +181,15 @@ def build(structure_json, live, mode="do", target="live", check=None, lines_only
     if "model" in first:
         l, c = first["model"]
         have = slots[(l, c)].get("gen") or {}
-        for ctl, v, label, hint in MODEL_CTLS:
+        fly = have.get("fly") if isinstance(have, dict) else None
+        fly = fly.get("base") if isinstance(fly, dict) else fly      # a control is {base, drivers} in the structure
+        v = (live.get("values") or {}).get(f"clip/{deck}/{l}/{c}/gen/fly") if isinstance(live.get("values"), dict) else None
+        fly = v if isinstance(v, (int, float)) else fly              # the live value, when the packet carries it
+        cid = (slots[(l, c)].get("clip") or {}).get("id") if isinstance(slots[(l, c)].get("clip"), dict) else None
+        health = live.get("health") if isinstance(live.get("health"), dict) else {}
+        seen = any(isinstance(f, dict) and f.get("clip_id") == cid for f in (health.get("flying") or []) if cid)
+        flown = seen or (isinstance(fly, (int, float)) and not isinstance(fly, bool) and fly >= 0.5)   # the renderer says so, or the switch
+        for ctl, v, label, hint in (FLY_CTLS if flown else MODEL_CTLS):
             if ctl in have:
                 offer(label, dict(cmd="set", path=f"clip/{deck}/{l}/{c}/gen/{ctl}", value=v), hint)
     if "generator" in first:

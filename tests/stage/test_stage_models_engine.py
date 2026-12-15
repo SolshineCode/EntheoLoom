@@ -324,9 +324,9 @@ def model_draws(plan, cid="model:cube"):
 
 
 def test_projector_is_the_last_control_of_the_model_bank_and_off_by_default():
-    last = fx.MODEL["params"][-1]
+    last = {p.name: p for p in fx.MODEL["params"]}["projector"]      # (the fly-through and skin controls were appended after it)
     assert last.name == "projector" and last.kind == "bool" and last.default == 0 and (last.lo, last.hi) == (0, 1)
-    assert [p.name for p in fx.MODEL["params"]][-2] == "orbit"            # append-only: everything before keeps its place
+    assert [p.name for p in fx.MODEL["params"]][[p.name for p in fx.MODEL["params"]].index("projector") - 1] == "orbit"   # append-only: everything before keeps its place (the fly-through and skin controls came after)
 
 
 def test_a_show_saved_before_the_control_existed_still_loads(env, models):

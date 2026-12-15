@@ -271,6 +271,9 @@ def substitute(plan, fallback_id, probe, max_issues=MAX_ISSUES):
 
 
 # ---------------------------------------------------------------------------------------------- health and watchdog
+HELD_BACK = 0.6             # the processor below this share of its nominal speed is being held back (stage.cpu_speed)
+
+
 class Health:
     """Frame-time statistics over the last `window` frames and the packet the panel shows (`health`).
 
@@ -284,8 +287,9 @@ class Health:
     EVERY = 0.5
     MIN_SAMPLES = 20
 
-    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True):
+    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True, cpu=None):
         self._now, self._log, self._watch = now, log, bool(watchdog)
+        self._cpu = cpu                              # a function: the processor's speed as a share of nominal, or None
         self._ms = []
         self._cap = max(int(window), 2)
         self._late = 0
@@ -339,11 +343,30 @@ class Health:
                        budget_mb=round(num(cache.get("budget")) / mb, 1)),
             flash_limit=dict(engaged=bool(fl.get("engaged", False)), engaged_s=round(num(fl.get("engaged_s")), 2)),
             uptime_s=round(max(0.0, t - self._t0), 1), live_sources=live)
+        models = comp.get("models") if isinstance(comp.get("models"), dict) else {}
+        flying = [dict(clip_id=str(f.get("clip_id")), at=round(num(f.get("at")), 4))
+                  for f in (models.get("flying") or []) if isinstance(f, dict)][:8]
+        if flying:                                   # only while a model is flown through: where in its segment the camera is
+            self._built["flying"] = flying
+        speed = self._speed()
+        if speed is not None:                        # 0.35: a laptop holding its processor back (heat, power saving)
+            self._built["cpu_speed"] = round(speed, 2)
+            if speed < HELD_BACK:                    # the one place that says so: the panel and the agents read this
+                self._built["cpu_held"] = True
         self._at = t
-        self._dog(t, p95)
+        self._dog(t, p95, speed)
         return self._built
 
-    def _dog(self, t, p95):
+    def _speed(self):
+        if self._cpu is None:
+            return None
+        try:
+            v = self._cpu()
+            return float(v) if _finite(v) and v > 0 else None
+        except Exception:
+            return None
+
+    def _dog(self, t, p95, speed=None):
         if not self._watch or len(self._ms) < self.MIN_SAMPLES:
             return
         if p95 > self.P95_LIMIT_MS:
@@ -352,9 +375,14 @@ class Health:
             elif t - self._over >= self.WATCH_S and not self._fired:
                 self._fired = True
                 try:
-                    self._log(f"[stage] frame time p95 is {p95:.0f} ms, above 20 ms for {t - self._over:.0f} s: "
-                              "the picture may stutter (close other programs, check the graphics card and clip sizes; on a laptop, an output "
-                              "window on the built-in screen can be slow: put it on the projector with --monitor)")
+                    head = f"[stage] frame time p95 is {p95:.0f} ms, above 20 ms for {t - self._over:.0f} s: "
+                    if speed is not None and speed < HELD_BACK:
+                        self._log(head + f"the processor is running at {100 * speed:.0f}% of its speed, so the computer is "
+                                  "holding it back, which slows every part of the picture (heat: give it air, raise it off "
+                                  "the table, lower the room's heat; power: plug it in and choose the best performance power mode)")
+                    else:
+                        self._log(head + "the picture may stutter (close other programs, check the graphics card and clip sizes; on a laptop, an output "
+                                  "window on the built-in screen can be slow: put it on the projector with --monitor)")
                 except Exception:
                     pass
         else:

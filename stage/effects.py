@@ -206,6 +206,19 @@ GEN_PRESETS = {
                                                                  orbit=0.0, glide=0.6, speed=0.25, wobble=0.0)),
         dict(id="flight_skim_round", label="Skim round and over", values=dict(fly=0, close=0.95, graze=0.75, cruise=0.3, aim_x=0.0,
                                                                               aim_y=0.0, orbit=0.0, glide=0.6, speed=0.12, wobble=0.0)),
+        # one-tap moves inside a fly-through: each glides (`fly_glide`) and leaves the speed and the axis alone
+        dict(id="fly_wall_left", label="Fly: along the left wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=-1.0, lane_y=0.0,
+                                                                              look_x=0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_wall_right", label="Fly: along the right wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=1.0, lane_y=0.0,
+                                                                                look_x=-0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_floor", label="Fly: low over the floor", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=-1.0,
+                                                                         look_x=0.0, look_y=-0.2, roll=0.0)),
+        dict(id="fly_side_left", label="Fly: into the left side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=-1.0, lane_y=0.0,
+                                                                             look_x=-0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_side_right", label="Fly: into the right side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=1.0, lane_y=0.0,
+                                                                               look_x=0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_middle", label="Fly: back to the middle", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=0.0,
+                                                                          look_x=0.0, look_y=0.0, roll=0.0)),
         dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
                                                                  orbit=0.0, glide=0.6, speed=0.25)),
     ],
@@ -330,11 +343,25 @@ MODEL = dict(label="3D model", params=(
     # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
     # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
     _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
-    # `projector` (appended last, the bank is append-only): the camera stands where the real projector does, from the
+    # `projector` (appended after `orbit`, the bank is append-only): the camera stands where the real projector does, from the
     # pose calibrated for this model on the output (Mapping view, Object; stage.mapping.objects), so the picture lands
     # on the real object. The camera's own controls and the clip's placement then do nothing. Without a saved pose
     # the model is drawn as usual.
-    _p("projector", 0, 1, 0, kind="bool")))
+    _p("projector", 0, 1, 0, kind="bool"),
+    # Exploring inside a fly-through (appended after `projector`; all three change nothing at their
+    # defaults). `fly_glide` is the time the camera takes to follow `lane_x`, `lane_y`, `look_x`, `look_y`, `roll`, `fov`,
+    # `along`, `reach` and `fly_speed` (0 at once, as before; 1 three seconds to cover 90 %), eased in and out; it also
+    # banks into a sideways move. `reach` is how far lane +-1 goes, in corridor half widths: 1 stays in the clear
+    # corridor, more takes the camera out of it, into a side chamber or close along a far wall; it stops a little
+    # short of any surface in the way (meshes.occupancy), and gives way to one that comes up as it flies. `along` moves the camera that fraction of a segment further on, on
+    # top of the distance flown: with `fly_speed` 0 it is the place in the segment, to stop at a detail (it wraps).
+    _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True),
+    # `skin_gain` (appended last; 1 changes nothing): the skin's brightness before it is lit. A dark loop on the walls of
+    # a fly-through leaves them near black; turn this up (and `edges`, `glow`) rather than choosing another loop.
+    _p("skin_gain", 0, 4, 1.0),
+    # `skin_floor` (0 changes nothing): the surface is never darker than this share of the model's own colour, so the
+    # black parts of a loop leave the shapes in their colours instead of holes. It only lifts: a bright skin is as it was.
+    _p("skin_floor", 0, 1, 0.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

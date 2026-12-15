@@ -320,10 +320,20 @@ case letters, digits, `-` and `_`.
      star), xray (see-through), echo (shells flying outward, one per beat), glow (bloom on lines and rim),
      iridescence (oil-on-water colours), scan (depth bands moving toward you).
    - **Skin:** skin (how much the skin covers the colour), mapping (0 box, 1 sphere, 2 cylinder, 3 the file's own
-     texture layout), skin scale (repeats), skin scroll (slides it along).
+     texture layout), skin scale (repeats), skin scroll (slides it along), skin gain (the skin's brightness, 1 as
+     it is), skin floor (the surface is never darker than this share of the model's own colour).
    - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
      Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
      fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
+   - **Exploring inside a fly-through** (the last three controls): fly glide (the time the camera takes to follow lane,
+     look, roll, fov, reach, along and fly speed: 0 at once, 1 about three seconds, eased in and out, and it banks into
+     a sideways move, so a knob thrown over is a smooth turn), reach (how far lane x and lane y go: 1 stays in the
+     clear middle, up to 4 takes the camera out of it, into a side chamber or right up to a far wall; it stops just
+     short of anything solid and moves aside for what comes up as it flies, so it never goes through a wall) and along (moves the camera further along the model: with fly speed 0
+     you stop at a detail and place yourself by hand). To go into a detail: turn fly glide up to about 0.7, slow fly
+     speed down, turn look x towards the side, then push lane x over with reach above 1. The preset buttons **Fly: along
+     the left wall**, **Fly: along the right wall**, **Fly: low over the floor**, **Fly: into the left side**, **Fly:
+     into the right side** and **Fly: back to the middle** do those moves in one tap.
    - **Close flight** (the last seven controls; the model stays an object and the camera comes to it): close (brings
      the camera from its usual place down to just above the surface), aim x and aim y (the spot it flies to and looks
      at, across and up the model: a face, a crown), graze (lays the view over so you look along the surface instead
@@ -345,6 +355,14 @@ case letters, digits, `-` and `_`.
 4. **Skin it.** In the Clip panel's **Skin** row, drag a loop from the Library onto the row, or tap a loop in the
    Library and press **Use the tapped loop**. The loop plays on the model's surface, one loop per its own length in
    beats. **Clear** takes it off. Like any clip setting, a skin on a playing clip waits in NEXT until GO.
+
+   **When a skin leaves the model too dark** (a loop of thin lines on black, or any dark loop on the walls of a
+   fly-through, where you are inside and little light reaches): turn **skin floor** up first (0.5 keeps the shapes
+   in half their own colour wherever the loop is black), then **skin gain** (2 doubles the loop's brightness),
+   then **edges** and **glow** for lit outlines. In a fly-through, less **fog** shows more of what is ahead, and
+   **skin** under 1 lets the model's colours through everywhere. A busy bright loop that washes the shapes out
+   wants the opposite: **skin** down to 0.6, **edges** up. **mapping** 0 (box) suits flat walls and stairs; 2
+   (cylinder) suits round tunnels and caves, and stretches on flat faces seen end on.
 
 5. **Fly through it.** A model made as a tileable segment (a street, a tunnel, a shaft whose two ends match) can be
    flown through. Run `python tools/make_demo_models.py library/models` to write three: `city_street`, `tunnel_ribs`

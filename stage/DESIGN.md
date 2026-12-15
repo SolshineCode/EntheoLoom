@@ -2113,6 +2113,11 @@ ready yet draws the plain model.
 - `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
   (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
 - `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.
+- `skin_gain` (0..4, 1) multiplies the skin's colour before it is mixed and lit; `skin_floor` (0..1, 0) then keeps the
+  result at least that share of the colour the surface had without the skin (`max`, so it only lifts). Both were added
+  on 2026-12-14 (appended to the bank) after the fly-through worlds were tried under a dark loop, a bright busy one and
+  a high-contrast one: a loop of lines on black left the walls black with only their emissive details showing, and no
+  gain can brighten black, hence the floor. Emissive parts ignore the skin altogether, so a world keeps its lights.
 
 
 ### Fly-through (2026-12-13)
@@ -2133,6 +2138,16 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   sideways looks). The near plane is computed from the camera's clearance to the corridor wall. Heavy models: copies
   are cut before repeats go below 3 (with fewer than 3, none is kept behind the camera); the cut is listed in
   `Models.stats()['issues']`.
+- **Exploring (2026-12-14)**: three controls appended after `orbit`, neutral by default. `fly_glide` (0..1, 0): per cell
+  `models.fly_glide_step` eases lane, look, roll, fov, `along` and `reach` with the close flight's critically damped
+  spring (roll and along wrap, short way round) and adds a bank from the lane's sideways speed; the compositor eases
+  the integrated speed with `fly_speed_step`. `reach` (1..4, 1) multiplies the lane's travel past the corridor's
+  edge; `meshes.occupancy` (a 96 x 96 x 128 map of the cells holding surface, grown by one cell, made in the background
+  when first needed) and `models.fly_room` hold the camera to the open space on the line from the corridor's middle:
+  an exact limit at the slice it is in, and an eased one over the next 0.75 s of flight so a wall coming up moves it
+  aside. While the map is being made the camera stays in the corridor. The near plane drops to its floor outside
+  the corridor. `along` (0..1, wraps) is added
+  to `fly_pos`. `Models.stats()['flying']` lists `at`, the place in the segment, for cells drawn in the last second.
 - **Open corridor and emissive**: on the loader thread each model gets `meshes.find_corridor` per axis (cached per
   entry, recomputed on hot reload): the largest clear axis-aligned rectangle through the clear cell nearest the
   centre. Lane 0,0 is its centre, +-1 its edges x 0.9. Nothing clear: the box middle is used and an issue is noted.
