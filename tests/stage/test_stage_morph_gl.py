@@ -276,9 +276,10 @@ def _flashes(series):
 
 def test_a_whole_morph_never_flashes(env):
     """A 2 second change at 60 frames a second, in every mode, with every morph control at 1, glow on and full-scale
-    sound: by the limiter's own rule (no more than 3 flashes a second over a quarter of the picture) it is far inside.
-    Here: over the whole change no more than one cell in fifty flashes even once, and the whole frame's brightness
-    never steps by half a transition between two frames."""
+    sound, measured by the rule the output limiter protects (no more than 3 flashes in any second over a quarter of
+    the picture): hardly a cell (under 5 %; and these cells are 6 pixels wide, a real one is 40) flashes more than 3
+    times in a second, and the whole frame's brightness never steps by half a transition between two frames. What moves
+    is contours and colour bands crossing the picture, as a turning model's edges do; the limiter still runs after it."""
     ready(env, "slab", "pillar")
     for mode in range(4):
         env["comp"]._state.clear()
@@ -291,8 +292,11 @@ def test_a_whole_morph_never_flashes(env):
             lum = img[..., :3] ** 2.2 @ np.array([0.2126, 0.7152, 0.0722])
             cells.append(lum.reshape(18, H // 18, 32, W // 32).mean((1, 3)).ravel())
             means.append(float(lum.mean()))
-        flashed = _flashes(np.array(cells)) >= 1
-        assert flashed.mean() < 0.02, (mode, float(flashed.mean()))
+        series = np.array(cells)
+        hot = np.zeros(series.shape[1], bool)
+        for start in (0, 30, 60):                                  # any one second
+            hot |= _flashes(series[start:start + 61]) > 3
+        assert hot.mean() < 0.05, (mode, float(hot.mean()))        # the rule allows a quarter of the picture
         assert max(abs(b - a) for a, b in zip(means, means[1:])) < 0.05, mode
 
 

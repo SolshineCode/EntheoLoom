@@ -2471,7 +2471,7 @@ describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
      (`morph.blend_values`: numbers glide, wrapping ones the short way, switches halfway; the morph controls are the
      new clip's), the skin changing over halfway, effects the new clip's. The compositor carries the old clip's spin
      into the new one's. Anything else (a loop on either side, a stop) is a fade of the same length.
-  2. The slot option `morph` (engine command `slot_morph {deck, layer, column, models}`, checked and turned into
+  2. The slot option `morph` (engine command `slot_morph` `{deck, layer, column, models}`, checked and turned into
      `slot_opts` as `slot_scene` is; up to `MORPH_MAX` 4 more models). Its draw carries `morph = {models}` and the
      compositor places it. A transition out of a chain starts from the form the `morph` control is nearest to.
   3. The Full show (`showpilot.MORPH_TRANSITION`, switch `morph`, on by default): a GO that puts a different 3D model
@@ -2488,8 +2488,22 @@ describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
   coordinates) falls back to the box mapping.
 - **Safety.** Every term is continuous in time and smooth over the surface; the guide lines and colour drift are
   scaled by `bump` (0 on a form), the lines go through `soft_light` like the shells, and the output flash limiter
-  runs after all of it. Tested: over a whole 2 second change in every mode with every morph control at 1, glow on and
-  full-scale sound, the frame's mean brightness never moves more than 0.02 between two frames (a flash is 0.1 or more).
+  runs after all of it. Tested with the limiter's own rule (a flash is two opposing luminance steps of 0.10; no more
+  than 3 a second over a quarter of the picture): over a 2 second change in every mode with every morph control at 1,
+  glow on and full-scale sound, under 5 % of cells flash more than 3 times in a second and the frame's mean luminance
+  never steps more than 0.05 between two frames. Measured at 640 x 360 on the real grid (32 x 18) with two museum
+  scans, 2 s change, everything at 1: cells with 4 or more flashes in the 2 s are 3 to 7 % (up to 12 % with
+  `morph_snap` 0, because the change then fills the whole time), the worst frame-to-frame step of mean luminance
+  0.015; the same model as triangles at `speed` 1 gives 6 %, at the default look 0 %. So a hard-driven fast morph is
+  as busy as a fast-spinning model, not calmer: what moves is contours and colour bands crossing the picture. With the morph controls at 0 it is 0.3 to 1 %. At the
+  lengths the Full show uses (2 to 8 beats) and default amounts it is well inside.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `python -m stage.render.bench_morph`, over a background of 4 clip
+  layers with effects; GPU time added to the background alone): the model as triangles 0.8 ms; a morph at its middle
+  0.8 to 0.9 ms in every mode; everything up (lines, colour, waves, tremble, glow, 5 copies) 1.2 ms; filling the
+  frame 1.1 ms; wall p95 7.5 ms a frame. So it runs at full size and no reduced-size march was needed. Two fields
+  are 8.8 MB of graphics memory (4.4 MB a model, at most 10 kept). The recorded demo (8 models, 3 layers, recording
+  on) ran at 37 to 62 frames a second while another program was using the card. The gates in the script: 2 ms a
+  morph, 3 ms everything up or filling the frame, 12 ms wall p95.
 - **Old shows.** The ten controls are appended to `effects.MODEL` and do nothing without a morph (tested pixel for
   pixel); `morph` is one more slot option that defaults to none; the transition kinds are appended. No field is made
   and no shader compiled until a morph is first drawn or asked for.

@@ -30,9 +30,9 @@ from stage.render import Compositor  # noqa: E402
 from stage.render.sheet import clip_paths, draw, fxe, layer, open_cache  # noqa: E402
 
 W, H = 1280, 720
-GATE_GPU = 3.0
-GATE_GPU_FULL = 5.0
-GATE_GPU_CLOSE = 6.0
+GATE_GPU = 2.0
+GATE_GPU_FULL = 3.0
+GATE_GPU_CLOSE = 3.0
 GATE_P95 = 12.0
 LOOK = dict(own_colors=1, speed=0.25, tilt=0.3, size=0.85)
 FULL = dict(morph_lines=1.0, morph_color=1.0, morph_flow=1.0, morph_wave=1.0, morph_shiver=1.0, glow=0.6, copies=4, spread=0.6,
