@@ -28,7 +28,7 @@ generators and live sources into a show. They talk to each other over Spout.
 | [![Tunnels and a wheel of faces](docs/media/demo_clip.webp)](docs/media/demo_clip.mp4) | [![Four models passing through each other](docs/media/demo_scenes.webp)](docs/media/demo_scenes.mp4) | [![A tunnel lined with Buddhist sculpture](docs/media/demo_buddha.webp)](docs/media/demo_buddha.mp4) | [![A flight over a gilded bodhisattva](docs/media/demo_gwaneum.webp)](docs/media/demo_gwaneum.mp4) |
 | [Watch with sound](docs/media/demo_clip.mp4) (65 s) | [Watch with sound](docs/media/demo_scenes.mp4) (38 s) | [Watch with sound](docs/media/demo_buddha.mp4) (51 s) | [Watch with sound](docs/media/demo_gwaneum.mp4) (58 s) |
 
-All recorded with Stage's record button. The fourth clip's music is "24 Ghosts III" by Nine Inch Nails
+All recorded with Stage's record button (the fourth clip's closing credit card was added afterwards). The fourth clip's music is "24 Ghosts III" by Nine Inch Nails
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
