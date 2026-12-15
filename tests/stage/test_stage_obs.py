@@ -1244,13 +1244,13 @@ def test_showlog_bench_measures_the_cost(capsys):
 
 def test_paths_are_cut_out_wherever_they_stand_in_a_text():
     c = obs.clean
-    assert c(r"could not open C:\Users\caleb\Videos\take 1\loop.mp4: permission denied") == "could not open loop.mp4: permission denied"
+    assert c(r"could not open C:\Users\alex\Videos\take 1\loop.mp4: permission denied") == "could not open loop.mp4: permission denied"
     assert c("FileNotFoundError: [Errno 2] No such file: 'C:/Users/Some Body/lib/a.hap'") == "FileNotFoundError: [Errno 2] No such file: 'a.hap'"
-    assert c("see /home/caleb/.config/stage/x.json and /Users/caleb/Movies/b.mov") == "see x.json and b.mov"
-    assert c(r"\\nas\share\caleb\clip.mov failed") == "clip.mov failed"
-    assert c("file:///C:/Users/caleb/a.png was read; ~/secret/notes.txt too") == "a.png was read; notes.txt too"
-    assert c(r"C:\Users\caleb\Videos\loop.mp4") == "loop.mp4" and c("D:\\") == "[path]"
-    assert "caleb" not in json.dumps(c(dict(error=r"x C:\Users\caleb\a.txt y", deep=[dict(msg="at /home/caleb/b.py line 3")])))
+    assert c("see /home/alex/.config/stage/x.json and /Users/alex/Movies/b.mov") == "see x.json and b.mov"
+    assert c(r"\\nas\share\alex\clip.mov failed") == "clip.mov failed"
+    assert c("file:///C:/Users/alex/a.png was read; ~/secret/notes.txt too") == "a.png was read; notes.txt too"
+    assert c(r"C:\Users\alex\Videos\loop.mp4") == "loop.mp4" and c("D:\\") == "[path]"
+    assert "alex" not in json.dumps(c(dict(error=r"x C:\Users\alex\a.txt y", deep=[dict(msg="at /home/alex/b.py line 3")])))
     for plain in ("layer/0/opacity", "comp/master", "clip/0/1/2", "a/b", "12:30", "http://127.0.0.1:8770/api", "gen:solid", "1/2 and 3/4"):
         assert c(plain) == plain                                       # control paths and ordinary words stay
 
