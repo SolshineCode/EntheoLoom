@@ -153,19 +153,20 @@ class _Targets:
     buffers per level), and, for the screen output only, the flash limiter's measuring and holding buffers."""
     NAMES = ("C0", "C1", "L0", "L1", "O0", "O1", "X0")         # X0: a scratch buffer (the blur's first half)
 
-    def __init__(self, ctx, w, h, created):
+    def __init__(self, ctx, w, h, created, dtype="f2"):
         self.ctx, self.created = ctx, created
         self.size = (w, h)
+        self.dtype = dtype if dtype in ("f1", "f2") else "f2"
         self.tex, self.fbo = {}, {}
         self.nbytes = 0
         for n in self.NAMES:
-            self._add(n, (w, h), "f2")
+            self._add(n, (w, h), self.dtype)
         self.glow = []
         for k in range(GLOW_LEVELS):
             size = (max(1, w >> (k + 1)), max(1, h >> (k + 1)))
-            self._add("G%da" % k, size, "f2")
-            self._add("G%db" % k, size, "f2")
-            self._add("G%dc" % k, size, "f2")         # the glow's bright pyramid (shaders.GLOW_DOWN), unblurred
+            self._add("G%da" % k, size, self.dtype)
+            self._add("G%db" % k, size, self.dtype)
+            self._add("G%dc" % k, size, self.dtype)         # the glow's bright pyramid (shaders.GLOW_DOWN), unblurred
             self.glow.append(size)
         self.limiter = False
 
@@ -175,7 +176,7 @@ class _Targets:
         t.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.tex[n], self.fbo[n] = t, self.ctx.framebuffer([t])
         self.created["target"] += 2
-        self.nbytes += size[0] * size[1] * 4 * (4 if dtype == "f4" else 2)
+        self.nbytes += size[0] * size[1] * 4 * (4 if dtype == "f4" else 2 if dtype == "f2" else 1)
 
     def with_limiter(self):
         """Make the limiter's buffers for this size once (the first screen frame at this size)."""
@@ -200,6 +201,20 @@ class _Targets:
     def release(self):
         for o in list(self.fbo.values()) + list(self.tex.values()):
             o.release()
+
+
+class _NoopTimer:
+    """Zero-cost GPU timer substitute used in Lean Mode and software OpenGL."""
+    ok, ms = False, None
+
+    def begin(self):
+        pass
+
+    def end(self):
+        pass
+
+    def release(self):
+        pass
 
 
 class _GpuTimer:
@@ -338,7 +353,7 @@ def _sample_glsl(cache):
 class Compositor:
     def __init__(self, ctx, cache, size=(1280, 720), resolve_path=None, flash_limit=True, soft_highlights=True,
                  highlight_knee=HIGHLIGHT_KNEE, dither=True, linear_light=False, frame_blend=True,
-                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None):
+                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None, lean=None):
         """flash_limit: the output flash limiter on the screen output. Leave it on; tests of other behaviour that
         render unrelated pictures back to back construct the compositor with it off.
         soft_highlights: a hue-preserving shoulder above highlight_knee (0.5..0.95) instead of a hard clip at 1.
@@ -365,6 +380,51 @@ class Compositor:
         k = _finite(highlight_knee)
         self.highlight_knee = min(max(k if k is not None else HIGHLIGHT_KNEE, 0.5), 0.95)
         self.frame_blend, self.filter_minified = bool(frame_blend), bool(filter_minified)
+        # Optional Lean Mode profile or CapabilityGate (None or inactive -> 100% standard behavior)
+        self._lean_profile = None
+        self._lean_gate = None
+        self._working_dtype = "f2"
+        self._render_scale = 1.0
+        self._preview_enabled = True
+        self._monitor_enabled = True
+        self._max_layers = MAX_LAYERS
+        self._max_effects = MAX_EFFECTS
+        self._max_motion_instances = _mo.MAX_COUNT
+        self._blocked_effects = frozenset()
+        self._blocked_generators = frozenset()
+        self._degraded_transitions = {}
+        self._relief_skins_enabled = True
+        self._depth_disabled = False
+        self._disable_gpu_timer = False
+        if lean is not None:
+            from ..lean.gate import CapabilityGate, LIVE_OK
+            if isinstance(lean, CapabilityGate):
+                self._lean_gate, self._lean_profile = lean, lean.profile
+            else:
+                self._lean_profile = lean
+                self._lean_gate = CapabilityGate(lean)
+            lp = self._lean_profile
+            if getattr(lp, "active", False):
+                self._working_dtype = lp.working_dtype
+                self._render_scale = float(lp.render_scale)
+                self._preview_enabled = bool(lp.preview_enabled)
+                self._monitor_enabled = bool(lp.monitor_enabled)
+                self._max_layers = min(MAX_LAYERS, max(1, int(lp.max_layers)))
+                self._max_effects = min(MAX_EFFECTS, max(0, int(lp.max_effects_per_owner)))
+                self._max_motion_instances = min(_mo.MAX_COUNT, max(1, int(lp.max_motion_instances)))
+                self._blocked_effects = frozenset(self._lean_gate.blocked_effects())
+                self._blocked_generators = frozenset(self._lean_gate.blocked_generators())
+                self._degraded_transitions = dict(self._lean_gate.degraded_transitions())
+                self._relief_skins_enabled = bool(lp.relief_skins_enabled)
+                self._depth_disabled = self._lean_gate.classify_selection("depth").cost != LIVE_OK
+                self._disable_gpu_timer = bool(lp.disable_gpu_timer)
+                self.frame_blend = bool(lp.frame_blend)
+                self.filter_minified = bool(lp.filter_minified)
+        exts = getattr(ctx, "extensions", None) or set()
+        ver = int(getattr(ctx, "version_code", 0) or 0)
+        self._aniso_ok = (not self._disable_gpu_timer) and (
+            ver >= 460 or "GL_EXT_texture_filter_anisotropic" in exts or "GL_ARB_texture_filter_anisotropic" in exts
+        )
         r = _finite(preview_rate) if preview_rate is not None else None
         self.preview_rate = r if r is not None and r > 0.0 else None
         self.size = (int(size[0]), int(size[1]))
@@ -413,7 +473,8 @@ class Compositor:
         self._lim_reset()
         if self.flash_limit:
             self._limiter_objects()
-        self._get_targets(*self.size).with_limiter() if self.flash_limit else self._get_targets(*self.size)
+        init_sz = self._scaled_size(*self.size)
+        self._get_targets(*init_sz).with_limiter() if self.flash_limit else self._get_targets(*init_sz)
         self._state = {}                             # per effect instance: phase, strobe state, trails history
         self._hist_free, self._hist_total = [], 0
         self._frame_no = Counter()                   # per pass name
@@ -421,8 +482,8 @@ class Compositor:
         self._strobe_rise = {}                       # per pass: when ANY strobe last turned the picture on
         self._last_beat = {}
         self._last_wall = {}
-        self.monitor = Monitor(ctx, self.created)
-        self.timer = _GpuTimer()
+        self.monitor = Monitor(ctx, self.created) if self._monitor_enabled else None
+        self.timer = _NoopTimer() if self._disable_gpu_timer else _GpuTimer()
         self._skips = Counter()
         self._notes = Counter()
         self._last_error = None
@@ -433,7 +494,16 @@ class Compositor:
         self._now = time.monotonic                     # the preview's refresh clock (tests replace it)
         self._pv_last, self._pv_sig, self._pv_dt = None, None, 0.0
         self.final_output = None                     # (draw(fbo, size), (w, h)) of the last screen frame, for recording
-        self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
+        if self._lean_profile is not None and getattr(self._lean_profile, "active", False):
+            lp = self._lean_profile
+            self._models = _Models(
+                ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache),
+                max_triangles=lp.model_max_triangles, decimate_models=lp.model_decimate_on_load,
+                single_pass=lp.single_pass_shading, draw_triangles=lp.model_draw_triangles,
+                corridor_enabled=lp.background_corridor_enabled,
+            )
+        else:
+            self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
@@ -448,6 +518,8 @@ class Compositor:
         """Draw plan["preview"] (the cued clips) into target. The master fader is not applied to the preview. With a
         preview_rate, between refreshes this returns at once (finished monitor copies are still collected) and the
         target keeps its last picture; a different set of preview clips, or another target, refreshes at once."""
+        if not self._preview_enabled:
+            return
         p = plan if isinstance(plan, dict) else {}
         rate = self.preview_rate
         if rate is not None:
@@ -460,10 +532,11 @@ class Compositor:
             self._pv_dt += min(f, 1.0) if f is not None else 1.0 / 60.0
             now, sig = self._now(), (id(target), self._preview_sig(p.get("preview")))
             if self._pv_last is not None and sig == self._pv_sig and now - self._pv_last < 1.0 / rate - 1.0e-3:
-                try:
-                    self.monitor.collect("preview")
-                except Exception:
-                    self._notes["monitor_error"] += 1
+                if self.monitor is not None:
+                    try:
+                        self.monitor.collect("preview")
+                    except Exception:
+                        self._notes["monitor_error"] += 1
                 return
             self._pv_last, self._pv_sig = now, sig
             dt, self._pv_dt = min(self._pv_dt, 1.0), 0.0       # stateful preview effects see the time that passed
@@ -543,7 +616,7 @@ class Compositor:
         self._models.models_dir = path
 
     def monitor_jpeg(self, name):
-        if name not in ("output", "preview"):
+        if self.monitor is None or name not in ("output", "preview"):
             return None
         return self.monitor.jpeg(name)
 
@@ -555,7 +628,7 @@ class Compositor:
                     programs=len(self.progs), gpu_ms=self.timer.ms, vram_bytes=self._vram(),
                     gl_objects_created=sum(self.created.values()), gl_created=dict(self.created),
                     trails_pool=dict(in_use=in_use, total=self._hist_total, cap=TRAIL_POOL),
-                    states=len(self._state), monitor_jpegs=self.monitor.encoded, last_error=self._last_error,
+                    states=len(self._state), monitor_jpegs=self.monitor.encoded if self.monitor is not None else 0, last_error=self._last_error,
                     depth_issues=[dict(clip_id=k, reason=v) for k, v in self._depth_issues.items()],
                     models=self._models.stats(),
                     flash_limit=dict(enabled=self.flash_limit, engaged=self._lim.engaged,
@@ -568,7 +641,8 @@ class Compositor:
             return
         self._released = True
         self._models.release()
-        self.monitor.release()
+        if self.monitor is not None:
+            self.monitor.release()
         self.timer.release()
         if self._grid is not None:
             self._lim_rb.release()
@@ -605,14 +679,22 @@ class Compositor:
         return min(max(m, 0.0), 1.0)
 
     def _vram(self):
-        n = sum(t.nbytes for t in self._targets.values()) + self.monitor.bytes_held()
+        mon_b = self.monitor.bytes_held() if self.monitor is not None else 0
+        n = sum(t.nbytes for t in self._targets.values()) + mon_b
         hs = [s["hist"] for s in self._state.values() if s.get("hist") is not None] + self._hist_free
-        return n + sum(h["size"][0] * h["size"][1] * 8 for h in hs)
+        b_px = 4 if self._working_dtype == "f1" else 8
+        return n + sum(h["size"][0] * h["size"][1] * b_px for h in hs)
+
+    def _scaled_size(self, w, h):
+        if self._render_scale >= 0.999:
+            return w, h
+        from ..lean.budgets import scaled_size
+        return scaled_size((w, h), self._render_scale)
 
     def _get_targets(self, w, h):
         t = self._targets.get((w, h))
         if t is None:
-            t = self._targets[(w, h)] = _Targets(self.ctx, w, h, self.created)
+            t = self._targets[(w, h)] = _Targets(self.ctx, w, h, self.created, dtype=self._working_dtype)
             while len(self._targets) > MAX_SIZES:
                 _, old = self._targets.popitem(last=False)
                 old.release()
@@ -646,7 +728,8 @@ class Compositor:
         self.timer.begin()
         ctx = self.ctx
         ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
-        tg = self._get_targets(w, h)
+        rw, rh = self._scaled_size(w, h)
+        tg = self._get_targets(rw, rh)
         beat = _finite(plan.get("beat"))
         last = self._last_beat.get(name)
         dbeat = beat - last if beat is not None and last is not None else 0.0
@@ -655,7 +738,7 @@ class Compositor:
         if beat is not None:
             self._last_beat[name] = beat
         bpm = _finite(plan.get("bpm"))
-        fs = dict(name=name, w=w, h=h, tg=tg, beat=beat if beat is not None else 0.0, has_beat=beat is not None,
+        fs = dict(name=name, w=rw, h=rh, tg=tg, beat=beat if beat is not None else 0.0, has_beat=beat is not None,
                   dbeat=dbeat, bpm=bpm if bpm is not None and bpm > 0.0 else None,
                   dt=self._frame_dt(plan, dt, name), o=0, audio=self._audio(plan.get("audio")))
         self._clock[name] += fs["dt"]
@@ -664,8 +747,8 @@ class Compositor:
             self._skip("layers_not_list")
             layers = []
         for i, layer in enumerate(layers or ()):
-            if i >= MAX_LAYERS:
-                self._skip("too_many_layers")
+            if i >= self._max_layers:
+                self._skip("lean_layer_cap" if self._max_layers < MAX_LAYERS else "too_many_layers")
                 continue
             try:
                 self._layer(layer, fs)
@@ -706,13 +789,14 @@ class Compositor:
             if name == "output":             # valid until the next render or render_preview (they reuse the buffers)
                 self.final_output = (final, (w, h))
             self._size_last = (w, h)
-            try:                            # a rate-limited preview: every refresh is also a thumbnail
-                force = name == "preview" and self.preview_rate is not None and \
-                    self.preview_rate <= 1.0 / self.monitor.period + 1e-6
-                self.monitor.step(name, w, h, final, force=force)
-            except Exception as e:                   # a thumbnail must never cost the show its frame
-                self._notes["monitor_error"] += 1
-                self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
+            if self.monitor is not None:
+                try:                            # a rate-limited preview: every refresh is also a thumbnail
+                    force = name == "preview" and self.preview_rate is not None and \
+                        self.preview_rate <= 1.0 / self.monitor.period + 1e-6
+                    self.monitor.step(name, w, h, final, force=force)
+                except Exception as e:                   # a thumbnail must never cost the show its frame
+                    self._notes["monitor_error"] += 1
+                    self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
         finally:
             try:
                 target.use()        # leave the caller's framebuffer current: moderngl rebinds the last one used
@@ -855,6 +939,9 @@ class Compositor:
         vals = self._values(_fx.SELECTIONS[kind]["params"], sel.get("values"))
         nums = [vals[p.name] for p in _fx.SELECTIONS[kind]["params"]]
         if kind == "depth":                          # the depth map of the clip this pass works on
+            if self._depth_disabled:
+                self._notes["lean_depth_disabled"] += 1
+                return 0, (0.0,) * 6
             dm = self._depth_map(self._depth_ctx)
             if dm is None:
                 return 0, (0.0,) * 6                 # no map (an issue is reported) or still loading: everything
@@ -953,7 +1040,7 @@ class Compositor:
             self._hist_total += 1
         else:
             return None
-        tex = self.ctx.texture(size, 4, dtype="f2")
+        tex = self.ctx.texture(size, 4, dtype=self._working_dtype)
         tex.repeat_x = tex.repeat_y = False
         tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.created["trails"] += 2
@@ -1122,6 +1209,9 @@ class Compositor:
         if gname is None and cid.startswith(_fx.MODEL_PREFIX):
             raise _Skip("bad_model_name")
         if gname is not None:                         # a generator: drawn by its own shader, no clip cache
+            if gname != _fx.MODEL_BANK and gname in self._blocked_generators:
+                self._notes["lean_generator_blocked"] += 1
+                return 0
             return self._gen_draw(d, gname, cid, uid, lay, fs, op, reveal, additive)
         h = self._handle(cid)
         if h is None:
@@ -1315,6 +1405,11 @@ class Compositor:
         if additive:
             s("blend_add", "op", op)
             self._pass("blend_add", dst, texs, tg.size)
+        elif reveal["kind"] in self._degraded_transitions:
+            # Lean Mode: degrade morph/soup/dive to a cheap crossfade
+            self._notes["lean_transition_degraded"] += 1
+            s("blend_add", "op", op * reveal["progress"])
+            self._pass("blend_add", dst, texs, tg.size)
         elif reveal["kind"] == "morph":
             p = reveal["progress"]
             s("blend_morph", "op", op)
@@ -1426,6 +1521,8 @@ class Compositor:
         w, h = tg.size
         a = w / float(h)
         insts = _mo.instances(mo[0], mo[1], mo[2], a, pic_aspect)
+        if len(insts) > self._max_motion_instances:
+            insts = insts[-self._max_motion_instances:]
         sc, turn = tv["scale"], tv["rotate"] * 2.0 * math.pi
         cs, sn = math.cos(turn), math.sin(turn)
         tx, ty = tv["x"] * a, tv["y"]
@@ -1453,8 +1550,9 @@ class Compositor:
         self._fs["instances"] += n
         if n:
             ctx, p = self.ctx, self._mprog
-            src.build_mipmaps(0, MOTION_MIPS)
-            src.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            if self.filter_minified:
+                src.build_mipmaps(0, MOTION_MIPS)
+                src.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             p["inst_a"].write(A.tobytes())
             p["inst_b"].write(B.tobytes())
             p["aspect"].value = a
@@ -1486,8 +1584,8 @@ class Compositor:
             self._skip("effects_not_list")
             return i
         for n, e in enumerate(effects):
-            if n >= MAX_EFFECTS:
-                self._skip("too_many_effects")
+            if n >= self._max_effects:
+                self._skip("lean_effect_cap" if self._max_effects < MAX_EFFECTS else "too_many_effects")
                 break
             if isinstance(e, dict) and e.get("enabled", True) is False:
                 if e.get("type") in HIST_EFFECTS and (key + (n,)) in self._state:
@@ -1510,7 +1608,12 @@ class Compositor:
         typ = e.get("type")
         if not isinstance(typ, str) or typ not in _fx.EFFECTS:
             raise _Skip("unknown_effect")
+        if typ in self._blocked_effects:
+            self._notes["lean_effect_blocked"] += 1
+            return False
         vals = self._values(_fx.EFFECTS[typ]["params"], e.get("values"))
+        if typ == "fly_torus" and not self._relief_skins_enabled:
+            vals["relief"] = 0.0
         sel = self._selection(e.get("selection"))
         tg = fs["tg"]
         prog = "fx_" + typ
@@ -1620,13 +1723,21 @@ class Compositor:
         if mip:                                       # mipmaps (and anisotropy) for a minified, warped lookup
             src_tex.build_mipmaps(0, FLIGHT_MIPS)
             src_tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
-            src_tex.anisotropy = 8.0
+            if self._aniso_ok:
+                try:
+                    src_tex.anisotropy = 8.0
+                except Exception:
+                    self._aniso_ok = False
         try:
             self._pass(prog, dst, texs, tg.size)
         finally:
             if mip:
                 src_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
-                src_tex.anisotropy = 1.0
+                if self._aniso_ok:
+                    try:
+                        src_tex.anisotropy = 1.0
+                    except Exception:
+                        self._aniso_ok = False
         if typ in HIST_EFFECTS:
             self.ctx.copy_framebuffer(st["hist"]["fbo"], dst)
         return True

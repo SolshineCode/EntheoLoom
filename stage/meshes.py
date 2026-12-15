@@ -372,17 +372,23 @@ def find_corridor(positions, axis, grid=CORRIDOR_GRID, cancel=None, deadline=COR
     return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
 
 
-def load_glb(src):
-    """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use."""
+def load_glb(src, max_triangles=None, decimate=False):
+    """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use.
+    When `max_triangles` is given (Lean Mode), a model over that budget is either decimated (`decimate=True`) or
+    refused with a clear reason (`decimate=False`)."""
     try:
-        return _load(src)
+        mesh = _load(src, max_triangles=None if decimate else max_triangles)
     except ModelError:
         raise
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, RecursionError, OverflowError) as ex:
         raise ModelError(f"the model's description is broken ({type(ex).__name__})") from None
+    if max_triangles is not None and mesh.triangles > int(max_triangles):
+        from .lean.budgets import enforce_model_budget
+        mesh, _ = enforce_model_budget(mesh, int(max_triangles), decimate=bool(decimate))
+    return mesh
 
 
-def _load(src):
+def _load(src, max_triangles=None):
     if isinstance(src, (bytes, bytearray, memoryview)):
         data = memoryview(src)
     else:
@@ -440,6 +446,11 @@ def _load(src):
             total += len(idx) // 3
             if total > MAX_TRIANGLES:
                 raise ModelError(f"the model has more than {MAX_TRIANGLES:,} triangles")
+            if max_triangles is not None and total > int(max_triangles):
+                from .lean.budgets import ModelBudgetError
+                raise ModelBudgetError(
+                    f"the model has more than {int(max_triangles):,} triangles (Lean budget; decimate the .glb or use a baked loop)"
+                )
             p = pos @ m[:3, :3].T + m[:3, 3]
             nv = None
             if "NORMAL" in prim["attributes"]:            # the file's own normals: smooth where the model is curved

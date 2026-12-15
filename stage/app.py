@@ -77,10 +77,16 @@ def parse_args(argv=None):
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--lean", choices=("on", "off", "auto"), default=None,
+                    help="Lean Mode for low-power hardware (default: auto, stays off unless the machine is weak)")
+    ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
+                    help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
+    ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
     args = ap.parse_args(argv)
     raw = sys.argv[1:] if argv is None else list(argv)
     args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
+    args.vram_given = any(a == "--vram" or a.startswith("--vram=") for a in raw)
     return args
 
 
@@ -542,6 +548,8 @@ class GlfwPipeline:
         self.comp.render(plan, None, dt=dt)
 
     def render_preview(self, plan):
+        if self.preview_fbo is None:
+            return
         self.comp.render_preview(plan, self.preview_fbo)
 
     def monitor_jpeg(self, name):
@@ -659,13 +667,16 @@ class GlfwBackend:
         from .sources import SourceCache
         ctx = window.ctx
         loader = LoopLoader()
-        cache = comp = None
+        cache = comp = preview_tex = preview_fbo = None
+        lean_gate = getattr(args, "_lean_gate", None)
+        preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
             cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx)   # clips and live sources, one cache
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
-                              flash_limit=bool(getattr(args, "flash_limit_start", False)))
-            preview_tex = ctx.texture(PREVIEW_SIZE, 4)
-            preview_fbo = ctx.framebuffer([preview_tex])
+                              flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
+            if preview_on:
+                preview_tex = ctx.texture(PREVIEW_SIZE, 4)
+                preview_fbo = ctx.framebuffer([preview_tex])
         except BaseException:
             for fn in (comp.release if comp else None, cache.release if cache else None):
                 if fn:
@@ -789,6 +800,15 @@ def run(args, backend):
         if "nvidia" not in window.renderer.lower() and "geforce" not in window.renderer.lower():
             _say("[stage] note: not running on the NVIDIA card. In Windows Settings > Display > Graphics, set python.exe "
                  "to High performance.")
+        lean_sel, lean_gate, lean_gl_audit, lean_mem = _resolve_lean(args, window, early)
+        lean_prof = lean_sel.profile
+        args._lean_gate = lean_gate
+        args._lean_profile = lean_prof
+        args._lean_mem = lean_mem
+        if lean_prof.active:
+            _say(f"[stage] lean mode: preset={lean_prof.name} tier={lean_sel.tier} ({lean_sel.reason})")
+            if not getattr(args, "vram_given", False) or args.vram > lean_prof.vram_budget_mb:
+                args.vram = lean_prof.vram_budget_mb
         warn = Once(log=_say)
         step = "library"
         library = Library(library_root)
@@ -801,13 +821,19 @@ def run(args, backend):
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
         elif not args.no_audio:
-            source = audio_input = AudioInput(analyzer, choice=early.get("audio_input"), log=_say)
+            audio_choice = early.get("audio_input")
+            if lean_prof.active and isinstance(audio_choice, dict) and audio_choice.get("kind") == "input":
+                audio_choice = dict(name="none", kind="none")      # Lean Mode never opens a microphone
+            source = audio_input = AudioInput(analyzer, choice=audio_choice, log=_say)
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
             # the second input (for `sidechain` drivers) is off unless one was chosen: while it is "none" no capture
             # is opened, no thread runs and the engine is not given its analyzer, so it costs nothing per frame
+            sc_choice = early.get("sidechain_input") or dict(name="none", kind="none")
+            if lean_prof.active and isinstance(sc_choice, dict) and sc_choice.get("kind") == "input":
+                sc_choice = dict(name="none", kind="none")
             sidechain_analyzer = audio_mod.Analyzer(tempo=False)
-            sidechain_input = AudioInput(sidechain_analyzer, choice=early.get("sidechain_input") or dict(name="none", kind="none"),
+            sidechain_input = AudioInput(sidechain_analyzer, choice=sc_choice,
                                          devices=audio_input.devices, log=_say)
             stack.append(("sidechain", sidechain_input.stop, True))
             if sidechain_input.state()["kind"] != "none":
@@ -815,11 +841,18 @@ def run(args, backend):
         step = "engine"
         engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
         stack.append(("engine", engine.close, True))
+        attach_lean = getattr(engine, "attach_lean", None)
+        if attach_lean is not None:
+            _quiet(lambda: attach_lean(lean_sel, gate=lean_gate, gl_audit=lean_gl_audit, memory_watchdog=lean_mem),
+                   warn, "lean")
+            if (not getattr(args, "hidden", False) and getattr(engine, "settings", None) is not None
+                    and (lean_prof.active or getattr(args, "lean", None) is not None)):
+                _quiet(lambda: engine.settings.update(lean=lean_sel.to_setting()), warn, "lean setting")
         # the optional senses: a voice in the music (fed by the Analyzer), lyrics, and movement seen by a camera source
         from .senses import Senses
         from .sources.camera import CameraSource
         attach_senses = getattr(engine, "attach_senses", None)
-        if attach_senses is not None:
+        if attach_senses is not None and lean_prof.senses_enabled:
             senses = Senses(early.get("senses"), state_dir=args.state)
             stack.append(("senses", senses.close, True))
             if hasattr(analyzer, "feed"):
@@ -828,11 +861,20 @@ def run(args, backend):
             stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
             _quiet(lambda: attach_senses(senses), warn, "senses")
         if audio_input is not None:                                # the sound input picker: panel command, route and packet
-            engine.audio_input_command = lambda c: audio_input.select(c["device"], c.get("kind"))
+            def _audio_select(c):
+                if lean_prof.active and c.get("kind") == "input":
+                    raise ValueError("microphones are disabled in Lean Mode")
+                return audio_input.select(c["device"], c.get("kind"))
+            engine.audio_input_command = _audio_select
             engine.audio_input_state = audio_input.state
-            engine.audio_devices_fn = audio_input.devices
+            engine.audio_devices_fn = (
+                (lambda: [d for d in audio_input.devices() if d.get("kind") != "input"])
+                if lean_prof.active else audio_input.devices
+            )
         if sidechain_input is not None:
             def sidechain_select(c):                               # runs on the render thread, like every command
+                if lean_prof.active and c.get("kind") == "input":
+                    raise ValueError("microphones are disabled in Lean Mode")
                 choice = sidechain_input.select(c["device"], c.get("kind"))
                 engine.sidechain_analyzer = sidechain_analyzer if choice["kind"] != "none" else None
                 return choice
@@ -841,7 +883,8 @@ def run(args, backend):
             engine.sidechain_analyzer = sidechain_analyzer if sidechain_input.state()["kind"] != "none" else None
         remember = RememberWindow(window, engine, args)
         stack.append(("window place", remember.save, False))        # before the window goes (it is read from the window)
-        midi = start_midi(engine, Path(args.state), enabled=not getattr(args, "no_midi", False), warn=warn)
+        midi = start_midi(engine, Path(args.state),
+                          enabled=(not getattr(args, "no_midi", False)) and lean_prof.midi_enabled, warn=warn)
         if midi is not None:
             stack.append(("midi", midi.close, True))
 
@@ -879,7 +922,10 @@ def run(args, backend):
         store = getattr(engine, "mapping", None)
         if attach is not None and store is not None:
             rem = getattr(window, "remembered", None)
-            psize = program_size(args, early.get("program_size"))
+            if lean_prof.active and lean_prof.output_size and not getattr(args, "program_size_given", False):
+                psize = tuple(lean_prof.output_size)
+            else:
+                psize = program_size(args, early.get("program_size"))
             _quiet(lambda: attach(store, psize, log=lambda m: warn("mapping", RuntimeError(m)), display=rem[0] if rem else None),
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
@@ -888,7 +934,7 @@ def run(args, backend):
         if hasattr(pipeline, "forget_failed"):
             engine.on_paths_changed = pipeline.forget_failed
         step = "recorder"
-        make_recorder = getattr(backend, "make_recorder", None)
+        make_recorder = getattr(backend, "make_recorder", None) if lean_prof.recorder_enabled else None
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
@@ -900,7 +946,7 @@ def run(args, backend):
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
             keys(engine.submit, deck_info)
-        make_extras = getattr(backend, "make_extras", None)          # a second and third projector (the outputs setting)
+        make_extras = getattr(backend, "make_extras", None) if lean_prof.extra_outputs_enabled else None          # a second and third projector (the outputs setting)
         if make_extras is not None and hasattr(engine, "submit"):
             step = "output windows"
             rec_key = (lambda: engine.submit({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
@@ -921,7 +967,7 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        assistant = make_assistant(engine, library)
+        assistant = make_assistant(engine, library) if lean_prof.assistant_enabled else None
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
@@ -982,6 +1028,42 @@ class RememberWindow:
                 pass
 
 
+def _resolve_lean(args, window, early):
+    """Resolve Lean Mode selection, capability gate, OpenGL 4.3 audit, and memory watchdog (never flashes a window)."""
+    from .lean import bench as _lb
+    from .lean import budgets as _lbud
+    from .lean import gate as _lg
+    from .lean import gl_audit as _la
+    from .lean import profile as _lp
+
+    saved = early.get("lean") if early is not None else None
+    mode = getattr(args, "lean", None)
+    preset = getattr(args, "lean_preset", None)
+    fps_cap = getattr(args, "fps_cap", None)
+    ctx = getattr(window, "ctx", None)
+    probe = None
+    eff_mode = mode if mode is not None else (saved.get("mode", "auto") if isinstance(saved, dict) else "auto")
+    if eff_mode != "off":
+        if ctx is not None:
+            probe = _lb.probe_hardware(ctx=ctx, max_seconds=0.15)
+        else:
+            rend = str(getattr(window, "renderer", "") or "")
+            soft = _lb.is_software_renderer(rend)
+            weak = _lb.is_weak_integrated_renderer(rend)
+            probe = _lb.HardwareProbe(
+                renderer=rend, vendor="", gl_version="", version_code=430 if not soft else 0,
+                software_gl=soft, usable_gpu=not soft, ram_mb=_lb.system_memory_mb(),
+                logical_cores=max(1, int(os.cpu_count() or 1)),
+                gpu_score=0.10 if soft else (0.20 if weak else 1.0),
+                cpu_score=1.0, bench_ms=0.0,
+            )
+    sel = _lp.select_profile(mode=eff_mode, preset=preset, probe=probe, saved=saved, fps_cap=fps_cap)
+    gate = _lg.CapabilityGate(sel.profile, probe=probe)
+    gl_rep = _la.audit_gl_context(ctx, profile=sel.profile) if ctx is not None else None
+    mem = _lbud.MemoryWatchdog(sel.profile.process_memory_mb, log=_say) if sel.profile.process_memory_mb > 0 else None
+    return sel, gate, gl_rep, mem
+
+
 def make_guard(engine, pipeline, args):
     """The frame loop's safety net (fallback clip, clip issues, health, watchdog). The watchdog only runs on a real
     display with vsync: a hidden or unpaced run has no frame-time worth warning about."""
@@ -990,7 +1072,13 @@ def make_guard(engine, pipeline, args):
     probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
                                  models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
-    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync))
+    lean_prof = getattr(args, "_lean_profile", None)
+    p95_lim = None
+    if lean_prof is not None and getattr(lean_prof, "fps_cap", None):
+        from .lean.budgets import p95_limit_for_fps
+        p95_lim = p95_limit_for_fps(lean_prof.fps_cap)
+    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync),
+                               p95_limit_ms=p95_lim, memory_watchdog=getattr(args, "_lean_mem", None))
     return safety_mod.Guard(engine, pipeline, health, probe)
 
 
@@ -1032,8 +1120,14 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
+    lean_prof = getattr(args, "_lean_profile", None)
+    preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
+    fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
     frames, prev = 0, time.perf_counter()
-    pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
+    if fps_cap:
+        pace = 1.0 / float(fps_cap)
+    else:
+        pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
     while not window.should_close():
         now = time.perf_counter()
         raw = max(now - prev, 0.0)
@@ -1101,10 +1195,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 if capture is not None:                     # after the screen render, before the preview
                     _quiet(lambda: capture(True), warn, "recording")
                 mark("record")
-            try:
-                pipeline.render_preview(plan)
-            except Exception as ex:
-                warn("draw preview", ex)
+            if preview_on:
+                try:
+                    pipeline.render_preview(plan)
+                except Exception as ex:
+                    warn("draw preview", ex)
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
