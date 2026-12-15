@@ -2,6 +2,7 @@
 // when it is not (an older engine):
 //   health.flash_limit.engaged   a FLASH LIMIT badge on the OUTPUT monitor, with a tooltip that says what it is
 //   health.fps, frame_ms_p95     a small readout in the OUTPUT monitor's corner, amber when frames arrive late
+//   obs                          a LOG badge in the same corner while the session log is being written (stage/obs.py)
 //   clip_issues                  a warning mark on every grid cell whose clip cannot be shown, with the reason
 import { h } from './ui.js';
 import { S, on } from './state.js';
@@ -10,7 +11,9 @@ const AMBER_MS = 16.7, RED_MS = 25;          // the frame time (95th percentile)
 const FLASH_TIP = 'FLASH LIMIT: the output is holding back sudden bright flashes, to keep the show safe for people who are sensitive to flashing. '
   + 'It lets go by itself when the picture calms down. A strobe or a hard flash on the beat will look softer while this shows.';
 
-let flash, fps, mem, memFill, frozen, lastIssues = '', lastGrid = null;
+let flash, fps, mem, memFill, frozen, logb, lastIssues = '', lastGrid = null;
+const LOG_ON = 'LOG: the session log is on. Stage is writing down every control change and who made it, in a text file on this computer. Nothing is sent anywhere. Setup > Session log switches it off.';
+const LOG_OFF = 'LOG OFF: the session log is switched off, so nothing is written down. Setup > Session log switches it on.';
 
 export function initStatus() {
   const box = document.querySelector('.monbox.out');
@@ -20,7 +23,8 @@ export function initStatus() {
     fps = h('span', { class: 'fpsread', hidden: true, role: 'status' });
     memFill = h('i');
     mem = h('span', { class: 'membar', hidden: true, role: 'img' }, memFill);
-    box.append(flash, frozen, h('div', { class: 'statrow' }, mem, fps));
+    logb = h('span', { class: 'logbadge', hidden: true, role: 'status', 'data-ui': 'status.session_log' });
+    box.append(flash, frozen, h('div', { class: 'statrow' }, logb, mem, fps));
   }
   on('live', render);
 }
@@ -31,6 +35,14 @@ function render(live) {
   if (flash) {
     const eng = !!(hl && hl.flash_limit && hl.flash_limit.engaged);
     if (flash.hidden === eng) flash.hidden = !eng;
+  }
+  if (logb) {
+    const o = live.obs && typeof live.obs === 'object' ? live.obs : null;
+    if (logb.hidden === !!o) logb.hidden = !o;
+    if (o) {
+      const t = o.on ? 'LOG' : 'LOG OFF', tip = o.on ? LOG_ON : LOG_OFF;
+      if (logb.textContent !== t) { logb.textContent = t; logb.title = tip; logb.classList.toggle('off', !o.on); }
+    }
   }
   if (fps) {
     const f = hl && Number(hl.fps), ms = hl && Number(hl.frame_ms_p95);

@@ -34,6 +34,9 @@ What it does, every frame:
 - What it varies it remembers by identity (layer uid, effect key) with the value it found there (the home). A control
   whose value is no longer the one it wrote belongs to whoever moved it. Homes survive a pause, so nothing drifts.
 - A beat that jumps backwards (resync, MIDI Start, Link join) starts the plan again on the new time line.
+- `flight` (on unless switched off) lets the engine's stage.flightpilot make slow camera moves on a playing 3D model.
+  While a model is held (`keep`, the first flightpilot.HOLD_BARS bars it plays) scenes are composed cell by cell on
+  the other layers, so the scenes change behind the model and the model is not cut away.
 """
 import collections
 import colorsys
@@ -44,7 +47,7 @@ import re
 STYLES = ("calm", "flow", "peak")
 SCENE_BARS = (4, 8, 16, 32)
 RESUME_BARS = (0, 8, 16, 32)
-CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai")
+CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai", "flight")
 _SKIP_KEYS = ("cmd", "g", "adjust", "target")
 MAX_LAYER_INDEX = 63
 HISTORY = 4                    # scenes remembered to avoid repeats
@@ -112,7 +115,7 @@ def clean_config(c):
 
 
 def clean_field(key, v):
-    if key == "on" or key == "ai" or key == "resume":
+    if key == "on" or key == "ai" or key == "resume" or key == "flight":
         if not isinstance(v, bool):
             raise ValueError(f"showpilot: {key} must be true or false")
         return v
@@ -345,6 +348,8 @@ class ShowPilot:
     def __init__(self, seed=0):
         self.rng = random.Random(seed)
         self.on, self.style, self.scene_bars, self.layers, self.resume_after_bars, self.ai = False, "flow", 8, None, 0, False
+        self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
+        self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
         self.energy = EnergyModel()
         self.reason = "off"
         self._reset_run()
@@ -429,7 +434,7 @@ class ShowPilot:
         if self.on and not self.paused and self._next_change is not None:
             nxt = round(max(0.0, (self._next_change * self._bar_beats - self._beat_f) / self._bar_beats), 2)
         return dict(on=self.on, style=self.style, scene_bars=self.scene_bars, resume_after_bars=self.resume_after_bars,
-                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, phase=self.energy.phase if self.on else "off",
+                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, flight=self.flight, phase=self.energy.phase if self.on else "off",
                     next_change_in_bars=nxt, energy=round(self.energy.energy, 3) if self.on else 0.0,
                     paused_by_operator=bool(self.on and self.paused), reason=self.reason, scenes=self._scenes,
                     vocal=bool(self.on and self.vocal), quiet=bool(self.on and self.quiet),
@@ -569,6 +574,8 @@ class ShowPilot:
         out = []
         for i, l in enumerate(s.get("layers") or ()):
             if not isinstance(l, dict) or l.get("fx") or l.get("ignore"):
+                continue
+            if i in self.keep:                                  # a 3D model in flight: its layer is left as it is
                 continue
             if self.layers is None or i in self.layers:
                 out.append(i)
@@ -714,7 +721,7 @@ class ShowPilot:
         return "*" in w or any(self._sig_peak.get(x, 0.0) >= ACCENT_ALIVE for x in w)
 
     def _cue_cmds(self, s, deck, allowed, key, sc):
-        if key[0] == "col" and self.layers is None:
+        if key[0] == "col" and self.layers is None and not self.keep:
             return [dict(cmd="cue_column", deck=deck, column=key[1])]
         out = [dict(cmd="cue_only", deck=deck, layer=sc[0][0], column=sc[0][1])]
         for l, c in sc[1:]:

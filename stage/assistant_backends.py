@@ -17,14 +17,17 @@ Rules every back end follows (they are what keeps the show safe, so tests pin th
 Prior art (ideas only, nothing imported): tools/agy_neon_runner.py drives `agy --print` through a pseudo-console
 because the CLI only prints to a real console. See AntigravityBackend for what was found about its flags.
 """
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -225,6 +228,133 @@ def _workdir(state_dir, name):
     d = Path(state_dir) / "assistant" / "work" / name
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+class OllamaBackend(Backend):
+    """A model on this computer, served by Ollama (stage.localmodel): nothing leaves the computer. It runs on the
+    processor, on a few threads, below normal priority, and only when there is memory to spare. `compact`: the Assistant
+    gives it the short context made from the live show (stage.assistant_context), not the full manual, which a small
+    model cannot use, and the Assistant keeps everything it answers to NEXT (PREVIEW). `aside()` says why the model
+    must not be asked now (the show is struggling: stage.localmodel.Governor). Stop and a timeout close the connection,
+    which ends the work in Ollama. This back end never downloads a model: `entheoloom model` does."""
+    name, label, compact = "local", "Local model (Ollama, on this computer)", True
+    CHECK_EVERY = 15.0
+
+    def __init__(self, model=None, url=None, post=None, tags=None, lower=None, plan=None, now=time.monotonic, aside=None):
+        from . import localmodel as _lm
+        self._lm = _lm
+        self.model, self.url = model or _lm.DEFAULT_MODEL, (url or _lm.OLLAMA_URL).rstrip("/")
+        parts = urllib.parse.urlsplit(self.url)
+        if parts.scheme != "http" or parts.hostname not in _lm.LOOPBACK:
+            raise ValueError("a local model must be served on this computer (http://127.0.0.1:11434)")
+        self._post = post                               # None: a connection of its own, which Stop can close
+        self._aside, self._lowered = aside or (lambda: ""), False
+        self._background = tags is None                 # the real question goes to a server: never on the caller's thread
+        self._tags = tags or (lambda: _lm.local_models(self.url, timeout=2.0))
+        self._lower = lower or _lm.lower_runners
+        self._plan = plan or (lambda: _lm.plan(os.cpu_count(), _lm.ram_free_gb(), _lm.on_battery()))
+        self._now, self._ok, self._at = now, False, None
+
+    def available(self):
+        """Is the model there? Never waits: Ollama is asked on a thread of its own, at most every CHECK_EVERY seconds
+        (the panel asks often), and until the first answer is in this says no."""
+        t = self._now()
+        if self._at is None or t - self._at >= self.CHECK_EVERY:
+            self._at = t
+            if self._background:
+                threading.Thread(target=self._check, name="stage-assistant-local-check", daemon=True).start()
+            else:
+                self._check()
+        return self._ok
+
+    def _check(self):
+        try:
+            self._ok = self._lm.has_model(self._tags(), self.model)
+        except Exception:
+            self._ok = False
+
+    def _why_not(self):
+        try:
+            return str(self._aside() or "")
+        except Exception:
+            return ""
+
+    def run(self, prompt_text, timeout_s, cancel_event):
+        if cancel_event.is_set():
+            raise Cancelled("stopped")
+        why = self._why_not()
+        if why:
+            raise BackendError(f"the local model is {why}. Ask again when the show runs smoothly")
+        pl = self._plan()
+        if not pl.allowed:
+            raise BackendError(pl.reason)
+        body = dict(model=self.model, prompt=prompt_text, stream=False, format="json", think=False, keep_alive="2m",
+                    options=dict(num_gpu=pl.num_gpu, num_thread=pl.threads, temperature=0.0, num_ctx=4096, num_predict=400))
+        box, conn = {}, None
+        if self._post is None:                          # straight to this computer: no proxy, and a socket that can be closed
+            parts = urllib.parse.urlsplit(self.url)
+            conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=max(float(timeout_s), 1.0))
+
+        def work():
+            try:
+                if conn is None:
+                    box["reply"] = self._post(self.url + "/api/generate", body, max(float(timeout_s), 1.0))
+                    return
+                conn.request("POST", "/api/generate", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                r = conn.getresponse()
+                data = r.read()
+                if r.status != 200:
+                    raise OSError(f"HTTP {r.status}")
+                box["reply"] = json.loads(data)
+            except Exception as ex:
+                box["error"] = ex
+
+        def hang_up():
+            """Close the connection under the waiting thread: Ollama stops generating when its client is gone."""
+            if conn is not None:
+                try:
+                    if conn.sock is not None:
+                        conn.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        th = threading.Thread(target=work, name="stage-assistant-local", daemon=True)
+        th.start()
+        end = time.monotonic() + float(timeout_s)
+        try:
+            while th.is_alive():
+                if cancel_event.wait(POLL):
+                    hang_up()
+                    raise Cancelled("stopped")
+                if time.monotonic() > end:
+                    hang_up()
+                    raise Timeout(f"no answer after {timeout_s:g} seconds")
+                why = self._why_not()
+                if why:                                     # the show began to struggle while the model was working
+                    hang_up()
+                    raise BackendError(f"the local model is {why}. The request was ended to keep the show smooth")
+        finally:
+            if conn is not None and not th.is_alive():
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        if not self._lowered or self._lm.loaded_now(box.get("reply")):      # once for each load of the model
+            self._lowered = True
+            try:
+                self._lower()
+            except Exception:
+                pass
+        if "error" in box:
+            raise BackendError(f"the local model did not answer ({type(box['error']).__name__}). Is Ollama running, and the model "
+                               f"there? {self._lm.SETUP_HINT}")
+        text = box.get("reply", {}).get("response") if isinstance(box.get("reply"), dict) else None
+        if not isinstance(text, str):
+            raise BackendError("the local model gave no text")
+        return text
 
 
 class ClaudeCodeBackend(Backend):

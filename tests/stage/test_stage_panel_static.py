@@ -5937,6 +5937,11 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     assert wait_for(lambda: mock.showpilot.resume_after_bars == 16)
     pop.get_by_label("Let the AI set direction").check()
     assert wait_for(lambda: mock.showpilot.ai is True)
+    assert mock.showpilot.flight is True and pop.get_by_label("Fly 3D models").is_checked()      # on unless switched off
+    pop.get_by_label("Fly 3D models").uncheck()
+    assert wait_for(lambda: mock.showpilot.flight is False)
+    pop.get_by_label("Fly 3D models").check()
+    assert wait_for(lambda: mock.showpilot.flight is True)
     assert wait_for(lambda: mock.transport.state()["playing"], secs=12)       # it launched a scene by itself
     # the operator touches a control: it pauses and says so
     post(d["port"], "/api/cmd", [dict(cmd="set", path="layer/0/opacity", value=0.7)])
@@ -6535,3 +6540,79 @@ def test_a_skin_change_follows_adjust_next_like_any_clip_option():
     edits = re.search(r"const EDITS = new Set\(\[(.*?)\]\)", api, re.S).group(1)
     names = set(re.findall(r"'(\w+)'", edits))
     assert "slot_opts" in names and "slot_skin" in names
+
+
+# ---------------------------------------------------------------- the session log: the badge and the Setup card
+def test_browser_session_log_badge_and_setup_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    badge = page.locator('[data-ui="status.session_log"]')
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG'", timeout=5000)
+    assert "Nothing is sent anywhere" in badge.get_attribute("title")
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Session log"]')
+    card.wait_for()
+    on, thumbs = card.locator('button[data-ui="setup.session_log"]'), card.locator('button[data-ui="setup.session_thumbs"]')
+    page.wait_for_selector('button[data-ui="setup.session_log"][aria-pressed="true"]:not([disabled])', timeout=5000)
+    assert thumbs.get_attribute("aria-pressed") == "false" and on.get_attribute("title") and thumbs.get_attribute("title")
+    page.wait_for_function("document.querySelector('[data-ui=\"setup.session_status\"]').textContent.includes('session_mock.jsonl')", timeout=5000)
+    on.click()                                                          # the human switches it off: a route, not a command
+    page.wait_for_selector('button[data-ui="setup.session_log"][aria-pressed="false"]', timeout=5000)
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG OFF'", timeout=5000)
+    assert mock.obs["on"] is False and not [s for s in mock.senders if s["path"].startswith("/api/obs")]   # the panel does not call itself an agent
+    page.wait_for_function("document.querySelector('[data-ui=\"setup.session_status\"]').textContent.includes('nothing is written')", timeout=5000)
+    thumbs.click()
+    page.wait_for_selector('button[data-ui="setup.session_thumbs"][aria-pressed="true"]', timeout=5000)
+    assert mock.obs["thumbs"] is True
+    on.click()
+    page.wait_for_function("document.querySelector('[data-ui=\"status.session_log\"]').textContent === 'LOG'", timeout=5000)
+    card.locator('button[data-ui="setup.session_copy"]').click()
+    page.wait_for_timeout(200)
+    assert mock.hits.get("/api/obs/open", 0) == 0
+    assert not bad, bad
+    page.close()
+
+
+def test_the_panel_says_it_is_the_panel_and_never_sends_a_log_command():
+    api = (ROOT / "stage" / "panel" / "api.js").read_text("utf-8")
+    assert "'X-Stage-Client': 'panel'" in api
+    for js in panel_files(".js"):                                       # the switch is a route: no command can reach it
+        text = "\n".join(code_lines(js))
+        assert not re.search(r"""cmd:\s*['"](obs|session_log|log)['"]""", text), js.name
+        assert "session_log:" not in text and "session_thumbs:" not in text, js.name
+
+
+def test_copilot_local_model_panel_static():
+    from stage import localmodel as lm
+    js = (PANEL / "copilot.js").read_text("utf-8")
+    assert "['local', 'Local model']" in js and "local: 'local model'" in js and "run: entheoloom model" in js
+    assert "midbar.copilot_local" in js and "send({ look: lookBox.checked })" in js
+    assert "cannot press GO" in js and "Nothing leaves the computer" in js and "never a camera picture" in js
+    dev = (PANEL / "dev_server.py").read_text("utf-8")
+    assert f'model = "{lm.DEFAULT_MODEL}"' in dev and lm.SETUP_HINT in dev
+
+
+def test_browser_copilot_local_model_says_what_to_run_when_the_model_is_missing(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"], size=(1280, 720))
+    page.locator('#midbar button[data-ui="midbar.copilot"]').click()
+    pop = page.locator(".cp-pop")
+    pop.wait_for()
+    note = pop.locator('[data-ui="midbar.copilot_local"]')
+    assert note.is_hidden() and pop.get_by_label("Let the local model look at the output").is_hidden()
+    pop.get_by_role("button", name="Local model").click()
+    assert wait_for(lambda: mock.copilot.source == "local")
+    note.wait_for(state="visible", timeout=5000)
+    pop.get_by_role("button", name="Switch the co-pilot on or off").click()
+    assert wait_for(lambda: mock.copilot.on)
+    page.wait_for_function("document.querySelector('[data-ui=\"midbar.copilot_local\"]').textContent.includes('run: entheoloom model')", timeout=5000)
+    look = pop.get_by_label("Let the local model look at the output")
+    assert look.is_visible() and not look.is_checked()                  # off unless switched on
+    look.check()
+    assert wait_for(lambda: mock.copilot.look is True)
+    pop.get_by_role("button", name="Pilot", exact=True).click()
+    assert wait_for(lambda: mock.copilot.source == "pilot")
+    note.wait_for(state="hidden", timeout=5000)
+    assert not bad

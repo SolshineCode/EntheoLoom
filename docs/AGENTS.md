@@ -99,6 +99,29 @@ Keep the token out of shared config files where you can: pass it through the cli
 - The Host and Origin of each request are checked. With `--allow-remote` the server accepts the bind address and
   this computer's name; add other names clients use with `--allow-host NAME`. Web pages on other sites are refused.
 
+## What Stage writes down about agents
+
+Stage keeps a session log on the computer that runs it (`stage_state/sessions/`, one JSON object per line; see
+"The session log" in [WALKTHROUGH.md](WALKTHROUGH.md)). For agents it holds:
+
+- every command that reached the stage through the MCP server, labelled `"actor": {"kind": "mcp", ...}` with the
+  tool that was used, the stage's name, this server's name and version, and the name and version the MCP client gave
+  when it connected (`null` if it gave none);
+- whether the engine applied the command or refused it, and why;
+- the commands the MCP server refused by itself (PREVIEW-only stage, the allowlist, no safety or camera grant, the
+  rate limit), as `"kind": "refused"` lines with the reason;
+- what the show looked like around it: what played on each layer, key values, sound levels, the tempo and the bar.
+
+The labels are what each sender says about itself. Stage cannot prove them: an agent that found the panel token and
+calls the panel directly, without saying it is an agent, is logged as `unknown`, never as the human.
+
+No tool reads, switches or deletes the log. The switch is in the panel (Setup, Session log) and on the command line,
+and the panel's routes for it refuse any request that says it comes from an agent. This holds for the tools, in the
+same way as the other limits on this page: an agent with a shell on the same computer can reach the files.
+
+`tools/showlog.py summary` counts what each agent did; `tools/showlog.py export --actors mcp` writes its actions with
+the state before each one.
+
 ## The tools
 
 Layers, columns and decks count from 0 (the panel shows them from 1). Every result is short text with a
@@ -141,7 +164,7 @@ other: `clip/<deck>/<layer>/<column>/gen/<name>`. `stage_controls` lists them al
 | `graze` | 0..1 | looks along the surface instead of straight down |
 | `orbit` | -1..1 | carries the camera round the aimed spot |
 | `glide` | 0..1 | how long the camera takes to follow (1 is about three seconds) |
-| `cruise` | -1..1 | flies on by itself |
+| `cruise` | -4..4 | flies on by itself |
 
 A model keeps whatever heading its spin had reached when **speed** is set to 0, so it may face sideways. To start
 from the front, set speed 0 before the clip is first launched; **turn** then sets the heading.
@@ -170,6 +193,34 @@ rewrites the room's saved mapping. There is no NEXT for it. The built-in assista
 An agent cannot see the real object unless it has a camera, so by hand it can only replay points a person gave it.
 As everywhere on this page, the grant binds the tools that go through the MCP server, not an agent that has a shell
 on the same computer.
+
+*Since 2026-12-14 the Full show does fly the camera* (the sentence above describes the versions before): with **Fly 3D
+models** on (it is, unless switched off) it makes slow moves on a playing model with `close`, `aim_x`, `aim_y`,
+`orbit`, `graze` and `glide`, one small step a beat, a new move every 8 bars. What this means for an agent:
+
+- Its sets are logged as `"actor": {"kind": "showpilot", "part": "flight"}`, and each move as a `flight` line with the
+  move, the reason and the targets.
+- A value an agent (or a human) sets on one of those controls is respected: the flight leaves that model alone for 16
+  bars and does not put its own value back. An agent's command also pauses the Full show, like any operator command.
+- The live packet has `flight: {on, flying, move, reason, holding}`. `holding` lists the layers whose model the Full
+  show will not replace yet (the first 32 bars a model plays); its scene changes use the other layers meanwhile.
+- `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
+  flight stops, the clip's own values come back.
+
+## The local model is not an agent
+
+The co-pilot's **From: Local model** (a small model served by Ollama on the same computer; `entheoloom model` sets it
+up) is not an MCP client and has no tools. Stage asks it one question, off the render thread: which of these few
+ideas fits best. The list it is given can only hold cues to PREVIEW (`cue_column`, `cue_cell`, `cue_only`, `uncue`);
+GO, launches, stops, the pilots' switches, tempo and safety controls are never on it, and a test checks that. Its
+picks are logged as `"kind": "local"` lines with the model's name and the latency. An agent that wants the same
+restraint should use the co-pilot pattern below.
+
+Measured here: from a list it picks the right move 56 times in 62; asked to change nothing it pressed GO both times;
+writing commands itself it gets a half to two thirds of the requests right, and only with a text that writes out the
+commands for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`, the scripts and raw
+results in `tools/eval/` and `docs/research/local_model_eval/`). The Assistant keeps it to NEXT. If you build an agent on a
+small model, give it a list to choose from, keep GO with the human, and write the commands out with real numbers.
 
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO
 

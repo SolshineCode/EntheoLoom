@@ -36,6 +36,7 @@ class Monitor:
         self._small = {}                           # name -> dict(size, tex, fbo, rb)
         self._last = {}
         self._latest = {}
+        self._made = {}                            # name -> when the latest thumbnail left the GPU (self.now)
         self._asked = {}                           # name -> when a panel last fetched that thumbnail
         self._lock = threading.Lock()
         self._q = queue.Queue(maxsize=4)
@@ -82,7 +83,7 @@ class Monitor:
         if s is not None:
             for size, data in s["rb"].poll(want=lambda tag: not self._q.full() or self._drop()):
                 try:
-                    self._q.put_nowait((name, data, size[0], size[1]))
+                    self._q.put_nowait((name, data, size[0], size[1], self.now()))
                 except queue.Full:
                     self.dropped += 1
 
@@ -111,19 +112,28 @@ class Monitor:
             self._asked[name] = self.now()
             return self._latest.get(name)
 
+    def jpeg_at(self, name):
+        """(the latest thumbnail, how many seconds ago its pixels left the GPU) or None; also says "someone is
+        watching", as jpeg() does. For a caller that must not keep an old picture (the session log)."""
+        with self._lock:
+            t = self._asked[name] = self.now()
+            data = self._latest.get(name)
+            return (data, max(0.0, t - self._made.get(name, t))) if data is not None and name in self._made else None
+
     def _run(self):
         from PIL import Image
         while True:
             item = self._q.get()
             if item is None:
                 return
-            name, data, w, h = item
+            name, data, w, h, made = item
             try:
                 a = np.frombuffer(data, np.uint8).reshape(h, w, 4)[::-1, :, :3]
                 out = io.BytesIO()
                 Image.fromarray(np.ascontiguousarray(a)).save(out, "JPEG", quality=self.quality)
                 with self._lock:
                     self._latest[name] = out.getvalue()
+                    self._made[name] = made
                 self.encoded += 1
             except Exception:                      # a bad frame must not kill the worker
                 pass

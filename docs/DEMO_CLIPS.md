@@ -3,7 +3,7 @@
 The clips were recorded with Stage's own **REC VIDEO** button, on a laptop with a GTX 1650 Ti, with no video editing
 of the picture. The music is an original 128 BPM track made for the recording, and every move was timed to it by a
 script talking to Stage. By hand it is the steps below, with any track you like. Clip 4 is different: it uses a
-Nine Inch Nails track, and its camera moves are automation lanes.
+Nine Inch Nails track, and its camera moves are automation lanes. The one exception is the fourth clip's closing credit card, which was added afterwards.
 
 ## Where the 3D models came from
 
@@ -20,8 +20,7 @@ Nine Inch Nails track, and its camera moves are automation lanes.
 | `buddha_gathering` | 3 | relief of a gathering of Buddhas and bodhisattvas: China, 550 to 577, from the Southern Xiangtangshan cave temples | [National Museum of Asian Art, F1921.1](https://asia.si.edu/object/F1921.1/), package `3d_package:476ad7f6-6add-448d-af7f-9f2ca9ba9cb6` | CC0 |
 | `winged_guardian` | 3 | winged guardian monster: China, 550 to 577, from the Northern Xiangtangshan cave temples | [National Museum of Asian Art, F1916.345](https://asia.si.edu/object/F1916.345/), package `3d_package:0dc68216-3651-44c7-99cf-18e5d4d1eb9f` | CC0 |
 | `buddha_cave` | 3 | the tunnel lined with those figures | made from them by [`buddha_cave.sculta`](../shape-forge/scenes/buddha_cave.sculta) | from CC0 scans |
-
-| `gwaneum_gilt` | 4 | Gwaneum, the bodhisattva of compassion: Korea, 13th century. Seated, gilded wood with a metal crown; relics and sutras were sealed inside | owned by the [National Museum of Korea, Seoul](https://3d.si.edu/object/3d/bodhisattva-avalokiteshvara-gwaneum:d8c62792-4ebc-11ea-b77f-2e728ce88125), scanned and served by Smithsonian 3D, package `3d_package:d8c62792-4ebc-11ea-b77f-2e728ce88125` | **not CC0**: ask the owner before you share what you make with it |
+| `gwaneum_gilt` | 4 | Gwaneum, the bodhisattva of compassion: Korea, 13th century. Seated, gilded wood with a metal crown; relics and sutras were sealed inside | owned by the [National Museum of Korea, Seoul](https://3d.si.edu/object/3d/bodhisattva-avalokiteshvara-gwaneum:d8c62792-4ebc-11ea-b77f-2e728ce88125), scanned and served by Smithsonian 3D, package `3d_package:d8c62792-4ebc-11ea-b77f-2e728ce88125` | **not CC0**: personal, educational and other non-commercial use only, under the [Smithsonian's terms](https://www.si.edu/termsofuse); no rights in the figure or scan are given here |
 
 ### When you share a clip
 

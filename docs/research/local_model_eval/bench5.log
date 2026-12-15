@@ -1,0 +1,9 @@
+short manual 975 chars; full manual 32982 chars
+LFM3-VL-2B-GGUF:Q4_K_M, engineered done 9/11  all-valid 8/11  parsed 11/11  median 8.6s  14 tok/s
+      Cue the third column (column: []
+      Sweep the hue of the kene lo: [{"command": {"cmd": "driver_add", "path": "clip/0/0/0/hue", "spec": "{\"kind\": \"lfo\", \"mode\": \"range\",
+      menu restraint with a one-line hint: 3/4
+LFM3-1.7B-GGUF:Q4_K_M, engineered  done 9/11  all-valid 9/11  parsed 11/11  median 10.0s  14 tok/s
+      Make the 3D model pulse in s: [{"cmd": "driver_add", "path": "clip/0/1/0/gen/size", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, 
+      Sweep the hue of the kene lo: [{"command": {"cmd": "driver_add", "path": "clip/0/0/0/hue", "spec": "{\"kind\": \"lfo\", \"mode\": \"range\",
+      menu restraint with a one-line hint: 4/4

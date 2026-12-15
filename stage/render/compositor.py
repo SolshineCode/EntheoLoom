@@ -547,6 +547,9 @@ class Compositor:
             return None
         return self.monitor.jpeg(name)
 
+    def monitor_jpeg_at(self, name):
+        return self.monitor.jpeg_at(name) if name in ("output", "preview") else None
+
     def stats(self):
         in_use = sum(1 for s in self._state.values() if s.get("hist") is not None)
         return dict(frames=self._frames, size_last=self._size_last, passes_last=self._fs["passes"], draws_last=self._fs["draws"],
