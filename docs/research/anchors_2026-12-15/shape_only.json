@@ -1,0 +1,123 @@
+{
+ "about": "The shape-only finder (stage.anchor_find.auto_find) on the ten models of the face set, 2026-12-15. distance_to_final_anchor: how far each found point lies from the final anchor (placed by the agent and checked by eye, or by hand for owl_face and serpent_head), in model units (the model's radius is 1).",
+ "models": {
+  "gibbon_skull": {
+   "triangles": 726301,
+   "found": true,
+   "confidence": 0.973,
+   "checks": [],
+   "notes": [
+    "mirror plane score 0.97",
+    "hollow strength 0.464 (the other side 0.000)"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.381,
+    "eye_r": 0.39,
+    "mouth": 1.275
+   },
+   "max_distance": 1.275
+  },
+  "gwaneum": {
+   "triangles": 100000,
+   "found": false,
+   "reason": "no pair of mirrored hollows over a wide one was found: place the anchors by hand"
+  },
+  "hayes": {
+   "triangles": 150000,
+   "found": true,
+   "confidence": 0.712,
+   "checks": [],
+   "notes": [
+    "mirror plane score 0.90",
+    "hollow strength 0.047 (the other side 0.000)"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.566,
+    "eye_r": 0.575,
+    "mouth": 0.641
+   },
+   "max_distance": 0.641
+  },
+  "jaguar_face": {
+   "triangles": 86704,
+   "found": false,
+   "reason": "no pair of mirrored hollows over a wide one was found: place the anchors by hand"
+  },
+  "lincoln": {
+   "triangles": 99944,
+   "found": true,
+   "confidence": 0.899,
+   "checks": [],
+   "notes": [
+    "mirror plane score 0.90",
+    "hollow strength 0.405 (the other side 0.000)",
+    "found from behind: the eyes are named for the outside of the surface"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.141,
+    "eye_r": 0.128,
+    "mouth": 0.096
+   },
+   "max_distance": 0.141
+  },
+  "orangutan_skull": {
+   "triangles": 505276,
+   "found": true,
+   "confidence": 0.95,
+   "checks": [],
+   "notes": [
+    "mirror plane score 0.95",
+    "hollow strength 0.379 (the other side 0.000)",
+    "found from behind: the eyes are named for the outside of the surface"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.514,
+    "eye_r": 0.484,
+    "mouth": 1.725
+   },
+   "max_distance": 1.725
+  },
+  "owl_face": {
+   "triangles": 100176,
+   "found": false,
+   "reason": "no pair of mirrored hollows over a wide one was found: place the anchors by hand"
+  },
+  "serpent_head": {
+   "triangles": 118172,
+   "found": true,
+   "confidence": 0.998,
+   "checks": [],
+   "notes": [
+    "mirror plane score 1.00",
+    "hollow strength 0.224 (the other side 0.000)"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.63,
+    "eye_r": 0.622,
+    "mouth": 0.676
+   },
+   "max_distance": 0.676
+  },
+  "shrub_ox_skull": {
+   "triangles": 150000,
+   "found": false,
+   "reason": "no pair of mirrored hollows over a wide one was found: place the anchors by hand"
+  },
+  "winged_guardian": {
+   "triangles": 149999,
+   "found": true,
+   "confidence": 0.546,
+   "checks": [],
+   "notes": [
+    "mirror plane score 0.68",
+    "hollow strength 0.094 (the other side 0.037)"
+   ],
+   "distance_to_final_anchor": {
+    "eye_l": 0.747,
+    "eye_r": 0.721,
+    "mouth": 0.807
+   },
+   "max_distance": 0.807
+  }
+ }
+}

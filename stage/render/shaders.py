@@ -2467,6 +2467,8 @@ uniform float m_spread, m_grow, m_rad;        // copies: how far off the axis, t
 uniform int m_mode, m_copies;
 uniform float m_fluid, m_chrome;              // mercury: how fluid; a mirror finish (any field mode)
 uniform vec3 m_cam;                           // towards the camera, in the model's space
+uniform mat4 m_bi;                            // anchors: this space (the old form's) to the new form's own (stage.anchors)
+uniform float m_bs;                           // and how much bigger the new form is here than in its own space
 const float M_TAU = 6.28318530717959;
 const float M_PI = 3.14159265358979;
 
@@ -2474,6 +2476,8 @@ float vol(sampler3D f, vec3 p) {
     vec3 q = clamp(p, vec3(-m_edge), vec3(m_edge));
     return texture(f, q / (2.0 * m_ext) + 0.5).r + length(p - q);
 }
+vec3 tob(vec3 p) { return (m_bi * vec4(p, 1.0)).xyz; }
+float volb(vec3 p) { return vol(fb, tob(p)) * m_bs; }
 float smin(float a, float b, float k) {
     float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0 - h);
@@ -2511,7 +2515,7 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
         pb = pa;
         tl = smoothstep(yf - 0.3, yf + 0.3, p.y + 0.12 * n1 * m_flow * m_bump);
         a = vol(fa, pa);
-        b = vol(fb, pb);
+        b = volb(pb);
         d = mix(a, b, tl) - 0.07 * m_flow * band;
         g = a - b;
     } else if (m_mode == 2) {                 // unfold: the change opens round the upright axis like a fan
@@ -2523,7 +2527,7 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
         pb = pa;
         tl = 1.0 - smoothstep(front - w, front + w, s + 0.08 * n1 * m_flow * m_bump);
         a = vol(fa, pa);
-        b = vol(fb, pb);
+        b = volb(pb);
         d = mix(a, b, tl);
         g = a - b;
     } else if (m_mode == 3) {                 // evert: the middle opens towards the viewer and the next form grows inside
@@ -2533,7 +2537,7 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
         float ac = -smin(-a, length(p - c) - 1.95 * te, k);
         float s = mix(0.12, 1.0, smoothstep(0.0, 1.0, te));
         pb = p / s;
-        b = vol(fb, pb) * s + (1.0 - smoothstep(0.0, 0.15, te)) * 0.6;
+        b = volb(pb) * s + (1.0 - smoothstep(0.0, 0.15, te)) * 0.6;
         d = smin(ac, b, k);
         tl = smoothstep(-0.03, 0.03, ac - b);
         g = ac - b;
@@ -2548,7 +2552,7 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
         float sa_ = smoothstep(0.35, 1.0, te + 0.18 * fl * n1 * m_bump);
         float sb_ = smoothstep(0.0, 0.65, te - 0.18 * fl * n1 * m_bump);
         a = vol(fa, p);
-        b = vol(fb, p);
+        b = volb(p);
         float ib = 1.0 - sb_;
         float a2 = a + 0.2 * sa_ + 1.5 * sa_ * sa_ * sa_ * sa_, b2 = b + 0.2 * ib + 1.5 * ib * ib * ib * ib;
         float kk = 0.03 + (0.10 + 0.30 * fl) * m_bump;
@@ -2569,13 +2573,14 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
     } else {                                  // reform: every contour bends across, some places sooner than others
         tl = clamp(m_t + 0.38 * m_flow * m_bump * n1, -0.15, 1.15);
         a = vol(fa, p);
-        b = vol(fb, p);
+        b = volb(p);
         d = mix(a, b, tl) - 0.03 * m_flow * m_bump;
         g = a - b;
     }
     if (m_shiver > 0.0) {                     // a fine tremble of the surface
         d += m_shiver * 0.010 * sin(38.0 * p.x + 9.0 * m_time) * sin(41.0 * p.y - 7.0 * m_time) * sin(35.0 * p.z + 8.0 * m_time);
     }
+    pb = tob(pb);                             // (the new form's colour and skin are read in its own space)
     return d / m_grow;
 }
 float field(vec3 p) {
@@ -2691,11 +2696,14 @@ void main() {
     tl = clamp(tl, 0.0, 1.0);
     vec3 n = normalize(mat3(mv) * wn);
     if (n.z < 0.0) n = -n;                    // seen from behind (a thin shell's inside): lit like its outside
-    float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / M_TAU + 0.5 * wn.y);
+    // anchors: what is painted by direction or place (the rainbow, the skin, the drift) goes over to the new form's own
+    // space as it becomes the new form, so the change ends on the plain model exactly (with no alignment: no change)
+    vec3 on_ = normalize(mix(wn, normalize(mat3(m_bi) * wn), tl) + vec3(0.0, 0.0, 1.0e-6));
+    float h = u_hue + u_rainbow * (atan(on_.z, on_.x) / M_TAU + 0.5 * on_.y);
     vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
     if (u_own_colors > 0.0) c = mix(c, mix(colour_of(ca, pa), colour_of(cb, pb), tl), u_own_colors);
     if (skin_amt > 0.0) {
-        vec4 sk = skin_colour(mix(pa, pb, tl), wn);
+        vec4 sk = skin_colour(mix(pa, pb, tl), on_);
         sk.rgb *= u_skin_gain;
         vec3 under = c * u_skin_floor;
         if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
@@ -2704,7 +2712,7 @@ void main() {
     }
     float drift = m_color * m_bump;
     if (drift > 0.0) {                        // the colour drifts while it changes: slow in time, smooth over the surface
-        float x = h + 0.10 * m_time + 0.9 * (1.0 - abs(n.z)) + 0.35 * p.y + 1.5 * g;
+        float x = h + 0.10 * m_time + 0.9 * (1.0 - abs(n.z)) + 0.35 * mix(pa, pb, tl).y + 1.5 * g;
         vec3 film = 0.5 + 0.5 * cos(M_TAU * (x + vec3(0.0, 0.33, 0.67)));
         c = mix(c, film * (0.25 + 0.75 * max(c.r, max(c.g, c.b))), 0.7 * drift);
     }

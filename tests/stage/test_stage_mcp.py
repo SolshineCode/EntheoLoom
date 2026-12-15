@@ -917,3 +917,44 @@ def test_humanfly_through_the_command_tool_follows_the_same_rule(mocks):
     live = make_hub(mocks, live=("main",))
     c = live.prepare(live.stages["main"], dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0))
     assert c == dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0) and "adjust" not in c
+
+
+# ------------------------------------------------------------------ morph anchors (stage_anchors)
+def test_anchors_tool_reads_anywhere_and_writes_only_with_the_live_grant_and_never_over_a_hand_s_work(mocks):
+    url, mock = mocks[0]
+    face = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
+    hub = make_hub(mocks)                                               # PREVIEW-only: reading is fine, writing is not
+    res = call(hub, "stage_anchors", {"action": "state"})
+    assert not err(res) and "- lattice: no anchors" in text_of(res) and "vision agent: none" in text_of(res)
+    assert "off for you" in text_of(res) and "--anchor-agent on" in text_of(res)      # the agent is opt-in: an AI's place uses the shape
+    for args in ({"action": "set", "model": "lattice", "points": face}, {"action": "clear", "model": "lattice"},
+                 {"action": "place", "model": "lattice"}, {"action": "find", "model": "lattice"}):
+        res = call(hub, "stage_anchors", args)
+        assert err(res) and "PREVIEW-only" in text_of(res), args        # anchors change how the model morphs on LIVE
+    assert cmds(mock, "anchors") == []
+    hub = make_hub(mocks, live=("main",))
+    assert not err(call(hub, "stage_anchors", {"action": "place", "model": "temple"}))
+    assert "temple: anchors by geometry, confidence 0.4" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    assert not err(call(hub, "stage_anchors", {"action": "clear", "model": "temple"}))
+    assert "temple: no anchors" in text_of(call(hub, "stage_anchors", {"action": "state", "model": "temple"}))
+    res = call(hub, "stage_anchors", {"action": "set", "model": "lattice", "points": face})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "anchors")[-1] == dict(cmd="anchors", model="lattice", op="set", points=face)
+    one = text_of(call(hub, "stage_anchors", {"action": "state", "model": "lattice"}))
+    assert "eye_l [-0.25, 0.3, 0.6]" in one and "placed by hand" in one   # (the mock calls every set a hand's: as if the operator had)
+    # what a person placed by hand is not an agent's to change: nothing is sent
+    n = len(cmds(mock, "anchors"))
+    for args in ({"action": "set", "model": "lattice", "points": dict(face, mouth=[0.0, -0.3, 0.6])},
+                 {"action": "clear", "model": "lattice"}, {"action": "place", "model": "lattice"},
+                 {"action": "find", "model": "lattice"}):
+        res = call(hub, "stage_anchors", args)
+        assert err(res) and "placed by hand" in text_of(res) and "operator" in text_of(res), args
+    assert len(cmds(mock, "anchors")) == n
+    assert "lattice: anchors by hand" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    for bad in ({"action": "set", "model": "temple", "points": dict(a=[0, 0, 0], b=[0.3, 0, 0], c=[0.6, 0, 0])},
+                {"action": "set", "model": "temple"}, {"action": "place"}, {"action": "find", "model": "nope"},
+                {"action": "more"}):
+        assert err(call(hub, "stage_anchors", bad)), bad
+    assert "more" not in ms.ANCHOR_ACTIONS                              # allowing more agent placings is the operator's
+    assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
+    assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", op="more", confirm=True)]}))

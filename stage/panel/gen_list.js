@@ -8,6 +8,7 @@ import { S, selectedSlot, select, on, emit, refuseFill, pushNotice, slotView } f
 import { makeControl } from './control.js';
 import { pretty } from './fxlist.js';
 import { textDialog } from './dialog.js';
+import { openAnchors } from './anchors.js';
 
 const GEN_TIPS = {
   solid: 'One colour that fills the frame.', gradient: 'A straight blend between two colours, which can turn and slide.',
@@ -237,10 +238,13 @@ function morphRow(s, deck, layer, column) {
     S.armed = null; emit('ui');
   }, '', { title: 'Add the model you tapped in the 3D models list to the end of the chain.' });
   const clear = btn('Clear', () => send([]), '', { title: 'Take the chain off: this model keeps its own form.' });
+  const own = String(((slotView(deck, layer, column) || s || {}).clip || {}).id || '').replace(/^model:/, '');
+  const anchors = btn('Anchors', () => openAnchors(own, current(), anchors), '', { 'data-ui': 'clippanel.anchors',
+    title: 'Anchors: three points on a model (two eyes and a mouth) that a morph lines up with the next model\'s, so faces meet eye to eye. Opens the sheet to place or check them, for this model and the ones in its chain.' });
   const chips = h('span', { class: 'grow scenechips' });
   const row = h('div', { class: 'morphrow', 'data-ui': 'clippanel.morph', 'data-d': deck, 'data-l': layer, 'data-c': column,
     title: 'Morph: up to ' + MORPH_MAX + ' more 3D models this model re-forms into, one after the other and back to itself. Turn Morph (or put an LFO or the sound on it) to move along the chain, or raise Morph speed to let it travel by itself. Morph mode picks how: re-form, melt, unfold or evert.' },
-  h('span', { class: 'clabel', text: 'Morph' }), chips, use, clear);
+  h('span', { class: 'clabel', text: 'Morph' }), chips, use, clear, anchors);
   paintMorph(row, morphNames(s));
   row.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-model')) { e.preventDefault(); row.classList.add('over'); } });
   row.addEventListener('dragleave', () => row.classList.remove('over'));
@@ -295,6 +299,7 @@ export const MODEL_TIPS = {
   morph_wave: 'Slow large waves through the form, as strong as the bass.',
   morph_shiver: 'A fine tremble of the surface, as strong as the highs.',
   morph_fluid: 'How fluid the smoke and mercury morphs are. Smoke: how far the air currents carry the wisps. Mercury: how wide the liquid joins and how big the drops.',
+  morph_anchor: 'On: during a change the next model is lined up with this one by their three anchors (two eyes and a mouth), so faces meet eye to eye. It needs anchors on both models (Anchors, in the 3D model\'s card). Off: each model keeps its own pose.',
   morph_chrome: 'A bright mirror finish over the colour or the skin while it is a morph (re-form, melt, unfold, evert, mercury). 0: none.',
   projector: 'Draws the model from where the projector stands, so its picture lands on the real object it was calibrated for (Mapping, Object). Speed, tilt, size, the flight and the clip\'s own position then do nothing.',
 };

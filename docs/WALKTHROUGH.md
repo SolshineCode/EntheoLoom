@@ -546,6 +546,58 @@ Things to know:
   plain view while it morphs (any kind): the morph uses the clip's own camera, not the projector's. On a mapped
   object use a fade.
 
+
+### Anchors: make faces meet eye to eye
+
+When one face becomes another, it looks best if the eyes turn into the eyes and the mouth into the mouth. For that a
+model can carry three **anchors**: the two eyes and the mouth. If both models of a morph have them, Stage turns,
+sizes and moves the new model so the three points lie on the old model's for the whole change, and lets it settle
+into its own pose by the end. Without anchors a morph works as before: each model in its own pose.
+
+**Nothing is placed unless you ask.** An agent can find the anchors for you, but it uses your Claude Code sign-in
+and its credits and runs the `claude` command line, so Stage never starts it by surprise. You ask in one of two ways:
+
+- **One model:** in the model's Anchors sheet press **Place anchors with an agent**. Stage draws the model, asks the
+  agent where the eyes and the mouth are, checks the answer and saves it, in the background. One model takes 20 to
+  80 seconds and two to five calls.
+- **Every model you put in a Morph row, for this run:** start Stage with `--anchor-agent on`. Models that join a
+  morph chain without anchors are then placed in the background.
+
+Stage counts every placing with the agent, yours and an AI helper's alike, and stops at 15 per run. The sheet shows
+the count ("Placings with the agent this run: 3 of 15"). At the limit the button is greyed and **Allow 15 more agent
+placings** appears; press it, then **Yes, spend the credits: allow 15 more**. Only you can do that.
+
+The agent sees one picture of the model and nothing else: not your library, not your files, not the model's name.
+
+If `claude` is not installed the button looks at the shape alone, which is often wrong.
+
+**Check them, place them with the agent, or place them yourself:**
+
+1. Select the 3D model clip. On its **Morph** row press **Anchors**.
+2. The sheet shows the model. **Front, Right, Back, Left, Top, Bottom** turn it.
+3. It says how the anchors were placed and how sure the agent was. If the numbered marks sit on the eyes and the
+   mouth, press **Done**.
+4. To place them: press **1 Eye on the picture's left** and click that eye in the picture, then **2** and the other
+   eye, then **3** and the mouth. On a skull use the two eye sockets and the front teeth or the nose opening.
+5. Press **Save**.
+
+- **Place anchors with an agent** asks the agent for this model (again, if it has anchors). **From the shape** uses
+  the shape alone and asks nobody.
+- **Remove anchors** takes them away. The file that was there is kept beside the model as
+  `<name>.anchors.json.bak`, so one step back is never lost.
+- If the sheet says **The two eyes look swapped**, the first point is not on the picture's left eye. Place the three
+  again in order. (Swapped eyes turn the face round in a morph.)
+- An AI helper cannot change or remove anchors you placed by hand.
+- For something that is not a face choose **Something else** and mark three points A, B, C; mark the matching three
+  on the other model. Two models line up only when both are marked the same way.
+- **Morph anchor** in the clip's controls switches the lining up off (0) or on (1) for that clip.
+- To place a whole library at once: `python -m stage.anchor_agent --models <library>/models` (it asks before more
+  than 15 models).
+
+What to expect: the agent placed 8 of the 10 models of our face set correctly; for the other two (two sculpted
+animal heads) it was wrong or unsure, once while saying it was sure. So look at the marks of a new model once. A
+whole figure with a small face against a large head only half lines up: the faces meet in place and angle, not in size.
+
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into

@@ -2831,3 +2831,218 @@ The first build's notes above stand except where this section says otherwise.
 - **`asks_for_fly` is narrower.** "steer" counts only as "steer it / the model / the camera", and "manual" only as
   "fly ... manually" or "manual flight / flying" ("steer the full show toward calm" and "set the tempo manually" do
   not ask for it). A `stop` that also carries a gesture id `g` is still a bare stop for `fly_needs_ask`.
+
+## Morph anchors (`stage/anchors.py`, built 2026-12-15)
+
+The user watched the face demo (Lincoln into a skull into a jaguar) and said: the transitions and effects are great,
+but the faces did not line up. Their idea: anchor each model by three key points that correspond between the things
+being changed, "so the size and distance can be triangulated", and for faces and skulls use the two eyes and the mouth.
+This section is that.
+
+**The data.** A model may carry three named points in a small file beside it, `<name>.anchors.json` in the models
+folder (data, never code):
+
+    {"version": 1, "space": "stage",
+     "points": {"eye_l": [x, y, z], "eye_r": [x, y, z], "mouth": [x, y, z]},
+     "provenance": {"method": "agent", "agent": "claude -p", "confidence": 0.89, "date": "2026-12-15", "notes": [...]}}
+
+The points are in the model's normalised space (what Stage draws: the bounding box centred, the furthest vertex at
+radius 1). Two name sets: `eye_l`, `eye_r`, `mouth` for a face or a skull, and `a`, `b`, `c` for anything else (wing
+tips and feet, the ends of a temple). Two models line up when their name sets are the same. **The naming rule:**
+`eye_l` is the eye on the LEFT OF THE PICTURE when the face looks at you. `anchors.clean` refuses a set that is not
+three finite points on the model (no further out than 1.08), two points nearer than 0.02, or three in a line (the
+smallest angle under about 7 degrees: they would fix no turn). `load` gives None for a missing or broken file: a bad
+file lines nothing up and never stops a show.
+
+**Lining up.** `anchors.align(incoming, outgoing)` solves the similarity (one scale, a rotation, a move; least
+squares, Umeyama 1991) that puts the incoming model's three points on the outgoing model's. It is always a proper
+rotation, never a mirror image. The scale is held to 0.4..2.5 (`clamped`): between a whole seated figure and a head the
+solved scale is 5 and more; held, the faces meet in place and angle but not in size. Three points cannot tell a face
+from the same face seen from behind, so nothing is guessed: the tools that place anchors name the eyes from the
+picture (`anchor_agent.upright`, the Anchors sheet), and `anchors.front` is the way the face then looks. (A first
+version guessed "named the other way round" from which side of the triangle the model's middle lies on. On the ten
+real models, all named by the one rule, it called 42 of 90 ordered pairs mirrored, so it was taken out.)
+
+**The glide.** `anchors.Glide(al, incoming).at(t)` gives the two matrices the models are drawn with: at every moment
+of the change the two sets of anchors lie on each other; at t 0 the outgoing model is in its own pose (its matrix is
+the identity), at t 1 the incoming one is, so the change starts and ends on the plain models exactly and the final
+form is unchanged. Between, the pair glides from the one pose to the other: the turn about one axis at an even rate,
+the scale by even ratios, the anchors' middle in a straight line, all eased (`glide`, at rest at both ends). One call
+takes 32 microseconds (measured, this machine); the solve is done once per pair and kept.
+
+**Where it is drawn.** `Models._align` (stage/render/models.py) does it when the clip's `morph_anchor` control is on
+(the default; 0 gives each model its own pose, as before), both models have anchors and the name sets agree.
+- The field morphs (re-form, melt, unfold, evert, mercury) march both distance fields in the outgoing model's space;
+  the new form is read through `m_bi` (that space to its own) with its distances scaled by `m_bs`
+  (`MORPH_FIELD`: `tob`, `volb`), and the glide is in the view (`anchored_view`). What is painted by direction or
+  place (the rainbow, the skin, the colour drift) goes over to the new form's own space with the change, so the end
+  is the plain model. The marched ball is widened to hold the new form where the alignment puts it
+  (`anchor_reach`: the new form's ball scaled, plus how far it is moved). The first build capped that at 2.5 times the
+  ball, which cut a form that was both made large and moved far, without a word (review, 2026-12-15). Now nothing a
+  real alignment asks for is cut: the scale is at most 2.5 and anchors lie inside the model's bounds, so the need is
+  at most 2.5 rad + 3.78, and the guard `REACH_MAX` (8 times) is only met by a broken alignment
+  (`test_the_alignment_s_numbers_for_the_march`; drawn: `test_a_form_the_alignment_moves_far_and_makes_large_is_not_cut_off`,
+  where the old cap darkens a corner of the form).
+- The perception morphs and smoke draw both models as triangles from one camera: each is drawn with its own matrix
+  of the glide (`Models.draw(xform=)`), so the two pictures they are made from already lie on each other. Smoke's
+  particles go from where a place of the old model is in the picture to the nearest covered place of the new one:
+  with the pictures lined up that is eye to eye and mouth to mouth. Mercury's drops are in the shared space too.
+- The camera: at the middle of the change the anchors' middle is drawn 0.7 of the way to the picture's middle
+  (`ANCHOR_CENTRE` times `morph.bump`), sideways and up only, and not at all at the two ends.
+- A morph on a mapped object still ignores the projector pose (as before).
+
+Tested: `test_stage_anchors.py` (the file, the validity check, the solve, the clamp, the glide starting and ending on
+the identity with the anchors together all the way), `test_stage_anchor_gl.py` (two bars a quarter turn apart with
+matching anchors: lined up they stay ONE bar that turns, the picture's lit area within 20 % of the bar's, where
+without anchors it is a cross melting; the ends have the same outline as without anchors; modes 4, 6, 8 and 9 take
+the alignment; anchors on one model only, or with other names, change nothing).
+
+**Placing them: an agent first.** The user asked for the points to be placed automatically by an agent. So the main
+way of placing is `stage/anchor_agent.py` (it runs only when asked for: see "Opt-in" below):
+1. the model is drawn from six sides without a window or the GPU (`anchor_find.raster`: the triangles as points,
+   nearest kept per pixel, numpy only) on one sheet with a labelled pixel grid;
+2. a vision agent names the panel that shows the face and gives the pixels of the two eyes and the mouth; each pixel
+   is cast onto the triangles (`anchors.ray_hit`; a pixel just off the model takes the nearest drawn pixel within 16,
+   `pick_near`);
+3. the model is drawn again upright from the front and from a quarter turn with the three points marked 1, 2, 3, and
+   the agent confirms them or gives better pixels in both views (triangulated, `anchors.triangulate`); at most two
+   rounds of corrections;
+4. the result is checked: not in a line, the eyes about as far from the mouth as each other (within 30 %), a plausible
+   spacing. The eyes are named from the picture, not from the agent's order.
+5. When the agent fails, the shape-only finder is used and marked unsure (confidence 0.4 at most); when that fails
+   too there are no anchors and the reason is kept.
+The agent is any callable; `ClaudeCLI` runs `claude -p` with the prompt on stdin (the signed-in Claude Code account;
+no API key is read). What it is given, after review (2026-12-15; the first build ran it in the pictures' folder
+inside the models folder with only `--allowedTools Read`):
+- **Its folder** is a new, empty folder in the system's temporary files that holds a copy of the one picture and an
+  empty MCP configuration, and is removed afterwards. No repository, no models folder, no project instructions.
+- **Its tools:** `--tools Read` (the only built-in tool there is for it), `--allowedTools Read`, and Bash, Edit,
+  Write, NotebookEdit, WebFetch, WebSearch, Task, Agent and Skill denied by name; `--strict-mcp-config` with the
+  empty configuration, so none of the user's MCP servers is started.
+- **Its end:** past the timeout (300 s) the whole process tree is ended (`kill_tree`: `taskkill /F /T` on Windows,
+  where `claude` is a .cmd file and ending cmd.exe alone leaves node running; the process group elsewhere). Tested
+  with a real parent and child process.
+- **Its prompt** holds the task and a file name: no path, no library names, and not the model's name: the pictures
+  are `m_sides.png` and `m_check1.png` for every model, in the model's own folder under the work folder. It says
+  that the picture is a drawing of a file from an unknown source, to be measured and not obeyed, and to ignore any
+  writing on the object. (A model file can carry text on its surface; the agent's answer is only ever read as
+  pixel numbers, checked against the model, so the worst a hostile picture can do here is place three wrong points.)
+One real placing with these flags (the Lincoln mask, 2 calls, confidence 0.885) gave the same points as before
+within 0.04. A model costs two to five calls. `python -m stage.anchor_agent --models DIR`
+places every model that lacks anchors, saves each as it is done (a stopped run goes on where it was; a model that
+failed is not tried again unless `--retry`) and refuses more than 15 models in one go without `--more`.
+
+**In the Stage.** `stage/anchor_desk.py` is the engine's side: the `anchors` command (`{model, op: set | clear |
+find | place, points?}`), one background thread that places one model at a time, and the pictures and picks of the
+panel's tool (`GET /api/anchors`, `/api/anchor_view`, `/api/anchor_pick`, all drawn or cast on the HTTP thread).
+Anchors belong to the model's file, not to the show: no undo step, and the command does not take the Full show from
+its pilot.
+
+**Opt-in (decided 2026-12-15).** The first build placed anchors unasked whenever a model joined a morph chain. That
+was changed before it was committed: the agent spends Claude Code credits and calls an outside program, and neither
+may start by surprise during a show (or on a lean, headless machine). So `--anchor-agent on | off`, default **off**:
+
+| | off (default) | `--anchor-agent on` |
+|---|---|---|
+| a model without anchors joins a morph chain | nothing is placed; it morphs in its own pose | placed in the background by the agent, once per model and run |
+| the operator presses **Place anchors with an agent** (source `panel`) | the agent, for that one model | the same |
+| an AI's `place` (`stage_anchors`), or any other source | the shape alone; the file's notes say why | the agent |
+| placings with the agent per run, whoever asked | 15, then the operator allows 15 more | the same |
+
+A model without anchors gets a plain morph, not the shape-only finder: on the ten models below the finder alone was
+wrong more often than right, and a wrong alignment looks worse than none. With `on` and no `claude` command line
+found, a warning is printed and nothing is placed unasked. A run with `--frames` never has an agent. The engine looks
+at the current deck's chains once a second on the render thread only when the opt-in is on, and hands new names to
+the file worker. The batch command still refuses more than 15 models without `--more`. Tests:
+`test_the_vision_agent_is_opt_in_an_ai_gets_the_shape_alone_until_stage_is_started_with_it_on`,
+`test_by_default_nothing_is_placed_unasked_and_no_agent_is_called`,
+`test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_agent`.
+
+**Who may spend, and what an AI may not touch (review, 2026-12-15).** The first build let the operator's clicks
+through uncounted, told the operator from an AI by the `X-Stage-Client: panel` header, and let an AI overwrite or
+remove anchors a person had placed. Now:
+- **Every placing with the agent counts** towards 15 per run: the operator's clicks, an AI's `place`, the automatic
+  way's. The header is what the sender says it is (any holder of the Stage's token can send it), so it is not what
+  bounds the spending: the count is. Past it nothing is placed with the agent until `anchors {op: "more", confirm:
+  true}` allows 15 more: in the sheet a button ("Allow 15 more agent placings") and then a second one that says what
+  it does ("Yes, spend the credits: allow 15 more"). The op is refused from an AI's sources and without the
+  confirming yes; the MCP tool has no such action and `stage_command` refuses `anchors` altogether.
+- **An AI may not change anchors placed by hand.** `stage_anchors` set, clear, find and place are refused by the MCP
+  server over a file whose provenance says `hand`, and by the Stage itself for a command from an AI's source. What
+  an AI sets is marked `method: agent` with its source, never `hand`, so it can correct its own work.
+- **Writing needs the live grant.** Anchors change how the model morphs on LIVE at the next change, so every
+  `stage_anchors` action but `state` needs a live-allowed stage (the first build said "never needs live").
+- **One step back is kept.** `anchors.save` copies the file that was there to `<name>.anchors.json.bak` before
+  writing or removing.
+- The engine keeps the sender of an `anchors` command with or without a session log (before, the sender was only
+  known while the log was on: found by `test_allowing_more_agent_placings_is_a_panel_command_with_a_confirming_yes`).
+
+**Swapped eyes.** By the naming rule `front(points)` must point out of the surface. `anchor_find.eyes_swapped`
+tells: from far out along the front each anchor should be the first thing a ray meets, from behind there is the
+rest of the head or the mask's thickness in the way; when both sides see them equally (one open sheet) the facing
+of the triangles at the anchors decides. Points somebody sets are saved as given with a warning in the file's notes
+and the result when it says swapped (a person's marks are not changed for them; the sheet shows the warning). What
+the shape-only finder finds is renamed by it (a mask is found as well from behind). On the ten final anchor sets
+it says "not swapped" for all ten as saved and "swapped" for all ten with the eyes exchanged
+(`docs/research/anchors_2026-12-15/eyes_swapped_check.txt`).
+
+**The placing tool's pictures.** Drawn in pieces of 250,000 points in 32-bit numbers, the triangles kept as the
+32-bit numbers of the file, a ray cast 100,000 triangles at a time, and each side's picture and depth kept (two
+models, six sides, about a megabyte each) so marks and clicks draw nothing anew. Measured on the gibbon skull
+(726,301 triangles): the picture's own peak 314 MB before, 45 MB now; the same side again 1.9 s before, 0.008 s
+now; a click 0.17 s. The first request of a model still peaks at 540 MB, all of it in reading the file
+(`meshes.load_glb`, the loader the renderer uses too), which this change does not touch: open
+(`docs/research/anchors_2026-12-15/memory.json`).
+
+The live packet's `anchors` says who the agent is, whether the opt-in is on (`auto`), how many placings with the agent were made and are allowed (`auto_used`, `auto_limit`), what is being placed and the last results; the session log
+gets an `anchors` line per result. Agents use the MCP tool `stage_anchors` (state, place, find, set, clear); the
+in-app assistant may not send the command.
+
+**The Anchors sheet** (stage/panel/anchors.js; the Anchors button on a model clip's Morph row): the model from six
+sides, three points to press and click, Save, Remove anchors, **Place anchors with an agent** (the agent, in the
+background, for this one model; it also says whether anything is placed unasked) and **From the shape**. A click asks the Stage for the surface point under it, so the depth is the model's own.
+
+**How well placing did on the ten models of the face set** (2026-12-15, `claude -p` with its default model; every
+result checked by eye on the marked pictures; records in the scratch folder, not in the repo):
+
+| Model | Agent, first run | Calls | Verdict by eye |
+|---|---|---|---|
+| Lincoln life mask | confirmed, 0.89 | 2 | right |
+| Hayes bust | confirmed, 0.88 | 2 | right |
+| Jaguar face (sculpted) | confirmed, 0.82 | 2 | right |
+| Gwaneum (a seated figure, small face) | confirmed, 0.88 | 2 | right |
+| Winged guardian (a relief figure) | confirmed, 0.90 | 2 | right |
+| Shrub-ox skull | confirmed, 0.83 | 2 | right (orbits on the sides, the snout's tip) |
+| Gibbon skull | confirmed after two corrections, 0.80 | 4 | right (low in the orbits) |
+| Orangutan skull | its pixels were just off the model: fell to the shape | 2 | fixed by `pick_near`; second run right, 0.90, 2 calls |
+| Owl face (sculpted) | no usable points | 4 | second run CONFIRMED WRONG points (the ear tufts as eyes, 0.77): placed by hand |
+| Serpent head (sculpted) | eyes right, mouth never confirmed, 0.38 | 4 | mouth placed by hand (its pick went through the open mouth) |
+
+So: 7 of 10 right on the first run, 8 of 10 after the fix, 2 needed a hand, and one of those two was a confident
+wrong answer: the confidence is the agent's own agreement with itself, not a measurement. The owl's and the
+serpent's files say `method: hand` with the note "placed by hand after the agent's placing was checked by eye and
+found wrong". An eleventh model, a robed
+figure with a worn head, got "no face" from the agent, which is fair. The shape-only finder alone, on the same
+models, measured against the final anchors (`shape_only.json`): something found on six, nothing on four (Gwaneum,
+jaguar, owl, shrub-ox), and of the six only Lincoln within 0.15 of all three final anchors (and that only since the
+finder names the eyes for the outside of the surface: before, it found the mask from its hollow back). Hayes, the
+serpent and the guardian are 0.6 to 0.8 off, and on the two ape skulls the "mouth" is on the far side of the skull
+(1.3 and 1.7 off; the model's radius is 1). The first write-up of this section said "roughly right on the two ape
+skulls": that was a look at a picture, and it was wrong. Its own confidence on those two is 0.95 and 0.97. That is
+why the finder is only the fallback, why its confidence is capped at 0.4 when used, why nothing is placed from the
+shape unasked, and why the sheet says "check them by eye".
+
+The records behind this section's numbers are in `docs/research/anchors_2026-12-15/` (`about.json` says what each
+file is): the agent's answers per model on both runs, the verdicts, the shape-only finder's distances, the swapped
+check, the memory measurements and the test video's stutter check. No model, picture, anchor point or video is in
+the repository.
+
+**Test video** (2026-12-15, silent feed, 41 s, not in the repo): the same six changes (mask, skulls, bust, sculpted
+faces) recorded with `morph_anchor` 0 and 1 and set side by side with credits. Every model and morph kind is shown
+once before recording starts; without that, the first use of each froze the picture for up to 14 frames. Stutter
+check: anchors off 13 sound timing jumps in 161 quarter-seconds and 13 repeated frames of 1234; anchors on 19 jumps
+and 1 repeated frame of 1233; 60 fps, no dropped frames in both. 13 jumps is what earlier accepted recordings on
+this machine show; one take recorded while the machine was busy had 134 and was thrown away.
+
+Open: anchors for whole figures (the scale clamp); more than three points; the automatic way looks at morph chains
+only, not at models that merely follow each other on a layer (place those with the batch command or the sheet).

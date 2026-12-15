@@ -65,6 +65,30 @@ def uniforms(vals, m, size_val=1.0):
                 m_color=min(max(float(vals.get("morph_color", 0.0)), 0.0), 1.0))
 
 
+def anchor_uniforms(al):
+    """(m_bi as bytes, m_bs) for the march: the old form's space to the new form's own, and the new form's scale there.
+    `al` is stage.anchors.align's answer or None (then nothing is moved)."""
+    if al is None:
+        return np.eye(4, dtype=np.float32).tobytes(), 1.0
+    from .. import anchors as _an
+    inv = np.linalg.inv(_an.matrix(al, 1.0))
+    return inv.T.astype(np.float32).tobytes(), float(al["s"])
+
+
+REACH_MAX = 8.0                 # the marched ball is never made wider than this many times (a guard against a broken
+#                                 alignment, not a limit a real one meets: see anchor_reach)
+
+
+def anchor_reach(rad, al):
+    """The ball the rays are marched in, widened so the new form still fits where the alignment puts it: its own ball
+    scaled, plus how far it is moved. Nothing a real alignment asks for is cut: the scale is held to
+    stage.anchors.SCALE_RANGE (2.5 at most) and anchors lie inside the model's bounds (BOUND), so the move is at most
+    (1 + 2.5) x BOUND = 3.78 and the need at most 2.5 rad + 3.78, under REACH_MAX x rad for every rad from 0.69 up
+    (the smallest ball marched is 1.25). The first build capped this at 2.5 x rad, which cut a form moved far."""
+    need = float(al["s"]) * rad + float(np.linalg.norm(al["t"]))
+    return float(min(max(rad, need), REACH_MAX * rad))
+
+
 def dive(view, vals, bump, size_val):
     """The view matrix moved towards the form by `morph_dive` at the middle of a change (never into it)."""
     amount = min(max(float(vals.get("morph_dive", 0.0)), 0.0), 1.0) * min(max(float(bump), 0.0), 1.0)
@@ -233,6 +257,10 @@ class Morphs:
         tg = self._target(size)
         size_val = float(vals.get("size", 1.0))
         u = uniforms(vals, m, size_val)
+        al = m.get("al")                                      # anchors: where the new form stands in the old one's space
+        b_inv, b_scale = anchor_uniforms(al)
+        if al is not None:
+            u["m_rad"] = anchor_reach(u["m_rad"], al)
         view = np.asarray(view, np.float64)
         inv = np.linalg.inv(view)
         aspect = size[0] / float(size[1])
@@ -250,6 +278,9 @@ class Morphs:
             self._set(prog, "m_edge", float(ext - 0.5 * h))
             self._set(prog, "m_pix", float(pix))
             self._set(prog, "m_cam", tuple(float(x) for x in cam))
+            if prog.get("m_bi", None) is not None:
+                prog["m_bi"].write(b_inv)
+            self._set(prog, "m_bs", b_scale)
             for k, v in u.items():
                 self._set(prog, k, v)
         self._set(fprog, "m_eps", float(0.6 * h))

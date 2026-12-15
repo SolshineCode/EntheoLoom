@@ -1,0 +1,10 @@
+gibbon_skull agent as saved: False  swapped: True
+gwaneum agent as saved: False  swapped: True
+hayes agent as saved: False  swapped: True
+jaguar_face agent as saved: False  swapped: True
+lincoln agent as saved: False  swapped: True
+orangutan_skull agent as saved: False  swapped: True
+owl_face hand as saved: False  swapped: True
+shrub_ox_skull agent as saved: False  swapped: True
+winged_guardian agent as saved: False  swapped: True
+serpent_head hand as saved: False  swapped: True

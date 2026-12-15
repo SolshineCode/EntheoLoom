@@ -72,7 +72,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -233,6 +233,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
+        self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
+        self.anchor_agent, self.anchor_used, self.anchor_limit = None, 0, 15      # (a test sets an agent's name to try the allowance)
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -298,7 +300,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -318,6 +320,55 @@ class Mock(TimelineMixin, LooksMidiMixin):
         model = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"         # stage.localmodel.DEFAULT_MODEL (a test checks they agree)
         return dict(state="missing" if on else "off", model=model, hint="run: entheoloom model" if on else "", latency_s=None, wait_s=0, picks=0,
                     reason=f"the model is not on this computer. run: entheoloom model  (or: ollama pull {model})" if on else "")
+
+    def anchors_apply(self, c):
+        """The `anchors` command as the real desk takes it (stage.anchor_desk), kept in memory; find and place "find"
+        a fixed face at once."""
+        from stage import anchors as _an
+        name = c.get("model")
+        name = name[len("model:"):] if isinstance(name, str) and name.startswith("model:") else name
+        if c.get("op") not in ("set", "clear", "find", "place", "more"):
+            raise ValueError("anchors: op must be one of set, clear, find, place, more")
+        if c["op"] == "more":
+            if c.get("confirm") is not True:
+                raise ValueError("anchors: op more needs confirm: true")
+            self.anchor_limit += 15
+            self.anchor_recent.append(dict(status="allowed", note=f"{self.anchor_limit} placings with the vision agent are allowed this run now"))
+            return
+        if not any(x["name"] == name for x in self.models):
+            raise ValueError("anchors: model must be a 3D model in the models folder")
+        if c["op"] == "clear":
+            self.anchor_files.pop(name, None)
+            self.anchor_recent.append(dict(model=name, status="cleared"))
+            return
+        if c["op"] == "set":
+            try:
+                names, pts = _an.clean(c.get("points"))
+            except _an.AnchorError as ex:
+                raise ValueError(f"anchors: {ex}") from None
+            points, prov = {n: [float(v) for v in pts[i]] for i, n in enumerate(names)}, dict(method="hand", date="2026-12-15")
+        else:
+            points = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
+            prov = dict(method="geometry", confidence=0.4, date="2026-12-15", notes=["found from the shape alone: check them by eye"])
+            if c["op"] == "place" and self.anchor_agent:
+                if self.anchor_used >= self.anchor_limit:
+                    raise ValueError(f"anchors: {self.anchor_limit} placings with the vision agent were made this run already")
+                self.anchor_used += 1
+                prov = dict(method="agent", agent=self.anchor_agent, confidence=0.9, date="2026-12-15")
+        self.anchor_files[name] = dict(points=points, provenance=prov)
+        self.anchor_recent.append(dict(model=name, status="placed", method=prov["method"],
+                                       **({"confidence": prov["confidence"]} if "confidence" in prov else {})))
+
+    def anchor_row(self, name, full=False):
+        got = self.anchor_files.get(name)
+        row = dict(model=name, anchored=got is not None)
+        if got is not None:
+            p = got["provenance"]
+            if full:
+                row.update(points=got["points"], provenance=p)
+            else:
+                row.update(names=list(got["points"]), **{k: p[k] for k in ("method", "confidence", "date") if k in p})
+        return row
 
     def copilot_apply(self, cmds):
         """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
@@ -653,6 +704,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
             self.copilot_apply(self.copilot.configure(c, tr.state()))
+        elif name == "anchors":                         # morph anchors (stage.anchor_desk): the mock keeps them in memory
+            self.anchors_apply(c)
         elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
             self.humanfly.configure(c, time.monotonic())
             self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
@@ -860,6 +913,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
             humanfly=self.humanfly.packet(time.monotonic()),
+            anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
@@ -1354,6 +1408,21 @@ class Handler(BaseHTTPRequestHandler):
                 raise Reply(404, "not found")
             if method == "GET" and path == "/api/obs":
                 return self.js(dict(m.obs))
+            if method == "GET" and path == "/api/anchors":
+                one = q.get("model", [None])[0]
+                if one is None:
+                    return self.js(dict(models=[m.anchor_row(x["name"]) for x in m.models], status=m.live["anchors"]))
+                name = one[len("model:"):] if one.startswith("model:") else one
+                if not any(x["name"] == name for x in m.models):
+                    raise Reply(404, "anchors: model must be a 3D model in the models folder")
+                return self.js(dict(m.anchor_row(name, full=True), views=list("ABCDEF"), size=384))
+            if method == "GET" and path == "/api/anchor_view":
+                return self.send(200, "image/png", png(200 + 20 * "ABCDEF".find(q.get("side", ["A"])[0]), 384, 384))
+            if method == "GET" and path == "/api/anchor_pick":
+                x, y = float(q.get("x", ["0"])[0]), float(q.get("y", ["0"])[0])
+                if not (40 <= x <= 344 and 40 <= y <= 344):
+                    return self.js(dict(ok=False, error="that place is not on the model"))
+                return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
             if method == "GET" and path == "/api/sources":

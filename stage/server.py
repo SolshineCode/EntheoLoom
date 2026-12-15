@@ -1000,8 +1000,72 @@ class StageServer:
         except ValueError as ex:
             return self._json(dict(ok=False, error=str(ex)[:200]))
 
+    # ---- morph anchors (stage.anchor_desk): reading only; placing is the `anchors` command
+    def _desk(self):
+        desk = getattr(self.engine, "anchor_desk", None)
+        if desk is None:
+            raise _Reply(404, "anchors are not available")
+        return desk
+
+    def r_anchors(self, h, q, body):
+        """Without `model`: {models: [{model, anchored, method?, confidence?, ...}], status} for every 3D model. With
+        `?model=`: that model's anchors ({model, anchored, points?, provenance?, views, size})."""
+        desk = self._desk()
+        model = q.get("model", [None])[0]
+        try:
+            if model is None:
+                return self._json(dict(models=desk.listing(), status=desk.status()))
+            return self._json(desk.info(model))
+        except ValueError as ex:
+            raise _Reply(404, str(ex)[:200]) from None
+
+    @staticmethod
+    def _marks(text):
+        marks = []
+        for i, part in enumerate(p for p in (text or "").split(";") if p):
+            try:
+                xyz = [float(v) for v in part.split(",")]
+            except ValueError:
+                raise _bad("marks are x,y,z;x,y,z") from None
+            if len(xyz) != 3 or len(marks) >= 3 or not all(-2.0 <= v <= 2.0 for v in xyz):
+                raise _bad("marks are up to three x,y,z;x,y,z")
+            marks.append((i + 1, xyz))
+        return marks
+
+    def r_anchor_view(self, h, q, body):
+        """A PNG of a model from one side (`?model=&side=A..F`, A the front, E the top) with numbered `marks`
+        (`x,y,z;x,y,z`), drawn without the GPU on this HTTP thread: the picture the Anchors sheet is clicked in."""
+        desk = self._desk()
+        marks = self._marks(q.get("marks", [""])[0])
+        try:
+            png = desk.view_png(q.get("model", [""])[0], q.get("side", ["A"])[0], marks)
+        except ValueError as ex:
+            raise _Reply(404 if "3D model" in str(ex) else 400, str(ex)[:200]) from None
+        except Exception as ex:                          # a model that cannot be read
+            raise _Reply(422, f"that model cannot be drawn: {str(ex)[:160]}") from None
+        return 200, "image/png", png, {"Cache-Control": "no-store"}
+
+    def r_anchor_pick(self, h, q, body):
+        """The point of the model under pixel (`x`, `y`) of that picture: {ok: true, point: [x, y, z]} or {ok: false}."""
+        desk = self._desk()
+        try:
+            x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+        except ValueError:
+            raise _bad("x and y are numbers (pixels of the picture)") from None
+        try:
+            hit = desk.pick(q.get("model", [""])[0], q.get("side", ["A"])[0], x, y)
+        except ValueError as ex:
+            raise _Reply(404 if "3D model" in str(ex) else 400, str(ex)[:200]) from None
+        except Exception as ex:
+            raise _Reply(422, f"that model cannot be read: {str(ex)[:160]}") from None
+        if hit is None:
+            return self._json(dict(ok=False, error="that place is not on the model"))
+        return self._json(dict(ok=True, point=hit))
+
     def _source_routes(self):
-        return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+        return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
+                "/api/anchor_pick": ("GET", self.r_anchor_pick),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 

@@ -138,6 +138,13 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   `3D unfold`, `3D evert`), as a chain of up to five models that one clip travels through with its **Morph** control,
   or let the Full show do it: it now morphs by default whenever a 3D model follows a different 3D model on a layer
   (switch **Morph 3D models into each other** off in the Full show popover for plain fades). See [3D morphs](docs/WALKTHROUGH.md#3d-morphs-one-model-becoming-another).
+- **Anchors**: when one face morphs into another, the eyes become the eyes and the mouth the mouth. Each 3D model
+  can carry three anchor points; Stage lines the next model up with them for the whole change and lets it settle into
+  its own pose at the end. The **Anchors** sheet shows them, lets you click them yourself, and has a **Place anchors with an
+  agent** button that asks a vision agent (your `claude` command line) for that model. Nothing is placed unasked
+  unless you start Stage with `--anchor-agent on`. On our ten face and skull models the agent got 8 right; check a
+  new model once. See
+  [Anchors](docs/WALKTHROUGH.md#anchors-make-faces-meet-eye-to-eye).
 - **Fly by hand**: press V and fly the playing 3D model with W A S D, Q E and the arrow keys: its camera (through a
   fly-through, or in close and round a single model) or, with C, the model itself (turn, tilt, roll, size). Smooth
   at any frame rate, with pads on the screen for touch, in the panel and in the output window. The Full show's camera

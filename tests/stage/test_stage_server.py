@@ -1303,3 +1303,29 @@ def test_objscan_routes_serve_the_photo_and_look_a_click_up(rig):
         assert req(rig, "/api/objscan/lookup?" + bad)[0] == 400, bad
     assert req(rig, "/api/objscan/lookup?x=4000&y=30")[2]["ok"] is False
     assert req(rig, "/api/objscan", method="POST", body=[])[0] == 405
+
+
+# ------------------------------------------------------------------ morph anchors (stage.anchor_desk): the placing tool's routes
+def test_anchor_routes_list_show_and_pick(rig):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_stage_anchor_agent import write_model
+    from test_stage_anchor_find import head
+    from stage import anchors as an
+    folder = rig.eng.models_dir
+    write_model(folder, "face", head(30))
+    assert req(rig, "/api/anchors", token=False)[0] == 403
+    st, _, body = req(rig, "/api/anchors")
+    assert st == 200 and body["models"] == [dict(model="face", anchored=False)] and body["status"]["auto_limit"] == 15
+    st, _, body = req(rig, "/api/anchors?model=face")
+    assert st == 200 and body["anchored"] is False and body["views"] == list("ABCDEF") and body["size"] == 384
+    st, hd, png = req(rig, "/api/anchor_view?model=face&side=A&marks=0,0,0.7;0.1,0.1,0.6", raw=True)
+    assert st == 200 and hd["Content-Type"] == "image/png" and png[:4] == b"\x89PNG"
+    st, _, body = req(rig, "/api/anchor_pick?model=face&side=A&x=192&y=192")
+    assert st == 200 and body["ok"] and abs(body["point"][0]) < 0.03 and body["point"][2] > 0.5
+    assert req(rig, "/api/anchor_pick?model=face&side=A&x=2&y=2")[2] == dict(ok=False, error="that place is not on the model")
+    for bad in ("/api/anchors?model=nope", "/api/anchor_view?model=../x&side=A", "/api/anchor_view?model=face&side=Q",
+                "/api/anchor_pick?model=face&side=A&x=a&y=1", "/api/anchor_view?model=face&side=A&marks=1,2"):
+        assert req(rig, bad)[0] in (400, 404), bad
+    an.save(folder, "face", dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65]))
+    body = req(rig, "/api/anchors?model=model:face")[2]
+    assert body["anchored"] and body["provenance"]["method"] == "hand" and body["points"]["eye_l"] == [-0.25, 0.3, 0.6]

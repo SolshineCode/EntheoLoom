@@ -111,7 +111,8 @@ def contract_commands():
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
              "objcal",                            # "A model on its real object: object calibration"
-             "humanfly"}                          # "Hands-on flying"
+             "humanfly",                          # "Hands-on flying"
+             "anchors"}                           # "Morph anchors"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
         assert re.search(r"[`\"]" + c + r"[`\"]", design), f"{c} is not in DESIGN.md"
