@@ -1247,6 +1247,27 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         adj = live.get("adjust")
         if isinstance(adj, dict):
             lines.append(f"ADJUST pending changes in NEXT: {adj.get('pending', 0)}" + (f", target {adj['target']}" if "target" in adj else ""))
+        lean = _as_dict(live.get("lean"))
+        if lean.get("active") is True:
+            bud = _as_dict(lean.get("budgets"))
+            feats = _as_dict(lean.get("features"))
+            deg = [k for k, v in sorted(feats.items()) if v == "DEGRADED"]
+            off = [k for k, v in sorted(feats.items()) if v == "OFF"]
+            blk_fx = [str(x) for x in (lean.get("blocked_effects") or ()) if isinstance(x, str)]
+            blk_gen = [str(x) for x in (lean.get("blocked_generators") or ()) if isinstance(x, str)]
+            lines.append(
+                f"LEAN ON preset={lean.get('preset', '?')} tier={lean.get('tier', '?')} fps<={bud.get('fps_cap', '?')} "
+                f"vram<={bud.get('vram_budget_mb', '?')}MB layers<={bud.get('max_layers', '?')} "
+                f"(only offer live-ok items; use baked loops for blocked ones)"
+            )
+            if deg:
+                lines.append("LEAN DEGRADED: " + ", ".join(deg))
+            if off:
+                lines.append("LEAN OFF: " + ", ".join(off))
+            if blk_fx:
+                lines.append("LEAN baked-only effects: " + ", ".join(blk_fx))
+            if blk_gen:
+                lines.append("LEAN baked-only scenes: " + ", ".join(blk_gen))
         layers = comp.get("layers") if isinstance(comp.get("layers"), list) else []
         decks = comp.get("decks") if isinstance(comp.get("decks"), list) else []
         lines.append(f"SHOW {len(layers)} layers, {len(decks)} decks, current deck {comp.get('deck', 0)}")

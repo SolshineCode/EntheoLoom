@@ -91,13 +91,13 @@ def _estimate_clip_vram_mb(clip: Dict[str, Any]) -> float:
     return (bw * bh * block_bytes * frames) / (1024.0 * 1024.0)
 
 
-def _is_baked_clip(clip: Dict[str, Any], max_dim: int = 854, max_mb: float = 96.0) -> bool:
+def _is_baked_clip(clip: Dict[str, Any], max_dim: int = 856, max_mb: float = 96.0) -> bool:
     """True when a library clip is suitable as a Lean / baked alternative (metadata & exact tags only)."""
     tags = {str(t).lower() for t in (clip.get("tags") or ()) if isinstance(t, str)}
     w = int(clip.get("width") or 0)
     h = int(clip.get("height") or 0)
     mb = _estimate_clip_vram_mb(clip)
-    fits = (w <= 0 or max(w, h) <= max(max_dim, 854)) and (mb <= max_mb)
+    fits = (w <= 0 or max(w, h) <= max(max_dim, 856)) and (mb <= max_mb)
     if "baked" in tags or "lean" in tags:
         return fits
     return False
@@ -108,7 +108,7 @@ def _find_baked_alternative(
     target_tags: Iterable[str],
     library_clips: Sequence[Dict[str, Any]],
     exclude_id: Optional[str] = None,
-    max_dim: int = 854,
+    max_dim: int = 856,
     max_mb: float = 96.0,
 ) -> Optional[str]:
     """Find the best matching baked clip in `library_clips` using token/tag overlap (no regex)."""

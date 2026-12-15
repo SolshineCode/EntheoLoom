@@ -84,7 +84,7 @@ def fly_fov(v):
     return math.radians(lo + (hi - lo) * min(max(float(v), 0.0), 1.0))
 
 
-def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0, max_triangles=DRAW_TRIANGLES):
+def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0, max_triangles=None):
     """How the segment is repeated: Plan(length of one repeat, repeats drawn, fog distance along the way, copies round the
     way, the first repeat's number k0 (0 or less), notes on what the triangle budget cut).
 
@@ -97,7 +97,7 @@ def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0, m
     length = max(float(extent), 1.0e-3) * (1.0 + min(max(float(gap), 0.0), 1.0))
     half = max(float(extent), 1.0e-3) / 2.0
     tris = max(int(tris), 1)
-    tri_cap = max(int(max_triangles or DRAW_TRIANGLES), 1)
+    tri_cap = max(int(max_triangles if max_triangles is not None else DRAW_TRIANGLES), 1)
     budget = max(tri_cap // tris, 1)                              # repeats x copies that fit
     want = int(max(round(copies), 1))
     cop = min(want, max(budget // 3, 1))
@@ -227,12 +227,12 @@ def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll):
 class Models:
     def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None,
                  max_triangles=None, decimate_models=False, single_pass=False,
-                 draw_triangles=DRAW_TRIANGLES, corridor_enabled=True):
+                 draw_triangles=None, corridor_enabled=True):
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
         self.max_triangles = int(max_triangles) if max_triangles is not None else None
         self.decimate_models = bool(decimate_models)
         self.single_pass = bool(single_pass)
-        self.draw_triangles = max(int(draw_triangles or DRAW_TRIANGLES), 1)
+        self.draw_triangles = max(int(draw_triangles), 1) if draw_triangles is not None else None
         self.corridor_enabled = bool(corridor_enabled)
         self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
         self._aprog = None                       # the see-through shells
@@ -505,7 +505,8 @@ class Models:
             tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
             mv = model_view(turn, tilt, vals.get("size", 1.0)).T.tobytes()
             proj = perspective(size[0] / float(size[1])).T.tobytes()
-            copies = int(min(max(round(vals.get("copies", 1)), 1), max(self.draw_triangles // tris, 1)))
+            tri_cap = self.draw_triangles if self.draw_triangles is not None else DRAW_TRIANGLES
+            copies = int(min(max(round(vals.get("copies", 1)), 1), max(tri_cap // tris, 1)))
             instances = copies
         if not flying:
             self.notes.pop((cid, cell), None)

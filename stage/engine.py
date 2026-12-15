@@ -208,6 +208,10 @@ class Engine(TimelineMixin, LooksMixin):
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
+        self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
+        self.lean_gate = None
+        self.lean_gl_audit = None
+        self.lean_memory = None
         self._tl_init()
         self._looks_init()
         self._scan_shows()
@@ -279,9 +283,12 @@ class Engine(TimelineMixin, LooksMixin):
         clip is the source's clip dict. A live id is never a library clip: nothing is added to `clip_paths`. An id that
         does not parse keeps the original command, which the render thread rejects (as `slot_from_source`)."""
         try:
+            sid = c.get("source_id")
+            if self.lean_active and isinstance(sid, str) and sid.startswith(LIVE_PREFIX + "camera:"):
+                return c                                       # Lean Mode never opens a webcam: refused on render thread
             from .sources import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
-                       clip=clip_dict(c.get("source_id")), _as="slot_from_source")
+                       clip=clip_dict(sid), _as="slot_from_source")
             for k in ("g", "target", "adjust"):
                 if k in c:
                     cmd[k] = c[k]
@@ -387,8 +394,11 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _cmd_slot_from_source(self, cid, c, ts):
         """Only reached when the id did not parse on the submitting thread (a good one arrives as slot_set)."""
+        sid = c.get("source_id")
+        if self.lean_active and isinstance(sid, str) and sid.startswith(LIVE_PREFIX + "camera:"):
+            raise ValueError("webcams are disabled in Lean Mode")
         from .sources import parse
-        parse(c.get("source_id"))                      # raises the reason as a ValueError
+        parse(sid)                                     # raises the reason as a ValueError
         raise ValueError("the live source could not be used")
 
     def list_sources(self, cameras=False):
@@ -396,6 +406,8 @@ class Engine(TimelineMixin, LooksMixin):
         senders are always listed; cameras only with `cameras=True`, and then at most one probe every CAMERA_PROBE_EVERY
         seconds (an opened camera lights its LED; the package keeps the last probe). A source that is open and not valid
         or not ready says why in `reason`. Never raises."""
+        if self.lean_active:
+            cameras = False                                    # Lean Mode never probes or opens webcams
         try:
             fn = self.sources_lister
             if fn is None:
@@ -415,6 +427,8 @@ class Engine(TimelineMixin, LooksMixin):
         out = []
         for it in items:
             try:
+                if self.lean_active and (it.get("kind") == "camera" or str(it.get("id", "")).startswith(LIVE_PREFIX + "camera:")):
+                    continue
                 row = dict(id=it.get("id"), name=str(it.get("name", ""))[:200], kind=it.get("kind"),
                            size=[int(it["size"][0]), int(it["size"][1])], ok=bool(it.get("ok")))
                 if not row["ok"]:
@@ -1259,13 +1273,65 @@ class Engine(TimelineMixin, LooksMixin):
                     cp.set_ai(None)
                     self._err(0, "copilot", f"AI: {type(ex).__name__}: {ex}")
 
+    # ---- Lean Mode (stage.lean)
+    @property
+    def lean_active(self):
+        return bool(self.lean_gate is not None and getattr(self.lean_gate.profile, "active", False))
+
+    def attach_lean(self, selection, gate=None, gl_audit=None, memory_watchdog=None):
+        """Attach the active Lean Mode selection, capability gate, GL audit, and memory watchdog."""
+        from .lean.gate import CapabilityGate
+        self.lean_selection = selection
+        self.lean_gate = gate if gate is not None else CapabilityGate(selection.profile, probe=selection.probe)
+        self.lean_gl_audit = gl_audit
+        self.lean_memory = memory_watchdog
+        self._publish_live()
+
+    def lean_packet(self):
+        """Compact Lean Mode summary for the live packet and /api/meta."""
+        if self.lean_gate is None:
+            return dict(active=False, preset="off", mode="auto", tier="standard", auto_triggered=False,
+                        reason="Lean Mode off", features={}, degraded_transitions={}, blocked_effects=[],
+                        blocked_generators=[], memory=None)
+        mem = None
+        if self.lean_memory is not None:
+            try:
+                mem = self.lean_memory.sample()
+            except Exception:
+                mem = None
+        return self.lean_gate.packet(selection=self.lean_selection, memory=mem)
+
+    def lean_catalog(self):
+        """Full Lean capability gate catalog for GET /api/lean (any thread)."""
+        from .lean.gate import CapabilityGate
+        from .lean.profile import get_preset
+        gate = self.lean_gate if self.lean_gate is not None else CapabilityGate(get_preset("off"))
+        clips = []
+        try:
+            lib = self._get_library()
+            clips = [r.as_dict() for r in lib.search(limit=500)]
+        except Exception:
+            clips = []
+        models = self.list_models()
+        sources = self.list_sources(cameras=False)
+        mem = None
+        if self.lean_memory is not None:
+            try:
+                mem = self.lean_memory.sample()
+            except Exception:
+                mem = None
+        cat = gate.catalog(clips=clips, models=models, sources=sources, selection=self.lean_selection, memory=mem)
+        if self.lean_gl_audit is not None:
+            cat["gl_audit"] = self.lean_gl_audit
+        return cat
+
     def _cmd_settings(self, cid, c, ts):
-        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase}: remembered. Every
+        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, lean?: ...}: remembered. Every
         key is checked before any is applied."""
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses", "lean")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -1283,6 +1349,8 @@ class Engine(TimelineMixin, LooksMixin):
             if not isinstance(c["flash_limit"], bool):
                 raise ValueError("flash_limit must be true or false")
             clean["flash_limit"] = c["flash_limit"]
+        if "lean" in c:
+            clean["lean"] = c["lean"]
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
@@ -1820,6 +1888,7 @@ class Engine(TimelineMixin, LooksMixin):
             copilot=self.copilot.packet(),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
+            lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
 

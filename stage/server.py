@@ -376,6 +376,12 @@ class StageServer:
             limits=dict(commands_per_post=COMMANDS_MAX, body_bytes=BODY_MAX, layers=_md.MAX_LAYERS, columns=_md.MAX_COLUMNS,
                         decks=_md.MAX_DECKS, effects=_md.MAX_EFFECTS, stars=_lib.MAX_STARS, library_page=LIMIT_MAX))
         meta.update(meta_extra())
+        lp_fn = getattr(self.engine, "lean_packet", None)
+        if callable(lp_fn):
+            lpkt = lp_fn()
+            meta["lean"] = lpkt
+            if lpkt.get("active") and getattr(self.engine, "lean_gate", None) is not None:
+                meta["lean_runnable"] = self.engine.lean_gate.catalog()["runnable"]
         return self._json(meta)
 
     def r_structure(self, h, q, body):
@@ -452,7 +458,12 @@ class StageServer:
                 total = self.library.count(text=text, tags=tags, beats=beats, source=source)
         except ValueError as ex:
             raise _bad(str(ex)[:100]) from None
-        return self._json(dict(clips=[r.as_dict() for r in page], total=total))
+        clips = [r.as_dict() for r in page]
+        if getattr(self.engine, "lean_active", False) and getattr(self.engine, "lean_gate", None) is not None:
+            gate = self.engine.lean_gate
+            for c in clips:
+                c["lean"] = gate.classify_clip(c, clips).as_dict()
+        return self._json(dict(clips=clips, total=total))
 
     def r_tags(self, h, q, body):
         return self._json(self.library.all_tags())
@@ -822,7 +833,18 @@ class StageServer:
     def r_models(self, h, q, body):
         """The 3D model clips in the library's models folder (`.glb` files), for the Sources tab."""
         fn = getattr(self.engine, "list_models", None)
-        return self._json(dict(models=fn() if callable(fn) else []))
+        models = fn() if callable(fn) else []
+        if getattr(self.engine, "lean_active", False) and getattr(self.engine, "lean_gate", None) is not None:
+            gate = self.engine.lean_gate
+            models = [dict(m, lean=gate.classify_model(m).as_dict()) for m in models]
+        return self._json(dict(models=models))
+
+    def r_lean(self, h, q, body):
+        """Lean Mode profile, feature states (ON/DEGRADED/OFF), and capability gate catalog."""
+        fn = getattr(self.engine, "lean_catalog", None)
+        if not callable(fn):
+            return self._json(dict(summary=dict(active=False, preset="off", tier="standard"), features={}, items={}, runnable={}))
+        return self._json(fn())
 
     def _source_routes(self):
         return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models)}
@@ -853,7 +875,7 @@ class StageServer:
         return {"/api/looks": ("GET", self.r_looks)}
 
     def routes(self):
-        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), "/api/meta": ("GET", self.r_meta), "/api/structure": ("GET", self.r_structure),
+        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
