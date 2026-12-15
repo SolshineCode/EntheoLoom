@@ -276,6 +276,13 @@ def cmd_play(argv):
     return _play(argv)
 
 
+def cmd_lean_pack(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help"):
+        return _run_target("stage.bake.cli", ["pack"] + argv)
+    return _run_target("stage.bake.cli", ["pack"] + _with_library(argv))
+
+
 def _wrap(target, library=False):
     def run(argv):
         return _run_target(target, _with_library(argv) if library else list(argv))
@@ -711,6 +718,21 @@ COMMANDS = {
                       "Run  entheoloom import --help  for every option."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
+    "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",
+                    "Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips.",
+                    _wrap("stage.bake.cli", True),
+                    "  entheoloom bake model NAME [--moves orbit,hero_tilt] [--skins none,slug] [--preset venue11]\n"
+                    "  entheoloom bake fly NAME [--axis 0|1|2] [--moves cruise,banked]\n"
+                    "  entheoloom bake morph SRC_A SRC_B [--mode roundtrip|ab]\n"
+                    "  entheoloom bake chapter SHOW.json [--chapter NAME]\n"
+                    "  entheoloom bake decimate IN.glb OUT.glb [--max-triangles 50000] [--max-texture 1024]\n"
+                    "  entheoloom bake status"),
+    "lean-pack": Command("Make loops", "entheoloom lean-pack --out DIR [options]",
+                         "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
+                         cmd_lean_pack,
+                         "  --clips a,b  --models m1,m2  --shows s.json  --themes t.json\n"
+                         "  --budget-mb 2048  --max-triangles 50000  --max-texture 1024\n"
+                         "Private items are excluded; non-CC0 and non-commercial assets are flagged with credits."),
     "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),

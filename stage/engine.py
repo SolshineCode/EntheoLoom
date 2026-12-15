@@ -51,7 +51,7 @@ GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS):
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
@@ -155,6 +155,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.recorder_command = None        # set by the app: fn(cmd dict) on the render thread, ValueError when malformed
         self.recorder_state = None          # set by the app: fn() -> the `rec` dict of the live packet
         self._rec_failed = False
+        self.bake_command = None            # optional offline bake handler: fn(validated cmd dict)
+        self.bake_state = None              # optional fn() -> the `bake` dict of the live packet
+        self._bake_failed = False
         self._known_ids = set()
         self._show = None
         self._rev, self._last_comp_rev = 0, self.comp.revision     # _rev: structure revision (structural edits only)
@@ -863,6 +866,15 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("recording is not available")
         fn(c)
 
+    def _cmd_bake(self, cid, c, ts):
+        """Offline baking: validated by stage.bake.validate_cmd and handed to engine.bake_command."""
+        from .bake import validate_cmd
+        clean = validate_cmd(c)
+        fn = self.bake_command
+        if fn is None:
+            raise ValueError("baking is not available")
+        fn(clean)
+
     # ---- show-day safety net
     def _cmd_blackout(self, cid, c, ts):
         """BLACKOUT with the panel's rule (stage.safety.blackout_step). One state for the keys, MIDI and the panel; any
@@ -1327,6 +1339,17 @@ class Engine(TimelineMixin, LooksMixin):
                     self._err(0, "rec", f"{type(ex).__name__}: {ex}")
         return dict(active=False, starting=False, saving=False, elapsed=0.0, mb=0.0, file=None, dropped=0,
                     encoder=None, settings=None, notice=None)
+
+    def _bake_live(self):
+        fn = self.bake_state
+        if fn is not None:
+            try:
+                return fn()
+            except Exception as ex:
+                if not self._bake_failed:
+                    self._bake_failed = True
+                    self._err(0, "bake", f"{type(ex).__name__}: {ex}")
+        return dict(active=False, total=0, pending=0, done=0, skipped=0, failed=0, refused_budget=0)
 
     def _get_library(self):
         with self._lib_lock:
@@ -1809,7 +1832,7 @@ class Engine(TimelineMixin, LooksMixin):
             midi=self._midi_packet(),
             timeline=self._tl_live(),
             looks=self._looks_live(),
-            operator_commands=self._operator_cmds, rec=rec,
+            operator_commands=self._operator_cmds, rec=rec, bake=self._bake_live(),
             safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
             settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit,
                           senses=dict(self.senses_config)),
@@ -1831,4 +1854,4 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
-                                         "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])
+                                         "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
