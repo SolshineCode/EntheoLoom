@@ -274,8 +274,9 @@ def _flashes(series):
     return n
 
 
-def test_a_whole_morph_never_flashes(env):
-    """A 2 second change at 60 frames a second, in every mode, with every morph control at 1, glow on and full-scale
+def test_a_fast_morph_with_everything_up_stays_far_inside_the_flash_rule(env):
+    """A regression guard, not the protection (that is the output flash limiter, tested in test_stage_render.py).
+    A 2 second change at 60 frames a second, in every mode, with every morph control at 1, glow on and full-scale
     sound, measured by the rule the output limiter protects (no more than 3 flashes in any second over a quarter of
     the picture): hardly a cell (under 5 %; and these cells are 6 pixels wide, a real one is 40) flashes more than 3
     times in a second, and the whole frame's brightness never steps by half a transition between two frames. What moves

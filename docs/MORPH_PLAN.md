@@ -24,8 +24,9 @@ change, the colour drifts, the view moves forward, symmetric copies change toget
 - **Controls** appended to `effects.MODEL` (append-only, all inert without a morph): `morph`, `morph_speed`,
   `morph_mode`, `morph_snap`, `morph_flow`, `morph_lines`, `morph_color`, `morph_dive`, `morph_wave` (bass),
   `morph_shiver` (highs).
-- **Safety**: every change is continuous in time and smooth in space; the colour drift and the line glow have rate
-  and gain caps; the output limiter still runs after it.
+- **Safety**: every change is continuous in time and smooth in space; the colour drift and the line glow are scaled
+  by how far into a change the form is (nothing on a finished form). There are no rate or gain caps of its own: the
+  protection is the existing output flash limiter, which runs after it as after everything else.
 
 ## Steps (red, green, refactor each)
 

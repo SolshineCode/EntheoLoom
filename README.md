@@ -136,7 +136,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   glowing guide lines, drifting colour, the view moving in, timing that rushes and then locks, slow waves from the
   bass and a fine tremble from the highs. Use it as a transition between two model clips (`3D morph`, `3D melt`,
   `3D unfold`, `3D evert`), as a chain of up to five models that one clip travels through with its **Morph** control,
-  or let the Full show do it. See [3D morphs](docs/WALKTHROUGH.md#3d-morphs-one-model-becoming-another).
+  or let the Full show do it: it now morphs by default whenever a 3D model follows a different 3D model on a layer
+  (switch **Morph 3D models into each other** off in the Full show popover for plain fades). See [3D morphs](docs/WALKTHROUGH.md#3d-morphs-one-model-becoming-another).
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
 - **Timeline**: arrange clips, column cues, automation lanes, markers and hold sections, and record your moves.
 - **Sound**: loopback or microphone capture, eight bands, a tempo estimate, and kick / snare / hat detection by a

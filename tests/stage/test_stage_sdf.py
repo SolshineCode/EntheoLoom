@@ -163,3 +163,67 @@ def test_a_cache_folder_that_cannot_be_written_still_gives_the_field(tmp_path, m
     p.write_bytes(cube_glb())
     monkeypatch.setattr(sdf, "_save", lambda *a, **k: (_ for _ in ()).throw(OSError("read only")))
     assert sdf.load(p, res=32).dist.shape == (32, 32, 32)
+
+
+def _hostile(tmp_path, monkeypatch, **swap):
+    """A cube's cache file rewritten with some of its entries swapped; returns (the field then loaded, builds made)."""
+    from test_stage_meshes import cube_glb
+    p = tmp_path / "cube.glb"
+    p.write_bytes(cube_glb())
+    good = sdf.load(p, res=32)
+    target = sdf.cache_path(p, 32)
+    with np.load(target, allow_pickle=False) as z:
+        parts = {k: z[k] for k in z.files}
+    parts.update({k: v(parts[k]) if callable(v) else v for k, v in swap.items()})
+    with open(target, "wb") as fh:
+        np.savez_compressed(fh, **parts)
+    calls = []
+    real = sdf.build
+    monkeypatch.setattr(sdf, "build", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    return sdf.load(p, res=32), good, len(calls)
+
+
+@pytest.mark.parametrize("swap", [
+    dict(ext=np.float64("nan")), dict(ext=np.float64("inf")), dict(ext=np.float64(40.0)), dict(ext=np.float64(-sdf.EXT)),
+    dict(ext=np.array([sdf.EXT, sdf.EXT])),
+    dict(dist=lambda d: np.where(np.arange(d.size).reshape(d.shape) == 7, np.float16("nan"), d).astype(np.float16)),
+    dict(dist=lambda d: np.full_like(d, np.float16("inf"))),
+    dict(notes=np.array(["x" * 100_000])), dict(notes=np.array(["n"] * 500)), dict(notes=np.array([1.5, 2.5])),
+], ids=["ext nan", "ext inf", "ext far", "ext negative", "ext array", "dist nan", "dist inf", "long note", "many notes", "notes not text"])
+def test_a_cache_file_with_bad_contents_is_not_trusted(tmp_path, monkeypatch, swap):
+    """The cache folder sits beside the models, where anything can write: a file of the right shape whose values would
+    break the drawing (an extent that is not the builder's, distances that are not numbers) or flood the status
+    (endless notes) is thrown away and the field built again."""
+    f, good, builds = _hostile(tmp_path, monkeypatch, **swap)
+    assert builds == 1
+    assert f.ext == sdf.EXT and np.isfinite(f.dist.astype(np.float32)).all() and np.array_equal(f.dist, good.dist)
+    assert len(f.notes) <= sdf.NOTES_MAX and all(len(n) <= sdf.NOTE_LEN for n in f.notes)
+
+
+def test_a_good_cache_file_is_still_read(tmp_path, monkeypatch):
+    f, good, builds = _hostile(tmp_path, monkeypatch)
+    assert builds == 0 and np.array_equal(f.dist, good.dist) and f.ext == sdf.EXT
+
+
+def test_the_flood_stops_after_its_rounds_and_says_so():
+    """A passage that winds through the whole cube would take the flood thousands of rounds: it gives up after
+    FLOOD_ROUNDS (far more than any real model needs) and reports that it did, so the build can go on."""
+    n = 24
+    path = np.zeros((n, n, n), bool)                               # a snake through one layer, open to one face
+    for k, y in enumerate(range(1, n - 1, 2)):
+        path[n // 2, y, 1:-1] = True
+        if y + 2 < n - 1:
+            path[n // 2, y + 1, n - 2 if k % 2 == 0 else 1] = True
+    path[n // 2, 1, 0] = True
+    full, done = sdf._flood(path, rounds=10_000)
+    assert done and np.array_equal(full, path)
+    short, done = sdf._flood(path, rounds=3)
+    assert not done and 0 < short.sum() < full.sum() and not (short & ~path).any()
+    assert sdf.FLOOD_ROUNDS >= 64
+
+
+def test_a_build_whose_flood_gave_up_still_gives_a_field(monkeypatch):
+    monkeypatch.setattr(sdf, "FLOOD_ROUNDS", 1)
+    f = sdf.build(sphere(0.8), res=32)
+    assert f.dist.shape == (32, 32, 32) and np.isfinite(f.dist.astype(np.float32)).all()
+    assert any("flood" in n for n in f.notes)

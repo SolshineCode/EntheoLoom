@@ -448,7 +448,9 @@ Things to know:
 - **A transition swaps the picture twice**: from the model's triangles to the changing form at the start and back at
   the end. With fine or photo-textured models you can see a small softening at those two moments. A chain does not
   have this: it is always drawn as a form.
-- **It is gentle on the eyes.** Nothing blinks: every change is continuous, and the flash limiter still runs.
+- **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
+  waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
+  limiter as for everything else in Stage; leave it on.
 
 ## 12. BLACKOUT, FREEZE and Master
 

@@ -31,6 +31,8 @@ VERSION = 2                     # part of the cache file's name: raise it when t
 _BIG = np.float32(1.0e10)
 
 # dist: float16 [z, y, x] (the order a GL 3D texture takes); color: uint8 [z, y, x, 3]; open: nearly nothing is inside.
+FLOOD_ROUNDS = 256           # rounds of four steps the inside/outside flood may take (see _flood)
+NOTES_MAX, NOTE_LEN = 4, 200  # what a cache file's notes may be at most (see _read)
 Field = namedtuple("Field", "dist color res ext open notes")
 
 
@@ -117,22 +119,27 @@ def _grow(m):
     return out
 
 
-def _flood(passable, cancel=None):
-    """The voxels reached from the cube's faces through `passable` ones."""
+def _flood(passable, cancel=None, rounds=None):
+    """The voxels reached from the cube's faces through `passable` ones, and whether the flood finished. It stops
+    after `rounds` rounds of four steps (FLOOD_ROUNDS: over a thousand steps, ten times across a 96 cube; a real model needs
+    a few dozen), so a file made to wind a passage through the whole cube cannot hold a worker for minutes. What it
+    had not reached then counts as inside, which only makes that part of the form solid."""
+    rounds = FLOOD_ROUNDS if rounds is None else rounds
     seen = np.zeros_like(passable)
     for axis in range(3):
         s = np.moveaxis(seen, axis, 0)
         p = np.moveaxis(passable, axis, 0)
         s[0], s[-1] = p[0], p[-1]
     count = int(seen.sum())
-    while True:
+    for _ in range(max(1, int(rounds))):
         _check(cancel)
         for _ in range(4):
             seen = _grow(seen) & passable
         now = int(seen.sum())
         if now == count:
-            return seen
+            return seen, True
         count = now
+    return seen, False
 
 
 def _blur(a):
@@ -216,7 +223,7 @@ def build(positions, colors=None, res=RES, uvs=None, texture=None, tex_on=None, 
     band = arg >= 0
     ud = np.sqrt(_spread(np.where(band, near * near, _BIG).astype(np.float32), h, cancel))
     thin = ud < 0.9 * h
-    outside = _flood(ud >= THICK * h, cancel)
+    outside, flooded = _flood(ud >= THICK * h, cancel)
     for _ in range(int(math.ceil(THICK)) + 2):                    # up to the surface, and at most a little way through a crack
         outside = (_grow(outside) & ~thin) | outside
     inside = ~outside & ~thin
@@ -251,6 +258,8 @@ def build(positions, colors=None, res=RES, uvs=None, texture=None, tex_on=None, 
     n_thin, n_in = int(thin.sum()), int(inside.sum())
     is_open = n_in < 0.02 * max(n_thin, 1)
     notes = ("open or leaky surface: drawn as a thin shell in a morph",) if is_open else ()
+    if not flooded:
+        notes += ("the flood for inside and outside gave up early: parts of the form may be solid",)
     _check(cancel)
     col = _sample_colours(tid, w, colors, uvs, texture, tex_on)
     vol = np.zeros((res, res, res, 3), np.float32)
@@ -321,7 +330,14 @@ def _read(target, res):
         dist, color = z["dist"], z["color"]
         if dist.shape != (res, res, res) or dist.dtype != np.float16 or color.shape != (res, res, res, 3) or color.dtype != np.uint8:
             raise ValueError("not this field")
-        return Field(dist, color, res, float(z["ext"]), bool(z["open"]), tuple(str(n) for n in z["notes"]))
+        ext, notes = z["ext"], z["notes"]
+        if ext.shape != () or ext.dtype.kind != "f" or not np.isfinite(ext) or abs(float(ext) - EXT) > 1e-6:
+            raise ValueError("not this builder's extent")
+        if not np.isfinite(dist).all():
+            raise ValueError("distances that are not numbers")
+        if notes.ndim != 1 or notes.dtype.kind != "U" or len(notes) > NOTES_MAX or any(len(n) > NOTE_LEN for n in notes):
+            raise ValueError("not this builder's notes")
+        return Field(dist, color, res, float(ext), bool(z["open"]), tuple(str(n) for n in notes))
 
 
 def load(path, res=RES, cache_dir=None, cancel=None):

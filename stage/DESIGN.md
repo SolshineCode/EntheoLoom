@@ -2486,21 +2486,28 @@ describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
   `shrink`, `twist`, `ripple`, `xray`, `echo`, the fly-through and a scene do not act during a morph. (3) Thin parts
   under about two voxels (0.05 of the model's radius) thicken or vanish. (4) The skin's mapping 3 (own texture
   coordinates) falls back to the box mapping.
-- **Safety.** Every term is continuous in time and smooth over the surface; the guide lines and colour drift are
-  scaled by `bump` (0 on a form), the lines go through `soft_light` like the shells, and the output flash limiter
-  runs after all of it. Tested with the limiter's own rule (a flash is two opposing luminance steps of 0.10; no more
-  than 3 a second over a quarter of the picture): over a 2 second change in every mode with every morph control at 1,
-  glow on and full-scale sound, under 5 % of cells flash more than 3 times in a second and the frame's mean luminance
-  never steps more than 0.05 between two frames. Measured at 640 x 360 on the real grid (32 x 18) with two museum
-  scans, 2 s change, everything at 1: cells with 4 or more flashes in the 2 s are 3 to 7 % (up to 12 % with
-  `morph_snap` 0, because the change then fills the whole time), the worst frame-to-frame step of mean luminance
-  0.015; the same model as triangles at `speed` 1 gives 6 %, at the default look 0 %. So a hard-driven fast morph is
-  as busy as a fast-spinning model, not calmer: what moves is contours and colour bands crossing the picture. With the morph controls at 0 it is 0.3 to 1 %. At the
-  lengths the Full show uses (2 to 8 beats) and default amounts it is well inside.
+- **Safety.** The protection is the existing output flash limiter, which runs after a morph as after everything else;
+  a morph has no rate or gain caps of its own. What the design does is avoid making flashes: every term is continuous
+  in time and smooth over the surface, the guide lines and colour drift are scaled by `bump` (0 on a form), and the
+  lines go through `soft_light` like the shells. A hard-driven fast morph is still as busy as a fast-spinning model,
+  not calmer: contours and colour bands cross the picture. Measured at 640 x 360 on the limiter's own grid (32 x 18)
+  and by its rule (a flash is two opposing luminance steps of 0.10; the limit is more than 3 a second over a quarter
+  of the picture), two museum scans, 60 frames a second, full-scale sound:
+  - a 2 beat change at 174 BPM (0.69 s, the shortest the Full show makes at a fast tempo): cells with more than 3
+    flashes in the second around it are 0 to 0.9 % with the controls at their defaults and 1.0 to 2.1 % with every
+    morph control at 1 (the rule's threshold is 25 %);
+  - a 2 s change with everything at 1: cells with 4 or more flashes in the 2 s are 3 to 7 % (up to 12 % with
+    `morph_snap` 0, because the change then fills the whole time), 0.3 to 1 % with the morph controls at 0; the worst
+    frame-to-frame step of mean luminance is 0.015. The same model as triangles gives 6 % at `speed` 1 and 0 % at the
+    default look.
+  `test_a_fast_morph_with_everything_up_stays_far_inside_the_flash_rule` (small test fields, 6 pixel cells) is a
+  regression guard on this, not the protection.
 - **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `python -m stage.render.bench_morph`, over a background of 4 clip
   layers with effects; GPU time added to the background alone): the model as triangles 0.8 ms; a morph at its middle
-  0.8 to 0.9 ms in every mode; everything up (lines, colour, waves, tremble, glow, 5 copies) 1.2 ms; filling the
-  frame 1.1 ms; wall p95 7.5 ms a frame. So it runs at full size and no reduced-size march was needed. Two fields
+  0.8 to 0.9 ms in every mode; everything up (lines, colour, waves, tremble, glow, 4 copies) 1.2 ms; filling the
+  frame 1.1 ms; wall p95 7.5 ms a frame. So the picture is shaded at full size; the only
+  reduced-size part is the coarse search pass (a third of the size each way), which is part of the design above, and
+  no further reduction was needed. Two fields
   are 8.8 MB of graphics memory (4.4 MB a model, at most 10 kept). The recorded demo (8 models, 3 layers, recording
   on) ran at 37 to 62 frames a second while another program was using the card. The gates in the script: 2 ms a
   morph, 3 ms everything up or filling the frame, 12 ms wall p95.
