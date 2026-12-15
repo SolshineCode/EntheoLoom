@@ -1,16 +1,18 @@
 """A compact context for a small local model (the Assistant with a local back end).
 
 The full manual (stage.assistant.build_manual, about 33,000 characters) lists every command with placeholders. A small
-model cannot use that: measured on this computer, LFM3 1.7B and LFM3-VL 2B wrote 1 valid, right command in 10 from a
-short placeholder manual, and 9 in 11 once the text held only the commands that apply to the show as it is, written out
-with its real layer numbers and paths, and three worked examples of which one changes nothing.
+model cannot use that: measured on this computer, LFM3 1.7B wrote 1 valid, right command in 10 from a short placeholder
+manual (LFM2.5 2.6B 3 in 10), and LFM3 1.7B and LFM3-VL 2B 9 in 11 once the text held only the commands that apply to
+the show as it is, written out with its real layer numbers and paths, and three worked examples of which one changes
+nothing. (The scripts are in tools/eval, the raw results in docs/research/local_model_eval.)
 
 `build` makes that text from the live show: what plays where, then one line per thing that can be done now (a line is a
 whole command the model can copy, changing only a number), then the examples. Every line is passed through
 `stage.assistant.check_command` before it is written, so nothing is offered that the validator would drop, and nothing
 is offered that the assistant may not do (GO, the pilots, blackout, master, show files). Aimed at NEXT it offers cues in
 place of launches, and no tempo or stop: the same rule the answer is held to afterwards (`next_refusal`). The answer
-goes through `parse_answer` and the same screening as any other back end's; this text is only what the model reads."""
+goes through `parse_answer` and the same screening as any other back end's; this text is only what the model reads.
+The Assistant builds it aimed at NEXT for a local model whatever the request was aimed at (Assistant._new_entry)."""
 import json
 
 MAX_LAYERS = 6                # layers written out (playing ones first)

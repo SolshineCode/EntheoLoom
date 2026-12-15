@@ -58,7 +58,8 @@ NOTICE = ("When you use the assistant, the clip names and tags in your library, 
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
           "under your own login. Lyric lines are sent only if the senses setting share_lyrics is on (it is off unless you "
           "switch it on). Sound and camera pictures are never sent. Nothing is sent while it is off. With the tool "
-          "\"Local model\" nothing is sent anywhere: the model runs on this computer (set it up with: entheoloom model).")
+          "\"Local model\" nothing is sent anywhere: the model runs on this computer (set it up with: entheoloom model). "
+          "It only prepares NEXT: nothing it does reaches the output until you press GO.")
 
 _FORBIDDEN_WORDS = re.compile(r"blackout|flash", re.I)
 

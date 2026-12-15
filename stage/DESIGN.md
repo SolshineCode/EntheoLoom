@@ -1575,6 +1575,13 @@ validated like any command, are not undo steps, do not make the show dirty and a
 - **Ownership.** As the Full show: it remembers the clip's own value of each control (the home) and what it last
   wrote. A control whose value is no longer what it wrote was moved by somebody else: a `hands_off` event, that clip
   is left alone for `HANDS_OFF_BARS` (16) and nothing is put back. Homes are what a saved show holds.
+  Since the second review (2026-12-14): only the control that was touched is given up (its home, its written value).
+  The other controls keep their homes, so a Save still writes the clip's own camera for them and stopping still puts
+  them back; before, the hand-off forgot every home of the clip and a Save wrote the flown values. Each step is taken
+  from the control's value as it is, not from what was last sent, so a lost command is not followed by a double step.
+  A paused Full show counts its models as playing (`_flight_models`), which is what makes "a pause freezes it" below
+  true. Loading or starting a show calls `FlightPilot.reset()` and clears `_flight_ok`, the hold and
+  `ShowPilot.keep`: clip keys can repeat between shows, and none of it belongs to the new one.
 - **Stopping.** Full show off, `flight: false`, the clip no longer playing, or `fly` switched on: the homes are put
   back step by step and `glide` last, `LAND_BEATS` (8) later. A pause (the operator took the controls) freezes it and
   restores nothing.
@@ -2237,11 +2244,12 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
 
 ## Assistant: a compact context for a local back end (`stage/assistant_context.py`, built 2026-12-14)
 
-Tests: `tests/stage/test_stage_assistant_context.py`. Measurements: this section.
+Tests: `tests/stage/test_stage_assistant_context.py`. Measurements: this section; the scripts are in `tools/eval/`
+and every raw result in `docs/research/local_model_eval/` (its README says which file backs which number).
 
 **Why.** The manual the Assistant sends (`build_manual`, about 33,000 characters) lists every command with
-placeholders. Small local models cannot write commands from that, nor from a 1,500-character placeholder manual (LFM3
-1.7B and LFM3-VL 2B: 1 right in 10). They can when the text holds only what applies to the show as it is, written out
+placeholders. Small local models cannot write commands from that, nor from a short placeholder manual (LFM3 1.7B: 1
+right in 10 with the short one and 0 in 10 with the full one; LFM2.5 2.6B 3 in 10; LFM3-VL 2B was not run on it). They can when the text holds only what applies to the show as it is, written out
 whole, with three worked examples of which one changes nothing (9 in 11 for both, with a hand-written text).
 
 **What.** `assistant_context.build(structure_json, live, mode, target)` makes that text from the live show: the layers
@@ -2283,8 +2291,8 @@ against 9 in 11): these requests use other words than the context ("the statue" 
 and there are more lines to choose from. (2) Changing the header to say "do what is asked; only then is commands
 empty" moved set A by one request for LFM3-VL 2B (noise) and by four for LFM3 1.7B. Set A was the set used to make
 that change, so only set B counts as untouched. (3) Almost every answer parsed and almost nothing was
-rejected by the validator: the misses are an empty answer or the wrong line, not an invalid command. (4) Latency was
-7 s a request alone and 9 to 15 s with another test running beside it. (5) The scorer accepts fewer equivalent answers
+rejected by the validator: the misses are an empty answer or the wrong line, not an invalid command. (4) The median answer took 7 to 15 s;
+other tests were running beside some of the runs, so read that as rough. (5) The scorer accepts fewer equivalent answers
 for the full manual than a person would: it counted an effect put on the clip in place of the layer, and a column
 counted from 1 as the manual teaches, as wrong (3 of the full manual's misses). Counting those as right the full
 manual has 23 of 34 on sets A and B.
@@ -2297,6 +2305,22 @@ does not list. What the measurement does support is giving them the show's own l
 (`Assistant.written_out`, on): 37 of 42 over the three sets against 26 of 42 without, and no set got worse. The full
 manual alone left most 3D camera requests unanswered (`commands: []`). One run, one model, 42 requests: enough to
 switch it on, not to call the size of the gain. Set `written_out = False` to get the prompt as it was.
+
+**After the second review (2026-12-14): a local back end only prepares NEXT.** Everything measured above was done
+with the context aimed at LIVE, where it offers launch, stop and tempo, which contradicted what the docs promise for
+a small model. Now a `compact` back end's entry is made with target `next` whatever was asked (`Assistant._new_entry`,
+`next_only`), so its context holds cues in place of launches and no tempo or stop, and `next_refusal` is applied to
+its answer in Suggest mode as well as Do (Apply would send it). A request that was aimed at LIVE gets a note. Measured
+again that way (`ctxbench_local_next.log`): LFM3-VL 2B 9 of 18 on set A and 9 of 16 on set B by the unchanged scorer.
+Two requests in each set (a tempo change, a stop) cannot be done in NEXT; on set B two more answers were the cue for
+the clip asked for, which the scorer counts as wrong (it expects a launch), so 11 of 16 by a fair reading. On set A
+"Start the wormhole loop" got no command at all. The local model is the less able and the more restricted tool; it is
+there for a show with no connection.
+
+The back end also asks the co-pilot's governor (`LocalPicker.aside`, fed by the engine whenever a picker is attached)
+before and while it works, and ends the request when the show is struggling. Stop and a timeout close its own
+connection (`http.client`, no proxy), which ends the generation in Ollama: on the real server the runner used 7.9 s of
+processor time in 2 s while working and 0.0 s in the 2 s after Stop.
 
 **Not done.** No test with a person's real requests during a set. No test of the compact context with other small
 models. The examples are always about opacity and glow, so the model has seen no worked launch or 3D example. A
@@ -2330,7 +2354,8 @@ orderings, 23 moves), LFM3-1.7B 27, LFM2.5-2.6B 22. None could write commands it
   the pilot's own idea with a note that says why.
 - **`LocalPicker`.** `ask(context, done)` returns at once; the model answers on one worker thread, one question at a
   time. `sample(fps, audio_behind)` feeds the `Governor` about once a second from `Engine._local_frame`: the smoothed
-  frame rate against the best this run has held (or `Engine.target_fps`), and whether the sound input reported a
+  frame rate against the best this run has held (or `Engine.target_fps`; changed after the second review to the
+  median of the last minute, see the end of this section), and whether the sound input reported a
   dropped block since the last sample. `status()` is the live key `copilot.local: {state, reason, model, hint,
   latency_s, wait_s, picks}` with state off | ready | thinking | aside | missing | no_ollama | memory | error.
   `probe()` runs when the source is chosen, so the panel can say `run: entheoloom model` before the first idea.
@@ -2343,6 +2368,7 @@ orderings, 23 moves), LFM3-1.7B 27, LFM2.5-2.6B 22. None could write commands it
   `--model`, `--force`. Every outside call is injected (`Env`), so the tests download nothing.
 - **Request wording.** "Choose the idea whose energy is closest to the energy of the music." picked the closest of
   four 11 times in 16 on this laptop; "fits the music best" 7 in 16. Sixteen cases of my own: a hint, not a result.
+  (`tools/eval/wording.py`; run twice, the same counts both times.)
 
 **Wider test (2026-12-14).** LFM3-VL 2B, 31 requests from a 31-move menu in two orders, 4 threads: 56 of 62 right,
 median 5.2 s. Layers 8/8, effects 8/8, sound reactions 6/6, 3D looks 6/6, tempo 4/4, generators, selections and
@@ -2350,3 +2376,24 @@ transitions 2/2 each, launch 7/8, 3D flight 7/8, pilot 3/4, sweep 1/2. Restraint
 "press GO on what is cued" both times, and twice confused GO with starting the auto-pilot. Hence the rule above that
 its menu can hold cues only. None of this measures taste: whether its pick is a better look than the pilot's own was
 not tested.
+
+**After the second review (2026-12-14).** Scripts and raw results for every number in this section:
+`tools/eval/` and `docs/research/local_model_eval/`. Changes:
+- Requests go through an opener with `ProxyHandler({})`: a proxy in the environment or the system settings never
+  sees a request to 127.0.0.1.
+- The runner is found in the system's process list (`processes()`: Toolhelp on Windows, `/proc` on Linux; no
+  `tasklist`, so no console window can appear over the output). A runner is `llama-server` / `ollama_llama_server`
+  by name, or a child of an `ollama` process that is itself named `ollama` (the "ollama runner" form). On this laptop
+  (Ollama 0.40.21) the runner is `llama-server.exe` under `ollama.exe`, and it was found and set to below normal;
+  the "ollama runner" form is covered by a test only. The lookup runs once for each load of the model: on the first
+  answer and on any reply whose `load_duration` is over half a second (3.2 s for a load here, 0.02 s when loaded).
+- "The frame rate dropped" is measured against `Engine.target_fps` (the app sets 60 when its loop is paced: hidden
+  or `--no-vsync`) or else against the median of the last 60 one-second samples, not against the best rate ever seen.
+  One fast moment cannot raise a median, and a show that settles at another rate becomes the measure within a minute.
+- The governor is fed whenever a picker is attached, also with the co-pilot off, because the Assistant's local back
+  end asks it too.
+- Looking: while **look** is on, the engine asks the monitor for the output picture once a second, since asking is
+  what keeps the monitor making them (before, a picture was only there if the panel happened to be showing it). The
+  JPEG is decoded on the model's thread. A picture is not used if a camera was open within two seconds before it was
+  made, and none is asked for while a camera is open.
+- Labels, the part of the track and tags are put into the model's text as one printable line each.

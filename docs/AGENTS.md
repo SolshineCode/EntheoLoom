@@ -199,8 +199,9 @@ picks are logged as `"kind": "local"` lines with the model's name and the latenc
 restraint should use the co-pilot pattern below.
 
 Measured here: from a list it picks the right move 56 times in 62; asked to change nothing it pressed GO both times;
-writing commands itself it gets about two requests in three right, and only with a text that writes out the commands
-for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`). If you build an agent on a
+writing commands itself it gets a half to two thirds of the requests right, and only with a text that writes out the
+commands for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`, the scripts and raw
+results in `tools/eval/` and `docs/research/local_model_eval/`). The Assistant keeps it to NEXT. If you build an agent on a
 small model, give it a list to choose from, keep GO with the human, and write the commands out with real numbers.
 
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO

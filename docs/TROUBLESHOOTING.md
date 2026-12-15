@@ -136,7 +136,10 @@ It is optional. Without it the co-pilot uses its own ideas and everything else w
 - **"Standing aside: the frame rate dropped" (or "the sound is falling behind").** The show was struggling, so the
   model is not asked for a while and the pilot proposes. It comes back by itself. If it happens all the time, this
   computer is too busy to run a model next to the show: use **From: Pilot**.
-- **Its picks come late.** A pick takes 2 to 7 seconds on a laptop processor. Use **Propose: every 8 bars** or more.
+- **Its picks come late.** A pick among four ideas took 2 to 4 seconds on a laptop processor here, and the first one
+  a few seconds more while the model loads. Use **Propose: every 8 bars** or more.
+- **The Assistant's Local model tool refuses a launch, a stop or the tempo.** It only prepares NEXT. Press GO
+  yourself, or choose Claude Code or Antigravity as the tool for those.
 - **I want another model.** `.\entheoloom model --model NAME`, then start with `.\entheoloom --local-model NAME`. Only
   the default has been measured here.
 - **To remove it:** `ollama rm hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`.

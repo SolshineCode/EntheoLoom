@@ -28,7 +28,8 @@ MODEL_INFO = dict(                                         # what `entheoloom mo
 SETUP_HINT = "run: entheoloom model"
 OLLAMA_URL = "http://127.0.0.1:11434"
 CUE_ONLY = frozenset(("cue_column", "cue_cell", "cue_only", "uncue"))     # all an idea offered to the model may do: PREVIEW
-REQUEST = "Choose the idea whose energy is closest to the energy of the music."   # 11 of 16 closest picks here; the plainer "fits best" 7 of 16
+# 11 of 16 closest picks here; the plainer "fits best" 7 of 16 (tools/eval/wording.py, docs/research/local_model_eval)
+REQUEST = "Choose the idea whose energy is closest to the energy of the music."
 LOOK_EVERY = 4               # with looking switched on: one look at the output per this many questions
 SPARE_GB = 4.0               # memory left for the show and the system after the model has loaded
 LOOPBACK = ("127.0.0.1", "localhost", "::1")

@@ -1,0 +1,30 @@
+set b
+
+LFM3-VL-2B-GGUF:Q4_K_M compact: right 12/16, parsed 16, nothing rejected 15, median 8.8 s, prompt 4554 chars
+   - Drop the tempo to 90. :: [] rej=["'tempo' is not a valid control path (see"] 
+   - Pull the camera all the way back f :: [] rej=[] 
+   - Use multiply blending on the lotus :: [{"cmd": "fx_add", "target": "layer/3", "type": "glow"}] rej=[] 
+   - Let the 3D model's size jump on ev :: [{"cmd": "set", "path": "clip/0/0/0/gen/size", "value": 1.5}] rej=[] 
+
+LFM3-1.7B-GGUF:Q4_K_M compact: right 12/16, parsed 16, nothing rejected 16, median 12.4 s, prompt 4554 chars
+   - Pull the camera all the way back f :: [{"cmd": "set", "path": "clip/0/0/0/gen/close", "value": 1.0}] rej=[] 
+   - Use multiply blending on the lotus :: [] rej=[] 
+   - Make the mirror effect on the neon :: [{"cmd": "set", "path": "layer/2/fx/0/mix", "value": 0.5}, {"cmd": "fx_remove", "target": "layer/2", "index":  rej=[] 
+   - Let the 3D model's size jump on ev :: [{"cmd": "driver_add", "path": "layer/0/opacity", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, "dep rej=[] 
+set a
+
+LFM3-VL-2B-GGUF:Q4_K_M compact: right 12/18, parsed 18, nothing rejected 17, median 12.7 s, prompt 4532 chars
+   - Make the statue pulse with the kic :: [{"cmd": "driver_add", "path": "layer/0/opacity", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, "dep rej=[] 
+   - Swap the kene loop for tide pools. :: [] rej=[] 
+   - Make the statue layer blend with s :: [] rej=[] 
+   - Stop the statue. :: [] rej=[] 
+   - Have the camera circle the statue  :: [{"cmd": "set", "path": "clip/0/1/0/gen/orbit", "value": 0.3}] rej=[] 
+   - Make the kene layer's opacity brea :: [] rej=["unknown field 'spec' for set"] 
+
+LFM3-1.7B-GGUF:Q4_K_M compact: right 12/18, parsed 18, nothing rejected 18, median 14.8 s, prompt 4532 chars
+   - Set the tempo to 100. :: [{"cmd": "bpm", "value": 120.0}] rej=[] 
+   - Make the statue pulse with the kic :: [{"cmd": "driver_add", "path": "layer/0/opacity", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, "dep rej=[] 
+   - Put a mirror effect on the rings. :: [{"cmd": "fx_add", "target": "layer/3", "type": "kaleidoscope"}] rej=[] 
+   - Make the statue layer blend with s :: [{"cmd": "layer_set", "layer": 0, "blend": "add"}, {"cmd": "layer_set", "layer": 1, "blend": "add"}, {"cmd": " rej=[] 
+   - Stop the statue. :: [{"cmd": "stop_layer", "layer": 3}] rej=[] 
+   - Have the camera circle the statue  :: [{"cmd": "set", "path": "clip/0/1/0/gen/orbit", "value": 0.3}, {"cmd": "set", "path": "clip/0/1/0/gen/size", " rej=[] 

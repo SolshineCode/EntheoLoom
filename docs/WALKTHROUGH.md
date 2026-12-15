@@ -565,8 +565,9 @@ leaves the computer. Set it up once with `.\entheoloom model` (step 1). It is of
 - **Let it look at the output** (off unless you tick it): for one idea in four it is shown one small still of the
   OUTPUT and says how busy the picture is and whether it has a clear subject; how bright it is gets measured, not
   guessed. Never a camera picture, and no still at all while a camera is open. A look takes several seconds.
-- **What to expect.** A pick takes about 2 to 7 seconds on a laptop processor, so the idea appears a little after the
-  bar line. See "How well the local model does" below for what was measured, and what was not.
+- **What to expect.** A pick among the co-pilot's four ideas took 2 to 4 seconds on a laptop processor here (longer
+  lists took 5 to 7, and the first pick waits a few seconds more while the model loads), so the idea appears a little
+  after the bar line. See "How well the local model does" below for what was measured, and what was not.
 - **The Assistant can use it too.** In the browser's **Assistant** tab the **Tool** list shows **Local model** once
   the model is installed. Nothing is sent anywhere with that tool. It is slower and weaker than the other tools (see
   below), and its commands go through the same checks, limits and PREVIEW rules as theirs.
@@ -574,11 +575,13 @@ leaves the computer. Set it up once with `.\entheoloom model` (step 1). It is of
 ### How well the local model does
 
 Measured on one laptop (16 processor threads, the model on 4 of them, no graphics card), in December 2026. These are
-small tests on shows we made up. They say whether the model does what it is asked, not whether it has taste.
+small tests on shows we made up. They say whether the model does what it is asked, not whether it has taste. The
+scripts are in `tools/eval/`; the raw results, one file for each number below, are in
+[docs/research/local_model_eval](research/local_model_eval/README.md).
 
 - **Picking from a list** (what the co-pilot uses it for). Ten plain requests, a list of 23 possible moves, each
   request asked in three different orders of the list: LFM3-VL 2B picked the right move 30 times in 30, LFM3 1.7B 27,
-  LFM2.5 2.6B 22. About 7 seconds a pick. A wider test, 31 requests from a list of 31 moves in two orders: LFM3-VL 2B
+  LFM2.5 2.6B 22. The median pick took 6.7, 8.0 and 5.6 seconds. A wider test, 31 requests from a list of 31 moves in two orders: LFM3-VL 2B
   56 in 62, median 5.2 seconds (layers 8 of 8, effects 8 of 8, sound reactions 6 of 6, 3D looks 6 of 6, tempo 4 of 4,
   generators, selections and transitions 2 of 2 each, launches 7 of 8, 3D flight 7 of 8, pilots 3 of 4, sweeps 1 of 2).
 - **It has no restraint.** Asked "that's perfect, don't touch anything" it chose "press GO on what is cued" both times
@@ -586,19 +589,27 @@ small tests on shows we made up. They say whether the model does what it is aske
   to act and never shows it GO, a launch, a stop, a pilot switch, the tempo or a safety control: it only chooses among
   ideas that go to PREVIEW.
 - **Matching the energy.** Asked for the idea whose energy is closest to the music's, it picked the closest of four
-  11 times in 16. The pilot's own choice already uses the energy, so expect the local model to pick differently from
+  11 times in 16 (7 in 16 when asked which idea "fits the music best"), in 2 to 4 seconds. The pilot's own choice already uses the energy, so expect the local model to pick differently from
   the pilot now and then, not better.
-- **Writing commands itself** (the Assistant's tool **Local model**). With the short manual of commands none of the
-  small models could do it (1 right in 10; Claude Haiku 9 in 10). When Stage writes out only the commands that apply
+- **Writing commands itself** (the Assistant's tool **Local model**). With a short manual of commands the small
+  models could not do it (LFM3 1.7B 1 right in 10, LFM2.5 2.6B 3 in 10; Claude Haiku with the full manual 9 in 10). When Stage writes out only the commands that apply
   to the show as it is, with its real layer numbers, and three worked examples, LFM3 1.7B and LFM3-VL 2B got 9 in 11
   on the requests that text was first written around. On requests written afterwards, on two made-up shows:
   LFM3-VL 2B 12 in 18 and 12 in 16, LFM3 1.7B 12 in 18 and 12 in 16, at 7 to 15 seconds an answer. So about two
   requests in three come out right, and a wrong one is usually "nothing happened" or the wrong control, never a
-  command outside the list. Use it aimed at **NEXT** (the default), look at PREVIEW, and press GO yourself.
+  command outside the list. Those numbers are from before the next point: the model could still launch, stop and
+  change the tempo.
+- **It only prepares NEXT.** Whatever you aim the request at, the Local model tool works in **NEXT**: it cues a clip
+  or a column and edits what is cued, and a launch, a stop or a tempo change in its answer is refused, in Suggest
+  mode too. Look at PREVIEW and press GO yourself. Kept to that, LFM3-VL 2B got 9 of 18 and 9 of 16 of the same
+  requests: two in each set (a tempo change, a stop) cannot be done in NEXT at all, and twice it cued the clip that
+  was asked for where the test expected a launch. So expect about half of what you ask to come out as you meant.
+- **It stands aside and it stops.** While the show is struggling (the same rule as for the co-pilot) the tool answers
+  "the local model is standing aside" and does not run. **Stop** ends its work at once.
 - **The Assistant with the Local model tool** only knows the everyday moves on what is in the show now: opacity,
-  blend, effects on and off, tempo, starting and stopping clips, cueing a column, a 3D model's camera and size, a
-  pulse on the drum, a slow sweep. For anything else (the timeline, new layers, clips from the library, questions about
-  the panel) choose Claude Code or Antigravity as the tool.
+  blend, effects on and off, cueing a clip or a column, a 3D model's camera and size, a pulse on the drum, a slow
+  sweep. For anything else (tempo, starting and stopping clips at once, the timeline, new layers, clips from the
+  library, questions about the panel) choose Claude Code or Antigravity as the tool.
 
 ## 19. Full show
 
@@ -653,7 +664,9 @@ unless you switch it off.
 - **Which controls.** Only the model's **Close**, **Aim** (left-right and up-down), **Orbit**, **Graze** and
   **Glide**. It leaves the model alone while **Fly** (fly-through) is on.
 - **Your hand wins.** Touch any of those controls and the camera is yours: the Full show leaves that model alone for
-  16 bars and puts nothing back. (Touching a control also pauses the Full show, as always.)
+  16 bars and puts nothing back under your hand. The control you touched stays where you put it, in a saved show
+  too; the others go back to the clip's own values when the Full show stops or the clip ends, and a saved show always
+  holds the clip's own values for them. (Touching a control also pauses the Full show, as always.)
 - **Scenes change behind it.** For the first 32 bars a model plays, the Full show does not replace it: it changes the
   scenes on the other layers, cell by cell, and the model flies on in front. After that the model's layer is the Full
   show's again. To keep a model for a whole set, put it on a layer with **Ignore column** on, or give the Full show

@@ -122,10 +122,13 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **A local model, if you want one**: a small AI model on your own computer (LFM3-VL 2B through Ollama, set up with
   `entheoloom model`) can pick among the co-pilot's ideas. Nothing is sent anywhere, and it can only ever choose an
   idea for PREVIEW. Optional: everything works without it. Measured on one laptop, on 4 processor threads: it picked
-  the right move from a list of 23 in 30 of 30 tries (56 of 62 from a list of 31), about 5 to 7 seconds a pick. Asked
-  to change nothing, it pressed GO anyway, which is why Stage never offers it GO. Writing commands itself (as the
-  Assistant's tool) it got about two requests in three right. These tests say it follows requests, not that it has a
-  DJ's taste. [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does).
+  the right move from a list of 23 in 30 of 30 tries (56 of 62 from a list of 31), in 5 to 7 seconds for lists that
+  long and 2 to 4 seconds among the co-pilot's own four ideas. Asked to change nothing, it pressed GO anyway, which is
+  why Stage never offers it GO. Writing commands itself (as the Assistant's tool) it got about two requests in three
+  right while it could still launch, stop and change the tempo; the Assistant now keeps it to NEXT, where it got 9 of
+  18 and 9 of 16. These tests say it follows requests, not that it has a DJ's taste.
+  [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does); the scripts and the raw results
+  are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
