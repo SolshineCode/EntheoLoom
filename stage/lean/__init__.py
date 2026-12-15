@@ -14,6 +14,19 @@ from .bench import (
     summarize_processor_power,
     system_memory_mb,
 )
+from .budgets import (
+    FramePacer,
+    MemoryWatchdog,
+    ModelBudgetError,
+    check_texture_budget,
+    clamp_texture_size,
+    decimate_mesh,
+    enforce_model_budget,
+    p95_limit_for_fps,
+    process_rss_mb,
+    scaled_size,
+    subsystem_policy,
+)
 from .profile import (
     MODES,
     PRESETS,

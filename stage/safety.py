@@ -284,8 +284,11 @@ class Health:
     EVERY = 0.5
     MIN_SAMPLES = 20
 
-    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True):
+    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True, p95_limit_ms=None,
+                 memory_watchdog=None):
         self._now, self._log, self._watch = now, log, bool(watchdog)
+        self._p95_limit = float(p95_limit_ms) if p95_limit_ms is not None and float(p95_limit_ms) > 0 else self.P95_LIMIT_MS
+        self._mem_dog = memory_watchdog
         self._ms = []
         self._cap = max(int(window), 2)
         self._late = 0
@@ -339,6 +342,11 @@ class Health:
                        budget_mb=round(num(cache.get("budget")) / mb, 1)),
             flash_limit=dict(engaged=bool(fl.get("engaged", False)), engaged_s=round(num(fl.get("engaged_s")), 2)),
             uptime_s=round(max(0.0, t - self._t0), 1), live_sources=live)
+        if self._mem_dog is not None:
+            try:
+                self._built["memory"] = self._mem_dog.sample()
+            except Exception:
+                pass
         self._at = t
         self._dog(t, p95)
         return self._built
@@ -346,13 +354,13 @@ class Health:
     def _dog(self, t, p95):
         if not self._watch or len(self._ms) < self.MIN_SAMPLES:
             return
-        if p95 > self.P95_LIMIT_MS:
+        if p95 > self._p95_limit:
             if self._over is None:
                 self._over = t
             elif t - self._over >= self.WATCH_S and not self._fired:
                 self._fired = True
                 try:
-                    self._log(f"[stage] frame time p95 is {p95:.0f} ms, above 20 ms for {t - self._over:.0f} s: "
+                    self._log(f"[stage] frame time p95 is {p95:.0f} ms, above {self._p95_limit:.0f} ms for {t - self._over:.0f} s: "
                               "the picture may stutter (close other programs, check the graphics card and clip sizes; on a laptop, an output "
                               "window on the built-in screen can be slow: put it on the projector with --monitor)")
                 except Exception:

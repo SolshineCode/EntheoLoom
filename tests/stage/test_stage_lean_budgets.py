@@ -1,0 +1,208 @@
+"""Tests for stage.lean.budgets, mesh decimation/refusal, texture caps, frame pacing, and memory watchdog."""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from stage import meshes as sm  # noqa: E402
+from stage import safety as sf  # noqa: E402
+from stage.lean import budgets as lb  # noqa: E402
+from stage.lean import profile as lp  # noqa: E402
+
+
+def _make_grid_mesh(nx=40, ny=40, with_uv=True, with_glow=True):
+    """Build a synthetic triangulated grid mesh with 2 * nx * ny triangles (e.g. 40x40 -> 3,200 triangles)."""
+    xs = np.linspace(-1.0, 1.0, nx + 1, dtype=np.float32)
+    ys = np.linspace(-1.0, 1.0, ny + 1, dtype=np.float32)
+    gx, gy = np.meshgrid(xs, ys, indexing="ij")
+    gz = 0.1 * np.sin(gx * 3.0) * np.cos(gy * 3.0)
+    verts = np.stack([gx, gy, gz], axis=-1).reshape(-1, 3).astype(np.float32)
+    idx = []
+    stride = ny + 1
+    for i in range(nx):
+        for j in range(ny):
+            a = i * stride + j
+            b = (i + 1) * stride + j
+            c = (i + 1) * stride + (j + 1)
+            d = i * stride + (j + 1)
+            idx.extend([a, b, c, a, c, d])
+    idx = np.asarray(idx, dtype=np.int64)
+    pos = verts[idx]
+    t = pos.reshape(-1, 3, 3)
+    fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    ln = np.linalg.norm(fn, axis=1, keepdims=True)
+    fn = np.where(ln > 1e-12, fn / np.maximum(ln, 1e-20), np.array([0.0, 0.0, 1.0]))
+    nrm = np.repeat(fn, 3, axis=0).astype(np.float32)
+    col = np.full((len(pos), 3), (0.8, 0.4, 0.2), dtype=np.float32)
+    uv = ((pos[:, :2] + 1.0) * 0.5).astype(np.float32) if with_uv else None
+    glow = np.full((len(pos), 3), (0.1, 0.2, 0.3), dtype=np.float32) if with_glow else None
+    return sm.Mesh(pos, nrm, col, len(idx) // 3, uv, glow)
+
+
+def _pack_glb(mesh):
+    """Pack a Mesh's flat positions into a minimal valid binary glTF 2.0 (.glb) bytes payload."""
+    pos = np.ascontiguousarray(mesh.positions, dtype="<f4")
+    bin_bytes = pos.tobytes()
+    while len(bin_bytes) % 4:
+        bin_bytes += b"\x00"
+    js = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": 4}]}],
+        "accessors": [{
+            "bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3",
+            "min": pos.min(0).tolist(), "max": pos.max(0).tolist(),
+        }],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(pos.tobytes())}],
+        "buffers": [{"byteLength": len(pos.tobytes())}],
+    }
+    js_bytes = json.dumps(js).encode("utf-8")
+    while len(js_bytes) % 4:
+        js_bytes += b" "
+    total = 12 + 8 + len(js_bytes) + 8 + len(bin_bytes)
+    hdr = struct.pack("<III", 0x46546C67, 2, total)
+    c_js = struct.pack("<II", len(js_bytes), 0x4E4F534A) + js_bytes
+    c_bin = struct.pack("<II", len(bin_bytes), 0x004E4942) + bin_bytes
+    return hdr + c_js + c_bin
+
+
+# ------------------------------------------------------------------ resolution, texture & frame pacer
+
+def test_scaled_size_and_texture_budget_clamping():
+    assert lb.scaled_size((854, 480), 1.0) == (854, 480)
+    assert lb.scaled_size((1280, 720), 0.75) == (960, 540)
+    assert lb.scaled_size((854, 480), 0.5) == (428, 240)
+    # Texture cap: 1024 px max
+    ok, clamped, why = lb.check_texture_budget(2048, 1024, max_dim=1024)
+    assert ok is False and clamped == (1024, 512) and "1024" in why
+    ok2, clamped2, why2 = lb.check_texture_budget(1024, 768, max_dim=1024)
+    assert ok2 is True and clamped2 == (1024, 768) and why2 is None
+
+
+def test_frame_pacer_enforces_hard_fps_cap_without_negative_sleep():
+    t = [10.0]
+    pacer = lb.FramePacer(fps_cap=30, now=lambda: t[0])
+    # Frame took 10 ms out of 33.33 ms budget -> sleep ~23.33 ms
+    sleep = pacer.sleep_needed(frame_start=10.0, now_t=10.010)
+    assert 0.022 < sleep < 0.025
+    # Frame overran budget (50 ms > 33.33 ms) -> sleep 0.0
+    assert pacer.sleep_needed(frame_start=10.0, now_t=10.050) == 0.0
+    # Uncapped pacer -> 0.0
+    assert lb.FramePacer(fps_cap=None).sleep_needed(10.0, 10.001) == 0.0
+
+
+# ------------------------------------------------------------------ mesh decimation & budget refusal
+
+def test_decimate_mesh_reduces_triangles_within_budget_preserving_attributes():
+    mesh = _make_grid_mesh(40, 40)  # 3,200 triangles
+    assert mesh.triangles == 3200
+    dec = lb.decimate_mesh(mesh, max_triangles=500)
+    assert 1 <= dec.triangles <= 500
+    assert dec.positions.shape == (dec.triangles * 3, 3)
+    assert dec.normals.shape == (dec.triangles * 3, 3)
+    assert dec.colors.shape == (dec.triangles * 3, 3)
+    assert dec.uvs is not None and dec.uvs.shape == (dec.triangles * 3, 2)
+    assert dec.glows is not None and dec.glows.shape == (dec.triangles * 3, 3)
+    assert np.isfinite(dec.positions).all()
+    assert np.isfinite(dec.normals).all()
+    # Normals are unit length
+    lens = np.linalg.norm(dec.normals, axis=1)
+    assert np.allclose(lens, 1.0, atol=1e-3)
+
+
+def test_decimate_mesh_is_noop_when_already_within_budget():
+    mesh = _make_grid_mesh(10, 10)  # 200 triangles
+    out = lb.decimate_mesh(mesh, max_triangles=500)
+    assert out is mesh
+
+
+def test_load_glb_honors_lean_triangle_budget_by_decimating_or_refusing():
+    mesh = _make_grid_mesh(30, 30)  # 1,800 triangles
+    glb = _pack_glb(mesh)
+    # Default: unchanged, loads all 1,800 triangles
+    full = sm.load_glb(glb)
+    assert full.triangles == 1800
+    # Decimate at load to <= 400 triangles
+    dec = sm.load_glb(glb, max_triangles=400, decimate=True)
+    assert 1 <= dec.triangles <= 400
+    # Refuse cleanly when decimate=False
+    with pytest.raises(sm.ModelError) as exc:
+        sm.load_glb(glb, max_triangles=400, decimate=False)
+    msg = str(exc.value).lower()
+    assert "400" in msg and "triangle" in msg
+
+
+# ------------------------------------------------------------------ process memory watchdog & Health hook
+
+def test_memory_watchdog_warns_at_threshold_respects_cooldown_and_recovers():
+    t = [0.0]
+    rss = [600.0]
+    logs = []
+    dog = lb.MemoryWatchdog(budget_mb=1200, warn_ratio=0.85, cooldown_s=30.0,
+                            read_rss_mb=lambda: rss[0], now=lambda: t[0], log=logs.append)
+    s0 = dog.sample(force=True)
+    assert s0["state"] == "ok" and s0["rss_mb"] == 600.0 and logs == []
+
+    # Cross 85% warn threshold (1020 MB)
+    t[0] = 10.0
+    rss[0] = 1050.0
+    s1 = dog.sample(force=True)
+    assert s1["state"] == "warn" and len(logs) == 1
+    assert "1050" in logs[0] and "1200" in logs[0]
+
+    # Within cooldown -> no duplicate warning
+    t[0] = 20.0
+    rss[0] = 1080.0
+    dog.sample(force=True)
+    assert len(logs) == 1
+
+    # Cross 100% critical -> escalates immediately
+    t[0] = 25.0
+    rss[0] = 1260.0
+    s2 = dog.sample(force=True)
+    assert s2["state"] == "over" and len(logs) == 2
+
+    # Recover well below warn threshold -> resets cleanly
+    t[0] = 60.0
+    rss[0] = 700.0
+    s3 = dog.sample(force=True)
+    assert s3["state"] == "ok"
+
+
+def test_health_accepts_lean_p95_limit_and_memory_watchdog_without_changing_defaults():
+    t = [0.0]
+    logs = []
+    dog = lb.MemoryWatchdog(budget_mb=1200, read_rss_mb=lambda: 800.0, now=lambda: t[0], log=logs.append)
+    # 30 fps Lean Mode: 33 ms frames should NOT trigger the 20 ms 60fps watchdog
+    h = sf.Health(now=lambda: t[0], log=logs.append, window=60, watchdog=True,
+                  p95_limit_ms=lb.p95_limit_for_fps(30), memory_watchdog=dog)
+    for _ in range(30):
+        t[0] += 0.25
+        h.record(1.0 / 30.0)
+        snap = h.snapshot(lambda: {}, lambda: {})
+    assert logs == []
+    assert snap["memory"]["rss_mb"] == 800.0
+    assert snap["memory"]["budget_mb"] == 1200
+    assert snap["memory"]["state"] == "ok"
+
+
+def test_subsystem_policy_disables_unused_and_privacy_sensitive_subsystems_in_lean():
+    v = lb.subsystem_policy(lp.get_preset("venue11"))
+    assert v["midi"] is False
+    assert v["assistant"] is False
+    assert v["senses"] is False
+    assert v["camera"] is False
+    assert v["microphone"] is False
+    assert v["preview"] is False
+    assert v["monitor"] is False
+    assert v["recorder"] is False
+    assert v["extra_outputs"] is False
+    assert v["flash_limit_preserved"] is True
