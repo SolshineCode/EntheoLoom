@@ -264,6 +264,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_skin_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_scene":
             cmd = self._resolve_scene_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
+            cmd = self._resolve_morph_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -393,18 +395,19 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return c
 
-    def _scene_ids(self, c):
-        """The model ids of a `slot_scene` command's `models` (names or ids), checked: (ids, None) or (None, reason).
-        An empty list or null is ([], None): the scene comes off."""
+    def _scene_ids(self, c, most=None, what="scene"):
+        """The model ids of a `slot_scene` (or `slot_morph`) command's `models` (names or ids), checked: (ids, None) or
+        (None, reason). An empty list or null is ([], None): the scene (the chain) comes off."""
         from .meshes import model_name, path_of
         from .model import SCENE_MAX
+        SCENE_MAX = SCENE_MAX if most is None else most
         ms = c.get("models")
         if ms is None:
             return [], None
         if not isinstance(ms, (list, tuple)):
             return None, "models is a list of 3D model names"
         if len(ms) > SCENE_MAX:
-            return None, f"at most {SCENE_MAX} more models (a scene is the cell's model and at most {SCENE_MAX} more)"
+            return None, f"at most {SCENE_MAX} more models (a {what} is the cell's model and at most {SCENE_MAX} more)"
         ids = []
         for m in ms:
             mid = self._model_id_of(dict(model=m))
@@ -433,6 +436,30 @@ class Engine(TimelineMixin, LooksMixin):
             return cmd
         except Exception:
             return c
+
+    def _resolve_morph_cmd(self, c):
+        """`slot_morph {deck, layer, column, models}`: up to MORPH_MAX more 3D models (names or ids) the cell's own model
+        re-forms into, in turn (an empty list or null takes the chain off). As `slot_scene`: each file is checked here
+        and it becomes a `slot_opts` with `morph`, so NEXT, undo and saving work as for any clip option."""
+        try:
+            from .model import MORPH_MAX
+            ids, why = self._scene_ids(c, MORPH_MAX, "morph chain")
+            if why is not None:
+                return c
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       morph=ids or None, _as="slot_morph")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _cmd_slot_morph(self, cid, c, ts):
+        """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
+        from .model import MORPH_MAX
+        _, why = self._scene_ids(c, MORPH_MAX, "morph chain")
+        raise ValueError(f"slot_morph: {why or 'the models could not be checked'}")
 
     def _cmd_slot_scene(self, cid, c, ts):
         """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
@@ -1213,7 +1240,7 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
-                                      "cruise", "orbit"):
+                                      "cruise", "orbit") or (model and p.name.startswith("morph")):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
@@ -2284,7 +2311,7 @@ _MIDI = ("midi", None)
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
-    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "showpilot", "copilot", "copilot_skip",
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",

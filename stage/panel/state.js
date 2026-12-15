@@ -44,7 +44,7 @@ const LABELS = {
   jump: 'Jump', restart: 'Restart', reverse: 'Reverse', random: 'Random spot',
 };
 const FALL = {
-  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph', 'soup'],
+  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph', 'soup', 'morph3d', 'melt3d', 'unfold3d', 'evert3d'],
   syncs: ['tempo', 'half', 'double', 'free'], directions: ['forward', 'backward', 'bounce'], sides: ['a', 'b', 'both'],
   action_on: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar'], action_do: ['jump', 'restart', 'reverse', 'random'],
 };
@@ -65,7 +65,7 @@ export const LISTS = {
   get actionOn() { return pairs('action_on', ON_LABELS); },
   get actionDo() { return pairs('action_do'); },
 };
-export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph', soup: 'Soup' };
+export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph', soup: 'Soup', morph3d: '3D morph', melt3d: '3D melt', unfold3d: '3D unfold', evert3d: '3D evert' };
 export const limit = (key, fallback) => (S.meta && S.meta.limits && S.meta.limits[key]) || fallback;
 
 export const slotKey = (layer, col) => layer + ':' + col;

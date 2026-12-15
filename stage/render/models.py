@@ -22,6 +22,7 @@ import moderngl
 import numpy as np
 
 from .. import meshes as _mesh
+from . import morphs as _morphs
 from . import shaders as _sh
 
 RECHECK_S = 2.0
@@ -439,6 +440,7 @@ class Models:
         self._lock = threading.Lock()
         self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
         self.notes = {}                          # (clip id, cell) -> what the fly-through had to cut (listed with the issues)
+        self.morphs = _morphs.Morphs(ctx, created, self, self._sample)     # 3D morphs: nothing is made until one is drawn
 
     # ---------------------------------------------------------------- loading
     def _compile(self, name, vertex, fragment):
@@ -740,7 +742,8 @@ class Models:
             return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None
         return ax, ay, close, graze, bank, orbit, st["mem"], dt
 
-    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0):
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0,
+             morph=None, warm=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
@@ -748,7 +751,17 @@ class Models:
         2 premultiplied; shift is the scroll so far, in pictures). With `fly` on (vals) the camera is inside the model
         and flies along it: `fly_pos` is how far (in lengths, only its fraction counts), `turn` the barrel roll and
         `wobble_angle` sways the lane; see `fly_plan` and `fly_view`. `scene` (see scene_parse) draws several models
-        into the one picture with a shared depth buffer instead (`_draw_scene`)."""
+        into the one picture with a shared depth buffer instead (`_draw_scene`). `morph` (dict(a, b, t, bump, mode, ...),
+        see morphs.uniforms) draws model `a` re-forming into model `b` from their distance fields instead (`_draw_morph`;
+        it wins over a scene and a fly-through); until both fields are ready the nearer of the two models is drawn as
+        triangles. `warm` lists models whose fields should be made ready in the background."""
+        if warm:
+            self.morphs.warm(warm)
+        if morph is not None:
+            pics = self._draw_morph(cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise)
+            if pics is not None:
+                return pics
+            cid, scene = (morph["a"] if morph.get("t", 0.0) < 0.5 else morph["b"]), None
         sc = scene_parse(scene) if scene is not None else None
         if sc is not None:
             return self._draw_scene(cid, sc, vals, turn, wobble_angle, size, beat, skin, cell)
@@ -805,6 +818,29 @@ class Models:
         aura = None if flying else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through
         bloom = self._bloom(vals, beat, size, surf, geo, aura, info) if vals.get("glow", 0.0) > 0.0 else None
         return Pics(surf, geo, aura, bloom, info)
+
+    def _draw_morph(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):
+        """Model `a` re-forming into model `b` (stage/render/morphs.py), seen as the object is (heading, tilt, roll, size,
+        close flight), with the view moved in by `morph_dive`. None while either field is still being made. The models
+        named in `mesh` are kept loaded as triangles too (the clip a transition ends on)."""
+        fa, fb = self.morphs.field(morph["a"]), self.morphs.field(morph["b"])
+        for m in morph.get("mesh") or ():
+            self._entry(m)
+        if fa is None or fb is None:
+            return None
+        tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle + 2.0 * math.pi * cruise
+        heading = turn + vals.get("turn", 0.0) * math.pi
+        ax, ay, close, graze, bank, orbit, mem, dt = self._camera(cid, cell, vals)
+        e = self._gpu.get(cid)
+        probe = e.get("probe") if e is not None and e.get("probe") is not None else np.zeros((0, 3), np.float32)
+        size_val = vals.get("size", 1.0)
+        view, _ = close_view(probe, heading, tilt, size_val, vals.get("roll", 0.0) * math.pi + bank, ax, ay, close, graze,
+                             mem, dt, orbit * math.pi)
+        view = _morphs.dive(view, vals, morph.get("bump", 0.0), size_val)
+        self.notes.pop((cid, cell), None)
+        surf, geo, aura = self.morphs.render(fa, fb, morph, vals, view, size, skin if vals.get("skin", 0.0) > 0.0 else None)
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom, None)
 
     def _draw_scene(self, cid, sc, vals, turn, wobble_angle, size, beat, skin, cell):
         """A 3D scene: every member that is ready (loading or broken ones are skipped; `issues` lists the broken) into the
@@ -1092,7 +1128,9 @@ class Models:
                     texture_bytes=self.texture_bytes(),
                     issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()]
                     + [dict(clip_id=k, reason=r) for k, e in self._gpu.items() if e.get("vao") is not None for r in e.get("notes") or ()]
-                    + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)])
+                    + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)]
+                    + [dict(clip_id=k, reason=v) for k, v in self.morphs.issues.items()] + self.morphs.notes(),
+                    morph=self.morphs.stats())
 
     def _gpu_bytes(self):
         """Video memory of every loaded model: its shape and its picture."""
@@ -1100,7 +1138,7 @@ class Models:
 
     def texture_bytes(self):
         """Video memory the models' own pictures take (counted in the compositor's `vram_bytes`)."""
-        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None)
+        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None) + self.morphs.bytes()
 
     @staticmethod
     def _release_target(t):
@@ -1142,3 +1180,4 @@ class Models:
             self._cpool.shutdown(wait=False, cancel_futures=True)
             self._cpool = None
         self.notes.clear()
+        self.morphs.release()

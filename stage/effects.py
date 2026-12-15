@@ -329,7 +329,20 @@ MODEL = dict(label="3D model", params=(
     _p("close", 0, 1, 0.0), _p("aim_x", -1, 1, 0.0), _p("aim_y", -1, 1, 0.0), _p("graze", 0, 1, 0.0),
     # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
     # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
-    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True)))
+    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
+    # 3D morphs (DESIGN.md "3D morphs", stage/morph.py; appended last, the bank is append-only). They do nothing unless
+    # the cell has a morph chain (the slot option `morph`, up to four more models) or a morph transition is running.
+    # `morph` is where along the chain the form is: 0 the cell's own model, then each model in turn, and at 1 back to
+    # its own (it wraps, so a saw LFO goes round for ever); `morph_speed` travels by itself, forms per 4 beats.
+    # `morph_mode` 0 reform (every contour bends across), 1 melt (it sags and flows from the top down, then sets),
+    # 2 unfold (the change sweeps round the upright axis), 3 evert (the middle opens and the next form grows inside).
+    # `morph_snap` is the timing: 0 even, 1 holds each form, rushes through the change, runs a little past and locks.
+    # `morph_flow` how liquid it is on the way; `morph_lines` the glowing lines that run where the form is changing;
+    # `morph_color` how far the colour drifts during a change; `morph_dive` how far the view moves in during a change;
+    # `morph_wave` slow large waves from the bass; `morph_shiver` a fine tremble of the surface from the highs.
+    _p("morph", 0, 1, 0.0, wrap=True), _p("morph_speed", -4, 4, 0.0), _p("morph_mode", 0, 3, 0, kind="int"),
+    _p("morph_snap", 0, 1, 0.6), _p("morph_flow", 0, 1, 0.5), _p("morph_lines", 0, 1, 0.6), _p("morph_color", 0, 1, 0.4),
+    _p("morph_dive", 0, 1, 0.3), _p("morph_wave", 0, 1, 0.5), _p("morph_shiver", 0, 1, 0.3)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

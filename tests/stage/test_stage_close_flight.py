@@ -176,7 +176,9 @@ def glide_run(targets, fps=60.0, glide=0.5, state=None):
 
 def test_the_flight_controls_exist_and_come_last():
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-7:] == ["close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit"]
+    i = names.index("close")                                # appended after the scene controls; later banks (the morph
+    assert names[i:i + 7] == ["close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit"]      # controls) come after them
+    assert names[i - 1] == "scene_phase"
     assert (by_name()["orbit"].lo, by_name()["orbit"].hi, by_name()["orbit"].default, by_name()["orbit"].wrap) == (-1.0, 1.0, 0.0, True)
     by = {p.name: p for p in fx.MODEL["params"]}
     assert (by["glide"].lo, by["glide"].hi) == (0.0, 1.0) and 0.2 <= by["glide"].default <= 0.6
