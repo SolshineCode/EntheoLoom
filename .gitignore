@@ -5,6 +5,8 @@ test_frames/
 /recordings/
 /logs/
 /models/
+# models installed for a show: some may not be shared (see docs/DEMO_CLIPS.md)
+library/models/
 /datasets/
 stage_state/
 library/clips/*/

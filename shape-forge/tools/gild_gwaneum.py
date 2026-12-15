@@ -73,6 +73,9 @@ def gild(data):
         pbr = material.setdefault("pbrMetallicRoughness", {})
         pbr["baseColorTexture"] = dict(index=len(js["textures"]) - 1)
         pbr["baseColorFactor"] = [1, 1, 1, 1]
+        # these two used the old texture coordinates, which now address the gold picture instead
+        material.pop("normalTexture", None)
+        material.pop("occlusionTexture", None)
     js["buffers"][0]["byteLength"] = len(blob)
     text = json.dumps(js, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
