@@ -12,6 +12,7 @@ Gate (exit status 1 when missed), GPU time added to the background alone:
   everything up                     <= GATE_GPU_FULL ms
   filling the frame                 <= GATE_GPU_CLOSE ms
   any morph case, wall p95          <= GATE_P95 ms
+  a perception mode (hollow, flat, pivot, nest), default look / everything up   <= GATE_GPU_PERCEPT / _FULL ms
 
 Run from the repo root: `.venv/Scripts/python.exe -m stage.render.bench_morph --models DIR [--library DIR] [--a NAME --b NAME]`.
 """
@@ -34,6 +35,8 @@ GATE_GPU = 2.0
 GATE_GPU_FULL = 3.0
 GATE_GPU_CLOSE = 3.0
 GATE_P95 = 12.0
+GATE_GPU_PERCEPT = 5.0        # a perception mode (4 and up) draws both models as triangles, then its own passes:
+GATE_GPU_PERCEPT_FULL = 6.0   # measured 2.4 to 3.9 ms, 4.4 with everything up (DESIGN.md "Perception morphs")
 LOOK = dict(own_colors=1, speed=0.25, tilt=0.3, size=0.85)
 FULL = dict(morph_lines=1.0, morph_color=1.0, morph_flow=1.0, morph_wave=1.0, morph_shiver=1.0, glow=0.6, copies=4, spread=0.6,
             iridescence=0.5)
@@ -107,6 +110,8 @@ def main():
         cases["morph " + name] = (lambda m: lambda i: P(bg(i) + [mlayer(b, tr(m), morph_flow=0.5, morph_lines=0.6, morph_color=0.4,
                                                                            morph_dive=0.3)], i))(m)
     cases["everything up"] = lambda i: P(bg(i) + [mlayer(b, tr(3), **FULL)], i)
+    for m in (4, 6, 7):                                              # the perception family (relief, pivot, nest) with all up
+        cases["all up " + _morph.MODES[m]] = (lambda m: lambda i: P(bg(i) + [mlayer(b, tr(m), **FULL)], i))(m)
     cases["filling the frame"] = lambda i: P(bg(i) + [mlayer(b, tr(0), size=2.6, morph_flow=0.5, morph_lines=0.6, morph_color=0.4)], i)
     cases["morph alone"] = lambda i: P([mlayer(b, tr(0), morph_flow=0.5, morph_lines=0.6, morph_color=0.4, morph_dive=0.3)], i)
     q = GL.glGenQueries(1)[0]
@@ -140,7 +145,10 @@ def main():
     for k, v in med.items():
         print(f"{k:18s} {v['wall']:7.2f} {v['gpu']:7.2f} {v['cpu']:7.2f} {v['p95']:7.2f} {v['max']:7.2f}")
     base = med["background"]["gpu"]
-    checks = [(k + " added GPU", med[k]["gpu"] - base, GATE_GPU) for k in cases if k.startswith("morph ") and k != "morph alone"]
+    percept = {"morph " + n for n in _morph.MODES[_morph.PERCEPT:]}
+    checks = [(k + " added GPU", med[k]["gpu"] - base, GATE_GPU_PERCEPT if k in percept else GATE_GPU)
+              for k in cases if k.startswith("morph ") and k != "morph alone"]
+    checks += [(k + " added GPU", med[k]["gpu"] - base, GATE_GPU_PERCEPT_FULL) for k in cases if k.startswith("all up ")]
     checks += [("everything up added GPU", med["everything up"]["gpu"] - base, GATE_GPU_FULL),
                ("filling the frame added GPU", med["filling the frame"]["gpu"] - base, GATE_GPU_CLOSE)]
     checks += [(k + " wall p95", med[k]["p95"], GATE_P95) for k in cases if k not in ("background", "triangles", "morph alone")]

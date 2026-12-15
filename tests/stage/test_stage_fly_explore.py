@@ -42,7 +42,8 @@ def to(**kw):
 
 def test_the_three_controls_are_appended_and_change_nothing_until_used():
     names = [p.name for p in fx.MODEL["params"]]
-    assert tuple(names[-5:-2]) == NEW                             # (skin_gain and skin_floor came after)
+    i = names.index(NEW[0])
+    assert tuple(names[i:i + 3]) == NEW and names[i - 1] == "projector"   # (skin_gain, skin_floor and the morph controls came after)
     b = by()
     assert (b["fly_glide"].lo, b["fly_glide"].hi, b["fly_glide"].default) == (0, 1, 0)     # 0: follows at once, as before
     assert (b["reach"].lo, b["reach"].hi, b["reach"].default) == (1, md.FLY_REACH_MAX, 1)

@@ -175,6 +175,12 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   can never touch master brightness, blackout, the flash limiter, show files, recording or mapping.
 - **AI agents over MCP**: Claude Code, Hermes, agy or your own client can see the show and cue into PREVIEW
   (`entheoloom mcp`, see [docs/AGENTS.md](docs/AGENTS.md)).
+- **Perception morphs**: four more 3D morphs that change how a model is *read* instead of blending shapes.
+  **3D hollow flip** pushes the form in like the inside of a mask, then it is the next model. **3D flatten** sinks it
+  into a sheet of unbroken contour lines, figure and ground change over, and the next rises. **3D pivot** is one solid
+  that is the first model from the front and the next from the side. **3D nested** shows the model made of small
+  copies of the next and goes into one. Same places as the other 3D morphs (transition kinds, the Morph row with
+  `morph_mode` 4 to 7, presets, Full show); give them 8 beats or more. Detail is the models' own and video skins work.
 
 ### What leaves your computer
 

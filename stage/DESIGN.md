@@ -2578,3 +2578,56 @@ describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
 - **Old shows.** The ten controls are appended to `effects.MODEL` and do nothing without a morph (tested pixel for
   pixel); `morph` is one more slot option that defaults to none; the transition kinds are appended. No field is made
   and no shader compiled until a morph is first drawn or asked for.
+
+## Perception morphs (2026-12-14)
+
+A second family of 3D morphs, kept beside the first (`morph3d` and its three modes are unchanged). The first blends
+two shapes. These change how one picture is *read*: its depth, its figure and ground, the side it is seen from, what it
+is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`, `nest3d`.
+
+- **Why not the distance fields.** A first sketch drew these from the 96 cubed fields and was soft. Here both models
+  are drawn as triangles, with the clip's look and skin, from the clip's camera, and the picture is made from those
+  two renders: colour (already lit) and the geometry buffer (view normal and depth). So detail is the model's own, a
+  video skin needs nothing special, and no field has to be built (a perception morph can start at once).
+  `stage/render/percepts.py`: `grab` copies each model's two textures and builds a height map (r: height towards the
+  camera, g: covered, b: distance to the outline, by a jump flood at a quarter size); `render` draws one full-frame
+  pass for the mode. At the two ends nothing of this runs: the plain model is drawn, so the hand-over is exact.
+- **Hollow** (4). The picture is a relief of the height map, ray-marched from a camera that sways a little
+  (`morph_flow`). The height goes through zero and negative: the form is pushed in like the inside of a mask, while its
+  colours stay the lit picture, so the light gives no hint (the hollow-mask illusion); only the sway tells. Then the
+  second model's relief rises through it.
+- **Flat** (5). The relief sinks to a sheet; contour lines of the height (`morph_lines`) stay as ink. Outside the
+  outline the height continues (nearest point of the outline, minus the distance), so every line is a closed curve
+  that runs on round the form: none is broken at the outline or at the change. On the sheet the heights go from the
+  first model's to the second's (the lines move across, they never fade out and in), the space round the form lights
+  while the form dims (figure and ground change over), and the second rises. No line is drawn on a level face.
+- **Pivot** (6). One solid: the cone through the first model's outline cut by the cone through the second's, set a
+  quarter turn apart, inside a ball. The camera goes a quarter turn. Each wall carries the other model's picture, the
+  ball's face the picture of the end the view is at. The hit is refined by bisection on the full-size mask, so
+  outlines have no steps.
+- **Nest** (7). The first model's picture is printed with small copies of the second: three sizes, each 2.6 times
+  finer and turned against the last, jittered and leaning (not a grid), the finest coming in as the view goes in. The
+  view goes into the middle copy (6 times) until it is the frame, then the rest fades.
+- **Copies** make a mirrored ring of the picture (the kaleidoscope fold on the screen place), so 4 or 6 copies change
+  as one.
+- **Time.** `morph.percept_plan(mode, t)` is pure and holds each recognisable form; the outer time is
+  `morph.percept_ease` (even, with a short hold), not the elastic rush of the first family, which crammed the change
+  into a third of its length. Bass moves slow waves through the relief (`morph_wave`), highs tremble the lines
+  (`morph_shiver`).
+- **Safety.** The output flash limiter is the protection, as for everything. Measured before it (640 x 360, the
+  limiter's 32 x 18 cells, share of cells with more than 3 flashes in any second; the rule allows 25 %), Lincoln into
+  the Cosmic Buddha: a 4 second change with a show look: hollow 0.9 %, flat 0.0 %, pivot 1.2 %, nest 7.5 %. Every
+  morph control at 1 with full-scale sound, 4 s: 0.3 %, 0.2 %, 4.9 %, 12.7 %; 2 s: 0.7 %, 0.0 %, 17.9 %, 19.1 %. Worst
+  frame-to-frame step of mean brightness 0.08 (pivot, 2 s). So pivot and nest need 8 beats or more; shorter and
+  everything up they come near the rule and the limiter may dim them. What was done to get there: copies are a gentle
+  print on the first model (not bright on dark), the enlarged ground dims to a third on the way in, lines dim while
+  they move, no lines on the pivot's walls. The test boxes with every line control up reach 14 % in the flat mode
+  (flat faces at a small size); the guard test allows 20 %.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `bench_morph`, over a background of 4 clip layers at 1.58 ms GPU;
+  Lincoln 99k triangles into the Buddha 150k): added GPU time hollow 2.5 ms, flat 3.0, pivot 2.4, nest 3.9; everything
+  up with 4 copies: hollow 4.4, pivot 2.8, nest 4.0 (the first family: 0.8). Wall p95 6.6 to 8.9 ms of the 16.7 a
+  frame has. Gates: 5 ms, 6 ms everything up. Memory: about 66 bytes a pixel of the model picture (61 MB at 1280 x 720).
+- **Known limits.** (1) The cost is two triangle draws, so two very large scans cost more than one. (2) The relief
+  and the pivot know only what the camera sees: the pivot's "side" is the second model's front picture, not its true
+  side. (3) In a close flight (`fly`) or a scene the perception modes draw the plain object view. (4) A model still
+  loading shows the other one meanwhile (never a blank frame).

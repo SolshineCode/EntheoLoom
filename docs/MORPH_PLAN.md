@@ -41,3 +41,12 @@ change, the colour drifts, the view moves forward, symmetric copies change toget
    identical to before; skin and its gain show; frame-to-frame change stays within the flash limits; cost gate.
 5. Panel, MCP, assistant, mock server, Full show; session log check.
 6. Docs (add only): README, WALKTHROUGH, AGENTS, DESIGN. Measure on the GTX 1650 Ti. Demo video.
+
+## Addendum: the perception family (2026-12-14)
+
+After seeing the first family the user asked for changes that play on depth and on how a form is read. Built test
+first, in this order: (1) `percept_plan` and `percept_ease` (pure): exact ends, no jumps, a hold on each form;
+(2) kinds `hollow3d flat3d pivot3d nest3d`, modes 4 to 7, Full show lists; (3) GL: ends equal the plain models, never
+blank, never a jump between frames, skin in every mode, mirrored copies, a chain held in a mode, a model still
+loading, a flash guard; (4) cost bench and flash numbers on the GTX 1650 Ti; (5) panel, assistant, docs, video.
+Design and numbers: stage/DESIGN.md "Perception morphs".

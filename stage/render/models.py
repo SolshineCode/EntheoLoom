@@ -23,6 +23,8 @@ import numpy as np
 
 from .. import meshes as _mesh
 from . import morphs as _morphs
+from . import percepts as _percepts
+from .. import morph as _morph_plan
 from ..mapping import pose as _pose
 from . import shaders as _sh
 
@@ -641,6 +643,8 @@ class Models:
         self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
         self.notes = {}                          # (clip id, cell) -> what the fly-through had to cut (listed with the issues)
         self.morphs = _morphs.Morphs(ctx, created, self, self._sample)     # 3D morphs: nothing is made until one is drawn
+        self.percepts = _percepts.Percepts(ctx, created)                   # perception morphs: likewise
+        self._last_view = None
 
     # ---------------------------------------------------------------- loading
     def _compile(self, name, vertex, fragment):
@@ -991,7 +995,8 @@ class Models:
             pics = self._draw_morph(cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise)
             if pics is not None:
                 return pics
-            cid, scene = (morph["a"] if morph.get("t", 0.0) < 0.5 else morph["b"]), None
+            near, far_ = (morph["a"], morph["b"]) if morph.get("t", 0.0) < 0.5 else (morph["b"], morph["a"])
+            cid, scene = (near if self._entry(near) is not None or self._entry(far_) is None else far_), None   # never blank while one loads
         pp = pose_parse(pose) if pose is not None else None
         sc = scene_parse(scene) if scene is not None else None
         if sc is not None:
@@ -1003,6 +1008,7 @@ class Models:
         if e is None:
             return None
         pv = pose_view(pp[0], pp[1], e["probe"]) if pp is not None and vals.get("fly", 0.0) < 0.5 else None
+        self._last_view = None                               # set below when the plain camera is used (see _draw_percept)
         dist = None
         _, surf, geo, _, fbo = self._target(size)
         prog = self._program()
@@ -1030,6 +1036,7 @@ class Models:
             proj = perspective(size[0] / float(size[1]), near=near).T.tobytes()
             copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
             instances = copies
+            self._last_view = view
         if not flying:
             self.notes.pop((cid, cell), None)
         if pp is not None and pv is None:
@@ -1070,6 +1077,10 @@ class Models:
         """Model `a` re-forming into model `b` (stage/render/morphs.py), seen as the object is (heading, tilt, roll, size,
         close flight), with the view moved in by `morph_dive`. None while either field is still being made. The models
         named in `mesh` are kept loaded as triangles too (the clip a transition ends on)."""
+        mode = morph.get("mode")
+        mode = int(round(vals.get("morph_mode", 0))) if mode is None else int(mode)
+        if _morph_plan.is_percept(mode):
+            return self._draw_percept(cid, dict(morph, mode=mode), vals, turn, wobble_angle, size, beat, skin, cell, cruise)
         fa, fb = self.morphs.field(morph["a"]), self.morphs.field(morph["b"])
         for m in morph.get("mesh") or ():
             self._entry(m)
@@ -1086,6 +1097,36 @@ class Models:
         view = _morphs.dive(view, vals, morph.get("bump", 0.0), size_val)
         self.notes.pop((cid, cell), None)
         surf, geo, aura = self.morphs.render(fa, fb, morph, vals, view, size, skin if vals.get("skin", 0.0) > 0.0 else None)
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        return Pics(surf, geo, aura, bloom, None)
+
+    def _draw_percept(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):
+        """A perception morph (stage/render/percepts.py; modes 4 and up): both models are drawn as triangles from this
+        clip's camera, with its look and skin, and the picture is made from those two. None at the two ends (the plain
+        model is drawn then, so the hand-over is exact) and while either model is still loading."""
+        t = _morph_plan.percept_ease(morph.get("u", morph.get("t", 0.0)), vals.get("morph_snap", 0.6))   # its own, even time
+        if not 0.0 < t < 1.0:
+            return None
+        morph = dict(morph, t=t, bump=_morph_plan.bump(t))
+        a, b = morph["a"], morph["b"]
+        ea, eb = self._entry(a), self._entry(b)
+        if ea is None or eb is None:
+            return None
+        plain = dict(vals, copies=1, spread=0.0, fly=0.0, glow=0.0, xray=0.0, echo=0.0)
+        size_val = float(vals.get("size", 1.0))
+        views = []
+        for which, m in enumerate((a, b)):
+            pics = self.draw(m, plain, turn, wobble_angle, size, beat=beat, skin=skin, cell=cell, cruise=cruise)
+            if pics is None:
+                return None
+            view = self._last_view                         # the view that draw has just used
+            if view is None:
+                return None
+            views.append(view)
+            self.percepts.grab(which, pics.surf, pics.geo, size, view, size_val)
+        self.notes.pop((cid, cell), None)
+        u = _morphs.uniforms(vals, morph, size_val)
+        surf, geo, aura = self.percepts.render(morph, vals, views[0], size, size_val, u)
         bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
         return Pics(surf, geo, aura, bloom, None)
 
@@ -1418,7 +1459,7 @@ class Models:
 
     def texture_bytes(self):
         """Video memory the models' own pictures take (counted in the compositor's `vram_bytes`)."""
-        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None) + self.morphs.bytes()
+        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None) + self.morphs.bytes() + self.percepts.bytes()
 
     @staticmethod
     def _release_target(t):
@@ -1461,3 +1502,4 @@ class Models:
             self._cpool = None
         self.notes.clear()
         self.morphs.release()
+        self.percepts.release()

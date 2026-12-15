@@ -242,6 +242,11 @@ One 3D model can re-form into another (not a fade). Everything is an ordinary co
   gives a model cell up to 4 more models to travel through (`[]` or null takes them off). It is a cell command, like
   `slot_scene`: allowed in preview-only mode on a cell that is not playing.
 - **Playing it.** The controls are at `clip/<deck>/<layer>/<column>/gen/<name>`:
+- **Perception kinds.** `hollow3d`, `flat3d`, `pivot3d` and `nest3d` are used the same way
+  (`{"cmd": "layer_set", "layer": 2, "transition": {"kind": "nest3d", "beats": 8}}`); `morph_mode` 4, 5, 6, 7 picks them
+  for a chain. They change how the model is read (inside out, a sheet of lines, two outlines of one solid, made of
+  small copies). Use 8 beats or more: shorter, with every morph control up, pivot and nest come near the flash rule
+  and the output limiter may dim them.
 
 | Control | Range | What it does |
 |---|---|---|

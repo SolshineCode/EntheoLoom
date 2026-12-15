@@ -426,6 +426,14 @@ This has been tested against a simulated projector only.
 A 3D model can re-form into another one. This is not a fade between two pictures: the first form bends and stretches,
 holes open and close, and it sets again as the next form. There are three ways to use it.
 
+**Perception morphs.** Four more kinds sit after them in the transition list: **3D hollow flip**, **3D flatten**,
+**3D pivot**, **3D nested**. They do not blend the two shapes; they change how the picture is read (its depth turned
+inside out, a sheet of contour lines, one solid with two outlines, a model made of small copies of the next). Set 8
+beats or more so each can be read. On a cell with a Morph row, the presets **Morph: hollow flip / flatten / pivot /
+nested** (or `morph_mode` 4 to 7) hold or drive them by hand, LFO or sound like the others: `morph_flow` is how far
+the view sways, `morph_lines` the contour lines, `morph_wave` and `morph_shiver` the bass waves and the fine tremble.
+With `copies` at 4 or 6 the picture is a mirrored ring that changes as one.
+
 **1. As a transition.** Put two models in two cells of the same layer. Open the layer's settings and set its
 transition to **3D morph** (or **3D melt**, **3D unfold**, **3D evert**), 4 to 8 beats. Now cue the second model and
 press GO: the first re-forms into it. A clip can have its own transition too (Clip panel, Launch options), and GO in

@@ -154,3 +154,82 @@ def test_the_dive_moves_the_view_in_but_never_into_the_form():
     assert abs(-v[2, 3] - models.DIST * (1.0 - morphs.DIVE)) < 1e-5 and np.array_equal(v[:3, :3], view[:3, :3])
     big = models.model_view(0.0, 0.0, 3.0)
     assert -morphs.dive(big, _vals(morph_dive=1.0, size=3.0), 1.0, 3.0)[2, 3] >= models.DIST - 1e-6     # too big to go closer
+
+
+# ------------------------------------------------- the perception family: hollow, flat, pivot, nest (DESIGN.md "Perception morphs")
+def test_the_perception_modes_and_their_transition_kinds():
+    assert morph.MODES == ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest")
+    assert morph.PERCEPT == 4 and [morph.is_percept(m) for m in range(8)] == [False] * 4 + [True] * 4
+    assert {k: morph.KINDS[k] for k in ("hollow3d", "flat3d", "pivot3d", "nest3d")} == dict(hollow3d=4, flat3d=5, pivot3d=6, nest3d=7)
+    assert list(morph.KINDS)[:4] == ["morph3d", "melt3d", "unfold3d", "evert3d"]          # the first four are as they were
+    from stage import model
+    assert all(k in model.TRANSITIONS for k in morph.KINDS)
+    by = {q.name: q for q in fx.MODEL["params"]}
+    assert (by["morph_mode"].lo, by["morph_mode"].hi, by["morph_mode"].default) == (0, 7, 0)
+
+
+@pytest.mark.parametrize("mode", [4, 5, 6, 7])
+def test_a_perception_plan_starts_as_the_first_model_and_ends_as_the_second(mode):
+    a, b = morph.percept_plan(mode, 0.0), morph.percept_plan(mode, 1.0)
+    assert (a["wA"], a["wB"], a["mix"], a["flat"], a["swap"], a["turn"], a["emerge"], a["zoom"]) == (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert (b["wA"], b["wB"], b["mix"], b["flat"], b["swap"]) == (0.0, 1.0, 1.0, 0.0, 0.0)
+    assert morph.percept_plan(mode, -0.3) == a and morph.percept_plan(mode, 1.4) == b       # the timing may run past: held
+    assert morph.percept_plan(mode, float("nan")) == a
+
+
+@pytest.mark.parametrize("mode", [4, 5, 6, 7])
+def test_a_perception_plan_never_jumps(mode):
+    prev = morph.percept_plan(mode, 0.0)
+    for i in range(1, 1001):
+        now = morph.percept_plan(mode, i / 1000.0)
+        for k in now:
+            assert abs(now[k] - prev[k]) < 0.012, (k, i)
+        prev = now
+
+
+def test_hollow_turns_the_relief_inside_out_before_the_next_form_comes():
+    """The first model's relief goes from 1 through flat to -1 (bulges are hollows) while it is still all the first
+    model; it is held hollow for a moment; then the hollow becomes the second model's front."""
+    mid = morph.percept_plan(4, 0.5)
+    assert mid["wA"] == -1.0 and mid["wB"] == 0.0 and mid["mix"] == 0.0
+    assert morph.percept_plan(4, 0.225)["wA"] == pytest.approx(0.0, abs=1e-9)
+    late = morph.percept_plan(4, 0.8)
+    assert late["wA"] < 0.0 < late["wB"] and 0.0 < late["mix"] < 1.0
+
+
+def test_flat_sinks_to_a_sheet_of_lines_swaps_figure_and_ground_and_rises_again():
+    p = morph.percept_plan(5, 0.5)
+    assert p["flat"] == 1.0 and p["wA"] == 0.0 and p["wB"] == 0.0             # no depth at all in the middle...
+    assert p["mix"] == pytest.approx(0.5) and p["swap"] == pytest.approx(1.0)   # ...the lines half way, figure and ground swapped
+    assert morph.percept_plan(5, 0.3)["mix"] == 0.0 and morph.percept_plan(5, 0.7)["mix"] == 1.0   # the lines change only while flat
+    assert morph.percept_plan(5, 0.15)["wA"] > 0.0 and morph.percept_plan(5, 0.85)["wB"] > 0.0
+
+
+def test_pivot_turns_a_quarter_and_nest_goes_in():
+    assert morph.percept_plan(6, 1.0)["turn"] == 1.0 and morph.percept_plan(6, 0.5)["turn"] == pytest.approx(0.5)
+    p = morph.percept_plan(6, 0.5)
+    assert p["cutA"] == 1.0 and p["cutB"] == 1.0                              # both outlines shape it in the middle
+    assert morph.percept_plan(6, 0.0)["cutB"] == 0.0 and morph.percept_plan(6, 1.0)["cutA"] == 0.0
+    n = morph.percept_plan(7, 0.5)
+    assert n["emerge"] == 1.0 and 0.0 < n["zoom"] < 1.0 and n["clear"] == 0.0
+    end = morph.percept_plan(7, 1.0)
+    assert end["zoom"] == 1.0 and end["clear"] == 1.0
+
+
+def test_a_perception_change_takes_its_whole_time():
+    """The elastic rush of the first family crams the change into a third of the time; a perception change has to be
+    read, and its plan has its own locks, so its time runs nearly even: exact ends, a short hold, never backwards,
+    never faster than 1.3 times even."""
+    assert morph.percept_ease(0.0) == 0.0 and morph.percept_ease(1.0) == 1.0 and morph.percept_ease(float("nan")) == 0.0
+    for snap in (0.0, 0.6, 1.0):
+        ys = [morph.percept_ease(i / 400.0, snap) for i in range(401)]
+        steps = [b - a for a, b in zip(ys, ys[1:])]
+        assert min(steps) >= 0.0 and max(steps) <= 1.3 / 400.0 + 1e-9
+    assert morph.percept_ease(0.04, 1.0) == 0.0 and morph.percept_ease(0.5, 1.0) == pytest.approx(0.5)
+    assert morph.percept_ease(0.3, 0.0) == pytest.approx(0.3)
+
+
+def test_share_is_the_plain_place_between_two_forms():
+    assert morph.share(2, 0.25) == pytest.approx(0.25) and morph.share(3, 1.5) == pytest.approx(0.5)
+    assert morph.share(2, None, control=0.25) == pytest.approx(0.5)          # half way to the second of two
+    assert morph.share(2, None, control=0.0, travel=0.75) == pytest.approx(0.75)

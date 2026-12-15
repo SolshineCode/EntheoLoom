@@ -266,7 +266,7 @@ def test_the_session_log_records_the_morph_commands(env, models, tmp_path):
 def test_the_morph_presets_are_ready_made(env, models):
     presets = [p for p in fx.GEN_PRESETS["model"] if p["id"].startswith("morph_")]
     names = {p.name for p in fx.MODEL["params"]}
-    assert len(presets) == 5 and {p["values"].get("morph_mode") for p in presets} >= {0, 1, 2, 3}
+    assert len(presets) == 9 and {p["values"].get("morph_mode") for p in presets} >= set(range(8))   # the four perception ones came after
     for pr in presets:
         assert set(pr["values"]) <= names and pr["label"].startswith("Morph")
     cell(env)
@@ -295,3 +295,16 @@ def test_the_full_show_morphs_when_a_model_follows_a_model_and_fades_otherwise()
     with pytest.raises(ValueError):
         sp.clean_config(dict(on=True, morph="yes"))
     assert sp.ShowPilot(seed=1).morph is True
+
+
+@pytest.mark.parametrize("kind,mode", [("hollow3d", 4), ("flat3d", 5), ("pivot3d", 6), ("nest3d", 7)])
+def test_the_perception_kinds_ride_the_same_path(env, models, kind, mode):
+    """The second family (stage.morph.percept_plan) is launched like the first: one draw carrying both models and the
+    kind's mode while two model clips change over."""
+    assert kind in md.TRANSITIONS and morph.KINDS[kind] == mode
+    _two_models(env, kind=kind)
+    seen = [draws(run(env, 1)) for _ in range(30)]
+    assert all(len(ds) == 1 for ds in seen)
+    mid = [ds[0]["morph"] for ds in seen if ds[0].get("morph") and ds[0]["morph"].get("pos") is not None]
+    assert len(mid) > 20 and all(m["mode"] == mode and m["models"] == ["model:cube", "model:ring_2"] for m in mid)
+    assert errors(env) == []

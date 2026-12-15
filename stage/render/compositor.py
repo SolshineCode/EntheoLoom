@@ -1311,7 +1311,8 @@ class Compositor:
                 s = p * p * (3.0 - 2.0 * p)
                 a = old.get("phase", 0.0)
                 spin = a + (((spin - a + 0.5) % 1.0) - 0.5) * s
-        return dict(a=models[i], b=models[j], t=t, bump=bump, mode=mo["mode"], low=st.get("morph_low", 0.0),
+        u = _morph.share(len(models), mo["pos"], vals.get("morph", 0.0), st.get("morph_trav", 0.0))
+        return dict(a=models[i], b=models[j], t=t, u=u, bump=bump, mode=mo["mode"], low=st.get("morph_low", 0.0),
                     high=st.get("morph_high", 0.0), wph=st.get("morph_wph", 0.0), beat=st.get("beat", 0.0),
                     transition=mo["pos"] is not None, mesh=[d.get("clip_id")] if mo["pos"] is not None else None), spin
 
