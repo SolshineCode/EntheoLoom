@@ -249,6 +249,9 @@ One 3D model can re-form into another (not a fade). Everything is an ordinary co
   and the output limiter may dim them.
 - **Fluid kinds.** `smoke3d` and `mercury3d` (`morph_mode` 8 and 9), with `morph_fluid` 0..1 (how fluid) and
   `morph_chrome` 0..1 (a mirror finish in the field modes 0 to 3 and 9). Presets `morph_smoke`, `morph_mercury`.
+- **Morphs and a mapped object.** A morph (any `*3d` kind or `morph_mode`) is drawn from the clip's own camera and
+  ignores the projector pose; on a cell with `projector` on, use a fade. The Full show gives `pivot3d` and `nest3d`
+  at least 8 beats whatever the style.
 
 | Control | Range | What it does |
 |---|---|---|
@@ -365,7 +368,3 @@ thumbnail of what is on screen. With a music player MCP: when the next track sta
 a camera MCP: read the room (how many people, how much movement) and let that steer the energy of what you cue.
 
 Lights and visuals stay one instrument this way, and the human still holds GO and the safety controls on both.
-
-- **Morphs and a mapped object.** A morph (any `*3d` kind or `morph_mode`) is drawn from the clip's own camera and
-  ignores the projector pose; on a cell with `projector` on, use a fade. The Full show gives `pivot3d` and `nest3d`
-  at least 8 beats whatever the style.
