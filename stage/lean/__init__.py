@@ -37,6 +37,7 @@ from .gate import (
     CapabilityEntry,
     CapabilityGate,
 )
+from .gl_audit import TARGET_GL_VERSION, audit_gl_context
 from .profile import (
     MODES,
     PRESETS,
