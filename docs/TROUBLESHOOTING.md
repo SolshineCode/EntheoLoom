@@ -74,6 +74,19 @@ A model cell that cannot be drawn stays empty on the output; the panel does not 
   `python tools/make_demo_models.py library/models`. **fog** at 1 hides everything but what is close; lower it to see
   further. A visible seam as you fly means the model's two ends do not match.
 
+## A 3D model does not land on its real object
+
+"Stand at the projector" is on and the picture sits beside the object. See the table at the end of
+[Mapping a 3D object](MAPPING_AN_OBJECT.md). The short list:
+
+- **Nothing changed when you switched it on.** The model has no calibration in this room. The Clip panel says
+  "needs a calibrated object": MAPPING, Object, Start.
+- **Everything is off by the same amount.** The object or the projector moved. Put the object back, or calibrate
+  again (four points are enough once the lens is saved).
+- **The Clip panel says "Not exact now".** Mapping surfaces, a second output window or an effect that moves the
+  picture is in the way. Remove it, or use one full-frame surface.
+- **Right at the corners, wrong between them.** Lens distortion, which this version does not correct.
+
 ## Only one of two clips shows
 
 - **One layer is at 0% opacity.** The two clips are on two layers and one layer's fader is all the way down. Its row is

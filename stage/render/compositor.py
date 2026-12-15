@@ -1233,9 +1233,15 @@ class Compositor:
                 vals = dict(vals, fly=0.0, copies=1, spread=0.0)
             pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
-                                     cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0])
+                                     cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0],
+                                     pose=d.get("pose"))
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
+            if pics.pose is not None:                 # the camera stood at the projector (models.pose_view): the picture
+                tv = dict(tv, x=0.0, y=0.0, scale=1.0, rotate=0.0)     # goes out as drawn, or it misses the object:
+                zc, zf = (0.0, 0.0), 1.0                               # no placement, no transition zoom
+                vals = dict(vals, size=1.0)
+            s(prog, "m_dist", pics.pose if pics.pose is not None else _models.LOOK_DIST)
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)
             s(prog, "mres", (float(tg.size[0]), float(tg.size[1])))
             s(prog, "mbeat", beat)

@@ -65,6 +65,23 @@ body.view-mapping #bottom { display: none; }
 .mrect, .mblend { display: flex; gap: 4px; align-items: flex-end; }
 .mblend-edge { flex: none; width: 50px; align-self: center; }
 .mread { margin: 0; font-size: 12px; }
+.obj-cloud { width: 100%; max-width: 320px; aspect-ratio: 320 / 230; align-self: center; background: #0a0c10; border: 1px solid var(--line); border-radius: 4px; touch-action: none; cursor: grab; }
+.obj-points { display: flex; flex-direction: column; gap: 3px; max-height: 190px; overflow-y: auto; }
+.obj-point { display: flex; gap: 4px; align-items: stretch; }
+.obj-pick { flex: 1; min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 4px; border: 2px solid var(--line); background: var(--panel); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.obj-point.on .obj-pick { border-color: #ffd24a; }
+.obj-err { margin-left: auto; color: var(--dim); }
+.obj-del { min-width: 34px; }
+.obj-warn { margin: 0; font-size: 12px; color: #ffd24a; }
+.obj-warn[hidden], .obj-running[hidden] { display: none; }
+.obj-pose { font-size: 12px; }
+.obj-pose.warn b { color: #ffd24a; }
+.obj-model, .obj-mode { flex: 1; min-width: 0; }
+.obj-hints summary { cursor: pointer; font-size: 12px; color: var(--dim); }
+.obj-photo { width: 100%; border: 1px solid var(--line); border-radius: 4px; cursor: crosshair; }
+.obj-photo[hidden], .obj-scan[hidden] { display: none; }
+.projnote { margin: 4px 0 0; font-size: 12px; }
+.projnote.warn { color: #ffd24a; }
 @media (max-width: 1100px) {
   .map-body { flex-wrap: wrap; }
   .map-side { width: 100%; max-width: none; }

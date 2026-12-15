@@ -50,6 +50,7 @@ three times a second could make a flash the limiter never sees.
 import time
 
 import moderngl
+import numpy as np
 
 from . import coverage as _cov
 from . import outputs as _out
@@ -98,13 +99,34 @@ void main(){
 }
 """
 
-# Whole-window calibration aids, premultiplied, blended over the picture: black-level bars, the white frame, the grid.
+# Whole-window calibration aids, premultiplied, blended over the picture: black-level bars, the white frame, the grid,
+# and the crosshairs of an object calibration (stage.mapping.objects): the show dimmed to 15 % so the real object is
+# seen by the room's light, a thin cross with an open middle and a ring on the selected point, a numbered dot on each
+# other point, a hollow dot where the current fit puts each landmark not used yet. Nothing of it is brighter than
+# CROSS_PEAK (190 / 255, the root program's limit for patterns held on a wall). Its lines are one window pixel wide
+# and soft-edged, so a nudge of a tenth of a pixel shows.
+CROSS_MAX = 32                                  # points, and ghosts, the aid draws
+CROSS_PEAK = 190.0 / 255.0
+CROSS_DIM = 0.85
 AIDS_FS = """
 #version 330
 uniform vec2 fb;
 uniform float gridA, blackA, whiteA;
+uniform float crossA;
+uniform int cross_n, cross_sel, ghost_n;
+uniform vec2 cross_pts[CROSS_MAX];            // window pixels, y up
+uniform vec2 ghost_pts[CROSS_MAX];
 out vec4 f;
+const int DIGITS[10] = int[10](DIGIT_BITS);   // 3 x 5 cells a digit, by rows from the top
 void over(inout vec3 C, inout float A, vec3 c, float a){ C = c * a + C * (1.0 - a); A = a + A * (1.0 - a); }
+float digit(vec2 q, int d){                   // q: pixels from the digit's bottom left; a cell is 2 px
+  ivec2 c = ivec2(floor(q / 2.0));
+  if (q.x < 0.0 || q.y < 0.0 || c.x > 2 || c.y > 4) return 0.0;
+  return float((DIGITS[d] >> (14 - ((4 - c.y) * 3 + c.x))) & 1);
+}
+float arm(float across, float along){         // a line one pixel wide from 6 to 40 px out, soft at its sides and ends
+  return clamp(1.0 - across, 0.0, 1.0) * clamp(along - 5.5, 0.0, 1.0) * clamp(40.5 - along, 0.0, 1.0);
+}
 void main(){
   vec2 p = gl_FragCoord.xy;
   vec3 C = vec3(0.0); float A = 0.0;
@@ -130,9 +152,32 @@ void main(){
     if (border > 0.0) { col = vec3(1.0, 0.80, 0.10); a = 1.0; }
     over(C, A, col, a * gridA);
   }
+  if (crossA > 0.0) {
+    over(C, A, vec3(0.0), CROSS_DIM * crossA);
+    for (int i = 0; i < ghost_n; i++) {
+      float d = length(p - ghost_pts[i]);
+      over(C, A, vec3(0.45, 0.80, 1.0) * CROSS_PEAK, clamp(1.5 - abs(d - 5.0), 0.0, 1.0) * crossA);
+    }
+    for (int i = 0; i < cross_n; i++) {
+      vec2 q = p - cross_pts[i];
+      if (i == cross_sel) {
+        vec2 a = abs(q);
+        float m = max(max(arm(a.x, a.y), arm(a.y, a.x)), clamp(1.0 - abs(length(q) - 14.0), 0.0, 1.0));
+        over(C, A, vec3(CROSS_PEAK), m * crossA);
+      } else {
+        float m = clamp(3.5 - length(q), 0.0, 1.0);
+        int n = i + 1;
+        vec2 t = q - vec2(6.0, 8.0);
+        if (n >= 10) { m = max(m, digit(t, n / 10)); t.x -= 8.0; }
+        m = max(m, digit(t, n - (n / 10) * 10));
+        over(C, A, vec3(1.0, 0.80, 0.25) * CROSS_PEAK, m * crossA);
+      }
+    }
+  }
   f = vec4(C, A);                            // over() keeps C premultiplied already
 }
-"""
+""".replace("CROSS_MAX", str(CROSS_MAX)).replace("CROSS_PEAK", repr(round(CROSS_PEAK, 6))).replace(
+    "CROSS_DIM", repr(CROSS_DIM)).replace("DIGIT_BITS", "31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695")
 
 
 def blend_uniforms(o, fw, fh):
@@ -217,6 +262,7 @@ class OutputView:
         self.t = 0.0
         self._full = None                                  # (size, SurfaceSet): the implicit full-frame surface
         self._wrapped = None                               # an external texture this view made (for_window)
+        self._cross = None                                 # the crosshair aid's last points (kept while it fades out)
         self.last = dict(mode="direct", surfaces=0)
 
     @classmethod
@@ -238,7 +284,7 @@ class OutputView:
         dt = float(dt) if dt is not None else 1.0 / 60.0
         self.t += dt
         o = self.output()
-        levels = self.aids.step(dt, self.store.aids)
+        levels = self.aids.step(dt, self._switches())
         if fw <= 0 or fh <= 0:
             return "skip"
         sset = o.set
@@ -264,6 +310,17 @@ class OutputView:
         self._wrapped = None                               # never released here: the GL texture is the owner's
 
     # ------------------------------------------------------------------ parts
+    def _switches(self):
+        """The store's aid switches, and `cross`: an object calibration is running on the output this view shows (and
+        the show is not blacked out: dark means dark). Its points are kept for the fade out."""
+        store = self.store
+        cal = getattr(store, "objcal", None)
+        aid = cal.aid() if cal is not None else None
+        mine = aid is not None and aid["output"] == (store.active if self.index is None else self.index)
+        if mine:
+            self._cross = aid
+        return dict(store.aids, cross=mine and not getattr(store, "dark", False))
+
     def _draw_set(self, o):
         return o.set if o.set.surfaces else self._full_set(o.size)
 
@@ -339,7 +396,8 @@ class OutputView:
         self.blend_vao.render(moderngl.TRIANGLES, vertices=3)
 
     def _aids(self, target, fw, fh, levels, sset):
-        if levels["grid"] > 0.0 or levels["black"] > 0.0 or levels["white"] > 0.0:
+        cross = levels.get("cross", 0.0) if self._cross is not None else 0.0
+        if levels["grid"] > 0.0 or levels["black"] > 0.0 or levels["white"] > 0.0 or cross > 0.0:
             p = self.aids_prog
             target.use()
             self.ctx.viewport = (0, 0, fw, fh)
@@ -347,6 +405,9 @@ class OutputView:
             p["gridA"].value = float(levels["grid"])
             p["blackA"].value = float(levels["black"])
             p["whiteA"].value = float(levels["white"])
+            p["crossA"].value = float(cross)
+            if cross > 0.0:
+                self._cross_uniforms(p, fw, fh)
             self.ctx.enable(moderngl.BLEND)
             self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
             try:
@@ -356,6 +417,24 @@ class OutputView:
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
         if levels["outline"] > 0.0 and sset.surfaces:
             self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
+
+
+    def _cross_uniforms(self, p, fw, fh):
+        """The crosshair aid's points, from the session's output pixels (y down) to this window's (y up)."""
+        aid = self._cross
+        ow, oh = aid["size"]
+        kx, ky = fw / float(ow), fh / float(oh)
+
+        def pack(pts):
+            a = np.zeros((CROSS_MAX, 2), "f4")
+            for i, (x, y) in enumerate(pts[:CROSS_MAX]):
+                a[i] = (x * kx, fh - y * ky)
+            return a.tobytes()
+        p["cross_n"].value = min(len(aid["points"]), CROSS_MAX)
+        p["cross_sel"].value = -1 if aid["selected"] is None else int(aid["selected"])
+        p["ghost_n"].value = min(len(aid["ghosts"]), CROSS_MAX)
+        p["cross_pts"].write(pack(aid["points"]))
+        p["ghost_pts"].write(pack(aid["ghosts"]))
 
 
 class _Waiting(Exception):
@@ -390,7 +469,7 @@ class MappingOutput(OutputView):
         self.t += dt
         store = self.store
         o = store.output()
-        levels = self.aids.step(dt, store.aids)
+        levels = self.aids.step(dt, self._switches())
         sset = o.set
         blend_on = _out.blend_active(o.blend)
         now = self._now()

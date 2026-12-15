@@ -1,0 +1,132 @@
+# Mapping a 3D object
+
+Putting a 3D model's picture exactly onto the real thing it was made from: a box, a plaster cast, a 3D print. Stage
+works out where the projector stands relative to the object, then draws the model from that very spot, so every edge
+of the picture lands on the matching edge of the object.
+
+**What has and has not been tried.** Everything on this page was built and tested against a simulated projector and
+a simulated camera. It has **not yet been tried on a real projector**. The numbers below come from the simulation;
+the first real session will show how well they hold. Each claim says which it is.
+
+## What you need
+
+- A rigid object that will not move, and a 3D model (`.glb`) with the same proportions. Size and units do not
+  matter. Only the shape must match.
+- A matte, light-coloured surface. Dark, glossy or bronze objects return little light. (Not tested on a projector.)
+- Something dark behind the object. A white wall behind it shows the projector's grey "black" rectangle.
+- A room that is dim but not dark while you calibrate, so you can still see the object itself.
+
+In the projector's own menu, switch **keystone, auto keystone and digital zoom off**, and set the aspect to native.
+These bend the picture after Stage has drawn it. Mark the zoom ring's place with a pencil. Put the projector where
+it will stay.
+
+## First night: a box
+
+A box comes first because its shape is certain: you can measure it.
+
+1. Pick a cardboard or wooden box, 20 to 50 cm a side. Measure width, height and depth to the millimetre.
+2. Make its model:
+
+   ```
+   python tools/make_box_model.py 300 200 150 library/models
+   ```
+
+   This writes `box_300x200x150.glb` (sides in millimetres: width, height, depth).
+3. **Mark the centre of each face** on the real box with two pencil diagonals. In the simulation, seven corners
+   alone were not enough for the accuracy wanted; the seven corners plus the three face centres the projector sees
+   were. (Measured: with one pixel of placing error, 2.1 px typical error from 7 corners, 1.6 px from 10 points.)
+4. Stand the box 1.5 to 2.5 m from the lens, turned so the projector sees three faces, one corner towards it.
+5. Start Stage on the projector. In the panel press **MAPPING**, and find the **Object** card on the right.
+6. Choose the box under **Model** and press **Start**. The show dims and crosshairs can now appear on the projector.
+7. For each point: tap a ringed dot on the little model in the card (drag to turn it). A crosshair appears on the
+   projector. **Look at the real box, not the screen**, and walk the crosshair onto the same corner or face centre:
+   - tap on the big picture of the projector for the rough place,
+   - arrow keys move one pixel, **Shift** ten, **Ctrl** a tenth,
+   - **Tab** goes to the next point.
+8. From the sixth point on, each new crosshair starts where Stage expects the point. If it starts far off, an
+   earlier point is on the wrong corner.
+9. Read the numbers under the list (see below), then press **Accept**.
+10. Put the box model in a grid cell. In the Clip panel, under 3D MODEL, switch **Stand at the projector** on. Set
+    `speed` to 0, `fill` to 0, `edges` to 1 and launch it: the lines should sit on the box's edges.
+
+After **Accept**, do not touch the projector or the object. One centimetre at two metres is about five pixels.
+Draw a pencil outline round the object's base so you can put it back.
+
+## Reading the numbers
+
+The card says how far each point lands from where you put it when the fit is made **without** that point. That is
+the honest number: a fit always agrees with the points it was made from.
+
+| Each point lands | At 2 m that is about | Meaning |
+|---|---|---|
+| 1.5 px off or less, worst 3 px | 3 mm, worst 6.5 mm | Edge lines sit on the edges |
+| up to 4 px off | up to 9 mm | Fine for skins and glow. Edge lines sit visibly beside the edges: redo the worst point |
+| more than 4 px off | over 9 mm | Something is wrong: find it before going on |
+
+The millimetre figures assume a short-throw lens (one pixel is about 2.2 mm at 2 m) and are not measured. For a
+box made with `make_box_model.py` the card works the millimetres out itself from the box's name.
+
+## A second object, and one face only
+
+Accepting the first object also saves **this projector's lens**. A later object then needs only **four points**,
+and they may all be on one face.
+
+- The lens is only kept when the points pin it down. Points that are nearly flat give a pose that fits them but a
+  lens that is a guess; the card says so and does not keep it. (Simulated: a kept box lens put a second object's
+  corners 2 to 3 px off; a lens from nearly flat points 4 to 5 px off, sometimes 17.)
+- Four points on one flat face can sometimes be read two ways, tilted towards you or away. When both readings fit
+  about equally the card says **"this face can be read two ways"**: add a point on another face. (Simulated: 3 of
+  300 tries still picked the wrong reading, and all 3 showed the warning.)
+- If you moved the zoom ring or changed projector, press **Forget the lens** and start with six points again.
+
+## Taking the points from a camera scan
+
+Walking ten crosshairs by hand takes a while. A stripe scan gives each point a starting place from a tap in a photo.
+
+**Flashing stripes.** The scan fills the whole projector picture with black and white stripes that change about
+twice a second, for under a minute. They flash. Make sure nobody who is photosensitive (sensitive to flashing light
+or to stripes) is watching, and say so in the room before you start.
+
+1. Close Stage, or keep it off the projector: the scan needs the projector to itself.
+2. Put a webcam on a stand, off to one side, seeing the whole object. Darken the room. Nothing may move.
+3. Run the scan and prepare it (the capture opens the camera, video only, for under a minute):
+
+   ```
+   python tools/room_scan.py capture stage_state/objscan --monitor 1
+   python tools/room_scan.py points stage_state/objscan
+   ```
+
+4. Start Stage again. In the Object card press **Start**, then **Use a scan**. The photo appears.
+5. Tap a point on the model, then tap the same spot in the photo. The crosshair is placed for you.
+6. Finish each point with the arrow keys, looking at the real object.
+
+A scan point is good to about two pixels, and worst right at the object's edges, where a camera pixel sees half
+object and half background. Stage refuses a tap that falls on such an edge: tap a little inside the object. The scan
+has been run only on a simulated room, never on a real one.
+
+## If it goes wrong
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| "Add 6 more points" | No lens is saved yet | The first object needs six points on more than one face |
+| "The points are on one face" | All points share a plane and no lens is saved | Add points on another face |
+| A point "would be behind the projector" | A point is on the wrong spot, or the picture is mirrored | Check each point. For rear projection or a mirror setting, switch the mirroring off |
+| "Keystone seems to be on" | The projector bends the picture itself | Switch keystone and digital zoom off in the projector's menu, then calibrate again |
+| "The lens seems to have changed" | The zoom ring moved, or another projector | Nothing to do: Stage found the lens again. Check the numbers |
+| "This face can be read two ways" | Four points on one flat face | Add a point on another face |
+| Lines right at the corners, bowing away between them | Lens distortion | Not corrected in this version. Photograph it and report it |
+| Lines beside the edges everywhere | The object or projector moved, or the model's proportions are wrong | Put the object back on its outline; measure the box again |
+| "Not exact now" in the card or Clip panel | Mapping surfaces, a different window shape or a second output window move the picture | Use no surfaces, or one full-frame surface; one output window |
+| The model file "changed since it was calibrated" | The `.glb` was replaced by another shape | Calibrate that model again |
+
+Effects that move the picture (mirror, kaleidoscope, zoom, trails and the like) take a calibrated model off its
+object. The Clip panel warns when one is on. Colour effects are fine.
+
+The projector cannot light what it cannot see. Sides facing away from it stay dark, and someone standing elsewhere
+sees those unlit sides. That is physics, not a setting.
+
+## For AI agents
+
+An agent can see which objects are calibrated and can switch **Stand at the projector** like any clip control. It
+may calibrate only when you start the MCP server with the mapping grant (`--allow-mapping`, or `!mapping`). See
+[AGENTS.md](AGENTS.md).

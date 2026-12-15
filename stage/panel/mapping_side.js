@@ -4,6 +4,7 @@
 import { h, btn, dragState, clamp } from './ui.js';
 import { sender, newGesture } from './api.js';
 import { M, out, surfaces, selected, selId, select, surf, limits, rgb, round } from './mapping_state.js';
+import { objectCard, paintObject } from './mapping_object.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
 const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned' };
@@ -230,8 +231,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), aidsCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), aidsCard(), objectCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintAids(); paintBlend();
+  paintList(); paintSelected(); paintAids(); paintObject(); paintBlend();
 }

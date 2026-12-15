@@ -175,6 +175,8 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
+        #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -822,6 +824,10 @@ class Transport:
                 at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
                 fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
+            if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
+                pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
+                if pose is not None:                        # the draw carries the pose, as it carries a scene
+                    out[-1]["pose"] = pose
         return out
 
     @staticmethod
