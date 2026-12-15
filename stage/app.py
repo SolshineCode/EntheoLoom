@@ -1166,13 +1166,15 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
 def _attach_local_model(engine, args, warn):
     """The co-pilot's local model (stage.localmodel). Nothing is asked, loaded or downloaded until the operator chooses
     "From: Local model" in the co-pilot; a problem here never stops the show."""
+    if not hasattr(engine, "attach_local_model"):
+        return
     try:
         from . import audio as _audio
         from . import localmodel as _lm
         engine.audio_glitches_fn = _audio.discontinuities
         engine.attach_local_model(_lm.LocalPicker(model=getattr(args, "local_model", None) or _lm.DEFAULT_MODEL))
     except Exception as ex:
-        warn(f"local model: {type(ex).__name__}: {ex}")
+        warn("local model", ex)
 
 
 def main(argv=None):

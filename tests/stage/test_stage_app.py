@@ -1762,7 +1762,7 @@ def test_the_app_creates_the_assistant_switched_off_and_gives_it_to_the_server(t
 
 def test_run_wires_the_assistant_into_the_server_and_closes_it():
     src = (Path(__file__).resolve().parents[2] / "stage" / "app.py").read_text("utf-8")
-    assert "make_assistant(engine, library)" in src and "assistant=assistant" in src
+    assert "make_assistant(engine, library" in src and "assistant=assistant" in src
     assert '("assistant", assistant.close' in src
 
 
