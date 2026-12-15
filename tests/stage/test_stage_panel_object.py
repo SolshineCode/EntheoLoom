@@ -122,7 +122,7 @@ def test_browser_object_card_from_start_to_accept(browser, fresh):
     assert tw(lambda: objcal(mock, "accept", n2))
     assert wait_for(lambda: session(mock) is None and BOX in mock.mapping.output().set.extra["objects"])
     page.wait_for_function("document.querySelector('.obj-saved').textContent.includes('lattice')", timeout=8000)
-    assert page.locator(".map-svg .obj-cross").count() == 0
+    page.wait_for_function("document.querySelectorAll('.map-svg .obj-cross').length === 0", timeout=8000)
     # forgetting asks twice
     n3 = len(mock.log)
     forget = card.get_by_role("button", name="Forget this object")
