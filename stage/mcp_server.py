@@ -25,6 +25,11 @@ Safety, in one place (`Hub.prepare`):
   * a per-stage rate limit (commands per minute);
   * every failure is a tool error with a plain reason, never a crash of the server.
 
+The Stage's session log (stage/obs.py) records what an agent does. This server says who it is with every command (the
+`X-Agent-Info` header: this server's name and version, the tool, the stage, and the name the MCP client gave when it
+connected, or null) and reports the commands it refuses by itself to `POST /api/obs/event`, so a refusal is in the
+log too. No tool reads, switches or deletes the log: that belongs to the human.
+
 These limits bind what goes through this server. The server holds the panel token, so an agent that can also run
 shell commands or read files on the same computer could reach the panel directly (see docs/AGENTS.md).
 
@@ -50,6 +55,7 @@ from pathlib import Path
 from . import assistant as _as
 from . import showpilot as _sp
 
+SERVER_NAME, VERSION = "entheoloom-stage", "1"   # what this server calls itself in the Stage's session log
 PER_MINUTE = 120                       # commands per minute per stage (the assistant's own budget)
 HTTP_TIMEOUT_S = 3.0
 SETTLE_S = 0.6                         # how long a tool waits to see its commands land before answering
@@ -58,7 +64,7 @@ HTTP_TOKEN_ENV = "ENTHEOLOOM_MCP_TOKEN"   # the bearer token of --http (not a pa
 HTTP_TOKEN_MIN = 16
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 SPOUT_PREFIX = "live:spout:"              # the only live sources an agent may use without the camera grant
-GRANTS = ("live", "safety", "camera")
+GRANTS = ("live", "safety", "camera", "mapping")
 RUN_FILE = "entheoloom.run.json"
 DARK = 0.001                           # master at or below this is "dark" (stage.safety.DARK)
 LOOK_WHICH = ("output", "preview", "both")
@@ -85,14 +91,21 @@ INSTRUCTIONS = (
 
 
 class StageError(Exception):
-    """A refusal or failure meant for the agent, as a tool error."""
+    """A refusal or failure meant for the agent, as a tool error. `category` says what kind of refusal it is, for the
+    Stage's session log: "invalid" (the command itself is not allowed or malformed), "permission" (this stage does not
+    let agents do it: PREVIEW-only, no camera), "safety", "rate_limit"."""
+
+    def __init__(self, *a, category=None):
+        super().__init__(*a)
+        self.category = category
 
 
 # ------------------------------------------------------------------------------------------------ configuration
 class Stage:
     """One Stage instance: where it is, its panel token and what an agent may do on it."""
 
-    def __init__(self, name, url, token="", allow_live=False, allow_safety=False, per_minute=PER_MINUTE, allow_camera=False):
+    def __init__(self, name, url, token="", allow_live=False, allow_safety=False, per_minute=PER_MINUTE, allow_camera=False,
+                 allow_mapping=False):
         name = str(name).strip()
         if not re.fullmatch(r"[A-Za-z0-9_.\- ]{1,40}", name):
             raise ValueError(f"stage name {name[:40]!r}: use letters, digits, space, _ . - (at most 40)")
@@ -101,6 +114,7 @@ class Stage:
             raise ValueError(f"stage {name}: url must look like http://host:port, got {url[:80]!r}")
         self.name, self.url, self.token = name, url, str(token or "")
         self.allow_live, self.allow_safety, self.allow_camera = bool(allow_live), bool(allow_safety), bool(allow_camera)
+        self.allow_mapping = bool(allow_mapping)     # `objcal` only: calibrating a real object. Never `surf`
         self.per_minute = int(per_minute)
         self._sent = collections.deque()
         self._lock = threading.Lock()
@@ -109,15 +123,15 @@ class Stage:
 
     def public(self):
         return dict(name=self.name, url=self.url, allow_live=self.allow_live, allow_safety=self.allow_safety,
-                    allow_camera=self.allow_camera, per_minute=self.per_minute)
+                    allow_camera=self.allow_camera, allow_mapping=self.allow_mapping, per_minute=self.per_minute)
 
     def rights(self):
         return (("live+preview" if self.allow_live else "preview only") + (", safety" if self.allow_safety else "")
-                + (", cameras" if self.allow_camera else ""))
+                + (", cameras" if self.allow_camera else "") + (", object calibration (mapping)" if self.allow_mapping else ""))
 
 
 def parse_stage_spec(spec):
-    """`name=http://host:port#token` (token optional). Flags may follow the token: `#token!live!safety!camera`."""
+    """`name=http://host:port#token` (token optional). Flags may follow the token: `#token!live!safety!camera!mapping`."""
     if "=" not in spec:
         raise ValueError(f"--stage {spec[:60]!r}: expected name=url#token")
     name, rest = spec.split("=", 1)
@@ -126,8 +140,9 @@ def parse_stage_spec(spec):
     flags = {p.strip().lower() for p in parts[1:]}
     unknown = flags - set(GRANTS)
     if unknown:
-        raise ValueError(f"--stage {name}: unknown flag(s) {', '.join(sorted(unknown))} (use !live, !safety and !camera)")
-    return Stage(name, url, parts[0], allow_live="live" in flags, allow_safety="safety" in flags, allow_camera="camera" in flags)
+        raise ValueError(f"--stage {name}: unknown flag(s) {', '.join(sorted(unknown))} (use !live, !safety, !camera and !mapping)")
+    return Stage(name, url, parts[0], allow_live="live" in flags, allow_safety="safety" in flags, allow_camera="camera" in flags,
+                 allow_mapping="mapping" in flags)
 
 
 def discover_local(state_dir, token, name="local"):
@@ -198,6 +213,47 @@ class Hub:
         self._manual = None
         self._timers = []
         self._late, self._late_lock = [], threading.Lock()          # staggered sends that failed, told with the next answer
+        self._who = threading.local()                                # the tool being run and the MCP client that asked, per thread
+
+    # ---- who is asking (for the Stage's session log)
+    def caller(self, tool=None, client=None):
+        """Remember, for this thread, the tool being run and / or the MCP client that called it ({name, version} as it
+        named itself when it connected). What is not given stays as it was."""
+        if tool is not None:
+            self._who.tool = str(tool)[:60]
+        if client is not None:                                       # False: a client that gave no name
+            self._who.client = client if isinstance(client, dict) else None
+
+    def _info(self, s):
+        return dict(server=SERVER_NAME, version=VERSION, tool=getattr(self._who, "tool", None), stage=s.name,
+                    client=getattr(self._who, "client", None))
+
+    def _refused(self, s, reason, commands=(), target=None, category=None):
+        """Tell the stage's session log about a refusal this server made by itself (the command never reaches the
+        stage otherwise), with its kind. Small: long texts are cut and at most about 2 KB of commands go along. Best
+        effort: a stage that cannot take it changes nothing for the agent."""
+        try:
+            def short(v, depth=0):
+                if isinstance(v, str):
+                    return v if len(v) <= 200 else v[:200] + "..."
+                if isinstance(v, dict) and depth < 4:
+                    return {str(k)[:60]: short(x, depth + 1) for k, x in list(v.items())[:32]}
+                if isinstance(v, (list, tuple)) and depth < 4:
+                    return [short(x, depth + 1) for x in list(v)[:16]]
+                return v if isinstance(v, (int, float, bool)) or v is None else str(v)[:60]
+            cmds, used = [], 0
+            for c in list(commands)[:64]:
+                c = short(c) if isinstance(c, dict) else None
+                size = len(json.dumps(c, default=str)) if c is not None else 0
+                if c is None or used + size > 2048 or len(cmds) >= 16:
+                    continue
+                cmds.append(c)
+                used += size
+            cat = category or getattr(reason, "category", None) or "other"
+            self._http(s, "/api/obs/event", dict(kind="refused", tool=getattr(self._who, "tool", None), reason=str(reason)[:400],
+                                                 category=cat, target=target, commands=cmds))
+        except Exception:
+            pass
 
     # ---- plumbing
     def stage(self, name=None):
@@ -226,7 +282,8 @@ class Hub:
     def _http(self, s, path, body=None, raw=False):
         req = urllib.request.Request(s.url + path, method="GET" if body is None else "POST",
                                      data=None if body is None else json.dumps(body).encode("utf-8"),
-                                     headers={"X-Token": s.token, "Content-Type": "application/json", "X-Agent": "mcp"})
+                                     headers={"X-Token": s.token, "Content-Type": "application/json", "X-Agent": "mcp",
+                                              "X-Agent-Info": json.dumps(self._info(s))})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
                 data = r.read()
@@ -284,8 +341,10 @@ class Hub:
             return []
         left = self._budget(s)
         if left < len(cmds):
-            raise StageError(f"rate limit on stage {s.name}: at most {s.per_minute} commands per minute "
-                             f"({max(0, left)} left now); slow down and try again shortly")
+            why = (f"rate limit on stage {s.name}: at most {s.per_minute} commands per minute "
+                   f"({max(0, left)} left now); slow down and try again shortly")
+            self._refused(s, why, cmds, category="rate_limit")
+            raise StageError(why, category="rate_limit")
         d = self._http(s, "/api/cmd", cmds)
         t = self._now()
         with s._lock:
@@ -296,15 +355,27 @@ class Hub:
     # ---- the co-pilot rule
     def prepare(self, s, raw, target="next", live=None):
         """One command, checked and made ready for stage `s`: the assistant's validators, the source and camera screen,
-        then the LIVE / NEXT rule. Returns the command to send or raises StageError."""
+        then the LIVE / NEXT rule. Returns the command to send or raises StageError. A refusal is also reported to the
+        stage's session log."""
+        try:
+            return self._prepare(s, raw, target, live)
+        except StageError as ex:
+            if ex.category is None:                              # past the validators: this stage does not let agents do it
+                ex.category = "permission"
+            self._refused(s, ex, [raw], target)
+            raise
+
+    def _prepare(self, s, raw, target="next", live=None):
         if not isinstance(raw, dict):
-            raise StageError("a command must be an object like {\"cmd\": \"cue_cell\", ...}")
+            raise StageError("a command must be an object like {\"cmd\": \"cue_cell\", ...}", category="invalid")
         if target not in _as.TARGETS:
-            raise StageError("target must be next or live")
+            raise StageError("target must be next or live", category="invalid")
+        if raw.get("cmd") == "objcal":
+            return self._objcal(s, raw)
         try:
             c = _as.check_command(raw)
         except _as._Bad as ex:
-            raise StageError(f"{str(raw.get('cmd'))[:32]}: {ex}") from None
+            raise StageError(f"{str(raw.get('cmd'))[:32]}: {ex}", category="invalid") from None
         name = c["cmd"]
         if name in ("showpilot", "autopilot") and c.get("on") is False:
             return dict(cmd=name, on=False)                              # handing back control is always allowed, and nothing rides along
@@ -334,6 +405,23 @@ class Hub:
                                    "there is no NEXT copy of it and the edit would change the show at once")
         c["adjust"] = "next"
         return c
+
+    @staticmethod
+    def _objcal(s, raw):
+        """`objcal` (calibrating a real object: stage.mapping.objects) is the one mapping command an agent may send,
+        and only on a stage with the mapping grant: its crosshairs show on the projector at once and `accept` rewrites
+        the venue's mapping. Validated by the store's own validator; there is no NEXT for it."""
+        if not s.allow_mapping:
+            raise StageError(f"refused on stage {s.name}: calibrating an object puts crosshairs on the projector at once and "
+                             "rewrites the venue's mapping, so it belongs to the operator (the Mapping view's Object card). "
+                             "An agent may do it only on a stage started with the mapping grant (!mapping or --allow-mapping).")
+        try:
+            from .mapping.objects import validate_cmd
+            return validate_cmd(raw)
+        except ImportError:
+            raise StageError("objcal: this MCP server runs without numpy, which checking a calibration command needs", category="other") from None
+        except ValueError as ex:
+            raise StageError(f"objcal: {ex}", category="invalid") from None
 
     @staticmethod
     def _cell_of(c):
@@ -694,21 +782,25 @@ class Hub:
         return raws
 
     def tool_cue(self, stage=None, column=0, layer=None, deck=None, only=False, clip_id=None):
+        self.caller(tool="stage_cue")
         s = self.stage(stage)
         text, failed = self.run(s, self._cue_cmds(s, column, layer, deck, only, clip_id))
         return self._finish(text + "\nIt is in the PREVIEW; nothing on the output moved. GO launches it.", failed)
 
     def tool_go(self, stage=None, unit="bar"):
+        self.caller(tool="stage_go")
         s = self.stage(stage)
         text, failed = self.run(s, [dict(cmd="go", unit=unit)])
         return self._finish(text, failed)
 
     def tool_set(self, stage=None, path="", value=0.0, target="next"):
+        self.caller(tool="stage_set")
         s = self.stage(stage)
         text, failed = self.run(s, [dict(cmd="set", path=path, value=value)], target)
         return self._finish(text, failed)
 
     def tool_command(self, stage=None, commands=(), target="next"):
+        self.caller(tool="stage_command")
         s = self.stage(stage)
         if not isinstance(commands, (list, tuple)) or not 1 <= len(commands) <= _as.COMMANDS_MAX:
             raise StageError(f"commands must be a list of 1 to {_as.COMMANDS_MAX} command objects")
@@ -716,6 +808,7 @@ class Hub:
         return self._finish(text, failed)
 
     def tool_showpilot(self, stage=None, action="start", style=None, scene_bars=None):
+        self.caller(tool="stage_showpilot")
         s = self.stage(stage)
         if action not in ("start", "stop", "style"):
             raise StageError("action must be start, stop or style")
@@ -730,12 +823,15 @@ class Hub:
         return self._finish(text, failed)
 
     def tool_safety(self, stage=None, action="blackout_on"):
+        self.caller(tool="stage_safety")
         s = self.stage(stage)
         if action not in SAFETY_ACTIONS:
             raise StageError("action must be one of " + ", ".join(SAFETY_ACTIONS))
         if not s.allow_safety:
-            raise StageError(f"refused on stage {s.name}: blackout and freeze belong to the human. Restart the server "
-                             "with the stage's safety flag to allow it.")
+            why = (f"refused on stage {s.name}: blackout and freeze belong to the human. Restart the server "
+                   "with the stage's safety flag to allow it.")
+            self._refused(s, why, [dict(action=action)], category="safety")
+            raise StageError(why, category="safety")
         what, op = action.split("_")
         text, failed = self.run(s, [], extra=[dict(cmd="blackout" if what == "blackout" else "freeze", op=op)])
         return self._finish(text, failed)
@@ -743,6 +839,7 @@ class Hub:
     def tool_broadcast(self, targets=("all",), action="cue", column=None, layer=None, deck=None, only=False,
                        unit="bar", path=None, value=None, target="next", commands=None, look_id=None, to=None,
                        stagger_beats=0.0, spread=0.0, mirror=False):
+        self.caller(tool="stage_broadcast")
         stages = self.resolve(list(targets or ["all"]))
         if action not in ("cue", "go", "set", "look", "command"):
             raise StageError("action must be cue, go, set, look or command")
@@ -774,6 +871,7 @@ class Hub:
                     raws = list(commands)
                 cmds = [self.prepare(s, r, target, live) for r in raws]
                 if self._budget(s) < len(cmds):
+                    self._refused(s, f"rate limit: at most {s.per_minute} commands per minute", cmds, target, category="rate_limit")
                     raise StageError(f"rate limit: at most {s.per_minute} commands per minute; try again shortly")
             except StageError as ex:
                 plans.append((s, None, str(ex)))
@@ -789,7 +887,7 @@ class Hub:
         lines = []
         for s, cmds, delay in plans:
             if delay:
-                t = threading.Timer(delay, self._send_later, args=(s, cmds))
+                t = threading.Timer(delay, self._send_later, args=(s, cmds, self._info(s)))
                 t.daemon = True
                 t.start()
                 self._timers.append(t)
@@ -812,7 +910,9 @@ class Hub:
             raise StageError(self._late_note(text + "\nNot every stage got it: the stages before the failure keep the change."))
         return self._late_note(text)
 
-    def _send_later(self, s, cmds):
+    def _send_later(self, s, cmds, who=None):
+        if who:                                                   # a timer thread: the tool and the client come along
+            self.caller(tool=who.get("tool"), client=who.get("client"))
         try:
             self._send(s, cmds)
         except StageError as ex:
@@ -843,6 +943,30 @@ def _brief_cmd(c):
 
 
 # ------------------------------------------------------------------------------------------------ the MCP server
+def _context_type():
+    """The SDK's Context class (a tool that names it as a parameter's type is handed the request's context)."""
+    try:
+        from mcp.server.mcpserver import Context
+        return Context
+    except ImportError:
+        from mcp.server.fastmcp import Context
+        return Context
+
+
+def client_of(ctx):
+    """{name, version} the MCP client gave when it connected, or None (no context, an SDK that does not keep it, a client
+    that gave none). The name is the client's own word for itself."""
+    try:
+        p = ctx.session.client_params
+        info = getattr(p, "client_info", None) or getattr(p, "clientInfo", None)
+        name = getattr(info, "name", None)
+        if not isinstance(name, str) or not name:
+            return None
+        return dict(name=name[:80], version=str(getattr(info, "version", "") or "")[:40])
+    except Exception:
+        return None
+
+
 def _sdk():
     """(ServerClass, Image, ToolError) from the installed MCP SDK: version 2 (MCPServer) or 1 (FastMCP)."""
     try:
@@ -866,10 +990,13 @@ def build_server(hub, name="entheoloom-stage"):
     from pydantic import Field
 
     Server, Image, ToolError = _sdk()
+    Ctx = _context_type()
     server = Server(name, instructions=INSTRUCTIONS)
 
-    def guard(fn, *a, **k):
+    def guard(fn, *a, ctx=None, **k):
         try:
+            if ctx is not None:                      # for the Stage's session log: which client is asking
+                hub.caller(client=client_of(ctx) or False)
             return fn(*a, **k)
         except StageError as ex:
             raise ToolError(str(ex)) from None
@@ -927,51 +1054,51 @@ def build_server(hub, name="entheoloom-stage"):
                   layer: Annotated[Optional[int], Field(ge=0, description="Layer (row), from 0. Omit to cue the whole column.")] = None,
                   deck: Annotated[Optional[int], Field(ge=0, description="Deck (grid page); default the one shown.")] = None,
                   only: Annotated[bool, Field(description="Cue only this cell: other layers stop on GO.")] = False,
-                  clip_id: Annotated[Optional[str], Field(description="First put this library clip (or a 3D model, model:<name>) into the cell (needs layer).")] = None):
+                  clip_id: Annotated[Optional[str], Field(description="First put this library clip (or a 3D model, model:<name>) into the cell (needs layer).")] = None, ctx: Ctx = None):
         """Cue a cell, a whole column, or only one cell into the PREVIEW. Never changes the output: the human (or
         stage_go on a live-allowed stage) launches it. The usual co-pilot move. clip_id changes the grid at once, so unless
         the cell is empty it needs a live-allowed stage."""
-        return guard(hub.tool_cue, stage, column, layer, deck, only, clip_id)
+        return guard(hub.tool_cue, stage, column, layer, deck, only, clip_id, ctx=ctx)
 
     @server.tool()
-    def stage_go(stage: StageName = None, unit: Unit = "bar"):
+    def stage_go(stage: StageName = None, unit: Unit = "bar", ctx: Ctx = None):
         """GO: launch what is cued (and the NEXT edits) on the next unit boundary. Live: only on a stage started with
         the live flag; otherwise ask the human to press GO."""
-        return guard(hub.tool_go, stage, unit)
+        return guard(hub.tool_go, stage, unit, ctx=ctx)
 
     @server.tool()
     def stage_set(path: Annotated[str, Field(description="Control path, e.g. layer/0/opacity or clip/0/1/2/speed (see stage_controls).")],
                   value: Annotated[float, Field(description="New base value (within the control's range; 0/1 for switches).")],
-                  stage: StageName = None, target: Target = "next"):
+                  stage: StageName = None, target: Target = "next", ctx: Ctx = None):
         """Set one control's base value. Goes to NEXT (the preview) by default; target live needs a live-allowed stage.
         comp/master is never allowed (use stage_safety)."""
-        return guard(hub.tool_set, stage, path, value, target)
+        return guard(hub.tool_set, stage, path, value, target, ctx=ctx)
 
     @server.tool()
     def stage_command(commands: Annotated[List[dict], Field(description="Command objects, e.g. [{\"cmd\": \"fx_add\", \"target\": \"layer/0\", \"type\": \"kaleidoscope\"}]. See stage_controls section=commands.")],
-                      stage: StageName = None, target: Target = "next"):
+                      stage: StageName = None, target: Target = "next", ctx: Ctx = None):
         """Send allowlisted Stage commands (effects, drivers, clips into cells, looks, layer settings). Checked by the
         same validators as the built-in assistant; edits go to NEXT unless target is live on a live-allowed stage.
         A clip that is not playing has no NEXT copy: filling, clearing or editing such a cell changes the show at once
         and needs a live-allowed stage, as do cancel, undo and deck changes. Cameras need the stage's camera flag.
         Show files, settings, recording, mapping, OSC, blackout and master are never accepted."""
-        return guard(hub.tool_command, stage, commands, target)
+        return guard(hub.tool_command, stage, commands, target, ctx=ctx)
 
     @server.tool()
     def stage_showpilot(action: Annotated[Literal["start", "stop", "style"], Field(description="start or stop the Full show, or change its style.")],
                         stage: StageName = None,
                         style: Annotated[Optional[Literal[tuple(_sp.STYLES)]], Field(description="calm, flow or peak.")] = None,
-                        scene_bars: Annotated[Optional[int], Field(description="Bars per scene (the engine checks the allowed values).")] = None):
+                        scene_bars: Annotated[Optional[int], Field(description="Bars per scene (the engine checks the allowed values).")] = None, ctx: Ctx = None):
         """The Full show plays the whole set by itself, following the music. Starting it or changing its style needs a
         live-allowed stage; stopping it (handing control back) is always allowed."""
-        return guard(hub.tool_showpilot, stage, action, style, scene_bars)
+        return guard(hub.tool_showpilot, stage, action, style, scene_bars, ctx=ctx)
 
     @server.tool()
     def stage_safety(action: Annotated[Literal[SAFETY_ACTIONS], Field(description="blackout_on, blackout_off, freeze_on or freeze_off.")],
-                     stage: StageName = None):
+                     stage: StageName = None, ctx: Ctx = None):
         """BLACKOUT or FREEZE the output. Belongs to the human: refused unless the stage was started with the safety
         flag. Never use it for effect."""
-        return guard(hub.tool_safety, stage, action)
+        return guard(hub.tool_safety, stage, action, ctx=ctx)
 
     @server.tool()
     def stage_broadcast(action: Annotated[Literal["cue", "go", "set", "look", "command"], Field(description="What to send to every target.")],
@@ -989,13 +1116,13 @@ def build_server(hub, name="entheoloom-stage"):
                         to: Annotated[Optional[str], Field(description="look: layer/<i> or clip/<d>/<l>/<c>.")] = None,
                         stagger_beats: Annotated[float, Field(ge=0, le=64, description="Send to stage i after i x N beats. Only the send is delayed: for a chase use unit now or beat (with bar, every stage still lands on a bar line).")] = 0.0,
                         spread: Annotated[float, Field(description="set: stage i gets value + i x spread (e.g. hue offsets).")] = 0.0,
-                        mirror: Annotated[bool, Field(description="set: every second stage gets the negated value (mirror x/rotation).")] = False):
+                        mirror: Annotated[bool, Field(description="set: every second stage gets the negated value (mirror x/rotation).")] = False, ctx: Ctx = None):
         """Send the same cue, GO, control value, look or commands to several stages or fleets at once (multi-screen).
         Every stage's permissions and rate limit are checked first; if any would refuse, nothing is sent. A stage that
         fails during the send is reported as an error (the stages before it keep the change). Optional stagger in beats
         (delays the send) and per-stage spread/mirror of a value."""
         return guard(hub.tool_broadcast, targets, action, column, layer, deck, only, unit, path, value, target,
-                     commands, look_id, to, stagger_beats, spread, mirror)
+                     commands, look_id, to, stagger_beats, spread, mirror, ctx=ctx)
 
     @server.resource("entheoloom://stages", mime_type="text/plain", description="The configured stages and fleets.")
     def res_stages():
@@ -1032,10 +1159,14 @@ def build_server(hub, name="entheoloom-stage"):
 
 # ------------------------------------------------------------------------------------------------ command line
 def load_config(path):
-    """{stages: [{name, url, token, allow_live?, allow_safety?, allow_camera?, per_minute?}], fleets: {name: [stage names]}}."""
+    """{stages: [{name, url, token, allow_live?, allow_safety?, allow_camera?, allow_mapping?, per_minute?}], fleets: {name:
+    [stage names]}}."""
     d = json.loads(Path(path).read_text(encoding="utf-8"))
-    stages = [Stage(x["name"], x["url"], x.get("token", ""), x.get("allow_live", False), x.get("allow_safety", False),
-                    x.get("per_minute", PER_MINUTE), x.get("allow_camera", False)) for x in d.get("stages") or []]
+    def yes(x, key):                      # a grant only on a real JSON true: "false", "no", 1 and the like grant nothing
+        return x.get(key) is True
+    stages = [Stage(x["name"], x["url"], x.get("token", ""), yes(x, "allow_live"), yes(x, "allow_safety"),
+                    x.get("per_minute", PER_MINUTE), yes(x, "allow_camera"), yes(x, "allow_mapping"))
+              for x in d.get("stages") or []]
     return stages, dict(d.get("fleets") or {})
 
 
@@ -1056,7 +1187,7 @@ def make_hub(argv=None, environ=None):
     argv = _glue(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(prog="entheoloom mcp", description="EntheoLoom Stage as an MCP server for AI agents.")
     ap.add_argument("--stage", action="append", default=[], metavar="NAME=URL#TOKEN",
-                    help="a Stage to control (repeatable); add !live, !safety and/or !camera after the token to allow those")
+                    help="a Stage to control (repeatable); add !live, !safety, !camera and/or !mapping after the token to allow those")
     ap.add_argument("--fleet", action="append", default=[], metavar="NAME=a,b,c", help="a named group of stages (repeatable)")
     ap.add_argument("--config", help=f"a JSON file of stages and fleets (or set {CONFIG_ENV})")
     ap.add_argument("--local", action="store_true", help="add the Stage running on this machine (needs --token)")
@@ -1066,6 +1197,8 @@ def make_hub(argv=None, environ=None):
     ap.add_argument("--allow-safety", action="append", default=[], metavar="NAME", help="let agents use blackout/freeze ('all')")
     ap.add_argument("--per-minute", type=int, default=PER_MINUTE, help="commands per minute per stage")
     ap.add_argument("--allow-camera", action="append", default=[], metavar="NAME", help="let agents use camera sources on this stage ('all')")
+    ap.add_argument("--allow-mapping", action="append", default=[], metavar="NAME",
+                    help="let agents calibrate a real object (the objcal command) on this stage ('all'); never the mapping surfaces")
     ap.add_argument("--http", type=int, metavar="PORT", help="serve streamable HTTP on 127.0.0.1:PORT/mcp instead of stdio; "
                                                              "every request needs the bearer token")
     ap.add_argument("--http-token", help=f"bearer token for --http (or set {HTTP_TOKEN_ENV}); default: a new one, printed at start")
@@ -1100,6 +1233,8 @@ def make_hub(argv=None, environ=None):
             s.allow_safety = True
         if "all" in a.allow_camera or s.name in a.allow_camera:
             s.allow_camera = True
+        if "all" in a.allow_mapping or s.name in a.allow_mapping:
+            s.allow_mapping = True
     return Hub(stages, fleets), a
 
 

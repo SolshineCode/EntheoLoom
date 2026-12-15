@@ -586,6 +586,8 @@ class SurfaceSet:
         self.rev = 0                                       # bumps on every change (render / panel caches)
         self.dirty = False                                 # unsaved edits
         self._undo, self._redo, self._gesture = [], [], None
+        self.extra = {}                                    # other venue data of this output that shares the undo stack
+        #                                                    (stage.mapping.objects: calibrated objects and the lens)
 
     # ---- construction / persistence
     @classmethod
@@ -692,7 +694,19 @@ class SurfaceSet:
 
     # ---- undo
     def _snap(self):
-        return (copy.deepcopy(self.surfaces), self.sel)
+        return (copy.deepcopy(self.surfaces), self.sel, copy.deepcopy(self.extra))
+
+    def _restore(self, snap):
+        self.surfaces, self.sel = snap[0], snap[1]
+        if len(snap) > 2:
+            self.extra = snap[2]
+
+    def edit_extra(self, extra):
+        """Replace `extra` as ONE undo step of this output (undo and redo then carry it with the surfaces)."""
+        self._push(None)
+        self.extra = extra
+        self._gesture = None
+        self._changed()
 
     def _push(self, gesture):
         """Remember the state before an edit. Edits that share a gesture key (one drag, one key-repeat run,
@@ -712,7 +726,7 @@ class SurfaceSet:
         if not self._undo:
             return False
         self._redo.append(self._snap())
-        self.surfaces, self.sel = self._undo.pop()
+        self._restore(self._undo.pop())
         self._gesture = None
         self._changed()
         return True
@@ -721,7 +735,7 @@ class SurfaceSet:
         if not self._redo:
             return False
         self._undo.append(self._snap())
-        self.surfaces, self.sel = self._redo.pop()
+        self._restore(self._redo.pop())
         self._gesture = None
         self._changed()
         return True
@@ -757,13 +771,14 @@ class SurfaceSet:
         gesture = None if c.get("g") is None else (op, sid, c.get("i"), c.get("m"), c["g"])
         before = self._snap()
         if not self._edit(op, c):
-            self.surfaces, self.sel = before
+            self._restore(before)
             return False
-        after, (self.surfaces, self.sel) = self._snap(), before
+        after = self._snap()
+        self._restore(before)
         if after[0] == before[0] and after[1] == before[1]:
             return False
         self._push(gesture)
-        self.surfaces, self.sel = after
+        self._restore(after)
         self._renumber()
         self._changed()
         return True

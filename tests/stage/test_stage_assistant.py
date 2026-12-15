@@ -1529,3 +1529,30 @@ def test_the_new_paths_targets_and_generator_command_are_understood():
     m = sa.build_manual()
     assert "GENERATORS" in m and "slot_from_generator" in m and "comp" in m and "luma_key" in m and "depth" in m
     assert "slot_from_generator" in sa.allowed_commands()
+
+
+# ------------------------------------------------------------------ a calibrated real object
+def test_the_state_has_an_objects_line_only_when_something_is_calibrated():
+    live = dict(mapping=dict(objects=dict(session=None, poses=[])))
+    assert "OBJECTS" not in sa.summarise({}, live, [])
+    live["mapping"]["objects"]["poses"] = [dict(model="model:box_300x200x150", fit="lens", loo=1.24, when="2026-12-14 21:30", exact=True, changed=False),
+                                           dict(model="model:head", fit="pose", loo=None, when="2026-12-14 22:00", exact=False, changed=True)]
+    live["mapping"]["objects"]["why"] = "the output has mapping surfaces that move the picture"
+    text = sa.summarise({}, live, [])
+    line = next(L for L in text.splitlines() if L.startswith("OBJECTS"))
+    assert "model:box_300x200x150 (lens fit, 1.24 px)" in line and "model:head (pose fit" in line
+    assert "NOT exact" in line and "mapping surfaces" in line and "changed" in line and "projector" in line
+    assert len(line) < 700
+    live["mapping"]["objects"] = dict(session=dict(model="model:x", points=[[1, 2]] * 3), poses=[])
+    assert "being calibrated" in sa.summarise({}, live, [])
+    for junk in ("x", [], dict(poses="x"), dict(poses=[1, "a", dict(model=5)]), dict(session=3, poses=[{}])):
+        sa.summarise({}, dict(mapping=dict(objects=junk)), [])               # never raises on a strange packet
+
+
+def test_the_manual_lists_projector_and_objcal_stays_the_operators():
+    manual = sa.build_manual()
+    assert "projector" in manual and "stand at the projector" in manual
+    assert sa.COMMANDS["objcal"]["allow"] is False and "Mapping view" in sa.COMMANDS["objcal"]["why"]
+    with pytest.raises(sa._Bad, match="Mapping view"):
+        sa.check_command(dict(cmd="objcal", op="begin", model="model:box"))
+    assert sa.COMMANDS["surf"]["allow"] is False

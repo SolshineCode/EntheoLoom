@@ -9,7 +9,7 @@ the same checks as the built-in assistant, plus the limits described below.
 
 ## What the limits cover, and what they do not
 
-The limits on this page (preview only, `!live`, `!safety`, `!camera`, the allowlist, the rate limit) are enforced
+The limits on this page (preview only, `!live`, `!safety`, `!camera`, `!mapping`, the allowlist, the rate limit) are enforced
 inside the MCP server. They bind the tools that go through the MCP server, and nothing else.
 
 The MCP server holds the panel token. Stage itself cannot tell an agent from you: whoever has that token has the
@@ -43,13 +43,13 @@ Options:
 - `--stage NAME=URL#TOKEN` (repeatable), `--fleet NAME=a,b` (repeatable), `--config FILE`;
 - `--local` with `--token=TOKEN` (write it with the `=`: a token can begin with `-`) and, if Stage was started with
   its own state folder, `--state FOLDER`. `--local` finds a Stage started with `entheoloom play`;
-- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`;
+- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`, `--allow-mapping NAME|all`;
 - `--per-minute N` (commands per minute per stage, default 120);
 - `--http PORT`, `--http-token=TOKEN`, `--host ADDRESS`, `--allow-remote`, `--allow-host NAME` (see "Over HTTP").
 
 Environment instead of arguments: `ENTHEOLOOM_STAGES="a=URL#T;b=URL#T"`, `ENTHEOLOOM_MCP_CONFIG`,
 `ENTHEOLOOM_TOKEN` (for `--local`), `ENTHEOLOOM_MCP_TOKEN` (for `--http`). A grant can also ride on the spec:
-`main=http://...#TOKEN!live!safety!camera`.
+`main=http://...#TOKEN!live!safety!camera!mapping`.
 
 A config file:
 
@@ -57,7 +57,7 @@ A config file:
 {
   "stages": [
     {"name": "main", "url": "http://10.0.0.10:8770", "token": "...", "allow_live": false, "allow_safety": false,
-     "allow_camera": false, "per_minute": 120},
+     "allow_camera": false, "allow_mapping": false, "per_minute": 120},
     {"name": "left", "url": "http://10.0.0.11:8770", "token": "..."},
     {"name": "right", "url": "http://10.0.0.12:8770", "token": "..."}
   ],
@@ -98,6 +98,29 @@ Keep the token out of shared config files where you can: pass it through the cli
   add `--allow-remote`, and then a warning is printed. The traffic is not encrypted: use it on a network you trust.
 - The Host and Origin of each request are checked. With `--allow-remote` the server accepts the bind address and
   this computer's name; add other names clients use with `--allow-host NAME`. Web pages on other sites are refused.
+
+## What Stage writes down about agents
+
+Stage keeps a session log on the computer that runs it (`stage_state/sessions/`, one JSON object per line; see
+"The session log" in [WALKTHROUGH.md](WALKTHROUGH.md)). For agents it holds:
+
+- every command that reached the stage through the MCP server, labelled `"actor": {"kind": "mcp", ...}` with the
+  tool that was used, the stage's name, this server's name and version, and the name and version the MCP client gave
+  when it connected (`null` if it gave none);
+- whether the engine applied the command or refused it, and why;
+- the commands the MCP server refused by itself (PREVIEW-only stage, the allowlist, no safety or camera grant, the
+  rate limit), as `"kind": "refused"` lines with the reason;
+- what the show looked like around it: what played on each layer, key values, sound levels, the tempo and the bar.
+
+The labels are what each sender says about itself. Stage cannot prove them: an agent that found the panel token and
+calls the panel directly, without saying it is an agent, is logged as `unknown`, never as the human.
+
+No tool reads, switches or deletes the log. The switch is in the panel (Setup, Session log) and on the command line,
+and the panel's routes for it refuse any request that says it comes from an agent. This holds for the tools, in the
+same way as the other limits on this page: an agent with a shell on the same computer can reach the files.
+
+`tools/showlog.py summary` counts what each agent did; `tools/showlog.py export --actors mcp` writes its actions with
+the state before each one.
 
 ## The tools
 
@@ -141,7 +164,7 @@ other: `clip/<deck>/<layer>/<column>/gen/<name>`. `stage_controls` lists them al
 | `graze` | 0..1 | looks along the surface instead of straight down |
 | `orbit` | -1..1 | carries the camera round the aimed spot |
 | `glide` | 0..1 | how long the camera takes to follow (1 is about three seconds) |
-| `cruise` | -1..1 | flies on by itself |
+| `cruise` | -4..4 | flies on by itself |
 
 A model keeps whatever heading its spin had reached when **speed** is set to 0, so it may face sideways. To start
 from the front, set speed 0 before the clip is first launched; **turn** then sets the heading.
@@ -174,6 +197,52 @@ the json format; refreshed twice a second); a scene's source in `shape-forge/sce
 The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
 
+## Real objects: models that stand at the projector
+
+A 3D model can be calibrated to the real object it was made from, so its picture lands on the object itself
+([Mapping a 3D object](MAPPING_AN_OBJECT.md)). For an agent:
+
+| What | Allowed | How |
+|---|---|---|
+| See what is calibrated | always | `stage_state` with `detail`: the `OBJECTS` line lists each calibrated model with its fit, its error in pixels, and whether it is exact now |
+| Use it | as any clip edit (NEXT by default, live with the live grant) | `stage_set` on `clip/D/L/C/gen/projector` (0 or 1). On, the model is drawn from the projector's place and `speed`, `tilt`, `size`, the flight controls and the clip's own position do nothing |
+| Calibrate (`objcal`) | only with the mapping grant | `stage_command` with `{"cmd": "objcal", "op": ...}`: `begin` (model), `point_add` (p [x, y, z] in the model's space, optional x, y in projector pixels), `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`, `accept`, `cancel`, `remove`, `lens_clear` |
+
+Why calibrating needs its own grant: its crosshairs show on the projector the moment a session begins, and `accept`
+rewrites the room's saved mapping. There is no NEXT for it. The built-in assistant never calibrates.
+
+An agent cannot see the real object unless it has a camera, so by hand it can only replay points a person gave it.
+As everywhere on this page, the grant binds the tools that go through the MCP server, not an agent that has a shell
+on the same computer.
+
+*Since 2026-12-14 the Full show does fly the camera* (the sentence above describes the versions before): with **Fly 3D
+models** on (it is, unless switched off) it makes slow moves on a playing model with `close`, `aim_x`, `aim_y`,
+`orbit`, `graze` and `glide`, one small step a beat, a new move every 8 bars. What this means for an agent:
+
+- Its sets are logged as `"actor": {"kind": "showpilot", "part": "flight"}`, and each move as a `flight` line with the
+  move, the reason and the targets.
+- A value an agent (or a human) sets on one of those controls is respected: the flight leaves that model alone for 16
+  bars and does not put its own value back. An agent's command also pauses the Full show, like any operator command.
+- The live packet has `flight: {on, flying, move, reason, holding}`. `holding` lists the layers whose model the Full
+  show will not replace yet (the first 32 bars a model plays); its scene changes use the other layers meanwhile.
+- `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
+  flight stops, the clip's own values come back.
+
+## The local model is not an agent
+
+The co-pilot's **From: Local model** (a small model served by Ollama on the same computer; `entheoloom model` sets it
+up) is not an MCP client and has no tools. Stage asks it one question, off the render thread: which of these few
+ideas fits best. The list it is given can only hold cues to PREVIEW (`cue_column`, `cue_cell`, `cue_only`, `uncue`);
+GO, launches, stops, the pilots' switches, tempo and safety controls are never on it, and a test checks that. Its
+picks are logged as `"kind": "local"` lines with the model's name and the latency. An agent that wants the same
+restraint should use the co-pilot pattern below.
+
+Measured here: from a list it picks the right move 56 times in 62; asked to change nothing it pressed GO both times;
+writing commands itself it gets a half to two thirds of the requests right, and only with a text that writes out the
+commands for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`, the scripts and raw
+results in `tools/eval/` and `docs/research/local_model_eval/`). The Assistant keeps it to NEXT. If you build an agent on a
+small model, give it a list to choose from, keep GO with the human, and write the commands out with real numbers.
+
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO
 
 By default a stage is **preview only** for agents:
@@ -198,11 +267,14 @@ By default a stage is **preview only** for agents:
   for a moment;
 - blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
   settable by an agent;
-- show files, settings, recording, projection mapping and OSC are never on the allowlist;
+- show files, settings, recording, the mapping surfaces (`surf`: surfaces, edge blend, calibration aids, test
+  pictures), the output windows and OSC are never on the allowlist, whatever the grants;
+- calibrating a real object (`objcal`, see below) needs the mapping grant (`--allow-mapping`, `!mapping`). The grant
+  covers `objcal` and nothing else;
 - each stage has a rate limit (120 commands a minute by default).
 
-The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`, or
-`!live`, `!safety`, `!camera` after the token in a stage spec. See "What the limits cover" above for what a grant
+The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`,
+`--allow-mapping`, or `!live`, `!safety`, `!camera`, `!mapping` after the token in a stage spec. See "What the limits cover" above for what a grant
 does not protect against.
 
 The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing

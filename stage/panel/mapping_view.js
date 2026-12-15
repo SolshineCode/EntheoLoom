@@ -11,6 +11,7 @@ import { on } from './state.js';
 import { confirmDialog } from './dialog.js';
 import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb, round, CORNER_WORDS } from './mapping_state.js';
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
+import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const HANDLE = 30;                         // corner handles are 30 px across, touch first
@@ -144,7 +145,7 @@ function paintLive() {
   el.redo.disabled = !l || !l.redo;
   el.warn.hidden = !l || l.path !== 'fallback';
   refreshSide();
-  const sig = l ? [l.grid, l.pattern].join() : '';          // the picture is redrawn only when something it shows has changed
+  const sig = l ? [l.grid, l.pattern, JSON.stringify(l.objects && l.objects.session)].join() : '';          // the picture is redrawn only when something it shows has changed
   if (sig !== lastLiveSig) { lastLiveSig = sig; schedulePaint(); }
 }
 
@@ -251,6 +252,7 @@ function paintStage() {
     g.append(t);
     kids.push(g);
   });
+  objectOverlay(kids, k);                                   // the crosshairs of an object being calibrated
   el.svg.replaceChildren(...kids);
   paintHandles();
 }
@@ -310,6 +312,7 @@ function wireStage() {
   const stage = el.stage;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || drag) return;
+    if (objectTap(...toMap(e))) { e.preventDefault(); return; }      // calibrating an object: the tap places its crosshair
     const hd = e.target.closest ? e.target.closest('.mhandle') : null;
     if (hd) { startPoint(e, hd); return; }
     const g = e.target.closest ? e.target.closest('[data-sid]') : null;
@@ -424,6 +427,7 @@ export function mappingKey(e, modal) {
     surf((k === 'y' || k === 'Y' || e.shiftKey) ? 'redo' : 'undo');
     return true;
   }
+  if (objectKey(e)) return true;                         // calibrating an object: arrows and Tab are the crosshair's
   if (e.ctrlKey || e.metaKey) return false;
   if (k === 'Delete') return true;                       // never clears a grid cell that is out of sight
   const a = ARROWS[k];

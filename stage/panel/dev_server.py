@@ -72,7 +72,8 @@ MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
-               "sidechain_input", "slot_randomize_gen", "slot_gen_preset"} | OUTPUT_CMDS
+               "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
+               "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -157,6 +158,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.live = {}
         self.text_dirty, self.val_dirty = False, False
         self.hits = collections.Counter()          # requests seen per route (tests count /api/structure)
+        # the session log's switch (stage.obs; the real Stage writes a file, the mock only keeps the switch) and what
+        # agents said about themselves: senders [{path, agent, info}], obs_events [{body, info}] (the MCP tests read them)
+        self.obs = dict(available=True, on=True, thumbs=False, session="mock", file="session_mock.jsonl", folder="(mock)",
+                        events=0, dropped=0, bytes=0, waiting=0, error=None, schema=1)
+        self.senders, self.obs_events, self.obs_broken = [], [], False
         self.stall, self.stall_after, self.requests = False, None, 0
         self.stall_only = None                     # a tuple of path prefixes: stall only those (None: every route)
         self.imports, self.import_log = [], []     # fake import jobs (newest last) and what each upload carried
@@ -202,6 +208,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
         self.mapping.attach_output(None, (1280, 800))
+        self.mapping.objcal.points_of = self.model_points       # as the engine: the calibration reads a model's points
+        self.objscan = None                                     # a test sets {size, photo}: GET /api/objscan (a stripe scan to take points from)
         self.mapping.publish(force=True)
         # output windows and OSC: the engine's own pure parts over a settings dict of the mock's (no window opens here, so
         # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
@@ -257,6 +265,32 @@ class Mock(TimelineMixin, LooksMidiMixin):
         return dict(id=rec["id"], name=rec["slug"].replace("-", " ").title(), beats=rec["beats"], frames=rec["frames"], fps=24.0)
 
     # ---- any thread
+    def model_points(self, model):
+        """GET /api/model_points for a model the mock lists (stage.meshes.model_points' shape): every model here is a box
+        with its 8 corners and 6 face centres as landmarks and a few points on each face. None for any other id."""
+        if model not in {x["id"] for x in self.models}:
+            return None
+        half = [0.6694, 0.5578, 0.4912]                    # corners at radius 1
+        pts, nrm = [], []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    pts.append([sx * half[0], sy * half[1], sz * half[2]])
+                    nrm.append([round(v * 0.5774, 4) for v in (sx, sy, sz)])
+        faces = [(a, s) for a in range(3) for s in (-1, 1)]
+        for a, s in faces:
+            pts.append([s * half[a] if i == a else 0.0 for i in range(3)])
+            nrm.append([float(s) if i == a else 0.0 for i in range(3)])
+        for a, s in faces:
+            b, c = [i for i in range(3) if i != a]
+            for u in (-0.5, 0.5):
+                for v in (-0.5, 0.5):
+                    p = [0.0, 0.0, 0.0]
+                    p[a], p[b], p[c] = s * half[a], u * half[b], v * half[c]
+                    pts.append(p)
+                    nrm.append([float(s) if i == a else 0.0 for i in range(3)])
+        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214)
+
     def submit(self, c):
         with self.lock:
             self.ids += 1
@@ -275,6 +309,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
         """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
         return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+
+    def local_status(self):
+        """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
+        on = self.copilot.on and self.copilot.source == "local"
+        model = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"         # stage.localmodel.DEFAULT_MODEL (a test checks they agree)
+        return dict(state="missing" if on else "off", model=model, hint="run: entheoloom model" if on else "", latency_s=None, wait_s=0, picks=0,
+                    reason=f"the model is not on this computer. run: entheoloom model  (or: ollama pull {model})" if on else "")
 
     def copilot_apply(self, cmds):
         """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
@@ -548,6 +589,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.senses = new_senses
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
+            self.mapping.object_command(c)
         elif name == "slot_from_source":
             reg = self._registry
             sid = reg.parse(c.get("source_id"))            # raises the parser's reason, as the engine does
@@ -810,7 +853,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
+            obs=dict(on=bool(self.obs["on"]), dropped=0),
+            flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
@@ -1275,6 +1320,34 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
+                if path == "/api/objscan":
+                    return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))
+                if m.objscan is None:
+                    raise Reply(404, "no scan")
+                if path == "/api/objscan/photo.jpg":
+                    return self.send(200, "image/png", png(200, m.objscan["photo"][0] // 4, m.objscan["photo"][1] // 4))
+                if path == "/api/objscan/lookup":
+                    try:
+                        x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+                    except ValueError:
+                        raise Reply(400, "x and y must be numbers")
+                    if x < 20:
+                        return self.js(dict(ok=False, error="that spot is on an edge (part of it is the object, part what is behind)"))
+                    return self.js(dict(ok=True, x=2 * x, y=2 * y, spread=0.5, n=49))
+                raise Reply(404, "not found")
+            if method == "GET" and path == "/api/model_points":
+                name = q.get("model", [""])[0]
+                if not re.fullmatch(r"model:[A-Za-z0-9_\-]{1,64}", name):
+                    raise Reply(400, "model must be a 3D model's id, like model:box")
+                got = m.model_points(name)
+                if got is None:
+                    raise Reply(404, "no such model")
+                return self.js(got)
+            if path.startswith("/api/obs") and m.obs_broken:
+                raise Reply(404, "not found")
+            if method == "GET" and path == "/api/obs":
+                return self.js(dict(m.obs))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
             if method == "GET" and path == "/api/sources":
@@ -1310,6 +1383,31 @@ class Handler(BaseHTTPRequestHandler):
                 if int(n) > BODY_MAX:
                     raise Reply(413, "body too large")
                 body = self.rfile.read(int(n))
+                agent = self.headers.get("X-Agent")
+                try:
+                    said = json.loads(self.headers.get("X-Agent-Info") or "null")
+                except ValueError:
+                    said = None
+                if agent:
+                    m.senders.append(dict(path=path, agent=agent, info=said))
+                    del m.senders[:-200]
+                if path == "/api/obs":
+                    if agent:
+                        raise Reply(403, "the session log belongs to the human: an agent cannot switch it or delete it")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or not d or any(k not in ("on", "thumbs") or not isinstance(v, bool) for k, v in d.items()):
+                        raise Reply(400, "expected {on: true | false} and / or {thumbs: true | false}")
+                    m.obs.update(d)
+                    return self.js(dict(m.obs))
+                if path == "/api/obs/event":
+                    if not agent:
+                        raise Reply(403, "only an agent's own server reports here")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or d.get("kind") != "refused":
+                        raise Reply(400, "kind must be refused")
+                    m.obs_events.append(dict(body=d, info=said))
+                    del m.obs_events[:-200]
+                    return self.js(dict(ok=True))
                 if path == "/api/cmd":
                     cmds = json.loads(body.decode())
                     if not isinstance(cmds, list) or len(cmds) > COMMANDS_MAX:

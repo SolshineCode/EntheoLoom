@@ -343,7 +343,12 @@ MODEL = dict(label="3D model", params=(
     # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
     # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
     _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
-    # Exploring inside a fly-through (appended last, the bank is append-only; all three change nothing at their
+    # `projector` (appended after `orbit`, the bank is append-only): the camera stands where the real projector does, from the
+    # pose calibrated for this model on the output (Mapping view, Object; stage.mapping.objects), so the picture lands
+    # on the real object. The camera's own controls and the clip's placement then do nothing. Without a saved pose
+    # the model is drawn as usual.
+    _p("projector", 0, 1, 0, kind="bool"),
+    # Exploring inside a fly-through (appended after `projector`; all three change nothing at their
     # defaults). `fly_glide` is the time the camera takes to follow `lane_x`, `lane_y`, `look_x`, `look_y`, `roll`, `fov`,
     # `along`, `reach` and `fly_speed` (0 at once, as before; 1 three seconds to cover 90 %), eased in and out; it also
     # banks into a sideways move. `reach` is how far lane +-1 goes, in corridor half widths: 1 stays in the clear

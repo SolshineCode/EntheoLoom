@@ -28,6 +28,7 @@ ignore_column and fader_start, and the deterministic autopilot (off unless `auto
 
 What this module is not: it draws nothing and decodes nothing.
 """
+import collections
 import math
 import random
 
@@ -174,6 +175,8 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
+        #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -189,6 +192,7 @@ class Transport:
         self._auto = {}                  # layer uid -> the _Cell the autopilot scheduled for it (still waiting, maybe)
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
+        self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
 
     # ---------------------------------------------------------------- lookups
     def _uid(self, layer):
@@ -618,6 +622,8 @@ class Transport:
         cell = _Cell(play.deck, target, tslot.uid)
         self._schedule({layer.uid: cell}, "now", None, at=at)
         self._auto[layer.uid] = cell                                        # so switching off or a resync can take it back
+        self.auto_log.append({"layer": index, "deck": play.deck, "from": play.column, "to": target, "rule": dict(spec),
+                              "unit": unit, "at_beat": round(at, 3)})        # for the session log (the engine empties it)
         play.ap_done = True
 
     @property
@@ -818,6 +824,10 @@ class Transport:
                 at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
                 fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
+            if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
+                pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
+                if pose is not None:                        # the draw carries the pose, as it carries a scene
+                    out[-1]["pose"] = pose
         return out
 
     @staticmethod

@@ -8,11 +8,23 @@ import { cmd } from './api.js';
 import { S, on, withTransition } from './state.js';
 
 const EVERY = [4, 8, 16, 32].map((n) => [n, 'every ' + n + ' bars']);
-const SOURCES = [['pilot', 'Pilot'], ['ai', 'AI'], ['both', 'Both']];
+const SOURCES = [['pilot', 'Pilot'], ['ai', 'AI'], ['both', 'Both'], ['local', 'Local model']];
 const EXPIRE = [2, 4, 8, 16].map((n) => [n, 'after ' + n + ' bars']);
-const MADE_BY = { pilot: 'pilot', ai: 'AI', 'pilot+ai': 'pilot + AI' };
+const MADE_BY = { pilot: 'pilot', ai: 'AI', 'pilot+ai': 'pilot + AI', local: 'local model' };
+// The local model's line in the co-pilot menu, from live.copilot.local (stage.localmodel.LocalPicker.status).
+export function localText(l) {
+  if (!l || l.state === 'off') return '';
+  const name = String(l.model || '').split('/').pop();
+  if (l.state === 'missing') return 'Local model: not on this computer. ' + (l.hint || 'run: entheoloom model');
+  if (l.state === 'no_ollama') return 'Local model: Ollama is not running. ' + (l.hint || 'run: entheoloom model');
+  if (l.state === 'aside') return 'Local model: ' + (l.reason || 'standing aside') + '. The pilot proposes meanwhile.';
+  if (l.state === 'memory') return 'Local model: ' + (l.reason || 'not enough free memory') + '.';
+  if (l.state === 'error') return 'Local model: ' + (l.reason || 'no answer') + '. The pilot proposes meanwhile.';
+  const took = typeof l.latency_s === 'number' ? ' Last pick took ' + l.latency_s.toFixed(1) + ' s.' : '';
+  return 'Local model: ' + name + (l.state === 'thinking' ? ', choosing…' : ', ready.') + took;
+}
 
-let cpBtn = null, pop = null, statusEl = null, startBtn = null, srcBtns = [], everySel = null, expireSel = null;
+let cpBtn = null, pop = null, statusEl = null, startBtn = null, srcBtns = [], everySel = null, expireSel = null, lookBox = null, lookRow = null, localEl = null;
 let wantOn = null, wantAt = -1e9;
 let bar = null, barText = null, barWhy = null, takeBtn = null, skipBtn = null, nextBtn = null, barSig = '';
 
@@ -72,7 +84,12 @@ function paint() {
   if (p) {
     everySel.set(p.every_bars || 8);
     expireSel.set(p.expire_bars || 4);
+    if (document.activeElement !== lookBox) lookBox.checked = !!p.look;
   }
+  const lt = cur === 'local' ? localText(p && p.local) || 'Local model: switch the co-pilot on to use it.' : '';
+  if (localEl.textContent !== lt) localEl.textContent = lt;
+  if (localEl.hidden !== !lt) localEl.hidden = !lt;
+  if (lookRow.hidden !== (cur !== 'local')) lookRow.hidden = cur !== 'local';
 }
 
 function openPop() {
@@ -85,7 +102,12 @@ function openPop() {
     paint();
   }, 'cp-start wide', { 'aria-label': 'Switch the co-pilot on or off' });
   srcBtns = SOURCES.map(([v, l]) => btn(l, () => send({ source: v }), 'cp-source', { 'data-source': v, 'aria-pressed': 'false',
-    title: { pilot: 'Pilot: the Full show\'s own brain picks the idea (works offline).', ai: 'AI: the Assistant picks among the pilot\'s best ideas and says why. Needs the Assistant switched on; without it the pilot proposes.', both: 'Both: the pilot proposes at once, steered by a mood the AI suggests now and then. Needs the Assistant switched on.' }[v] }));
+    title: { pilot: 'Pilot: the Full show\'s own brain picks the idea (works offline).', ai: 'AI: the Assistant picks among the pilot\'s best ideas and says why. Needs the Assistant switched on; without it the pilot proposes.', both: 'Both: the pilot proposes at once, steered by a mood the AI suggests now and then. Needs the Assistant switched on.', local: 'Local model: a small model on this computer picks among the pilot\'s best ideas. Nothing leaves the computer. It only ever chooses an idea for PREVIEW: it cannot press GO, launch, stop, or touch the tempo. It runs on the processor, a few threads, and stands aside when the picture or the sound falls behind. Set it up once with: entheoloom model' }[v] }));
+  lookBox = h('input', { type: 'checkbox', 'aria-label': 'Let the local model look at the output', checked: !!p.look });
+  lookBox.addEventListener('change', () => send({ look: lookBox.checked }));
+  lookRow = h('label', { class: 'fld inline sp-ai cp-look', hidden: true, title: 'Now and then the local model is shown one small still of the OUTPUT (never a camera picture, and none while a camera is open) and says how busy it is and whether it has a clear subject. Brightness is measured, not guessed. It stays on this computer. Slower: a look takes several seconds.' },
+    lookBox, h('span', { text: 'Let it look at the output' }));
+  localEl = h('p', { class: 'dim cp-local', role: 'status', hidden: true, 'data-ui': 'midbar.copilot_local' });
   everySel = makeSelect(EVERY, p.every_bars || 8, (v) => send({ every_bars: Number(v) }));
   everySel.el.setAttribute('aria-label', 'Propose an idea');
   expireSel = makeSelect(EXPIRE, p.expire_bars || 4, (v) => send({ expire_bars: Number(v) }));
@@ -95,6 +117,7 @@ function openPop() {
     h('p', { class: 'dim sp-intro', text: 'Proposes the next look into PREVIEW once per phrase. GO takes it; keep playing and it goes away by itself. It never touches what the audience sees, never overwrites your own cue, never master or BLACKOUT.' }),
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'Propose' }), everySel.el),
     h('div', { class: 'sp-row', role: 'group', 'aria-label': 'Who proposes' }, h('span', { class: 'clabel', text: 'From' }), ...srcBtns),
+    lookRow, localEl,
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'Expires' }), expireSel.el),
     h('p', { class: 'dim cp-keys', text: 'Keys: Space takes it (GO), N next idea, X skip. MIDI: learn copilot_skip / copilot_next.' }),
     statusEl);

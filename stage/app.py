@@ -80,6 +80,13 @@ def parse_args(argv=None):
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--local-model", default=None, metavar="NAME",
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+    ap.add_argument("--session-log", choices=("on", "off"), default=None,
+                    help="the session log (who changed what, in <state>/sessions/) on or off for this run; default: as the "
+                         "Setup sheet's switch was left, on at first")
+    ap.add_argument("--session-thumbs", action="store_true",
+                    help="keep a small picture of the output in the session log every 10 seconds (off by default)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
     args = ap.parse_args(argv)
     raw = sys.argv[1:] if argv is None else list(argv)
@@ -550,6 +557,9 @@ class GlfwPipeline:
     def monitor_jpeg(self, name):
         return self.comp.monitor_jpeg(name)
 
+    def monitor_jpeg_at(self, name):
+        return self.comp.monitor_jpeg_at(name)
+
     def forget_failed(self):
         """Library paths changed (a scan found clips): let clips that failed for want of a path try again. Called from
         the scan and import threads, so it only raises a flag; service() (render thread) does it: the cache is never
@@ -740,13 +750,13 @@ def _unwind(stack):
             _say(f"[stage] closing {name}: {_one_line(ex)}")
 
 
-def make_assistant(engine, library):
+def make_assistant(engine, library, local_model=None):
     """The panel's Assistant (stage.assistant). It starts switched off with no back end chosen, so nothing is sent to any
     AI until the operator turns it on in the Assistant tab. Creating it also gives the Full show its AI direction hook.
     None if it cannot be made (the show goes on without it)."""
     try:
         from .assistant import Assistant
-        return Assistant(engine, library)
+        return Assistant(engine, library, local_model=local_model)
     except Exception as ex:                                   # never let the assistant stop a show from starting
         _say(f"[stage] the assistant is not available: {_one_line(ex)}")
         return None
@@ -818,6 +828,9 @@ def run(args, backend):
         step = "engine"
         engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
         stack.append(("engine", engine.close, True))
+        log = make_session_log(engine, args)                        # who changed what (stage.obs); the engine closes it
+        if log is not None and log.status()["on"]:
+            _say(f"[stage] note: the session log is on, in {log.folder} (Setup > Session log switches it off)")
         # the optional senses: a voice in the music (fed by the Analyzer), lyrics, and movement seen by a camera source
         from .senses import Senses
         from .sources.camera import CameraSource
@@ -875,6 +888,8 @@ def run(args, backend):
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
+        engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        _attach_local_model(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
             engine.live_source_ids_fn = lambda: list(live_sources())
@@ -891,23 +906,25 @@ def run(args, backend):
         if hasattr(pipeline, "forget_failed"):
             engine.on_paths_changed = pipeline.forget_failed
         step = "recorder"
+        by_key = labelled(engine, "keyboard") if hasattr(engine, "submit") else None   # a key on an output window
         make_recorder = getattr(backend, "make_recorder", None)
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
             engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            engine.recorder_timing = getattr(recorder, "timing", None)     # the session log maps its lines into the video
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:
-                on_key(lambda: engine.submit({"cmd": "rec", "op": "toggle"}))
+                on_key(lambda: by_key({"cmd": "rec", "op": "toggle"}))
         keys = getattr(window, "on_key_commands", None)               # B F Space ... work with no browser connected
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
-            keys(engine.submit, deck_info)
+            keys(by_key, deck_info)
         make_extras = getattr(backend, "make_extras", None)          # a second and third projector (the outputs setting)
         if make_extras is not None and hasattr(engine, "submit"):
             step = "output windows"
-            rec_key = (lambda: engine.submit({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
-            extras = _quiet(lambda: make_extras(window, pipeline, engine, args, engine.submit, deck_info, rec_key), warn, "output windows")
+            rec_key = (lambda: by_key({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
+            extras = _quiet(lambda: make_extras(window, pipeline, engine, args, by_key, deck_info, rec_key), warn, "output windows")
             if extras is not None:
                 stack.append(("output windows", extras.close, False))   # GL: on this thread, before the renderer goes
         if hasattr(engine, "attach_osc"):                             # OSC in and out (off unless asked for)
@@ -924,7 +941,7 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        assistant = make_assistant(engine, library)
+        assistant = make_assistant(engine, library, local_model=getattr(args, "local_model", None))
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
@@ -1147,6 +1164,22 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             break
 
 
+def _attach_local_model(engine, args, warn):
+    """The co-pilot's local model (stage.localmodel). Nothing is asked, loaded or downloaded until the operator chooses
+    "From: Local model" in the co-pilot; a problem here never stops the show."""
+    if not hasattr(engine, "attach_local_model"):
+        return
+    try:
+        from . import audio as _audio
+        from . import localmodel as _lm
+        engine.audio_glitches_fn = _audio.discontinuities
+        if getattr(args, "hidden", False) or getattr(args, "no_vsync", False):
+            engine.target_fps = 60.0                  # the loop is paced to 60 then; with vsync the run's usual rate is used
+        engine.attach_local_model(_lm.LocalPicker(model=getattr(args, "local_model", None) or _lm.DEFAULT_MODEL))
+    except Exception as ex:
+        warn("local model", ex)
+
+
 def main(argv=None):
     args = parse_args(argv)
     if args.size is not None:
@@ -1162,12 +1195,44 @@ def main(argv=None):
     return run(args, GlfwBackend())
 
 
+def labelled(engine, source):
+    """`engine.submit` for one door (the keyboard, OSC): its commands say where they came in, for the session log."""
+    def submit(cmd):
+        try:
+            return engine.submit(cmd, source=source)
+        except TypeError:                                    # an engine whose submit has no `source`
+            return engine.submit(cmd)
+    return submit
+
+
+def make_session_log(engine, args):
+    """Attach the session log (stage.obs) to the engine. On unless the human switched it off in the Setup sheet;
+    --session-log on|off decides for this run only and changes no setting. None when this engine has no log. A log
+    that cannot be started never stops the show."""
+    attach = getattr(engine, "attach_obs", None)
+    if attach is None:
+        return None
+    try:
+        from .obs import SessionLog
+        saved = getattr(engine, "settings", None)
+        on = saved is None or saved.get("session_log") is not False
+        thumbs = (saved is not None and saved.get("session_thumbs") is True) or bool(getattr(args, "session_thumbs", False))
+        if getattr(args, "session_log", None) in ("on", "off"):
+            on = args.session_log == "on"
+        log = SessionLog(Path(args.state) / "sessions", enabled=on, thumbs=thumbs)
+        attach(log)
+        return log
+    except Exception as ex:
+        _say(f"[stage] the session log could not start: {_one_line(ex)}")
+        return None
+
+
 def start_osc(engine, args, deck_info=None, warn=None):
     """OSC in and out (stage.osc), from the `osc` setting and --osc-in. The bridge is attached even when both are off,
     so the panel's osc_settings command can switch them on live. None when it could not be made."""
     try:
         from .osc import OscBridge
-        bridge = OscBridge(engine.submit, engine.live, settings=getattr(engine, "settings", None), deck_info=deck_info,
+        bridge = OscBridge(labelled(engine, "osc"), engine.live, settings=getattr(engine, "settings", None), deck_info=deck_info,
                            in_port_override=getattr(args, "osc_in", None), log=_say)
         engine.attach_osc(bridge)
         return bridge
