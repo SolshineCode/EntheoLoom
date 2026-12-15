@@ -266,7 +266,7 @@ def test_the_session_log_records_the_morph_commands(env, models, tmp_path):
 def test_the_morph_presets_are_ready_made(env, models):
     presets = [p for p in fx.GEN_PRESETS["model"] if p["id"].startswith("morph_")]
     names = {p.name for p in fx.MODEL["params"]}
-    assert len(presets) == 9 and {p["values"].get("morph_mode") for p in presets} >= set(range(8))   # the four perception ones came after
+    assert len(presets) == 11 and {p["values"].get("morph_mode") for p in presets} >= set(range(10))   # the four perception ones came after
     for pr in presets:
         assert set(pr["values"]) <= names and pr["label"].startswith("Morph")
     cell(env)

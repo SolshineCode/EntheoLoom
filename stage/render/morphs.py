@@ -51,9 +51,14 @@ def uniforms(vals, m, size_val=1.0):
     amp = 0.10 * wave + 0.09 * flow * bump
     mode = m.get("mode")
     mode = int(round(vals.get("morph_mode", 0))) if mode is None else int(mode)
-    return dict(m_t=t, m_bump=bump, m_mode=min(max(mode, 0), 3), m_flow=flow, m_wave=wave, m_shiver=shiver,
+    merc = mode == 9                             # mercury is field 4 in the shader; a perception mode never comes here
+    fluid = min(max(float(vals.get("morph_fluid", 0.6)), 0.0), 1.0)
+    return dict(m_t=t, m_bump=bump, m_mode=4 if merc else min(max(mode, 0), 3),
+                m_fluid=fluid,
+                # (in a transition the finish comes and goes with the change: the ends are the plain triangles)
+                m_chrome=min(max(float(vals.get("morph_chrome", 0.0)), 0.0), 1.0) * (min(1.0, 2.5 * bump) if m.get("transition") else 1.0), m_flow=flow, m_wave=wave, m_shiver=shiver,
                 m_time=float(m.get("beat", 0.0)), m_wph=float(m.get("wph", 0.0)), m_copies=copies, m_spread=spread,
-                m_grow=grow, m_rad=(1.2 + 0.6 * spread + 1.8 * amp + 0.05) / grow,
+                m_grow=grow, m_rad=(1.2 + 0.6 * spread + 1.8 * amp + 0.05 + (0.35 * fluid * bump if merc else 0.0)) / grow,
                 m_lines=min(max(float(vals.get("morph_lines", 0.0)), 0.0), 1.0),
                 m_color=min(max(float(vals.get("morph_color", 0.0)), 0.0), 1.0))
 

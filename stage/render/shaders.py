@@ -2465,6 +2465,7 @@ uniform float m_flow, m_wave, m_shiver;       // how liquid; the slow waves (the
 uniform float m_time, m_wph;                  // beats; the waves' own slow phase
 uniform float m_spread, m_grow, m_rad;        // copies: how far off the axis, the scale that keeps them in frame; all of it fits m_rad
 uniform int m_mode, m_copies;
+uniform float m_fluid, m_chrome;              // mercury: how fluid; a mirror finish (any field mode)
 uniform vec3 m_cam;                           // towards the camera, in the model's space
 const float M_TAU = 6.28318530717959;
 const float M_PI = 3.14159265358979;
@@ -2536,6 +2537,35 @@ float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
         d = smin(ac, b, k);
         tl = smoothstep(-0.03, 0.03, ac - b);
         g = ac - b;
+    } else if (m_mode == 4) {
+        // mercury: one liquid with a skin. The old form draws in (thin parts first, as metal pulled off them runs to
+        // the bulk), the new one swells out of the same pool; the join between them is wide, so necks stretch and
+        // pinch; a few drops split off the old, fly an arc and are taken up by the new. m_t runs a little past the
+        // new form and settles (stage.morph.ease), which is the momentum.
+        float te = clamp(m_t, -0.12, 1.12);
+        float fl = m_fluid;
+        // (the new form is nearly whole before the old lets go: liquid keeps its amount, it does not thin to nothing)
+        float sa_ = smoothstep(0.35, 1.0, te + 0.18 * fl * n1 * m_bump);
+        float sb_ = smoothstep(0.0, 0.65, te - 0.18 * fl * n1 * m_bump);
+        a = vol(fa, p);
+        b = vol(fb, p);
+        float ib = 1.0 - sb_;
+        float a2 = a + 0.2 * sa_ + 1.5 * sa_ * sa_ * sa_ * sa_, b2 = b + 0.2 * ib + 1.5 * ib * ib * ib * ib;
+        float kk = 0.03 + (0.10 + 0.30 * fl) * m_bump;
+        d = smin(a2, b2, kk);
+        for (int i = 0; i < 5; i++) {
+            float fi = float(i);
+            vec3 da = normalize(vec3(sin(2.4 * fi + 0.3), cos(1.7 * fi + 1.0), sin(1.3 * fi + 2.0)));
+            vec3 db = normalize(vec3(sin(1.9 * fi + 2.1), cos(2.6 * fi + 0.4), cos(1.1 * fi + 0.7)));
+            float s = smoothstep(0.12 + 0.05 * fi, 0.62 + 0.07 * fi, te);
+            vec3 c = mix(da * 0.55, db * 0.45, s) + (0.35 + 0.5 * fl) * sin(M_PI * s) * normalize(da + db + vec3(0.0, 0.6, 0.0));
+            c += 0.05 * fl * vec3(sin(m_wph + fi), cos(1.3 * m_wph + 2.0 * fi), sin(0.7 * m_wph - fi));
+            float r = (0.05 + 0.10 * fl) * sin(M_PI * s) * (0.7 + 0.3 * sin(3.0 * fi + 1.0));
+            if (r > 0.004) d = smin(d, length(p - c) - r, kk * 0.8);
+        }
+        d -= 0.02 * fl * m_bump * n1;                             // the skin swells and sinks slowly
+        tl = smoothstep(-0.06, 0.06, a2 - b2);
+        g = a - b;
     } else {                                  // reform: every contour bends across, some places sooner than others
         tl = clamp(m_t + 0.38 * m_flow * m_bump * n1, -0.15, 1.15);
         a = vol(fa, p);
@@ -2680,7 +2710,16 @@ void main() {
     }
     vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
     float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
-    surf = vec4(c * lit, 0.0);
+    vec3 shade = c * lit;
+    if (m_chrome > 0.0) {                     // a mirror finish: a made-up room (a bright sky, a dark floor, two strip lights) in the metal
+        vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+        float sky = smoothstep(-0.35, 0.75, r.y);
+        float strips = smoothstep(0.6, 0.98, sin(3.0 * r.x + 1.2 * r.y + 0.6)) * smoothstep(-0.1, 0.5, r.y);
+        float edge = pow(1.0 - n.z, 3.0);
+        vec3 metal = mix(vec3(0.82, 0.88, 1.0), c, 0.4);
+        shade = mix(shade, metal * (0.12 + 0.58 * sky + 0.25 * strips + 0.25 * edge), m_chrome);
+    }
+    surf = vec4(shade, 0.0);
     geo = vec4(n, max(-(mv * vec4(p, 1.0)).z, 1.0e-4));
     aura = vec4(0.0);
     float lw = m_lines * m_bump;

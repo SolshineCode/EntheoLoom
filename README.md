@@ -181,6 +181,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   that is the first model from the front and the next from the side. **3D nested** shows the model made of small
   copies of the next and goes into one. Same places as the other 3D morphs (transition kinds, the Morph row with
   `morph_mode` 4 to 7, presets, Full show); give them 8 beats or more. Detail is the models' own and video skins work.
+- **Smoke and mercury**: two fluid morphs. **3D smoke** takes the model apart into points carried on air currents
+  that draw the same points into the next form, layer by layer. **3D mercury** is liquid metal: it draws in, necks
+  stretch and pinch, drops split off and join, it overshoots and settles. `morph_fluid` says how fluid;
+  `morph_chrome` gives a mirror finish (it works over a video skin too). `morph_mode` 8 and 9.
 
 ### What leaves your computer
 

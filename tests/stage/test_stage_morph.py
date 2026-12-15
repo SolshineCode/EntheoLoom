@@ -68,7 +68,7 @@ def test_parse_accepts_a_chain_or_a_transition_and_refuses_the_rest():
     assert morph.parse(dict(models=["model:a", "model:b", "model:c"])) == dict(models=["model:a", "model:b", "model:c"],
                                                                                 pos=None, mode=None, back=None)
     assert morph.parse(dict(models=["model:a", "model:b"], pos=9.0))["pos"] == 1.0
-    assert morph.parse(dict(models=["model:a", "model:b"], mode=9))["mode"] is None
+    assert morph.parse(dict(models=["model:a", "model:b"], mode=99))["mode"] is None
     for bad in (None, 3, {}, dict(models=["model:a"]), dict(models=["model:a"] * (morph.MAX + 2)), dict(models=["a", 3]),
                 dict(models=["model:a", "model:b"], pos=float("nan")), dict(models=["model:a", "model:b"], pos="x")):
         assert morph.parse(bad) is None
@@ -135,7 +135,7 @@ def test_uniforms_take_the_mode_from_the_transition_else_from_the_clip_and_clamp
     from stage.render import morphs
     assert morphs.uniforms(_vals(morph_mode=2), dict(t=0.2, bump=0.5))["m_mode"] == 2
     assert morphs.uniforms(_vals(morph_mode=2), dict(t=0.2, bump=0.5, mode=3))["m_mode"] == 3
-    u = morphs.uniforms(_vals(morph_mode=9, morph_flow=7.0, morph_lines=-2.0, copies=40, spread=9.0), dict(t=0.2, bump=5.0))
+    u = morphs.uniforms(_vals(morph_mode=99, morph_flow=7.0, morph_lines=-2.0, copies=40, spread=9.0), dict(t=0.2, bump=5.0))
     assert u["m_mode"] == 3 and u["m_flow"] == 1.0 and u["m_lines"] == 0.0 and u["m_copies"] == 12 and u["m_spread"] == 2.0
     assert u["m_bump"] == 1.0
     one = morphs.uniforms(_vals(copies=1, spread=1.5), dict(t=0.0, bump=0.0))
@@ -158,14 +158,14 @@ def test_the_dive_moves_the_view_in_but_never_into_the_form():
 
 # ------------------------------------------------- the perception family: hollow, flat, pivot, nest (DESIGN.md "Perception morphs")
 def test_the_perception_modes_and_their_transition_kinds():
-    assert morph.MODES == ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest")
+    assert morph.MODES[:8] == ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest")
     assert morph.PERCEPT == 4 and [morph.is_percept(m) for m in range(8)] == [False] * 4 + [True] * 4
     assert {k: morph.KINDS[k] for k in ("hollow3d", "flat3d", "pivot3d", "nest3d")} == dict(hollow3d=4, flat3d=5, pivot3d=6, nest3d=7)
     assert list(morph.KINDS)[:4] == ["morph3d", "melt3d", "unfold3d", "evert3d"]          # the first four are as they were
     from stage import model
     assert all(k in model.TRANSITIONS for k in morph.KINDS)
     by = {q.name: q for q in fx.MODEL["params"]}
-    assert (by["morph_mode"].lo, by["morph_mode"].hi, by["morph_mode"].default) == (0, 7, 0)
+    assert (by["morph_mode"].lo, by["morph_mode"].hi, by["morph_mode"].default) == (0, 9, 0)
 
 
 @pytest.mark.parametrize("mode", [4, 5, 6, 7])
@@ -233,3 +233,35 @@ def test_share_is_the_plain_place_between_two_forms():
     assert morph.share(2, 0.25) == pytest.approx(0.25) and morph.share(3, 1.5) == pytest.approx(0.5)
     assert morph.share(2, None, control=0.25) == pytest.approx(0.5)          # half way to the second of two
     assert morph.share(2, None, control=0.0, travel=0.75) == pytest.approx(0.75)
+
+
+# ---------------------------------------------------------------- the fluid styles: smoke and mercury
+def test_smoke_and_mercury_are_modes_kinds_and_two_more_controls():
+    assert morph.MODES[8:] == ("smoke", "mercury") and morph.KINDS["smoke3d"] == 8 and morph.KINDS["mercury3d"] == 9
+    assert morph.is_percept(8) and not morph.is_percept(9)       # smoke is made from the two pictures, mercury from the fields
+    names = [p.name for p in fx.MODEL["params"]]
+    assert names[-2:] == ["morph_fluid", "morph_chrome"] and morph.CONTROLS[-2:] == ("morph_fluid", "morph_chrome")
+    by = {p.name: p for p in fx.MODEL["params"]}
+    assert by["morph_mode"].hi == 9 and by["morph_chrome"].default == 0 and 0 < by["morph_fluid"].default <= 1
+
+
+def test_smoke_hands_over_to_the_solid_model_at_both_ends_and_never_jumps():
+    a, b = morph.percept_plan(8, 0.0), morph.percept_plan(8, 1.0)
+    assert (a["wA"], a["wB"]) == (1.0, 0.0) and (b["wA"], b["wB"]) == (0.0, 1.0)      # wA, wB: how solid each model is
+    mid = morph.percept_plan(8, 0.5)
+    assert mid["wA"] == 0.0 and mid["wB"] == 0.0 and mid["mix"] == pytest.approx(0.5)  # all of it is in the air
+    prev = a
+    for i in range(1, 401):
+        p = morph.percept_plan(8, i / 400.0)
+        assert all(abs(p[k] - prev[k]) < 0.03 for k in p)
+        prev = p
+
+
+def test_mercury_reaches_the_shader_as_its_own_field_with_fluid_and_chrome():
+    from stage.render import morphs
+    u = morphs.uniforms(_vals(morph_mode=9, morph_fluid=0.7, morph_chrome=0.9), dict(t=0.5, bump=1.0))
+    assert u["m_mode"] == 4 and u["m_fluid"] == pytest.approx(0.7) and u["m_chrome"] == pytest.approx(0.9)
+    assert morphs.uniforms(_vals(morph_mode=3), dict(t=0.5, bump=1.0))["m_mode"] == 3
+    assert morphs.uniforms(_vals(morph_mode=7), dict(t=0.5, bump=1.0))["m_mode"] == 3      # (a perception mode never gets here)
+    assert morphs.uniforms(_vals(), dict(t=0.5, bump=1.0))["m_chrome"] == 0.0
+    assert morphs.uniforms(_vals(morph_mode=9), dict(t=0.5, bump=1.0))["m_rad"] > morphs.uniforms(_vals(morph_mode=0), dict(t=0.5, bump=1.0))["m_rad"]   # room for drops

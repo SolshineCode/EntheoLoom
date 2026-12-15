@@ -368,6 +368,101 @@ void main() {
 }"""
 
 
+# Smoke (mode 8). The matter of both models as points: one for every SMOKE_DIV-th pixel of each model's picture. A point
+# of the first model starts where its pixel is on that model (the depth buffer gives the place) and ends on the second
+# model, at a place a part-turn round the middle from its own (the nearest covered one); a point of the second model
+# ends on its own pixel and starts on the first the same way. So at the start all of them make the first form, at the
+# end the second, and it is the same points throughout: nothing fades. On the way the air carries them: a
+# divergence-free flow (the curl of a slow potential, so wisps neither bunch nor thin as they would in plain noise), a
+# draft that turns round the upright axis and one that lifts. They leave and arrive by height, layer by layer.
+SMOKE_DIV = 3
+SMOKE_VS = """#version 330
+uniform sampler2D sa, ga, sb, gb, na, nb;
+uniform vec2 p_tan;
+uniform vec3 p_c;
+uniform float p_r, p_asp;
+uniform ivec2 grid;
+uniform int pop;
+uniform float t_, fluid, m_wave, m_shiver, m_time, m_wph, px;
+out vec4 v_col;
+const float PI = 3.14159265;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 at(sampler2D g, vec2 t) { float w = texture(g, t).w; return vec3((2.0 * t - 1.0) * p_tan, -1.0) * w; }
+vec3 flow(vec3 q, float w) {              // the curl of a potential: no sources, no sinks
+    return vec3(1.55 * cos(3.1 * q.y + 2.0 * w) - 1.1 * cos(1.1 * q.z + 1.7 * w),
+                1.45 * cos(2.9 * q.z - w) - 1.5 * cos(1.5 * q.x - w),
+                1.35 * cos(2.7 * q.x + w) - 1.3 * cos(1.3 * q.y + w));
+}
+void main() {
+    v_col = vec4(0.0);
+    gl_Position = vec4(-3.0, -3.0, 0.0, 1.0);
+    gl_PointSize = 1.0;
+    vec2 cell = vec2(gl_VertexID % grid.x, gl_VertexID / grid.x);
+    float h1 = hash(cell), h2 = hash(cell + 7.3), h3 = hash(cell.yx + 19.1);
+    vec2 own = (cell + vec2(h1, h2)) / vec2(grid);
+    vec2 c0 = (p_c.xy / max(-p_c.z, 1.0e-4)) / p_tan * 0.5 + 0.5;
+    float ang = (h3 > 0.5 ? 0.7 : -0.7) * (0.5 + h1);
+    vec2 d = (own - c0) * vec2(p_asp, 1.0);
+    vec2 far_ = c0 + mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * d * (0.55 + 0.8 * h2) / vec2(p_asp, 1.0);
+    vec2 ua, ub;
+    if (pop == 0) {
+        if (texture(ga, own).w <= 0.0) return;
+        ua = own;
+        ub = texture(gb, far_).w > 0.0 ? far_ : texture(nb, clamp(far_, 0.0, 1.0)).xy;
+    } else {
+        if (texture(gb, own).w <= 0.0) return;
+        ub = own;
+        ua = texture(ga, far_).w > 0.0 ? far_ : texture(na, clamp(far_, 0.0, 1.0)).xy;
+    }
+    if (ua.x < 0.0 || ub.x < 0.0 || texture(ga, ua).w <= 0.0 || texture(gb, ub).w <= 0.0) return;
+    vec3 pa = at(ga, ua), pb = at(gb, ub);
+    float s = clamp(t_ * 1.5 - 0.5 * (0.8 * ub.y + 0.2 * h3), 0.0, 1.0);        // by height: layer by layer
+    float e = s * s * (3.0 - 2.0 * s);
+    float air = sin(PI * s);
+    vec3 pos = mix(pa, pb, e);
+    vec3 q = (pos - p_c) / p_r;
+    float amp = p_r * (0.10 + 0.34 * fluid) * air * (1.0 + 0.6 * m_wave);
+    vec3 v = flow(1.3 * q, 0.35 * m_wph) + 0.7 * flow(3.4 * q + 4.0, 0.5 * m_wph + 2.0) + 0.35 * flow(7.9 * q + 1.0, 0.7 * m_wph);
+    q += amp / p_r * 0.42 * v;
+    float turn = (0.5 + 0.9 * fluid) * air * (0.5 + 0.5 * h1) * (q.y > 0.0 ? 1.0 : -1.0) * 0.6;   // the drafts: round the axis...
+    q.xz = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * q.xz;
+    q.y += 0.22 * fluid * air;                                                                  // ...and up
+    q += m_shiver * 0.02 * air * vec3(sin(40.0 * h1 + 9.0 * m_time), sin(40.0 * h2 - 7.0 * m_time), 0.0);
+    pos = p_c + q * p_r;
+    if (pos.z > -1.0e-3) return;
+    gl_Position = vec4(pos.xy / (-pos.z) / p_tan, 0.0, 1.0);
+    float big = 1.0 + 1.3 * air;
+    gl_PointSize = clamp(px * big * (-p_c.z) / (-pos.z), 1.0, 48.0);
+    v_col = vec4(mix(texture(sa, ua).rgb, texture(sb, ub).rgb, e), 1.0) / (big * big);     // spread thin: as much light, over more
+}"""
+SMOKE_FS = """#version 330
+in vec4 v_col;
+out vec4 o;
+void main() {
+    vec2 d = 2.0 * gl_PointCoord - 1.0;
+    float a = exp(-3.5 * dot(d, d)) * step(dot(d, d), 1.0);
+    o = v_col * a;
+}"""
+SMOKE = HEAD + LOOK + """
+uniform sampler2D acc;
+uniform float wA, wB, gain;
+void main() {
+    vec2 t0 = tile(uv);
+    vec4 a = texture(acc, t0);
+    float o = (1.0 - exp(-gain * a.a)) * (1.0 - pow(max(wA, wB), 6.0));   // (a solid form has no haze round it)
+    vec3 c = a.a > 1.0e-5 ? a.rgb / a.a * o : vec3(0.0);
+    vec4 GA = texture(ga, t0), GB = texture(gb, t0);
+    float ka = GA.w > 0.0 ? wA : 0.0, kb = GB.w > 0.0 ? wB : 0.0;
+    c = mix(c, texture(sa, t0).rgb, ka);
+    c = mix(c, texture(sb, t0).rgb, kb);
+    float shown = max(o, max(ka, kb));
+    if (shown < 0.10) { nothing(); return; }     // (thin haze is left out: the picture has no half-covered places)
+    surf = vec4(c, 0.0);
+    geo = ka > 0.5 ? GA : kb > 0.5 ? GB : vec4(0.0, 0.0, 1.0, -p_c.z);
+    aura = vec4(0.0);
+}"""
+
+
 def sway_of(vals, m):
     """The camera's sway round the object (yaw, pitch in radians) for a relief or a pivot: none on a form, most at the
     middle of a change, slow (one swing every 8 beats), as far as `morph_flow` says. Pure."""
@@ -388,15 +483,18 @@ class Percepts:
         if self._progs is None:
             out = {}
             try:
+                prog = self.ctx.program(vertex_shader=SMOKE_VS, fragment_shader=SMOKE_FS)
+                out["points"] = (prog, self.ctx.vertex_array(prog, []))
                 for name, fs in (("grab", GRAB), ("seed", SEED), ("flood", FLOOD), ("height", HEIGHT), ("relief", RELIEF),
-                                 ("pivot", PIVOT), ("nest", NESTED)):
+                                 ("pivot", PIVOT), ("nest", NESTED), ("smoke", SMOKE)):
                     prog = self.ctx.program(vertex_shader=_sh.VERTEX, fragment_shader=fs)
                     out[name] = (prog, self.ctx.vertex_array(prog, []))
             except moderngl.Error as e:
                 raise RuntimeError(f"stage.render: the perception morph shaders failed to compile:\n{e}") from None
             for prog, _ in out.values():
                 for name, unit in (("sa", UNIT_SA), ("ga", UNIT_GA), ("sb", UNIT_SB), ("gb", UNIT_GB), ("ha", UNIT_HA),
-                                   ("hb", UNIT_HB), ("seeds", UNIT_J), ("geo", UNIT_GA), ("src_s", UNIT_SA), ("src_g", UNIT_GA)):
+                                   ("hb", UNIT_HB), ("seeds", UNIT_J), ("geo", UNIT_GA), ("src_s", UNIT_SA), ("src_g", UNIT_GA),
+                                   ("na", UNIT_HA), ("nb", UNIT_HB), ("acc", UNIT_J)):
                     u = prog.get(name, None)
                     if u is not None:
                         u.value = unit
@@ -426,9 +524,11 @@ class Percepts:
             t[f"grab{i}"] = ctx.framebuffer([tex(f"s{i}", size, 4, "f1", True), tex(f"g{i}", size, 4, "f2", False)])
             t[f"hf{i}"] = ctx.framebuffer([tex(f"h{i}", size, 4, "f2", True)])
             t[f"jf{i}"] = ctx.framebuffer([tex(f"j{i}", small, 2, "f4", False)])
+            t[f"nf{i}"] = ctx.framebuffer([tex(f"n{i}", small, 2, "f4", False)])     # the nearest covered place (smoke)
+        t["accf"] = ctx.framebuffer([tex("acc", size, 4, "f2", True)])
         t["fbo"] = ctx.framebuffer([tex("surf", size, 4, "f1", True), tex("geo", size, 4, "f2", False), tex("aura", size, 4, "f2", True)])
         self._tgts[size] = t
-        self.created["model_target"] += 11
+        self.created["model_target"] += 14
         return t
 
     @staticmethod
@@ -444,7 +544,7 @@ class Percepts:
             u.value = value
 
     def bytes(self):
-        return sum(t["size"][0] * t["size"][1] * (2 * (4 + 8 + 8) + 4 + 8 + 8) + t["small"][0] * t["small"][1] * 16
+        return sum(t["size"][0] * t["size"][1] * (2 * (4 + 8 + 8) + 4 + 8 + 8 + 8) + t["small"][0] * t["small"][1] * 32
                    for t in self._tgts.values())
 
     def _view(self, prog, view, size, radius):
@@ -490,6 +590,9 @@ class Percepts:
         t[f"j{src}"].use(UNIT_J)
         t[f"hf{which}"].use()
         progs["height"][1].render(moderngl.TRIANGLES, vertices=3)
+        self._set(fprog, "step_", (0.0, 0.0))                 # and a copy of the nearest covered places, kept per model
+        t[f"nf{which}"].use()
+        fvao.render(moderngl.TRIANGLES, vertices=3)
 
     def render(self, m, vals, view, size, radius, u):
         """The picture of perception mode `m["mode"]` at `m["t"]` from the two grabbed models. `u` is
@@ -498,7 +601,9 @@ class Percepts:
         t = self._target(size)
         mode = int(m.get("mode", _morph.PERCEPT))
         plan = _morph.percept_plan(mode, m.get("t", 0.0))
-        prog, vao = progs["pivot" if mode == 6 else "nest" if mode == 7 else "relief"]
+        if mode == 8:
+            self._points(t, progs, m, vals, view, size, radius, u, plan)
+        prog, vao = progs["pivot" if mode == 6 else "nest" if mode == 7 else "smoke" if mode == 8 else "relief"]
         self._view(prog, view, size, radius)
         for k in ("m_bump", "m_lines", "m_color", "m_wave", "m_shiver", "m_time", "m_wph", "m_flow", "m_copies", "m_spread"):
             self._set(prog, k, u[k])
@@ -520,6 +625,8 @@ class Percepts:
         self._set(prog, "zoom", plan["zoom"])
         self._set(prog, "clear_", plan["clear"])
         self._set(prog, "nest_n", NEST)
+        self._set(prog, "gain", 1.6)
+        t["acc"].use(UNIT_J)
         for name, unit in (("s0", UNIT_SA), ("g0", UNIT_GA), ("s1", UNIT_SB), ("g1", UNIT_GB), ("h0", UNIT_HA), ("h1", UNIT_HB)):
             t[name].use(unit)
         ctx = self.ctx
@@ -527,8 +634,35 @@ class Percepts:
         ctx.disable(moderngl.DEPTH_TEST)
         t["fbo"].use()
         vao.render(moderngl.TRIANGLES, vertices=3)
-        lines = mode != 7 and u["m_lines"] > 0.0 and (u["m_bump"] > 0.0 or plan["flat"] > 0.0)
+        lines = mode < 7 and u["m_lines"] > 0.0 and (u["m_bump"] > 0.0 or plan["flat"] > 0.0)
         return t["surf"], t["geo"], (t["aura"] if lines else None)
+
+    def _points(self, t, progs, m, vals, view, size, radius, u, plan):
+        """The smoke's points, added up into t["acc"] (rgb: colour times weight, a: weight)."""
+        ctx = self.ctx
+        prog, vao = progs["points"]
+        self._view(prog, view, size, radius)
+        grid = (max(size[0] // SMOKE_DIV, 1), max(size[1] // SMOKE_DIV, 1))
+        self._set(prog, "grid", grid)
+        self._set(prog, "t_", plan["mix"])
+        self._set(prog, "fluid", u.get("m_fluid", 0.6))
+        self._set(prog, "px", 2.4 * SMOKE_DIV)
+        for k in ("m_wave", "m_shiver", "m_time", "m_wph"):
+            self._set(prog, k, u[k])
+        for name, unit in (("s0", UNIT_SA), ("g0", UNIT_GA), ("s1", UNIT_SB), ("g1", UNIT_GB), ("n0", UNIT_HA), ("n1", UNIT_HB)):
+            t[name].use(unit)
+        t["accf"].use()
+        t["accf"].clear(0.0, 0.0, 0.0, 0.0)
+        ctx.disable(moderngl.DEPTH_TEST)
+        ctx.enable(moderngl.BLEND)
+        ctx.enable(moderngl.PROGRAM_POINT_SIZE)
+        ctx.blend_func = moderngl.ONE, moderngl.ONE
+        for pop in (0, 1):
+            self._set(prog, "pop", pop)
+            vao.render(moderngl.POINTS, vertices=grid[0] * grid[1])
+        ctx.disable(moderngl.BLEND)
+        ctx.disable(moderngl.PROGRAM_POINT_SIZE)
+        ctx.blend_func = moderngl.DEFAULT_BLENDING
 
     def release(self):
         for t in self._tgts.values():

@@ -286,7 +286,7 @@ export const MODEL_TIPS = {
   cruise: 'Flies on by itself over the model, once round in 32 beats at 1 (negative flies backwards). Back at 0 the model comes upright again.',
   morph: 'Where along the morph chain the form is: 0 this model, then each model of the Morph row in turn, and at 1 this model again. Needs a chain in the Morph row. Put an LFO or the sound on it.',
   morph_speed: 'Travels along the morph chain by itself: forms per 4 beats (negative goes the other way).',
-  morph_mode: 'How one form becomes the next: 0 re-form (every contour bends across), 1 melt (it sags and flows from the top, then sets), 2 unfold (the change opens round the upright axis), 3 evert (the middle opens and the next form grows inside). 4 to 7 play on how the picture is read: 4 hollow flip (the relief turns inside out, then is the next model\'s front), 5 flatten (it sinks into a sheet of contour lines and rises as the next), 6 pivot (one solid, the first model from the front and the next from the side, a quarter turn), 7 nested (it is made of small copies of the next; the view goes into one). Also used by a 3D morph transition into this clip.',
+  morph_mode: 'How one form becomes the next: 0 re-form (every contour bends across), 1 melt (it sags and flows from the top, then sets), 2 unfold (the change opens round the upright axis), 3 evert (the middle opens and the next form grows inside). 4 to 7 play on how the picture is read: 4 hollow flip (the relief turns inside out, then is the next model\'s front), 5 flatten (it sinks into a sheet of contour lines and rises as the next), 6 pivot (one solid, the first model from the front and the next from the side, a quarter turn), 7 nested (it is made of small copies of the next; the view goes into one). Two fluid ones: 8 smoke (it comes apart into wisps carried on air currents, which draw the same wisps into the next form), 9 mercury (liquid metal: it draws in, necks stretch and pinch, drops split off and join, it settles). Also used by a 3D morph transition into this clip.',
   morph_snap: 'The timing of each change: 0 even; 1 holds a form, rushes through the change, runs a little past and locks on the new form.',
   morph_flow: 'How liquid the form is on the way: it sways, bulges and drips more.',
   morph_lines: 'Glowing lines that run over the surface where it is changing. Raise Glow to make them bloom.',
@@ -294,6 +294,8 @@ export const MODEL_TIPS = {
   morph_dive: 'How far the view moves in towards the form at the middle of each change.',
   morph_wave: 'Slow large waves through the form, as strong as the bass.',
   morph_shiver: 'A fine tremble of the surface, as strong as the highs.',
+  morph_fluid: 'How fluid the smoke and mercury morphs are. Smoke: how far the air currents carry the wisps. Mercury: how wide the liquid joins and how big the drops.',
+  morph_chrome: 'A bright mirror finish over the colour or the skin while it is a morph (re-form, melt, unfold, evert, mercury). 0: none.',
   projector: 'Draws the model from where the projector stands, so its picture lands on the real object it was calibrated for (Mapping, Object). Speed, tilt, size, the flight and the clip\'s own position then do nothing.',
 };
 const MODEL_LABELS = { projector: 'Stand at the projector' };

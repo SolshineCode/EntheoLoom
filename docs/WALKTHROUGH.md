@@ -434,6 +434,11 @@ nested** (or `morph_mode` 4 to 7) hold or drive them by hand, LFO or sound like 
 the view sways, `morph_lines` the contour lines, `morph_wave` and `morph_shiver` the bass waves and the fine tremble.
 With `copies` at 4 or 6 the picture is a mirrored ring that changes as one.
 
+**Smoke and mercury.** **3D smoke** and **3D mercury** are in the same list (presets **Morph: smoke**, **Morph:
+mercury**). Smoke comes apart into drifting matter that the air draws into the next form; mercury is liquid metal with
+necks and drops. Turn **morph_fluid** up for more of either, **morph_chrome** up for a mirror finish on mercury (or on
+re-form, melt, unfold, evert).
+
 **1. As a transition.** Put two models in two cells of the same layer. Open the layer's settings and set its
 transition to **3D morph** (or **3D melt**, **3D unfold**, **3D evert**), 4 to 8 beats. Now cue the second model and
 press GO: the first re-forms into it. A clip can have its own transition too (Clip panel, Launch options), and GO in

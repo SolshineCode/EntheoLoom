@@ -247,6 +247,8 @@ One 3D model can re-form into another (not a fade). Everything is an ordinary co
   for a chain. They change how the model is read (inside out, a sheet of lines, two outlines of one solid, made of
   small copies). Use 8 beats or more: shorter, with every morph control up, pivot and nest come near the flash rule
   and the output limiter may dim them.
+- **Fluid kinds.** `smoke3d` and `mercury3d` (`morph_mode` 8 and 9), with `morph_fluid` 0..1 (how fluid) and
+  `morph_chrome` 0..1 (a mirror finish in the field modes 0 to 3 and 9). Presets `morph_smoke`, `morph_mercury`.
 
 | Control | Range | What it does |
 |---|---|---|

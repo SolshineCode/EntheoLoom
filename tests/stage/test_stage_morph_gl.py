@@ -353,3 +353,32 @@ def test_the_models_to_keep_ready_have_their_triangles_loaded_too(env):
     assert all(mods._gpu.get("model:" + i, {}).get("vao") is not None for i in ("pillar", "cube")), mods.stats()
     shot(env, mdraw("model:slab", warm=["model:not-there", 7]))        # a bad name in the list is no error
     assert lit(shot(env, mdraw("model:slab"))).any()
+
+
+# ---------------------------------------------------------------- mercury (mode 9) and the mirror finish
+def test_mercury_is_one_body_that_differs_from_a_plain_re_form_and_meets_both_ends(env):
+    ready(env, "slab", "pillar")
+    slab, pillar = shot(env, mdraw("model:slab")), shot(env, mdraw("model:pillar"))
+    mid = shot(env, mdraw("model:pillar", tr(0.5, mode=9), morph_fluid=1.0, morph_snap=0.0))
+    plain = shot(env, mdraw("model:pillar", tr(0.5, mode=0), morph_snap=0.0))
+    assert lit(mid).sum() > 40 and np.abs(mid - plain).mean() > 0.004
+    assert np.abs(mid - slab).mean() > 0.004 and np.abs(mid - pillar).mean() > 0.004
+    for pos, end in ((0.0, slab), (1.0, pillar)):
+        img = shot(env, mdraw("model:pillar", tr(pos, mode=9), morph_fluid=1.0))
+        assert (lit(img) ^ lit(end)).mean() < 0.03
+    prev = None
+    for i in range(0, 101):                                         # no jump on the way (drops come and go smoothly)
+        img = shot(env, mdraw("model:pillar", tr(i / 100.0, mode=9), morph_fluid=1.0))
+        assert lit(img).sum() > 40
+        if prev is not None:
+            assert np.abs(img - prev)[..., :3].mean() < 0.05, i
+        prev = img
+
+
+def test_the_mirror_finish_changes_the_surface_only_when_asked(env):
+    ready(env, "slab", "pillar")
+    d = dict(models=["model:slab", "model:pillar"])
+    off = shot(env, mdraw("model:slab", d, morph=0.25, morph_mode=9.0))
+    on = shot(env, mdraw("model:slab", d, morph=0.25, morph_mode=9.0, morph_chrome=1.0))
+    assert np.array_equal(lit(off), lit(on)) and np.abs(on - off)[lit(on)][:, :3].mean() > 0.03
+    assert on[lit(on)][:, :3].max() <= 1.0 and on[lit(on)][:, :3].mean() < 0.75      # bright, not a white-out

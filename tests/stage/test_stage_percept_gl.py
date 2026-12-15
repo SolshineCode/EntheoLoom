@@ -16,7 +16,7 @@ moderngl = pytest.importorskip("moderngl")
 from stage.render import percepts  # noqa: E402
 from test_stage_morph_gl import H, W, _flashes, ctx, env, flat, lit, mdraw, shot, tr  # noqa: E402,F401
 
-MODES = (4, 5, 6, 7)
+MODES = (4, 5, 6, 7, 8)
 
 
 def loaded(env, *ids):
@@ -178,3 +178,17 @@ def test_sway_is_nothing_on_a_form_and_slow():
     assert abs(a[0]) == pytest.approx(percepts.SWAY) and abs(a[1]) < 0.3 * percepts.SWAY + 1e-9
     b = percepts.sway_of(dict(morph_flow=1.0), dict(bump=1.0, beat=2.0 + 1 / 30.0))
     assert abs(b[0] - a[0]) < 0.02
+
+
+def test_smoke_is_the_same_matter_all_the_way(env):
+    """Nothing fades: half way there is about as much light in the picture as the two forms have (it is spread over
+    the air, not gone), it is spread wider than either form, and more fluid spreads it further."""
+    loaded(env, "slab", "pillar")
+    slab, pillar = shot(env, mdraw("model:slab")), shot(env, mdraw("model:pillar"))
+    mid = shot(env, mdraw("model:pillar", tr(0.5, mode=8), morph_fluid=0.6))
+    ends = 0.5 * (slab[..., :3].sum() + pillar[..., :3].sum())
+    assert 0.35 * ends < mid[..., :3].sum() < 1.6 * ends
+    assert lit(mid).sum() > 1.1 * max(lit(slab).sum(), lit(pillar).sum())
+    calm = shot(env, mdraw("model:pillar", tr(0.5, mode=8), morph_fluid=0.0))
+    wild = shot(env, mdraw("model:pillar", tr(0.5, mode=8), morph_fluid=1.0))
+    assert diff(calm, wild) > 0.004

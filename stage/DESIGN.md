@@ -2631,3 +2631,34 @@ is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`,
   and the pivot know only what the camera sees: the pivot's "side" is the second model's front picture, not its true
   side. (3) In a close flight (`fly`) or a scene the perception modes draw the plain object view. (4) A model still
   loading shows the other one meanwhile (never a blank frame).
+
+## Fluid morph styles: smoke and mercury (2026-12-14)
+
+Two more ways one model becomes the next, asked for after the perception family: "more like mercury moves, more like
+how smoke drafts reassemble into form". `morph_mode` 8 and 9, kinds `smoke3d` and `mercury3d`, and two controls
+appended to the bank: `morph_fluid` (how fluid, both) and `morph_chrome` (a mirror finish, any field mode).
+
+- **Mercury** (9) is a field mode (`MORPH_FRAGMENT`, field 4). One liquid: the old form draws in (thin parts first)
+  while the new swells out, joined by a wide smooth union, so necks stretch between them and pinch off; five drops
+  leave the old form, fly an arc and are taken up by the new. The new form is nearly whole before the old lets go (a
+  first version eroded both at once and a thin scan vanished in the middle: liquid keeps its amount). Overshoot and
+  settle are `morph.ease` (`morph_snap`). `morph_fluid` widens the join and grows the drops.
+- **The mirror finish** (`morph_chrome`) reflects a made-up room (bright above, dark below, two soft strip lights)
+  in the surface, tinted by the colour or the skin under it, so it works beside a video skin. In a transition it
+  comes and goes with the change (the two ends are the plain triangles).
+- **Smoke** (8) is made from the two models' pictures like the perception family (`percepts.py`). The matter is
+  points: one for every third pixel of each model's picture, placed in depth by the geometry buffer. A point of the
+  first model ends on the second at the nearest covered place a part-turn round the middle; a point of the second
+  starts on the first the same way. The same points make the first form, the air between and the second form:
+  nothing fades. On the way they ride a divergence-free flow (the curl of a slow potential, three sizes), a draft
+  round the upright axis and one upwards; they leave and arrive by height, layer by layer. They are added up and
+  resolved to a picture; the solid model is shown for the first and last sixth of the time, over the points that
+  already stand on it (the condensing).
+- **Safety and cost** (640 x 360, share of cells over 3 flashes in any second; the rule allows 25 %; Lincoln into the
+  winged guardian): show look, 4 s: smoke 0.2 %, mercury with the finish 0.9 %; everything at 1: 4 s 1.2 % and 6.8 %,
+  2 s 3.1 % and 2.8 %. Added GPU time at 1280 x 720 on the GTX 1650 Ti: smoke 2.3 ms (about 204,000 points), mercury
+  1.4 ms; wall p95 under 8 ms.
+- **Known limits.** (1) Smoke is a soft, dense haze with the form's shading still in it rather than hair-fine wisps:
+  the model picture has no half-covered places (coverage is on or off), so thin haze under a tenth is left out.
+  (2) Smoke points come from what the camera sees of each model. (3) Mercury's drops fly fixed arcs, they are not a
+  simulation. (4) With `morph_snap` high the liquid moves in a third of the time; 0.3 to 0.5 reads better.

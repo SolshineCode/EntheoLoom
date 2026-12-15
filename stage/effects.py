@@ -239,6 +239,10 @@ GEN_PRESETS = {
                                                                   morph_lines=1.0, morph_color=0.3, morph_dive=0.0)),
         dict(id="morph_pivot", label="Morph: pivot", values=dict(morph_mode=6, morph_speed=0.5, morph_snap=0.7, morph_flow=0.3,
                                                                  morph_lines=0.4, morph_color=0.2, morph_dive=0.0)),
+        dict(id="morph_mercury", label="Morph: mercury", values=dict(morph_mode=9, morph_speed=0.5, morph_snap=0.8, morph_flow=0.6,
+                                                                    morph_fluid=0.7, morph_chrome=0.85, morph_lines=0.0, morph_color=0.1)),
+        dict(id="morph_smoke", label="Morph: smoke", values=dict(morph_mode=8, morph_speed=0.5, morph_snap=0.5, morph_fluid=0.7,
+                                                                morph_lines=0.0, morph_color=0.2)),
         dict(id="morph_nest", label="Morph: nested", values=dict(morph_mode=7, morph_speed=0.5, morph_snap=0.6, morph_flow=0.5,
                                                                  morph_lines=0.0, morph_color=0.2, morph_dive=0.0)),
     ],
@@ -395,9 +399,13 @@ MODEL = dict(label="3D model", params=(
     # `morph_flow` how liquid it is on the way; `morph_lines` the glowing lines that run where the form is changing;
     # `morph_color` how far the colour drifts during a change; `morph_dive` how far the view moves in during a change;
     # `morph_wave` slow large waves from the bass; `morph_shiver` a fine tremble of the surface from the highs.
-    _p("morph", 0, 1, 0.0, wrap=True), _p("morph_speed", -4, 4, 0.0), _p("morph_mode", 0, 7, 0, kind="int"),
+    _p("morph", 0, 1, 0.0, wrap=True), _p("morph_speed", -4, 4, 0.0), _p("morph_mode", 0, 9, 0, kind="int"),
     _p("morph_snap", 0, 1, 0.6), _p("morph_flow", 0, 1, 0.5), _p("morph_lines", 0, 1, 0.6), _p("morph_color", 0, 1, 0.4),
-    _p("morph_dive", 0, 1, 0.3), _p("morph_wave", 0, 1, 0.5), _p("morph_shiver", 0, 1, 0.3)))
+    _p("morph_dive", 0, 1, 0.3), _p("morph_wave", 0, 1, 0.5), _p("morph_shiver", 0, 1, 0.3),
+    # the fluid styles (appended 2026-12-14; morph_mode 8 smoke, 9 mercury): `morph_fluid` how fluid (smoke: how far the
+    # air currents carry the wisps; mercury: how wide the liquid joins, how big the drops); `morph_chrome` a bright
+    # mirror finish over the colour or the skin, in any field mode (0: none, as before)
+    _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

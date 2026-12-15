@@ -39,7 +39,7 @@ PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold")
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
 TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
-               "hollow3d", "flat3d", "pivot3d", "nest3d")
+               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d")
 # The last four (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
 # between anything else they are a fade.
 TRANSITION_UNITS = ("beats", "seconds")

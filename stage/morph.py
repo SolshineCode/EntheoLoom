@@ -5,16 +5,18 @@ models carries the chain), the compositor (where along the chain the picture is,
 and the engine (checking a chain). The drawing itself is stage/render/morphs.py."""
 import math
 
-MODES = ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest")
+MODES = ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest", "smoke", "mercury")
 PERCEPT = 4                     # modes from here on are the perception family: drawn from the two models' own pictures
 # Transition kinds (stage.model.TRANSITIONS) and the mode each forces (None: the incoming clip's `morph_mode`).
-KINDS = {"morph3d": None, "melt3d": 1, "unfold3d": 2, "evert3d": 3, "hollow3d": 4, "flat3d": 5, "pivot3d": 6, "nest3d": 7}
+KINDS = {"morph3d": None, "melt3d": 1, "unfold3d": 2, "evert3d": 3, "hollow3d": 4, "flat3d": 5, "pivot3d": 6, "nest3d": 7,
+         "smoke3d": 8, "mercury3d": 9}
+PERCEPT_END = 9                 # modes PERCEPT..PERCEPT_END - 1 are made from the pictures (smoke too); mercury is a field mode
 MAX = 4                         # more models in a chain besides the cell's own
 WARM = 6                        # most models a draw asks to have their fields made ready
 OVERSHOOT = 0.1                 # the most the timing runs past the new form before it settles (a share of the change)
 HOLD = 0.3                      # at snap 1 the form is held this share of each change at either end
 CONTROLS = ("morph", "morph_speed", "morph_mode", "morph_snap", "morph_flow", "morph_lines", "morph_color",
-            "morph_dive", "morph_wave", "morph_shiver")
+            "morph_dive", "morph_wave", "morph_shiver", "morph_fluid", "morph_chrome")
 
 
 def _f(v, default=0.0):
@@ -135,7 +137,7 @@ def members(slot, model_prefix="model:"):
 # ---------------------------------------------------------------- the perception family (DESIGN.md "Perception morphs")
 def is_percept(mode):
     try:
-        return int(mode) >= PERCEPT
+        return PERCEPT <= int(mode) < PERCEPT_END
     except (TypeError, ValueError):
         return False
 
@@ -176,6 +178,8 @@ def percept_plan(mode, t):
     elif mode == 6:
         turn = _sm((t - 0.1) / 0.8)
         p.update(turn=turn, mix=turn, wA=1.0 - turn, wB=turn, cutB=_sm(t / 0.25), cutA=1.0 - _sm((t - 0.75) / 0.25))
+    elif mode == 8:                              # smoke: solid, all of it in the air, solid again (nothing fades: it condenses)
+        p.update(wA=1.0 - _sm(t / 0.16), wB=_sm((t - 0.84) / 0.16), mix=t)
     else:
         clear = _sm((t - 0.7) / 0.3)
         p.update(emerge=_sm(t / 0.22), zoom=_sm((t - 0.12) / 0.88), clear=clear, mix=clear, wA=1.0 - clear, wB=clear)

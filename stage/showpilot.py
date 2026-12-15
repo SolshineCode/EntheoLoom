@@ -75,8 +75,8 @@ TRANSITION = {"calm": dict(kind="fade", beats=4), "flow": dict(kind="fade", beat
 DROP_TRANSITION = dict(kind="cut", beats=0)                  # calm keeps its fade, also on a drop
 # A 3D model following a 3D model on a layer re-forms into it (`morph` on, stage.morph.KINDS): the kinds each style
 # takes in turn, and how long. Longer than the fades: the change is the picture. A drop still cuts.
-MORPH_TRANSITION = {"calm": (("flat3d", "melt3d", "hollow3d", "morph3d"), 8), "flow": (("hollow3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
-                    "peak": (("evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
+MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8), "flow": (("mercury3d", "hollow3d", "smoke3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
+                    "peak": (("mercury3d", "evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
 WAIT_BONUS = 0.04              # a prepared column gains this much per scene since it was last shown (none is starved)
 REWIND_BEATS = 1.0             # the beat going back by at least this much is a new time line, not jitter
 SAME = 1e-6                    # a value this close to the one it wrote is still the pilot's

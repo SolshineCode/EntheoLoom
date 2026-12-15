@@ -329,9 +329,10 @@ _MODEL_MEAN = {
     "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
     "orbit": "-1..1 camera round the aimed spot (wraps)",
-    "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..7 (see 3D morphs)",
+    "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
     "morph_snap": "0 even..1 holds, locks", "morph_flow": "liquid", "morph_lines": "guide lines", "morph_color": "colour drift",
     "morph_dive": "moves in", "morph_wave": "bass waves", "morph_shiver": "highs tremble",
+    "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
     "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
     "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
@@ -1136,7 +1137,7 @@ def build_manual():
     add("## BLENDS, TRANSITIONS, LAUNCH")
     add("blends (layer_set blend): " + ", ".join(_fx.BLENDS) + ". The first, add, is light on light.")
     add("transition kinds: " + ", ".join(_md.TRANSITIONS) + "; fields kind, beats 0..64, unit beats|seconds, seconds 0..60, soft 0..1, x and y -1..1 (centre).")
-    add("3D morphs (both clips 3D models, else a fade; 8 beats reads well): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (a sheet of contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (made of small copies, the view goes in) change how it is read. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..7 in that order.")
+    add("3D morphs (both clips 3D models, else a fade; 8 beats reads well): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (a sheet of contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (made of small copies, the view goes in) change how it is read; smoke3d (comes apart into wisps on air currents that draw it into the next) and mercury3d (liquid metal: necks, drops, settles) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
     add("launch units (go, launch_cell, stop_layer): " + ", ".join(UNITS) + ". now is immediate; the others wait for the next boundary and the operator sees a countdown.")
     add("crossfader sides (layer_set side): " + ", ".join(_md.SIDES) + ". clip sync: " + ", ".join(_md.SYNCS) + ". direction: " + ", ".join(_md.DIRECTIONS) + ".")
     add("clip actions (slot_opts actions, up to " + str(_md.MAX_ACTIONS) + "): on " + ", ".join(_md.ACTION_ON) + "; do " + ", ".join(_md.ACTION_DO) +
