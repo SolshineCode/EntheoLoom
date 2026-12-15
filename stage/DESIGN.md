@@ -2772,3 +2772,40 @@ until close, both aims and graze are all at their ends (over 50 %: the lens then
 it does when the same four sliders are pushed to their ends by hand), and reversing every half second with Shift in a
 fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: leave the flash limiter on, and the first
 of the two stays a picture to avoid.
+
+### After review (2026-12-14)
+
+The first build's notes above stand except where this section says otherwise.
+
+- **An AI cannot move what the hand flies, by any door.** The first check compared the path as text and looked only
+  at `set`. `Engine._hand_has` now compares the cell as numbers (`clip/0/00/0/...` is `clip/0/0/0/...`), looks inside
+  every `batch`, and also refuses `driver_add`, `driver_update` and `driver_remove` on a flown control,
+  `slot_gen_preset` and `slot_randomize_gen` on the flown cell, and `undo` / `redo` (which would take the flight
+  back), from `source` assistant, agent or mcp, while the hand holds. A NEXT edit of a flown control is refused too:
+  it would land on the clip at the next GO. The human's own commands and other cells are untouched (tests:
+  `test_an_ai_cannot_move_what_the_hand_is_flying_by_any_door`, 27 cases).
+- **Shift near the ends.** Round an object, Shift gives less from 0.5 and nothing from 0.9 of `close`, either aim or
+  `graze` (`fast_scale`). With `close`, `graze` and an aim all at their ends the camera creeps: orbit, aim and graze
+  run at a fifth of the close-up speed again (`CORNER`), under 2 degrees in the first second.
+- **The flash limiter is in force while the hand holds** (`flash_limit_state` gives `by: "humanfly"`), whatever the
+  saved switch says, as for the pilots; the Setup sheet says so. It goes back to the switch `idle_s` after the last
+  move.
+- **Flash, measured again** (same scan, size and count as above; 4 s unless said). Without the limiter: model turn
+  and tilt 0.0 %, model turn, tilt and size with Shift 12.0 %, camera orbit and close 2.3 %, every camera axis with
+  Shift 15.5 % (9.7 % over 12 s; it was over 50 %), camera reversing every half second with Shift 9.0 %, fly-through
+  every axis with Shift 14.9 %, fly-through reversing every half second with Shift 28.8 %. With the limiter, which is
+  what a flight now always has: 0.0, 12.0, 3.3, 11.1 (9.2 over 12 s), 9.9, 0.5 and 2.6 %. Every case is under the
+  25 % rule; the sentence above about a picture to avoid no longer applies.
+- **The assistant** may send `humanfly` (other than `on: false` and a bare `stop`) only when the operator's words
+  ask for flying by hand (`asks_for_fly`, `fly_needs_ask`: "by hand", "hands-on", "WASD", "manual", "steer", "FLY" in
+  capitals; the plain word "fly" is about the clip and is not enough).
+- **Session log.** A `humanfly` command that carries only key state (`axes`, `for_s`, `fast`, `slow`) is not written
+  as a `cmd` line: `took` and `released` say it. Commands that switch, stop, put back or change a setting are
+  written, and so is any that was refused.
+- **Behind another menu** the panel leaves letters and arrows to the menu; Space and R, which keep their meaning
+  behind every menu, keep their FLY meaning (Stop, Put back) while FLY is on. In the FLY panel itself every fly key
+  works. `flyButton()` adds its document listeners once.
+- **Put back forgets when the model changes.** What R puts back is kept per clip: when another model becomes the
+  one being flown (a scene change, a model launched on a higher layer), the list is dropped, and R afterwards puts
+  back only what was moved on the new one. The first model keeps the values it was left with (undo still takes that
+  flight back).

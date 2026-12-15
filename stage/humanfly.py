@@ -40,6 +40,8 @@ MAP = {
     "model": dict(x=("turn", 0.2), y=("roll", 0.2), z=("size", 0.35), lx=("turn", 0.2), ly=("tilt", 0.4)),
 }
 NEAR = 0.75                     # with the camera right on the surface (close 1) it turns and pans at 1 - NEAR of the speed
+CORNER = 0.8                    # ...and with graze and an aim at their ends too (the lens scrapes the surface) at a fifth of that
+FAST_FROM, FAST_GONE = 0.5, 0.9 # round an object Shift gives less from here on, and nothing from here on, of close, aim or graze
 BIG = 0.85                      # a model larger than this (its usual size) turns slower in proportion: a big one sweeps the screen
 
 
@@ -47,7 +49,10 @@ def near_scale(view, name, values):
     """How much slower a control moves because the picture is close up: the same turn sweeps far more of the screen
     when the camera is on the surface or the model fills the picture."""
     if view == "object" and name in ("orbit", "aim_x", "aim_y", "graze"):
-        return 1.0 - NEAR * min(max(float(values.get("close", 0.0)), 0.0), 1.0)
+        close = min(max(float(values.get("close", 0.0)), 0.0), 1.0)
+        aim = min(max(abs(float(values.get("aim_x", 0.0))), abs(float(values.get("aim_y", 0.0)))), 1.0)
+        corner = close * aim * min(max(float(values.get("graze", 0.0)), 0.0), 1.0)
+        return (1.0 - NEAR * close) * (1.0 - CORNER * corner)
     if view == "model" and name in ("turn", "roll", "tilt"):
         return min(1.0, BIG / max(float(values.get("size", BIG)), 1e-3))
     return 1.0
@@ -81,6 +86,17 @@ def _bool(c, k):
     if not isinstance(v, bool):
         raise ValueError(f"humanfly: {k} must be true or false")
     return v
+
+
+def fast_scale(view, values):
+    """What Shift multiplies the speed by. FAST, except round an object near the ends of close, aim or graze, where
+    the picture is a close-up that a fast move would sweep across the whole screen: there it falls to 1."""
+    if view != "object":
+        return FAST
+    e = max(float(values.get("close", 0.0)), abs(float(values.get("aim_x", 0.0))), abs(float(values.get("aim_y", 0.0))),
+            float(values.get("graze", 0.0)))
+    k = min(max((e - FAST_FROM) / (FAST_GONE - FAST_FROM), 0.0), 1.0)
+    return FAST + (1.0 - FAST) * k
 
 
 class HumanFly:
@@ -208,7 +224,7 @@ class HumanFly:
             if now > self._until:                          # nobody repeated them: let go (HOLD_S, or the command's for_s)
                 self.axes = dict.fromkeys(AXES, 0.0)
             self._last = now                               # a key is down: the idle time counts from when it is let go
-        mult = (FAST if self.fast else 1.0) * (SLOW if self.slow else 1.0)
+        mult = (fast_scale(view, values) if self.fast else 1.0) * (SLOW if self.slow else 1.0)
         step = {}
         for ax in AXES:
             name, rate = MAP[view][ax]

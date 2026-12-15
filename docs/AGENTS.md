@@ -208,7 +208,9 @@ camera, or the model itself. An agent has to know, because two hands on one came
   the same line alone.
 - **While `human_has_controls` is true, that model's camera and pose are the human's.** A `set` from an agent on its
   `close`, `orbit`, `aim_x`, `aim_y`, `graze`, `lane_x`, `lane_y`, `look_x`, `look_y`, `along`, `turn`, `tilt`, `roll`
-  or `size` is refused by the Stage ("a human is flying this model by hand"). Colour, look, effects and the other
+  or `size` is refused by the Stage ("a human is flying this model by hand"). So are a `batch` that holds such a
+  `set`, a driver added to or changed on one of those controls, `slot_gen_preset` and `slot_randomize_gen` on that
+  cell, a NEXT edit of them, and `undo` / `redo`. Colour, look, effects and the other
   layers are free. It ends `idle_s` seconds after the human's last move (8 unless they changed it).
 - **The Full show stands by by itself.** Its camera writes nothing while the hand holds, it does not replace that
   model's clip, and it carries on from where the hand left the camera. You do not need to stop it.

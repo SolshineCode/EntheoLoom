@@ -253,6 +253,27 @@ def asks_for_copilot(text):
     return isinstance(text, str) and bool(_COPILOT_WORDS.search(text))
 
 
+_FLY_WORDS = re.compile(r"\bby[\s_-]hand|hands?[\s_-]on|\bwasd\b|\bmanual(?:ly)?\b|\bsteer|\bfly (?:it|the (?:model|camera)) yourself|"
+                        r"\bhuman[\s_-]?fly", re.I)
+_FLY_CAPS = re.compile(r"\bFLY\b")
+
+
+def asks_for_fly(text):
+    """True when the operator's own words ask for flying by hand (the only time the assistant may switch FLY on, move
+    with it or change its settings: it changes what the operator's Space and R keys do). The plain word "fly" is not
+    enough ("make it fly through the tunnel" is about the clip); the button's name in capitals, FLY, is."""
+    return isinstance(text, str) and bool(_FLY_WORDS.search(text) or _FLY_CAPS.search(text))
+
+
+def fly_needs_ask(c):
+    """Is this a `humanfly` command that needs the operator's ask? All of them, except switching it off and stopping."""
+    if not isinstance(c, dict) or c.get("cmd") != "humanfly":
+        return False
+    if c.get("on") is False:
+        return False
+    return not (c.get("stop") is True and set(c) <= {"cmd", "stop"})
+
+
 def handlers():
     """Every command name the engine will dispatch: the model's `_c_*` handlers plus the engine's own."""
     names = {n[3:] for n in dir(_md.Composition) if n.startswith("_c_")}
@@ -1769,6 +1790,8 @@ class Assistant:
                     raise _Bad("the clip autopilot is switched on only when your request asks for it")
                 if c.get("cmd") == "showpilot" and c.get("on") is True and not asks_for_showpilot(entry.get("text", "")):
                     raise _Bad("the Full show is switched on only when your request asks for it")
+                if fly_needs_ask(c) and not asks_for_fly(entry.get("text", "")):
+                    raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
                 if entry.get("next_only") and next_refusal(c):      # in Suggest too: Apply would send it

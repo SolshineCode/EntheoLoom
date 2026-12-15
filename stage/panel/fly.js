@@ -21,7 +21,7 @@ const held = new Set();                       // fly keys that are down
 const pad = { x: 0, y: 0, z: 0, lx: 0, ly: 0 };      // what the on-screen pads ask for
 let shiftKey = false, slowKey = false, speed = 'normal';       // speed: the panel's Slow / Normal / Fast buttons
 let flyBtn = null, modeEl = null, pop = null, parts = null, keep = null;
-let wantOn = null, wantAt = -1e9;
+let wantOn = null, wantAt = -1e9, wired = false;
 
 const pk = () => (S.live && S.live.humanfly && typeof S.live.humanfly === 'object' ? S.live.humanfly : null);
 export const flyOn = () => (performance.now() - wantAt < 1500 && wantOn !== null ? wantOn : !!(pk() && pk().on));
@@ -61,10 +61,19 @@ function setOn(next) {
   paint();
 }
 
+export const flyPopOpen = () => !!(pop && pop.isConnected);
+
 // A key went down (main.js calls this after its typing guard). True: the key was this mode's and is used up.
-export function flyKey(e) {
+// `menu`: another menu is open (not this one's panel). Its letters and arrows are then its own; only Space and R, which
+// keep their meaning behind every menu, keep their FLY meaning (Stop, Put back) while FLY is on.
+export function flyKey(e, menu = false) {
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
   const k = String(e.key || '').toLowerCase();
+  if (menu) {
+    if (!flyOn() || (k !== ' ' && k !== 'r')) return false;
+    if (!e.repeat) { if (k === ' ') { letGo(false); cmd({ cmd: 'humanfly', stop: true }); } else cmd({ cmd: 'humanfly', reset: true }); }
+    return true;
+  }
   if (k === 'v') { if (!e.repeat) setOn(!flyOn()); return true; }
   if (!flyOn()) return false;
   if (k === 'shift') { if (!shiftKey) { shiftKey = true; if (held.size) sendAxes(); } return false; }
@@ -187,9 +196,12 @@ export function flyButton() {
   flyBtn = h('button', { type: 'button', class: 'btn flybtn', 'aria-pressed': 'false', 'aria-label': 'Fly by hand', 'data-ui': 'monitors.fly' },
     h('span', { text: 'FLY' }), modeEl);
   flyBtn.addEventListener('click', openPop);
-  on('live', paint);
-  document.addEventListener('keyup', keyUp);
-  window.addEventListener('blur', () => letGo());                       // no key-up will come from another window
-  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+  if (!wired) {                                                         // once, however often the button is made
+    wired = true;
+    on('live', paint);
+    document.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', () => letGo());                     // no key-up will come from another window
+    document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+  }
   return flyBtn;
 }

@@ -588,6 +588,8 @@ class Engine(TimelineMixin, LooksMixin):
                 by = "copilot"
             elif self._agent_t is not None and 0.0 <= self._now() - self._agent_t < AGENT_FLASH_HOLD:
                 by = "assistant"
+            elif self._hf_held:                            # a hand is flying a 3D model (stage.humanfly): fast close-ups
+                by = "humanfly"
         except Exception:
             by = "showpilot"                               # the rule could not be read: the safe side
         setting = self.flash_limit is True
@@ -866,7 +868,7 @@ class Engine(TimelineMixin, LooksMixin):
                     self._pilot_ops += 1
             self._cur_who = who
             try:
-                if ai and name == "set" and self._hf_held and self._hand_has(cmd):
+                if ai and self._hf_held and self._hand_has(cmd):
                     raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
                 if pilot:
                     self._pilot_dispatch(cid, cmd, ts, name)
@@ -877,7 +879,9 @@ class Engine(TimelineMixin, LooksMixin):
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
-            if ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
+            if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
+                pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
+            elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
                 self._obs_cmd(ob, cid, cmd, who, failed, ts, t, sent)
                 if self.copilot.on or self._obs_cp is not None:   # GO, skip, next: the idea's fate, with who decided it
                     if who is not None and name in ("go", "copilot", "launch_cell", "launch_column") and self._obs_cp is not None:
@@ -1460,9 +1464,34 @@ class Engine(TimelineMixin, LooksMixin):
     _HUMANFLY_WHO = dict(part="humanfly")
 
     def _hand_has(self, cmd):
-        """Is this `set` on a control of the model the hand is flying (its camera or pose)?"""
-        path, base = cmd.get("path"), self.humanfly.packet(self._now())["path"]
-        return isinstance(path, str) and isinstance(base, str) and path.startswith(base + "/") and path[len(base) + 1:] in _humanfly.CONTROLS
+        """Would this command (from an AI) change the camera or pose of the model the hand is flying? Cells are
+        compared as numbers (a path may spell 0 as 00), every command inside a batch counts, and so do the commands
+        that rewrite a whole cell's controls (a preset, a randomize) and undo / redo, which would take the flight back.
+        A NEXT edit counts too: it would land on the flown clip at the next GO."""
+        m = _HF_LAYER_CELL.match(self.humanfly.packet(self._now())["path"] or "")
+        if m is None or not isinstance(cmd, dict):
+            return False
+        cell = tuple(int(x) for x in m.groups())
+
+        def flown(path):
+            parts = path.split("/") if isinstance(path, str) else []
+            if len(parts) != 6 or parts[0] != "clip" or parts[4] != "gen" or parts[5] not in _humanfly.CONTROLS:
+                return False
+            try:
+                return tuple(int(x) for x in parts[1:4]) == cell
+            except ValueError:
+                return False
+
+        def has(c, depth=0):
+            name = c.get("cmd") if isinstance(c, dict) else None
+            if name in ("set", "driver_add", "driver_update", "driver_remove"):
+                return flown(c.get("path"))
+            if name == "batch" and depth < 4:
+                return any(has(x, depth + 1) for x in (c.get("cmds") if isinstance(c.get("cmds"), list) else []))
+            if name in ("slot_gen_preset", "slot_randomize_gen"):
+                return (c.get("deck"), c.get("layer"), c.get("column")) == cell
+            return name in ("undo", "redo")
+        return has(cmd)
 
     def _humanfly_frame(self, st):
         """Render thread, every frame, before the flight pilot: the hand's moves are applied at once (not queued: a
@@ -2440,5 +2469,7 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
+_HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
+_HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

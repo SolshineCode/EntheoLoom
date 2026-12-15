@@ -69,7 +69,7 @@ addSetupCard({
     flashBtn.disabled = !known && performance.now() - flashAt > 1500;
     const fl = live.flash_limit, forced = !!(fl && fl.by && !fl.setting);    // live.flash_limit: {on, setting, by}
     flashNote.hidden = !forced;
-    if (forced) flashNote.textContent = 'Flash limiter: on while the ' + (fl.by === 'assistant' ? 'assistant' : 'pilot') + ' plays. Your switch is not changed.';
+    if (forced) flashNote.textContent = fl.by === 'humanfly' ? 'Flash limiter: on while you fly a 3D model by hand. Your switch is not changed.' : 'Flash limiter: on while the ' + (fl.by === 'assistant' ? 'assistant' : 'pilot') + ' plays. Your switch is not changed.';
     if (flashBtn.disabled) flashBtn.title = 'This Stage does not report the flash limiter setting.';
     else if (flashBtn.title !== FLASH_TIP) flashBtn.title = FLASH_TIP;
   },

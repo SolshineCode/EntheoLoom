@@ -176,3 +176,55 @@ def test_browser_the_fly_button_sits_on_the_output_monitor_and_its_panel_stays_o
     assert len(pads) == 2 and min(pads) >= 96                             # big enough for a finger
     assert not bad, bad
     page.close()
+
+
+def test_browser_another_menu_keeps_its_keys_while_fly_is_on(browser, fresh):
+    """Review 2026-12-14: the fly keys ran before the open-menu check, so W A S D flew behind any menu."""
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.keyboard.press("v")
+    page.wait_for_function("document.querySelector(\"[data-ui='monitors.fly']\").textContent === 'FLY: CAMERA'", timeout=3000)
+    page.wait_for_timeout(300)
+    page.get_by_role("button", name="Load").click()
+    page.wait_for_selector(".popover")
+    n0 = len(mock.log)
+    for key in ("w", "ArrowLeft", "c", "z", "v"):
+        page.keyboard.press(key)
+    page.wait_for_timeout(300)
+    assert not sent(mock, "humanfly", n0), sent(mock, "humanfly", n0)     # the menu is open: the letters and arrows are its own
+    assert page.locator(".popover").count() == 1
+    page.keyboard.press("Space")                                          # the show keys keep their meaning behind a menu: in FLY, Stop
+    page.keyboard.press("r")
+    page.wait_for_timeout(300)
+    assert sent(mock, "humanfly", n0) == [dict(cmd="humanfly", stop=True), dict(cmd="humanfly", reset=True)]
+    assert not sent(mock, "go", n0) and not sent(mock, "resync", n0)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".popover", state="detached")
+    # the FLY panel is a menu too, and there the keys fly
+    page.get_by_role("button", name="Fly by hand").click()
+    page.wait_for_selector(".fly-pop")
+    n1 = len(mock.log)
+    page.keyboard.down("w")
+    page.wait_for_timeout(150)
+    assert last_axes(mock, n1)["axes"] == dict(ZERO, z=1)
+    page.keyboard.up("w")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_making_the_fly_button_again_adds_no_second_set_of_listeners(browser, fresh):
+    d = fresh()
+    page, bad = open_panel(browser, d["url"])
+    n = page.evaluate("""async () => {
+        const fly = await import('/static/fly.js');
+        let n = 0;
+        const d0 = document.addEventListener.bind(document), w0 = window.addEventListener.bind(window);
+        document.addEventListener = (...a) => { n += 1; return d0(...a); };
+        window.addEventListener = (...a) => { n += 1; return w0(...a); };
+        fly.flyButton(); fly.flyButton();
+        document.addEventListener = d0; window.addEventListener = w0;
+        return n; }""")
+    assert n == 0                                                         # the page made it once already: that set is the only one
+    assert not bad, bad
+    page.close()

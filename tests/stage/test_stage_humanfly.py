@@ -252,3 +252,26 @@ def test_the_fastest_turn_is_72_degrees_a_second():
     run(m, 1.0, tg, t0=1.0)
     assert (tg["values"]["turn"] - a) * 180 == pytest.approx(72, abs=1.0)        # at full speed, a second of it (turn 1 = 180 degrees)
     assert hf.MAP["model"]["x"][1] * hf.FAST * 180 == pytest.approx(72)
+
+
+def test_shift_gives_less_and_less_as_the_camera_nears_the_ends_of_close_aim_and_graze():
+    """Review 2026-12-14: at the ends of close, aim and graze the lens scrapes the surface; Shift must not speed that up."""
+    assert hf.fast_scale("object", dict(close=0.0, aim_x=0.0, aim_y=0.0, graze=0.0)) == hf.FAST
+    assert hf.fast_scale("object", dict(close=0.5, aim_x=-0.5, aim_y=0.2, graze=0.3)) == hf.FAST
+    assert 1.0 < hf.fast_scale("object", dict(close=0.7, aim_x=0.0, aim_y=0.0, graze=0.0)) < hf.FAST
+    for end in (dict(close=1.0), dict(aim_x=-0.95), dict(aim_y=0.9), dict(graze=1.0)):
+        assert hf.fast_scale("object", dict(dict(close=0.0, aim_x=0.0, aim_y=0.0, graze=0.0), **end)) == 1.0, end
+    assert hf.fast_scale("fly", dict(close=1.0)) == hf.FAST and hf.fast_scale("model", dict(close=1.0)) == hf.FAST
+    plain, shift = target(close=1.0, graze=1.0, aim_x=1.0, aim_y=1.0), target(close=1.0, graze=1.0, aim_x=1.0, aim_y=1.0)
+    run(on(axes=dict(x=1.0)), 1.0, plain)
+    run(on(axes=dict(x=1.0), fast=True), 1.0, shift)
+    assert shift["values"]["orbit"] == pytest.approx(plain["values"]["orbit"])
+
+
+def test_in_the_corner_the_camera_creeps():
+    """Close, graze and an aim all at their ends: a small orbit sweeps a whole surface across the lens, so it creeps."""
+    mid, corner = target(close=1.0), target(close=1.0, graze=1.0, aim_x=1.0, aim_y=1.0)
+    run(on(axes=dict(x=1.0)), 1.0, mid)
+    run(on(axes=dict(x=1.0)), 1.0, corner)
+    assert corner["values"]["orbit"] == pytest.approx(mid["values"]["orbit"] * (1 - hf.CORNER), rel=0.03)
+    assert corner["values"]["orbit"] * 180 < 2.0                  # under 2 degrees in the first second

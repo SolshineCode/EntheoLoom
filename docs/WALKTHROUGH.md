@@ -466,6 +466,14 @@ You can fly the 3D model that is playing with the keyboard, or with two pads on 
 - **Fast close-ups can flicker.** Flying is gentle at normal speed. Holding Shift with several keys at once on a
   close-up can sweep bright bands across the whole picture; leave the flash limiter on (see
   [Performing safely](#20-performing-safely)).
+- **Stage now guards this for you.** While you fly, the flash limiter is on whatever its switch says (Setup shows
+  "on while you fly a 3D model by hand"), and it goes back to your switch a few seconds after your last move. Close
+  to a surface, Shift adds less and less, and with the camera pushed right into a corner it creeps.
+- **Put back remembers one model.** If another model becomes the one you fly (the scene changes, or you launch one
+  on a higher layer), **Put back** forgets the first: it then puts back only what you moved on the new one. Undo
+  still takes the earlier flight back.
+- **With a menu open** (Load, a clip's menu), W A S D and the arrows belong to the menu; Space and R still stop and
+  put back. In the FLY panel all the keys fly.
 - There is no gamepad support in Stage yet, so there is no stick mapping.
 
 ### 3D morphs: one model becoming another

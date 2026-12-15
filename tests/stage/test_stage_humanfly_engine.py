@@ -120,7 +120,16 @@ def test_taking_and_letting_go_are_in_the_session_log_as_the_hand_s(flying):
     assert ev[0]["mode"] == "camera" and ev[0]["target"] == "model:cube" and ev[0]["view"] == "object"
     assert ev[1]["moved"]["orbit"] == pytest.approx(env.comp.slot(0, 0, 0).gen.base("orbit"), abs=1e-3)
     cmds = [ln for ln in lines() if ln.get("kind") == "cmd"]
-    assert [c["cmd"]["cmd"] for c in cmds] == ["humanfly", "humanfly"]          # the 60 steps a second are not written one by one
+    assert [c["cmd"] for c in cmds] == [dict(cmd="humanfly", on=True, idle_s=1.0, axes=dict(x=1.0))]
+    # (the 60 steps a second are not written, and neither is a command that is only key state: axes, fast, slow, for_s)
+    n = len(cmds)
+    for c in (dict(axes=dict(z=1.0), fast=True), dict(axes=dict(z=0.0), slow=False), dict(axes=dict(x=0.5), for_s=1.0), dict(fast=False)):
+        env.submit(dict(c, cmd="humanfly"), source="panel")
+    env.submit(dict(cmd="humanfly", stop=True), source="panel")
+    env.submit(dict(cmd="humanfly", axes=dict(x=7.0)), source="panel")          # a refused one is still written
+    run(env, 3)
+    more = [ln for ln in lines() if ln.get("kind") == "cmd"][n:]
+    assert [(c["cmd"], c["ok"]) for c in more] == [(dict(cmd="humanfly", stop=True), True), (dict(cmd="humanfly", axes=dict(x=7.0)), False)]
 
 
 def test_an_ai_cannot_move_what_the_hand_is_flying_but_the_human_s_own_slider_can(flying):
@@ -174,3 +183,77 @@ def test_with_two_models_playing_the_one_on_the_higher_layer_is_flown(flying):
     run(env, 30)
     assert errors(env) == [] and env.live()["humanfly"]["path"] == "clip/0/1/0/gen"
     assert env.comp.slot(0, 1, 0).gen.base("orbit") > 0.02 and env.comp.slot(0, 0, 0).gen.base("orbit") == low
+
+
+@pytest.mark.parametrize("cmd", [
+    dict(cmd="set", path="clip/0/00/0/gen/orbit", value=-0.5),                                  # another spelling of the same cell
+    dict(cmd="set", path="clip/00/0/000/gen/close", value=0.9),
+    dict(cmd="batch", owner="clip/0/0/0", cmds=[dict(cmd="set", path="clip/0/0/0/gen/hue", value=0.2),
+                                                dict(cmd="set", path="clip/0/0/0/gen/orbit", value=-0.5)]),
+    dict(cmd="slot_gen_preset", deck=0, layer=0, column=0, preset="flight_home"),
+    dict(cmd="slot_randomize_gen", deck=0, layer=0, column=0, seed=3),
+    dict(cmd="driver_add", path="clip/0/0/0/gen/orbit", spec=dict(kind="lfo", shape="sine", rate=1.0, mode="add", amount=0.5)),
+    dict(cmd="driver_add", path="clip/0/00/0/gen/turn", spec=dict(kind="lfo", shape="sine", rate=1.0, mode="add", amount=0.5)),
+    dict(cmd="set", path="clip/0/0/0/gen/orbit", value=-0.5, adjust="next"),
+    dict(cmd="undo"),
+])
+@pytest.mark.parametrize("source", ["mcp", "agent", "assistant"])
+def test_an_ai_cannot_move_what_the_hand_is_flying_by_any_door(flying, cmd, source):
+    """Review 2026-12-14: other spellings of the path, a batch, a preset, a randomize, a driver and undo all got through."""
+    env = flying
+    send(env, dict(cmd="humanfly", on=True, idle_s=5.0, axes=dict(x=1.0)))
+    run(env, 20)
+    send(env, dict(cmd="humanfly", stop=True))
+    gen = env.comp.slot(0, 0, 0).gen
+    before = {n: gen.base(n) for n in se._humanfly.CONTROLS}, {n: len(gen._specs[n]) for n in se._humanfly.CONTROLS}, gen.base("hue")
+    n = len(errors(env))
+    env.submit(dict(cmd), source=source)
+    run(env, 2)
+    after = {n: gen.base(n) for n in se._humanfly.CONTROLS}, {n: len(gen._specs[n]) for n in se._humanfly.CONTROLS}, gen.base("hue")
+    assert after == before
+    assert [e["error"] for e in errors(env)][n:] == ["a human is flying this model by hand: its camera and pose are theirs until they let go"]
+
+
+def test_the_same_commands_from_the_human_and_on_other_cells_go_through(flying):
+    env = flying
+    send(env, dict(cmd="slot_from_model", deck=0, layer=1, column=1, model="cube"))
+    send(env, dict(cmd="humanfly", on=True, idle_s=5.0, axes=dict(x=1.0)))
+    run(env, 20)
+    send(env, dict(cmd="humanfly", stop=True))
+    n = len(errors(env))
+    env.submit(dict(cmd="set", path="clip/0/1/1/gen/orbit", value=0.4), source="mcp")           # another model: free
+    env.submit(dict(cmd="slot_gen_preset", deck=0, layer=1, column=1, preset="flight_home"), source="mcp")
+    env.submit(dict(cmd="batch", owner="clip/0/0/0", cmds=[dict(cmd="set", path="clip/0/0/0/gen/hue", value=0.2)]), source="mcp")   # no flown control in it
+    env.submit(dict(cmd="slot_gen_preset", deck=0, layer=0, column=0, preset="flight_home"), source="panel")   # the human's own preset
+    run(env, 3)
+    assert errors(env)[n:] == [] and env.comp.slot(0, 0, 0).gen.base("hue") == pytest.approx(0.2)
+
+
+def test_the_flash_limiter_is_in_force_while_the_hand_holds(flying):
+    env = flying
+    assert env.flash_limit_state() == dict(on=False, setting=False, by=None)
+    send(env, dict(cmd="humanfly", on=True, idle_s=2.0))
+    assert env.flash_limit_state()["on"] is False                    # switched on, nothing touched: nothing is forced
+    send(env, dict(cmd="humanfly", axes=dict(x=1.0)))
+    run(env, 5)
+    assert env.flash_limit_state() == dict(on=True, setting=False, by="humanfly") and env.flash_limit_in_force() is True
+    send(env, dict(cmd="humanfly", axes=dict(x=0.0)))
+    run(env, 60 * 4)
+    assert env.flash_limit_state() == dict(on=False, setting=False, by=None)
+
+
+def test_the_assistant_touches_flying_by_hand_only_when_asked():
+    """Review 2026-12-14: like the autopilot, the Full show and the co-pilot (it changes what Space and R do)."""
+    from stage import assistant as sa
+    for text in ("let me fly the camera by hand", "switch FLY on", "fly-by-hand please", "I want WASD control", "hands-on flying, model mode",
+                 "fly the model yourself for 3 seconds", "let me steer it", "manual flight"):
+        assert sa.asks_for_fly(text), text
+    for text in ("make it fly through the tunnel", "a slow flight over the face", "switch the co-pilot on", "play the full show", "", None):
+        assert not sa.asks_for_fly(text), text
+    for c in (dict(cmd="humanfly", on=True), dict(cmd="humanfly", toggle="on"), dict(cmd="humanfly", axes=dict(x=1.0), for_s=2.0),
+              dict(cmd="humanfly", mode="model"), dict(cmd="humanfly", reset=True), dict(cmd="humanfly", idle_s=20)):
+        assert sa.fly_needs_ask(c), c
+    for c in (dict(cmd="humanfly", on=False), dict(cmd="humanfly", stop=True), dict(cmd="set", path="comp/master", value=1)):
+        assert not sa.fly_needs_ask(c), c
+    src = (ROOT / "stage" / "assistant.py").read_text("utf-8")
+    assert "fly_needs_ask(c) and not asks_for_fly(entry.get(\"text\", \"\"))" in src       # and the answer loop applies it
