@@ -66,19 +66,26 @@ function paint() {
   const p = A.info && A.info.provenance;
   const st = (S.live && S.live.anchors) || {};
   const busy = st.busy === A.model;
-  el.find.disabled = busy;
+  const used = st.auto_used || 0, limit = st.auto_limit || 0;
+  const spent = Boolean(st.agent) && limit > 0 && used >= limit;
+  el.find.disabled = busy || spent;
   el.shape.disabled = busy;
+  el.more.hidden = !spent || A.sure;
+  el.sure.hidden = !spent || !A.sure;
+  if (!spent) A.sure = false;
   let line = A.info && A.info.anchored
     ? 'Saved: placed by ' + ({ agent: 'the vision agent', geometry: 'the shape alone', hand: 'hand' }[p && p.method] || 'hand')
       + (p && p.confidence != null ? ', confidence ' + p.confidence : '') + (p && p.date ? ', ' + p.date : '') + '.'
     : 'This model has no anchors yet.';
   if (p && p.confidence != null && p.confidence < 0.6) line += ' Check them by eye.';
+  if (p && (p.notes || []).some((n) => String(n).includes('look swapped'))) line += ' The two eyes look swapped: the first point is the eye on the picture\'s left when the face looks at you. Place them again if so.';
   if (busy) line = 'Looking for the anchors of this model now...';
   el.status.textContent = line;
   el.agent.textContent = (st.agent ? 'Place anchors with an agent asks ' + st.agent + ' for this one model (a few calls, on your Claude Code sign-in).'
     : 'No vision agent was found on this machine: the button uses the shape alone, which is often wrong. Check the result.')
-    + (st.auto ? ' Models that join a morph chain without anchors are placed by themselves (' + (st.auto_used || 0) + ' of ' + (st.auto_limit || 0) + ' this run).'
-      : ' Nothing is placed unless you ask.');
+    + (st.auto ? ' Models that join a morph chain without anchors are placed by themselves.' : ' Nothing is placed unless you ask.')
+    + (st.agent ? ' Placings with the agent this run: ' + used + ' of ' + limit + '.' : '')
+    + (spent ? ' That is the limit: allow more below if you want to go on.' : '');
 }
 
 async function load() {
@@ -151,6 +158,12 @@ export function openAnchors(model, models, opener) {
   });
   el.find = btn('Place anchors with an agent', () => { cmd({ cmd: 'anchors', model: A.model, op: 'place' }); pushNotice('Looking for the anchors of ' + A.model + ' in the background.'); }, '',
     { title: 'A vision agent looks at pictures of this model, marks the two eyes and the mouth, and checks its own marks; the Stage saves what it finds. It runs in the background, makes a few calls on your Claude Code sign-in, and only when you press this. Check the result here.' });
+  A.sure = false;
+  el.more = btn('Allow 15 more agent placings', () => { A.sure = true; paint(); el.sure.focus(); }, '',
+    { title: 'The run\'s limit of placings with the vision agent is used up. Each placing makes a few calls on your Claude Code sign-in. Press, then confirm.' });
+  el.sure = btn('Yes, spend the credits: allow 15 more', () => { A.sure = false; cmd({ cmd: 'anchors', op: 'more', confirm: true }); pushNotice('15 more placings with the agent are allowed for this run.'); }, 'primary',
+    { title: 'Confirm: 15 more placings with the vision agent this run.' });
+  el.more.hidden = true; el.sure.hidden = true;
   el.shape = btn('From the shape', () => { cmd({ cmd: 'anchors', model: A.model, op: 'find' }); pushNotice('Looking at the shape of ' + A.model + '.'); }, '',
     { title: 'Find them from the shape alone (the mirror plane, two hollows, a wide hollow below). No agent is asked. Often wrong: check it.' });
   el.save = btn('Save', save, 'primary', { title: 'Save the three marks beside the model\'s file. Morphs use them from the next change on.' });
@@ -165,7 +178,7 @@ export function openAnchors(model, models, opener) {
       h('div', { class: 'anchor-side' },
         h('p', { text: 'A morph lines the next model up with this one by three points, so faces meet eye to eye. Press a point, then click its place in the picture. Turn the model with the side buttons if you cannot see it.' }),
         h('div', { class: 'anchor-kinds' }, el.kinds), el.rows, h('div', { class: 'anchor-actions' }, el.save, el.clear),
-        h('div', { class: 'anchor-actions' }, el.find, el.shape), el.status, el.agent)));
+        h('div', { class: 'anchor-actions' }, el.find, el.shape), h('div', { class: 'anchor-actions' }, el.more, el.sure), el.status, el.agent)));
   overlay = h('div', { class: 'setup-overlay' }, sheet);
   overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) closeAnchors(); });
   document.addEventListener('keydown', onKey, true);       // (on the document: a button that has just been disabled loses the focus)

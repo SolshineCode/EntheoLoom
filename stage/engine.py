@@ -286,8 +286,11 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
-                if self.obs is not None:
+                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
+                # with or without a log
+                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
                     self._who[cid] = (source, who)
+                if self.obs is not None:
                     if sent is not cmd:
                         self._sent[cid] = sent
                 if source in AGENT_SOURCES and t is not None:
@@ -1438,8 +1441,9 @@ class Engine(TimelineMixin, LooksMixin):
 
     # ------------------------------------------------------------------ morph anchors (stage.anchors, stage.anchor_desk)
     def _cmd_anchors(self, cid, c, ts):
-        """{model, op: set|clear|find|place, points?}: a 3D model's three anchors (a morph lines the next model's up
-        with this one's). They are kept beside the model's file, not in the show: no undo step, and it is not the
+        """{model, op: set|clear|find|place, points?} or {op: more, confirm: true}: a 3D model's three anchors (a morph
+        lines the next model's up with this one's), or the operator allowing more placings with the vision agent. What
+        is allowed depends on who sent it (stage.anchor_desk). They are kept beside the model's file, not in the show: no undo step, and it is not the
         operator taking over the Full show."""
         who = self._cur_who
         src = who[0] if isinstance(who, (tuple, list)) and who else None

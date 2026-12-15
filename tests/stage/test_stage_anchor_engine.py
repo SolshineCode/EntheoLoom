@@ -108,3 +108,27 @@ def test_by_default_nothing_is_placed_unasked_and_no_agent_is_called(faces):
 def test_the_in_app_assistant_may_not_send_it_and_agents_reach_it_by_their_own_tool(faces):
     e = assistant.COMMANDS["anchors"]
     assert e["allow"] is False and "stage_anchors" in e["why"]
+
+
+def test_allowing_more_agent_placings_is_a_panel_command_with_a_confirming_yes(faces):
+    env = faces
+    env.submit(dict(cmd="anchors", op="more", confirm=True), source="agent")
+    env.submit(dict(cmd="anchors", op="more"), source="panel")
+    settle(env)
+    assert env.live()["anchors"]["auto_limit"] == 15 and len(errors(env)) == 2
+    assert "operator" in str(errors(env)[0]) and "confirm" in str(errors(env)[1])
+    env.submit(dict(cmd="anchors", op="more", confirm=True), source="panel")
+    settle(env)
+    assert env.live()["anchors"]["auto_limit"] == 30 and len(errors(env)) == 2
+    assert env.live()["anchors"]["recent"][-1]["status"] == "allowed"
+
+
+def test_an_ai_s_command_over_anchors_placed_by_hand_is_refused_by_the_stage_itself(faces):
+    env = faces
+    env.submit(dict(cmd="anchors", model="alpha", op="set", points=FACE), source="panel")
+    settle(env)
+    for c in (dict(cmd="anchors", model="alpha", op="clear"), dict(cmd="anchors", model="alpha", op="find")):
+        env.submit(c, source="agent")
+    settle(env)
+    assert len(errors(env)) == 2 and all("placed by hand" in str(e) for e in errors(env))
+    assert an.load(env.dir, "alpha")["provenance"]["method"] == "hand"

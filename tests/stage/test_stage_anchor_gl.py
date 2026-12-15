@@ -109,3 +109,37 @@ def test_anchors_on_one_model_only_or_with_other_names_change_nothing(env):
         models._anch["tall"]["t_check"] = -1e9
         time.sleep(0.02)
     assert np.abs(shot(env, mdraw("model:tall", tr(0.5))) - base).max() < 0.02
+
+
+def test_a_form_the_alignment_moves_far_and_makes_large_is_not_cut_off(env, monkeypatch):
+    """Anchors in a corner of a small model against anchors across a wide one: the largest scale and a long move. The
+    marched ball must hold all of it (the first build capped the ball at 2.5 times and cut such a form silently)."""
+    from stage.render import morphs
+    (env["dir"] / "far.glb").write_bytes(shape((1.0, 1.0, 1.0)))
+    an.save(env["dir"], "far", dict(a=[0.40, 0.52, 0.5], b=[0.56, 0.52, 0.5], c=[0.48, 0.44, 0.5]))
+    models = env["comp"]._models
+    d = mdraw("model:wide", warm=["model:wide", "model:far"])
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 30.0:
+        shot(env, d)
+        if models.anchors("model:far") is not None and models.anchors("model:wide") is not None and models._entry("model:far") is not None and \
+                all(models.morphs._fields.get(m, {}).get("dist") is not None for m in ("model:wide", "model:far")):
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("not ready")
+    al = an.align(models.anchors("model:far")["points"], models.anchors("model:wide")["points"])
+    assert al["s"] == an.SCALE_RANGE[1] and np.linalg.norm(al["t"]) > 2.0          # the case: as large as allowed, moved far
+    go = dict(models=["model:wide", "model:far"], pos=0.9, mode=None, back=dict(clip_id="model:wide"))
+
+    def draw():
+        for _ in range(2):
+            img = shot(env, mdraw("model:far", go))
+        return img
+    now = draw()
+    monkeypatch.setattr(morphs, "REACH_MAX", 1000.0)                  # a ball with no cap at all: the same picture
+    free = draw()
+    assert np.abs(now - free).max() < 0.02
+    monkeypatch.setattr(morphs, "REACH_MAX", 2.5)                     # the first build's cap: part of the form is gone
+    cut = draw()
+    assert area(now) - area(cut) >= 10 and (lit(cut) & ~lit(now)).sum() == 0      # (a corner of it: pixels that were lit are dark)

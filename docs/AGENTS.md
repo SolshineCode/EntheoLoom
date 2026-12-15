@@ -140,7 +140,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
 | `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
-| `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | none: it changes a file beside the model, not the show; the vision agent is off for AIs by default, and `place` with it is limited to 15 models per run |
+| `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | live for everything but `state` (anchors change how the model morphs on LIVE); never over anchors a person placed by hand; the vision agent is off for AIs by default, and all placings with it are limited to 15 per run |
 | `stage_safety` | blackout and freeze | safety |
 | `stage_broadcast` | the same cue, GO, value, look or commands to several stages or fleets, with a delay between stages and a spread of values | each stage's own rules |
 
@@ -321,13 +321,21 @@ by the end. Nothing else changes: the same transition kinds, the same chain, the
 - **A new model, with the agent on.** Call `stage_anchors` with `action: "place"` and its `model`. The Stage draws
   the model, asks its vision agent where the eyes and the mouth are, checks the answer and saves it, in the
   background (20 to 80 seconds; two to five calls). Read `state` again for the result. With `--anchor-agent on` the
-  Stage also does this unasked for models that join a morph chain without anchors, once per model and run; your
-  placings and those share the 15 per run.
+  Stage also does this unasked for models that join a morph chain without anchors, once per model and run. Every
+  placing with the agent counts towards 15 per run: yours, the automatic ones and the operator's own. Past that
+  `place` is refused; only the operator can allow more (in the Anchors sheet). You have no action for it: say so.
+- **What a person placed by hand is not yours to change.** `set`, `clear`, `find` and `place` are refused over
+  anchors whose `state` says `placed by hand`. Tell the operator what you would change and why. What you set
+  yourself is marked as an agent's, and you may correct it. The file before any change is kept as `.bak`.
+- **Writing needs the live grant.** Every action but `state` needs a live-allowed stage: anchors take effect on LIVE
+  at the model's next morph.
 - **Read the confidence, and do not trust it alone.** It is the placing agent's agreement with itself. On the ten
   models it was tried on, eight were right and one confident answer (0.77) was wrong. Under 0.6, or `by geometry`
   (the shape alone, at most 0.4), tell the operator to check the model's Anchors sheet.
 - **Setting them yourself.** `action: "set"` with `points` (three `[x, y, z]` in the model's own space, radius 1).
   `eye_l` is the eye on the LEFT OF THE PICTURE when the face looks at you. Three points in a line are refused.
+  If you give the eyes the wrong way round the Stage saves them and warns ("eye_l and eye_r look swapped" in the
+  result and the file's notes): set them again the right way.
 - **Off for one clip.** `{"cmd": "set", "path": "clip/0/2/0/gen/morph_anchor", "value": 0}` gives each model its own
   pose again; 1 (the default) lines them up.
 - A whole figure against a head: the scale is held to 0.4..2.5, so the faces meet in place and angle, not in size.

@@ -80,3 +80,53 @@ def test_browser_three_clicks_place_and_save_anchors_and_find_for_me_asks_the_st
     page.wait_for_timeout(200)
     assert page.locator("[data-ui='anchors.sheet']").count() == 0
     assert bad == [], bad
+
+
+def test_the_mock_counts_agent_placings_and_more_needs_the_confirming_yes(fresh):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    mock.anchor_agent, mock.anchor_used = "mock agent", 15
+    assert wait_for(lambda: gj(port, "/api/live")["anchors"]["agent"] == "mock agent")     # (the packet is made on the mock's tick)
+    st = gj(port, "/api/live")["anchors"]
+    assert st["auto_used"] == 15 and st["auto_limit"] == 15
+    post(port, "/api/cmd", [dict(cmd="anchors", model="lattice", op="place")])
+    post(port, "/api/cmd", [dict(cmd="anchors", op="more")])
+    time.sleep(0.4)
+    assert gj(port, "/api/anchors?model=lattice")["anchored"] is False and gj(port, "/api/live")["anchors"]["auto_limit"] == 15
+    post(port, "/api/cmd", [dict(cmd="anchors", op="more", confirm=True)])
+    assert wait_for(lambda: gj(port, "/api/live")["anchors"]["auto_limit"] == 30)
+    post(port, "/api/cmd", [dict(cmd="anchors", model="lattice", op="place")])
+    assert wait_for(lambda: gj(port, "/api/anchors?model=lattice")["anchored"])
+    assert gj(port, "/api/anchors?model=lattice")["provenance"]["method"] == "agent" and gj(port, "/api/live")["anchors"]["auto_used"] == 16
+
+
+def test_browser_past_the_run_s_limit_the_agent_button_waits_for_two_presses_that_allow_more(browser, fresh):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    mock.anchor_agent, mock.anchor_used = "mock agent", 15
+    post(port, "/api/cmd", [dict(cmd="slot_from_model", deck=0, layer=0, column=0, model="lattice"),
+                            dict(cmd="select", layer=0, cell=[0, 0, 0])])
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_selector("[data-ui='clippanel.anchors']", timeout=5000)
+    page.locator("[data-ui='clippanel.anchors']").click()
+    sheet = page.locator("[data-ui='anchors.sheet']")
+    sheet.wait_for(timeout=3000)
+    place = sheet.get_by_role("button", name="Place anchors with an agent")
+    more = sheet.get_by_role("button", name="Allow 15 more agent placings")
+    yes = sheet.get_by_role("button", name="Yes, spend the credits: allow 15 more")
+    page.wait_for_function("document.body.textContent.includes('15 of 15')", timeout=5000)
+    assert place.is_disabled() and more.is_visible() and not yes.is_visible()
+    n0 = len(mock.log)
+    more.click()                                                         # the first press sends nothing
+    yes.wait_for(state="visible", timeout=2000)
+    page.wait_for_timeout(300)
+    assert not sent(mock, "anchors", n0) and not more.is_visible()
+    yes.click()
+    assert wait_for(lambda: sent(mock, "anchors", n0) == [dict(cmd="anchors", op="more", confirm=True)])
+    page.wait_for_function("document.body.textContent.includes('15 of 30')", timeout=5000)
+    assert not place.is_disabled() and not more.is_visible() and not yes.is_visible()
+    place.click()
+    assert wait_for(lambda: sent(mock, "anchors", n0)[-1] == dict(cmd="anchors", model="lattice", op="place"))
+    page.wait_for_function("document.querySelector('.anchor-status').textContent.includes('the vision agent')", timeout=5000)
+    assert bad == [], bad
+

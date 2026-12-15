@@ -116,3 +116,68 @@ def test_a_pixel_just_off_the_model_still_means_the_model():
     assert hit is not None and hit[0] > 0.7 and abs(hit[1]) < 0.1
     assert af.pick_near(t, v, edge + 6 + af.NEAR_PX + 4, 64) is None and af.pick_near(t, v, 2, 2) is None
     assert np.allclose(af.pick_near(t, v, 64, 64), v.pick(t, 64, 64))
+
+
+def test_a_big_model_s_picture_is_drawn_in_pieces_of_32_bit_numbers():
+    import tracemalloc
+    from stage import anchors as an
+    t = np.asarray(head(260), np.float32)                             # about 270 thousand triangles
+    assert len(t) > 200_000
+    vw = an.views((0, 0, 1), (0, 1, 0), 384)["front"]
+    tracemalloc.start()
+    depth, shade = af.raster(t, vw)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert depth.dtype == np.float32 and shade.dtype == np.float32
+    assert peak < 70e6, peak                                         # (measured 49 MB; all at once in 64-bit numbers it was 143 MB)
+    assert np.isfinite(depth).mean() > 0.3 and (shade[np.isfinite(depth)] > 0.2).mean() > 0.99
+    small = af.raster(head(40), vw)[0]                                # the same head, coarser: the same picture, near enough
+    both = np.isfinite(depth) & np.isfinite(small)
+    assert both.mean() > 0.3 and np.abs(depth[both] - small[both]).mean() < 0.02
+
+
+def test_marks_are_drawn_apart_from_the_model_so_a_kept_picture_can_be_marked():
+    from stage import anchors as an
+    t = head(30)
+    vw = an.views((0, 0, 1), (0, 1, 0), 128)["front"]
+    drawn = af.raster(t, vw)
+    plain = af.picture(t, vw, grid=False, drawn=drawn)
+    marked = af.draw_marks(plain.copy(), vw, [(1, [0.0, 0.0, 0.7])])
+    whole = af.picture(t, vw, marks=[(1, [0.0, 0.0, 0.7])], grid=False)
+    assert np.array_equal(np.asarray(marked), np.asarray(whole)) and not np.array_equal(np.asarray(marked), np.asarray(plain))
+
+
+def _on(t, xy):
+    from stage import anchors as an
+    d = np.array([xy[0], xy[1], math.sqrt(1.0 - xy[0] ** 2 - xy[1] ** 2)])
+    return an.ray_hit(t, d * 3.0, -d)
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_eyes_the_wrong_way_round_are_told_from_the_shape(shell):
+    t = np.asarray(head(40), np.float64)
+    out = np.einsum("ij,ij->i", np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), t.mean(1)) > 0
+    t[~out] = t[~out][:, ::-1]                                        # every triangle faces outwards, as a model file's do
+    if shell:                                                         # an open sheet (a mask without a back): only its facing can tell
+        t = t[t[:, :, 2].mean(1) > 0.2]
+    right = dict(eye_l=_on(t, EYE_L).tolist(), eye_r=_on(t, EYE_R).tolist(), mouth=_on(t, MOUTH).tolist())
+    wrong = dict(right, eye_l=right["eye_r"], eye_r=right["eye_l"])
+    assert af.eyes_swapped(t, right) is False and af.eyes_swapped(t, wrong) is True
+    assert af.eyes_swapped(t, dict(a=right["eye_l"], b=right["eye_r"], c=right["mouth"])) is None      # not a face: no rule
+    assert af.eyes_swapped(np.zeros((0, 3, 3)), right) is None and af.eyes_swapped(t, None) is None
+    if shell:                                                         # (the sheet's answer rests on the triangles' facing: turned, it turns)
+        assert af.eyes_swapped(t[:, ::-1], right) is True
+
+
+def test_what_the_shape_alone_finds_is_named_for_the_outside_of_the_surface():
+    """A mask with an open back is found as well from behind (its hollows show there too): the eyes must still be named
+    for the face's outside, or a morph would turn the mask round."""
+    t = np.asarray(head(60), np.float64)
+    out = np.einsum("ij,ij->i", np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), t.mean(1)) > 0
+    t[~out] = t[~out][:, ::-1]
+    mask = t[t[:, :, 2].mean(1) > 0.25]
+    for tris in (t, mask):
+        got = af.auto_find(tris)
+        names, pts = an.clean(got["points"])
+        assert af.eyes_swapped(tris, got["points"]) is False
+        assert float(an.front(pts) @ [0.0, 0.0, 1.0]) > 0.9 and float(np.asarray(got["front"]) @ [0.0, 0.0, 1.0]) > 0.9

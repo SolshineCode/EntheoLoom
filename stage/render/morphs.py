@@ -75,11 +75,16 @@ def anchor_uniforms(al):
     return inv.T.astype(np.float32).tobytes(), float(al["s"])
 
 
-REACH_MAX = 2.5                 # an aligned new form may make the marched ball this many times wider, no more
+REACH_MAX = 8.0                 # the marched ball is never made wider than this many times (a guard against a broken
+#                                 alignment, not a limit a real one meets: see anchor_reach)
 
 
 def anchor_reach(rad, al):
-    """The ball the rays are marched in, widened so the new form still fits where the alignment puts it."""
+    """The ball the rays are marched in, widened so the new form still fits where the alignment puts it: its own ball
+    scaled, plus how far it is moved. Nothing a real alignment asks for is cut: the scale is held to
+    stage.anchors.SCALE_RANGE (2.5 at most) and anchors lie inside the model's bounds (BOUND), so the move is at most
+    (1 + 2.5) x BOUND = 3.78 and the need at most 2.5 rad + 3.78, under REACH_MAX x rad for every rad from 0.69 up
+    (the smallest ball marched is 1.25). The first build capped this at 2.5 x rad, which cut a form moved far."""
     need = float(al["s"]) * rad + float(np.linalg.norm(al["t"]))
     return float(min(max(rad, need), REACH_MAX * rad))
 

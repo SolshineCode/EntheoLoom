@@ -7,13 +7,26 @@ thread, one model at a time.
     anchors {model, op: "clear"}
     anchors {model, op: "find"}           # from the shape alone (stage.anchor_find.auto_find)
     anchors {model, op: "place"}          # with the vision agent (stage.anchor_agent) when allowed, else as "find"
+    anchors {op: "more", confirm: true}   # the operator allows LIMIT more agent placings this run
 
 The vision agent is OPT-IN (`auto`, off unless Stage is started with `--anchor-agent on`): it spends credits and calls
 an outside program, so nothing may start it unasked during a show. With `auto` off, only a person's click in the
 panel ("Place anchors with an agent", source "panel") uses it, for that one model; a "place" from anyone else finds
 from the shape alone and the file's notes say so. With `auto` on, an AI's "place" uses it too, and `want(models)` is
 the automatic way: models that join a morph chain without anchors are placed in the background, each once per run.
-AI and automatic placings together are at most LIMIT models per run.
+
+EVERY placing with the agent counts towards LIMIT per run, whoever asked: the operator's clicks, an AI's, the
+automatic way's. The source of a command ("panel") is what the sender says it is (a header any holder of the Stage's
+token can send), so it is not what bounds the spending: the count is. Past it nothing more is placed with the agent
+until the operator allows LIMIT more (`op: "more"` with `confirm: true`: a button and a second, confirming button
+in the Anchors sheet; refused from an AI's sources, and neither the MCP server nor the assistant has it).
+
+An AI (AGENT_SOURCES) may not change anchors that were placed by hand: set, clear, find and place are refused over
+such a file. What an AI sets is marked `method: agent` with its source, never `hand`. stage.anchors.save keeps the
+file that was there as .bak in any case.
+
+Anchors that are set are looked at once more with the model's shape: when eye_l and eye_r are the wrong way round
+(stage.anchor_find.eyes_swapped) they are saved as given, with a warning in the file's notes and in the result.
 """
 import io
 import queue
@@ -25,12 +38,12 @@ from . import anchor_find as _af
 from . import anchors as _an
 from . import meshes as _mesh
 
-OPS = ("set", "clear", "find", "place")
+OPS = ("set", "clear", "find", "place", "more")
 AGENT_SOURCES = ("assistant", "agent", "mcp")       # (stage.engine.AGENT_SOURCES) who is an AI when it sends a command
 PERSON = "panel"                # the source of a person's click: the one asking that uses the agent while `auto` is off
 NOT_ON = "found from the shape alone: the vision agent is used only when Stage is started with --anchor-agent on, " \
          "or from the panel's Place anchors with an agent"
-LIMIT = _ag.LIMIT               # models placed without being asked, per run
+LIMIT = _ag.LIMIT               # placings with the vision agent per run, until the operator allows as many again
 SIDES = {s[0]: s for s in _ag.SIDES}
 VIEW = 384
 
@@ -50,8 +63,9 @@ class AnchorDesk:
         self._queued = []
         self._recent = deque(maxlen=8)
         self._tried = set()              # models the automatic way has taken up this run
+        self._used, self._extra = 0, 0   # placings with the agent this run; what the operator allowed past LIMIT
         self._tris = OrderedDict()       # model name -> (mtime, triangles): for the placing tool's pictures
-        self._depth = OrderedDict()
+        self._drawn = OrderedDict()      # (model name, side) -> (depth, picture without marks): drawn once, not per request
 
     # ------------------------------------------------------------------ the command
     def _name(self, model):
@@ -64,38 +78,64 @@ class AnchorDesk:
             raise ValueError("anchors: model must be a 3D model in the models folder")
         return _mesh.model_name(mid)
 
+    def limit(self):
+        return LIMIT + self._extra
+
+    def _spend(self, name=None):
+        """Count one placing with the agent, or raise when the run's allowance is used up."""
+        with self._lock:
+            if self._used >= self.limit():
+                raise ValueError(f"anchors: {self.limit()} placings with the vision agent were made this run already; "
+                                 f"the operator can allow {LIMIT} more in the Anchors sheet, or use op find")
+            self._used += 1
+            if name is not None:
+                self._tried.add(name)
+
     def command(self, c, who=None):
         """Apply an `anchors` command (see the module's text). Raises ValueError with the reason when refused."""
         op = c.get("op")
         if op not in OPS:
             raise ValueError("anchors: op must be one of " + ", ".join(OPS))
+        ai = who in AGENT_SOURCES
+        if op == "more":
+            if who != PERSON:
+                raise ValueError("anchors: allowing more agent placings is the operator's, in the Anchors sheet")
+            if c.get("confirm") is not True:
+                raise ValueError("anchors: op more needs confirm: true")
+            with self._lock:
+                self._extra += LIMIT
+            self._note(None, "allowed", note=f"{self.limit()} placings with the vision agent are allowed this run now")
+            return
         name = self._name(c.get("model"))
         folder = self._dir()
+        if ai:
+            got = _an.load(folder, name)
+            if got is not None and got["provenance"].get("method") == "hand":
+                raise ValueError(f"anchors: the anchors of {name} were placed by hand: an agent may not change them "
+                                 "(the operator can, in the model's Anchors sheet)")
         if op == "set":
             try:
                 names, pts = _an.clean(c.get("points"))
             except _an.AnchorError as ex:
                 raise ValueError(f"anchors: {ex}") from None
             points = {n: [float(v) for v in pts[i]] for i, n in enumerate(names)}
-            prov = _an.provenance("hand", agent=who)
-            self._post(lambda: self._save(folder, name, points, prov))
+            method = "agent" if ai else "hand"
+            self._enqueue(name, lambda: self._set(folder, name, points, method, who))
         elif op == "clear":
             self._post(lambda: self._save(folder, name, None, None))
         else:
             use = op == "place" and self.agent is not None and (who == PERSON or self.auto)
-            if use and who != PERSON:
-                with self._lock:                         # an AI's asking spends the same allowance as the automatic way
-                    if name not in self._tried and len(self._tried) >= LIMIT:
-                        raise ValueError(f"anchors: {LIMIT} models were placed with the vision agent this run already; "
-                                         "the operator can place more from the Anchors sheet, or use op find")
-                    self._tried.add(name)
-            self._enqueue(name, use_agent=use, auto=False,
-                          why=NOT_ON if op == "place" and not use and self.agent is not None else None)
+            with self._lock:
+                waiting = name == self._busy or name in self._queued
+            if use and not waiting:                      # (a model that is being placed already is not paid for twice)
+                self._spend(name)
+            why = NOT_ON if op == "place" and not use and self.agent is not None else None
+            self._enqueue(name, lambda: self._place(name, use, False, why))
 
     def want(self, models):
         """Models that have just joined a morph chain: those without anchors are placed in the background (when `auto`
         is on and there is an agent; never from the shape alone, which is too often wrong to use unasked), each once
-        per run, LIMIT per run at most. Returns the names taken up now."""
+        per run, and no more once the run's allowance of agent placings is used. Returns the names taken up now."""
         folder = self._dir()
         if not self.auto or self.agent is None or folder is None:
             return []
@@ -105,15 +145,27 @@ class AnchorDesk:
             if name is None:
                 continue
             with self._lock:
-                if name in self._tried or len(self._tried) >= LIMIT:
+                if name in self._tried:
                     continue
             if _an.path_of(folder, name).is_file():
                 continue
-            with self._lock:
-                self._tried.add(name)
-            self._enqueue(name, use_agent=True, auto=True)
+            try:
+                self._spend(name)
+            except ValueError:
+                break
+            self._enqueue(name, lambda name=name: self._place(name, True, True))
             took.append(name)
         return took
+
+    def _set(self, folder, name, points, method, who):
+        """Save points somebody gave (on the desk's thread: the model's shape is read for the swapped-eyes check)."""
+        notes = []
+        try:
+            if _af.eyes_swapped(self._triangles(folder, name), points) is True:
+                notes.append(_af.SWAPPED)
+        except (_mesh.ModelError, OSError):
+            pass
+        self._save(folder, name, points, _an.provenance(method, agent=who, notes=notes))
 
     def _save(self, folder, name, points, prov):
         try:
@@ -124,10 +176,13 @@ class AnchorDesk:
         if points is None:
             self._note(name, "cleared")
         else:
-            self._note(name, "placed", method=prov.get("method"), confidence=prov.get("confidence"))
+            self._note(name, "placed", method=prov.get("method"), confidence=prov.get("confidence"),
+                       note="; ".join(prov.get("notes") or []) or None)
 
     def _note(self, name, status, **f):
-        row = dict(model=name, status=status, **{k: v for k, v in f.items() if v is not None})
+        row = dict(status=status, **{k: v for k, v in f.items() if v is not None})
+        if name is not None:
+            row = dict(model=name, **row)
         with self._lock:
             self._recent.append(row)
         if self._emit:
@@ -137,7 +192,8 @@ class AnchorDesk:
                 pass
 
     # ------------------------------------------------------------------ the background
-    def _enqueue(self, name, use_agent, auto, why=None):
+    def _enqueue(self, name, job):
+        """Run `job()` for this model on the desk's thread, one model at a time; not twice for a model that waits."""
         with self._lock:
             if self._closed:
                 return
@@ -147,20 +203,20 @@ class AnchorDesk:
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="stage-anchors", daemon=True)
                 self._thread.start()
-        self._q.put((name, use_agent, auto, why))
+        self._q.put((name, job))
 
     def _run(self):
         while True:
-            job = self._q.get()
-            if job is None:
+            got = self._q.get()
+            if got is None:
                 return
-            name, use_agent, auto, why = job
+            name, job = got
             with self._lock:
                 if name in self._queued:
                     self._queued.remove(name)
                 self._busy = name
             try:
-                self._place(name, use_agent, auto, why)
+                job()
             except Exception as ex:                  # nothing a model or an agent does may end this thread
                 self._note(name, "failed", note=f"{type(ex).__name__}: {str(ex)[:160]}")
             finally:
@@ -213,10 +269,12 @@ class AnchorDesk:
         tris = _af.tris_of(_mesh.load_glb(path))
         with self._lock:
             self._tris[name] = (mt, tris)
+            for k in [k for k in self._drawn if k[0] == name]:        # the file changed: its pictures are stale
+                del self._drawn[k]
             while len(self._tris) > 2:
                 old, _ = self._tris.popitem(last=False)
-                for k in [k for k in self._depth if k[0] == old]:
-                    del self._depth[k]
+                for k in [k for k in self._drawn if k[0] == old]:
+                    del self._drawn[k]
         return tris
 
     # ------------------------------------------------------------------ what the panel and agents read (any thread but the render thread)
@@ -225,7 +283,7 @@ class AnchorDesk:
         with self._lock:
             return dict(agent=str(getattr(self.agent, "name", "agent")) if self.agent is not None else None,
                         auto=self.auto, busy=self._busy, queued=len(self._queued), recent=list(self._recent),
-                        auto_used=len(self._tried), auto_limit=LIMIT)
+                        auto_used=self._used, auto_limit=self.limit())
 
     def listing(self):
         """[{model, anchored, names?, method?, confidence?, date?}] for every model in the folder."""
@@ -256,12 +314,31 @@ class AnchorDesk:
         _, front, up = SIDES[side]
         return _an.views(front, up, VIEW)["front"]
 
+    def _look(self, name, side):
+        """(depth, the picture without marks, the view) of a model from a side: drawn once and kept (two models' six
+        sides at most, about a megabyte each), so marks and clicks cost no new drawing."""
+        vw = self._view(side)
+        tris = self._triangles(self._dir(), name)
+        key = (name, side)
+        with self._lock:
+            got = self._drawn.get(key)
+            if got is not None:
+                self._drawn.move_to_end(key)
+        if got is None:
+            drawn = _af.raster(tris, vw)
+            got = (drawn[0], _af.picture(tris, vw, grid=False, drawn=drawn))
+            with self._lock:
+                self._drawn[key] = got
+                while len(self._drawn) > 12:
+                    self._drawn.popitem(last=False)
+        return got[0], got[1], vw, tris
+
     def view_png(self, model, side, marks=()):
         """A PNG of the model from `side` (A front +Z, B +X, C back, D -X, E top, F bottom) with numbered `marks`
         ([(label, [x, y, z])]), for the placing tool."""
         name = self._name(model)
-        tris = self._triangles(self._dir(), name)
-        img = _af.picture(tris, self._view(side), marks=marks, grid=False)
+        _, base, vw, _ = self._look(name, side)
+        img = _af.draw_marks(base.copy(), vw, marks) if marks else base
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()
@@ -269,17 +346,7 @@ class AnchorDesk:
     def pick(self, model, side, x, y):
         """The point of the model's surface under pixel (x, y) of that picture ([x, y, z]), or None off the model."""
         name = self._name(model)
-        tris = self._triangles(self._dir(), name)
-        vw = self._view(side)
-        key = (name, side)
-        with self._lock:
-            depth = self._depth.get(key)
-        if depth is None:
-            depth = _af.raster(tris, vw)[0]
-            with self._lock:
-                self._depth[key] = depth
-                while len(self._depth) > 6:
-                    self._depth.popitem(last=False)
+        depth, _, vw, tris = self._look(name, side)
         hit = _af.pick_near(tris, vw, float(x), float(y), depth)
         return None if hit is None else [round(float(v), 5) for v in hit]
 

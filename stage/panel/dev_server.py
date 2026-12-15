@@ -234,6 +234,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
         self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
         self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
+        self.anchor_agent, self.anchor_used, self.anchor_limit = None, 0, 15      # (a test sets an agent's name to try the allowance)
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -326,8 +327,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
         from stage import anchors as _an
         name = c.get("model")
         name = name[len("model:"):] if isinstance(name, str) and name.startswith("model:") else name
-        if c.get("op") not in ("set", "clear", "find", "place"):
-            raise ValueError("anchors: op must be one of set, clear, find, place")
+        if c.get("op") not in ("set", "clear", "find", "place", "more"):
+            raise ValueError("anchors: op must be one of set, clear, find, place, more")
+        if c["op"] == "more":
+            if c.get("confirm") is not True:
+                raise ValueError("anchors: op more needs confirm: true")
+            self.anchor_limit += 15
+            self.anchor_recent.append(dict(status="allowed", note=f"{self.anchor_limit} placings with the vision agent are allowed this run now"))
+            return
         if not any(x["name"] == name for x in self.models):
             raise ValueError("anchors: model must be a 3D model in the models folder")
         if c["op"] == "clear":
@@ -343,6 +350,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         else:
             points = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
             prov = dict(method="geometry", confidence=0.4, date="2026-12-15", notes=["found from the shape alone: check them by eye"])
+            if c["op"] == "place" and self.anchor_agent:
+                if self.anchor_used >= self.anchor_limit:
+                    raise ValueError(f"anchors: {self.anchor_limit} placings with the vision agent were made this run already")
+                self.anchor_used += 1
+                prov = dict(method="agent", agent=self.anchor_agent, confidence=0.9, date="2026-12-15")
         self.anchor_files[name] = dict(points=points, provenance=prov)
         self.anchor_recent.append(dict(model=name, status="placed", method=prov["method"],
                                        **({"confidence": prov["confidence"]} if "confidence" in prov else {})))
@@ -901,7 +913,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
             humanfly=self.humanfly.packet(time.monotonic()),
-            anchors=dict(agent=None, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=0, auto_limit=15),
+            anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),

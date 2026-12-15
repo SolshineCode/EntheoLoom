@@ -225,3 +225,34 @@ def test_the_view_of_an_aligned_model_moves_it_and_centres_the_anchors():
     assert np.allclose(v @ [0, 0, 0, 1], [0.0, 0.0, -3.0, 1.0])          # fully centred: the anchors' middle on the axis, no nearer
     v = anchored_view(view, move, [0.5, 0.2, 0.0], 0.5)
     assert np.allclose(v @ [0, 0, 0, 1], [0.25, 0.1, -3.0, 1.0])
+
+
+def test_saving_over_or_removing_a_file_keeps_the_one_before_as_bak(tmp_path):
+    one = dict(a=[0.0, 0.0, 0.0], b=[0.5, 0.0, 0.0], c=[0.0, 0.5, 0.0])
+    two = dict(a=[0.0, 0.0, 0.1], b=[0.5, 0.0, 0.1], c=[0.0, 0.5, 0.1])
+    path = an.save(tmp_path, "m", one, an.provenance("hand"))
+    bak = path.with_name(path.name + ".bak")
+    assert not bak.exists()                                          # nothing was there before
+    an.save(tmp_path, "m", two, an.provenance("agent", 0.9, "x"))
+    was = json.loads(bak.read_text("utf-8"))
+    assert was["points"]["a"] == [0.0, 0.0, 0.0] and was["provenance"]["method"] == "hand"
+    assert an.load(tmp_path, "m")["provenance"]["method"] == "agent"
+    an.save(tmp_path, "m", None)
+    assert not path.exists() and json.loads(bak.read_text("utf-8"))["points"]["a"] == [0.0, 0.0, 0.1]
+    an.save(tmp_path, "m", None)                                     # removing nothing: the .bak stays
+    assert bak.exists()
+    with pytest.raises(an.AnchorError):
+        an.save(tmp_path, "m", dict(a=[0, 0, 0], b=[0, 0, 0], c=[0, 0, 0]))
+    assert json.loads(bak.read_text("utf-8"))["points"]["a"] == [0.0, 0.0, 0.1]     # a refused save touches nothing
+
+
+def test_a_ray_is_cast_in_pieces_and_says_which_triangle(monkeypatch):
+    rng = np.random.default_rng(3)
+    far = rng.random((500, 3, 3)) + 5.0
+    tri = np.array([[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]])
+    tris = np.concatenate([far[:300], tri, far[300:]]).astype(np.float32)
+    monkeypatch.setattr(an, "RAY_PIECE", 64)                         # several pieces: the answer is the same
+    hit, i = an.ray_hit(tris, [0.0, 0.0, 3.0], [0.0, 0.0, -1.0], index=True)
+    assert i == 300 and np.allclose(hit, [0.0, 0.0, 0.0], atol=1e-6)
+    assert np.allclose(an.ray_hit(tris, [0.0, 0.0, 3.0], [0.0, 0.0, -1.0]), hit)
+    assert an.ray_hit(tris, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0]) is None

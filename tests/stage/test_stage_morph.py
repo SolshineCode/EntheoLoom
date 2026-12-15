@@ -290,4 +290,11 @@ def test_the_alignment_s_numbers_for_the_march():
     inv = np.frombuffer(b, np.float32).reshape(4, 4).T                 # (column-major for GL)
     assert s == 2.0 and np.allclose(inv @ [2.5, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0])      # a place of the new form, back in its own space
     assert morphs.anchor_reach(1.25, al) == 3.0 and morphs.anchor_reach(1.25, dict(s=0.5, r=np.eye(3), t=np.zeros(3))) == 1.25
-    assert morphs.anchor_reach(1.25, dict(s=2.5, r=np.eye(3), t=np.ones(3))) == morphs.REACH_MAX * 1.25
+    # nothing a real alignment asks for is cut: the largest scale with the farthest move anchors inside the bounds allow
+    from stage import anchors as an
+    worst = dict(s=an.SCALE_RANGE[1], r=np.eye(3), t=np.array([(1.0 + an.SCALE_RANGE[1]) * an.BOUND, 0.0, 0.0]))
+    for rad in (1.25, 1.85, 3.0):
+        need = worst["s"] * rad + float(np.linalg.norm(worst["t"]))
+        assert morphs.anchor_reach(rad, worst) == pytest.approx(need) and need < morphs.REACH_MAX * rad
+    assert morphs.anchor_reach(1.25, dict(s=2.5, r=np.eye(3), t=np.ones(3))) == pytest.approx(2.5 * 1.25 + 3 ** 0.5)
+    assert morphs.anchor_reach(1.25, dict(s=2.5, r=np.eye(3), t=np.full(3, 1.0e6))) == morphs.REACH_MAX * 1.25   # a broken one: the guard

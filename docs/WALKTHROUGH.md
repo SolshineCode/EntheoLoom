@@ -561,7 +561,13 @@ and its credits and runs the `claude` command line, so Stage never starts it by 
   agent where the eyes and the mouth are, checks the answer and saves it, in the background. One model takes 20 to
   80 seconds and two to five calls.
 - **Every model you put in a Morph row, for this run:** start Stage with `--anchor-agent on`. Models that join a
-  morph chain without anchors are then placed in the background, at most 15 per run.
+  morph chain without anchors are then placed in the background.
+
+Stage counts every placing with the agent, yours and an AI helper's alike, and stops at 15 per run. The sheet shows
+the count ("Placings with the agent this run: 3 of 15"). At the limit the button is greyed and **Allow 15 more agent
+placings** appears; press it, then **Yes, spend the credits: allow 15 more**. Only you can do that.
+
+The agent sees one picture of the model and nothing else: not your library, not your files, not the model's name.
 
 If `claude` is not installed the button looks at the shape alone, which is often wrong.
 
@@ -577,7 +583,11 @@ If `claude` is not installed the button looks at the shape alone, which is often
 
 - **Place anchors with an agent** asks the agent for this model (again, if it has anchors). **From the shape** uses
   the shape alone and asks nobody.
-- **Remove anchors** takes them away.
+- **Remove anchors** takes them away. The file that was there is kept beside the model as
+  `<name>.anchors.json.bak`, so one step back is never lost.
+- If the sheet says **The two eyes look swapped**, the first point is not on the picture's left eye. Place the three
+  again in order. (Swapped eyes turn the face round in a morph.)
+- An AI helper cannot change or remove anchors you placed by hand.
 - For something that is not a face choose **Something else** and mark three points A, B, C; mark the matching three
   on the other model. Two models line up only when both are marked the same way.
 - **Morph anchor** in the clip's controls switches the lining up off (0) or on (1) for that clip.

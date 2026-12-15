@@ -907,6 +907,19 @@ class Hub:
         if not isinstance(model, str) or not model:
             raise StageError(f"action {action} needs a model (a 3D model's name)", category="invalid")
         c = dict(cmd="anchors", model=model, op=action)
+        # anchors change how every morph of this model looks, on LIVE too, at the next change: the live grant is needed.
+        # And what a person placed by hand is not an agent's to change (the Stage refuses it as well, and keeps a .bak)
+        try:
+            self._need_live(s, f"stage_anchors {action} (anchors change how the model morphs on LIVE)")
+        except StageError as ex:
+            self._refused(s, str(ex), [c], category="permission")
+            raise
+        d = self._http(s, "/api/anchors?" + urllib.parse.urlencode(dict(model=str(model)[:80])))
+        if d.get("anchored") and (d.get("provenance") or {}).get("method") == "hand":
+            why = (f"refused on stage {s.name}: the anchors of {d.get('model')} were placed by hand. An agent may not "
+                   "change them; the operator can, in the model's Anchors sheet.")
+            self._refused(s, why, [c], category="permission")
+            raise StageError(why, category="permission")
         if action == "set":
             from . import anchors as _an
             try:
@@ -1220,7 +1233,8 @@ def build_server(hub, name="entheoloom-stage"):
         `place` finds them for one model in the background: with the Stage's vision agent only when the operator
         started Stage with `--anchor-agent on` (a few calls each; 15 models per run at most), otherwise from the shape
         alone, as `find` does (often wrong: read the confidence, and `state` says which applies). `set` writes points
-        you give; `clear` removes them. A model without anchors morphs in its own pose. Never needs a live-allowed stage: it changes a file beside the model, not the show."""
+        you give; `clear` removes them. A model without anchors morphs in its own pose. Every action but `state` needs
+        a live-allowed stage, and none of them changes anchors a person placed by hand (refused; ask the operator)."""
         return guard(hub.tool_anchors, stage, action, model, points, ctx=ctx)
 
     @server.tool()

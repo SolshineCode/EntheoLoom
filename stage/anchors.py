@@ -21,6 +21,7 @@ import datetime
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,7 @@ FACE = ("eye_l", "eye_r", "mouth")
 GENERIC = ("a", "b", "c")
 NAME_SETS = (FACE, GENERIC)
 SUFFIX = ".anchors.json"
+BAK = ".bak"
 BOUND = 1.08                    # anchors lie on the model: no further out than this (the model's radius is 1)
 MIN_EDGE = 0.02                 # two anchors nearer than this are one point
 MIN_SINE = 0.12                 # the triangle's smallest angle must be wider than about 7 degrees: three points in a line fix no turn
@@ -100,15 +102,19 @@ def provenance(method, confidence=None, agent=None, notes=(), date=None):
 
 
 def save(models_dir, name, points, prov=None):
-    """Write the anchors file (checked first; written whole or not at all). `points` None removes it. Returns the path."""
+    """Write the anchors file (checked first; written whole or not at all). `points` None removes it. The file that
+    was there is kept beside it as `<name>.anchors.json.bak` (one step back: a placing that went wrong, or an
+    agent's, can be undone by hand). Returns the path."""
     path = path_of(models_dir, name)
+    if points is not None:
+        names, pts = clean(points)
+    try:
+        os.replace(path, path.with_name(path.name + BAK)) if points is None else \
+            shutil.copyfile(path, path.with_name(path.name + BAK))
+    except FileNotFoundError:
+        pass
     if points is None:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
         return path
-    names, pts = clean(points)
     doc = dict(version=VERSION, space="stage", points={n: [round(float(v), 5) for v in pts[i]] for i, n in enumerate(names)},
                provenance=prov if isinstance(prov, dict) else provenance("hand"))
     tmp = path.with_name(path.name + ".tmp")
@@ -247,26 +253,36 @@ def centre(al, incoming, t):
 
 
 # ------------------------------------------------------------------ rays on the triangles
-def ray_hit(tris, origin, direction):
-    """The first place the ray origin + k direction (k >= 0) meets the triangles (n x 3 x 3), or None. Moeller-Trumbore
-    for all of them at once."""
-    tris = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+RAY_PIECE = 100_000             # triangles a ray is tried against at a time (what bounds a cast's memory)
+
+
+def ray_hit(tris, origin, direction, index=False):
+    """The first place the ray origin + k direction (k >= 0) meets the triangles (n x 3 x 3), or None. Moeller-Trumbore,
+    RAY_PIECE triangles at a time. With `index`: (the place, which triangle)."""
+    tris = np.asarray(tris).reshape(-1, 3, 3)
     o, d = np.asarray(origin, np.float64), np.asarray(direction, np.float64)
     d = d / np.linalg.norm(d)
-    e1, e2 = tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
-    p = np.cross(d, e2)
-    det = (e1 * p).sum(1)
-    ok = np.abs(det) > 1.0e-12
-    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-    tv = o - tris[:, 0]
-    u = (tv * p).sum(1) * inv
-    q = np.cross(tv, e1)
-    v = (q @ d) * inv
-    k = (e2 * q).sum(1) * inv
-    hit = ok & (u >= -1.0e-9) & (v >= -1.0e-9) & (u + v <= 1.0 + 1.0e-9) & (k >= 0.0)
-    if not hit.any():
+    best, at = np.inf, -1
+    for a in range(0, len(tris), RAY_PIECE):
+        t = np.asarray(tris[a:a + RAY_PIECE], np.float64)
+        e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        p = np.cross(d, e2)
+        det = (e1 * p).sum(1)
+        ok = np.abs(det) > 1.0e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        tv = o - t[:, 0]
+        u = (tv * p).sum(1) * inv
+        q = np.cross(tv, e1)
+        v = (q @ d) * inv
+        k = (e2 * q).sum(1) * inv
+        hit = ok & (u >= -1.0e-9) & (v >= -1.0e-9) & (u + v <= 1.0 + 1.0e-9) & (k >= 0.0)
+        if hit.any():
+            i = int(np.argmin(np.where(hit, k, np.inf)))
+            if float(k[i]) < best:
+                best, at = float(k[i]), a + i
+    if at < 0:
         return None
-    return o + d * float(k[hit].min())
+    return (o + d * best, at) if index else o + d * best
 
 
 class View:

@@ -16,55 +16,77 @@ GRID = 64                       # a labelled grid line every this many pixels
 SAMPLES = 4.0                   # points drawn per pixel of a triangle's picture (at random: a few pixels are still missed)
 SPECK = 0.04                    # a pixel this much deeper than the middle one of its neighbourhood was missed: it shows the back
 MAX_POINTS = 6_000_000
+PIECE = 250_000                 # points made at a time (what bounds the memory of one picture)
+TRIS = 100_000                  # triangles looked at at a time
 
 
 def tris_of(mesh):
-    """The triangles (n x 3 x 3) of a loaded model (stage.meshes.load_glb), in Stage's normalised space."""
-    return np.asarray(mesh.positions, np.float64).reshape(-1, 3, 3)
+    """The triangles (n x 3 x 3) of a loaded model (stage.meshes.load_glb), in Stage's normalised space, as the 32-bit
+    numbers the file holds (half the memory; the ray casts widen a piece at a time)."""
+    return np.asarray(mesh.positions, np.float32).reshape(-1, 3, 3)
 
 
 def raster(tris, view, seed=1):
     """(depth, shade) of the triangles in `view`: depth is how far towards the eye the nearest surface is at each pixel
     (NaN where the picture is empty), shade 0..1 a lit grey. Each triangle is drawn as points spread over it (enough
-    for its size in the picture), the nearest to the eye kept per pixel; pinholes are closed from their neighbours."""
-    tris = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+    for its size in the picture), the nearest to the eye kept per pixel; pinholes are closed from their neighbours.
+    The points are made PIECE points at a time in 32-bit numbers, so a model of half a million triangles costs tens
+    of megabytes here, not hundreds."""
+    tris = np.asarray(tris, np.float32).reshape(-1, 3, 3)
     n, size = len(tris), view.size
-    depth = np.full((size, size), np.nan)
-    shade = np.zeros((size, size))
+    depth = np.full((size, size), np.nan, np.float32)
+    shade = np.zeros((size, size), np.float32)
     if not n:
         return depth, shade
-    k = size / (2.0 * view.reach)
-    e1, e2 = tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
-    nrm = np.cross(e1, e2)
-    area = 0.5 * np.abs(nrm @ view.eye) * k * k                  # in pixels, as seen
-    ln = np.linalg.norm(nrm, axis=1)
-    nrm = nrm / np.maximum(ln, 1.0e-12)[:, None]
-    count = np.ceil(area * SAMPLES).astype(np.int64) + 1
-    total = int(count.sum())
-    if total > MAX_POINTS:
-        count = np.maximum((count * (MAX_POINTS / total)).astype(np.int64), 1)
-    idx = np.repeat(np.arange(n), count)
-    rng = np.random.default_rng(seed)
-    u, v = rng.random(len(idx)), rng.random(len(idx))
-    flip = u + v > 1.0
-    u[flip], v[flip] = 1.0 - u[flip], 1.0 - v[flip]
-    p = tris[idx, 0] + e1[idx] * u[:, None] + e2[idx] * v[:, None]
-    px = np.floor(size / 2.0 + (p @ view.right) * k).astype(np.int64)
-    py = np.floor(size / 2.0 - (p @ view.up) * k).astype(np.int64)
-    z = p @ view.eye
-    ok = (px >= 0) & (px < size) & (py >= 0) & (py < size)
-    px, py, z, idx = px[ok], py[ok], z[ok], idx[ok]
-    pix = py * size + px
-    order = np.lexsort((z, pix))
-    pix, z, idx = pix[order], z[order], idx[order]
-    last = np.r_[pix[1:] != pix[:-1], True]                      # the nearest point of each pixel
-    pix, z, idx = pix[last], z[last], idx[last]
+    k = np.float32(size / (2.0 * view.reach))
+    right, up, eye = (np.asarray(v, np.float32) for v in (view.right, view.up, view.eye))
     light = np.array([-0.35, 0.45, 0.82]) @ np.stack([view.right, view.up, view.eye])
-    light = light / np.linalg.norm(light)
-    facing = np.abs(nrm[idx] @ view.eye)
-    lit = 0.25 + 0.6 * np.clip(np.abs(nrm[idx] @ light), 0.0, 1.0) + 0.15 * facing
-    depth.flat[pix] = z
-    shade.flat[pix] = lit
+    light = (light / np.linalg.norm(light)).astype(np.float32)
+    rng = np.random.default_rng(seed)
+    which = np.full(size * size, -1, np.int64)                   # the triangle each pixel shows
+    flat = depth.reshape(-1)
+    counts = np.empty(n, np.int64)                               # points per triangle
+    for a in range(0, n, TRIS):                                  # (no array of every triangle's edges: a piece at a time)
+        t = tris[a:a + TRIS]
+        area = 0.5 * np.abs(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) @ eye) * k * k      # in pixels, as seen
+        counts[a:a + TRIS] = np.ceil(area * SAMPLES).astype(np.int64) + 1
+    total = int(counts.sum())
+    if total > MAX_POINTS:                                       # far too many for the picture: thin all alike
+        counts = np.maximum((counts * (MAX_POINTS / total)).astype(np.int64), 1)
+    for a in range(0, n, TRIS):
+        t = tris[a:a + TRIS]
+        e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        count = counts[a:a + TRIS]
+        ends = np.cumsum(count)
+        b0 = 0
+        while b0 < len(t):                                       # triangles b0..b1 of this piece: PIECE points or fewer
+            base = int(ends[b0 - 1]) if b0 else 0
+            b1 = max(int(np.searchsorted(ends, base + PIECE, side="right")), b0 + 1)
+            idx = np.repeat(np.arange(b0, b1), count[b0:b1])
+            u, v = rng.random(len(idx), np.float32), rng.random(len(idx), np.float32)
+            flip = u + v > 1.0
+            u[flip], v[flip] = 1.0 - u[flip], 1.0 - v[flip]
+            p = t[idx, 0] + e1[idx] * u[:, None] + e2[idx] * v[:, None]
+            px = np.floor(size / 2.0 + (p @ right) * k).astype(np.int32)
+            py = np.floor(size / 2.0 - (p @ up) * k).astype(np.int32)
+            z = p @ eye
+            ok = (px >= 0) & (px < size) & (py >= 0) & (py < size)
+            pix, z, idx = (py[ok] * size + px[ok]), z[ok], idx[ok]
+            order = np.lexsort((z, pix))
+            pix, z, idx = pix[order], z[order], idx[order]
+            last = np.r_[pix[1:] != pix[:-1], True] if len(pix) else np.zeros(0, bool)      # the nearest point of each pixel
+            pix, z, idx = pix[last], z[last], idx[last]
+            cur = flat[pix]
+            better = np.isnan(cur) | (z > cur)
+            flat[pix[better]] = z[better]
+            which[pix[better]] = a + idx[better]
+            b0 = b1
+    drawn = np.nonzero(which >= 0)[0]
+    t = tris[which[drawn]]
+    nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=1), 1.0e-12)[:, None]
+    lit = 0.25 + 0.6 * np.clip(np.abs(nrm @ light), 0.0, 1.0) + 0.15 * np.abs(nrm @ eye)
+    shade.reshape(-1)[drawn] = lit
     def around(a, fill):
         pad = np.pad(a, 1, constant_values=fill)
         return np.stack([pad[1 + dy:1 + dy + size, 1 + dx:1 + dx + size] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
@@ -94,12 +116,12 @@ def raster(tris, view, seed=1):
     return depth, shade
 
 
-def picture(tris, view, marks=(), grid=True, origin=(0, 0), canvas=None):
+def picture(tris, view, marks=(), grid=True, origin=(0, 0), canvas=None, drawn=None):
     """A PIL picture of the model in `view` with a labelled pixel grid and numbered `marks` ([(label, point)]). With
     `canvas` (a PIL image) it is pasted there at `origin` and the grid's labels count the canvas's pixels, so several
-    views share one picture and one set of coordinates."""
+    views share one picture and one set of coordinates. `drawn`: raster()'s answer for this view, when it is at hand."""
     from PIL import Image, ImageDraw
-    depth, shade = raster(tris, view)
+    depth, shade = raster(tris, view) if drawn is None else drawn
     size = view.size
     z = np.nan_to_num(depth, nan=0.0)
     span = np.nanmax(depth) - np.nanmin(depth) if np.isfinite(depth).any() else 1.0
@@ -119,6 +141,14 @@ def picture(tris, view, marks=(), grid=True, origin=(0, 0), canvas=None):
             d.line([(ox, gy), (ox + size - 1, gy)], fill=(70, 110, 150), width=1)
             d.text((ox + 1, gy + 1), str(gy), fill=(255, 220, 90))
         d.rectangle([ox, oy, ox + size - 1, oy + size - 1], outline=(200, 200, 200))
+    return draw_marks(out, view, marks, origin)
+
+
+def draw_marks(img, view, marks, origin=(0, 0)):
+    """Numbered `marks` ([(label, point)]) drawn into a picture of `view` that lies at `origin` of `img`. Returns img."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    ox, oy = origin
     for label, p in marks:
         x, y = view.pixel(p)
         x, y = ox + float(x), oy + float(y)
@@ -126,7 +156,56 @@ def picture(tris, view, marks=(), grid=True, origin=(0, 0), canvas=None):
         d.line([(x - 11, y), (x + 11, y)], fill=(255, 60, 60))
         d.line([(x, y - 11), (x, y + 11)], fill=(255, 60, 60))
         d.text((x + 9, y - 16), str(label), fill=(90, 255, 120))
-    return out
+    return img
+
+
+SWAP_FAR = 3.0                  # the eye of the test below stands this far out (the model's radius is 1)
+SWAP_GAP = 0.01                 # one side must see the anchors this much better than the other to decide by sight
+
+
+def eyes_swapped(tris, points):
+    """Are eye_l and eye_r the wrong way round? By the naming rule (eye_l is the eye on the picture's left when the
+    face looks at you) stage.anchors.front(points) must point OUT of the surface. True: it points in (swap them);
+    False: it points out; None: it cannot be told (not a face, or the shape does not say).
+    First by sight: from far out along the front each anchor should be the first thing a ray meets; from behind there
+    is the rest of the head (or the mask's thickness) in the way. When both sides see them equally well (one open
+    sheet of triangles), by the way the triangles at the anchors face."""
+    try:
+        names, p = _an.clean(points)
+    except (_an.AnchorError, TypeError, ValueError, AttributeError):
+        return None
+    if tuple(names) != tuple(_an.FACE):
+        return None
+    tris = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+    if not len(tris):
+        return None
+    f = _an.front(p)
+    miss, turn = [0.0, 0.0], []
+    for q in p:
+        for side, way in enumerate((f, -f)):
+            got = _an.ray_hit(tris, q + way * SWAP_FAR, -way, index=True)
+            if got is None:
+                miss[side] += SWAP_FAR
+                continue
+            miss[side] += float(np.linalg.norm(got[0] - q))
+            if side == 0:
+                t = tris[got[1]]
+                n = np.cross(t[1] - t[0], t[2] - t[0])
+                ln = float(np.linalg.norm(n))
+                if ln > 1.0e-12:
+                    turn.append(float(n @ f) / ln)
+    miss = [m / len(p) for m in miss]
+    if miss[0] + SWAP_GAP < miss[1]:
+        return False
+    if miss[1] + SWAP_GAP < miss[0]:
+        return True
+    if not turn:
+        return None
+    mean = sum(turn) / len(turn)
+    return False if mean > 0.2 else True if mean < -0.2 else None
+
+
+SWAPPED = "eye_l and eye_r look swapped: eye_l is the eye on the picture's left when the face looks at you"
 
 
 NEAR_PX = 16                    # a pixel this near the model's picture still means the model (a hand or an agent is that exact)
@@ -286,5 +365,9 @@ def auto_find(tris, up=(0.0, 1.0, 0.0)):
     sure = (strength - rival) / max(strength, 1.0e-9)            # how much better than the back of the head
     conf = round(float(min(max(sym, 0.0), 1.0) * depth_part * (0.5 + 0.5 * sure)), 3)
     notes = [f"mirror plane score {sym:.2f}", f"hollow strength {strength:.3f} (the other side {rival:.3f})"]
-    return dict(points={k: [round(float(x), 5) for x in v] for k, v in pts.items()}, confidence=conf, notes=notes,
-                front=[round(float(x), 4) for x in front])
+    points = {k: [round(float(x), 5) for x in v] for k, v in pts.items()}
+    if eyes_swapped(tris, points) is True:                       # found from behind (a mask's hollows show from the back too):
+        points = dict(points, eye_l=points["eye_r"], eye_r=points["eye_l"])     # the eyes are named for the outside
+        front = -np.asarray(front)
+        notes.append("found from behind: the eyes are named for the outside of the surface")
+    return dict(points=points, confidence=conf, notes=notes, front=[round(float(x), 4) for x in front])

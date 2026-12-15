@@ -1,4 +1,5 @@
 """The engine's anchors desk (stage/anchor_desk.py): the command, background placing, the placing tool's pictures."""
+import json
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,7 @@ def wait(desk, s=60.0):
 def test_setting_and_clearing_by_hand(rig):
     desk, folder, log = rig
     desk.command(dict(model="alpha", op="set", points=FACE), who="panel")
+    wait(desk)                                                       # (on the desk's thread: the shape is looked at)
     got = an.load(folder, "alpha")
     assert got["provenance"]["method"] == "hand" and got["provenance"]["agent"] == "panel"
     assert log[-1] == ("anchors", dict(model="alpha", status="placed", method="hand"))
@@ -143,6 +145,7 @@ def test_the_placing_tool_s_pictures_and_picks(rig):
     info = desk.info("alpha")
     assert info == dict(model="alpha", anchored=False, views=list("ABCDEF"), size=ad.VIEW)
     desk.command(dict(model="alpha", op="set", points=FACE))
+    wait(desk)
     info = desk.info("model:alpha")
     assert info["anchored"] and info["points"]["mouth"] == [0.0, -0.2, 0.65] and info["provenance"]["method"] == "hand"
     rows = {r["model"]: r for r in desk.listing()}
@@ -161,21 +164,96 @@ def test_closing_ends_the_thread(rig):
     assert desk.idle()
 
 
-def test_an_agent_s_asking_spends_the_run_s_allowance_and_a_person_s_does_not(rig, monkeypatch):
+def test_every_placing_with_the_agent_counts_whoever_asked_and_only_the_operator_allows_more(rig, monkeypatch):
     desk, folder, log = rig
     desk.agent = Finder()
     desk.agent.folder = folder
     desk.auto = True                                                 # Stage was started with --anchor-agent on
-    monkeypatch.setattr(ad, "LIMIT", 1)
+    monkeypatch.setattr(ad, "LIMIT", 2)
     desk.command(dict(model="alpha", op="place"), who="mcp")
     wait(desk)
-    with pytest.raises(ValueError, match="this run already"):
-        desk.command(dict(model="beta", op="place"), who="mcp")
-    desk.command(dict(model="alpha", op="place"), who="mcp")         # the same model again is no new model
-    desk.command(dict(model="beta", op="find"), who="mcp")           # the shape alone costs nothing
-    desk.command(dict(model="beta", op="place"), who="panel")        # the operator may always
+    desk.command(dict(model="alpha", op="place"), who="panel")       # the operator's count too, and so does the same model again
     wait(desk)
-    assert an.load(folder, "beta") is not None
+    assert desk.status()["auto_used"] == 2 and desk.status()["auto_limit"] == 2
+    calls = desk.agent.calls
+    for who in ("mcp", "panel", "agent"):                            # used up: for everybody, whatever the sender calls itself
+        with pytest.raises(ValueError, match="this run already"):
+            desk.command(dict(model="beta", op="place"), who=who)
+    assert desk.want(["model:beta"]) == []                           # and for the automatic way
+    desk.command(dict(model="beta", op="find"), who="mcp")           # the shape alone costs nothing
+    wait(desk)
+    assert desk.agent.calls == calls and an.load(folder, "beta")["provenance"]["method"] == "geometry"
+    # more: the operator's, and only with the confirming yes
+    for who in ("mcp", "assistant", "agent", None, "osc"):
+        with pytest.raises(ValueError, match="operator"):
+            desk.command(dict(op="more", confirm=True), who=who)
+    for c in (dict(op="more"), dict(op="more", confirm="yes"), dict(op="more", confirm=1)):
+        with pytest.raises(ValueError, match="confirm"):
+            desk.command(c, who="panel")
+    assert desk.status()["auto_limit"] == 2
+    desk.command(dict(op="more", confirm=True), who="panel")
+    assert desk.status()["auto_limit"] == 4 and log[-1] == ("anchors", dict(
+        status="allowed", note="4 placings with the vision agent are allowed this run now"))
+    desk.command(dict(model="beta", op="place"), who="mcp")
+    wait(desk)
+    assert desk.agent.calls > calls and desk.status()["auto_used"] == 3
+
+
+def test_an_ai_may_not_change_anchors_placed_by_hand_and_what_it_sets_is_not_called_hand(rig):
+    desk, folder, log = rig
+    desk.command(dict(model="alpha", op="set", points=FACE), who="panel")
+    wait(desk)
+    for who in ("mcp", "assistant", "agent"):
+        for c in (dict(model="alpha", op="set", points=dict(FACE, mouth=[0.0, -0.3, 0.6])), dict(model="alpha", op="clear"),
+                  dict(model="alpha", op="find"), dict(model="alpha", op="place")):
+            with pytest.raises(ValueError, match="placed by hand"):
+                desk.command(c, who=who)
+    wait(desk)
+    assert an.load(folder, "alpha")["points"][2].tolist() == [0.0, -0.2, 0.65]      # untouched
+    desk.command(dict(model="beta", op="set", points=FACE), who="mcp")
+    wait(desk)
+    got = an.load(folder, "beta")["provenance"]
+    assert got["method"] == "agent" and got["agent"] == "mcp"        # an AI's points are an agent's, so it may correct them
+    desk.command(dict(model="beta", op="set", points=dict(FACE, mouth=[0.0, -0.3, 0.6])), who="mcp")
+    wait(desk)
+    assert an.load(folder, "beta")["points"][2].tolist() == [0.0, -0.3, 0.6]
+    bak = an.path_of(folder, "beta").with_name("beta.anchors.json.bak")
+    assert json.loads(bak.read_text("utf-8"))["points"]["mouth"] == [0.0, -0.2, 0.65]     # and the one before is kept
+    desk.command(dict(model="alpha", op="clear"), who="panel")       # the operator may, always
+    assert an.load(folder, "alpha") is None
+
+
+def test_eyes_set_the_wrong_way_round_are_saved_with_a_warning(rig):
+    desk, folder, log = rig
+    wrong = dict(FACE, eye_l=FACE["eye_r"], eye_r=FACE["eye_l"])
+    desk.command(dict(model="alpha", op="set", points=wrong), who="panel")
+    wait(desk)
+    got = an.load(folder, "alpha")
+    assert got["points"][0].tolist() == FACE["eye_r"]                # as given: a person's marks are not changed for them
+    assert any("look swapped" in n for n in got["provenance"]["notes"]) and "look swapped" in log[-1][1]["note"]
+    desk.command(dict(model="beta", op="set", points=FACE), who="panel")
+    wait(desk)
+    assert "notes" not in an.load(folder, "beta")["provenance"] and "note" not in log[-1][1]
+
+
+def test_a_side_s_picture_is_drawn_once_and_marks_and_clicks_use_it(rig, monkeypatch):
+    desk, folder, _ = rig
+    n = []
+    real = ad._af.raster
+    monkeypatch.setattr(ad._af, "raster", lambda *a, **k: (n.append(1), real(*a, **k))[1])
+    plain = desk.view_png("alpha", "A")
+    marked = desk.view_png("alpha", "A", marks=[(1, [0.0, 0.0, 0.7])])
+    assert desk.view_png("alpha", "A") == plain and marked != plain  # the kept picture is not drawn on
+    assert desk.pick("alpha", "A", ad.VIEW / 2, ad.VIEW / 2)[2] > 0.6
+    assert len(n) == 1
+    desk.view_png("alpha", "B")
+    assert len(n) == 2
+    write_model(folder, "alpha", head(30))                           # the file changes: drawn anew
+    import os
+    st = (folder / "alpha.glb").stat()
+    os.utime(folder / "alpha.glb", ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    desk.view_png("alpha", "A")
+    assert len(n) == 3
 
 
 def test_the_vision_agent_is_opt_in_an_ai_gets_the_shape_alone_until_stage_is_started_with_it_on(rig):
