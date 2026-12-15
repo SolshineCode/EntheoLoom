@@ -136,11 +136,11 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .skinrow { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 4px; }
 .skinrow.over { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .skinrow .skinname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.scenerow { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 4px; margin-top: 4px; flex-wrap: wrap; }
-.scenerow.over { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-.scenerow .scenechips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.scenerow .scenechip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; border: 1px solid var(--line2); border-radius: 3px; }
-.scenerow .scenechip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
+.scenerow, .morphrow { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 4px; margin-top: 4px; flex-wrap: wrap; }
+.scenerow.over, .morphrow.over { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.scenerow .scenechips, .morphrow .scenechips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.scenerow .scenechip, .morphrow .scenechip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; border: 1px solid var(--line2); border-radius: 3px; }
+.scenerow .scenechip b, .morphrow .scenechip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
 /* the depth selection's note (depth_note.js) */
 .depthnote { margin: 2px 0 0; font-size: 12px; color: var(--dim); }
 .depthnote.warn { color: var(--orange); }

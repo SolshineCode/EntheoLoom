@@ -100,6 +100,7 @@ COMMANDS = {
     "slot_from_generator": _e("edit", "put a generator (a picture made with no file: a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
     "slot_from_model": _e("edit", "put a 3D model (a name from MODELS) into a grid cell; its gen/ controls: speed tilt size fill edges rim hue rainbow", "deck layer column model"),
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
+    "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
@@ -141,7 +142,7 @@ COMMANDS = {
     "autopilot": _e("transport", "switch the clip autopilot on/off (layer_set autopilot says what each layer does). RULE: on=true "
                     "ONLY when the operator's request asks for the autopilot; never on your own", "on", adjust=False),
     "showpilot": _e("transport", "Full show: plays the set by itself. RULE: on=true ONLY when the operator asks for the full show",
-                    "on", "style scene_bars resume_after_bars layers", adjust=False),
+                    "on", "style scene_bars resume_after_bars layers morph", adjust=False),
     "copilot": _e("transport", "Co-pilot: cues an idea into PREVIEW each phrase. RULE: on=true ONLY when the operator asks for "
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
@@ -328,6 +329,10 @@ _MODEL_MEAN = {
     "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
     "orbit": "-1..1 camera round the aimed spot (wraps)",
+    "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
+    "morph_snap": "0 even..1 holds, locks", "morph_flow": "liquid", "morph_lines": "guide lines", "morph_color": "colour drift",
+    "morph_dive": "moves in", "morph_wave": "bass waves", "morph_shiver": "highs tremble",
+    "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
     "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
     "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
@@ -734,6 +739,13 @@ def _field_check(cmd, key, v):
         if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("model must be a name from the MODELS list")
         return v
+    if cmd == "slot_morph" and key == "models":
+        if v is None:
+            return v
+        if (not isinstance(v, list) or len(v) > _md.MORPH_MAX
+                or any(not isinstance(m, str) or len(m) > 64 or any(ord(ch) < 32 for ch in m) for m in v)):
+            raise _Bad(f"models must be a list of at most {_md.MORPH_MAX} names from the MODELS list")
+        return v
     if cmd == "slot_scene" and key == "models":
         if v is None:
             return v
@@ -1125,6 +1137,7 @@ def build_manual():
     add("## BLENDS, TRANSITIONS, LAUNCH")
     add("blends (layer_set blend): " + ", ".join(_fx.BLENDS) + ". The first, add, is light on light.")
     add("transition kinds: " + ", ".join(_md.TRANSITIONS) + "; fields kind, beats 0..64, unit beats|seconds, seconds 0..60, soft 0..1, x and y -1..1 (centre).")
+    add("3D morphs (both clips 3D models, else a fade; 8 beats reads well): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (a sheet of contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (made of small copies, the view goes in) change how it is read; smoke3d (comes apart into wisps on air currents that draw it into the next) and mercury3d (liquid metal: necks, drops, settles) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
     add("launch units (go, launch_cell, stop_layer): " + ", ".join(UNITS) + ". now is immediate; the others wait for the next boundary and the operator sees a countdown.")
     add("crossfader sides (layer_set side): " + ", ".join(_md.SIDES) + ". clip sync: " + ", ".join(_md.SYNCS) + ". direction: " + ", ".join(_md.DIRECTIONS) + ".")
     add("clip actions (slot_opts actions, up to " + str(_md.MAX_ACTIONS) + "): on " + ", ".join(_md.ACTION_ON) + "; do " + ", ".join(_md.ACTION_DO) +
@@ -1821,7 +1834,7 @@ class Assistant:
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return
-        if cmd == "slot_scene":                             # models the folder holds now; the copy gets the scene too
+        if cmd in ("slot_scene", "slot_morph"):             # models the folder holds now; the copy gets the scene too
             names = [m[len("model:"):] if m.startswith("model:") else m for m in (c.get("models") or [])]
             have = {m["name"] for m in self._models()}
             if any(n not in have for n in names):
@@ -1829,7 +1842,7 @@ class Assistant:
             if scratch is not None:
                 try:
                     scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
-                                       scene=["model:" + n for n in names] or None))
+                                       **{cmd[len("slot_"):]: ["model:" + n for n in names] or None}))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return

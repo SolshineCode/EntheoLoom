@@ -109,7 +109,7 @@ def contract_commands():
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-             "slot_from_model", "slot_skin", "slot_scene",  # "3D model clips"
+             "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
              "objcal"}                            # "A model on its real object: object calibration"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:

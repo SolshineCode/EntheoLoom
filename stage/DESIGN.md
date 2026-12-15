@@ -2455,3 +2455,231 @@ not tested.
   JPEG is decoded on the model's thread. A picture is not used if a camera was open within two seconds before it was
   made, and none is asked for while a camera is open.
 - Labels, the part of the track and tags are put into the model's text as one printable line each.
+
+## 3D morphs (2026-12-14)
+
+One 3D model re-forms into another: not a cross-fade of two pictures but one surface that bends from the first form to
+the second, opening and closing holes on the way. Asked for as "objects morphing into each other" the way people
+describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
+
+- **Why distance fields.** Two triangle meshes have no common vertices to move between, and museum scans have
+  different topology, holes and open backs. A signed distance field (the distance to the surface at every point,
+  negative inside) of each model can be blended point by point, and the blend's zero level is a new closed surface at
+  every moment: topology changes for free.
+- **Making a field** (`stage/sdf.py`, pure numpy, no new dependency). `RES` 96 voxels each way over -1.15..1.15 (the
+  model is fitted to radius 1), one voxel 0.024. Points are scattered over every triangle (one per quarter voxel area,
+  at most 3 million); each voxel beside the surface keeps its nearest point (so the distance there is better than a
+  voxel); the distance then spreads to the whole cube with a separable min-plus transform (exact for the seeds, short
+  by up to a voxel far away, never long: a safe marching step). **Sign**: the outside is flooded from the cube's faces
+  through voxels at least 2 voxels from any surface (so cracks up to about 4 voxels do not let it in), then brought up
+  to the surface; what is not reached is inside. Beside the surface each triangle's facing decides the side, after it
+  has been checked against the flood (so inward-facing files work, and where the facing agrees with nothing the
+  neighbours decide). **Open surfaces**: surface with no inside within five voxels gets a skin one voxel thick each
+  way, so a relief, a bowl or a sheet is a thin shell instead of nothing; a model that is nearly all like that is
+  reported in `stats()["models"]["issues"]` ("open or leaky surface: drawn as a thin shell in a morph"). A light blur
+  takes the sampling noise out. The **colour volume** (same size, RGB8) holds the nearest surface colour (the
+  material's, or the embedded photo texture sampled at the point), filled outwards through a pyramid.
+  Stored as float16 + uint8, 4.4 MB a model on the graphics card. Measured on the test laptop's CPU (i7, one thread,
+  while another program was rendering): 0.9 s for a 100-triangle Sculta model, 1.3 to 4.8 s for 100k to 166k triangle
+  scans. Kept on disk in `<models>/.morph-cache/<name>@v<VERSION>-<res>-<mtime>-<size>.npz`, so the next start reads it
+  in milliseconds; a model written again gets a new field and the old file is removed; a cache that cannot be read or
+  written is ignored.
+- **Drawing** (`stage/render/morphs.py`, `shaders.MORPH_FIELD`, `MORPH_COARSE`, `MORPH_FRAGMENT`). Two 3D textures a
+  model (R16F distances, RGB8 colours, linear filtering). `field()` blends two of them; a ray is marched through it per
+  pixel inside the ball that holds the form. Two passes: a **coarse** pass at a third of the size each way (a ninth of
+  the pixels, 56 steps at most) stops as soon as the surface is inside the pixel's cone and writes the distance; the
+  **full** pass starts just before the nearest of the four coarse distances round it, takes at most 24 steps, finds
+  the normal with four more field reads and shades. Pixels with nothing near them cost four texel reads. This is where
+  the build differs from the first suggestion (march everything at reduced size and scale up): silhouettes and edge
+  lines stay at full sharpness and the cost is about the same.
+  It writes exactly what the triangle pass writes (`surf`: the lit colour; `geo`: view normal and distance) plus the
+  guide lines into a third picture that is read as the see-through shells are. So `gen_model`, the outline and crease
+  detection, rim, iridescence, scan, the bloom, the transform, the alpha and every clip effect are unchanged code.
+  Texture units 9 to 13 (0-5 the compositor's, 6 skin, 7 bloom, 8 the model's picture).
+- **The four modes** (`morph_mode`, or forced by the transition kind). All are exactly the first model at 0 and the
+  second at 1 (tested against mode 0's ends).
+  0 **reform**: `mix(a, b, t)` where t leads or lags from place to place by a smooth pattern (scaled by `morph_flow`
+  and by how far into the change it is), so contours bend across at different moments and reconnect.
+  1 **melt**: a front comes down the form; above it the new form has set, at the front the surface bulges and the
+  field is read from higher up so matter sags and drips.
+  2 **unfold**: the same with a front that opens round the upright axis from one side, the surface pushed out at the
+  seam.
+  3 **evert**: a ball centred a third of a radius towards the camera grows and is cut out of the old form (smooth
+  maximum), while the new form grows from an eighth of its size inside it (smooth minimum): the middle opens toward
+  the viewer and shows what is inside.
+- **The rest of the look.** Guide lines (`morph_lines`): level lines of a - b (how far apart the two forms are at this
+  point of the surface), which is where the change is going; they flow with the beat and exist only during a change.
+  Colour drift (`morph_color`): thin-film colours by view angle, height and a - b, moving 0.1 cycle a beat.
+  `morph_dive`: the view comes up to 30 % closer at the middle of a change (never into the form). `copies`: a mirror
+  fold round the upright axis (each copy the mirror of its neighbour), so all copies are one field and change
+  together at the cost of one; this differs from the triangle pass, whose copies are not mirrored. `morph_wave`: a
+  low-frequency warp of space whose size follows the bass (`bands[0..1]`, followed with a 0.3 s time constant so the
+  waves are slow); `morph_shiver`: a 0.01 ripple of the distance at high spatial frequency whose size follows the
+  highs (`bands[5..7]`, 0.07 s). In a transition both are scaled by how far into the change it is, so the ends meet
+  the triangles; a chain keeps 35 % of them on its forms.
+- **Timing** (`stage/morph.py`, pure). `ease(u, snap)`: at snap 1 the old form is held for 30 % of the time, the change
+  rushes (it arrives before 60 % of the time), runs at most 10 % past the new form and settles on it, held again.
+  Stateless, so scrubbing by hand shows the same thing. `chain` places the `morph` control (0..1 is once round, it
+  wraps) plus the forms travelled by `morph_speed` (integrated in the compositor state like the spin) on the chain.
+- **Three ways in.**
+  1. Transition kinds `morph3d`, `melt3d`, `unfold3d`, `evert3d` (appended to `model.TRANSITIONS`; the first uses
+     the incoming clip's `morph_mode`). In `Transport._layer_draws`, when both the leaving and the arriving clip are
+     3D models, the layer gets **one** draw: the arriving clip's, with `morph = {models: [old, new], pos: progress,
+     mode, back: {clip_id}}`, opacity, place and model controls blended from the old clip's to the new one's
+     (`morph.blend_values`: numbers glide, wrapping ones the short way, switches halfway; the morph controls are the
+     new clip's), the skin changing over halfway, effects the new clip's. The compositor carries the old clip's spin
+     into the new one's. Anything else (a loop on either side, a stop) is a fade of the same length.
+  2. The slot option `morph` (engine command `slot_morph` `{deck, layer, column, models}`, checked and turned into
+     `slot_opts` as `slot_scene` is; up to `MORPH_MAX` 4 more models). Its draw carries `morph = {models}` and the
+     compositor places it. A transition out of a chain starts from the form the `morph` control is nearest to.
+  3. The Full show (`showpilot.MORPH_TRANSITION`, switch `morph`, on by default): a GO that puts a different 3D model
+     where a 3D model plays takes a morph kind in turn per style, twice the fade's length or more. A drop still cuts.
+- **Never a blank frame.** A draw lists the models whose fields should be ready (`morph_warm`: the clip's own chain;
+  every model of the layer's row when the layer or clip transition is a morph kind; a cued model in the preview).
+  While a field is being made the nearer of the two models is drawn as triangles. A transition keeps the arriving
+  model's triangles loaded so the hand-back at the end is immediate.
+- **No freeze in the middle.** The models in `morph_warm` are loaded as triangles as well as fields. Before this the
+  arriving model's triangles were asked for when the morph began and arrived about 1.5 s later: uploading a 150k
+  triangle scan then held the frame for about half a second (render 190 to 250 ms, then the wait for the card 330 to
+  390 ms), in the middle of the change. Measured in a 77 s recording of 7 morphs: 48 repeated frames of 2320 in five
+  clusters before, 5 of 2318 after (the uploads now happen when the cells are filled). A model's first plain launch
+  still has this upload, as before this feature.
+- **Known limits.** (1) A transition swaps triangles for the field picture at its start and back at its end; at 96
+  voxels fine detail and photo textures are softer, so there is a small visible softening at those two moments
+  (the timing's hold makes it brief, the motion hides most of it). A chain is always drawn from fields. (2) `explode`,
+  `shrink`, `twist`, `ripple`, `xray`, `echo`, the fly-through and a scene do not act during a morph. (3) Thin parts
+  under about two voxels (0.05 of the model's radius) thicken or vanish. (4) The skin's mapping 3 (own texture
+  coordinates) falls back to the box mapping.
+- **Safety.** The protection is the existing output flash limiter, which runs after a morph as after everything else;
+  a morph has no rate or gain caps of its own. What the design does is avoid making flashes: every term is continuous
+  in time and smooth over the surface, the guide lines and colour drift are scaled by `bump` (0 on a form), and the
+  lines go through `soft_light` like the shells. A hard-driven fast morph is still as busy as a fast-spinning model,
+  not calmer: contours and colour bands cross the picture. Measured at 640 x 360 on the limiter's own grid (32 x 18)
+  and by its rule (a flash is two opposing luminance steps of 0.10; the limit is more than 3 a second over a quarter
+  of the picture), two museum scans, 60 frames a second, full-scale sound:
+  - a 2 beat change at 174 BPM (0.69 s, the shortest the Full show makes at a fast tempo): cells with more than 3
+    flashes in the second around it are 0 to 0.9 % with the controls at their defaults and 1.0 to 2.1 % with every
+    morph control at 1 (the rule's threshold is 25 %);
+  - a 2 s change with everything at 1: cells with 4 or more flashes in the 2 s are 3 to 7 % (up to 12 % with
+    `morph_snap` 0, because the change then fills the whole time), 0.3 to 1 % with the morph controls at 0; the worst
+    frame-to-frame step of mean luminance is 0.015. The same model as triangles gives 6 % at `speed` 1 and 0 % at the
+    default look.
+  `test_a_fast_morph_with_everything_up_stays_far_inside_the_flash_rule` (small test fields, 6 pixel cells) is a
+  regression guard on this, not the protection.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `python -m stage.render.bench_morph`, over a background of 4 clip
+  layers with effects; GPU time added to the background alone): the model as triangles 0.8 ms; a morph at its middle
+  0.8 to 0.9 ms in every mode; everything up (lines, colour, waves, tremble, glow, 4 copies) 1.2 ms; filling the
+  frame 1.1 ms; wall p95 7.5 ms a frame. So the picture is shaded at full size; the only
+  reduced-size part is the coarse search pass (a third of the size each way), which is part of the design above, and
+  no further reduction was needed. Two fields
+  are 8.8 MB of graphics memory (4.4 MB a model, at most 10 kept). The recorded demo (8 models, 3 layers, recording
+  on) ran at 37 to 62 frames a second while another program was using the card. The gates in the script: 2 ms a
+  morph, 3 ms everything up or filling the frame, 12 ms wall p95.
+- **Old shows.** The ten controls are appended to `effects.MODEL` and do nothing without a morph (tested pixel for
+  pixel); `morph` is one more slot option that defaults to none; the transition kinds are appended. No field is made
+  and no shader compiled until a morph is first drawn or asked for.
+
+## Perception morphs (2026-12-14)
+
+A second family of 3D morphs, kept beside the first (`morph3d` and its three modes are unchanged). The first blends
+two shapes. These change how one picture is *read*: its depth, its figure and ground, the side it is seen from, what it
+is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`, `nest3d`.
+
+- **Why not the distance fields.** A first sketch drew these from the 96 cubed fields and was soft. Here both models
+  are drawn as triangles, with the clip's look and skin, from the clip's camera, and the picture is made from those
+  two renders: colour (already lit) and the geometry buffer (view normal and depth). So detail is the model's own, a
+  video skin needs nothing special, and no field has to be built (a perception morph can start at once).
+  `stage/render/percepts.py`: `grab` copies each model's two textures and builds a height map (r: height towards the
+  camera, g: covered, b: distance to the outline, by a jump flood at a quarter size); `render` draws one full-frame
+  pass for the mode. At the two ends nothing of this runs: the plain model is drawn, so the hand-over is exact.
+- **Hollow** (4). The picture is a relief of the height map, ray-marched from a camera that sways a little
+  (`morph_flow`). The height goes through zero and negative: the form is pushed in like the inside of a mask, while its
+  colours stay the lit picture, so the light gives no hint (the hollow-mask illusion); only the sway tells. Then the
+  second model's relief rises through it.
+- **Flat** (5). The relief sinks to a sheet; contour lines of the height (`morph_lines`) stay as ink. Outside the
+  outline the height continues (nearest point of the outline, minus the distance), so every line is a closed curve
+  that runs on round the form: none is broken at the outline or at the change. On the sheet the heights go from the
+  first model's to the second's (the lines move across, they never fade out and in), the space round the form lights
+  while the form dims (figure and ground change over), and the second rises. No line is drawn on a level face.
+- **Pivot** (6). One solid: the cone through the first model's outline cut by the cone through the second's, set a
+  quarter turn apart, inside a ball. The camera goes a quarter turn. Each wall carries the other model's picture, the
+  ball's face the picture of the end the view is at. The hit is refined by bisection on the full-size mask, so
+  outlines have no steps.
+- **Nest** (7). The first model's picture is printed with small copies of the second: three sizes, each 2.6 times
+  finer and turned against the last, jittered and leaning (not a grid), the finest coming in as the view goes in. The
+  view goes into the middle copy (6 times) until it is the frame, then the rest fades.
+- **Copies** make a mirrored ring of the picture (the kaleidoscope fold on the screen place), so 4 or 6 copies change
+  as one.
+- **Time.** `morph.percept_plan(mode, t)` is pure and holds each recognisable form; the outer time is
+  `morph.percept_ease` (even, with a short hold), not the elastic rush of the first family, which crammed the change
+  into a third of its length. Bass moves slow waves through the relief (`morph_wave`), highs tremble the lines
+  (`morph_shiver`).
+- **Safety.** The output flash limiter is the protection, as for everything. Measured before it (640 x 360, the
+  limiter's 32 x 18 cells, share of cells with more than 3 flashes in any second; the rule allows 25 %), Lincoln into
+  the Cosmic Buddha: a 4 second change with a show look: hollow 0.9 %, flat 0.0 %, pivot 1.2 %, nest 7.5 %. Every
+  morph control at 1 with full-scale sound, 4 s: 0.3 %, 0.2 %, 4.9 %, 12.7 %; 2 s: 0.7 %, 0.0 %, 17.9 %, 19.1 %. Worst
+  frame-to-frame step of mean brightness 0.08 (pivot, 2 s). So pivot and nest need 8 beats or more; shorter and
+  everything up they come near the rule and the limiter may dim them. What was done to get there: copies are a gentle
+  print on the first model (not bright on dark), the enlarged ground dims to a third on the way in, lines dim while
+  they move, no lines on the pivot's walls. The test boxes with every line control up reach 14 % in the flat mode
+  (flat faces at a small size); the guard test allows 20 %.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `bench_morph`, over a background of 4 clip layers at 1.58 ms GPU;
+  Lincoln 99k triangles into the Buddha 150k): added GPU time hollow 2.5 ms, flat 3.0, pivot 2.4, nest 3.9; everything
+  up with 4 copies: hollow 4.4, pivot 2.8, nest 4.0 (the first family: 0.8). Wall p95 6.6 to 8.9 ms of the 16.7 a
+  frame has. Gates: 5 ms, 6 ms everything up. Memory: about 66 bytes a pixel of the model picture (61 MB at 1280 x 720).
+- **Known limits.** (1) The cost is two triangle draws, so two very large scans cost more than one. (2) The relief
+  and the pivot know only what the camera sees: the pivot's "side" is the second model's front picture, not its true
+  side. (3) In a close flight (`fly`) or a scene the perception modes draw the plain object view. (4) A model still
+  loading shows the other one meanwhile (never a blank frame).
+
+## Fluid morph styles: smoke and mercury (2026-12-14)
+
+Two more ways one model becomes the next, asked for after the perception family: "more like mercury moves, more like
+how smoke drafts reassemble into form". `morph_mode` 8 and 9, kinds `smoke3d` and `mercury3d`, and two controls
+appended to the bank: `morph_fluid` (how fluid, both) and `morph_chrome` (a mirror finish, any field mode).
+
+- **Mercury** (9) is a field mode (`MORPH_FRAGMENT`, field 4). One liquid: the old form draws in (thin parts first)
+  while the new swells out, joined by a wide smooth union, so necks stretch between them and pinch off; five drops
+  leave the old form, fly an arc and are taken up by the new. The new form is nearly whole before the old lets go (a
+  first version eroded both at once and a thin scan vanished in the middle: liquid keeps its amount). Overshoot and
+  settle are `morph.ease` (`morph_snap`). `morph_fluid` widens the join and grows the drops.
+- **The mirror finish** (`morph_chrome`) reflects a made-up room (bright above, dark below, two soft strip lights)
+  in the surface, tinted by the colour or the skin under it, so it works beside a video skin. In a transition it
+  comes and goes with the change (the two ends are the plain triangles).
+- **Smoke** (8) is made from the two models' pictures like the perception family (`percepts.py`). The matter is
+  points: one for every third pixel of each model's picture, placed in depth by the geometry buffer. A point of the
+  first model ends on the second at the nearest covered place a part-turn round the middle; a point of the second
+  starts on the first the same way. The same points make the first form, the air between and the second form:
+  nothing fades. On the way they ride a divergence-free flow (the curl of a slow potential, three sizes), a draft
+  round the upright axis and one upwards; they leave and arrive by height, layer by layer. They are added up and
+  resolved to a picture; the solid model is shown for the first and last sixth of the time, over the points that
+  already stand on it (the condensing).
+- **Safety and cost** (640 x 360, share of cells over 3 flashes in any second; the rule allows 25 %; Lincoln into the
+  winged guardian): show look, 4 s: smoke 0.2 %, mercury with the finish 0.9 %; everything at 1: 4 s 1.2 % and 6.8 %,
+  2 s 3.1 % and 2.8 %. Added GPU time at 1280 x 720 on the GTX 1650 Ti: smoke 2.3 ms (about 204,000 points), mercury
+  1.4 ms; wall p95 under 8 ms.
+- **Known limits.** (1) Smoke is a soft, dense haze with the form's shading still in it rather than hair-fine wisps:
+  the model picture has no half-covered places (coverage is on or off), so thin haze under a tenth is left out.
+  (2) Smoke points come from what the camera sees of each model. (3) Mercury's drops fly fixed arcs, they are not a
+  simulation. (4) With `morph_snap` high the liquid moves in a third of the time; 0.3 to 0.5 reads better.
+
+### After review (2026-12-14): lengths, graphics memory, the projector pose
+
+- **The Full show never gives the pivot or the nest under 8 beats** (`showpilot.morph_transition`, `MORPH_SLOW`,
+  `MORPH_MIN_BEATS`). The flow and peak styles use 4 and 2 beats for the other kinds; at those lengths these two came
+  near the flash rule (the numbers above), so the pilot was contradicting this document.
+- **Render targets are let go.** A perception or fluid morph holds about 66 bytes a pixel of render targets (137 MB
+  at 1920 x 1080, 547 MB at 3840 x 2160), a field morph about 21. They were kept until the program ended. Now each
+  target set not drawn into for 4 seconds (`IDLE_S`) is released, and made again by the next morph (`Models.tidy`,
+  called once a frame by the compositor, so it also happens when no model is on screen). The fields stay: they take
+  seconds to build. The field morphs' targets are now counted in the video memory figure too.
+- **Triangles loaded ahead have a byte budget.** `morph_warm` can list a whole row of scans. They are loaded in the
+  list's order (the clip's own chain first), one at a time, until those kept ready take `WARM_BUDGET` (300 MB) of
+  video memory; the rest load when a morph draws them (which costs the short freeze the pre-loading was added to
+  avoid, but only past the budget). The models a morph is drawing are always loaded. The older limit on all models
+  (`GPU_BUDGET`, 1.2 GB, least recently used first) still applies on top.
+- **Smoke at large sizes.** The points are laid out on at most 1280 x 720 (`percepts.smoke_grid`): 204,000 of them
+  at any larger size, each covering its share of the picture.
+- **A morph ignores the projector pose.** A cell with `projector` on and a calibrated pose is drawn as the plain
+  object view while it is a morph (any mode): the morph's camera is the clip's own. So a morph on a mapped object
+  does not sit on the object; use a fade there.

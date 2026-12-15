@@ -2441,3 +2441,299 @@ def all_fragments(sample_glsl):
         out["gen_" + name] = fragment(GEN_HEAD + body + GEN_MAIN)
     out["gen_model"] = fragment(GEN_HEAD + MODEL_MAIN)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3D morphs (stage/render/morphs.py; DESIGN.md "3D morphs"): one model re-forming into another. Each model is a volume
+# of signed distances (stage/sdf.py); `field` blends two of them in one of four ways and the two passes below march a
+# ray through it: MORPH_COARSE at a third of the size finds how far the surface is (stopping as soon as it is within
+# the pixel's cone), MORPH_FRAGMENT at full size goes on from there for a few steps and writes what MODEL_FRAGMENT
+# writes (the lit surface; the view normal and distance), so the look pass, the bloom and the compositor work as for
+# triangles. A third picture takes the glowing guide lines (it is read as the see-through shells are).
+MORPH_COARSE_STEPS = 56
+MORPH_FINE_STEPS = 24
+MORPH_FIELD = """
+uniform sampler3D fa;                         // the distances of the form it leaves
+uniform sampler3D fb;                         // and of the form it becomes
+uniform mat4 mv;                              // the model's space to the view's (a turn, one scale, a move)
+uniform mat4 inv_mv;
+uniform vec2 m_tan;                           // the tangent of half the view's angle, across and up
+uniform float m_ext, m_edge;                  // the volumes reach m_ext each way; m_edge is their last voxel's middle
+uniform float m_t;                            // how far the change is: 0 the old form, 1 the new (it may run a little past)
+uniform float m_bump;                         // 0 on a form, 1 halfway
+uniform float m_flow, m_wave, m_shiver;       // how liquid; the slow waves (the bass is in it); the tremble (the highs)
+uniform float m_time, m_wph;                  // beats; the waves' own slow phase
+uniform float m_spread, m_grow, m_rad;        // copies: how far off the axis, the scale that keeps them in frame; all of it fits m_rad
+uniform int m_mode, m_copies;
+uniform float m_fluid, m_chrome;              // mercury: how fluid; a mirror finish (any field mode)
+uniform vec3 m_cam;                           // towards the camera, in the model's space
+const float M_TAU = 6.28318530717959;
+const float M_PI = 3.14159265358979;
+
+float vol(sampler3D f, vec3 p) {
+    vec3 q = clamp(p, vec3(-m_edge), vec3(m_edge));
+    return texture(f, q / (2.0 * m_ext) + 0.5).r + length(p - q);
+}
+float smin(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+// Symmetry: `copies` of it round the upright axis, each the mirror of its neighbour, so they always meet and all of
+// them change together (one march, whatever the count).
+vec3 fold(vec3 p) {
+    if (m_copies > 1) {
+        float seg = M_TAU / float(m_copies);
+        float a = abs(mod(atan(p.z, p.x) + 0.5 * seg, seg) - 0.5 * seg);
+        p.xz = length(p.xz) * vec2(cos(a), sin(a));
+        p.x -= 0.6 * m_spread;
+    }
+    return p;
+}
+// The distance to the changing form at p0 (the model's space). tl: how much of the new form this place is (for the
+// colour); g: how far apart the two forms are here (the guide lines follow it); pa, pb: where it was read in each.
+float field(vec3 p0, out float tl, out float g, out vec3 pa, out vec3 pb) {
+    vec3 p = fold(p0 * m_grow);
+    float amp = 0.10 * m_wave + 0.09 * m_flow * m_bump;
+    if (amp > 0.0) {                          // slow large waves, and the sway of something liquid
+        p += amp * vec3(sin(1.9 * p.y + m_wph + 1.2 * sin(1.3 * p.z + 0.7 * m_wph)),
+                        sin(1.7 * p.z + 1.3 * m_wph + 1.2 * sin(1.5 * p.x - 0.5 * m_wph)),
+                        sin(2.1 * p.x - 0.8 * m_wph + 1.2 * sin(1.1 * p.y + 0.9 * m_wph)));
+    }
+    pa = p;
+    pb = p;
+    float n1 = sin(2.3 * p.x + 1.1 * m_wph + 1.5 * sin(1.7 * p.y)) * cos(2.0 * p.z - 0.7 * m_wph + 1.5 * sin(1.3 * p.x));
+    float k = 0.02 + 0.10 * m_flow * m_bump;
+    float a, b, d;
+    if (m_mode == 1) {                        // melt: a front comes down it; under the front it sags and drips, above it has set
+        float yf = mix(1.35, -1.35, m_t);
+        float band = exp(-pow((p.y - yf) / 0.32, 2.0)) * m_bump;
+        pa.y += 0.22 * m_flow * band * (0.6 + 0.4 * sin(7.0 * p.x + 2.0 * sin(6.0 * p.z)));
+        pb = pa;
+        tl = smoothstep(yf - 0.3, yf + 0.3, p.y + 0.12 * n1 * m_flow * m_bump);
+        a = vol(fa, pa);
+        b = vol(fb, pb);
+        d = mix(a, b, tl) - 0.07 * m_flow * band;
+        g = a - b;
+    } else if (m_mode == 2) {                 // unfold: the change opens round the upright axis like a fan
+        float s = abs(atan(p.z, p.x)) / M_PI;
+        float w = 0.22;
+        float front = m_t * (1.0 + 2.0 * w) - w;
+        float band = exp(-pow((s - front) / 0.2, 2.0)) * m_bump;
+        pa.xz *= 1.0 - 0.28 * m_flow * band;
+        pb = pa;
+        tl = 1.0 - smoothstep(front - w, front + w, s + 0.08 * n1 * m_flow * m_bump);
+        a = vol(fa, pa);
+        b = vol(fb, pb);
+        d = mix(a, b, tl);
+        g = a - b;
+    } else if (m_mode == 3) {                 // evert: the middle opens towards the viewer and the next form grows inside
+        float te = clamp(m_t, 0.0, 1.2);
+        vec3 c = 0.35 * m_cam;
+        a = vol(fa, p);
+        float ac = -smin(-a, length(p - c) - 1.95 * te, k);
+        float s = mix(0.12, 1.0, smoothstep(0.0, 1.0, te));
+        pb = p / s;
+        b = vol(fb, pb) * s + (1.0 - smoothstep(0.0, 0.15, te)) * 0.6;
+        d = smin(ac, b, k);
+        tl = smoothstep(-0.03, 0.03, ac - b);
+        g = ac - b;
+    } else if (m_mode == 4) {
+        // mercury: one liquid with a skin. The old form draws in (thin parts first, as metal pulled off them runs to
+        // the bulk), the new one swells out of the same pool; the join between them is wide, so necks stretch and
+        // pinch; a few drops split off the old, fly an arc and are taken up by the new. m_t runs a little past the
+        // new form and settles (stage.morph.ease), which is the momentum.
+        float te = clamp(m_t, -0.12, 1.12);
+        float fl = m_fluid;
+        // (the new form is nearly whole before the old lets go: liquid keeps its amount, it does not thin to nothing)
+        float sa_ = smoothstep(0.35, 1.0, te + 0.18 * fl * n1 * m_bump);
+        float sb_ = smoothstep(0.0, 0.65, te - 0.18 * fl * n1 * m_bump);
+        a = vol(fa, p);
+        b = vol(fb, p);
+        float ib = 1.0 - sb_;
+        float a2 = a + 0.2 * sa_ + 1.5 * sa_ * sa_ * sa_ * sa_, b2 = b + 0.2 * ib + 1.5 * ib * ib * ib * ib;
+        float kk = 0.03 + (0.10 + 0.30 * fl) * m_bump;
+        d = smin(a2, b2, kk);
+        for (int i = 0; i < 5; i++) {
+            float fi = float(i);
+            vec3 da = normalize(vec3(sin(2.4 * fi + 0.3), cos(1.7 * fi + 1.0), sin(1.3 * fi + 2.0)));
+            vec3 db = normalize(vec3(sin(1.9 * fi + 2.1), cos(2.6 * fi + 0.4), cos(1.1 * fi + 0.7)));
+            float s = smoothstep(0.12 + 0.05 * fi, 0.62 + 0.07 * fi, te);
+            vec3 c = mix(da * 0.55, db * 0.45, s) + (0.35 + 0.5 * fl) * sin(M_PI * s) * normalize(da + db + vec3(0.0, 0.6, 0.0));
+            c += 0.05 * fl * vec3(sin(m_wph + fi), cos(1.3 * m_wph + 2.0 * fi), sin(0.7 * m_wph - fi));
+            float r = (0.05 + 0.10 * fl) * sin(M_PI * s) * (0.7 + 0.3 * sin(3.0 * fi + 1.0));
+            if (r > 0.004) d = smin(d, length(p - c) - r, kk * 0.8);
+        }
+        d -= 0.02 * fl * m_bump * n1;                             // the skin swells and sinks slowly
+        tl = smoothstep(-0.06, 0.06, a2 - b2);
+        g = a - b;
+    } else {                                  // reform: every contour bends across, some places sooner than others
+        tl = clamp(m_t + 0.38 * m_flow * m_bump * n1, -0.15, 1.15);
+        a = vol(fa, p);
+        b = vol(fb, p);
+        d = mix(a, b, tl) - 0.03 * m_flow * m_bump;
+        g = a - b;
+    }
+    if (m_shiver > 0.0) {                     // a fine tremble of the surface
+        d += m_shiver * 0.010 * sin(38.0 * p.x + 9.0 * m_time) * sin(41.0 * p.y - 7.0 * m_time) * sin(35.0 * p.z + 8.0 * m_time);
+    }
+    return d / m_grow;
+}
+float field(vec3 p) {
+    float tl, g;
+    vec3 pa, pb;
+    return field(p, tl, g, pa, pb);
+}
+// The ray through the picture at t (0..1), in the model's space, and where it is inside the ball that holds the form.
+bool ray(vec2 t, out vec3 ro, out vec3 rd, out float t0, out float t1) {
+    ro = (inv_mv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    rd = normalize(mat3(inv_mv) * vec3((2.0 * t - 1.0) * m_tan, -1.0));
+    float b = dot(ro, rd);
+    float h = b * b - dot(ro, ro) + m_rad * m_rad;
+    if (h <= 0.0) return false;
+    h = sqrt(h);
+    t0 = max(-b - h, 0.0);
+    t1 = -b + h;
+    return t1 > t0;
+}
+"""
+
+MORPH_COARSE = "#version 330\n" + MORPH_FIELD + """
+in vec2 uv;
+out vec4 frag;
+uniform float m_pix;                          // the width of one of this pass's pixels, per unit of distance
+void main() {
+    vec3 ro, rd;
+    float t0, t1;
+    if (!ray(uv, ro, rd, t0, t1)) { frag = vec4(-1.0); return; }
+    float t = t0;
+    for (int i = 0; i < COARSE_STEPS; i++) {
+        float d = field(ro + rd * t);
+        if (d < max(0.002, m_pix * t)) { frag = vec4(t); return; }
+        t += d * 0.8;
+        if (t > t1) { frag = vec4(-1.0); return; }
+    }
+    frag = vec4(t);                           // out of steps beside something: the full pass looks closer
+}
+""".replace("COARSE_STEPS", str(MORPH_COARSE_STEPS))
+
+MORPH_FRAGMENT = "#version 330\n//SKIN_SAMPLE\n" + MORPH_FIELD + """
+in vec2 uv;
+layout(location = 0) out vec4 surf;
+layout(location = 1) out vec4 geo;
+layout(location = 2) out vec4 aura;
+uniform sampler2D m_coarse;                   // how far the surface is, from MORPH_COARSE (-1: nothing there)
+uniform sampler3D ca;                         // the colours of the two forms
+uniform sampler3D cb;
+uniform float m_pix, m_eps;
+uniform float m_lines, m_color;
+uniform float u_hue, u_saturation, u_rainbow, u_own_colors;
+uniform sampler2DArray skin_tex;
+uniform float skin_amt, skin_frame, skin_shift, u_skin_scale;
+uniform float u_skin_gain, u_skin_floor;      // as in MODEL_FRAGMENT: the skin's brightness; never darker than this share of its own colour
+uniform int skin_fmt, skin_map, skin_alpha;
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+vec4 skin_at(vec2 u) {
+    return stage_sample(skin_tex, 1.0 - abs(1.0 - 2.0 * fract(u * 0.5)), skin_frame, skin_fmt);
+}
+// The skin, as MODEL_FRAGMENT wraps it (a form has no texture coordinates of its own: mapping 3 is the box).
+vec4 skin_colour(vec3 p, vec3 wn) {
+    float k = u_skin_scale;
+    if (skin_map == 1 || skin_map == 2) {
+        float u = (atan(p.z, p.x) / M_TAU + 0.5) * max(1.0, floor(k + 0.5)) * 2.0 + skin_shift;
+        float v = skin_map == 1 ? acos(clamp(p.y / max(length(p), 1.0e-6), -1.0, 1.0)) / M_PI : 0.5 - 0.5 * p.y;
+        return skin_at(vec2(u, (v - 0.5) * k + 0.5));
+    }
+    vec3 w = pow(abs(wn), vec3(4.0));
+    vec3 q = p * (0.5 * k);
+    vec2 o = vec2(0.5 + skin_shift, 0.5);
+    vec4 c = vec4(0.0);
+    float ws = 0.0;
+    if (w.x > 0.01) { c += w.x * skin_at(o + vec2(-sign(wn.x) * q.z, -q.y)); ws += w.x; }
+    if (w.y > 0.01) { c += w.y * skin_at(o + vec2(q.x, sign(wn.y) * q.z)); ws += w.y; }
+    if (w.z > 0.01 || ws == 0.0) { float z = max(w.z, 1.0e-4); c += z * skin_at(o + vec2(sign(wn.z) * q.x, -q.y)); ws += z; }
+    return c / ws;
+}
+vec3 colour_of(sampler3D c, vec3 p) {
+    return texture(c, clamp(p, vec3(-m_edge), vec3(m_edge)) / (2.0 * m_ext) + 0.5).rgb;
+}
+void nothing() { surf = vec4(0.0); geo = vec4(0.0); aura = vec4(0.0); }
+void main() {
+    vec2 cs = vec2(textureSize(m_coarse, 0));
+    ivec2 i0 = ivec2(floor(uv * cs - 0.5));
+    float tn = 1.0e9;
+    for (int j = 0; j < 4; j++) {
+        float v = texelFetch(m_coarse, clamp(i0 + ivec2(j & 1, j >> 1), ivec2(0), ivec2(cs) - 1), 0).r;
+        if (v >= 0.0) tn = min(tn, v);
+    }
+    vec3 ro, rd;
+    float t0, t1;
+    if (tn > 1.0e8 || !ray(uv, ro, rd, t0, t1)) { nothing(); return; }
+    float t = max(t0, tn - 3.0 * m_pix * tn - 0.02);
+    float d = 1.0;
+    bool hit = false;
+    for (int i = 0; i < FINE_STEPS; i++) {
+        d = field(ro + rd * t);
+        if (d < 0.0012 * (1.0 + t)) { hit = true; break; }
+        t += d * 0.8;
+        if (t > t1) break;
+    }
+    if (!hit && (t > t1 || d > 0.02)) { nothing(); return; }
+    vec3 p = ro + rd * t;
+    const vec2 e = vec2(1.0, -1.0);
+    vec3 wn = normalize(e.xyy * field(p + e.xyy * m_eps) + e.yyx * field(p + e.yyx * m_eps)
+                        + e.yxy * field(p + e.yxy * m_eps) + e.xxx * field(p + e.xxx * m_eps) + vec3(0.0, 0.0, 1.0e-9));
+    float tl, g;
+    vec3 pa, pb;
+    field(p, tl, g, pa, pb);
+    tl = clamp(tl, 0.0, 1.0);
+    vec3 n = normalize(mat3(mv) * wn);
+    if (n.z < 0.0) n = -n;                    // seen from behind (a thin shell's inside): lit like its outside
+    float h = u_hue + u_rainbow * (atan(wn.z, wn.x) / M_TAU + 0.5 * wn.y);
+    vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
+    if (u_own_colors > 0.0) c = mix(c, mix(colour_of(ca, pa), colour_of(cb, pb), tl), u_own_colors);
+    if (skin_amt > 0.0) {
+        vec4 sk = skin_colour(mix(pa, pb, tl), wn);
+        sk.rgb *= u_skin_gain;
+        vec3 under = c * u_skin_floor;
+        if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
+        else c = mix(c, sk.rgb, skin_amt * (skin_alpha == 1 ? sk.a : 1.0));
+        c = max(c, under);
+    }
+    float drift = m_color * m_bump;
+    if (drift > 0.0) {                        // the colour drifts while it changes: slow in time, smooth over the surface
+        float x = h + 0.10 * m_time + 0.9 * (1.0 - abs(n.z)) + 0.35 * p.y + 1.5 * g;
+        vec3 film = 0.5 + 0.5 * cos(M_TAU * (x + vec3(0.0, 0.33, 0.67)));
+        c = mix(c, film * (0.25 + 0.75 * max(c.r, max(c.g, c.b))), 0.7 * drift);
+    }
+    vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
+    float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    vec3 shade = c * lit;
+    if (m_chrome > 0.0) {                     // a mirror finish: a made-up room (a bright sky, a dark floor, two strip lights) in the metal
+        vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+        float sky = smoothstep(-0.35, 0.75, r.y);
+        float strips = smoothstep(0.6, 0.98, sin(3.0 * r.x + 1.2 * r.y + 0.6)) * smoothstep(-0.1, 0.5, r.y);
+        float edge = pow(1.0 - n.z, 3.0);
+        vec3 metal = mix(vec3(0.82, 0.88, 1.0), c, 0.4);
+        shade = mix(shade, metal * (0.12 + 0.58 * sky + 0.25 * strips + 0.25 * edge), m_chrome);
+    }
+    surf = vec4(shade, 0.0);
+    geo = vec4(n, max(-(mv * vec4(p, 1.0)).z, 1.0e-4));
+    aura = vec4(0.0);
+    float lw = m_lines * m_bump;
+    if (lw > 0.0) {                           // the guide lines: where the two forms are equally far apart, flowing
+        float x = g / 0.075 + 0.25 * m_time;
+        float line = 1.0 - smoothstep(0.0, 0.16, abs(fract(x) - 0.5) * 2.0);
+        line *= smoothstep(0.008, 0.05, abs(g)) * lw * 0.85;
+        vec3 lc = hsv2rgb(vec3(fract(u_hue + 0.08 + 0.15 * floor(x) / 6.0), 0.55 * u_saturation + 0.2, 1.0));
+        aura = vec4(lc * line, line);
+    }
+}
+""".replace("FINE_STEPS", str(MORPH_FINE_STEPS))
+
+
+def morph_fragment(sample_glsl):
+    """MORPH_FRAGMENT with the clip cache's stage_sample in it (for the skin)."""
+    return MORPH_FRAGMENT.replace("//SKIN_SAMPLE", sample_glsl, 1)

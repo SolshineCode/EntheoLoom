@@ -278,7 +278,8 @@ def test_a_skin_colours_the_model_from_the_clip(env):
 
 def test_skin_gain_comes_last_and_is_1_until_turned():
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-2:] == ["skin_gain", "skin_floor"]               # the bank is append-only
+    i = names.index("skin_gain")                                   # the bank is append-only (the morph controls came after)
+    assert names[i:i + 2] == ["skin_gain", "skin_floor"] and names[i - 1] == "along"
     by = {q.name: q for q in fx.MODEL["params"]}
     assert (by["skin_gain"].lo, by["skin_gain"].hi, by["skin_gain"].default) == (0, 4, 1.0)
     assert (by["skin_floor"].lo, by["skin_floor"].hi, by["skin_floor"].default) == (0, 1, 0.0)

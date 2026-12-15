@@ -47,7 +47,7 @@ import re
 STYLES = ("calm", "flow", "peak")
 SCENE_BARS = (4, 8, 16, 32)
 RESUME_BARS = (0, 8, 16, 32)
-CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai", "flight")
+CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai", "flight", "morph")
 _SKIP_KEYS = ("cmd", "g", "adjust", "target")
 MAX_LAYER_INDEX = 63
 HISTORY = 4                    # scenes remembered to avoid repeats
@@ -73,6 +73,22 @@ STEP = {"calm": 0.02, "flow": 0.035, "peak": 0.05}          # largest move of on
 BREATHE_EVERY = {"calm": 2, "flow": 1, "peak": 1}             # beats between breathing steps
 TRANSITION = {"calm": dict(kind="fade", beats=4), "flow": dict(kind="fade", beats=2), "peak": dict(kind="fade", beats=1)}
 DROP_TRANSITION = dict(kind="cut", beats=0)                  # calm keeps its fade, also on a drop
+# A 3D model following a 3D model on a layer re-forms into it (`morph` on, stage.morph.KINDS): the kinds each style
+# takes in turn, and how long. Longer than the fades: the change is the picture. A drop still cuts.
+MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8), "flow": (("mercury3d", "hollow3d", "smoke3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
+                    "peak": (("mercury3d", "evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
+MORPH_SLOW = ("pivot3d", "nest3d")   # these move a fine pattern or a turning solid: under MORPH_MIN_BEATS they come near the
+MORPH_MIN_BEATS = 8                  # flash rule (measured: DESIGN.md "Perception morphs"), so they never get fewer
+
+
+def morph_transition(style, n):
+    """The 3D morph the Full show uses for its `n`-th scene in `style`: the style's kinds in turn at the style's
+    length, but never under MORPH_MIN_BEATS for the kinds in MORPH_SLOW."""
+    kinds, beats = MORPH_TRANSITION[style]
+    kind = kinds[n % len(kinds)]
+    return dict(kind=kind, beats=max(beats, MORPH_MIN_BEATS) if kind in MORPH_SLOW else beats)
+
+
 WAIT_BONUS = 0.04              # a prepared column gains this much per scene since it was last shown (none is starved)
 REWIND_BEATS = 1.0             # the beat going back by at least this much is a new time line, not jitter
 SAME = 1e-6                    # a value this close to the one it wrote is still the pilot's
@@ -115,7 +131,7 @@ def clean_config(c):
 
 
 def clean_field(key, v):
-    if key == "on" or key == "ai" or key == "resume" or key == "flight":
+    if key == "on" or key == "ai" or key == "resume" or key == "flight" or key == "morph":
         if not isinstance(v, bool):
             raise ValueError(f"showpilot: {key} must be true or false")
         return v
@@ -350,6 +366,8 @@ class ShowPilot:
         self.on, self.style, self.scene_bars, self.layers, self.resume_after_bars, self.ai = False, "flow", 8, None, 0, False
         self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
         self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
+        self.morph = True                          # may a 3D model re-form into the next one (a 3D morph, not a fade)?
+        self._grid_now = ({}, {})                  # (layer -> playing column, (layer, column) -> clip info) of the last look
         self.energy = EnergyModel()
         self.reason = "off"
         self._reset_run()
@@ -434,7 +452,7 @@ class ShowPilot:
         if self.on and not self.paused and self._next_change is not None:
             nxt = round(max(0.0, (self._next_change * self._bar_beats - self._beat_f) / self._bar_beats), 2)
         return dict(on=self.on, style=self.style, scene_bars=self.scene_bars, resume_after_bars=self.resume_after_bars,
-                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, flight=self.flight, phase=self.energy.phase if self.on else "off",
+                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, flight=self.flight, morph=self.morph, phase=self.energy.phase if self.on else "off",
                     next_change_in_bars=nxt, energy=round(self.energy.energy, 3) if self.on else 0.0,
                     paused_by_operator=bool(self.on and self.paused), reason=self.reason, scenes=self._scenes,
                     vocal=bool(self.on and self.vocal), quiet=bool(self.on and self.quiet),
@@ -634,6 +652,7 @@ class ShowPilot:
                 continue
         current = [all_cells[(l, c)] for l, c in playing.items() if c is not None and (l, c) in all_cells]
         self._ctx = (current, lib)
+        self._grid_now = (playing, all_cells)
         placed_cmd, placed = None, None
         prepared = sorted({c for (_, c) in cells})
         if place and len(prepared) < 2 and len(cells) < SPARSE_CELLS and self._placed < MAX_PLACED and lib:
@@ -731,6 +750,19 @@ class ShowPilot:
                 out.append(dict(cmd="uncue", layer=i))
         return out
 
+    def _morphs_into(self, cells):
+        """Does this change put a 3D model where another 3D model plays (same layer)? Then the GO is a 3D morph; the
+        layers that change anything else fade for the same length (stage.transport)."""
+        if not self.morph:
+            return False
+        playing, all_cells = self._grid_now
+        for l, c in cells:
+            old, new = all_cells.get((l, playing.get(l))), all_cells.get((l, c))
+            if (old and new and str(old.get("id", "")).startswith("model:") and str(new.get("id", "")).startswith("model:")
+                    and old["id"] != new["id"]):
+                return True
+        return False
+
     def steer(self, d):
         """Set the AI direction directly (the co-pilot's own pilot, which is never switched on). None clears it."""
         self._direction = clean_direction(d) if d else None
@@ -748,7 +780,10 @@ class ShowPilot:
         style = self.effective_style()
         current, lib = self._ctx
         out += best["cmds"]
-        out.append(dict(cmd="go", unit="bar", transition=dict(DROP_TRANSITION if (drop and style != "calm") else TRANSITION[style])))
+        tr = dict(DROP_TRANSITION if (drop and style != "calm") else TRANSITION[style])
+        if tr["kind"] != "cut" and self._morphs_into(best["cells"]):   # a 3D model follows a 3D model: it re-forms into it
+            tr = morph_transition(style, self._scenes)
+        out.append(dict(cmd="go", unit="bar", transition=tr))
         self.shown(key)
         self._scenes += 1
         self.reason = ("drop: " if drop else "") + f"scene {self._scenes} ({style}{', vocals' if (self.vocal and not drop) else ''}): {best['where']}"

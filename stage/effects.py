@@ -221,6 +221,30 @@ GEN_PRESETS = {
                                                                           look_x=0.0, look_y=0.0, roll=0.0)),
         dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
                                                                  orbit=0.0, glide=0.6, speed=0.25)),
+        # 3D morphs (they move a model only when the cell has a morph chain, the Morph row): each travels round the chain
+        # by itself; "Morph: hold" stops on the form it is nearest
+        dict(id="morph_reform", label="Morph: re-form", values=dict(morph_mode=0, morph_speed=1.0, morph_snap=0.7, morph_flow=0.5,
+                                                                    morph_lines=0.6, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_melt", label="Morph: melt", values=dict(morph_mode=1, morph_speed=0.5, morph_snap=0.4, morph_flow=0.9,
+                                                               morph_lines=0.3, morph_color=0.5, morph_dive=0.2)),
+        dict(id="morph_unfold", label="Morph: unfold", values=dict(morph_mode=2, morph_speed=1.0, morph_snap=0.6, morph_flow=0.6,
+                                                                   morph_lines=0.8, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_evert", label="Morph: evert", values=dict(morph_mode=3, morph_speed=1.0, morph_snap=0.5, morph_flow=0.6,
+                                                                 morph_lines=0.5, morph_color=0.6, morph_dive=0.6)),
+        dict(id="morph_hold", label="Morph: hold", values=dict(morph_speed=0.0, morph_snap=1.0)),
+        # the perception family (DESIGN.md "Perception morphs"; appended): slower, so each trick can be read
+        dict(id="morph_hollow", label="Morph: hollow flip", values=dict(morph_mode=4, morph_speed=0.5, morph_snap=0.7, morph_flow=0.8,
+                                                                        morph_lines=0.3, morph_color=0.2, morph_dive=0.2)),
+        dict(id="morph_flat", label="Morph: flatten", values=dict(morph_mode=5, morph_speed=0.5, morph_snap=0.6, morph_flow=0.4,
+                                                                  morph_lines=1.0, morph_color=0.3, morph_dive=0.0)),
+        dict(id="morph_pivot", label="Morph: pivot", values=dict(morph_mode=6, morph_speed=0.5, morph_snap=0.7, morph_flow=0.3,
+                                                                 morph_lines=0.4, morph_color=0.2, morph_dive=0.0)),
+        dict(id="morph_mercury", label="Morph: mercury", values=dict(morph_mode=9, morph_speed=0.5, morph_snap=0.8, morph_flow=0.6,
+                                                                    morph_fluid=0.7, morph_chrome=0.85, morph_lines=0.0, morph_color=0.1)),
+        dict(id="morph_smoke", label="Morph: smoke", values=dict(morph_mode=8, morph_speed=0.5, morph_snap=0.5, morph_fluid=0.7,
+                                                                morph_lines=0.0, morph_color=0.2)),
+        dict(id="morph_nest", label="Morph: nested", values=dict(morph_mode=7, morph_speed=0.5, morph_snap=0.6, morph_flow=0.5,
+                                                                 morph_lines=0.0, morph_color=0.2, morph_dive=0.0)),
     ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
@@ -361,7 +385,27 @@ MODEL = dict(label="3D model", params=(
     _p("skin_gain", 0, 4, 1.0),
     # `skin_floor` (0 changes nothing): the surface is never darker than this share of the model's own colour, so the
     # black parts of a loop leave the shapes in their colours instead of holes. It only lifts: a bright skin is as it was.
-    _p("skin_floor", 0, 1, 0.0)))
+    _p("skin_floor", 0, 1, 0.0),
+    # 3D morphs (DESIGN.md "3D morphs", stage/morph.py; appended last, the bank is append-only). They do nothing unless
+    # the cell has a morph chain (the slot option `morph`, up to four more models) or a morph transition is running.
+    # `morph` is where along the chain the form is: 0 the cell's own model, then each model in turn, and at 1 back to
+    # its own (it wraps, so a saw LFO goes round for ever); `morph_speed` travels by itself, forms per 4 beats.
+    # `morph_mode` 0 reform (every contour bends across), 1 melt (it sags and flows from the top down, then sets),
+    # 2 unfold (the change sweeps round the upright axis), 3 evert (the middle opens and the next form grows inside);
+    # 4 to 7 are the perception family (stage.morph.percept_plan): 4 hollow (the relief turns inside out), 5 flat (it sinks
+    # into a sheet of contour lines and rises as the next), 6 pivot (one solid, two outlines, a quarter turn), 7 nest (it
+    # is made of small copies of the next; the view goes into one).
+    # `morph_snap` is the timing: 0 even, 1 holds each form, rushes through the change, runs a little past and locks.
+    # `morph_flow` how liquid it is on the way; `morph_lines` the glowing lines that run where the form is changing;
+    # `morph_color` how far the colour drifts during a change; `morph_dive` how far the view moves in during a change;
+    # `morph_wave` slow large waves from the bass; `morph_shiver` a fine tremble of the surface from the highs.
+    _p("morph", 0, 1, 0.0, wrap=True), _p("morph_speed", -4, 4, 0.0), _p("morph_mode", 0, 9, 0, kind="int"),
+    _p("morph_snap", 0, 1, 0.6), _p("morph_flow", 0, 1, 0.5), _p("morph_lines", 0, 1, 0.6), _p("morph_color", 0, 1, 0.4),
+    _p("morph_dive", 0, 1, 0.3), _p("morph_wave", 0, 1, 0.5), _p("morph_shiver", 0, 1, 0.3),
+    # the fluid styles (appended 2026-12-14; morph_mode 8 smoke, 9 mercury): `morph_fluid` how fluid (smoke: how far the
+    # air currents carry the wisps; mercury: how wide the liquid joins, how big the drops); `morph_chrome` a bright
+    # mirror finish over the colour or the skin, in any field mode (0: none, as before)
+    _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

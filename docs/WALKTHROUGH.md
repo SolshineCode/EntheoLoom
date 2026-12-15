@@ -421,6 +421,73 @@ draw it from where the projector stands, so its picture lands on the thing itsel
 projector** in the Clip panel; it needs the object calibrated first. See [Mapping a 3D object](MAPPING_AN_OBJECT.md).
 This has been tested against a simulated projector only.
 
+### 3D morphs: one model becoming another
+
+A 3D model can re-form into another one. This is not a fade between two pictures: the first form bends and stretches,
+holes open and close, and it sets again as the next form. There are three ways to use it.
+
+**Perception morphs.** Four more kinds sit after them in the transition list: **3D hollow flip**, **3D flatten**,
+**3D pivot**, **3D nested**. They do not blend the two shapes; they change how the picture is read (its depth turned
+inside out, a sheet of contour lines, one solid with two outlines, a model made of small copies of the next). Set 8
+beats or more so each can be read. On a cell with a Morph row, the presets **Morph: hollow flip / flatten / pivot /
+nested** (or `morph_mode` 4 to 7) hold or drive them by hand, LFO or sound like the others: `morph_flow` is how far
+the view sways, `morph_lines` the contour lines, `morph_wave` and `morph_shiver` the bass waves and the fine tremble.
+With `copies` at 4 or 6 the picture is a mirrored ring that changes as one.
+
+**Smoke and mercury.** **3D smoke** and **3D mercury** are in the same list (presets **Morph: smoke**, **Morph:
+mercury**). Smoke comes apart into drifting matter that the air draws into the next form; mercury is liquid metal with
+necks and drops. Turn **morph_fluid** up for more of either, **morph_chrome** up for a mirror finish on mercury (or on
+re-form, melt, unfold, evert).
+
+**1. As a transition.** Put two models in two cells of the same layer. Open the layer's settings and set its
+transition to **3D morph** (or **3D melt**, **3D unfold**, **3D evert**), 4 to 8 beats. Now cue the second model and
+press GO: the first re-forms into it. A clip can have its own transition too (Clip panel, Launch options), and GO in
+the middle bar can take one for a single launch. If one of the two clips is not a 3D model, these transitions are a
+plain fade of the same length.
+
+**2. As a chain you play.** Tap a model in the 3D models list, then in the Clip panel of a model cell press
+**Add the tapped model** in the **Morph** row (or drag the model onto the row). Add up to four. The clip now travels
+through them in order and back to its own form:
+
+| Control | What it does |
+|---|---|
+| morph | where along the chain the form is: 0 its own model, then each model in turn, 1 its own again. Turn it by hand, or put an LFO or the sound on it |
+| morph speed | travels by itself, forms per 4 beats |
+| morph mode | 0 re-form (every contour bends across), 1 melt (it sags and flows from the top down, then sets), 2 unfold (the change opens round the upright axis), 3 evert (the middle opens toward you and the next form grows inside) |
+| morph snap | the timing: 0 is even; higher holds each form, rushes through the change, runs a little past and locks |
+| morph flow | how liquid it is on the way |
+| morph lines | glowing lines over the surface where it is changing (raise **glow** to make them bloom) |
+| morph color | how far the colour drifts, like oil on water, during a change |
+| morph dive | how far the view moves in during a change |
+| morph wave | slow large waves, as strong as the bass |
+| morph shiver | a fine tremble of the surface, as strong as the highs |
+
+The row of presets has five ready-made ones: **Morph: re-form**, **melt**, **unfold**, **evert** and **hold**.
+
+**3. In the Full show.** See [section 19](#19-full-show).
+
+Things to know:
+
+- **The skin works.** A loop in the Skin row wraps the changing form, with the same **skin** amount, **skin scale**
+  and **skin scroll**. A form has no texture coordinates of its own, so mapping 3 uses the box mapping.
+- **Copies** make a symmetric form: every copy is the mirror of its neighbour and all of them change together.
+- **Colours, edges, rim, glow, iridescence and scan** all apply. **Own colors** shows each model's own colours (a
+  museum scan's photo colours, softer than on the model itself) and blends them as the form changes.
+- **Not during a morph:** explode, shrink, twist, ripple, x-ray, echo, the fly-through and a Scene. A cell that has
+  both a Scene and a Morph chain shows the morph.
+- **The first time** a model takes part, Stage works out its shape as a block of distances. That takes 1 to 5 seconds
+  per model in the background, and the result is kept in a `.morph-cache` folder beside the models. Until it is ready
+  the plain model is shown. Stage prepares the models of a layer in advance when the layer's transition is a 3D
+  morph, and a cued model while it waits in PREVIEW.
+- **Open scans** (a relief with no back, a bowl, a sheet) become a thin shell, about a fiftieth of the model's size
+  thick, so they still morph. Very fine detail (thin fingers, lettering) is smoothed: the block is 96 steps each way.
+- **A transition swaps the picture twice**: from the model's triangles to the changing form at the start and back at
+  the end. With fine or photo-textured models you can see a small softening at those two moments. A chain does not
+  have this: it is always drawn as a form.
+- **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
+  waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
+  limiter as for everything else in Stage; leave it on.
+
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
@@ -704,6 +771,15 @@ unless you switch it off.
   clip's own values, never the flight.
 - The popover shows what the camera is doing (**Camera: in close: the music is loud**). With the co-pilot alone
   (no Full show), a model is flown only after you pressed GO on a co-pilot idea that brought it on.
+
+### The Full show morphs 3D models
+
+When the Full show changes a layer from one 3D model to a different 3D model, the first re-forms into the second
+instead of fading: a melt or a re-form over 8 beats in Calm, a re-form, unfold or melt over 4 beats in Flow, an evert,
+re-form or unfold over 2 beats in Peak. A drop still cuts. Anything else on the other layers fades for the same
+length. The switch is **Morph 3D models into each other** in the Full show popover; it is on unless you switch it
+off. The clip autopilot needs no switch: it launches with the layer's (or the clip's) transition, so set that to a
+3D morph.
 
 ## 20. Performing safely
 

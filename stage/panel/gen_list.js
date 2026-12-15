@@ -115,6 +115,7 @@ export function initGenerators() {
   on('browsertab', (name) => { if (name === 'src') loadModels(); });
   on('structure', paintSkins); on('adjust', paintSkins);
   on('structure', paintScenes); on('adjust', paintScenes);
+  on('structure', paintMorphs); on('adjust', paintMorphs);
   on('live', (live) => { liveMapping = live && live.mapping ? live.mapping : null; paintProjNotes(); });
   on('structure', paintProjNotes);
   loadModels();
@@ -217,6 +218,63 @@ function paintScenes() {            // as paintSkins: each scene row reads its c
   }
 }
 
+// A morph chain: up to four more models this model re-forms into, in turn (slot_morph). Same handling as the Scene row:
+// tap a model in the 3D models list and press "Add the tapped model", or drag one onto the row; x takes one out.
+const MORPH_MAX = 4;
+const morphNames = (s) => (Array.isArray(s && s.morph) ? s.morph.map((id) => String(id).replace(/^model:/, '')) : []);
+function morphRow(s, deck, layer, column) {
+  const send = (names) => cmd({ cmd: 'slot_morph', deck, layer, column, models: names });
+  const current = () => morphNames(slotView(deck, layer, column) || s);
+  const add = (name) => {
+    const now = current();
+    if (now.length >= MORPH_MAX) { pushNotice('A morph chain is this model and at most ' + MORPH_MAX + ' more.'); return; }
+    send([...now, name]);
+  };
+  const use = btn('Add the tapped model', () => {
+    const a = S.armed && S.armed.model ? S.armed : null;
+    if (!a) { pushNotice('Tap a model in the 3D models list first, then press this.'); return; }
+    add(a.id);
+    S.armed = null; emit('ui');
+  }, '', { title: 'Add the model you tapped in the 3D models list to the end of the chain.' });
+  const clear = btn('Clear', () => send([]), '', { title: 'Take the chain off: this model keeps its own form.' });
+  const chips = h('span', { class: 'grow scenechips' });
+  const row = h('div', { class: 'morphrow', 'data-ui': 'clippanel.morph', 'data-d': deck, 'data-l': layer, 'data-c': column,
+    title: 'Morph: up to ' + MORPH_MAX + ' more 3D models this model re-forms into, one after the other and back to itself. Turn Morph (or put an LFO or the sound on it) to move along the chain, or raise Morph speed to let it travel by itself. Morph mode picks how: re-form, melt, unfold or evert.' },
+  h('span', { class: 'clabel', text: 'Morph' }), chips, use, clear);
+  paintMorph(row, morphNames(s));
+  row.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/x-stage-model')) { e.preventDefault(); row.classList.add('over'); } });
+  row.addEventListener('dragleave', () => row.classList.remove('over'));
+  row.addEventListener('drop', (e) => {
+    row.classList.remove('over');
+    const name = e.dataTransfer && e.dataTransfer.getData('text/x-stage-model');
+    if (!name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    add(name);
+  });
+  return row;
+}
+function paintMorph(row, names) {
+  const chips = row.querySelector('.scenechips');
+  const d = Number(row.dataset.d), l = Number(row.dataset.l), c = Number(row.dataset.c);
+  if (chips) {
+    chips.replaceChildren(...(names.length ? names.map((n, i) => h('span', { class: 'scenechip', title: n },
+      h('b', { text: n }), btn('x', () => cmd({ cmd: 'slot_morph', deck: d, layer: l, column: c, models: names.filter((_, j) => j !== i) }),
+        '', { title: 'Take ' + n + ' out of the chain.', 'aria-label': 'Take ' + n + ' out of the morph chain' })))
+      : [h('span', { class: 'dim', text: 'no chain (its own form only)' })]));
+  }
+  const clear = [...row.querySelectorAll(':scope > .btn')].find((b) => b.textContent === 'Clear');
+  if (clear) clear.disabled = !names.length;
+  const use = [...row.querySelectorAll(':scope > .btn')].find((b) => b.textContent === 'Add the tapped model');
+  if (use) use.disabled = names.length >= MORPH_MAX;
+}
+function paintMorphs() {
+  for (const row of document.querySelectorAll('.morphrow')) {
+    const s = slotView(Number(row.dataset.d), Number(row.dataset.l), Number(row.dataset.c));
+    paintMorph(row, morphNames(s));
+  }
+}
+
 // What the close-flight controls of a 3D model do (tooltips; the bank is stage.effects.MODEL).
 export const MODEL_TIPS = {
   close: 'Brings the camera from its usual place down to just above the model\'s surface (one model, not a Scene).',
@@ -226,6 +284,18 @@ export const MODEL_TIPS = {
   glide: 'How long the camera takes to follow Close, Aim, Graze and Orbit: 0 at once, 1 about three seconds. It eases in and out and banks into turns.',
   orbit: 'Carries the camera round the spot it is aimed at (half a turn each way), so you circle a hand or a face instead of the model\'s middle.',
   cruise: 'Flies on by itself over the model, once round in 32 beats at 1 (negative flies backwards). Back at 0 the model comes upright again.',
+  morph: 'Where along the morph chain the form is: 0 this model, then each model of the Morph row in turn, and at 1 this model again. Needs a chain in the Morph row. Put an LFO or the sound on it.',
+  morph_speed: 'Travels along the morph chain by itself: forms per 4 beats (negative goes the other way).',
+  morph_mode: 'How one form becomes the next: 0 re-form (every contour bends across), 1 melt (it sags and flows from the top, then sets), 2 unfold (the change opens round the upright axis), 3 evert (the middle opens and the next form grows inside). 4 to 7 play on how the picture is read: 4 hollow flip (the relief turns inside out, then is the next model\'s front), 5 flatten (it sinks into a sheet of contour lines and rises as the next), 6 pivot (one solid, the first model from the front and the next from the side, a quarter turn), 7 nested (it is made of small copies of the next; the view goes into one). Two fluid ones: 8 smoke (it comes apart into wisps carried on air currents, which draw the same wisps into the next form), 9 mercury (liquid metal: it draws in, necks stretch and pinch, drops split off and join, it settles). Also used by a 3D morph transition into this clip.',
+  morph_snap: 'The timing of each change: 0 even; 1 holds a form, rushes through the change, runs a little past and locks on the new form.',
+  morph_flow: 'How liquid the form is on the way: it sways, bulges and drips more.',
+  morph_lines: 'Glowing lines that run over the surface where it is changing. Raise Glow to make them bloom.',
+  morph_color: 'How far the colour drifts, like oil on water, while it changes. On a form the colour is its own.',
+  morph_dive: 'How far the view moves in towards the form at the middle of each change.',
+  morph_wave: 'Slow large waves through the form, as strong as the bass.',
+  morph_shiver: 'A fine tremble of the surface, as strong as the highs.',
+  morph_fluid: 'How fluid the smoke and mercury morphs are. Smoke: how far the air currents carry the wisps. Mercury: how wide the liquid joins and how big the drops.',
+  morph_chrome: 'A bright mirror finish over the colour or the skin while it is a morph (re-form, melt, unfold, evert, mercury). 0: none.',
   projector: 'Draws the model from where the projector stands, so its picture lands on the real object it was calibrated for (Mapping, Object). Speed, tilt, size, the flight and the clip\'s own position then do nothing.',
 };
 const MODEL_LABELS = { projector: 'Stand at the projector' };
@@ -289,9 +359,11 @@ export function genSection(target, s) {
 
   const skin = model && hasCell ? skinRow(s, deck, layer, column) : null;
   const scene = model && hasCell ? sceneRow(s, deck, layer, column) : null;
+  const morphs = model && hasCell ? morphRow(s, deck, layer, column) : null;
   return h('div', { class: 'genbank' },
     skin,
     scene,
+    morphs,
     h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
     actions,
     presets,

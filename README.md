@@ -131,6 +131,13 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
+- **3D morphs**: one 3D model re-forms into another. It is not a fade: the first form bends, opens and closes into
+  the next, as people describe objects turning into each other in visions. Four ways (re-form, melt, unfold, evert),
+  glowing guide lines, drifting colour, the view moving in, timing that rushes and then locks, slow waves from the
+  bass and a fine tremble from the highs. Use it as a transition between two model clips (`3D morph`, `3D melt`,
+  `3D unfold`, `3D evert`), as a chain of up to five models that one clip travels through with its **Morph** control,
+  or let the Full show do it: it now morphs by default whenever a 3D model follows a different 3D model on a layer
+  (switch **Morph 3D models into each other** off in the Full show popover for plain fades). See [3D morphs](docs/WALKTHROUGH.md#3d-morphs-one-model-becoming-another).
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
 - **Timeline**: arrange clips, column cues, automation lanes, markers and hold sections, and record your moves.
 - **Sound**: loopback or microphone capture, eight bands, a tempo estimate, and kick / snare / hat detection by a
@@ -168,6 +175,16 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   can never touch master brightness, blackout, the flash limiter, show files, recording or mapping.
 - **AI agents over MCP**: Claude Code, Hermes, agy or your own client can see the show and cue into PREVIEW
   (`entheoloom mcp`, see [docs/AGENTS.md](docs/AGENTS.md)).
+- **Perception morphs**: four more 3D morphs that change how a model is *read* instead of blending shapes.
+  **3D hollow flip** pushes the form in like the inside of a mask, then it is the next model. **3D flatten** sinks it
+  into a sheet of unbroken contour lines, figure and ground change over, and the next rises. **3D pivot** is one solid
+  that is the first model from the front and the next from the side. **3D nested** shows the model made of small
+  copies of the next and goes into one. Same places as the other 3D morphs (transition kinds, the Morph row with
+  `morph_mode` 4 to 7, presets, Full show); give them 8 beats or more. Detail is the models' own and video skins work.
+- **Smoke and mercury**: two fluid morphs. **3D smoke** takes the model apart into points carried on air currents
+  that draw the same points into the next form, layer by layer. **3D mercury** is liquid metal: it draws in, necks
+  stretch and pinch, drops split off and join, it overshoots and settles. `morph_fluid` says how fluid;
+  `morph_chrome` gives a mirror finish (it works over a video skin too). `morph_mode` 8 and 9.
 
 ### What leaves your computer
 
