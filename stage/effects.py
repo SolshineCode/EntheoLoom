@@ -208,6 +208,17 @@ GEN_PRESETS = {
                                                                               aim_y=0.0, orbit=0.0, glide=0.6, speed=0.12, wobble=0.0)),
         dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
                                                                  orbit=0.0, glide=0.6, speed=0.25)),
+        # 3D morphs (they move a model only when the cell has a morph chain, the Morph row): each travels round the chain
+        # by itself; "Morph: hold" stops on the form it is nearest
+        dict(id="morph_reform", label="Morph: re-form", values=dict(morph_mode=0, morph_speed=1.0, morph_snap=0.7, morph_flow=0.5,
+                                                                    morph_lines=0.6, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_melt", label="Morph: melt", values=dict(morph_mode=1, morph_speed=0.5, morph_snap=0.4, morph_flow=0.9,
+                                                               morph_lines=0.3, morph_color=0.5, morph_dive=0.2)),
+        dict(id="morph_unfold", label="Morph: unfold", values=dict(morph_mode=2, morph_speed=1.0, morph_snap=0.6, morph_flow=0.6,
+                                                                   morph_lines=0.8, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_evert", label="Morph: evert", values=dict(morph_mode=3, morph_speed=1.0, morph_snap=0.5, morph_flow=0.6,
+                                                                 morph_lines=0.5, morph_color=0.6, morph_dive=0.6)),
+        dict(id="morph_hold", label="Morph: hold", values=dict(morph_speed=0.0, morph_snap=1.0)),
     ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),

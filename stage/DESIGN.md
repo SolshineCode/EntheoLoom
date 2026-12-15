@@ -2397,3 +2397,99 @@ not tested.
   JPEG is decoded on the model's thread. A picture is not used if a camera was open within two seconds before it was
   made, and none is asked for while a camera is open.
 - Labels, the part of the track and tags are put into the model's text as one printable line each.
+
+## 3D morphs (2026-12-14)
+
+One 3D model re-forms into another: not a cross-fade of two pictures but one surface that bends from the first form to
+the second, opening and closing holes on the way. Asked for as "objects morphing into each other" the way people
+describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
+
+- **Why distance fields.** Two triangle meshes have no common vertices to move between, and museum scans have
+  different topology, holes and open backs. A signed distance field (the distance to the surface at every point,
+  negative inside) of each model can be blended point by point, and the blend's zero level is a new closed surface at
+  every moment: topology changes for free.
+- **Making a field** (`stage/sdf.py`, pure numpy, no new dependency). `RES` 96 voxels each way over -1.15..1.15 (the
+  model is fitted to radius 1), one voxel 0.024. Points are scattered over every triangle (one per quarter voxel area,
+  at most 3 million); each voxel beside the surface keeps its nearest point (so the distance there is better than a
+  voxel); the distance then spreads to the whole cube with a separable min-plus transform (exact for the seeds, short
+  by up to a voxel far away, never long: a safe marching step). **Sign**: the outside is flooded from the cube's faces
+  through voxels at least 2 voxels from any surface (so cracks up to about 4 voxels do not let it in), then brought up
+  to the surface; what is not reached is inside. Beside the surface each triangle's facing decides the side, after it
+  has been checked against the flood (so inward-facing files work, and where the facing agrees with nothing the
+  neighbours decide). **Open surfaces**: surface with no inside within five voxels gets a skin one voxel thick each
+  way, so a relief, a bowl or a sheet is a thin shell instead of nothing; a model that is nearly all like that is
+  reported in `stats()["models"]["issues"]` ("open or leaky surface: drawn as a thin shell in a morph"). A light blur
+  takes the sampling noise out. The **colour volume** (same size, RGB8) holds the nearest surface colour (the
+  material's, or the embedded photo texture sampled at the point), filled outwards through a pyramid.
+  Stored as float16 + uint8, 4.4 MB a model on the graphics card. Measured on the test laptop's CPU (i7, one thread,
+  while another program was rendering): 0.9 s for a 100-triangle Sculta model, 1.3 to 4.8 s for 100k to 166k triangle
+  scans. Kept on disk in `<models>/.morph-cache/<name>@v<VERSION>-<res>-<mtime>-<size>.npz`, so the next start reads it
+  in milliseconds; a model written again gets a new field and the old file is removed; a cache that cannot be read or
+  written is ignored.
+- **Drawing** (`stage/render/morphs.py`, `shaders.MORPH_FIELD`, `MORPH_COARSE`, `MORPH_FRAGMENT`). Two 3D textures a
+  model (R16F distances, RGB8 colours, linear filtering). `field()` blends two of them; a ray is marched through it per
+  pixel inside the ball that holds the form. Two passes: a **coarse** pass at a third of the size each way (a ninth of
+  the pixels, 56 steps at most) stops as soon as the surface is inside the pixel's cone and writes the distance; the
+  **full** pass starts just before the nearest of the four coarse distances round it, takes at most 24 steps, finds
+  the normal with four more field reads and shades. Pixels with nothing near them cost four texel reads. This is where
+  the build differs from the first suggestion (march everything at reduced size and scale up): silhouettes and edge
+  lines stay at full sharpness and the cost is about the same.
+  It writes exactly what the triangle pass writes (`surf`: the lit colour; `geo`: view normal and distance) plus the
+  guide lines into a third picture that is read as the see-through shells are. So `gen_model`, the outline and crease
+  detection, rim, iridescence, scan, the bloom, the transform, the alpha and every clip effect are unchanged code.
+  Texture units 9 to 13 (0-5 the compositor's, 6 skin, 7 bloom, 8 the model's picture).
+- **The four modes** (`morph_mode`, or forced by the transition kind). All are exactly the first model at 0 and the
+  second at 1 (tested against mode 0's ends).
+  0 **reform**: `mix(a, b, t)` where t leads or lags from place to place by a smooth pattern (scaled by `morph_flow`
+  and by how far into the change it is), so contours bend across at different moments and reconnect.
+  1 **melt**: a front comes down the form; above it the new form has set, at the front the surface bulges and the
+  field is read from higher up so matter sags and drips.
+  2 **unfold**: the same with a front that opens round the upright axis from one side, the surface pushed out at the
+  seam.
+  3 **evert**: a ball centred a third of a radius towards the camera grows and is cut out of the old form (smooth
+  maximum), while the new form grows from an eighth of its size inside it (smooth minimum): the middle opens toward
+  the viewer and shows what is inside.
+- **The rest of the look.** Guide lines (`morph_lines`): level lines of a - b (how far apart the two forms are at this
+  point of the surface), which is where the change is going; they flow with the beat and exist only during a change.
+  Colour drift (`morph_color`): thin-film colours by view angle, height and a - b, moving 0.1 cycle a beat.
+  `morph_dive`: the view comes up to 30 % closer at the middle of a change (never into the form). `copies`: a mirror
+  fold round the upright axis (each copy the mirror of its neighbour), so all copies are one field and change
+  together at the cost of one; this differs from the triangle pass, whose copies are not mirrored. `morph_wave`: a
+  low-frequency warp of space whose size follows the bass (`bands[0..1]`, followed with a 0.3 s time constant so the
+  waves are slow); `morph_shiver`: a 0.01 ripple of the distance at high spatial frequency whose size follows the
+  highs (`bands[5..7]`, 0.07 s). In a transition both are scaled by how far into the change it is, so the ends meet
+  the triangles; a chain keeps 35 % of them on its forms.
+- **Timing** (`stage/morph.py`, pure). `ease(u, snap)`: at snap 1 the old form is held for 30 % of the time, the change
+  rushes (it arrives before 60 % of the time), runs at most 10 % past the new form and settles on it, held again.
+  Stateless, so scrubbing by hand shows the same thing. `chain` places the `morph` control (0..1 is once round, it
+  wraps) plus the forms travelled by `morph_speed` (integrated in the compositor state like the spin) on the chain.
+- **Three ways in.**
+  1. Transition kinds `morph3d`, `melt3d`, `unfold3d`, `evert3d` (appended to `model.TRANSITIONS`; the first uses
+     the incoming clip's `morph_mode`). In `Transport._layer_draws`, when both the leaving and the arriving clip are
+     3D models, the layer gets **one** draw: the arriving clip's, with `morph = {models: [old, new], pos: progress,
+     mode, back: {clip_id}}`, opacity, place and model controls blended from the old clip's to the new one's
+     (`morph.blend_values`: numbers glide, wrapping ones the short way, switches halfway; the morph controls are the
+     new clip's), the skin changing over halfway, effects the new clip's. The compositor carries the old clip's spin
+     into the new one's. Anything else (a loop on either side, a stop) is a fade of the same length.
+  2. The slot option `morph` (engine command `slot_morph {deck, layer, column, models}`, checked and turned into
+     `slot_opts` as `slot_scene` is; up to `MORPH_MAX` 4 more models). Its draw carries `morph = {models}` and the
+     compositor places it. A transition out of a chain starts from the form the `morph` control is nearest to.
+  3. The Full show (`showpilot.MORPH_TRANSITION`, switch `morph`, on by default): a GO that puts a different 3D model
+     where a 3D model plays takes a morph kind in turn per style, twice the fade's length or more. A drop still cuts.
+- **Never a blank frame.** A draw lists the models whose fields should be ready (`morph_warm`: the clip's own chain;
+  every model of the layer's row when the layer or clip transition is a morph kind; a cued model in the preview).
+  While a field is being made the nearer of the two models is drawn as triangles. A transition keeps the arriving
+  model's triangles loaded so the hand-back at the end is immediate.
+- **Known limits.** (1) A transition swaps triangles for the field picture at its start and back at its end; at 96
+  voxels fine detail and photo textures are softer, so there is a small visible softening at those two moments
+  (the timing's hold makes it brief, the motion hides most of it). A chain is always drawn from fields. (2) `explode`,
+  `shrink`, `twist`, `ripple`, `xray`, `echo`, the fly-through and a scene do not act during a morph. (3) Thin parts
+  under about two voxels (0.05 of the model's radius) thicken or vanish. (4) The skin's mapping 3 (own texture
+  coordinates) falls back to the box mapping.
+- **Safety.** Every term is continuous in time and smooth over the surface; the guide lines and colour drift are
+  scaled by `bump` (0 on a form), the lines go through `soft_light` like the shells, and the output flash limiter
+  runs after all of it. Tested: over a whole 2 second change in every mode with every morph control at 1, glow on and
+  full-scale sound, the frame's mean brightness never moves more than 0.02 between two frames (a flash is 0.1 or more).
+- **Old shows.** The ten controls are appended to `effects.MODEL` and do nothing without a morph (tested pixel for
+  pixel); `morph` is one more slot option that defaults to none; the transition kinds are appended. No field is made
+  and no shader compiled until a morph is first drawn or asked for.

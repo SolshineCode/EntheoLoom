@@ -260,3 +260,38 @@ def test_the_session_log_records_the_morph_commands(env, models, tmp_path):
     assert any(c.get("cmd") == "slot_morph" and c.get("models") == ["ring_2"] for c in cmds), cmds
     assert any(c.get("cmd") == "set" and c.get("path") == "clip/0/0/0/gen/morph" for c in cmds)
     assert any(c.get("cmd") == "layer_set" and (c.get("transition") or {}).get("kind") == "evert3d" for c in cmds)
+
+
+# ---------------------------------------------------------------- presets and the Full show
+def test_the_morph_presets_are_ready_made(env, models):
+    presets = [p for p in fx.GEN_PRESETS["model"] if p["id"].startswith("morph_")]
+    names = {p.name for p in fx.MODEL["params"]}
+    assert len(presets) == 5 and {p["values"].get("morph_mode") for p in presets} >= {0, 1, 2, 3}
+    for pr in presets:
+        assert set(pr["values"]) <= names and pr["label"].startswith("Morph")
+    cell(env)
+    send(env, dict(cmd="slot_gen_preset", deck=0, layer=0, column=0, preset="morph_evert"))
+    assert errors(env) == [] and env.comp.slot(0, 0, 0).gen.base("morph_mode") == 3
+
+
+def _pilot_with(playing_id, next_id, style="flow", morph=True):
+    from stage import showpilot as sp
+    p = sp.ShowPilot(seed=1)
+    p.style, p.morph = style, morph
+    p._grid_now = ({0: 0}, {(0, 0): dict(id=playing_id), (0, 1): dict(id=next_id)})
+    return p
+
+
+def test_the_full_show_morphs_when_a_model_follows_a_model_and_fades_otherwise():
+    from stage import showpilot as sp
+    assert _pilot_with("model:a", "model:b")._morphs_into([[0, 1]])
+    assert not _pilot_with("model:a", "loop_x")._morphs_into([[0, 1]])
+    assert not _pilot_with("loop_x", "model:b")._morphs_into([[0, 1]])
+    assert not _pilot_with("model:a", "model:a")._morphs_into([[0, 1]])            # the same model: nothing to re-form
+    assert not _pilot_with("model:a", "model:b", morph=False)._morphs_into([[0, 1]])
+    for style, (kinds, beats) in sp.MORPH_TRANSITION.items():
+        assert set(kinds) <= set(morph.KINDS) and beats >= 2 * sp.TRANSITION[style]["beats"] and style in sp.STYLES
+    assert sp.clean_config(dict(on=True, morph=False))["morph"] is False
+    with pytest.raises(ValueError):
+        sp.clean_config(dict(on=True, morph="yes"))
+    assert sp.ShowPilot(seed=1).morph is True

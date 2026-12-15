@@ -189,6 +189,37 @@ models** on (it is, unless switched off) it makes slow moves on a playing model 
 - `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
   flight stops, the clip's own values come back.
 
+## Morphing 3D models into each other
+
+One 3D model can re-form into another (not a fade). Everything is an ordinary command, so `stage_command`,
+`stage_set` and `stage_cue` are enough, and the session log records each one with its actor.
+
+- **A transition.** The kinds `morph3d`, `melt3d`, `unfold3d` and `evert3d` work wherever a transition is taken:
+  `{"cmd": "go", "unit": "bar", "transition": {"kind": "evert3d", "beats": 4}}`, `launch_cell`, a layer
+  (`{"cmd": "layer_set", "layer": 2, "transition": {"kind": "morph3d", "beats": 4}}`) or a clip (`slot_opts`
+  `transition`). Both clips on the layer must be 3D models; otherwise it is a fade of the same length. `morph3d`
+  uses the incoming clip's `morph_mode`; the other three force their mode.
+- **A chain.** `{"cmd": "slot_morph", "deck": 0, "layer": 2, "column": 0, "models": ["lincoln", "cosmic_buddha"]}`
+  gives a model cell up to 4 more models to travel through (`[]` or null takes them off). It is a cell command, like
+  `slot_scene`: allowed in preview-only mode on a cell that is not playing.
+- **Playing it.** The controls are at `clip/<deck>/<layer>/<column>/gen/<name>`:
+
+| Control | Range | What it does |
+|---|---|---|
+| `morph` | 0..1, wraps | where along the chain: 0 the cell's model, then each in turn, 1 the cell's model again |
+| `morph_speed` | -4..4 | forms per 4 beats, by itself |
+| `morph_mode` | 0..3 | re-form, melt, unfold, evert |
+| `morph_snap` | 0..1 | timing: 0 even, 1 holds, rushes, overshoots a little and locks |
+| `morph_flow`, `morph_lines`, `morph_color`, `morph_dive` | 0..1 | how liquid, the guide lines, the colour drift, the move forward |
+| `morph_wave`, `morph_shiver` | 0..1 | how much the bass makes slow waves and the highs a fine tremble |
+
+  Drive `morph` with `driver_add` (an LFO, the sound, MIDI) like any control.
+- **The Full show** does this by itself when a model follows a model on a layer.
+  `{"cmd": "showpilot", "on": true, "morph": false}` switches that off.
+- A model's first morph waits 1 to 5 seconds for its distance field; the plain model shows meanwhile. The compositor's
+  `stats()["models"]["morph"]` has `fields`, `making` and `bytes`, and open scans are listed in `issues` as drawn
+  as a thin shell.
+
 ## The local model is not an agent
 
 The co-pilot's **From: Local model** (a small model served by Ollama on the same computer; `entheoloom model` sets it

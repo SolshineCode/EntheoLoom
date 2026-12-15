@@ -142,7 +142,7 @@ COMMANDS = {
     "autopilot": _e("transport", "switch the clip autopilot on/off (layer_set autopilot says what each layer does). RULE: on=true "
                     "ONLY when the operator's request asks for the autopilot; never on your own", "on", adjust=False),
     "showpilot": _e("transport", "Full show: plays the set by itself. RULE: on=true ONLY when the operator asks for the full show",
-                    "on", "style scene_bars resume_after_bars layers", adjust=False),
+                    "on", "style scene_bars resume_after_bars layers morph", adjust=False),
     "copilot": _e("transport", "Co-pilot: cues an idea into PREVIEW each phrase. RULE: on=true ONLY when the operator asks for "
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
@@ -1130,6 +1130,7 @@ def build_manual():
     add("## BLENDS, TRANSITIONS, LAUNCH")
     add("blends (layer_set blend): " + ", ".join(_fx.BLENDS) + ". The first, add, is light on light.")
     add("transition kinds: " + ", ".join(_md.TRANSITIONS) + "; fields kind, beats 0..64, unit beats|seconds, seconds 0..60, soft 0..1, x and y -1..1 (centre).")
+    add("3D morphs: the kinds morph3d, melt3d, unfold3d, evert3d re-form one 3D model into the next when both clips on the layer are 3D models (else they fade); 4 to 8 beats reads well. slot_morph gives one model cell a chain of up to 4 more MODELS that its morph control (0..1, wraps) or morph_speed travels through; morph_mode picks reform, melt, unfold or evert.")
     add("launch units (go, launch_cell, stop_layer): " + ", ".join(UNITS) + ". now is immediate; the others wait for the next boundary and the operator sees a countdown.")
     add("crossfader sides (layer_set side): " + ", ".join(_md.SIDES) + ". clip sync: " + ", ".join(_md.SYNCS) + ". direction: " + ", ".join(_md.DIRECTIONS) + ".")
     add("clip actions (slot_opts actions, up to " + str(_md.MAX_ACTIONS) + "): on " + ", ".join(_md.ACTION_ON) + "; do " + ", ".join(_md.ACTION_DO) +
