@@ -107,8 +107,9 @@ def test_a_human_hand_on_any_flight_control_is_respected(monkeypatch):
     was = dict(w.models[0]["values"])
     w.run(p, 80.0)                                                      # later it flies again, from where the human left it
     assert len(w.sent) > n
-    p.restore(w.models)
-    assert p.held(w.models) == []
+    w.apply(p.restore(w.models))
+    w.run(p, fp.LAND_BEATS + 2, active=False)
+    assert p.held(w.models) == [] and w.models[0]["values"]["glide"] == HOME["glide"]     # the smoothing is the clip's own again
     assert was["aim_x"] == 0.77
 
 
@@ -371,3 +372,76 @@ def test_the_hold_ends_with_the_switch(env):
     env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4, flight=False), source="panel")
     run(env, 4.0)
     assert env.live()["flight"]["holding"] == [] and env.showpilot.keep == frozenset()
+
+
+# ================================================================== after the second review (2026-12-14)
+
+def test_a_hand_on_one_control_gives_up_that_control_only(env):
+    model_show(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=32, layers=[0], resume_after_bars=8), source="panel")
+    key = env.comp.decks[0].slots[(0, 0)].uid or id(env.comp.decks[0].slots[(0, 0)])
+    other = None
+    for _ in range(300):                                                # until the camera is well away from the clip's own place
+        run(env, 2.0)
+        other = next((n for n in ("orbit", "aim_x", "aim_y", "graze") if (key, n) in env.flight._mine), None)
+        if abs(gen(env, "close") - 0.1) > 0.05 and gen(env, "glide") >= fp.GLIDE and other:
+            break
+    flown = gen(env, "close")
+    assert abs(flown - 0.1) > 0.05 and other
+    hand = 0.9 if gen(env, other) < 0.5 else 0.2
+    env.submit(dict(cmd="set", path=f"clip/0/0/0/gen/{other}", value=hand), source="midi")
+    run(env, 1.5)
+    assert abs(gen(env, "close") - flown) < 1e-6 and abs(gen(env, other) - hand) < 1e-9      # nothing is put back under the hand
+    saved = env._show_json()["decks"][0]["slots"]["0:0"]["gen"]
+    assert abs(_base(saved, "close") - 0.1) < 1e-9 and abs(_base(saved, "glide") - 0.4) < 1e-9   # a save holds the clip's own camera ...
+    assert abs(_base(saved, other) - hand) < 1e-9                                                # ... and the value the hand set
+    off = [r for r in lines(env) if r["kind"] == "flight" and r["what"] == "hands_off"]
+    assert len(off) == 1 and off[0]["control"] == other
+    env.submit(dict(cmd="showpilot", on=False), source="panel")
+    run(env, (fp.LAND_BEATS + 4) / 2.0)
+    assert abs(gen(env, "close") - 0.1) < 1e-9 and abs(gen(env, "glide") - 0.4) < 1e-9 and abs(gen(env, other) - hand) < 1e-9
+    assert not env.flight._mine and not env.flight._homes
+
+
+def test_loading_a_show_ends_the_flight_and_every_hold(env):
+    backdrop_show(env)
+    env.submit(dict(cmd="showpilot", on=True, style="flow", scene_bars=4), source="panel")
+    env.submit(dict(cmd="copilot", on=True, every_bars=4), source="panel")
+    run(env, 30.0)
+    env._flight_ok.add((0, 2, 0))                                       # as if a taken idea had brought the model on
+    assert env.flight._mine and env.showpilot.keep == frozenset({2}) and env._flight_hold
+    env.submit(dict(cmd="show_new"), source="panel")
+    run(env, 0.2)
+    fl = env.flight
+    assert not fl._mine and not fl._homes and not fl._landing and not fl._blocked and fl._flying is None
+    assert env.showpilot.keep == frozenset() and env._flight_hold == {} and env._flight_ok == set()
+    pk = env.live()["flight"]
+    assert pk["flying"] is None and pk["holding"] == [] and pk["on"] is False and pk["reason"] == ""
+    n = len([r for r in lines(env) if r["kind"] == "flight" or (r["kind"] == "cmd" and r["actor"].get("part") == "flight")])
+    run(env, 20.0)                                                      # nothing of the old flight reaches the new show
+    assert len([r for r in lines(env) if r["kind"] == "flight" or (r["kind"] == "cmd" and r["actor"].get("part") == "flight")]) == n
+    assert not env.live()["errors"]
+
+
+def test_a_step_starts_from_where_the_control_is_so_a_lost_command_is_no_jump():
+    w, p = World(), fp.FlightPilot(seed=3)
+
+    def snap():
+        return [dict(m, values=dict(m["values"])) for m in w.models]
+    checked = 0
+    for _ in range(600):
+        w.beat += 1.0
+        cmds = p.tick(w.beat, 4.0, snap())
+        if cmds and all(c["path"].rsplit("/", 1)[1] in fp.CONTROLS for c in cmds):
+            real = dict(w.models[0]["values"])                          # these commands are lost on the way
+            w.beat += 1.0
+            again = p.tick(w.beat, 4.0, snap())
+            for c in again:
+                name = c["path"].rsplit("/", 1)[1]
+                if name in fp.CONTROLS:
+                    assert abs(c["value"] - real[name]) <= fp.STEP[name] + 1e-9
+                    checked += 1
+            w.apply(again)
+            continue
+        w.apply(cmds)
+    assert checked > 20 and not [e for e in p.events if e["what"] == "hands_off"]

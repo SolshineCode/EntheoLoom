@@ -44,6 +44,10 @@ class FlightPilot:
         self.events = collections.deque(maxlen=64)
         self._reset()
 
+    def reset(self):
+        """Another show was loaded: nothing of the old one is remembered (no values to put back, no clip to leave alone)."""
+        self._reset()
+
     def _reset(self):
         self._homes, self._mine, self._was = {}, {}, {}        # (clip key, control) -> the clip's own value / what the pilot wrote / the step before
         self._name = {}                                        # clip key -> its clip id
@@ -80,7 +84,8 @@ class FlightPilot:
     def _set(self, m, name, value):
         k = (m["key"], name)
         value = round(_clamp(value, *RANGE[name]), 4)
-        self._was[k] = self._mine.get(k, m["values"].get(name, value))
+        real = m["values"].get(name)                               # what is there now: the step it is taken from
+        self._was[k] = float(real) if isinstance(real, (int, float)) and not isinstance(real, bool) else self._mine.get(k, value)
         self._mine[k] = value
         return dict(cmd="set", path=f"{m['path']}/{name}", value=value, g="flight")
 
@@ -165,11 +170,17 @@ class FlightPilot:
                 continue
             if any(x[1] == key for x in self._landing):
                 continue
-            touched = next((n for n in CONTROLS + ("glide",) if (key, n) in self._mine and not self._own(key, n, m["values"].get(n))), None)
-            if touched is not None:
-                self.events.append(dict(what="hands_off", clip=m.get("name"), control=touched, bars=HANDS_OFF_BARS))
-                self.reason = f"You took the camera ({touched}): it is yours for {HANDS_OFF_BARS} bars"
-                self._forget(key)
+            touched = [n for n in CONTROLS + ("glide",) if (key, n) in self._mine and not self._own(key, n, m["values"].get(n))]
+            if touched:
+                self.events.append(dict(what="hands_off", clip=m.get("name"), control=touched[0], bars=HANDS_OFF_BARS))
+                self.reason = f"You took the camera ({touched[0]}): it is yours for {HANDS_OFF_BARS} bars"
+                for n in touched:                              # that control is the human's now, at the value they gave it;
+                    for d in (self._homes, self._mine, self._was):     # the others keep their own values to go back to
+                        d.pop((key, n), None)
+                if self._flying == key:
+                    self._flying, self._move, self._target = None, None, {}
+                if not any(k[0] == key for k in self._mine):
+                    self._forget(key)
                 self._blocked[key] = bar + HANDS_OFF_BARS
             elif not m.get("playing") or m["values"].get("fly"):
                 self._put_back(m, bi, out)
@@ -198,7 +209,9 @@ class FlightPilot:
                 tgt = self._target.get(name)
                 if tgt is None:
                     continue
-                cur = self._mine.get((m["key"], name), m["values"].get(name, 0.0))
+                cur = m["values"].get(name)                    # from where the control is, not from what was last sent
+                if not isinstance(cur, (int, float)) or isinstance(cur, bool):
+                    cur = self._mine.get((m["key"], name), 0.0)
                 nv = round(cur + _clamp(tgt - cur, -STEP[name], STEP[name]), 4)
                 if abs(nv - tgt) < 1e-6:
                     del self._target[name]
@@ -217,7 +230,7 @@ class FlightPilot:
                 self._homes[(key, name)] = float(v.get(name) or 0.0)
         if float(v.get("glide") or 0.0) < GLIDE - 1e-9 and (key, "glide") not in self._mine:
             out.append(self._set(m, "glide", GLIDE))
-        cur = {n: self._mine.get((key, n), float(v.get(n) or 0.0)) for n in CONTROLS}
+        cur = {n: float(v.get(n) or 0.0) for n in CONTROLS}
         near = cur["close"] > 0.45
         loud = energy >= 0.6 or phase in ("build", "drop")
         quiet = energy <= 0.3 or phase == "break"

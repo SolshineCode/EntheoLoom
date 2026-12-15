@@ -1341,7 +1341,7 @@ class Engine(TimelineMixin, LooksMixin):
                     playing[int(k)] = cell[1]
         except Exception:
             pass
-        only = None if (self.showpilot.on and not self.showpilot.paused) else self._flight_ok
+        only = None if self.showpilot.on else self._flight_ok    # (a paused Full show holds its flight where it is)
         out = []
         for (li, col), s in sorted(comp.decks[di].slots.items()):
             if s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
@@ -2013,6 +2013,11 @@ class Engine(TimelineMixin, LooksMixin):
             self._stale_pilot = set(self._pilot_ids)
         if self.showpilot.on:                            # the Full show does not carry over into another show
             self.showpilot.off("off: a show was loaded")
+        self.flight.reset()                              # nor does a flight: the old show's clips, values and holds are gone
+        self._flight_ok.clear()
+        self._flight_hold, self._flight_hold_beat, self._flight_was = {}, None, False
+        self._flight_taken = self.copilot.taken
+        self.showpilot.keep = frozenset()
         self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     def _cmd_show_load(self, cid, c, ts):
