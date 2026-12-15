@@ -285,3 +285,13 @@ def test_the_card_carries_the_lessons():
     side = (PANEL / "mapping_side.js").read_text(encoding="utf-8")
     assert "objectCard" in side and "paintObject" in side
     assert "Stand at the projector" in (PANEL / "gen_list.js").read_text(encoding="utf-8")
+
+
+def test_the_scan_warns_about_flashing_stripes_where_it_is_started():
+    doc = " ".join((ROOT / "docs" / "MAPPING_AN_OBJECT.md").read_text(encoding="utf-8").split())
+    tool = " ".join((ROOT / "tools" / "room_scan.py").read_text(encoding="utf-8").split())
+    for text in (doc, tool):
+        assert "photosensitive" in text and "stripes" in text and "flash" in text
+    import subprocess
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "room_scan.py"), "--help"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "photosensitive" in " ".join(r.stdout.split())

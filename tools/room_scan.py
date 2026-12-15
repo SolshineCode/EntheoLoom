@@ -13,6 +13,9 @@ Stage, placed in projector pixels.
 
 `capture` takes over the projector for under a minute and opens the camera (video only, never a microphone): run it only
 when the person at the projector asks, with the room dark and nothing moving. See the "Mapping a real room" page.
+
+`capture` fills the whole projector picture with black and white stripes that change about twice a second, and they
+flash. Make sure nobody who is photosensitive (sensitive to flashing light or to stripes) is watching.
 """
 import argparse
 import json
@@ -316,7 +319,9 @@ def apply(out, panel):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=("capture", "analyse", "apply", "points"))
+    ap.add_argument("step", choices=("capture", "analyse", "apply", "points"),
+                    help="capture fills the whole projector picture with stripes that flash for under a minute: make sure "
+                         "nobody who is photosensitive (sensitive to flashing light or to stripes) is watching")
     ap.add_argument("out", type=Path)
     ap.add_argument("--monitor", type=int, default=1)
     ap.add_argument("--camera", default="Integrated Camera")

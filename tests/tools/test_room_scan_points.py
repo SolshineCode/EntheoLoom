@@ -100,3 +100,65 @@ def test_a_missing_or_broken_scan_says_so(tmp_path, capture):
     assert info["size"] == list(PROJ) and info["photo"] == [CAM[0], CAM[1]] and isinstance(info["stamp"], int)
     assert box.photo()[:2] == b"\xff\xd8" and box.lookup(230, 120)["n"] >= 5
     assert box.info() == info                                # read once, not at every question
+
+
+# ------------------------------------------------------------------ review before the push
+
+def _write_scan(folder, px, py, ok, size=(160, 120)):
+    folder.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(folder / "decode.npz", px=px, py=py, ok=ok, size=np.array(size, np.int32))
+    (folder / "photo.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+
+
+def test_a_decode_with_values_that_are_not_numbers_never_answers_with_one(tmp_path):
+    ys, xs = np.mgrid[0:60, 0:80]
+    px, py = (xs * 2.0).astype(np.float32), (ys * 2.0).astype(np.float32)
+    px[20:40, 30:50] = np.nan
+    py[5:9, 5:9] = np.inf
+    _write_scan(tmp_path, px, py, np.ones((60, 80), bool))
+    scan = objscan.load(tmp_path)
+    assert not scan.ok[20:40, 30:50].any() and not scan.ok[5:9, 5:9].any() and scan.ok[50, 70]
+    with pytest.raises(ValueError, match="does not reach"):
+        objscan.lookup(scan, 40, 30)                         # all of it broken: no answer, never NaN
+    for cx, cy in ((29, 30), (51, 20), (10, 7), (70, 50)):   # beside the broken patch: the good pixels answer
+        got = objscan.lookup(scan, cx, cy)
+        assert np.isfinite([got["x"], got["y"], got["spread"]]).all() and abs(got["x"] - 2 * cx) < 0.5, (cx, cy, got)
+    scan.px[50, 70] = np.nan                                 # even one that slipped past loading
+    got = objscan.lookup(scan, 70, 50)
+    assert np.isfinite([got["x"], got["y"]]).all()
+
+
+def test_a_decode_is_checked_by_its_headers_before_anything_is_unpacked(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    good = np.zeros((60, 80), np.float32)
+
+    def npz(**arrays):
+        buf = io.BytesIO()
+        np.savez_compressed(buf, **arrays)
+        (tmp_path / "decode.npz").write_bytes(buf.getvalue())
+        (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+
+    size = np.array([160, 120], np.int32)
+    loaded = []
+    real = zipfile.ZipFile.read
+    monkeypatch.setattr(zipfile.ZipFile, "read", lambda self, *a, **k: loaded.append(a) or real(self, *a, **k))
+    real_open = zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", lambda self, n=-1: loaded.append(n) or real_open(self, n))
+    cases = dict(huge=dict(px=np.zeros((9000, 9000), np.float32), py=good, ok=good > 1, size=size),          # 300 MB unpacked, 300 KB packed
+                 dims=dict(px=np.zeros((4, 60, 80), np.float32), py=good, ok=good > 1, size=size),
+                 kind=dict(px=good.astype(np.complex64), py=good, ok=good > 1, size=size),
+                 okkind=dict(px=good, py=good, ok=good, size=size),
+                 mismatch=dict(px=good, py=np.zeros((61, 80), np.float32), ok=good > 1, size=size),
+                 missing=dict(px=good, py=good, size=size),
+                 extra=dict(px=good, py=good, ok=good > 1, size=size, more=np.zeros((5000, 5000), np.float32)),
+                 bigsize=dict(px=good, py=good, ok=good > 1, size=np.zeros(10 ** 6, np.int32)))
+    for name, arrays in cases.items():
+        npz(**arrays)
+        loaded.clear()
+        with pytest.raises(ValueError, match="could not be read"):
+            objscan.load(tmp_path)
+        most = max([n for n in loaded if isinstance(n, int)] + [0])
+        assert most <= 4096 and not [a for a in loaded if not isinstance(a, int)], (name, loaded[:6])     # only headers were read
+    npz(px=good.astype(np.float64), py=good, ok=good > 1, size=size)        # float64 is fine, and so is the plain case
+    assert objscan.load(tmp_path).px.dtype == np.float32

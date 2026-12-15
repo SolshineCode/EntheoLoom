@@ -854,3 +854,17 @@ def test_the_projector_control_follows_the_next_rule_and_the_state_lists_calibra
     assert wait_for(lambda: "OBJECTS" in text_of(call(hub, "stage_state", {"detail": True})), 5.0)
     line = next(L for L in text_of(call(hub, "stage_state", {"detail": True})).splitlines() if L.startswith("OBJECTS"))
     assert "model:lattice" in line and "px" in line
+
+
+def test_a_config_grants_only_on_a_real_true(tmp_path):
+    cfg = tmp_path / "stages.json"
+    grants = ("allow_live", "allow_safety", "allow_camera", "allow_mapping")
+    for junk in ("false", "true", "no", 1, 0, "0", [], {}, None, [True]):
+        cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", **{g: junk for g in grants})])), encoding="utf-8")
+        hub, _ = ms.make_hub(["--config", str(cfg)], environ={})
+        s = hub.stages["a"]
+        assert not any(getattr(s, g) for g in grants), junk
+        assert s.rights() == "preview only", junk
+    cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", **{g: True for g in grants})])), encoding="utf-8")
+    s = ms.make_hub(["--config", str(cfg)], environ={})[0].stages["a"]
+    assert all(getattr(s, g) for g in grants)

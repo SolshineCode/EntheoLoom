@@ -1046,8 +1046,10 @@ def load_config(path):
     """{stages: [{name, url, token, allow_live?, allow_safety?, allow_camera?, allow_mapping?, per_minute?}], fleets: {name:
     [stage names]}}."""
     d = json.loads(Path(path).read_text(encoding="utf-8"))
-    stages = [Stage(x["name"], x["url"], x.get("token", ""), x.get("allow_live", False), x.get("allow_safety", False),
-                    x.get("per_minute", PER_MINUTE), x.get("allow_camera", False), x.get("allow_mapping", False))
+    def yes(x, key):                      # a grant only on a real JSON true: "false", "no", 1 and the like grant nothing
+        return x.get(key) is True
+    stages = [Stage(x["name"], x["url"], x.get("token", ""), yes(x, "allow_live"), yes(x, "allow_safety"),
+                    x.get("per_minute", PER_MINUTE), yes(x, "allow_camera"), yes(x, "allow_mapping"))
               for x in d.get("stages") or []]
     return stages, dict(d.get("fleets") or {})
 

@@ -83,6 +83,10 @@ and they may all be on one face.
 
 Walking ten crosshairs by hand takes a while. A stripe scan gives each point a starting place from a tap in a photo.
 
+**Flashing stripes.** The scan fills the whole projector picture with black and white stripes that change about
+twice a second, for under a minute. They flash. Make sure nobody who is photosensitive (sensitive to flashing light
+or to stripes) is watching, and say so in the room before you start.
+
 1. Close Stage, or keep it off the projector: the scan needs the projector to itself.
 2. Put a webcam on a stand, off to one side, seeing the whole object. Darken the room. Nothing may move.
 3. Run the scan and prepare it (the capture opens the camera, video only, for under a minute):
