@@ -1424,7 +1424,7 @@ class Assistant:
         self._poll = bool(poll)
         sd = state_dir or getattr(engine, "state_dir", None) or Path("stage_state")
         self._backends = {}
-        for b in (_be.ClaudeCodeBackend(sd), _be.AntigravityBackend(sd), _be.OllamaBackend(model=local_model)):
+        for b in (_be.ClaudeCodeBackend(sd), _be.AntigravityBackend(sd), _be.OllamaBackend(model=local_model, aside=self._local_aside)):
             self._backends[b.name] = b
         for k, b in (backends or {}).items():
             self._backends[k] = b
@@ -1544,8 +1544,17 @@ class Assistant:
             self._launch(entry)
             return entry["id"]
 
+    def _local_aside(self):
+        """Why the local model must not be asked now ("" when it may): the governor that watches the show for it."""
+        fn = getattr(getattr(self.engine, "local_model", None), "aside", None)
+        return fn() if callable(fn) else ""
+
     def _new_entry(self, text, mode, target):
-        e = dict(id=self._next_id, text=text, mode=mode, target=target, status="thinking", say="", steps=[], commands=[], highlight=[],
+        # A small local model (a `compact` back end) only ever prepares NEXT, whatever the request was aimed at: nothing
+        # it answers reaches the output before the operator presses GO.
+        next_only = bool(getattr(self._backend(), "compact", False))
+        e = dict(id=self._next_id, text=text, mode=mode, target="next" if next_only else target, next_only=next_only,
+                 aimed=target, status="thinking", say="", steps=[], commands=[], highlight=[],
                  seconds=0.0, notes=[], cids={}, started=self._now(), ended=None, run=1, clock0=time.perf_counter())
         self._next_id += 1
         self._conv.append(e)
@@ -1691,6 +1700,8 @@ class Assistant:
         if entry["mode"] == "coach" and (cmds or rejected):
             entry["notes"].append("coach mode: the commands in the answer were ignored")
             cmds, rejected = [], []
+        if entry.get("next_only") and entry.get("aimed") == "live" and entry["mode"] != "coach":
+            entry["notes"].append("The local model only prepares NEXT (PREVIEW): nothing reaches the output until you press GO.")
         scratch = self._scratch()
         out = []
         for c in cmds:
@@ -1701,6 +1712,9 @@ class Assistant:
                     raise _Bad("the Full show is switched on only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
+                if entry.get("next_only") and next_refusal(c):      # in Suggest too: Apply would send it
+                    raise _Bad(f"not applied: {next_refusal(c)}, and the local model only prepares NEXT. Do it yourself, or "
+                               "choose another AI tool")
                 why = next_refusal(c) if entry["mode"] == "do" and entry["target"] == "next" else ""
                 if why:                                     # Do mode aimed at NEXT never moves the output (as the MCP hub)
                     raise _Bad(f"not applied: {why}, and this request is aimed at NEXT. Aim it at LIVE to allow that")
