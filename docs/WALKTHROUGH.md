@@ -421,6 +421,53 @@ draw it from where the projector stands, so its picture lands on the thing itsel
 projector** in the Clip panel; it needs the object calibrated first. See [Mapping a 3D object](MAPPING_AN_OBJECT.md).
 This has been tested against a simulated projector only.
 
+### Fly a 3D model by hand
+
+You can fly the 3D model that is playing with the keyboard, or with two pads on the screen. Press **V**, or the
+**FLY** button in the corner of the OUTPUT monitor. The button turns orange and says what the keys move:
+**FLY: CAMERA** or **FLY: MODEL**. Press **V** again to switch it off.
+
+| Key (while FLY is on) | Camera, in a fly-through | Camera, round a single model | Model |
+|---|---|---|---|
+| W / S | forward / back along the route | in close / back out | larger / smaller |
+| A / D | left / right | round it, left / right | turn left / right |
+| Q / E | down / up | aim lower / higher | roll |
+| Left / Right arrow, or J / L | look left / right | aim left / right | turn left / right |
+| Up / Down arrow, or I / K | look up / down | look along the surface, more / less | tilt |
+| Shift (hold) | twice as fast | | |
+| Z (hold) | a third of the speed, for fine moves (Ctrl also works in the output window) | | |
+| Space | stop where it is | | |
+| R | put back what you moved | | |
+| C | switch between camera and model | | |
+| V | FLY off | | |
+
+- **It moves smoothly.** A key does not jump the picture: the speed builds up, and when you let go it coasts to rest
+  in about a second. It is the same at any frame rate. Close up it turns slower, so a face that fills the picture does
+  not whip round. The fastest turn (a model, with Shift) is 72 degrees a second.
+- **Which model.** The one that is playing; with several, the one on the highest layer. With none playing the keys do
+  nothing. A model with **Fly** on is flown through; any other model is flown round.
+- **The pads.** Press the **FLY** button for the same controls on the screen: drag in **Move** or **Look** (further
+  from the middle is faster, let go and it rests), hold **Up** or **Down**, choose **Slow**, **Normal** or **Fast**,
+  and press **Stop**, **Put back**, **Camera** or **Model**.
+- **Space and R change meaning while FLY is on.** They are Stop and Put back, not GO and Resync. Use the GO button
+  (or Enter in the output window) to launch while you fly; T, B, F, H and the number keys work as always. Switch FLY
+  off and Space is GO again. Keys do nothing while you type in a text field.
+- **With the Full show.** Flying by hand does not pause the Full show. While you fly, its camera leaves that model
+  alone and it does not replace that model's clip; the other layers change scenes as usual. After you stop touching
+  the keys for the time in **Full show waits** (8 seconds unless you change it; 4 seconds to 1 minute), its camera
+  carries on from where you left it.
+- **What it changes.** The same controls you see in the clip panel (Close, Orbit, Aim, Turn, Size and so on), so
+  what you flew stays, can be undone, and is saved with the show. **Put back** returns them to where they were before
+  you moved them.
+- **On the projector.** The FLY sign shows only in the panel. Tick **Show the FLY sign on the output** to also draw it
+  in the corner of the output window. It is never in a recording.
+- **If the panel or window goes away while a key is down** (the connection drops, you switch to another program),
+  the keys are let go for you within a second and a half and the flight coasts to rest.
+- **Fast close-ups can flicker.** Flying is gentle at normal speed. Holding Shift with several keys at once on a
+  close-up can sweep bright bands across the whole picture; leave the flash limiter on (see
+  [Performing safely](#20-performing-safely)).
+- There is no gamepad support in Stage yet, so there is no stick mapping.
+
 ### 3D morphs: one model becoming another
 
 A 3D model can re-form into another one. This is not a fade between two pictures: the first form bends and stretches,
@@ -487,6 +534,9 @@ Things to know:
 - **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
   waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
   limiter as for everything else in Stage; leave it on.
+- **A morph does not sit on a mapped object.** A model with **Projector** on and a calibrated pose is drawn in the
+  plain view while it morphs (any kind): the morph uses the clip's own camera, not the projector's. On a mapped
+  object use a fade.
 
 ## 12. BLACKOUT, FREEZE and Master
 
@@ -781,6 +831,9 @@ length. The switch is **Morph 3D models into each other** in the Full show popov
 off. The clip autopilot needs no switch: it launches with the layer's (or the clip's) transition, so set that to a
 3D morph.
 
+The Full show may also pick the perception kinds. **3D pivot** and **3D nested** need time to be read, so it gives
+those two at least 8 beats, whatever the style.
+
 ## 20. Performing safely
 
 EntheoLoom can strobe and flash hard. The **flash limiter** holds back full-screen flashing above three flashes a
@@ -906,10 +959,26 @@ MIDI, import, a question), only Esc works. On a Mac, use Ctrl: the panel ignores
 | G | Timeline, and back to the grid |
 | M | Projection mapping, and back to the grid |
 | N, X | Co-pilot: next idea, skip (while it shows an idea) |
+| V | FLY: fly the playing 3D model by hand, on and off |
 | ? | Quick start and key list |
 
 With the mouse: **Alt-tap** cues only that clip (every other layer stops on GO, step 7), **Shift-tap** picks several cells, and dragging a cell moves it (hold
 **Ctrl** to copy, **Alt** to swap).
+
+**While FLY is on** (press V; see [Fly a 3D model by hand](#fly-a-3d-model-by-hand)), these change, in the panel and
+in the output window:
+
+| Key | What it does |
+|---|---|
+| W, A, S, D | Forward, left, back, right |
+| Q, E | Down, up |
+| Arrow keys, or J, L, I, K | Look or turn |
+| Shift (hold) | Fast |
+| Z (hold) | Slow. In the output window Ctrl also works |
+| Space | Stop where it is (not GO) |
+| R | Put back what you moved (not Resync) |
+| C | Switch between camera and model |
+| V | FLY off |
 
 **While the timeline is showing**, these change:
 
@@ -940,6 +1009,7 @@ undo and redo the mapping, and Delete does nothing.
 | R | Resync |
 | Ctrl+R | Start or stop a video recording |
 | H | Show the key list. Hold it to peek, tap it to keep the list up |
+| V | FLY: fly the playing 3D model by hand, on and off (the keys in the FLY table above) |
 
 Esc does nothing in the output window.
 
@@ -970,6 +1040,9 @@ the same files can later teach a small model to play.
   it into your file manager.
 - **Also written down:** each camera move the Full show makes on a 3D model and why (`flight`), and each pick of the
   co-pilot's local model with the model's name and how long it took (`local`).
+- **Flying by hand** (`humanfly`): when a hand took the controls of a 3D model and when it let go, with who it was
+  (panel, keyboard or an agent), camera or model, and where the controls were left. The small steps in between are
+  not written one by one.
 
 To read one:
 

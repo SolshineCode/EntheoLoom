@@ -2683,3 +2683,92 @@ appended to the bank: `morph_fluid` (how fluid, both) and `morph_chrome` (a mirr
 - **A morph ignores the projector pose.** A cell with `projector` on and a calibrated pose is drawn as the plain
   object view while it is a morph (any mode): the morph's camera is the clip's own. So a morph on a mapped object
   does not sit on the object; use a fade there.
+
+## Hands-on flying (`stage/humanfly.py`, built 2026-12-14)
+
+A human flies the playing 3D model by hand: its camera, or the model itself, with held keys or the panel's pads. It is
+not a second camera system. `HumanFly` (pure Python, no clock of its own) turns five axes into `set` commands on the
+controls the clip already has, so the renderer's own smoothing (`fly_glide`, `glide`), the flight pilot, the panel's
+sliders, MIDI and a saved show all see ordinary values.
+
+**Axes.** `x` left / right, `z` back / forward, `y` down / up, `lx` and `ly` look or turn; each -1..1. What they move
+depends on the mode (`camera` or `model`) and on the clip (`fly` on or off):
+
+| | x | y | z | lx | ly |
+|---|---|---|---|---|---|
+| camera, fly-through (`fly` on) | `lane_x` | `lane_y` | `along` | `look_x` | `look_y` |
+| camera, round an object | `orbit` | `aim_y` | `close` | `aim_x` | `graze` |
+| model | `turn` | `roll` | `size` | `turn` | `tilt` |
+
+**Motion.** An axis sets a target speed (`MAP`: units of the control a second); the speed runs to it exponentially with
+`ACCEL_S` 0.18 s when it grows or reverses and `DAMP_S` 0.30 s when the key is let go, and is rest below `STILL` (3 %
+of the full speed, about a second after letting go). The step is `speed * dt` with the exponential taken over `dt`, so
+the path is the same at any frame rate (tests: one second of flight at 24, 30 and 144 fps ends within 0.016 of the 60
+fps result); `dt` is capped at `MAX_DT` 0.1 s, so a stalled frame cannot throw the camera. Shift is `FAST` (2x), Ctrl
+or Z `SLOW` (0.3x). A control stops at the end of its range (and the speed is dropped, so it comes straight back off
+it); `turn`, `orbit` and `along` wrap. Close up the same keys turn slower (`near_scale`): with the camera on the
+surface (`close` 1) orbit, aim and graze run at a quarter speed, and a model larger than its usual size turns slower
+in proportion. The fastest turn is a model with Shift held: 72 degrees a second.
+
+**The command.** `{"cmd": "humanfly", on?, mode?: "camera"|"model", toggle?: "on"|"mode", idle_s?: 1..120,
+on_output?, axes?: {x y z lx ly}, for_s?: 0.1..30, fast?, slow?, stop?, reset?}`. Checked whole before anything
+changes. Off at every start, never saved. `stop` zeroes the axes and the speeds; `reset` puts the controls the hand
+moved on this clip back to what they were before it first moved them (the clip's values, or wherever the pilot had
+them). Held axes let go by themselves after `HOLD_S` 1.5 s unless the sender repeats them (the panel and the output
+window repeat every 0.5 s while something is held) or gave `for_s`: a lost connection or a lost focus never leaves the
+camera flying. The moves themselves are applied on the render thread each frame (`Engine._humanfly_frame`, not
+queued: a held key is 60 small steps a second) on the playing model of the highest layer of the current deck. With
+no model playing nothing moves. Measured: an engine frame with three axes held costs 80 microseconds more than one
+with flying off (323 against 243, `Engine.frame` on the test show).
+
+**Who has the controls.** The hand "holds" from its first move until `idle_s` (8 s unless changed) after the last
+one. While it holds:
+- the flight pilot (`_flight_frame`) writes nothing and puts nothing back; when the hand lets go, the pilot is reset
+  and starts its next move from where the hand left the camera;
+- the Full show does not replace that layer's clip (the layer joins `ShowPilot.keep`, shown as `flight.holding`); its
+  scenes on the other layers go on, and `humanfly` is in `PILOT_NOT_OPERATOR`, so flying does not pause the Full show
+  the way touching a slider does;
+- a `set` from an AI (`source` assistant, agent or mcp) on one of the flown model's camera or pose controls
+  (`humanfly.CONTROLS`) is refused with an error line; the human's own slider or MIDI is not.
+Switching `on` without touching anything holds nothing: the pilot flies until the first key.
+
+**Live packet.** `humanfly: {on, mode, active, moving, idle_s, on_output, target, path, view, fast, slow, label}`.
+`active` is "the hand holds"; `label` is `FLY: CAMERA` or `FLY: MODEL` (null when off).
+
+**Where it shows.** The panel always: the **FLY** button on the OUTPUT monitor carries the label
+(`data-ui="monitors.fly"`, `fly.js`). The output window only when `on_output` is true: the label is then drawn in the
+corner with the key list's painter, after the recorder and the monitor have their frame, so it is never in a
+recording; the extra output windows never draw it.
+
+**Keys.** V switches it in the panel and in the output window. While it is on: W A S D, Q E, the arrows or J L K I,
+Shift fast, Z slow (also Ctrl in the output window; in a browser Ctrl+W closes the tab, so the panel does not use
+Ctrl), Space stop, R put back, C camera / model. While it is off every key keeps its meaning (Space GO, R resync); B,
+F, T, H, the number keys and Enter keep theirs in both states. The panel ignores them while typing in a field, in a
+sheet or dialog (`stage/keys.FlyKeys`, `panel/fly.js`; the panel's key table is checked against the engine's). Only
+the main output window takes the fly keys; the extra output windows (a second and third projector) do not.
+
+**Pads.** The FLY button opens the same controls for a finger or mouse: a Move pad (x, z), a Look pad (lx, ly), Up and
+Down, Slow / Normal / Fast, Stop, Put back, Camera / Model, the idle time and the output sign.
+
+**No gamepad.** Stage has no gamepad or joystick input anywhere, so there is no stick mapping; a stick would send the
+same five axes.
+
+**Agents.** `stage_state` has `fly_by_hand: {on, mode, human_has_controls, target, idle_s}`; `stage_fly` reads it,
+flies for some seconds (`move`, as `axes` with `for_s`), stops, puts back, changes mode. `state`, `off` and `stop` are
+always allowed; the rest needs a live-allowed stage, because it moves the output at once and changes what the
+operator's keys do. The assistant may send `humanfly` only when asked.
+
+**Session log.** Every `humanfly` command is a `cmd` line with its sender. A `humanfly` line marks `took` and
+`released` (who, mode, target, view, and on release the controls the hand moved with their final values). The 60
+steps a second are not logged one by one.
+
+**Flash and motion.** Hand flight goes through the compositor like everything else, so the output flash limiter
+applies as set (and is in force for 120 s after an agent's move, as for any agent command). Measured without the
+limiter on the Lincoln life mask, 640 x 360, 4 s of held keys, share of the 32 x 18 cells with more than 3 flashes in
+any second (the rule allows 25 %): model turn and tilt at normal speed 0.0 %; model turn, tilt and size with Shift
+12.0 %; camera orbit and close 3.5 %, with Shift 11.6 %; each single camera axis with Shift 0.7 to 13.2 %; fly-through
+forward, lanes or look with Shift 2.6 to 10.8 %. Two things go over it: every camera axis held at once with Shift
+until close, both aims and graze are all at their ends (over 50 %: the lens then scrapes the surface at a corner, as
+it does when the same four sliders are pushed to their ends by hand), and reversing every half second with Shift in a
+fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: leave the flash limiter on, and the first
+of the two stays a picture to avoid.

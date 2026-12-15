@@ -50,6 +50,7 @@ from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
 from stage.transport import Transport  # noqa: E402
 from stage import senses as _senses  # noqa: E402
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
+from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
@@ -71,7 +72,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -231,6 +232,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
+        self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -296,7 +298,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -651,6 +653,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
             self.copilot_apply(self.copilot.configure(c, tr.state()))
+        elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
+            self.humanfly.configure(c, time.monotonic())
+            self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
         elif name == "copilot_skip":
             self.copilot_apply(self.copilot.skip(tr.state()))
         elif name == "copilot_next":
@@ -854,6 +859,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
+            humanfly=self.humanfly.packet(time.monotonic()),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),

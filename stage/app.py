@@ -40,7 +40,7 @@ from . import awake
 from . import gpu_wait
 from .audio_input import AudioInput
 from .engine import Engine
-from .keys import HELP_LINES, HelpState, key_commands
+from .keys import HELP_LINES, FlyKeys, HelpState, key_commands
 from .mapping import multiout as _mo
 from .library import Library
 from .server import StageServer
@@ -336,6 +336,7 @@ class GlfwWindow:
             self.glfw.wait_events_timeout(wait)
         else:
             self.glfw.poll_events()
+        self.fly_service()
 
     def service(self):
         """Hot-plug: park the borderless window when its display is unplugged (it must not cover the panel on the
@@ -395,6 +396,32 @@ class GlfwWindow:
         self._cmd_fn, self._deck_info = submit, deck_info
         self._install_keys()
 
+    def on_fly_keys(self, submit, is_on):
+        """Hands-on flying (stage.humanfly, stage.keys.FlyKeys): V switches it; while is_on() says it is on, W A S D
+        Q E, the arrows, J L K I, C, Space and R fly instead of their usual meaning. Losing the focus lets every key go."""
+        self._fly, self._fly_fn = FlyKeys(is_on), submit
+        self._install_keys()
+        setter = getattr(self.glfw, "set_window_focus_callback", None)
+        if setter is not None and getattr(self, "_focus_cb", None) is None:
+            self._focus_cb = self._on_focus                 # keep a reference for as long as the window lives
+            setter(self.win, self._focus_cb)
+
+    def _on_focus(self, _win, focused):
+        try:
+            fly = getattr(self, "_fly", None)
+            if fly is not None and not focused:
+                for cmd in fly.blur():
+                    self._fly_fn(cmd)
+        except Exception as ex:                              # a glfw callback must never raise
+            _key_failure(ex)
+
+    def fly_service(self, now=None):
+        """Every frame: a held fly key is said again (the engine lets axes go that nobody repeats)."""
+        fly = getattr(self, "_fly", None)
+        if fly is not None and fly.held:
+            for cmd in fly.keepalive(time.monotonic() if now is None else now):
+                self._fly_fn(cmd)
+
     def _on_key(self, _win, k, _scancode, action, mods):
         try:
             self.handle_key(k, action, mods)
@@ -415,6 +442,13 @@ class GlfwWindow:
             elif action == g.RELEASE:
                 help_.release()
             return
+        fly = getattr(self, "_fly", None)
+        if fly is not None:
+            taken = fly.event(k, action, mods, g)
+            if taken is not None:                            # a fly key: not GO, not resync
+                for cmd in taken:
+                    self._fly_fn(cmd)
+                return
         submit = getattr(self, "_cmd_fn", None)
         if submit is not None:
             for cmd in key_commands(k, action, mods, g, getattr(self, "_deck_info", None)):
@@ -920,6 +954,9 @@ def run(args, backend):
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
             keys(by_key, deck_info)
+        fly_keys = getattr(window, "on_fly_keys", None)             # V: fly the 3D model by hand (stage.humanfly)
+        if fly_keys is not None and hasattr(engine, "submit") and hasattr(engine, "humanfly"):
+            fly_keys(by_key, lambda: engine.humanfly.on)
         make_extras = getattr(backend, "make_extras", None)          # a second and third projector (the outputs setting)
         if make_extras is not None and hasattr(engine, "submit"):
             step = "output windows"
@@ -1132,6 +1169,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
+            elif visible and draw_help is not None:
+                hfly = getattr(engine, "humanfly", None)          # the FLY sign: only when its setting puts it on the output
+                if hfly is not None and hfly.on and hfly.on_output:
+                    sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")
+                    _quiet(lambda: draw_help(fw, fh, (sign,)), warn, "fly sign")
             if shared:
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:

@@ -145,6 +145,8 @@ COMMANDS = {
                     "on", "style scene_bars resume_after_bars layers morph", adjust=False),
     "copilot": _e("transport", "Co-pilot: cues an idea into PREVIEW each phrase. RULE: on=true ONLY when the operator asks for "
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
+    "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
+                   "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -671,6 +673,19 @@ FIELD_CHECKS = {
     "autopilot": lambda v, cmd: None if v is None and cmd == "slot_opts" else _wrap(_md.clean_autopilot, "autopilot")(v, cmd),
     "spec": _wrap(_dr.validate, "spec"), "generator": _choice(lambda: _fx.GENERATORS, "generator"),
 }
+
+
+def _fly_axes(v, cmd):
+    """`humanfly` axes: any of x y z lx ly, each a number from -1 to 1 (stage.humanfly)."""
+    if not isinstance(v, dict) or not v or any(k not in ("x", "y", "z", "lx", "ly") for k in v):
+        raise _Bad("axes must be an object of x, y, z, lx, ly")
+    for k, n in v.items():
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or not -1 <= n <= 1:
+            raise _Bad(f"axis {k} must be a number from -1 to 1")
+    return {k: float(n) for k, n in v.items()}
+
+
+FIELD_CHECKS["axes"] = _fly_axes
 
 
 def _clean_actions(v):

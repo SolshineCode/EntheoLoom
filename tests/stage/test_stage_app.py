@@ -1797,3 +1797,99 @@ def test_a_minimised_window_has_nothing_to_wait_for(fakes, monkeypatch):
     monkeypatch.setattr(app.gpu_wait, "finish", lambda: calls.append(1))
     assert app.run(fakes.args_audio, FakeBackend(fakes, size=(0, 0))) == 0
     assert calls == []
+
+
+# ------------------------------------------------------------------ hands-on flying in the output window (stage.humanfly)
+class FlyG(KG):
+    KEY_W, KEY_A, KEY_S, KEY_D, KEY_V, KEY_C = 87, 65, 83, 68, 86, 67
+    KEY_LEFT_SHIFT, KEY_LEFT_CONTROL = 340, 341
+
+    def __init__(self):
+        super().__init__()
+        self.focus_cb = None
+
+    def set_window_focus_callback(self, win, cb):
+        self.focus_cb = cb
+
+
+def fly_window():
+    from stage.keys import HelpState
+    g, state = FlyG(), dict(on=False)
+    w = app.GlfwWindow.__new__(app.GlfwWindow)
+    w.glfw, w.win, w.help = g, object(), HelpState()
+    sent = []
+    w.on_key_commands(sent.append, lambda: (0, 3))
+    w.on_fly_keys(sent.append, lambda: state["on"])
+    return w, g, sent, state
+
+
+def test_the_window_s_fly_keys_take_space_and_r_only_while_flying_is_on():
+    w, g, sent, state = fly_window()
+    for key in (g.KEY_SPACE, g.KEY_R):
+        g.cb(w.win, key, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_W, 0, g.PRESS, 0)
+    assert sent == [dict(cmd="go"), dict(cmd="resync")]                   # off: Space is GO, R is resync, W is nothing
+    sent.clear()
+    g.cb(w.win, g.KEY_V, 0, g.PRESS, 0)
+    assert sent == [dict(cmd="humanfly", toggle="on")]
+    state["on"] = True
+    sent.clear()
+    g.cb(w.win, g.KEY_W, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_SPACE, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_R, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_B, 0, g.PRESS, 0)
+    assert [c["cmd"] for c in sent] == ["humanfly", "humanfly", "humanfly", "blackout"]       # B is always blackout
+    assert sent[0]["axes"]["z"] == 1.0 and sent[1] == dict(cmd="humanfly", stop=True) and sent[2] == dict(cmd="humanfly", reset=True)
+
+
+def test_a_held_fly_key_is_said_again_each_frame_and_losing_the_focus_lets_go():
+    w, g, sent, state = fly_window()
+    state["on"] = True
+    g.cb(w.win, g.KEY_D, 0, g.PRESS, 0)
+    sent.clear()
+    w.fly_service(now=100.0)
+    w.fly_service(now=100.1)
+    w.fly_service(now=100.7)
+    assert len(sent) == 2 and all(c["axes"]["x"] == 1.0 for c in sent)
+    sent.clear()
+    g.focus_cb(w.win, 0)                                                  # the window lost the focus: no release will come
+    assert sent == [dict(cmd="humanfly", axes=dict(x=0.0, y=0.0, z=0.0, lx=0.0, ly=0.0), fast=False, slow=False)]
+    w.fly_service(now=102.0)
+    assert len(sent) == 1
+
+
+def test_the_fly_sign_is_drawn_on_the_output_only_when_the_setting_says_so(fakes, monkeypatch):
+    from stage.keys import HelpState
+
+    class W(FakeWindow):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.help = HelpState()
+
+    class E(ScriptedEngine):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.humanfly = type("H", (), {})()
+            self.humanfly.on, self.humanfly.on_output, self.humanfly.mode = True, False, "model"
+
+        def frame(self, dt):
+            if self.n == 3:
+                self.humanfly.on_output = True
+            return super().frame(dt)
+
+    class B(RecordingBackend):
+        def open_window(self, args):
+            self.window = W(self.ev, **self.window_kw)
+            return self.window
+
+        def make_pipeline(self, window, args, resolve_path):
+            p = super().make_pipeline(window, args, resolve_path)
+            p.draw_help = lambda fw, fh, lines: self.order.append(("sign", tuple(lines)))
+            return p
+    b = B(fakes, closes_after=6)
+    assert run_loop(fakes, monkeypatch, E, b) == 0
+    signs = [x for x in b.order if isinstance(x, tuple)]
+    assert signs and len(signs) < 6 and all(s == ("sign", ("FLY: MODEL",)) for s in signs)      # not before the setting was on
+    for i, name in enumerate(b.order):
+        if isinstance(name, tuple):
+            assert "record" not in b.order[i + 1:i + 2]                                         # after the recorder: never recorded

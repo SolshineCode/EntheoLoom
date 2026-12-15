@@ -32,6 +32,7 @@ from . import safety as _sf
 from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
+from . import humanfly as _humanfly
 from . import localmodel as _lm
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
@@ -54,7 +55,7 @@ GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS):
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
@@ -224,6 +225,8 @@ class Engine(TimelineMixin, LooksMixin):
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
+        self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
+        self._hf_held, self._hf_dt, self._hf_who, self._ai_ids = False, 0.0, None, set()
         self._flight_hold, self._flight_hold_beat = {}, None
         self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
         self._flight_was, self._flight_taken = False, 0
@@ -282,6 +285,8 @@ class Engine(TimelineMixin, LooksMixin):
                         self._sent[cid] = sent
                 if source in AGENT_SOURCES and t is not None:
                     self._agent_t = t
+                if source in AGENT_SOURCES and self.humanfly.on:
+                    self._ai_ids.add(cid)                # an AI's command while a human may be flying (see frame())
                 if source in ("assistant", "showpilot"):
                     self._own_ids.add(cid)
                 if source == "showpilot":
@@ -830,6 +835,7 @@ class Engine(TimelineMixin, LooksMixin):
     # ------------------------------------------------------------------ render thread
     def frame(self, dt):
         t = self._now()
+        self._hf_dt = float(dt) if isinstance(dt, (int, float)) and dt == dt else 0.0
         if self.midi is not None:
             self._midi_frame(t)
         batch = []
@@ -844,6 +850,8 @@ class Engine(TimelineMixin, LooksMixin):
                 pilot = cid in self._pilot_ids
                 self._pilot_ids.discard(cid)
                 who = self._who.pop(cid, None) if self._who else None
+                ai = cid in self._ai_ids
+                self._ai_ids.discard(cid)
                 sent = self._sent.pop(cid, None) if self._sent else None
             failed = None
             name = cmd.get("cmd") if isinstance(cmd, dict) else None
@@ -858,6 +866,8 @@ class Engine(TimelineMixin, LooksMixin):
                     self._pilot_ops += 1
             self._cur_who = who
             try:
+                if ai and name == "set" and self._hf_held and self._hand_has(cmd):
+                    raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
                 if pilot:
                     self._pilot_dispatch(cid, cmd, ts, name)
                 else:
@@ -918,6 +928,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
             self._guard("showpilot", self._showpilot_frame, st, sig)
+            self._guard("humanfly", self._humanfly_frame, st)
             self._guard("flight", self._flight_frame, st)
             self._guard("local model", self._local_frame, self._now())
             self._guard("copilot", self._copilot_frame, st, sig)
@@ -1412,6 +1423,82 @@ class Engine(TimelineMixin, LooksMixin):
                             values={n: float(b.base(n)) for n in ("close", "aim_x", "aim_y", "orbit", "graze", "glide", "fly")}))
         return out
 
+    # ------------------------------------------------------------------ hands-on flying (stage.humanfly)
+    def _cmd_humanfly(self, cid, c, ts):
+        """{on?, mode?: camera|model, idle_s?, on_output?, axes?: {x y z lx ly}, fast?, slow?, stop?, reset?}: a human
+        flies the playing 3D model's camera, or the model. Never saved; off at every start. It is not the operator
+        taking over the Full show (PILOT_NOT_OPERATOR): the scenes go on, only the flight pilot stands by."""
+        self.humanfly.configure(c, self._now())
+        self._hf_who = self._cur_who                     # whose hand it is (panel, keyboard, an agent), for the session log
+
+    def _humanfly_target(self):
+        """The 3D model the hand flies: the playing one on the highest layer of the current deck."""
+        comp = self.comp
+        if not comp.decks:
+            return None
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        best = None
+        try:
+            playing = self.transport.state()["playing"]
+        except Exception:
+            return None
+        for k, v in playing.items():
+            cell = v.get("cell")
+            if not cell or cell[0] != di:
+                continue
+            s = comp.decks[di].slots.get((int(k), cell[1]))
+            if s is None or s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
+                continue
+            if best is None or int(k) > best[0]:
+                best = (int(k), cell[1], s)
+        if best is None:
+            return None
+        li, col, s = best
+        return dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, fly=s.gen.base("fly") >= 0.5,
+                    values={n: float(s.gen.base(n)) for n in _humanfly.CONTROLS})
+
+    _HUMANFLY_WHO = dict(part="humanfly")
+
+    def _hand_has(self, cmd):
+        """Is this `set` on a control of the model the hand is flying (its camera or pose)?"""
+        path, base = cmd.get("path"), self.humanfly.packet(self._now())["path"]
+        return isinstance(path, str) and isinstance(base, str) and path.startswith(base + "/") and path[len(base) + 1:] in _humanfly.CONTROLS
+
+    def _humanfly_frame(self, st):
+        """Render thread, every frame, before the flight pilot: the hand's moves are applied at once (not queued: a
+        held key is 60 small steps a second), as `set` commands of the hand's own that neither count as the operator
+        taking over nor are written to the session log one by one (the log has when the hand took and let go)."""
+        hf = self.humanfly
+        now = self._now()
+        held = hf.holding(now)
+        ob = self.obs
+        if not hf.on and not self._hf_held:
+            return
+        dt = self._hf_dt
+        tg = self._humanfly_target() if hf.on else None
+        cmds = hf.tick(dt, now, tg) if hf.on else []
+        if tg is not None:
+            for c in cmds:                               # (the log line at letting go says where the hand left them)
+                tg["values"][c["path"].rsplit("/", 1)[1]] = c["value"]
+        self._cur_who = self._HUMANFLY_WHO
+        try:
+            for c in cmds:
+                self._dispatch(0, c, now)
+        finally:
+            self._cur_who = None
+        if cmds:
+            self._sync_rev(False)
+        held = hf.holding(now)
+        if held != self._hf_held:
+            self._hf_held = held
+            if not held:
+                self.flight.reset()                      # the pilot starts again from where the hand left the camera
+            if ob is not None:
+                src, w = self._hf_who if isinstance(self._hf_who, tuple) else (None, None)
+                moved = {} if held or tg is None else {n: round(tg["values"][n], 4) for n in hf.moved()}
+                ob.emit("humanfly", _obs.actor(src, w), what="took" if held else "released", mode=hf.mode,
+                        target=hf.packet(now)["target"], view=hf.packet(now)["view"], **(dict(moved=moved) if moved else {}))
+
     def _flight_frame(self, st):
         """Render thread, every frame, after the Full show: slow camera moves on a playing 3D model, as the Full show's
         own commands. Active while the Full show runs (not paused) or, with the co-pilot alone, for the models a taken
@@ -1431,6 +1518,11 @@ class Engine(TimelineMixin, LooksMixin):
             self._flight_ok.clear()
             self._flight_taken = cp.taken
         active = bool(sp.flight and ((sp.on and not sp.paused) or (cp.on and self._flight_ok)))
+        if self._hf_held:                                # a hand is flying (stage.humanfly): the pilot writes nothing and
+            m = _HF_LAYER.match(self.humanfly.packet(self._now())["path"] or "")     # puts nothing back, until idle_s after the last input
+            if sp.on and m and int(m.group(1)) not in sp.keep:
+                sp.keep = frozenset(sp.keep | {int(m.group(1))})     # and the Full show leaves that layer's clip on meanwhile
+            return
         if not active and not self._flight_was and not fl.landing():
             return
         cmds = []
@@ -2327,6 +2419,7 @@ class Engine(TimelineMixin, LooksMixin):
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
+            humanfly=self.humanfly.packet(self._now()),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
@@ -2346,4 +2439,6 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])
+_HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
