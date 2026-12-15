@@ -27,6 +27,16 @@ from .budgets import (
     scaled_size,
     subsystem_policy,
 )
+from .gate import (
+    BAKED_ONLY,
+    DEGRADED,
+    LIVE_OK,
+    OFF,
+    ON,
+    UNAVAILABLE,
+    CapabilityEntry,
+    CapabilityGate,
+)
 from .profile import (
     MODES,
     PRESETS,
