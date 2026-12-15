@@ -36,6 +36,7 @@ from . import audio as audio_mod
 from . import overlay as overlay_mod
 from . import safety as safety_mod
 from . import awake
+from . import gpu_wait
 from .audio_input import AudioInput
 from .engine import Engine
 from .keys import HELP_LINES, HelpState, key_commands
@@ -1117,6 +1118,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:
                 window.swap()                                                     # the main window waits for vsync
+            if visible or shown_any:
+                _quiet(gpu_wait.finish, warn, "graphics wait")      # here, not inside a draw call: see stage/gpu_wait.py
             mark("swap")
         elif capture is not None:                           # no picture: the recorder still keeps time
             _quiet(lambda: capture(False), warn, "recording")

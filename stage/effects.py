@@ -198,6 +198,16 @@ GEN_PRESETS = {
                                                                             scene_phase=0.0)),
         dict(id="scene_bumper_cars", label="Bumper cars", values=dict(scene_bounce=1.0, scene_drift=0.5, scene_kick=0.6,
                                                                       scene_phase=0.0)),
+        # one-tap close flights (a single model, object mode): the camera glides to each (`glide`), so tapping from one
+        # to another is a smooth move; "Fly back out" is the way home
+        dict(id="flight_low_pass", label="Fly low over it", values=dict(fly=0, close=0.92, graze=0.6, cruise=0.5, aim_x=0.0,
+                                                                        aim_y=0.0, orbit=0.0, glide=0.6, speed=0.0, wobble=0.0)),
+        dict(id="flight_orbit", label="Orbit close", values=dict(fly=0, close=0.75, graze=0.3, cruise=0.0, aim_x=0.0, aim_y=0.0,
+                                                                 orbit=0.0, glide=0.6, speed=0.25, wobble=0.0)),
+        dict(id="flight_skim_round", label="Skim round and over", values=dict(fly=0, close=0.95, graze=0.75, cruise=0.3, aim_x=0.0,
+                                                                              aim_y=0.0, orbit=0.0, glide=0.6, speed=0.12, wobble=0.0)),
+        dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
+                                                                 orbit=0.0, glide=0.6, speed=0.25)),
     ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
@@ -308,7 +318,18 @@ MODEL = dict(label="3D model", params=(
     _p("scene_glow", 0, 1, 0.0),
     # `scene_phase` (off by default): the members dissolve and come back in turn, one every 8 beats / members (a function
     # of the beat, so it loops in 8 beats); how far each goes. Drive it (sound, LFO, MIDI) to phase them with the music.
-    _p("scene_phase", 0, 1, 0.0)))
+    _p("scene_phase", 0, 1, 0.0),
+    # Close flight (object mode; appended last, the bank is append-only): `aim_x` / `aim_y` put a spot of the model in the middle
+    # (its radius at 1) and `close` brings the camera from its usual place down to just above the surface under it.
+    # `graze` lays the view over about that spot, so the camera looks up the picture along the surface (a low flight
+    # when `aim_y` rises or the model turns under it). `glide` is the time those four and `orbit` take to follow their controls
+    # (0 at once, 1 three seconds to cover 90 %), eased in and out, so a knob, a step or a preset is a smooth move; the
+    # camera also banks into a sideways move. `cruise` flies on by itself: the model pitches under the camera, once
+    # round in 32 beats at 1 (negative backwards); back at 0 the model glides upright again.
+    _p("close", 0, 1, 0.0), _p("aim_x", -1, 1, 0.0), _p("aim_y", -1, 1, 0.0), _p("graze", 0, 1, 0.0),
+    # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
+    # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
+    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

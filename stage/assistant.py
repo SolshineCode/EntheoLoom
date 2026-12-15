@@ -319,6 +319,9 @@ _MODEL_MEAN = {
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
     "scene_bounce": "share of meetings that bounce, 0 pass through", "scene_kick": "kick push", "scene_drift": "wander speed", "scene_glow": "light where they cross", "scene_phase": "dissolve in turn",
+    "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
+    "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
+    "orbit": "-1..1 camera round the aimed spot (wraps)",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):

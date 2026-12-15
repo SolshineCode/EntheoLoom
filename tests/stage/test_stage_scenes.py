@@ -234,9 +234,9 @@ def test_scene_phase_dissolves_the_members_in_turn_with_the_beat(env, models):
 
 
 def test_the_scene_presets_are_ready_made_and_easy(env, models):
-    presets = fx.GEN_PRESETS["model"]
-    assert 4 <= len(presets) <= 8
-    assert fx.meta()["model"]["presets"] == presets
+    assert fx.meta()["model"]["presets"] == fx.GEN_PRESETS["model"]
+    presets = [p for p in fx.GEN_PRESETS["model"] if p["id"].startswith("scene_")]     # the close flights follow them
+    assert 4 <= len(presets) <= 8 and fx.GEN_PRESETS["model"][:len(presets)] == presets
     names = {p.name for p in fx.MODEL["params"]}
     for pr in presets:
         assert set(pr["values"]) <= names and pr["label"]

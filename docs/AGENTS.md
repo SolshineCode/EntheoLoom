@@ -129,6 +129,30 @@ levels, whether a voice is heard and, while a camera plays, the room's movement 
 Lyrics sense are in `stage_state` with `detail` only if you switched on **Share lyrics with AI** in Setup, under Senses (the
 setting `share_lyrics`); it is off by default. `stage_look` returns pictures of the output and the preview.
 
+## Flying round 3D models
+
+A 3D model cell is played with ordinary controls, so an agent sets them with `stage_set` (or drives them) like any
+other: `clip/<deck>/<layer>/<column>/gen/<name>`. `stage_controls` lists them all. For flying:
+
+| Control | Range | What it does |
+|---|---|---|
+| `close` | 0..1 | brings the camera down from its usual place to just above the surface |
+| `aim_x`, `aim_y` | -1..1 | the spot it flies to and looks at |
+| `graze` | 0..1 | looks along the surface instead of straight down |
+| `orbit` | -1..1 | carries the camera round the aimed spot |
+| `glide` | 0..1 | how long the camera takes to follow (1 is about three seconds) |
+| `cruise` | -4..4 | flies on by itself |
+
+A model keeps whatever heading its spin had reached when **speed** is set to 0, so it may face sideways. To start
+from the front, set speed 0 before the clip is first launched; **turn** then sets the heading.
+
+Set **glide** to about 0.3 before moving anything, so that each new value is a smooth flight. Then change `aim_x`,
+`aim_y` and `close` a phrase at a time. To bring the model home set `close`, `aim_x`, `aim_y`, `graze`, `orbit` and
+`cruise` to 0.
+
+The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
+then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
+
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO
 
 By default a stage is **preview only** for agents:

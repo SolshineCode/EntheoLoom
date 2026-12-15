@@ -25,7 +25,8 @@ from .. import meshes as _mesh
 from . import shaders as _sh
 
 RECHECK_S = 2.0
-KEEP = 12
+KEEP = 24
+GPU_BUDGET = 1_200_000_000     # ...and at most this much video memory of their shapes and pictures, on a 4 GB card
 FOV_Y = math.radians(35.0)
 DIST = 1.0 / math.sin(FOV_Y / 2.0)          # a sphere of radius 1 at this distance just fills the frame height
 TILT_MAX = math.pi / 2.0
@@ -106,6 +107,169 @@ def model_view(turn, tilt, size, roll=0.0):
     m[:3, :3] = rz @ rx @ ry * size
     m[2, 3] = -DIST
     return m.astype(np.float32)
+
+
+CLOSE_CLEAR = 0.12          # all the way in: the camera's distance from the surface, in units of the model's radius x size
+CLOSE_REACH = 0.18          # the surface under the aim: the points about this near to the view axis (model radii)
+CLOSE_SOFT = 0.05           # how far below the highest of those points the others still count (model radii)
+GRAZE_MAX_DEG = 78.0        # `graze` 1: the view is laid this far over from straight down onto the surface
+PROBE_POINTS = 12000        # how many of a model's vertices are kept to find its surface with
+
+
+def _surface(p, x, y, size):
+    """The height (z) of the surface under the spot (x, y), from the points `p` (turned and scaled, centred on the
+    origin). Every point has a say that falls away smoothly with its distance from the spot and with its depth below
+    the highest ones, so the height glides as the spot moves or the model turns (the highest single point would jump
+    from one vertex to the next). Past the model's edge the nearest part of it counts."""
+    off = np.hypot(p[:, 0] - x, p[:, 1] - y)
+    sigma = CLOSE_REACH * size / 3.0
+    off = off - max(float(off.min()) - sigma, 0.0)
+    w = p[:, 2] / (CLOSE_SOFT * size) - 0.5 * (off / sigma) ** 2
+    w = np.exp(w - w.max())
+    return float((w * p[:, 2]).sum() / w.sum())
+
+
+GLIDE_SECONDS = 3.0         # `glide` 1: the camera takes this long to cover 90 % of a change of close / aim / graze
+GLIDE_RESTART = 0.5         # seconds without a frame after which the camera starts where its controls are
+BANK_MAX_DEG = 18.0         # the most the camera banks into a sideways move
+BANK_PER_SPEED = 0.35       # radians of bank per model radius a second of sideways aim, all the way in
+BANK_SECONDS = 0.4          # the bank's own inertia
+SURFACE_UP, SURFACE_DOWN = 0.15, 0.4    # seconds the remembered ground takes to rise and to fall under the camera
+CRUISE_BEATS = 32.0         # `cruise` 1 flies once round the model in this many beats
+CRUISE_EASE = 1.5           # beats the cruise takes to pick up or lose speed
+CRUISE_HOME = 0.3           # let go, the way left to upright shrinks by this share a beat
+
+
+def glide_step(state, target, dt, glide):
+    """One frame of the camera's glide. `target` is (aim_x, aim_y, close, graze) as the controls stand, optionally with
+    the orbit (-1..1, wrapping) as a fifth; `state` a dict this function keeps between frames (empty at first), `dt`
+    the seconds since the last frame, `glide` 0..1. Returns (aim_x, aim_y, close, graze, bank) and the orbit when it
+    was given: the values eased towards the target with a critically damped spring (so a knob thrown over, a stepped
+    command or a lane's corner never jumps the view, it eases in and out and does not overshoot; the same path at
+    any frame rate; the orbit goes the short way round) and the bank in radians to add to the roll (into a sideways
+    move of the aim, more the closer in, with its own inertia). `glide` 0 follows at once. A first frame, or one
+    after GLIDE_RESTART seconds, starts on the target. Values that have arrived are exactly the target."""
+    g = np.array([float(t) for t in target], np.float64)
+    n = len(g)
+    T = min(max(float(glide), 0.0), 1.0) * GLIDE_SECONDS
+    if "x" not in state or len(state["x"]) != n or T <= 0.0 or not 0.0 <= dt <= GLIDE_RESTART:
+        state["x"], state["v"], state["bank"] = g, np.zeros(n), 0.0
+        return (*g[:4].tolist(), 0.0, *g[4:].tolist())
+    w = 3.89 / T                                                  # a critically damped spring covers 90 % in 3.89 / w
+    x, v = state["x"], state["v"]
+    e = x - g
+    if n > 4:
+        e[4] = (e[4] + 1.0) % 2.0 - 1.0                           # the orbit wraps: the short way round
+    k = (v + w * e) * dt
+    decay = math.exp(-w * dt)
+    x, v = g + (e + k) * decay, (v - w * k) * decay
+    if np.abs(x - g).max() < 1.0e-5 and np.abs(v).max() < 1.0e-4:
+        x, v = g, np.zeros(n)
+    elif n > 4:
+        x[4] = (x[4] + 1.0) % 2.0 - 1.0
+    lim = math.radians(BANK_MAX_DEG)
+    want = -lim * math.tanh(BANK_PER_SPEED * v[0] / lim) * min(max(x[2], 0.0), 1.0)
+    bank = want + (state["bank"] - want) * math.exp(-dt / BANK_SECONDS)
+    bank = 0.0 if abs(bank) < 1.0e-6 and want == 0.0 else bank
+    state["x"], state["v"], state["bank"] = x, v, bank
+    return (*x[:4].tolist(), bank, *x[4:].tolist())
+
+
+def cruise_step(state, cruise, beats):
+    """The cruise after `beats` more beats: `state` and the result are (place round the model in turns 0..1, speed in
+    turns a beat). The speed eases to `cruise` / CRUISE_BEATS (backwards when negative) over about CRUISE_EASE
+    beats, so starting, stopping and a change of the control are never a jolt. With the cruise at 0 the model glides
+    on to the nearest whole turn and stops exactly there (0.0, 0.0): letting go brings it back upright."""
+    phase, vel = state
+    if cruise == 0.0 and phase == 0.0 and vel == 0.0:
+        return (0.0, 0.0)
+    beats = max(float(beats), 0.0)
+    if cruise != 0.0:
+        want = cruise / CRUISE_BEATS
+    else:
+        up = phase >= 0.5
+        left = 1.0 - phase if up else phase
+        want = (1.0 if up else -1.0) * min(CRUISE_HOME * left, 1.0 / 16.0)
+    ease = 1.0 - math.exp(-beats / CRUISE_EASE)
+    phase = (phase + (vel + 0.5 * (want - vel) * ease) * beats) % 1.0
+    vel += (want - vel) * ease
+    if cruise == 0.0 and min(phase, 1.0 - phase) < 2.0e-4 and abs(vel) < 2.0e-3:
+        return (0.0, 0.0)
+    return (phase, vel)
+
+
+def _remembered(memory, key, value, dt):
+    """`value` (a height of the ground) eased in time through `memory`: it rises in SURFACE_UP seconds and falls in
+    SURFACE_DOWN, so ground that arrives or leaves at once (the model turned by a step, an edge) moves the camera over
+    several frames. No memory, a first frame or a long pause: the value itself."""
+    if memory is None:
+        return value
+    old = memory.get(key)
+    if old is not None and dt is not None and 0.0 <= dt <= GLIDE_RESTART:
+        value = old + (value - old) * (1.0 - math.exp(-dt / (SURFACE_UP if value > old else SURFACE_DOWN)))
+    memory[key] = value
+    return value
+
+
+def close_view(points, turn, tilt, size, roll, aim_x, aim_y, close, graze=0.0, memory=None, dt=None, orbit=0.0):
+    """Close flight: (model_view, near plane). `aim_x` / `aim_y` pick a spot of the picture (in model radii, right and
+    up) to put in the middle; `close` 0..1 brings the camera from its usual place to CLOSE_CLEAR above the surface
+    under that spot, found in `points` (model space) as they stand now, so the camera never goes into the model.
+    `graze` 0..1 lays the view over (up to GRAZE_MAX_DEG) about that spot: the camera drops back down the picture and
+    looks up it along the surface at the spot, which stays in the middle. All the way in it is then CLOSE_CLEAR
+    higher than the spot (so further back from it), and it is lifted where the ground it is now over is higher
+    (the view then lies over less). `orbit` (radians) carries the camera round that spot: the model is turned about
+    the upright line through the spot on its surface, so the spot stays in the middle while everything else swings
+    round it (and the camera stays outside whatever swings in front). The near plane comes in so that it never cuts
+    the model. With all five at rest this is model_view and the usual near plane. `memory` (a dict kept by the caller
+    for this camera) with `dt` (seconds since its last frame) eases the height of the ground in time as well
+    (`_remembered`)."""
+    mv = model_view(turn, tilt, size, roll)
+    close = min(max(float(close), 0.0), 1.0)
+    graze = min(max(float(graze), 0.0), 1.0)
+    if close <= 0.0 and graze <= 0.0 and orbit == 0.0 and aim_x == 0.0 and aim_y == 0.0:
+        return mv, 0.05
+    mv = mv.copy()
+    mv[0, 3], mv[1, 3] = -aim_x * size, -aim_y * size
+    if close <= 0.0 and graze <= 0.0 and orbit == 0.0:
+        return mv, 0.05
+    x, y = float(aim_x) * size, float(aim_y) * size
+    p = points @ mv[:3, :3].T if len(points) else None          # turned and scaled, still centred on the origin
+    front = _surface(p, x, y, size) if p is not None else 0.0     # nothing to find: the model's middle
+    off = np.zeros(3)                                             # where the model's middle has gone (orbit)
+    if orbit != 0.0:
+        co, so = math.cos(orbit), math.sin(orbit)
+        about = np.array([[co, 0.0, so], [0.0, 1.0, 0.0], [-so, 0.0, co]])
+        spot = np.array([x, y, _remembered(memory, "spot", front, dt)])
+        off = spot - about @ spot
+        mv[:3, :3] = about @ mv[:3, :3]
+        if p is not None:
+            p = p @ about.T + off
+            front = _surface(p, x, y, size)                       # what is under the aim now (the spot, or what hides it)
+    front = _remembered(memory, "front", front, dt)
+    clear = CLOSE_CLEAR * size
+    near = min(0.05, clear * 0.25)
+    if graze <= 0.0:
+        mv[0, 3], mv[1, 3], mv[2, 3] = off[0] - x, off[1] - y, off[2] - (DIST + (front + clear - DIST) * close)
+        if orbit != 0.0 and p is not None:
+            cam = (x, y, DIST + (front + clear - DIST) * close)
+            near = min(near, 0.5 * math.sqrt(float(((p - cam) ** 2).sum(1).min())))
+        return mv.astype(np.float32), max(near, 1.0e-3)
+    a = math.radians(GRAZE_MAX_DEG) * graze
+    far = DIST - front                                            # from the spot to the camera's usual place
+    d = far + (clear / math.cos(a) - far) * close
+    cy, cz = y - d * math.sin(a), front + d * math.cos(a)
+    if p is not None:                                            # the ground the camera is over now: stay above it
+        gap = _remembered(memory, "floor", _surface(p, x, cy, size), dt) + clear - cz
+        k = 0.25 * clear
+        cz += 0.5 * (gap + math.sqrt(gap * gap + k * k)) * min(graze * 4.0, 1.0)
+        near = min(near, 0.5 * math.sqrt(float(((p - (x, cy, cz)) ** 2).sum(1).min())))
+    a = math.atan2(y - cy, cz - front)                           # look at the spot from where the camera ended up
+    ca, sa = math.cos(a), math.sin(a)
+    lay = np.array([[1.0, 0.0, 0.0], [0.0, ca, sa], [0.0, -sa, ca]])   # the camera pitched up the picture by `a`
+    mv[:3, :3] = lay @ mv[:3, :3]
+    mv[:3, 3] = lay @ (off - np.array([x, cy, cz]))
+    return mv.astype(np.float32), max(near, 1.0e-3)
 
 
 def fly_frac(pos):
@@ -262,6 +426,7 @@ class Models:
     def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None):
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
         self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
+        self._cams = {}                          # (clip id, cell) -> the close-flight camera's glide and ground memory
         self._aprog = None                       # the see-through shells
         self._sprog = None                       # a scene's crossing glow: each member's distance
         self._fx = None                          # name -> (program, vertex array) of the full-frame passes
@@ -393,6 +558,7 @@ class Models:
         data = np.hstack([pos, mesh.normals, mesh.colors, ctr, uv, glow, tx]).astype(np.float32)
         self._stop_search(e)                                              # a reload: the old searches are about the old file
         e["pos"], e["corr"], e["cancel"] = pos, {}, threading.Event()    # the corridors are found when first flown
+        e["probe"] = pos[:: max(len(pos) // PROBE_POINTS, 1)].copy()      # for close flight
         self._drop_gpu(e)
         prog = self._program()
         notes = tuple(getattr(mesh, "notes", ()) or ())
@@ -403,6 +569,7 @@ class Models:
                 notes += (f"texture ignored: the graphics card could not take it ({type(ex).__name__})",)
         e["notes"] = notes
         e["vbo"] = self.ctx.buffer(data.tobytes())
+        e["buf_bytes"] = data.nbytes
         e["vao"] = self._vao(prog, e["vbo"])
         e["vao_aura"] = self._vao(self._aprog, e["vbo"])
         e["n"] = len(data)
@@ -469,9 +636,10 @@ class Models:
         e["tex_bytes"] = 0
 
     def _evict(self, now):
-        """Let go of the models used longest ago beyond KEEP, but never one drawn in the last second: a show that
-        uses more than KEEP models at once keeps them all rather than reloading one every frame."""
-        while len(self._gpu) > KEEP and now - next(iter(self._gpu.values())).get("t_used", -math.inf) > 1.0:
+        """Let go of the models used longest ago beyond KEEP or GPU_BUDGET, but never one drawn in the last second: a
+        show that needs more than that at once keeps them all rather than reloading one every frame."""
+        while ((len(self._gpu) > KEEP or self._gpu_bytes() > GPU_BUDGET)
+               and now - next(iter(self._gpu.values())).get("t_used", -math.inf) > 1.0):
             cid, e = self._gpu.popitem(last=False)
             self._drop_gpu(e)
             self._stop_search(e)
@@ -549,7 +717,30 @@ class Models:
         self._uni(prog, "copies", int(copies))
         self._uni(prog, "shell0", int(shell0))
 
-    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None):
+    def _camera(self, cid, cell, vals, now=None):
+        """The close-flight camera of one cell this frame: (aim_x, aim_y, close, graze, bank, orbit, memory, dt), eased in time
+        by `glide` (glide_step). Each cell has its own; a cell whose flight controls have always been at rest costs
+        nothing and gets exact zeros."""
+        target = (vals.get("aim_x", 0.0), vals.get("aim_y", 0.0), vals.get("close", 0.0), vals.get("graze", 0.0),
+                  vals.get("orbit", 0.0))
+        key = (cid, cell)
+        st = self._cams.get(key)
+        if st is None:
+            if not any(target):
+                return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None
+            if len(self._cams) >= 256:                                   # cells come and go: never grow without end
+                del self._cams[min(self._cams, key=lambda k: self._cams[k]["t"] or 0.0)]      # the one not drawn longest
+            st = self._cams[key] = dict(glide={}, mem={}, t=None)
+        now = self._clock() if now is None else now
+        dt = GLIDE_RESTART + 1.0 if st["t"] is None else now - st["t"]
+        st["t"] = now
+        ax, ay, close, graze, bank, orbit = glide_step(st["glide"], target, dt, vals.get("glide", 0.0))
+        if not (ax or ay or close or graze or bank or orbit):
+            st["mem"].clear()
+            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None, None
+        return ax, ay, close, graze, bank, orbit, st["mem"], dt
+
+    def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
@@ -575,8 +766,12 @@ class Models:
         else:
             tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
             heading = turn + vals.get("turn", 0.0) * math.pi          # the spin (integrated by the caller) plus the set heading
-            mv = model_view(heading, tilt, vals.get("size", 1.0), vals.get("roll", 0.0) * math.pi).T.tobytes()
-            proj = perspective(size[0] / float(size[1])).T.tobytes()
+            tilt += 2.0 * math.pi * cruise                             # the cruise pitches the model on under the camera
+            ax, ay, close, graze, bank, orbit, mem, dt = self._camera(cid, cell, vals)
+            view, near = close_view(e["probe"], heading, tilt, vals.get("size", 1.0), vals.get("roll", 0.0) * math.pi + bank,
+                                    ax, ay, close, graze, mem, dt, orbit * math.pi)
+            mv = view.T.tobytes()
+            proj = perspective(size[0] / float(size[1]), near=near).T.tobytes()
             copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
             instances = copies
         if not flying:
@@ -898,6 +1093,10 @@ class Models:
                     issues=[dict(clip_id=k, reason=v) for k, v in self.issues.items()]
                     + [dict(clip_id=k, reason=r) for k, e in self._gpu.items() if e.get("vao") is not None for r in e.get("notes") or ()]
                     + [dict(clip_id=k, reason=r) for k, r in dict.fromkeys((k[0], r) for k, rs in self.notes.items() for r in rs)])
+
+    def _gpu_bytes(self):
+        """Video memory of every loaded model: its shape and its picture."""
+        return sum(e.get("buf_bytes", 0) + e.get("tex_bytes", 0) for e in self._gpu.values())
 
     def texture_bytes(self):
         """Video memory the models' own pictures take (counted in the compositor's `vram_bytes`)."""

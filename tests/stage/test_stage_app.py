@@ -1781,3 +1781,19 @@ def test_the_frame_log_writes_one_line_a_second_with_mean_and_longest_step(tmp_p
     r = rows[0]["ms"]["render"]
     assert 4.0 < r[0] < 5.5 and r[1] == 10.0, r           # mean and the longest
     assert rows[0]["ms"]["sleep"][1] == 12.0
+
+
+# ------------------------------------------------------- waiting for the graphics card without holding up the audio
+def test_the_loop_waits_for_the_graphics_card_after_every_swap(fakes, monkeypatch):
+    calls = []
+    backend = FakeBackend(fakes)
+    monkeypatch.setattr(app.gpu_wait, "finish", lambda: calls.append(backend.window.swaps))
+    assert app.run(fakes.args_audio, backend) == 0
+    assert backend.window.swaps == 3 and calls == [1, 2, 3]
+
+
+def test_a_minimised_window_has_nothing_to_wait_for(fakes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app.gpu_wait, "finish", lambda: calls.append(1))
+    assert app.run(fakes.args_audio, FakeBackend(fakes, size=(0, 0))) == 0
+    assert calls == []

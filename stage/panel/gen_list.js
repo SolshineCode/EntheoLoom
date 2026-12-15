@@ -215,6 +215,17 @@ function paintScenes() {            // as paintSkins: each scene row reads its c
   }
 }
 
+// What the close-flight controls of a 3D model do (tooltips; the bank is stage.effects.MODEL).
+export const MODEL_TIPS = {
+  close: 'Brings the camera from its usual place down to just above the model\'s surface (one model, not a Scene).',
+  aim_x: 'The spot the camera flies to and looks at, across the model (left to right).',
+  aim_y: 'The spot the camera flies to and looks at, up the model (bottom to top).',
+  graze: 'Lays the view over so the camera looks along the surface instead of straight down at it.',
+  glide: 'How long the camera takes to follow Close, Aim, Graze and Orbit: 0 at once, 1 about three seconds. It eases in and out and banks into turns.',
+  orbit: 'Carries the camera round the spot it is aimed at (half a turn each way), so you circle a hand or a face instead of the model\'s middle.',
+  cruise: 'Flies on by itself over the model, once round in 32 beats at 1 (negative flies backwards). Back at 0 the model comes upright again.',
+};
+
 // The Clip panel's GENERATOR section for a generator slot (null for a clip).
 export function genSection(target, s) {
   const model = isModelId(s.clip.id);
@@ -256,5 +267,5 @@ export function genSection(target, s) {
     h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
     actions,
     presets,
-    h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: pretty(p.name), p }).el)));
+    h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: pretty(p.name), p, tip: model ? MODEL_TIPS[p.name] : undefined }).el)));
 }
