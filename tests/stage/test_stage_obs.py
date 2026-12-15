@@ -1552,3 +1552,20 @@ def test_calibration_refusals_by_the_mcp_server_are_reported_and_sorted(mock):
     full.tool_command(commands=[begin], target="live")
     sent = [s for s in mock.senders if s["path"] == "/api/cmd"]
     assert len(sent) == 1 and sent[0]["agent"] == "mcp" and sent[0]["info"]["tool"] == "stage_command"   # and the stage logs who
+
+
+def test_showlog_summary_says_what_the_theme_show_did():
+
+    rows = [dict(kind="session", v=1, session="s", started="x", t=0.0),
+            dict(kind="theme", t=1.0, what="planned", theme="Human Evolution", planner="model", chapters=4, matched=6, fillers=1, asked=7, used=3),
+            dict(kind="theme", t=2.0, what="planned", theme="Ocean", planner="rules", chapters=3, matched=2, fillers=2),
+            dict(kind="theme", t=3.0, what="failed", error="theme: nothing to show"),
+            dict(kind="theme", t=4.0, what="started", theme="Ocean", chapters=3), dict(kind="theme", t=5.0, what="chapter", chapter=0),
+            dict(kind="theme", t=9.0, what="chapter", chapter=1), dict(kind="theme", t=9.5, what="record", seconds=60)]
+    s = showlog.summarise(rows)
+    assert s["theme"] == dict(planned=2, started=1, chapters=2, recorded=1, failed=1, by_planner=dict(model=1, rules=1), model_asked=7, model_used=3,
+                              fillers=3)
+    line = [ln for ln in showlog.format_summary(s).splitlines() if ln.startswith("theme show:")][0]
+    assert "2 storyboards (model x1, rules x1; 3 fillers; the local model was asked 7 times and 3 answers were usable)" in line
+    assert "started 1 times, 2 chapters played, 1 recorded, 1 plans failed" in line
+    assert not [ln for ln in showlog.format_summary(showlog.summarise(rows[:1])).splitlines() if ln.startswith("theme show:")]

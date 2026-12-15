@@ -725,6 +725,9 @@ half a minute for 20 minutes of video on the test laptop). You can close Stage m
 the background. Do not end the process by force from Task Manager while it saves. The Full show keeps playing when
 a recording starts or stops.
 
+A recording of a fixed length that stops by itself, with a credits file beside it, is made from the Theme show sheet
+(section 19, "A show on a theme").
+
 ## 18. Play with a co-pilot
 
 The co-pilot proposes the next look while you play. You stay in charge: it only ever puts an idea into **PREVIEW**,
@@ -893,6 +896,39 @@ off. The clip autopilot needs no switch: it launches with the layer's (or the cl
 
 The Full show may also pick the perception kinds. **3D pivot** and **3D nested** need time to be read, so it gives
 those two at least 8 beats, whatever the style.
+
+### A show on a theme
+
+Open the Full show popover and press **Theme show...**. Type a theme, for example **Human Evolution**, choose how
+many chapters and how long each lasts, and press **Make storyboard**. Nothing on the output changes yet.
+
+Stage looks through your library's tags and names and through your 3D models (their file names, and the title and
+tags in the `.json` file beside a model, if there is one) and makes a list of chapters: one 3D model in front and one
+clip behind for each. For some themes it knows the order of the story; for Human Evolution the ape skulls come
+first, then the human face, then the portrait. The line above the list says how many things are on the theme and
+how many are **fillers**: things that do not fit, used because nothing else was there. If most of it is fillers, tag
+some clips, or add words to a model's `.json` file (`"tags": ["skull", "ape"]`), and make the storyboard again.
+
+Change what you like: a chapter's title, its style (Calm, Flow, Peak), its length, the order (Up, Down), or remove
+it. Each chapter also has two lists, its 3D model and its clip: choose any model and any clip you have, whatever
+their tags say (the clip list holds the first 200 of your library by name). **Add a chapter** puts an empty one at
+the end; a chapter must show something before you can save. Press **Save changes**, then **Start**. Stage puts the chapters into empty columns of the grid (your own cells
+are left alone) and the Full show plays them in order. When a 3D model follows another one, the first re-forms into
+the second. **Previous**, **Next** and **Hold** steer it while it plays, Up and Down in the list change the order at
+once, and **Stop** ends the theme show (the Full show itself keeps playing: stop it with its own button). You can
+still fly a model by hand; a chapter change then leaves that model on until you let go.
+
+**Record a video**: set the length in seconds, type the music's credit line if there is music, and press **Record a
+video**. Stage fits the story to the length, plays it once from the start and records the output. The recording
+stops by itself. Beside the video (in `stage_state/recordings/`) there is a text file with the same name ending in
+`.credits.txt`: what was shown, each licence, and a plain sentence if something may not be used commercially. Keep
+it with the video. The credits are not written into the picture. Two things to know: play the show through once
+before you record (a 3D model is loaded the first time it is shown, which can hold the picture for a moment), and
+keep your hands off the controls during the take: touching them pauses the Full show as always, and the story then
+waits on the chapter it is at while the recording runs on.
+
+If a local model is set up (section 18), the sheet also offers **Ask the local model**: it picks which of your
+library's own words fit the theme. It can pick nothing else, and when it picks nothing the rule is used.
 
 ## 20. Performing safely
 

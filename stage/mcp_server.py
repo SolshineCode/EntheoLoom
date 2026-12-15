@@ -54,6 +54,7 @@ from pathlib import Path
 
 from . import assistant as _as
 from . import showpilot as _sp
+from . import themedesk as _td
 
 SERVER_NAME, VERSION = "entheoloom-stage", "1"   # what this server calls itself in the Stage's session log
 PER_MINUTE = 120                       # commands per minute per stage (the assistant's own budget)
@@ -71,6 +72,8 @@ LOOK_WHICH = ("output", "preview", "both")
 SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
 ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
+THEME_ACTIONS = ("state", "plan", "set", "start", "stop", "skip", "back", "hold", "release", "reorder", "record")   # stage_theme (stage.themedesk)
+THEME_PLAN_WAIT_S = 20.0             # how long stage_theme waits for a storyboard before it says "still planning"
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
@@ -79,7 +82,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -878,6 +881,114 @@ class Hub:
         text, failed = self.run(s, [c])
         return self._finish(text, failed)
 
+    @staticmethod
+    def _theme_text(s, th):
+        """The theme show of one stage as text: the storyboard, what runs, what is wrong."""
+        th = th if isinstance(th, dict) else {}
+        lines = []
+        if th.get("busy"):
+            lines.append("still planning: ask again with action state")
+        if th.get("error"):
+            lines.append(f"the last plan failed: {th['error']}")
+        plan = th.get("plan")
+        if not isinstance(plan, dict):
+            lines.append("no storyboard yet: action plan with a theme makes one")
+        else:
+            lines.append(f"storyboard for \"{plan.get('theme')}\" (planner: {plan.get('planner')}; {plan.get('matched', 0)} things on the theme, "
+                         f"{plan.get('fillers', 0)} fillers; chapters advance by {plan.get('advance')}):")
+            for k, ch in enumerate(plan.get("chapters") or []):
+                items = ", ".join(f"{i.get('title') or i.get('id')} [{i.get('id')}]" + (" (filler)" if i.get("filler") else "") for i in ch.get("items") or [])
+                lines.append(f"  {k}: {ch.get('title')} | {ch.get('style')}, {ch.get('bars')} bars | {items}")
+            for n in plan.get("notes") or []:
+                lines.append(f"  note: {n}")
+        run = th.get("run")
+        if isinstance(run, dict):
+            at = run.get("chapter")
+            lines.append(f"running \"{run.get('theme')}\": chapter {(at if isinstance(at, int) else 0) + 1} of {run.get('of')} ({run.get('title')})"
+                         + (", held" if run.get("hold") else "") + (", the last chapter stays on" if run.get("done") else "")
+                         + (f", {run.get('bars_left')} bars left" if run.get("bars_left") is not None else "")
+                         + (", being recorded" if run.get("recording") else "") + f"; order {run.get('order')}")
+        else:
+            lines.append("no theme show is running")
+        for n in th.get("notes") or []:
+            lines.append(f"note: {n}")
+        lines.append("local model for planning: " + ("available (planner model)" if th.get("model") else "not attached (planner rules)"))
+        return f"stage {s.name}: " + "\n".join(lines)
+
+    def tool_theme(self, stage=None, action="state", theme=None, chapters=None, chapter_bars=None, advance=None, planner=None, plan=None,
+                   order=None, seconds=None, music=None, loop=None):
+        self.caller(tool="stage_theme")
+        s = self.stage(stage)
+        if action not in THEME_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(THEME_ACTIONS))
+        if action == "state":
+            return self._theme_text(s, self.live(s).get("theme"))
+        op = {"back": "skip", "release": "hold"}.get(action, action)
+        c = dict(cmd="theme", op=op)
+        try:
+            if action == "plan":
+                if not isinstance(theme, str) or not theme.strip():
+                    raise ValueError("action plan needs a theme (a few words)")
+                c["theme"] = theme
+                for k, v in (("chapters", chapters), ("chapter_bars", chapter_bars), ("advance", advance), ("planner", planner)):
+                    if v is not None:
+                        c[k] = v
+            elif action == "set":
+                if not isinstance(plan, dict):
+                    raise ValueError("action set needs plan: {theme, chapters: [{items: [ids], title?, style?, bars?, tags?}]}")
+                c["plan"] = plan
+            elif action in ("skip", "back"):
+                c["by"] = 1 if action == "skip" else -1
+            elif action in ("hold", "release"):
+                c["on"] = action == "hold"
+            elif action == "reorder":
+                c["order"] = order
+            elif action == "record":
+                c["seconds"] = seconds
+                if music is not None:
+                    c["music"] = music
+            if action == "start" and loop is not None:
+                c["loop"] = loop
+            for k, v in c.items():
+                if k not in ("cmd", "plan"):
+                    _td.clean_field(k, v)
+            if action == "record" and seconds is None:
+                raise ValueError("action record needs seconds (the length of the video)")
+            if action == "reorder" and order is None:
+                raise ValueError("action reorder needs order (the chapters' numbers, from 0)")
+        except ValueError as ex:
+            raise StageError(str(ex), category="invalid") from None
+        if op in _td.LIVE_OPS:
+            # they change what is shown (now, or at the next line), and record writes a video file: the live grant is needed
+            try:
+                self._need_live(s, f"stage_theme {action} (it changes what the Full show plays"
+                                   + (", and records a video of a fixed length" if action == "record" else "") + ")")
+            except StageError as ex:
+                self._refused(s, str(ex), [c], category="permission")
+                raise
+        before = self.live(s).get("theme") or {}
+        text, failed = self.run(s, [], extra=[c])
+        if failed:
+            raise StageError(text)
+        th = before
+        end = time.monotonic() + (THEME_PLAN_WAIT_S if op in ("plan", "set") else 1.0)
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            th = self.live(s).get("theme") or {}
+            if op in ("plan", "set"):
+                if not th.get("busy") and (th.get("rev") != before.get("rev") or th.get("error")):
+                    break
+            elif (th.get("run") is None) == (op == "stop") or op not in ("start", "record", "stop"):
+                break
+        if op in ("plan", "set") and th.get("error") and th.get("rev") == before.get("rev"):
+            raise StageError(f"stage {s.name}: {th['error']}", category="invalid")
+        out = self._theme_text(s, th)
+        if action == "record":
+            out += (f"\nrecording {seconds:g} s: the video stops by itself and is saved in the Stage's recordings folder, with its "
+                    "credits beside it as <name>.credits.txt (what is shown, each licence, and a plain note when something is "
+                    "non-commercial).")
+        return out
+
     def tool_anchors(self, stage=None, action="state", model=None, points=None):
         self.caller(tool="stage_anchors")
         s = self.stage(stage)
@@ -1221,6 +1332,29 @@ def build_server(hub, name="entheoloom-stage"):
         allowed; the rest moves the output at once and changes what the operator's keys do, so it needs a live-allowed
         stage. `move` flies for `seconds` and then comes to rest; the Full show's camera waits `idle_s` after the last move."""
         return guard(hub.tool_fly, stage, action, mode, x, y, z, look_x, look_y, seconds, fast, slow, idle_s, ctx=ctx)
+
+    @server.tool()
+    def stage_theme(action: Annotated[Literal[THEME_ACTIONS], Field(description="state, plan, set, start, stop, skip, back, hold, release, reorder or record.")],
+                    stage: StageName = None,
+                    theme: Annotated[Optional[str], Field(description="plan: the theme in a few words, e.g. Human Evolution.")] = None,
+                    chapters: Annotated[Optional[int], Field(description="plan: how many chapters, 3 to 8 (default 5).")] = None,
+                    chapter_bars: Annotated[Optional[int], Field(description="plan: bars per chapter: 8, 16, 32 or 64 (default 16).")] = None,
+                    advance: Annotated[Optional[Literal["bars", "energy"]], Field(description="plan: chapters change after their bars, or with the music's drops.")] = None,
+                    planner: Annotated[Optional[Literal["rules", "model"]], Field(description="plan: rules (default, the same every time) or model (the Stage's local model picks the theme's words from lists).")] = None,
+                    plan: Annotated[Optional[dict], Field(description="set: your own storyboard, {theme, chapters: [{items: [ids from stage_library_search or model:<name>], title?, style?, bars?, tags?}]}; one 3D model per chapter at most.")] = None,
+                    order: Annotated[Optional[list[int]], Field(description="reorder: the chapters' numbers (from 0) in the new order.")] = None,
+                    seconds: Annotated[Optional[float], Field(description="record: the length of the video in seconds, 10 to 1800.")] = None,
+                    music: Annotated[Optional[str], Field(description="record: the credit line of the music, with its licence.")] = None,
+                    loop: Annotated[Optional[bool], Field(description="start: begin again after the last chapter.")] = None,
+                    ctx: Ctx = None):
+        """A show on a stated theme. `plan` makes a storyboard of chapters from what the library and the 3D models hold
+        (never anything else) and returns it; `set` submits your own storyboard, which is checked the same way. `start`
+        puts the chapters into EMPTY cells of the grid and switches the Full show on, which plays them in order (a 3D
+        model re-forms into the next chapter's). `skip`, `back`, `hold`, `release`, `reorder` and `stop` steer it.
+        `record` plays it once from the start, fitted to `seconds`, and records a video that stops by itself, with a
+        credits file beside it. `state` shows the storyboard and where the show is. plan, set and state change nothing
+        that is shown; every other action needs a live-allowed stage."""
+        return guard(hub.tool_theme, stage, action, theme, chapters, chapter_bars, advance, planner, plan, order, seconds, music, loop, ctx=ctx)
 
     @server.tool()
     def stage_anchors(action: Annotated[Literal[ANCHOR_ACTIONS], Field(description="state, place, find, set or clear.")],

@@ -1626,3 +1626,38 @@ def test_finished_takes_are_dropped_and_do_not_keep_their_last_frame(tmp_path):
     assert all(s.writer.last is None for s in takes)
     assert len(list((tmp_path / "recordings").glob("stage_*.mp4"))) == 3
     r.close()
+
+
+# ----------------------------------------------------------------------------- a take of a fixed length, with credits
+def test_a_start_command_may_ask_for_a_fixed_length_and_carry_credit_lines():
+    c = rec.validate_cmd({"cmd": "rec", "op": "start", "seconds": 64, "credits": ["Gibbon skull. CC0", "x" * 500, 7, "  two\nlines  "]})
+    assert c == {"cmd": "rec", "type": "rec", "op": "start", "seconds": 64.0, "credits": ["Gibbon skull. CC0", "x" * rec.CREDIT_LINE_MAX, "two lines"]}
+    assert rec.validate_cmd({"cmd": "rec", "op": "start"}) == {"cmd": "rec", "type": "rec", "op": "start"}
+    assert "seconds" not in rec.validate_cmd({"cmd": "rec", "op": "stop", "seconds": 5})
+    for bad in (dict(seconds=0), dict(seconds=-3), dict(seconds=True), dict(seconds="60"), dict(seconds=rec.TAKE_MAX_S + 1),
+                dict(seconds=float("nan")), dict(credits="one line"), dict(credits=["x"] * (rec.CREDIT_LINES_MAX + 1))):
+        with pytest.raises(ValueError):
+            rec.validate_cmd(dict({"cmd": "rec", "op": "start"}, **bad))
+
+
+def test_a_timed_take_stops_by_itself_and_its_credits_lie_beside_the_file(tmp_path):
+    r, clock, _ = make(tmp_path)
+    r.command({"cmd": "rec", "op": "start", "seconds": 2, "credits": ["Theme: \"Human Evolution\"", "Gibbon skull. CC0", "Made with EntheoLoom."]})
+    assert r.active
+    name = r.rec.name
+    run_frames(r, clock, 1.5)
+    assert r.active
+    run_frames(r, clock, 1.0)
+    assert not r.active
+    wait_idle(r)
+    text = (tmp_path / "recordings" / (Path(name).stem + ".credits.txt")).read_text(encoding="utf-8")
+    assert text == "Theme: \"Human Evolution\"\nGibbon skull. CC0\nMade with EntheoLoom.\n"
+    assert [x["name"] for x in rec.list_recordings(tmp_path / "recordings")] == [name]        # the text file is not a recording
+    r.command({"cmd": "rec", "op": "start"})                         # a plain take: no length, no credits file
+    plain = r.rec.name
+    run_frames(r, clock, 3.0)
+    assert r.active
+    r.command({"cmd": "rec", "op": "stop"})
+    wait_idle(r)
+    assert not (tmp_path / "recordings" / (Path(plain).stem + ".credits.txt")).exists()
+    r.close()

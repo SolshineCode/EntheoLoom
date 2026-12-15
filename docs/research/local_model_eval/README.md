@@ -53,6 +53,27 @@ what it is asked. They do not measure taste.
   scratch folder beside two checkouts), `ctxbench.py` got the `next` argument for the last row, and `vlbench.py`
   takes the folder of stills as an argument.
 
+## Planning a theme show (`themebench.py`, 2026-12-15)
+
+`tools/eval/themebench.py` asks for a storyboard on three themes over one made-up library (30 clips and 15 3D models
+that exist only as names and tags in the script; what is on each theme was decided by hand before the first run).
+Three planners: the rules alone, the model picking the theme's words from lists (the way Stage uses it), and the
+model writing a whole storyboard as JSON unaided (Stage never does that). Model: LFM3-VL 2B Q4_K_M, processor only,
+4 threads.
+
+| log | planner design | Human Evolution | Deep Ocean | Desert caravan at dusk |
+|---|---|---|---|---|
+| both | rules alone | 9 of 9 on theme, story order right | 6 of 7 | 1 of 1 |
+| `themebench_first_design.log` | picks replace the data's words; the first 40 words by alphabet | 5 of 7, order half right | 3 of 6 | 3 of 6 |
+| `themebench.log` | picks add to the data's words at half weight; 120 words in pages of 30; a yes/no question for each pick | 9 of 10, order right | 7 of 8 | 3 of 6 |
+| both | unaided JSON storyboard | 5 of 8 | 5 of 7 | 5 of 9 |
+
+- The unaided storyboards passed Stage's plan check 3 times of 3 in both runs and used no 3D model in any chapter.
+- In `themebench.log` the model picked 6 words for every theme (they are in the log), never answered "none of
+  these", and confirmed all 18 when asked yes or no.
+- One run for each design. A test suite ran beside part of the second run, so its times are rough.
+- `stage/DESIGN.md` "Theme show" has the reading of these numbers.
+
 ## Running them again
 
 From the repository folder, with Ollama running and the models pulled (the repository ships no model, and these
@@ -64,6 +85,8 @@ python tools/eval/djwide.py hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M
 python tools/eval/ctxbench.py b local hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M
 python tools/eval/ctxbench.py b local next hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M
 python tools/eval/wording.py "Choose the idea whose energy is closest to the energy of the music."
+python tools/eval/themebench.py hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M
+python tools/eval/themebench.py --rules-only
 ```
 
 They open no window, no microphone and no camera, and ask only the Ollama server on this computer (and Claude Code,

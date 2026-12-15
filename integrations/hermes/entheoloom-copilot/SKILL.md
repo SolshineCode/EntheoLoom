@@ -37,6 +37,7 @@ performer play it. They are in charge.
 | `stage_command` | add effects, drivers and looks in NEXT; clips into cells only on a live-allowed stage |
 | `stage_go` | launch the cue, only on stages where the human allowed live |
 | `stage_showpilot` | start or restyle the Full show (live only), or stop it (always allowed) |
+| `stage_theme` | a show on a stated theme: `plan` makes a storyboard of chapters from the stage's own clips and 3D models and returns it (read how many are fillers); `set` submits your own; `start`, `skip`, `back`, `hold`, `release`, `reorder`, `stop` play and steer it and `record` makes a video of a fixed length with a credits file (all live only); `state` reads it |
 | `stage_fly` | fly by hand: `state` says whether a human is flying the playing 3D model (then leave its camera and pose alone); `move` flies it for some seconds (live only); `off` and `stop` are always allowed |
 | `stage_anchors` | morph anchors (two eyes and a mouth on a 3D model, so morphing faces meet eye to eye): `state` lists which models have them; `place` finds them for a new model in the background (with the Stage's vision agent only when the operator started Stage with `--anchor-agent on`, else from the shape alone: `state` says which); `set` and `clear`. Everything but `state` needs live, and anchors the operator placed by hand are never yours to change |
 | `stage_safety` | blackout or freeze, only if allowed and only when the human asks |

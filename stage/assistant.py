@@ -35,6 +35,7 @@ from . import params as _pm
 from . import assistant_backends as _be
 from . import assistant_context as _ctx
 from . import showpilot as _sp
+from . import themedesk as _td
 from . import copilot as _cp
 
 # ------------------------------------------------------------------ limits
@@ -147,6 +148,9 @@ COMMANDS = {
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
     "anchors": _e("edit", "a 3D model's three morph anchors", "model op", "points", allow=False,
                   why="anchors are placed in the model's Anchors sheet or by an agent's stage_anchors tool"),
+    "theme": _e("transport", "a show on a stated theme; RULE: only when asked. op plan (theme, chapters 3-8) makes the storyboard, "
+                "then start; also stop skip hold reorder record (seconds)", "op", "theme chapters chapter_bars planner by on order seconds",
+                adjust=False),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
@@ -222,6 +226,8 @@ def next_refusal(c):
     name = c.get("cmd")
     if name in CUE_CMDS:
         return ""
+    if name == "theme" and c.get("op") in ("plan", "set"):
+        return ""                                 # a storyboard is only a plan: nothing is shown until someone starts it
     if touches_comp(c):
         return "comp controls are always live"
     if name in _LIVE_EDITS:
@@ -764,6 +770,13 @@ def _field_check(cmd, key, v):
     if cmd == "showpilot":
         try:
             return _sp.clean_field(key, v)
+        except ValueError as ex:
+            raise _Bad(str(ex)) from None
+    if cmd == "theme":
+        if key == "op" and v == "set":
+            raise _Bad("theme: a whole storyboard is set in the Theme sheet or with an agent's stage_theme tool")
+        try:
+            return _td.clean_field(key, v)
         except ValueError as ex:
             raise _Bad(str(ex)) from None
     if cmd in ("look_apply", "preset_apply"):
