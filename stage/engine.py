@@ -1025,7 +1025,7 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
-                                      "cruise", "orbit", "fly_glide", "reach", "along"):
+                                      "cruise", "orbit", "fly_glide", "reach", "along", "skin_gain", "skin_floor"):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)

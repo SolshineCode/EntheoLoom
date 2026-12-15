@@ -303,7 +303,8 @@ case letters, digits, `-` and `_`.
      star), xray (see-through), echo (shells flying outward, one per beat), glow (bloom on lines and rim),
      iridescence (oil-on-water colours), scan (depth bands moving toward you).
    - **Skin:** skin (how much the skin covers the colour), mapping (0 box, 1 sphere, 2 cylinder, 3 the file's own
-     texture layout), skin scale (repeats), skin scroll (slides it along).
+     texture layout), skin scale (repeats), skin scroll (slides it along), skin gain (the skin's brightness, 1 as
+     it is), skin floor (the surface is never darker than this share of the model's own colour).
    - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
      Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
      fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
@@ -337,6 +338,14 @@ case letters, digits, `-` and `_`.
 4. **Skin it.** In the Clip panel's **Skin** row, drag a loop from the Library onto the row, or tap a loop in the
    Library and press **Use the tapped loop**. The loop plays on the model's surface, one loop per its own length in
    beats. **Clear** takes it off. Like any clip setting, a skin on a playing clip waits in NEXT until GO.
+
+   **When a skin leaves the model too dark** (a loop of thin lines on black, or any dark loop on the walls of a
+   fly-through, where you are inside and little light reaches): turn **skin floor** up first (0.5 keeps the shapes
+   in half their own colour wherever the loop is black), then **skin gain** (2 doubles the loop's brightness),
+   then **edges** and **glow** for lit outlines. In a fly-through, less **fog** shows more of what is ahead, and
+   **skin** under 1 lets the model's colours through everywhere. A busy bright loop that washes the shapes out
+   wants the opposite: **skin** down to 0.6, **edges** up. **mapping** 0 (box) suits flat walls and stairs; 2
+   (cylinder) suits round tunnels and caves, and stretches on flat faces seen end on.
 
 5. **Fly through it.** A model made as a tileable segment (a street, a tunnel, a shaft whose two ends match) can be
    flown through. Run `python tools/make_demo_models.py library/models` to write three: `city_street`, `tunnel_ribs`

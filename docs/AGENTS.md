@@ -212,6 +212,8 @@ you switch it on in Setup. An agent cannot switch it off.
 the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto
 the model in a cell (no `clip_id` takes it off). It follows the same rules as any clip edit: in NEXT on a playing
 clip, live only with the live grant on one that is not playing.
+If the skin leaves the model dark (`stage_look` shows shapes lost in black), set `skin_floor` 0.5 and `skin_gain` up
+to 2 before trying another loop; `edges` and `glow` add lit outlines.
 
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and

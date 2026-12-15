@@ -2064,6 +2064,8 @@ uniform sampler2D tex_pic;                    // the model's own base colour pic
 uniform int has_tex;                          // 1 when the model has one (it replaces the flat colour where v_tx is 1)
 uniform float skin_amt;                       // the `skin` control, 0 when there is no skin to show
 uniform float skin_frame, skin_shift, u_skin_scale;
+uniform float u_skin_floor;                   // the `skin_floor` control: never darker than this share of its own colour
+uniform float u_skin_gain;                    // the `skin_gain` control: the skin's brightness (1 as it is)
 uniform int skin_fmt, skin_map, skin_alpha;   // skin_alpha 0: opaque, 1: straight alpha, 2: premultiplied
 uniform int fly;                              // 1: a fly-through: the sphere and cylinder wrap about the way it flies
 uniform float fly_y0, fly_ylen;               // where a repeat starts along it, and its length
@@ -2129,8 +2131,11 @@ void main() {
     c = mix(c, own, u_own_colors);
     if (skin_amt > 0.0) {
         vec4 sk = skin_colour(v_obj, wn);
+        sk.rgb *= u_skin_gain;
+        vec3 under = c * u_skin_floor;
         if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
         else c = mix(c, sk.rgb, skin_amt * (skin_alpha == 1 ? sk.a : 1.0));
+        c = max(c, under);
     }
     vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
     float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);

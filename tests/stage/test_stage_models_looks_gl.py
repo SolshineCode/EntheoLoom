@@ -276,6 +276,48 @@ def test_a_skin_colours_the_model_from_the_clip(env):
     assert np.array_equal(lit(img), lit(plain)) or abs(lit(img).mean() - lit(plain).mean()) < 0.02
 
 
+def test_skin_gain_comes_last_and_is_1_until_turned():
+    names = [p.name for p in fx.MODEL["params"]]
+    assert names[-2:] == ["skin_gain", "skin_floor"]               # the bank is append-only
+    by = {q.name: q for q in fx.MODEL["params"]}
+    assert (by["skin_gain"].lo, by["skin_gain"].hi, by["skin_gain"].default) == (0, 4, 1.0)
+    assert (by["skin_floor"].lo, by["skin_floor"].hi, by["skin_floor"].default) == (0, 1, 0.0)
+
+
+def test_skin_gain_brightens_a_dark_skin_and_1_changes_nothing(env):
+    sk = dict(clip_id="green", frame=0.0)
+    base = settle(env, look(env, wrap=sk))
+    assert np.array_equal(shot(env, look(env, wrap=sk, skin_gain=1.0)), base)
+    m = lit(base)
+    up = shot(env, look(env, wrap=sk, skin_gain=2.0))
+    down = shot(env, look(env, wrap=sk, skin_gain=0.5))
+    assert up[m][:, 1].mean() > base[m][:, 1].mean() * 1.25 and down[m][:, 1].mean() < base[m][:, 1].mean() * 0.8
+    plain = shot(env, look(env))
+    assert np.array_equal(shot(env, look(env, skin_gain=3.0)), plain)          # no skin: nothing to brighten
+    for bad in (float("nan"), float("inf"), -5.0, 1e9):
+        img = shot(env, look(env, wrap=sk, skin_gain=bad))                     # never a crash, never not-a-number
+        assert np.isfinite(img).all()
+
+
+def test_skin_floor_keeps_the_models_own_colour_under_a_dark_skin(env):
+    sk = dict(clip_id="green", frame=0.0)
+    kw = dict(hue=0.0, saturation=1.0)                             # a red model
+    base = settle(env, look(env, wrap=sk, **kw))
+    assert np.array_equal(shot(env, look(env, wrap=sk, skin_floor=0.0, **kw)), base)
+    m = lit(base)
+    black = shot(env, look(env, wrap=sk, skin_gain=0.0, **kw))     # a skin with nothing in it: the surface goes black
+    assert black[m][:, :3].max() < 0.02
+    kept = shot(env, look(env, wrap=sk, skin_gain=0.0, skin_floor=0.5, **kw))
+    plain = shot(env, look(env, **kw))
+    r = kept[m][:, 0].mean() / plain[m][:, 0].mean()
+    assert 0.35 < r < 0.65, r                                      # half its own colour, lit as ever
+    full = shot(env, look(env, wrap=sk, skin_floor=1.0, **kw))     # a bright skin is not dimmed: the floor only lifts
+    assert (full[m][:, 1] >= base[m][:, 1] - 0.01).all()
+    assert np.array_equal(shot(env, look(env, skin_floor=1.0, **kw)), plain)   # no skin: nothing to do
+    for bad in (float("nan"), float("inf"), -5.0, 1e9):
+        assert np.isfinite(shot(env, look(env, wrap=sk, skin_floor=bad, **kw))).all()
+
+
 def test_the_skin_is_lit_like_the_surface(env):
     img = settle(env, look(env, wrap=dict(clip_id="green", frame=0.0)))
     g = img[lit(img)][:, 1]

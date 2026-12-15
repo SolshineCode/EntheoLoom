@@ -1984,6 +1984,11 @@ ready yet draws the plain model.
 - `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
   (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
 - `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.
+- `skin_gain` (0..4, 1) multiplies the skin's colour before it is mixed and lit; `skin_floor` (0..1, 0) then keeps the
+  result at least that share of the colour the surface had without the skin (`max`, so it only lifts). Both were added
+  on 2026-12-14 (appended to the bank) after the fly-through worlds were tried under a dark loop, a bright busy one and
+  a high-contrast one: a loop of lines on black left the walls black with only their emissive details showing, and no
+  gain can brighten black, hence the floor. Emissive parts ignore the skin altogether, so a world keeps its lights.
 
 
 ### Fly-through (2026-12-13)

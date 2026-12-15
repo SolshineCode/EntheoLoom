@@ -116,7 +116,7 @@ def psy_cavern():
         "grotto at 0.76 on its left. An original design, made for EntheoLoom."])
     rows = [[(wall(2 * pi * j / m, ss(i))[0], L * i / n, wall(2 * pi * j / m, ss(i))[2]) for j in range(m)] for i in range(n + 1)]
     sc.part("rock", "sheet([" + ", ".join(pts(r) for r in rows) + "], t=0.12, closed=true)",
-            mat("rock", (0.20, 0.10, 0.28), roughness=0.9))
+            mat("rock", (0.40, 0.22, 0.55), roughness=0.9))
 
     def vein(a0, w, wob, c):
         out = []
@@ -218,7 +218,7 @@ def psy_cavern():
     sc.inst("mushroom_stems", "revolve([(0.11, -0.5), (0.07, 0.0), (0.05, 0.5)], segs=8)", mat("stem", (0.85, 0.8, 0.95), (0.3, 0.25, 0.5), 1.0),
             stems, note="the mushroom grotto in the right wall")
     sc.inst("mushroom_caps", "revolve([(0.0, 0.26), (0.2, 0.22), (0.4, 0.1), (0.5, -0.04), (0.44, -0.07), (0.0, 0.0)], segs=14)",
-            mat("cap", (1.0, 0.35, 0.15), (0.9, 0.2, 0.05), 1.6), caps)
+            mat("cap", (1.0, 0.38, 0.2), roughness=0.5), caps)
     sc.inst("mushroom_gills", "torus(0.33, 0.035, segs=14)", mat("gill", (0.2, 1.0, 0.7), (0.1, 1.0, 0.6)),
             [((p[0], p[1], p[2]), r, s) for p, r, s in gills])
     pool = wall(-0.95, 14.6, 0.0)
@@ -318,7 +318,7 @@ def stair_city():
         c = place(0.0, L / 2, -T / 2)
         size = (2 * HALF, L, T) if k % 2 == 0 else (T, L, 2 * HALF)
         sc.part(name, f"box({f(size[0])}, {f(size[1])}, {f(size[2])}, at={pt(c)})",
-                mat("slab_" + name, ((0.10, 0.09, 0.16), (0.08, 0.11, 0.16))[k % 2], roughness=0.85))
+                mat("slab_" + name, ((0.26, 0.22, 0.42), (0.18, 0.30, 0.42))[k % 2], roughness=0.85))
     kit = Kit(sc)
     kit.proto("stone_violet", "box(1, 1, 1)", mat("stone_violet", (0.34, 0.24, 0.5), roughness=0.7))
     kit.proto("stone_teal", "box(1, 1, 1)", mat("stone_teal", (0.16, 0.38, 0.42), roughness=0.7))
@@ -425,7 +425,7 @@ def stair_well():
         c = (0.0, -HALF - T / 2) if k == 0 else (HALF + T / 2, 0.0) if k == 1 else (0.0, HALF + T / 2) if k == 2 else (-HALF - T / 2, 0.0)
         size = (2 * HALF, T, L) if k % 2 == 0 else (T, 2 * HALF, L)
         sc.part(name, f"box({f(size[0])}, {f(size[1])}, {f(size[2])}, at={pt((c[0], c[1], L / 2))})",
-                mat("well_" + name, ((0.11, 0.09, 0.17), (0.08, 0.12, 0.17))[k % 2], roughness=0.85))
+                mat("well_" + name, ((0.28, 0.22, 0.44), (0.18, 0.30, 0.44))[k % 2], roughness=0.85))
     kit = Kit(sc)
     for nm, col in (("stone_a", (0.36, 0.26, 0.52)), ("stone_b", (0.17, 0.40, 0.44))):
         kit.proto(nm, "box(1, 1, 1)", mat(nm, col, roughness=0.7))
@@ -522,7 +522,7 @@ def glow_burrow():
         "An original design, made for EntheoLoom."])
     rows = [[(wall(2 * pi * j / m, ss(i))[0], L * i / n, wall(2 * pi * j / m, ss(i))[2]) for j in range(m)] for i in range(n + 1)]
     sc.part("flesh", "sheet([" + ", ".join(pts(r) for r in rows) + "], t=0.12, closed=true)",
-            mat("flesh", (0.26, 0.08, 0.2), roughness=0.85))
+            mat("flesh", (0.55, 0.18, 0.42), roughness=0.85))
     # strands along the folds' ridges
     for name, a0, col in (("strand_gold", 0.31, (1.0, 0.75, 0.2)), ("strand_mint", 0.31 + 2 * pi / 5 * 2, (0.3, 1.0, 0.7)),
                           ("strand_pink", 0.31 + 2 * pi / 5 * 4, (1.0, 0.3, 0.75))):
@@ -534,7 +534,7 @@ def glow_burrow():
     kit = Kit(sc)
     kit.proto("web", "cyl(0.5, 1, segs=6)", mat("web", (0.7, 0.9, 1.0), (0.5, 0.8, 1.0), 2.0))
     kit.proto("pod", "revolve([(0.0, -0.5), (0.22, -0.3), (0.3, 0.0), (0.2, 0.32), (0.06, 0.5), (0.0, 0.52)], segs=10)",
-              mat("pod", (0.9, 0.5, 0.15), (0.8, 0.35, 0.05), 1.5))
+              mat("pod", (1.0, 0.55, 0.2), roughness=0.5))
     kit.proto("eye_ring", "torus(0.3, 0.05, segs=16)", mat("eye_ring", (0.3, 1.0, 0.6), (0.2, 1.0, 0.5), 2.5))
     kit.proto("eye_ball", "sphere(0.2, segs=10)", mat("eye_ball", (0.95, 0.95, 1.0), (0.8, 0.8, 1.0), 1.5))
     kit.proto("eye_pupil", "sphere(0.09, segs=8)", mat("eye_pupil", (0.5, 0.1, 0.9), (0.5, 0.05, 1.0), 3.0))

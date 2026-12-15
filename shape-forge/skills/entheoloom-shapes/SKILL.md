@@ -108,6 +108,10 @@ is not what the design writes).
   stops short of walls by itself. Say in the scene's first comment where things are along the segment: the flight
   goes towards -y, so the control **along** is 0.5 - y / period (0.5 + z / period up a shaft).
 - **Stay light**: under 80,000 triangles (a test), since several repeats are drawn in every frame.
+- **Any loop may be wrapped on it**, so do not count on one skin. Give walls and floors a mid-bright colour of their
+  own (0.2 to 0.55, not near black): the VJ's **skin floor** keeps a share of it under a dark loop. Keep the big
+  surfaces plain (lit, they take the skin) and make only the small accents emissive (they ignore the skin and stay
+  lit): a large emissive face is a flat blob when the camera comes close.
 - Designs must be your own: do not copy a print, a building or another artist's scene.
 
 ## Museum scans (Smithsonian Open Access, CC0)

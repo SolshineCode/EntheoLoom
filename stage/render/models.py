@@ -278,6 +278,16 @@ FLY_LOOKAHEAD = 0.75        # seconds of flight ahead in which the way out of th
 FLY_ROOM_IN, FLY_ROOM_OUT = 0.5, 1.2       # seconds the camera takes to give way to a wall coming, and to go back out
 
 
+def skin_gain(v, hi=4.0, neutral=1.0):
+    """The `skin_gain` control as the shader takes it: 0..4, and 1 (no change) for anything that is not a number.
+    `skin_floor` goes through it too, as 0..1 with 0 for no change."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return neutral
+    return min(max(v, 0.0), hi) if math.isfinite(v) else neutral
+
+
 def fly_room(space, section, axis, lanes, reach, at, ahead, period, state, dt):
     """How much of its way out of the corridor the fly camera may go: the share 0..1 to multiply both lanes by, so that
     it stops in open space, a cell short of the nearest wall (meshes.reachable on the model's `space`, from
@@ -913,6 +923,8 @@ class Models:
             self._uni(prog, "skin_alpha", int(skin["alpha"]))
             self._uni(prog, "skin_shift", float(skin["shift"]))
             self._uni(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
+            self._uni(prog, "u_skin_gain", skin_gain(vals.get("skin_gain", 1.0)))
+            self._uni(prog, "u_skin_floor", skin_gain(vals.get("skin_floor", 0.0), 1.0, 0.0))
             skin["handle"].bind(SKIN_UNIT)
         tex = e.get("tex")
         self._uni(prog, "has_tex", 1 if tex is not None else 0)
@@ -1006,6 +1018,8 @@ class Models:
             self._uni(prog, "skin_alpha", int(skin["alpha"]))
             self._uni(prog, "skin_shift", float(skin["shift"]))
             self._uni(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
+            self._uni(prog, "u_skin_gain", skin_gain(vals.get("skin_gain", 1.0)))
+            self._uni(prog, "u_skin_floor", skin_gain(vals.get("skin_floor", 0.0), 1.0, 0.0))
             skin["handle"].bind(SKIN_UNIT)
         return amt
 

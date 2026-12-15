@@ -350,7 +350,13 @@ MODEL = dict(label="3D model", params=(
     # corridor, more takes the camera out of it, into a side chamber or close along a far wall; it stops a little
     # short of any surface in the way (meshes.occupancy), and gives way to one that comes up as it flies. `along` moves the camera that fraction of a segment further on, on
     # top of the distance flown: with `fly_speed` 0 it is the place in the segment, to stop at a detail (it wraps).
-    _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True)))
+    _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True),
+    # `skin_gain` (appended last; 1 changes nothing): the skin's brightness before it is lit. A dark loop on the walls of
+    # a fly-through leaves them near black; turn this up (and `edges`, `glow`) rather than choosing another loop.
+    _p("skin_gain", 0, 4, 1.0),
+    # `skin_floor` (0 changes nothing): the surface is never darker than this share of the model's own colour, so the
+    # black parts of a loop leave the shapes in their colours instead of holes. It only lifts: a bright skin is as it was.
+    _p("skin_floor", 0, 1, 0.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

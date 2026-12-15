@@ -176,7 +176,7 @@ def glide_run(targets, fps=60.0, glide=0.5, state=None):
 
 def test_the_flight_controls_exist_and_come_last():
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-10:-3] == ["close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit"]     # (three fly-through ones came after)
+    assert names[-12:-5] == ["close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit"]     # (three fly-through ones came after)
     assert (by_name()["orbit"].lo, by_name()["orbit"].hi, by_name()["orbit"].default, by_name()["orbit"].wrap) == (-1.0, 1.0, 0.0, True)
     by = {p.name: p for p in fx.MODEL["params"]}
     assert (by["glide"].lo, by["glide"].hi) == (0.0, 1.0) and 0.2 <= by["glide"].default <= 0.6
