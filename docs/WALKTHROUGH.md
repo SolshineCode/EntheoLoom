@@ -381,6 +381,11 @@ numpy, pytest and Pillow.
 - The agent skill `shape-forge/skills/entheoloom-shapes/SKILL.md` teaches Claude Code or Hermes the whole workflow:
   copy it into the agent's skills folder, and add Sculta's MCP server (`node shape-forge/node_modules/sculta-3d/bin/sculta-mcp.mjs`).
 
+**Onto the real object.** If the model is a model of a real thing in the room (a box, a cast, a print), Stage can
+draw it from where the projector stands, so its picture lands on the thing itself. The switch is **Stand at the
+projector** in the Clip panel; it needs the object calibrated first. See [Mapping a 3D object](MAPPING_AN_OBJECT.md).
+This has been tested against a simulated projector only.
+
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
@@ -491,6 +496,11 @@ each one you can set a name, the display it goes to, full screen or a window, an
 side** has **Span the picture**, which spreads one wide picture over two or three projectors with a blended overlap.
 Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
 the main output only. It has no control for picking another output.
+
+**An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
+you tap points on the model and walk a crosshair onto the same points of the object. Six points are the least, ten
+are better. The steps, the numbers to look for and what to do when it goes wrong are in
+[Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
 
 ## 17. Recording
 

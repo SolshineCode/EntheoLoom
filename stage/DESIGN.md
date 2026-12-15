@@ -2112,3 +2112,46 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
     in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
+
+### A model on its real object: object calibration (2026-12-14)
+
+**Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel
+mock. Nothing has been run on a real projector yet: the lens model, the accuracy numbers and the stripe scan are
+untested there.
+
+- **The maths, `stage/mapping/pose.py` (pure numpy).** A calibration is a 3 x 4 matrix P from the model's normalised
+  space to projector pixels of the output's size (origin top left, y down), `P = K [R | t]`. Three fits: *free*
+  (DLT, 11 unknowns, 6 or more points off one plane), *lens* (9 unknowns: one focal length, cx, cy, rotation,
+  translation; Levenberg-Marquardt with a numeric Jacobian), *pose* (6 unknowns with a saved lens, 4 or more points,
+  may be coplanar). `solve` picks: the saved lens while its fit is within 1.5 x a fresh lens fit plus 0.25 px, else a
+  new lens, else the free fit when its leave-one-out error is under half the lens fit's (keystone is on). The gating
+  number is the leave-one-out error, never the RMS.
+- **What a fit says about itself.** `lens_sure` (the lens is kept for later objects only when the points' depth
+  share is at least 0.2 and the focal length's standard error at most 15 %); "this face can be read two ways" (a
+  flat point set is refined from its mirrored reading too; the lower error wins and a near tie warns);
+  "keystone seems to be on"; "the lens seems to have changed"; a point behind the projector is refused.
+- **The camera, `stage/render/models.py`.** `pose_view(p, size, points)` turns P into `mv` (GL axes) and `proj`
+  (off-centre, from K), near and far from the model's probe points. `Models.draw(..., pose=)` draws with it and
+  ignores speed, tilt, wobble, size, turn, roll, the flights and scenes for that draw; the compositor ignores the
+  clip's x, y, scale, rotate and dive zoom. Read back: a rendered vertex lands within 0.25 px of P's pixel.
+- **The venue data, `stage/mapping/objects.py`.** Per output in `mapping.json`: `objects` (model id -> points, p,
+  lens, fit, loo, rms, size, when, stamp) and `lens`. Version stays 1; old files load. They live in the surface
+  set's `extra`, so `accept`, `remove` and `lens_clear` are each one step of the Mapping view's undo.
+- **The command `objcal`:** `begin`, `point_add`, `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`,
+  `accept`, `cancel`, `remove`, `lens_clear`. A session is runtime state. Solving runs on the engine's worker;
+  `accept` finishes when the answer arrives. A session ends when its output is removed.
+- **The crosshair aid** (`output_pass`): window only, never in the program picture, preview or a recording; at most
+  190 / 255 bright over an 85 % black backdrop; hollow dots where the fit puts the unused landmarks.
+- **The control.** `projector` is the last control of the `effects.MODEL` bank (append-only). `Transport` adds the
+  pose to the draw when it is on and a pose exists; otherwise the model is drawn as usual with a note.
+- **Exactness.** The pose is exact on the unmapped path or with one full-frame surface, one output window, and the
+  calibration's aspect. Otherwise the live packet says `exact: false` with the reason.
+- **Routes.** `GET /api/model_points?model=` (up to 4,000 points with normals, landmarks first: sharp corners, the
+  box extremes, and any a file names in `extras.stage_landmarks`); `GET /api/objscan`, `/api/objscan/photo.jpg`,
+  `/api/objscan/lookup?x=&y=` (a stripe scan made by `tools/room_scan.py points`, read from `<state>/objscan`).
+  `GET /api/mapping` carries the session in full (`objcal`); the live packet `mapping.objects` a small copy and
+  the saved poses.
+- **Agents.** The assistant sees an `OBJECTS` line and may set `projector`; `objcal` is refused for it. Over MCP
+  `objcal` needs the per-stage `mapping` grant; `surf` stays refused with every grant.
+- **Not done.** Lens distortion, more than one projector on one object, a pose together with mapping surfaces,
+  running the stripe scan inside a live Stage, and the silhouette check after a bump (phase 13 of the plan).
