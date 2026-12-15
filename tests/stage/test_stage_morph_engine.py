@@ -308,3 +308,16 @@ def test_the_perception_kinds_ride_the_same_path(env, models, kind, mode):
     mid = [ds[0]["morph"] for ds in seen if ds[0].get("morph") and ds[0]["morph"].get("pos") is not None]
     assert len(mid) > 20 and all(m["mode"] == mode and m["models"] == ["model:cube", "model:ring_2"] for m in mid)
     assert errors(env) == []
+
+
+def test_the_full_show_gives_pivot_and_nest_at_least_eight_beats():
+    """DESIGN.md "Perception morphs": shorter, the pivot and the nest come near the flash rule. The styles' own lengths
+    (4 beats in flow, 2 at a peak) stay for the other kinds."""
+    from stage import showpilot as sp
+    assert sp.MORPH_MIN_BEATS == 8 and set(sp.MORPH_SLOW) == {"pivot3d", "nest3d"}
+    for style, (kinds, beats) in sp.MORPH_TRANSITION.items():
+        for n in range(3 * len(kinds)):
+            tr = sp.morph_transition(style, n)
+            assert tr["kind"] == kinds[n % len(kinds)]
+            assert tr["beats"] == (max(beats, 8) if tr["kind"] in ("pivot3d", "nest3d") else beats), (style, tr)
+    assert {sp.morph_transition("peak", n)["kind"] for n in range(10)} >= {"pivot3d", "nest3d"}     # they are still used

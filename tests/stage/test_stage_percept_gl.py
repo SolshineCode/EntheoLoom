@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 moderngl = pytest.importorskip("moderngl")
 
 from stage.render import percepts  # noqa: E402
-from test_stage_morph_gl import H, W, _flashes, ctx, env, flat, lit, mdraw, shot, tr  # noqa: E402,F401
+from test_stage_morph_gl import H, W, _flashes, ctx, env, flat, lit, mdraw, ready, shot, tr  # noqa: E402,F401
 
 MODES = (4, 5, 6, 7, 8)
 
@@ -192,3 +192,57 @@ def test_smoke_is_the_same_matter_all_the_way(env):
     calm = shot(env, mdraw("model:pillar", tr(0.5, mode=8), morph_fluid=0.0))
     wild = shot(env, mdraw("model:pillar", tr(0.5, mode=8), morph_fluid=1.0))
     assert diff(calm, wild) > 0.004
+
+
+# ---------------------------------------------------------------- graphics memory
+def test_the_smoke_grid_is_made_from_at_most_1280_by_720():
+    assert percepts.smoke_grid((1280, 720)) == (1280 // percepts.SMOKE_DIV, 720 // percepts.SMOKE_DIV)
+    assert percepts.smoke_grid((3840, 2160)) == percepts.smoke_grid((1280, 720))       # no more points at 4K
+    assert percepts.smoke_grid((192, 108)) == (192 // percepts.SMOKE_DIV, 108 // percepts.SMOKE_DIV)
+    assert percepts.smoke_grid((2, 2)) == (1, 1)
+
+
+def test_the_render_targets_of_a_morph_are_let_go_a_few_seconds_after_the_last_one(env):
+    """They are 66 bytes a pixel (137 MB at 1080p): held only while a perception or fluid morph is drawn, and for
+    IDLE_S after, so two morphs in a row do not make them twice."""
+    loaded(env, "slab", "pillar")
+    ready(env, "slab", "pillar")                                          # (the fields too: a field morph has targets of its own)
+    mods = env["comp"]._models
+    shot(env, mdraw("model:pillar", tr(0.5, mode=8)))
+    shot(env, mdraw("model:pillar", tr(0.5, mode=0)))
+    held = mods.percepts.bytes()
+    assert held > 0 and mods.morphs.target_bytes() > 0
+    now = time.monotonic()
+    mods.tidy(now + 0.5 * percepts.IDLE_S)
+    assert mods.percepts.bytes() == held                                  # still warm
+    mods.tidy(now + percepts.IDLE_S + 1.0)
+    assert mods.percepts.bytes() == 0 and mods.morphs.target_bytes() == 0
+    a = shot(env, mdraw("model:pillar", tr(0.5, mode=8)))                 # and made again when the next one comes
+    assert lit(a).sum() > 40 and mods.percepts.bytes() == held
+    for _ in range(3):                                                    # a frame with no morph tidies by itself
+        shot(env, mdraw("model:slab"))
+    assert mods.percepts.bytes() == held                                  # (not yet: it was used a moment ago)
+
+
+def test_models_kept_ready_stop_at_a_byte_budget(env, monkeypatch):
+    """`morph_warm` may list a whole row of scans. Triangles are loaded ahead only until those kept ready take
+    WARM_BUDGET of video memory; the models a morph is drawing are always loaded."""
+    from stage.render import models as rm
+    mods = env["comp"]._models
+    loaded(env, "slab")
+    for name in ("model:pillar", "model:cube"):                           # (an earlier test may have loaded them)
+        e = mods._gpu.pop(name, None)
+        if e is not None:
+            mods._drop_gpu(e)
+    monkeypatch.setattr(rm, "WARM_BUDGET", 1)                             # the first one fills it
+    d = mdraw("model:slab", warm=["model:pillar", "model:cube"])
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 30.0 and mods._gpu.get("model:pillar", {}).get("vao") is None:
+        shot(env, d)
+        time.sleep(0.02)
+    for _ in range(20):
+        shot(env, d)
+        time.sleep(0.01)
+    assert mods._gpu.get("model:pillar", {}).get("vao") is not None and "model:cube" not in mods._gpu
+    img = shot(env, mdraw("model:cube", tr(0.5, "slab", "cube", mode=4)))   # asked for by a morph: loaded all the same
+    assert lit(img).sum() > 40

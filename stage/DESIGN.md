@@ -2662,3 +2662,24 @@ appended to the bank: `morph_fluid` (how fluid, both) and `morph_chrome` (a mirr
   the model picture has no half-covered places (coverage is on or off), so thin haze under a tenth is left out.
   (2) Smoke points come from what the camera sees of each model. (3) Mercury's drops fly fixed arcs, they are not a
   simulation. (4) With `morph_snap` high the liquid moves in a third of the time; 0.3 to 0.5 reads better.
+
+### After review (2026-12-14): lengths, graphics memory, the projector pose
+
+- **The Full show never gives the pivot or the nest under 8 beats** (`showpilot.morph_transition`, `MORPH_SLOW`,
+  `MORPH_MIN_BEATS`). The flow and peak styles use 4 and 2 beats for the other kinds; at those lengths these two came
+  near the flash rule (the numbers above), so the pilot was contradicting this document.
+- **Render targets are let go.** A perception or fluid morph holds about 66 bytes a pixel of render targets (137 MB
+  at 1920 x 1080, 547 MB at 3840 x 2160), a field morph about 21. They were kept until the program ended. Now each
+  target set not drawn into for 4 seconds (`IDLE_S`) is released, and made again by the next morph (`Models.tidy`,
+  called once a frame by the compositor, so it also happens when no model is on screen). The fields stay: they take
+  seconds to build. The field morphs' targets are now counted in the video memory figure too.
+- **Triangles loaded ahead have a byte budget.** `morph_warm` can list a whole row of scans. They are loaded in the
+  list's order (the clip's own chain first), one at a time, until those kept ready take `WARM_BUDGET` (300 MB) of
+  video memory; the rest load when a morph draws them (which costs the short freeze the pre-loading was added to
+  avoid, but only past the budget). The models a morph is drawing are always loaded. The older limit on all models
+  (`GPU_BUDGET`, 1.2 GB, least recently used first) still applies on top.
+- **Smoke at large sizes.** The points are laid out on at most 1280 x 720 (`percepts.smoke_grid`): 204,000 of them
+  at any larger size, each covering its share of the picture.
+- **A morph ignores the projector pose.** A cell with `projector` on and a calibrated pose is drawn as the plain
+  object view while it is a morph (any mode): the morph's camera is the clip's own. So a morph on a mapped object
+  does not sit on the object; use a fade there.

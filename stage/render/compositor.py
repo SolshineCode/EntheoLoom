@@ -439,6 +439,7 @@ class Compositor:
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
         """Draw one frame of plan["layers"] into target (a framebuffer, or None for the screen)."""
+        self._models.tidy()                      # (the morphs' render targets, unused for a few seconds, are let go)
         p = plan if isinstance(plan, dict) else {}
         if not isinstance(plan, dict):
             self._skip("plan_not_dict")

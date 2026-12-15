@@ -22,6 +22,7 @@ as the see-through shells are), so the model look, the bloom and every effect wo
 
 At t 0 and t 1 the caller draws the plain model, and every picture here tends to exactly that model's picture."""
 import math
+import time
 from collections import OrderedDict
 
 import moderngl
@@ -31,6 +32,8 @@ from .. import morph as _morph
 from . import shaders as _sh
 
 TARGETS = 3
+IDLE_S = 4.0                     # render targets not drawn into for this long are let go (66 bytes a pixel each)
+SMOKE_MAX = (1280, 720)          # the smoke's points are laid out on at most this picture: no more of them at 4K
 JFA_DIV = 4                      # the outline distance is found at this fraction of the size
 JFA_STEPS = (64, 32, 16, 8, 4, 2, 1, 1)
 SWAY = 0.36                      # radians either way at the middle of a hollow flip (morph_flow 1)
@@ -463,6 +466,11 @@ void main() {
 }"""
 
 
+def smoke_grid(size):
+    """Points across and down for a picture of `size`: one every SMOKE_DIV pixels of at most SMOKE_MAX."""
+    return (max(min(int(size[0]), SMOKE_MAX[0]) // SMOKE_DIV, 1), max(min(int(size[1]), SMOKE_MAX[1]) // SMOKE_DIV, 1))
+
+
 def sway_of(vals, m):
     """The camera's sway round the object (yaw, pitch in radians) for a relief or a pivot: none on a form, most at the
     middle of a change, slow (one swing every 8 beats), as far as `morph_flow` says. Pure."""
@@ -506,12 +514,13 @@ class Percepts:
         t = self._tgts.get(size)
         if t is not None:
             self._tgts.move_to_end(size)
+            t["t_used"] = time.monotonic()
             return t
         while len(self._tgts) >= TARGETS:
             self._release_target(self._tgts.popitem(last=False)[1])
         ctx = self.ctx
         small = (max(size[0] // JFA_DIV, 1), max(size[1] // JFA_DIV, 1))
-        t = dict(size=size, small=small)
+        t = dict(size=size, small=small, t_used=time.monotonic())
 
         def tex(name, sz, comps, dtype, linear):
             x = ctx.texture(sz, comps, dtype=dtype)
@@ -534,7 +543,7 @@ class Percepts:
     @staticmethod
     def _release_target(t):
         for k, v in list(t.items()):
-            if k not in ("size", "small"):
+            if k not in ("size", "small", "t_used"):
                 v.release()
 
     @staticmethod
@@ -542,6 +551,12 @@ class Percepts:
         u = prog.get(name, None)
         if u is not None:
             u.value = value
+
+    def tidy(self, now=None):
+        """Let go of the render targets no morph has drawn into for IDLE_S (they are made again when one does)."""
+        now = time.monotonic() if now is None else now
+        for size in [s for s, t in self._tgts.items() if now - t["t_used"] > IDLE_S]:
+            self._release_target(self._tgts.pop(size))
 
     def bytes(self):
         return sum(t["size"][0] * t["size"][1] * (2 * (4 + 8 + 8) + 4 + 8 + 8 + 8) + t["small"][0] * t["small"][1] * 32
@@ -642,11 +657,11 @@ class Percepts:
         ctx = self.ctx
         prog, vao = progs["points"]
         self._view(prog, view, size, radius)
-        grid = (max(size[0] // SMOKE_DIV, 1), max(size[1] // SMOKE_DIV, 1))
+        grid = smoke_grid(size)
         self._set(prog, "grid", grid)
         self._set(prog, "t_", plan["mix"])
         self._set(prog, "fluid", u.get("m_fluid", 0.6))
-        self._set(prog, "px", 2.4 * SMOKE_DIV)
+        self._set(prog, "px", 2.4 * size[1] / float(grid[1]))        # a point covers its share of the picture, whatever the size
         for k in ("m_wave", "m_shiver", "m_time", "m_wph"):
             self._set(prog, k, u[k])
         for name, unit in (("s0", UNIT_SA), ("g0", UNIT_GA), ("s1", UNIT_SB), ("g1", UNIT_GB), ("n0", UNIT_HA), ("n1", UNIT_HB)):

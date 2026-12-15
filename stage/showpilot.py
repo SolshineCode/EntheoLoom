@@ -77,6 +77,18 @@ DROP_TRANSITION = dict(kind="cut", beats=0)                  # calm keeps its fa
 # takes in turn, and how long. Longer than the fades: the change is the picture. A drop still cuts.
 MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8), "flow": (("mercury3d", "hollow3d", "smoke3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
                     "peak": (("mercury3d", "evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
+MORPH_SLOW = ("pivot3d", "nest3d")   # these move a fine pattern or a turning solid: under MORPH_MIN_BEATS they come near the
+MORPH_MIN_BEATS = 8                  # flash rule (measured: DESIGN.md "Perception morphs"), so they never get fewer
+
+
+def morph_transition(style, n):
+    """The 3D morph the Full show uses for its `n`-th scene in `style`: the style's kinds in turn at the style's
+    length, but never under MORPH_MIN_BEATS for the kinds in MORPH_SLOW."""
+    kinds, beats = MORPH_TRANSITION[style]
+    kind = kinds[n % len(kinds)]
+    return dict(kind=kind, beats=max(beats, MORPH_MIN_BEATS) if kind in MORPH_SLOW else beats)
+
+
 WAIT_BONUS = 0.04              # a prepared column gains this much per scene since it was last shown (none is starved)
 REWIND_BEATS = 1.0             # the beat going back by at least this much is a new time line, not jitter
 SAME = 1e-6                    # a value this close to the one it wrote is still the pilot's
@@ -770,8 +782,7 @@ class ShowPilot:
         out += best["cmds"]
         tr = dict(DROP_TRANSITION if (drop and style != "calm") else TRANSITION[style])
         if tr["kind"] != "cut" and self._morphs_into(best["cells"]):   # a 3D model follows a 3D model: it re-forms into it
-            kinds, beats = MORPH_TRANSITION[style]
-            tr = dict(kind=kinds[self._scenes % len(kinds)], beats=beats)
+            tr = morph_transition(style, self._scenes)
         out.append(dict(cmd="go", unit="bar", transition=tr))
         self.shown(key)
         self._scenes += 1

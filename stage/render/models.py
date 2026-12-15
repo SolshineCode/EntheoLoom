@@ -30,6 +30,7 @@ from . import shaders as _sh
 
 RECHECK_S = 2.0
 KEEP = 24
+WARM_BUDGET = 300_000_000      # triangles loaded ahead for a morph (`warm`) stop at this much video memory
 GPU_BUDGET = 1_200_000_000     # ...and at most this much video memory of their shapes and pictures, on a 4 GB card
 FOV_Y = math.radians(35.0)
 DIST = 1.0 / math.sin(FOV_Y / 2.0)          # a sphere of radius 1 at this distance just fills the frame height
@@ -985,12 +986,22 @@ class Models:
         drawn where the real object is, whatever the target's resolution. The camera's own controls (the spin, `tilt`,
         `wobble`, `size`, `turn`, `roll`, close flight, the cruise) and `spread` then do nothing, and Pics.pose is set.
         A fly-through and a scene do not use it, and a pose the model cannot be drawn with falls back to the plain
-        draw: each says so in `notes` (listed with the issues)."""
+        draw: each says so in `notes` (listed with the issues). A morph does not use it either (it is drawn from
+        the clip's own camera: DESIGN.md "After review").
+
+        `warm` models' triangles are loaded one at a time and only until they take WARM_BUDGET."""
         if warm:
             self.morphs.warm(warm)
-            for m in warm:                       # and their triangles: a transition ends on them, and loading a big
-                if isinstance(m, str) and m != cid:      # scan in the middle of a morph froze the picture (DESIGN.md)
+            held = 0                             # and their triangles: a transition ends on them, and loading a big
+            for m in warm:                       # scan in the middle of a morph froze the picture (DESIGN.md). In the
+                if isinstance(m, str) and m != cid:      # list's order, until those kept ready take WARM_BUDGET.
+                    if held >= WARM_BUDGET and m not in self._gpu:
+                        continue
                     self._entry(m)
+                    e = self._gpu.get(m) or {}
+                    held += e.get("buf_bytes", 0) + e.get("tex_bytes", 0)
+                    if e.get("state") not in ("ready", "failed"):
+                        break                    # its size is not known yet: one at a time, so the budget holds
         if morph is not None:
             pics = self._draw_morph(cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise)
             if pics is not None:
@@ -1457,9 +1468,14 @@ class Models:
         """Video memory of every loaded model: its shape and its picture."""
         return sum(e.get("buf_bytes", 0) + e.get("tex_bytes", 0) for e in self._gpu.values())
 
+    def tidy(self, now=None):
+        """Once a frame: let go of the morphs' render targets when no morph has used them for a few seconds."""
+        self.percepts.tidy(now)
+        self.morphs.tidy(now)
+
     def texture_bytes(self):
         """Video memory the models' own pictures take (counted in the compositor's `vram_bytes`)."""
-        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None) + self.morphs.bytes() + self.percepts.bytes()
+        return sum(e.get("tex_bytes", 0) for e in self._gpu.values() if e.get("tex") is not None) + self.morphs.bytes() + self.morphs.target_bytes() + self.percepts.bytes()
 
     @staticmethod
     def _release_target(t):

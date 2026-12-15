@@ -11,6 +11,7 @@ At most KEEP fields stay on the GPU (the one used longest ago is let go). A mode
 with something to say (an open scan drawn as a thin shell) in `notes`."""
 import math
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -25,6 +26,7 @@ RES = _sdf.RES
 KEEP = 10                       # fields kept on the GPU (about 4.4 MB each at 96 cubed)
 RECHECK_S = 2.0
 TARGETS = 6
+IDLE_S = 4.0                    # render targets not drawn into for this long are let go
 COARSE = 3                      # the first pass is this many times smaller each way
 UNIT_FA, UNIT_FB, UNIT_CA, UNIT_CB, UNIT_COARSE = 9, 10, 11, 12, 13      # 0-5 the compositor's, 6 skin, 7 bloom, 8 model picture
 SKIN_UNIT = 6
@@ -193,6 +195,7 @@ class Morphs:
         t = self._tgts.get(size)
         if t is not None:
             self._tgts.move_to_end(size)
+            t["t_used"] = time.monotonic()
             return t
         while len(self._tgts) >= TARGETS:
             self._release_target(self._tgts.popitem(last=False)[1])
@@ -207,7 +210,7 @@ class Morphs:
         for x in (surf, geo, aura, coarse):
             x.repeat_x = x.repeat_y = False
         t = self._tgts[size] = dict(surf=surf, geo=geo, aura=aura, fbo=ctx.framebuffer([surf, geo, aura]), coarse=coarse,
-                                    cfbo=ctx.framebuffer([coarse]), csize=csize)
+                                    cfbo=ctx.framebuffer([coarse]), csize=csize, t_used=time.monotonic())
         self.created["model_target"] += 6
         return t
 
@@ -286,6 +289,17 @@ class Morphs:
         return models.FOV_Y
 
     # ---------------------------------------------------------------- bookkeeping
+    def tidy(self, now=None):
+        """Let go of the render targets no morph has drawn into for IDLE_S (the fields stay: they take seconds to make)."""
+        now = time.monotonic() if now is None else now
+        for size in [s for s, t in self._tgts.items() if now - t["t_used"] > IDLE_S]:
+            self._release_target(self._tgts.pop(size))
+
+    def target_bytes(self):
+        """Video memory of the render targets held now (surface 4, geometry 8, lines 8 bytes a pixel, and the small first pass)."""
+        return sum(t["surf"].width * t["surf"].height * 20 + t["coarse"].width * t["coarse"].height * t["coarse"].components * 4
+                   for t in self._tgts.values())
+
     def bytes(self):
         """Video memory of the fields (counted with the models' pictures)."""
         return sum(e.get("bytes", 0) for e in self._fields.values())
