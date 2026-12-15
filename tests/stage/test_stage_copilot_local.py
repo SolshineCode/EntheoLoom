@@ -178,11 +178,79 @@ def test_a_still_for_the_local_model_is_the_output_and_never_while_a_camera_is_o
     buf = io.BytesIO()
     Image.fromarray(np.full((8, 8, 3), 200, np.uint8)).save(buf, "JPEG")
     env.monitor_jpeg_at = lambda name: (buf.getvalue(), 0.1) if name == "output" else None
-    jpeg, rgb = env._local_still()
-    assert jpeg == buf.getvalue() and rgb.shape == (8, 8, 3) and lm.exposure(rgb) == "too_bright"
+    jpeg = env._local_still()                                           # the JPEG alone: it is decoded on the model's thread
+    assert jpeg == buf.getvalue() and lm.exposure(lm.decode_rgb(jpeg)) == "too_bright"
     env.live_source_ids_fn = lambda: ["live:cam:0"]
     assert env._local_still() is None
     env.live_source_ids_fn = lambda: ["live:spout:x"]
     assert env._local_still() is not None
     env.monitor_jpeg_at = lambda name: (buf.getvalue(), 9.0)            # an old picture (a camera may have been on it): no
     assert env._local_still() is None
+
+
+# ================================================================== after the second review (2026-12-14)
+
+def feed(eng, fps, seconds):
+    """`seconds` of show at `fps` frames a second."""
+    for _ in range(int(seconds * fps)):
+        eng.now.t += 1 / fps
+        eng.an.f["level"] = 0.6
+        eng.frame(1 / fps)
+
+
+def test_one_fast_moment_does_not_make_the_model_stand_aside_for_good(env):
+    fill(env)
+    p = local(env, Model(), clock=env.now)
+    env.submit(dict(cmd="copilot", on=True, every_bars=4, source="local"), source="panel")
+    assert env.target_fps is None                                       # no known target: the run's own usual rate is the measure
+    feed(env, 60.0, 20)
+    feed(env, 240.0, 1.2)                                               # a spike (a window was hidden for a moment)
+    feed(env, 60.0, 40)
+    assert p.gov.wait_left(env.now()) == 0.0 and env.live()["copilot"]["local"]["state"] != "aside"
+    assert abs(p.gov.target_fps - 60.0) < 1.0
+    feed(env, 30.0, 6)                                                  # a real drop is still seen
+    assert env.live()["copilot"]["local"]["state"] == "aside"
+    feed(env, 30.0, 200)                                                # ... and a show that settles at 30 is, in time, a show at 30
+    assert abs(p.gov.target_fps - 30.0) < 1.0
+
+
+def test_the_show_is_watched_whenever_a_local_model_is_attached(env):
+    fill(env)
+    p = local(env, Model(), clock=env.now)
+    env.target_fps = 60.0
+    run(env, 6.0)                                                       # the co-pilot is off; the Assistant may be using the model
+    assert p.gov.wait_left(env.now()) > 0.0 and "standing aside" in p.aside() and "frame rate" in p.aside()
+    assert env.live()["copilot"]["local"]["state"] == "off"            # the co-pilot's own line still says it is off
+
+
+def test_the_picture_is_asked_for_ahead_and_a_camera_closed_just_now_still_counts(env):
+    pytest.importorskip("PIL")
+    import io
+
+    import numpy as np
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.fromarray(np.full((8, 8, 3), 200, np.uint8)).save(buf, "JPEG")
+    asked = []
+    env.monitor_jpeg_at = lambda name: (asked.append((name, env.now())), (buf.getvalue(), 0.1))[1]
+    fill(env)
+    local(env, Model(), clock=env.now)
+    env.submit(dict(cmd="copilot", on=True, every_bars=4, source="local"), source="panel")
+    run(env, 3.0)
+    assert asked == []                                                  # looking is off: no picture is made for the model
+    env.submit(dict(cmd="copilot", on=True, every_bars=4, source="local", look=True), source="panel")
+    run(env, 3.0)
+    assert len(asked) >= 2 and {n for n, _ in asked} == {"output"}      # the monitor is kept making them, so one is there at the question
+    assert env._local_still() == buf.getvalue()                         # the JPEG alone: it is decoded on the model's thread
+    env.live_source_ids_fn = lambda: ["live:cam:0"]
+    run(env, 0.2)
+    assert env._local_still() is None
+    env.live_source_ids_fn = lambda: []
+    run(env, 1.0)
+    assert env._local_still() is None                                   # closed a second ago: a picture in the pipe may still show it
+    run(env, 2.5)
+    assert env._local_still() == buf.getvalue()
+    n = len(asked)
+    env.live_source_ids_fn = lambda: ["live:cam:0"]
+    run(env, 3.0)
+    assert len(asked) == n                                              # and none is asked for while a camera is open

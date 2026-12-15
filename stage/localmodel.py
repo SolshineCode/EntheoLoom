@@ -32,7 +32,9 @@ REQUEST = "Choose the idea whose energy is closest to the energy of the music." 
 LOOK_EVERY = 4               # with looking switched on: one look at the output per this many questions
 SPARE_GB = 4.0               # memory left for the show and the system after the model has loaded
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
-RUNNERS = ("llama-server", "ollama_llama_server")     # the processes that do the work (Ollama loads them on demand)
+RUNNERS = ("llama-server", "ollama_llama_server")     # the processes that do the work (Ollama loads them on demand) ...
+SERVER = "ollama"                                     # ... or a child of the server with the server's own name ("ollama runner")
+LOAD_NS = 500_000_000        # a reply whose load_duration is over this loaded the model (measured: 3.2 s to load, 0.02 s loaded)
 TIMEOUT_S = 60.0
 STILL_MAX = 400_000          # bytes of one still of the output (a small JPEG): bigger takes too long on a processor
 LOOKS = dict(busyness=("calm", "medium", "chaotic"), clear_subject=None)     # brightness is measured (`exposure`), not asked
@@ -126,27 +128,78 @@ def on_battery():
         return False
 
 
-def _run(argv):
-    return subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
-
-
-def runner_pids(platform=sys.platform, run=_run):
-    """The process ids doing the model's work."""
+def processes():
+    """[(pid, parent pid, name)] of the processes on this computer, [] when they cannot be listed. On Windows and Linux
+    the system is asked directly and no program is started: a console window must never flash over the output."""
+    out = []
     try:
-        if platform == "win32":
-            out = []
-            for line in run(["tasklist", "/FO", "CSV", "/NH"]).splitlines():
-                cells = [c.strip('"') for c in line.split('","')]
-                if len(cells) > 1 and cells[0].strip('"').lower().removesuffix(".exe") in RUNNERS:
-                    out.append(int(cells[1]))
-            return out
-        return [int(x) for name in RUNNERS[:1] for x in run(["pgrep", "-x", name]).split()]
+        if sys.platform == "win32":
+            from ctypes import wintypes
+
+            class Entry(ctypes.Structure):
+                _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                            ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                            ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD),
+                            ("exe", ctypes.c_wchar * 260)]
+            k = ctypes.WinDLL("kernel32")
+            k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+            k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+            k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+            k.CloseHandle.argtypes = [wintypes.HANDLE]
+            snap = k.CreateToolhelp32Snapshot(0x2, 0)                # TH32CS_SNAPPROCESS
+            if not snap or snap == ctypes.c_void_p(-1).value:
+                return []
+            try:
+                e = Entry()
+                e.size = ctypes.sizeof(Entry)
+                more = k.Process32FirstW(snap, ctypes.byref(e))
+                while more:
+                    out.append((int(e.pid), int(e.parent), e.exe))
+                    more = k.Process32NextW(snap, ctypes.byref(e))
+            finally:
+                k.CloseHandle(snap)
+        elif sys.platform.startswith("linux"):
+            for d in Path("/proc").iterdir():
+                if d.name.isdigit():
+                    try:
+                        stat = (d / "stat").read_text()
+                        out.append((int(d.name), int(stat[stat.rindex(")") + 1:].split()[1]), stat[stat.index("(") + 1:stat.rindex(")")]))
+                    except (OSError, ValueError):
+                        pass
+        else:
+            for line in subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=10).stdout.splitlines():
+                cells = line.split(None, 2)
+                if len(cells) == 3:
+                    out.append((int(cells[0]), int(cells[1]), cells[2].rsplit("/", 1)[-1]))
     except Exception:
         return []
+    return out
+
+
+def runner_pids(procs=None):
+    """The process ids doing the model's work: a runner by name, or a child of the Ollama server that has the server's
+    own name (newer Ollama starts itself again as "ollama runner"). The server itself is not one of them."""
+    rows = []
+    for row in (processes() if procs is None else procs):
+        try:
+            pid, parent, name = row
+            if type(pid) is int and type(parent) is int and isinstance(name, str):
+                rows.append((pid, parent, name.lower().removesuffix(".exe")))
+        except (TypeError, ValueError):
+            pass
+    servers = {pid for pid, _, name in rows if name == SERVER}
+    return sorted(pid for pid, parent, name in rows if name in RUNNERS or (name == SERVER and parent in servers))
+
+
+def loaded_now(reply):
+    """True when this reply from Ollama says the model was loaded for it (so its process is new)."""
+    d = reply.get("load_duration") if isinstance(reply, dict) else None
+    return isinstance(d, (int, float)) and not isinstance(d, bool) and d >= LOAD_NS
 
 
 def lower_runners():
-    """Put the model's processes below normal priority, so the show is scheduled first."""
+    """Put the model's processes below normal priority, so the show is scheduled first. Called once for each load of
+    the model, not for each question."""
     for pid in runner_pids():
         try:
             if sys.platform == "win32":
@@ -161,9 +214,12 @@ def lower_runners():
             pass
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))     # this computer is never asked through a proxy
+
+
 def _post(url, body, timeout):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _DIRECT.open(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -175,7 +231,16 @@ class Ollama:
         if parts.scheme != "http" or parts.hostname not in LOOPBACK:
             raise ValueError("a local model must be served on this computer (http://127.0.0.1:11434)")
         self.model, self.url, self.last_error = model, url.rstrip("/"), ""
-        self._post, self._lower = post, lower
+        self._post, self._lower, self._lowered = post, lower, False
+
+    def _settle(self, reply):
+        """After an answer: the first one, and any that had to load the model again, came from a new process."""
+        if not self._lowered or loaded_now(reply):
+            self._lowered = True
+            try:
+                self._lower()
+            except Exception:
+                pass
 
     def choose(self, state, moves, request, plan):
         """The index of the move the model picks, or None."""
@@ -189,7 +254,7 @@ class Ollama:
                                  num_predict=40))
         try:
             reply = self._post(self.url + "/api/generate", body, TIMEOUT_S)
-            self._lower()
+            self._settle(reply)
             move = json.loads(reply["response"])["move"]
         except Exception as ex:
             self.last_error = f"{type(ex).__name__}: {ex}"[:200]
@@ -214,7 +279,7 @@ class Ollama:
                                  num_predict=80))
         try:
             reply = self._post(self.url + "/api/generate", body, TIMEOUT_S * 3)
-            self._lower()
+            self._settle(reply)
             seen = json.loads(reply["response"])
             for key, choices in LOOKS.items():
                 if type(seen[key]) is not (bool if choices is None else str) or (choices and seen[key] not in choices):
@@ -224,6 +289,23 @@ class Ollama:
             return None
         self.last_error = ""
         return {k: seen[k] for k in LOOKS}
+
+
+def decode_rgb(jpeg):
+    """The pixels of a JPEG (h x w x 3), or None. Slow enough to stay off the render thread."""
+    try:
+        import io
+
+        import numpy as np
+        from PIL import Image
+        return np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"))
+    except Exception:
+        return None
+
+
+def _one_line(text, most):
+    """A name from the show as it is put into the model's text: one line, no control characters, not long."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in str(text)).split())[:most]
 
 
 def exposure(rgb):
@@ -238,7 +320,7 @@ def exposure(rgb):
 
 
 def _get(url, timeout):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    with _DIRECT.open(url, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -266,7 +348,7 @@ def menu(options):
         if not kinds or not set(kinds) <= CUE_ONLY or not isinstance(o.get("label"), str):
             continue
         e = o.get("energy")
-        lines.append(o["label"] + (f", energy {e:.1f}" if isinstance(e, (int, float)) and not isinstance(e, bool) else ""))
+        lines.append(_one_line(o["label"], 120) + (f", energy {e:.1f}" if isinstance(e, (int, float)) and not isinstance(e, bool) else ""))
         index.append(i)
     return lines, index
 
@@ -284,6 +366,7 @@ class LocalPicker:
         self._tags, self._logical, self._ram, self._battery, self._clock, self._thread = tags, logical, ram, battery, clock, thread
         self._lock = threading.Lock()
         self._busy, self._closed, self._worker, self._asks, self._seen = False, False, None, 0, None
+        self._decode, self._made = decode_rgb, None        # one client for the model, so its process is looked up once a load
         self._state, self._reason, self._latency, self._picks, self._told_aside = "ready", "", None, 0, False
 
     # ---- the show's health (about once a second, from the render thread)
@@ -305,6 +388,12 @@ class LocalPicker:
                 state, reason = "ready", ""
             return dict(state=state, reason=reason, model=self.model, hint=SETUP_HINT if state in ("missing", "no_ollama") else "",
                         latency_s=self._latency, wait_s=int(math.ceil(wait)), picks=self._picks)
+
+    def aside(self):
+        """"" while the model may be asked, else why not ("standing aside for 28 s: the frame rate dropped"): for anything
+        else that would use the model (the Assistant's local back end)."""
+        wait = self.gov.wait_left(self._clock())
+        return f"standing aside for {math.ceil(wait)} s: {self.gov.reason}" if wait > 0.0 else ""
 
     def _event(self, **ev):
         if self.log is not None:
@@ -386,7 +475,9 @@ class LocalPicker:
         shot = None
         if self.look and self.still is not None and self._asks % LOOK_EVERY == 0:
             try:
-                shot = self.still()                 # the engine's still of the OUTPUT (None while a camera is open)
+                shot = self.still()                 # the engine's JPEG of the OUTPUT (None while a camera is open)
+                shot = shot[0] if isinstance(shot, tuple) else shot
+                shot = bytes(shot) if isinstance(shot, (bytes, bytearray)) and shot else None
             except Exception:
                 shot = None
         if shot is None and not self.look:
@@ -409,12 +500,14 @@ class LocalPicker:
         if pl.interval_bars > 8 and self._asks % 2 == 0:       # on battery: half as often
             self._set("ready", "on battery: every other idea is the pilot's own")
             return None
-        model = self._client(self.model)
+        if self._made is None:
+            self._made = self._client(self.model)
+        model = self._made
         if shot is not None:
             t0 = time.perf_counter()
-            jpeg, rgb = shot
-            seen = model.look(jpeg, pl)
+            seen = model.look(shot, pl)
             if seen is not None:
+                rgb = self._decode(shot)                    # here, on the model's thread: never on the render thread
                 seen = dict(seen, exposure=exposure(rgb)) if rgb is not None else dict(seen)
                 self._event(what="look", model=self.model, seen=seen, latency_s=round(time.perf_counter() - t0, 3))
             self._seen = seen
@@ -449,10 +542,10 @@ def show_text(context, seen=None):
     if isinstance(e, (int, float)) and not isinstance(e, bool):
         out.append(f"Energy of the music: {round(float(e), 2)} (0 is quiet, 1 is loud).")
     if isinstance(phase, str) and phase:
-        out.append(f"Part of the track: {phase[:24]}.")
+        out.append(f"Part of the track: {_one_line(phase, 24)}.")
     tags = [t for t in (context.get("playing_tags") or []) if isinstance(t, str)][:8]
     if tags:
-        out.append("Playing now: " + ", ".join(t[:24] for t in tags) + ".")
+        out.append("Playing now: " + ", ".join(_one_line(t, 24) for t in tags) + ".")
     if seen:
         bits = [f"busyness {seen['busyness']}"] if seen.get("busyness") else []
         if "clear_subject" in seen:

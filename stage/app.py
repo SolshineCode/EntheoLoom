@@ -1172,6 +1172,8 @@ def _attach_local_model(engine, args, warn):
         from . import audio as _audio
         from . import localmodel as _lm
         engine.audio_glitches_fn = _audio.discontinuities
+        if getattr(args, "hidden", False) or getattr(args, "no_vsync", False):
+            engine.target_fps = 60.0                  # the loop is paced to 60 then; with vsync the run's usual rate is used
         engine.attach_local_model(_lm.LocalPicker(model=getattr(args, "local_model", None) or _lm.DEFAULT_MODEL))
     except Exception as ex:
         warn("local model", ex)

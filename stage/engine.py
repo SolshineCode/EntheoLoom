@@ -138,9 +138,10 @@ class Engine(TimelineMixin, LooksMixin):
         self.copilot = CoPilot(seed=0)
         self.copilot_local = None                  # as copilot_ai, for source "local" (attach_local_model sets it)
         self.local_model = None                    # stage.localmodel.LocalPicker, or None
-        self.target_fps = None                     # the frame rate the output aims for; None: the best this run has held
+        self.target_fps = None                     # the frame rate the output aims for; None: this run's usual rate (a median)
         self.audio_glitches_fn = None              # set by the app: fn() -> how many times the sound was dropped so far
-        self._local_at, self._local_glitches, self._local_best = None, None, 0.0
+        self._local_at, self._local_glitches, self._local_probed, self._local_cam_at = None, None, False, None
+        self._local_fps = collections.deque(maxlen=60)       # one frame rate a second, for the last minute
         self.copilot_ai = None                     # fn(context, done) -> None, non-blocking; done(answer | None) from any thread
         self._copilot_answers = collections.deque(maxlen=4)
         self._errors = collections.deque(maxlen=MAX_ERRORS)
@@ -1606,7 +1607,8 @@ class Engine(TimelineMixin, LooksMixin):
     _LOCAL = dict(kind="copilot", part="local")
 
     def attach_local_model(self, picker):
-        """Give the co-pilot a local model to ask (source "local"). It is asked only while that source is chosen."""
+        """Give the co-pilot a local model to ask (source "local"). It is asked only while that source is chosen; the
+        show's health is told to its governor all the time, for anything else that uses the model (the Assistant)."""
         self.local_model = picker
         picker.log = self._local_log
         if picker.still is None:
@@ -1635,23 +1637,18 @@ class Engine(TimelineMixin, LooksMixin):
         self._copilot_answers.append(d)
 
     def _local_still(self):
-        """(JPEG of the OUTPUT, its pixels) for the local model to look at, or None. Never while a camera is open, and
-        never a picture older than two seconds (a camera may have been in it)."""
+        """The JPEG of the OUTPUT for the local model to look at, or None (it is decoded on the model's thread). Never
+        while a camera is open, never a picture older than two seconds, and never one made less than two seconds after a
+        camera was last open (a camera may be in it)."""
         if self._obs_camera_open():
             return None
         fn = getattr(self, "monitor_jpeg_at", None)
         got = fn("output") if callable(fn) else None
         if not got or not got[0] or got[1] is None or got[1] > 2.0 or len(got[0]) > _lm.STILL_MAX:
             return None
-        try:
-            import io
-
-            import numpy as np
-            from PIL import Image
-            rgb = np.asarray(Image.open(io.BytesIO(got[0])).convert("RGB"))
-        except Exception:
-            rgb = None
-        return got[0], rgb
+        if self._local_cam_at is not None and self._now() - self._local_cam_at < 2.0 + got[1]:
+            return None
+        return got[0]
 
     def _local_status(self):
         cp, p = self.copilot, self.local_model
@@ -1660,19 +1657,33 @@ class Engine(TimelineMixin, LooksMixin):
         return p.status()
 
     def _local_frame(self, t):
-        """Render thread: about once a second, tell the local model's governor how the show is doing."""
+        """Render thread. Every frame: note an open camera. About once a second: tell the local model's governor how the
+        show is doing (whoever is using the model), and, while the co-pilot's model may look, keep the monitor making
+        pictures of the output so that one is there when it is asked."""
         p, cp = self.local_model, self.copilot
-        if p is None or not cp.on or cp.source != "local":
-            self._local_at = None
+        if p is None:
             return
+        cam = self._obs_camera_open()
+        if cam:
+            self._local_cam_at = t
         first = self._local_at is None
         if not first and t - self._local_at < 1.0:
             return
         self._local_at = t
-        p.look = cp.look
-        if self._fps > self._local_best:
-            self._local_best = self._fps                         # the best this run has held: what "dropped" is measured against
-        target = float(self.target_fps) if self.target_fps else self._local_best
+        on = bool(cp.on and cp.source == "local")
+        p.look = bool(on and cp.look)
+        if on and not self._local_probed:
+            p.probe()                                            # so the panel says at once when the model is missing
+        self._local_probed = on
+        if p.look and not cam:
+            fn = getattr(self, "monitor_jpeg_at", None)
+            if callable(fn):
+                fn("output")                                     # asking is what keeps the pictures coming
+        if self._fps > 0:
+            self._local_fps.append(self._fps)
+        # "dropped" is measured against the target, or against what this run usually holds: the median of the last
+        # minute, which one fast moment cannot raise and which follows a show that settles at another rate
+        target = float(self.target_fps) if self.target_fps else (sorted(self._local_fps)[len(self._local_fps) // 2] if self._local_fps else 0.0)
         if target > 0:
             p.gov.target_fps = target
         n = None
@@ -1683,7 +1694,6 @@ class Engine(TimelineMixin, LooksMixin):
         behind = 1.0 if (n is not None and self._local_glitches is not None and n > self._local_glitches) else 0.0
         self._local_glitches = n
         if first:
-            p.probe()                                            # so the panel says at once when the model is missing
             return
         p.sample(self._fps if target > 0 and self._fps > 0 else None, behind)
 
