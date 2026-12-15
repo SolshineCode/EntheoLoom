@@ -94,6 +94,13 @@ def test_a_whole_plan_can_be_set_by_hand_or_by_an_agent_and_is_checked():
     assert d.status()["plan"]["planner"] == "agent" and d.status()["error"] is None
     cmd(d, op="set", plan=plan)
     assert d.status()["plan"]["planner"] == "hand" and d.status()["rev"] == 2
+    ev = []
+    d2 = desk(events=ev)                                   # a sender Stage does not know (a script with the token): not "a hand"
+    for who in (None, "http", "something"):
+        cmd(d2, op="set", plan=plan, who=who)
+        assert d2.status()["plan"]["planner"] == "unknown" and ev[-1][1]["by"] == (who or "unknown")
+    cmd(d2, op="plan", theme="Apes", who=None)
+    assert ev[-1][1]["by"] == "unknown"
     cmd(d, op="set", plan=dict(plan, chapters=[dict(items=["c:nope"])]))
     assert "not in the library" in d.status()["error"] and d.status()["plan"]["theme"] == "Apes" and d.status()["rev"] == 2
     with pytest.raises(ValueError, match="plan"):
@@ -112,7 +119,8 @@ def test_start_places_the_chapters_switches_the_full_show_on_and_gives_direction
     assert out["pilot_on"] is True and out["rec"] is None and out["place"]
     assert all(c["cmd"] in ("slot_from_model", "slot_from_library") for c in out["place"])
     s = d.status()
-    assert s["run"]["chapter"] == 0 and s["run"]["of"] == 4 and s["run"]["columns"] == [0, 1, 2, 3] and s["notes"] == []
+    assert s["run"]["chapter"] == 0 and s["run"]["of"] == 4 and s["run"]["columns"] == [0, 1, 2, 3]
+    assert len(s["notes"]) == 1 and s["notes"][0].startswith("4 of the 3D models have no anchors") and out["face"] == []
     assert ev[-1] == ("theme", dict(what="started", theme="Human Evolution", chapters=4, placed=len(out["place"]), columns=[0, 1, 2, 3],
                                     loop=False, by="panel"))
     first = d.frame(10, False, True)
@@ -208,3 +216,32 @@ def test_a_show_load_ends_the_run_and_keeps_the_plan():
 
 def test_who_may_do_what_is_said_by_the_desk():
     assert td.LIVE_OPS == frozenset(("start", "stop", "skip", "hold", "reorder", "record")) and td.OPS == ("plan", "set", "start", "stop", "skip", "hold", "reorder", "record")
+
+
+def test_start_turns_the_models_it_places_to_face_the_camera_where_their_anchors_say_which_way_they_look():
+    """A model with anchors is placed still (no spin), face-on or three-quarter; one without keeps its own spin (Stage
+    does not know its front) and the notes say so."""
+    from stage import anchors as an
+    side = [[0.5, 0.3, 0.2], [0.5, 0.3, -0.2], [0.5, 0.0, 0.0]]                # a face that looks along +x
+    models = [dict(m, anchors=side) if m["name"] in ("gibbon_skull", "lincoln") else m for m in MODELS]
+    d = desk(models=models)
+    cmd(d, op="plan", theme="Human Evolution", chapters=4)
+    out = cmd(d, op="start")
+    placed = {c["model"]: c for c in out["place"] if c["cmd"] == "slot_from_model"}
+    assert {"gibbon_skull", "lincoln"} <= set(placed) and len(placed) == 4
+    sets = {}
+    for c in out["face"]:
+        assert c["cmd"] == "set" and set(c) == {"cmd", "path", "value"}
+        prefix, name = c["path"].rsplit("/", 1)
+        sets.setdefault(prefix, {})[name] = c["value"]
+    assert len(sets) == 2
+    cols = d.status()["run"]["columns"]
+    for name in ("gibbon_skull", "lincoln"):
+        c = placed[name]
+        got = sets[f"clip/0/{c['layer']}/{c['column']}/gen"]
+        want = an.facing(side, offset=td.FACE_OFFSETS[cols.index(c["column"]) % len(td.FACE_OFFSETS)])
+        assert got == dict(speed=0.0, turn=round(want["turn"], 4), tilt=round(want["tilt"], 4), roll=round(want["roll"], 4))
+    assert td.FACE_OFFSETS[0] == 0.0 and all(abs(o) <= 0.25 for o in td.FACE_OFFSETS)       # face-on first; never past three-quarter
+    note = [n for n in d.status()["notes"] if "anchors" in n]
+    assert len(note) == 1 and "2 of the 3D models have no anchors" in note[0]
+    assert cmd(desk(), op="plan", theme="Human Evolution") is None and "face" in out and cmd(d, op="stop")["clear"] is True

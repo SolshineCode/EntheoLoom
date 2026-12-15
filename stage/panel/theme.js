@@ -33,7 +33,7 @@ export function statusText(t) {
   const p = t.plan;
   return 'Storyboard for "' + p.theme + '": ' + p.chapters.length + ' chapters, ' + p.matched + ' things on the theme' +
     (p.fillers ? ', ' + p.fillers + ' fillers (they do not fit the theme)' : '') + '. Made ' +
-    ({ rules: 'by rule', model: 'with the local model', agent: 'by an agent', hand: 'by hand' }[p.planner] || '') + '.';
+    ({ rules: 'by rule', model: 'with the local model', agent: 'by an agent', hand: 'by hand', unknown: 'by another program' }[p.planner] || '') + '.';
 }
 
 function copyPlan(p) {

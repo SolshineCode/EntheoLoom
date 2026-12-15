@@ -1661,3 +1661,19 @@ def test_a_timed_take_stops_by_itself_and_its_credits_lie_beside_the_file(tmp_pa
     wait_idle(r)
     assert not (tmp_path / "recordings" / (Path(plain).stem + ".credits.txt")).exists()
     r.close()
+
+
+def test_ready_says_why_a_new_take_cannot_start():
+    """`ready()` is "" when a take can start, else the reason: one is running, or the drive is nearly full. A themed
+    recording asks before it starts its show (stage.engine `theme record`)."""
+    import inspect
+    src = inspect.getsource(rec.Recorder.ready)
+    r = object.__new__(rec.Recorder)
+    r.rec, r.dir = None, Path(".")
+    r.disk_free = lambda p: 10 * 2 ** 30
+    assert r.ready() == ""
+    r.disk_free = lambda p: 100 * 2 ** 20
+    assert r.ready() == "less than 500 MB free on the recordings drive"
+    r.disk_free = lambda p: 10 * 2 ** 30
+    r.rec = type("S", (), dict(stopping=False, failed=False))()
+    assert r.ready() == "a recording is already running: stop it first" and "self.active" in src

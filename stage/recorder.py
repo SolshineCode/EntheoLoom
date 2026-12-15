@@ -1544,6 +1544,15 @@ class Recorder:
         free = self._free()
         return free is None or free >= STOP_FREE
 
+    def ready(self):
+        """"" when a take can start now, else why not (one is running; the drive is nearly full). For a caller that
+        must know before it starts something else with the take (a themed recording starts a show)."""
+        if self.active:
+            return "a recording is already running: stop it first"
+        if not self._disk_ok():
+            return "less than 500 MB free on the recordings drive"
+        return ""
+
     def start(self, seconds=None, credits=None):
         """`seconds`: the take stops by itself after this long. `credits`: text lines written beside the file as
         <name>.credits.txt (what is shown and its licences; stage.themeshow.credits), so they travel with the video."""

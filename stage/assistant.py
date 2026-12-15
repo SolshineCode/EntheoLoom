@@ -149,7 +149,7 @@ COMMANDS = {
     "anchors": _e("edit", "a 3D model's three morph anchors", "model op", "points", allow=False,
                   why="anchors are placed in the model's Anchors sheet or by an agent's stage_anchors tool"),
     "theme": _e("transport", "a show on a stated theme; RULE: only when asked. op plan (theme, chapters 3-8) makes the storyboard, "
-                "then start; also stop skip hold reorder record (seconds)", "op", "theme chapters chapter_bars planner by on order seconds",
+                "then start; also stop skip hold reorder", "op", "theme chapters chapter_bars planner by on order",
                 adjust=False),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
@@ -251,6 +251,21 @@ _SHOWPILOT_WORDS = re.compile(r"full[\s_-]?show|show[\s_-]?pilot|play the (?:who
 def asks_for_showpilot(text):
     """True when the operator's own words ask for the Full show (the only time the assistant may switch it on)."""
     return isinstance(text, str) and bool(_SHOWPILOT_WORDS.search(text))
+
+
+_THEME_WORDS = re.compile(r"\btheme", re.I)
+
+
+def asks_for_theme(text):
+    """True when the operator's own words ask for a theme show (the only time the assistant may start one: it fills
+    cells of the grid and switches the Full show on)."""
+    return isinstance(text, str) and bool(_THEME_WORDS.search(text))
+
+
+def theme_needs_ask(c):
+    """Is this the `theme` command that needs the operator's ask? Starting the show; planning shows nothing, and
+    stop, skip, hold and reorder only steer a show that already runs."""
+    return isinstance(c, dict) and c.get("cmd") == "theme" and c.get("op") == "start"
 
 
 _COPILOT_WORDS = re.compile(r"\bco[\s_-]?pilot", re.I)
@@ -775,6 +790,8 @@ def _field_check(cmd, key, v):
     if cmd == "theme":
         if key == "op" and v == "set":
             raise _Bad("theme: a whole storyboard is set in the Theme sheet or with an agent's stage_theme tool")
+        if key == "op" and v == "record":                # as `rec`: a recording is never the Assistant's to start
+            raise _Bad("theme: a video is recorded in the Theme sheet (Record a video), not by the Assistant")
         try:
             return _td.clean_field(key, v)
         except ValueError as ex:
@@ -1809,6 +1826,8 @@ class Assistant:
                     raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
+                if theme_needs_ask(c) and not asks_for_theme(entry.get("text", "")):
+                    raise _Bad("a theme show is started only when your request asks for a theme show")
                 if entry.get("next_only") and next_refusal(c):      # in Suggest too: Apply would send it
                     raise _Bad(f"not applied: {next_refusal(c)}, and the local model only prepares NEXT. Do it yourself, or "
                                "choose another AI tool")

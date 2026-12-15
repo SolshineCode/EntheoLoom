@@ -927,6 +927,13 @@ before you record (a 3D model is loaded the first time it is shown, which can ho
 keep your hands off the controls during the take: touching them pauses the Full show as always, and the story then
 waits on the chapter it is at while the recording runs on.
 
+**Faces to the camera.** A 3D model that has anchors (its Anchors sheet: two eyes and the mouth) is shown still,
+face-on or a little to one side, and the camera stays near its front. A model without anchors turns round as
+usual, because Stage cannot know where its face is; the line under the storyboard says how many of those there are.
+
+The Assistant can make a storyboard for you and, when you ask for a theme show in your own words, start it. It
+cannot record: **Record a video** is yours to press.
+
 If a local model is set up (section 18), the sheet also offers **Ask the local model**: it picks which of your
 library's own words fit the theme. It can pick nothing else, and when it picks nothing the rule is used.
 

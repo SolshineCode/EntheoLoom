@@ -41,6 +41,7 @@ def _clamp(v, lo, hi):
 class FlightPilot:
     def __init__(self, seed=0):
         self.rng = random.Random(seed)
+        self.orbit_reach = 1.0         # how far round the model the orbit may go (1: all the way; a theme show keeps it near the front)
         self.events = collections.deque(maxlen=64)
         self._reset()
 
@@ -256,9 +257,10 @@ class FlightPilot:
             why = "the music is building: the camera goes in" if loud else "a slow approach for this phrase"
         elif pick == "orbit":
             span = r.uniform(0.25, 0.5) * (1 if r.random() < 0.5 else -1)
-            if not -1.0 <= cur["orbit"] + span <= 1.0:
-                span = -span                                       # never across the wrap: turn the other way
-            t["orbit"] = round(_clamp(cur["orbit"] + span, -1.0, 1.0), 3)
+            reach = min(max(float(self.orbit_reach), 0.0), 1.0)
+            if not -reach <= cur["orbit"] + span <= reach:
+                span = -span                                       # never across the wrap (or past the reach): turn the other way
+            t["orbit"] = round(_clamp(cur["orbit"] + span, -reach, reach), 3)
             why = "round the model, " + ("to the right" if span > 0 else "to the left")
         elif pick == "drift":
             t["aim_x"], t["aim_y"] = round(r.uniform(-0.35, 0.35), 3), round(r.uniform(-0.3, 0.3), 3)

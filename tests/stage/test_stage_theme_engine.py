@@ -175,6 +175,60 @@ def test_record_asks_the_recorder_for_a_fixed_length_with_credits_and_says_when_
     assert th["run"]["recording"] is True and th["run"]["bars"] == [8, 8, 8, 8] and env.showpilot.on is True
 
 
+def test_record_is_refused_while_a_recording_runs_or_the_disk_is_low(world):
+    env = world
+    theme(env, op="plan", theme="Human Evolution", chapters=4)
+    got = []
+    env.recorder_command = got.append
+    for why in ("a recording is already running: stop it first", "less than 500 MB free on the recordings drive"):
+        env.recorder_ready = lambda: why
+        n = len(errors(env))
+        th = theme(env, op="record", seconds=64)
+        assert len(errors(env)) == n + 1 and why in str(errors(env)[-1]) and th["run"] is None and got == []
+    env.recorder_ready = lambda: ""
+    assert theme(env, op="record", seconds=64)["run"]["recording"] is True and len(got) == 1
+
+
+def test_start_faces_anchored_models_to_the_camera_and_keeps_the_camera_near_their_front(world):
+    env = world
+    from stage import anchors as an
+    from stage import themedesk as td
+    side = [[0.5, 0.3, 0.2], [0.5, 0.3, -0.2], [0.5, 0.0, 0.0]]            # looks along +x: a quarter turn from the camera
+    an.save(env.root / "models", "lincoln", dict(eye_l=side[0], eye_r=side[1], mouth=side[2]))
+    theme(env, op="plan", theme="Human Evolution", chapters=4, chapter_bars=8)
+    assert env.flight.orbit_reach == 1.0
+    th = theme(env, op="start")
+    assert errors(env) == [] and any("3 of the 3D models have no anchors" in n for n in th["notes"])
+    slots(env)
+    gen = lambda col, name: env.comp.decks[0].slots[(1, col)].gen.base(name)
+    want = an.facing(side, offset=td.FACE_OFFSETS[2])
+    assert (gen(2, "speed"), gen(2, "turn"), gen(2, "tilt"), gen(2, "roll")) == (0.0, round(want["turn"], 4), round(want["tilt"], 4), round(want["roll"], 4))
+    assert abs(abs(gen(2, "turn")) - 0.5) < 0.2 and gen(3, "speed") == 0.25 and gen(3, "turn") == 0.0       # hayes has no anchors: as it was
+    assert env.flight.orbit_reach == se.THEME_ORBIT_REACH <= 0.25
+    theme(env, op="stop")
+    run(env, 3)
+    assert env.flight.orbit_reach == 1.0
+
+
+def test_a_sender_stage_does_not_know_is_logged_as_http_not_as_the_panel(world):
+    env = world
+    lines = []
+
+    class Log:
+        enabled = True
+
+        def emit(self, kind, who=None, **f):
+            lines.append((kind, f))
+    env.obs = Log()
+    env.submit(dict(cmd="theme", op="plan", theme="Human Evolution", chapters=3), source=None, who=dict(via="http"))
+    settle(env)
+    planned = [f for k, f in lines if k == "theme" and f.get("what") == "planned"]
+    assert planned and planned[-1]["by"] == "http"
+    env.submit(dict(cmd="theme", op="plan", theme="Human Evolution", chapters=3))
+    settle(env)
+    assert [f for k, f in lines if k == "theme" and f.get("what") == "planned"][-1]["by"] == "unknown"
+
+
 def test_the_session_log_says_what_the_theme_show_did(world):
     env = world
     lines = []

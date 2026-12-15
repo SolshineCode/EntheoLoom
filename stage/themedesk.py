@@ -11,12 +11,15 @@ The desk sends no command itself. `command` returns what the engine should do ({
 import threading
 import time
 
+from . import anchors as _an
 from . import themeshow as ts
 
 OPS = ("plan", "set", "start", "stop", "skip", "hold", "reorder", "record")
 LIVE_OPS = frozenset(OPS) - {"plan", "set"}   # these change what is shown, now or at the next line: an agent needs the live grant
 PLANNERS = ("rules", "model")
 AI = ("assistant", "agent", "mcp")
+HANDS = ("panel", "keyboard", "midi")       # senders that are a person at the controls; anything else is "unknown"
+FACE_OFFSETS = (0.0, 0.14, -0.14)           # the heading a chapter's model is placed at, from face-on (half turns): 0, then 25 degrees either way
 MODEL_BUDGET_S = 90.0             # a local model's planning may take this long in all; then the rules finish the plan
 RECORD_S = (10, 1800)             # a themed recording's length
 MUSIC_MAX = 200
@@ -58,7 +61,17 @@ def clean_field(key, v):
 
 
 def _by(who):
-    return who if isinstance(who, str) and who else "panel"
+    return who if isinstance(who, str) and who else "unknown"
+
+
+def _facings(models):
+    """{model id: its anchors (3 x 3)} for the model rows that carry usable ones (`anchors`: three points in the name
+    set's order, as stage.anchors.load gives them)."""
+    out = {}
+    for m in models or ():
+        if isinstance(m, dict) and isinstance(m.get("name"), str) and _an.facing(m.get("anchors")) is not None:
+            out["model:" + m["name"]] = m["anchors"]
+    return out
 
 
 class ThemeDesk:
@@ -70,6 +83,7 @@ class ThemeDesk:
         self.chooser = chooser
         self._lock = threading.Lock()
         self.busy, self.error = False, None
+        self._facings = {}                 # model id -> its anchors, read with the last plan (under _lock)
         self.plan, self.idx, self.rev = None, {}, 0
         self.run, self._run_plan, self.notes, self.recording = None, None, [], False
 
@@ -136,7 +150,7 @@ class ThemeDesk:
 
         def read():
             try:
-                idx = ts.index(*self._sources())
+                idx = self._read()
                 if planner == "rules":
                     return finish(ts.plan_rules(brief, idx), idx)
                 chooser = self.chooser
@@ -163,12 +177,12 @@ class ThemeDesk:
         if not isinstance(plan, dict):
             raise ValueError("theme: set needs plan: {theme, chapters: [{items: [ids], style?, bars?, title?, tags?}]}")
         self._begin()
-        label = "agent" if who in AI else "hand"
+        label = "agent" if who in AI else "hand" if who in HANDS else "unknown"
         by = _by(who)
 
         def read():
             try:
-                idx = ts.index(*self._sources())
+                idx = self._read()
                 clean = ts.clean_plan(dict(plan, planner=label), idx)
                 self._done(clean, idx)
                 self._say(what="planned", theme=clean["theme"], planner=label, chapters=len(clean["chapters"]),
@@ -177,6 +191,14 @@ class ThemeDesk:
                 self._fail(ex)
         self._post(read)
         return None
+
+    def _read(self):
+        """Worker: the index of what a storyboard may use, and which way the models with anchors look."""
+        lib, models = self._sources()
+        facings = _facings(models)
+        with self._lock:
+            self._facings = facings
+        return ts.index(lib, models)
 
     def _begin(self):
         with self._lock:
@@ -219,6 +241,24 @@ class ThemeDesk:
         if record:
             lines = [f'Theme: "{plan["theme"]}"'] + ts.credits(plan, idx, music=music[:MUSIC_MAX] if music else None)
             rec = dict(cmd="rec", op="start", seconds=secs, credits=lines)
+        face, blind = [], 0
+        with self._lock:
+            facings = dict(self._facings)
+        for x in place:                                  # the models this start places: still, and turned to the camera
+            if x.get("cmd") != "slot_from_model":
+                continue
+            pts = facings.get("model:" + x["model"])
+            if pts is None:
+                blind += 1                               # no anchors: its front is not known, it keeps its own spin
+                continue
+            ch = cols.index(x["column"]) if x["column"] in cols else 0
+            f = _an.facing(pts, offset=FACE_OFFSETS[ch % len(FACE_OFFSETS)])
+            prefix = f"clip/{x['deck']}/{x['layer']}/{x['column']}/gen/"
+            face += [dict(cmd="set", path=prefix + k, value=v) for k, v in
+                     (("speed", 0.0), ("turn", round(f["turn"], 4)), ("tilt", round(f["tilt"], 4)), ("roll", round(f["roll"], 4)))]
+        if blind:
+            notes = list(notes) + [f"{blind} of the 3D models have no anchors: Stage does not know which way they face, so they turn as "
+                                   "usual (place anchors in the model's Anchors sheet to have them face the camera)"]
         self.run, self._run_plan, self.notes, self.recording = ts.ThemeRun(plan, cols, loop=loop), plan, notes, record
         if record:
             self._say(what="record", theme=plan["theme"], seconds=secs, bars=bars, story_s=round(took, 1), chapters=len(plan["chapters"]),
@@ -226,7 +266,7 @@ class ThemeDesk:
         else:
             self._say(what="started", theme=plan["theme"], chapters=len(plan["chapters"]), placed=len(place), columns=list(cols),
                       loop=loop, by=_by(who))
-        return dict(place=place, pilot_on=True, rec=rec, clear=False)
+        return dict(place=place, face=face, pilot_on=True, rec=rec, clear=False)
 
     def reset_run(self):
         """A show was loaded: the grid the run was built into is gone. The plan stays."""

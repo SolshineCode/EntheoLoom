@@ -74,6 +74,7 @@ FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")   
 ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
 THEME_ACTIONS = ("state", "plan", "set", "start", "stop", "skip", "back", "hold", "release", "reorder", "record")   # stage_theme (stage.themedesk)
 THEME_PLAN_WAIT_S = 20.0             # how long stage_theme waits for a storyboard before it says "still planning"
+THEME_POLL_S = 0.25            # ...looking at the stage's theme state this often
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
@@ -973,7 +974,7 @@ class Hub:
         th = before
         end = time.monotonic() + (THEME_PLAN_WAIT_S if op in ("plan", "set") else 1.0)
         while time.monotonic() < end:
-            time.sleep(0.05)
+            time.sleep(THEME_POLL_S)
             th = self.live(s).get("theme") or {}
             if op in ("plan", "set"):
                 if not th.get("busy") and (th.get("rev") != before.get("rev") or th.get("error")):

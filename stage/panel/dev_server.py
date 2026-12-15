@@ -722,7 +722,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         elif name == "anchors":                         # morph anchors (stage.anchor_desk): the mock keeps them in memory
             self.anchors_apply(c)
         elif name == "theme":                           # a show on a stated theme (stage.themedesk): the real desk, the mock's grid
-            out = self.theme_desk.command(c, who=self._cur_who or "panel", ctx=self.theme_ctx)
+            out = self.theme_desk.command(c, who=self._cur_who, ctx=self.theme_ctx)
             if out:
                 if out.get("clear"):
                     self.showpilot.set_theme(None)
@@ -1531,7 +1531,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not self.quiet:
                         for c in cmds:
                             print("cmd", json.dumps(c, separators=(",", ":")), flush=True)
-                    who = "agent" if self.headers.get("X-Agent") else None
+                    who = "agent" if self.headers.get("X-Agent") else "panel" if self.headers.get("X-Stage-Client") == "panel" else "http"
                     return self.js(dict(ok=True, ids=[m.submit(c, who) for c in cmds]))
                 if path.startswith("/api/assistant/"):
                     d = json.loads(body.decode())

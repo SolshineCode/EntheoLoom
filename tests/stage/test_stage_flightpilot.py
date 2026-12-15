@@ -445,3 +445,16 @@ def test_a_step_starts_from_where_the_control_is_so_a_lost_command_is_no_jump():
             continue
         w.apply(cmds)
     assert checked > 20 and not [e for e in p.events if e["what"] == "hands_off"]
+
+
+def test_the_orbit_can_be_kept_near_the_front_of_the_model():
+    """`orbit_reach` (1.0: all the way round) holds the camera's orbit near where the model faces it: a theme show's
+    chapters keep faces in view."""
+    w, p = World(), fp.FlightPilot(seed=3)
+    assert p.orbit_reach == 1.0
+    p.orbit_reach = 0.2
+    orbits = []
+    for _ in range(40):
+        w.run(p, 32.0, style="flow")
+        orbits.append(w.models[0]["values"]["orbit"])
+    assert any(abs(o) > 0.05 for o in orbits) and all(abs(o) <= 0.2 + 1e-9 for o in orbits), (min(orbits), max(orbits))

@@ -35,6 +35,7 @@ from . import flightpilot as _flight
 from . import humanfly as _humanfly
 from . import anchor_desk as _anchor_desk
 from . import themedesk as _themedesk
+from . import anchors as _anchors
 from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
@@ -57,6 +58,7 @@ _UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.c
 LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
 GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
 THEME_WAIT_FRAMES = 60                 # frames a theme show waits for its chapters to lie in the grid before it starts anyway
+THEME_ORBIT_REACH = 0.2        # while a theme show runs the camera orbits at most this far from a model's front (36 degrees)
 MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are read (title, source, license, tags)
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
@@ -170,6 +172,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.live_source_ids_fn = None      # set by the app: fn() -> ids of the live sources that are open (cameras in use)
         self.recorder_command = None        # set by the app: fn(cmd dict) on the render thread, ValueError when malformed
         self.recorder_state = None          # set by the app: fn() -> the `rec` dict of the live packet
+        self.recorder_ready = None          # set by the app: fn() -> "" when a take can start, else why not
         self._rec_failed = False
         self._known_ids = set()
         self._show = None
@@ -1494,9 +1497,16 @@ class Engine(TimelineMixin, LooksMixin):
         A plan is made off the render thread; it is not part of the show file. Not the operator taking over."""
         who = self._cur_who
         src = who[0] if isinstance(who, (tuple, list)) and who else None
-        if c.get("op") == "record" and self.recorder_command is None:
-            raise ValueError("theme: recording is not available")
-        out = self.theme_desk.command(c, who=src if isinstance(src, str) else None, ctx=self._theme_ctx)
+        if not isinstance(src, str):                     # a sender that named no source: "http" when it came over HTTP
+            via = who[1].get("via") if isinstance(who, (tuple, list)) and len(who) > 1 and isinstance(who[1], dict) else None
+            src = via if via == "http" else None
+        if c.get("op") == "record":
+            if self.recorder_command is None:
+                raise ValueError("theme: recording is not available")
+            why = self.recorder_ready() if self.recorder_ready is not None else ""
+            if why:                                      # before the show is started: no themed show without its video
+                raise ValueError(f"theme: not recording: {why}")
+        out = self.theme_desk.command(c, who=src, ctx=self._theme_ctx)
         if not out:
             return
         sp = self.showpilot
@@ -1507,6 +1517,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._pilot_submit(cmd)
             else:
                 self.submit(cmd, source="showpilot", who=self._THEME_WHO)
+        for cmd in out.get("face") or ():                # after its cell exists: the model faces the camera (stage.anchors.facing)
+            self.submit(cmd, source="showpilot", who=self._THEME_WHO)
         if out.get("clear"):
             self._theme_wait = None
         if out.get("pilot_on"):                          # once the chapters lie in the grid (they are applied next frame): the
@@ -1538,6 +1550,9 @@ class Engine(TimelineMixin, LooksMixin):
         from .meshes import list_models
         for m in list_models(self.models_dir):
             row = dict(name=m["name"])
+            got = _anchors.load(self.models_dir, m["name"])      # which way it faces, where anchors are placed
+            if got is not None:
+                row["anchors"] = [[float(v) for v in p] for p in got["points"]]
             try:
                 f = Path(self.models_dir) / f"{m['name']}.json"
                 if f.is_file() and f.stat().st_size <= MODEL_SIDECAR_MAX:
@@ -1560,6 +1575,7 @@ class Engine(TimelineMixin, LooksMixin):
         """Render thread, every frame, before the Full show: the chapter clock. A new chapter is told to the Full show
         (its columns, style and words); the story waits while the Full show is off or paused."""
         desk, sp = self.theme_desk, self.showpilot
+        self.flight.orbit_reach = THEME_ORBIT_REACH if desk.run is not None else 1.0     # a chapter's model keeps its face in view
         if desk.run is None:
             self._theme_wait = None
             if sp.theme is not None:

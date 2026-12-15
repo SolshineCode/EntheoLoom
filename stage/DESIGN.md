@@ -3174,6 +3174,51 @@ grant; `start`, `stop`, `skip`, `back`, `hold`, `release`, `reorder` and `record
 the one way an AI can start a recording (plain `rec` stays forbidden to the Assistant): the length is fixed and at
 most 30 minutes, it stops by itself, and it writes only into the recordings folder.
 
+**After review (2026-12-15): what the Assistant may not do.** The paragraph above is how it was first built; these
+rules replace it for the Assistant (the panel's own AI helper), and are what the code does now:
+
+- The Assistant can NOT record. `theme` op `record` is refused by `assistant.check_command` like `set` is (and like
+  plain `rec`): "a video is recorded in the Theme sheet (Record a video), not by the Assistant". Its manual line no
+  longer names `record` or `seconds`.
+- The Assistant starts a theme show only when the operator's own words ask for one: `assistant.asks_for_theme` (the
+  word "theme" in the request) guards `theme` op `start` in the answer loop (`theme_needs_ask`), as
+  `asks_for_showpilot` guards the Full show. Planning is free (it shows nothing); stop, skip, hold and reorder only
+  steer a show that already runs.
+- An MCP agent's `stage_theme` is unchanged: `record` needs the stage's live grant, has a fixed length of 10 to 1800
+  s, and is now the ONLY way an AI can start a recording.
+- `theme record` is refused before the show is started when a take cannot begin (`Recorder.ready`): "a recording is
+  already running: stop it first", or "less than 500 MB free on the recordings drive".
+- Who sent a plan: a sender that named no source over HTTP (a script that holds the token) is logged as `by: "http"`
+  and a storyboard it sets is labelled `planner: "unknown"` ("by another program" in the sheet), not "panel" or
+  "hand". "hand" is only the panel, the keyboard or MIDI; with no sender at all the log says `by: "unknown"`.
+- `stage_theme` looks at the stage's theme state every 0.25 s (`THEME_POLL_S`) while it waits for a plan or a start.
+
+Tests: `test_stage_theme_agents.py` (the record refusal, `asks_for_theme`, the answer loop's guard, the unknown
+sender in the mock, the poll interval), `test_stage_theme_engine.py` (record refused while a take runs or the disk is
+low; `by: "http"`), `test_stage_themedesk.py` (the labels), `test_stage_recorder.py` (`ready`).
+
+**The chapter camera (2026-12-15).** In the first test take the models were seen from wherever their spin had them:
+backs of heads, skulls from above. Now a model that a theme start places is put still and turned to the camera,
+where its anchors say which way it faces: `anchors.facing(points, offset)` gives the model clip's own `turn`, `tilt`
+and `roll` that show the anchors' triangle face-on and upright (front as `anchors.front`, up from the mouth to the
+eyes), and `theme start` sets them and `speed` 0 on the cells it places (`ThemeDesk` returns them as `face`; the
+engine sends them after the placing commands, as the Full show's own). Chapters alternate face-on, 25 degrees to one
+side and 25 to the other (`FACE_OFFSETS` 0, 0.14, -0.14 half turns). While a theme show runs the flight pilot's orbit
+stays within 36 degrees of that (`FlightPilot.orbit_reach` = `THEME_ORBIT_REACH` 0.2; 1.0 again when the theme
+stops), so the camera's moves never show the back. A model WITHOUT anchors is left as it was (it spins): Stage does
+not know its front, and the start's notes say how many such models there are and where to place anchors. Cells that
+were already in the grid (the operator's, or an earlier start's) are not touched. Only as good as the anchors: in
+the take below the gibbon skull, whose anchors came from the geometry finder, sits visibly turned down and to the
+side. Tests: `test_stage_anchors.py` (facing, through the renderer's own `model_view`), `test_stage_themedesk.py`
+(the `face` commands and the note), `test_stage_theme_engine.py` (the real cells, the orbit reach),
+`test_stage_flightpilot.py` (`orbit_reach`).
+
+**Evidence for the takes** is in `docs/research/theme_show_take/` (no video, no scans): for each of the three takes
+the theme, recorder, Full show and flight lines of the session log, the recorder's own console lines, the driving
+script and its output, the credits file, and the two sound and picture checks with the scripts that made them. Take
+3 (after the camera change): 68 s, 2041 frames, 4 repeated frames, 0 dropped by the recorder, all 68 seconds of
+sound at one offset to the track, chapters at 14.5, 31.1 and 47.8 s.
+
 **Measured with the local model (LFM3-VL 2B, Q4_K_M, on the processor, 4 threads; 2026-12-15).**
 `tools/eval/themebench.py` plans three themes over one made-up library (30 clips, 15 models; what is on each theme
 was decided by hand before the first run and is in the script) in three ways. "On theme" is the share of the

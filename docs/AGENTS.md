@@ -362,6 +362,9 @@ the next (and models with anchors meet eye to eye).
 - **Start, steer, stop** (live). `start` puts the chapters into EMPTY cells (the operator's cells are never
   overwritten) and switches the Full show on. `skip`, `back`, `hold`, `release`, `reorder` and `stop` steer it;
   `state` says where it is. `stop` ends the theme show only: the Full show goes on with the whole grid.
+- **Facing the camera.** A model that `start` places is put still and turned face-on or three-quarter where it has
+  anchors (`stage_anchors`), and the camera then stays near its front. A model without anchors spins as usual, and
+  the start's answer says how many there are: place anchors first if the faces matter.
 - **A video** (live). `action: "record"` with `seconds` (10 to 1800) and, if there is music, `music` (its credit
   line with the licence). The story is fitted to the length and played once from the start; the recording stops by
   itself and lies in the stage's recordings folder with `<name>.credits.txt` beside it: what was shown, each licence,
@@ -372,6 +375,9 @@ the next (and models with anchors meet eye to eye).
   a list of the library's own words, and when it picks nothing usable the rule is used and the storyboard says so.
   You, a larger model, will usually do better by reading the library and sending `set`.
 - While a human flies a model by hand, a chapter change leaves that model on: their hands come first.
+  A recording is refused, before anything is shown, while another take runs or when the recordings drive has less
+  than 500 MB free. This tool with the live grant is the only way an AI starts a recording: the panel's Assistant
+  cannot (not with `rec`, not with `theme`), and it starts a theme show only when the operator's words ask for one.
 
 ## The local model is not an agent
 

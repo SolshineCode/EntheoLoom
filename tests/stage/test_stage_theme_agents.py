@@ -20,7 +20,12 @@ def test_the_assistant_may_send_theme_commands_and_every_field_is_checked():
     assert "- theme:" in sa.build_manual()
     c = sa.check_command(dict(cmd="theme", op="plan", theme="Human Evolution", chapters=4, chapter_bars=16, planner="model"))
     assert c == dict(cmd="theme", op="plan", theme="Human Evolution", chapters=4, chapter_bars=16, planner="model")
-    assert sa.check_command(dict(cmd="theme", op="record", seconds=120)) == dict(cmd="theme", op="record", seconds=120)
+    with pytest.raises(Exception, match="Theme sheet"):                  # a recording is never the Assistant's to start (as `rec`)
+        sa.check_command(dict(cmd="theme", op="record"))
+    with pytest.raises(Exception):
+        sa.check_command(dict(cmd="theme", op="record", seconds=120))
+    line = sa.build_manual().split("- theme:")[1].split("\n")[0]
+    assert "record" not in line and "seconds" not in line
     assert sa.check_command(dict(cmd="theme", op="reorder", order=[2, 0, 1]))["order"] == [2, 0, 1]
     for bad in (dict(op="set", plan={}), dict(op="dance"), dict(op="plan", theme=7), dict(op="plan", theme="x" * 300), dict(op="plan", theme="x", chapters=99),
                 dict(op="plan", theme="x", chapter_bars=5), dict(op="plan", theme="x", planner="cloud"), dict(op="skip", by=4), dict(op="hold", on="yes"),
@@ -33,6 +38,28 @@ def test_only_planning_is_harmless_everything_else_changes_the_output():
     assert sa.next_refusal(dict(cmd="theme", op="plan", theme="x")) == ""
     for op in ("start", "stop", "skip", "hold", "reorder", "record"):
         assert "changes the output" in sa.next_refusal(dict(cmd="theme", op=op)), op
+
+
+def test_the_assistant_starts_a_theme_show_only_when_the_operator_s_words_ask_for_one():
+    for text in ("start the theme show", "Play a show on the theme Human Evolution", "a themed show about the ocean please", "THEME: apes"):
+        assert sa.asks_for_theme(text), text
+    for text in ("make it calmer", "play the full show", "start", "record a video", "", None, 7):
+        assert not sa.asks_for_theme(text), text
+    assert sa.theme_needs_ask(dict(cmd="theme", op="start")) is True
+    for c in (dict(cmd="theme", op="plan", theme="x"), dict(cmd="theme", op="stop"), dict(cmd="theme", op="skip"), dict(cmd="go"), None):
+        assert sa.theme_needs_ask(c) is False
+    src = (ROOT / "stage" / "assistant.py").read_text("utf-8")
+    assert 'theme_needs_ask(c) and not asks_for_theme(entry.get("text", ""))' in src      # and the answer loop applies it
+
+
+def test_an_unknown_sender_s_storyboard_is_not_called_a_hand_s(mocks):
+    url, mock = mocks[0]
+    plan = dict(theme="Temple", chapters=[dict(items=["model:temple"])])
+    mock.submit(dict(cmd="theme", op="set", plan=plan))                  # no sender named (a script)
+    assert wait_for(lambda: (mock.live["theme"]["plan"] or {}).get("planner") == "unknown")
+    mock.submit(dict(cmd="theme", op="set", plan=plan), "panel")
+    assert wait_for(lambda: (mock.live["theme"]["plan"] or {}).get("planner") == "hand")
+    assert ms.THEME_POLL_S == 0.25
     assert td.LIVE_OPS == frozenset(td.OPS) - {"plan", "set"}
 
 

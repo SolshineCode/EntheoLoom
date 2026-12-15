@@ -153,6 +153,33 @@ def front(pts):
     return n / max(float(np.linalg.norm(n)), 1.0e-12)
 
 
+def facing(pts, offset=0.0):
+    """The 3D model clip's own controls that show a model with these anchors face-on and upright: dict(turn, tilt,
+    roll), `turn` and `roll` in half turns (-1..1), `tilt` in quarter turns (-1..1), for the renderer's view (heading
+    about the upright axis, then tilt, then roll; the camera looks along -z: stage.render.models.model_view). The front
+    is `front(pts)`; up is from the third anchor to the middle of the first two (mouth to eyes). `offset` is added to
+    the heading (0.14 is a three-quarter view, 25 degrees). None when the points say no direction."""
+    try:
+        p = np.asarray(pts, np.float64)
+        if p.shape != (3, 3) or not np.isfinite(p).all():
+            return None
+    except (TypeError, ValueError):
+        return None
+    n = np.cross(p[1] - p[0], (p[0] + p[1]) / 2.0 - p[2])
+    if float(np.linalg.norm(n)) < 1.0e-9:
+        return None
+    f = n / np.linalg.norm(n)
+    turn = math.atan2(-f[0], f[2])
+    tilt = math.atan2(f[1], math.hypot(f[0], f[2]))
+    cy, sy, cx, sx = math.cos(turn), math.sin(turn), math.cos(tilt), math.sin(tilt)
+    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    up = rx @ ry @ ((p[0] + p[1]) / 2.0 - p[2])
+    roll = math.atan2(-up[0], up[1])
+    t = (turn / math.pi + float(offset) + 1.0) % 2.0 - 1.0
+    return dict(turn=t, tilt=min(max(tilt / (math.pi / 2.0), -1.0), 1.0), roll=min(max(roll / math.pi, -1.0), 1.0))
+
+
 def align(incoming, outgoing):
     """dict(s, r, t, clamped, error) for a morph from `outgoing` to `incoming` (each a 3 x 3 array in its name set's
     order): the similarity that puts the incoming model's anchors on the outgoing model's. Always a turn, never a
