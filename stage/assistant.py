@@ -145,6 +145,8 @@ COMMANDS = {
                     "on", "style scene_bars resume_after_bars layers morph", adjust=False),
     "copilot": _e("transport", "Co-pilot: cues an idea into PREVIEW each phrase. RULE: on=true ONLY when the operator asks for "
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
+    "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
+                   "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -249,6 +251,27 @@ _COPILOT_WORDS = re.compile(r"\bco[\s_-]?pilot", re.I)
 def asks_for_copilot(text):
     """True when the operator's own words ask for the co-pilot (the only time the assistant may switch it on)."""
     return isinstance(text, str) and bool(_COPILOT_WORDS.search(text))
+
+
+_FLY_WORDS = re.compile(r"\bby[\s_-]hand|hands?[\s_-]on|\bwasd\b|\bsteer (?:it|the (?:model|camera))\b|\bfly\b[^.;!?\n]{0,40}\bmanually\b|"
+                        r"\bmanual (?:flight|flying|fly)\b|\bfly (?:it|the (?:model|camera)) yourself|\bhuman[\s_-]?fly", re.I)
+_FLY_CAPS = re.compile(r"\bFLY\b")
+
+
+def asks_for_fly(text):
+    """True when the operator's own words ask for flying by hand (the only time the assistant may switch FLY on, move
+    with it or change its settings: it changes what the operator's Space and R keys do). The plain word "fly" is not
+    enough ("make it fly through the tunnel" is about the clip); the button's name in capitals, FLY, is."""
+    return isinstance(text, str) and bool(_FLY_WORDS.search(text) or _FLY_CAPS.search(text))
+
+
+def fly_needs_ask(c):
+    """Is this a `humanfly` command that needs the operator's ask? All of them, except switching it off and stopping."""
+    if not isinstance(c, dict) or c.get("cmd") != "humanfly":
+        return False
+    if c.get("on") is False:
+        return False
+    return not (c.get("stop") is True and set(c) <= {"cmd", "stop", "g"})        # (`g`, a gesture id, changes nothing)
 
 
 def handlers():
@@ -671,6 +694,19 @@ FIELD_CHECKS = {
     "autopilot": lambda v, cmd: None if v is None and cmd == "slot_opts" else _wrap(_md.clean_autopilot, "autopilot")(v, cmd),
     "spec": _wrap(_dr.validate, "spec"), "generator": _choice(lambda: _fx.GENERATORS, "generator"),
 }
+
+
+def _fly_axes(v, cmd):
+    """`humanfly` axes: any of x y z lx ly, each a number from -1 to 1 (stage.humanfly)."""
+    if not isinstance(v, dict) or not v or any(k not in ("x", "y", "z", "lx", "ly") for k in v):
+        raise _Bad("axes must be an object of x, y, z, lx, ly")
+    for k, n in v.items():
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or not -1 <= n <= 1:
+            raise _Bad(f"axis {k} must be a number from -1 to 1")
+    return {k: float(n) for k, n in v.items()}
+
+
+FIELD_CHECKS["axes"] = _fly_axes
 
 
 def _clean_actions(v):
@@ -1754,6 +1790,8 @@ class Assistant:
                     raise _Bad("the clip autopilot is switched on only when your request asks for it")
                 if c.get("cmd") == "showpilot" and c.get("on") is True and not asks_for_showpilot(entry.get("text", "")):
                     raise _Bad("the Full show is switched on only when your request asks for it")
+                if fly_needs_ask(c) and not asks_for_fly(entry.get("text", "")):
+                    raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
                 if entry.get("next_only") and next_refusal(c):      # in Suggest too: Apply would send it

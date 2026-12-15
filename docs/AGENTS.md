@@ -139,6 +139,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
+| `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
 | `stage_safety` | blackout and freeze | safety |
 | `stage_broadcast` | the same cue, GO, value, look or commands to several stages or fleets, with a delay between stages and a spread of values | each stage's own rules |
 
@@ -196,6 +197,37 @@ the json format; refreshed twice a second); a scene's source in `shape-forge/sce
 
 The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
+
+## When a human flies by hand
+
+The operator can fly the playing 3D model with the keyboard or the panel's pads (the **FLY** button, key V): the
+camera, or the model itself. An agent has to know, because two hands on one camera fight.
+
+- **Read it.** `stage_state` has `fly_by_hand: {on, mode, human_has_controls, target, idle_s}` and a line such as
+  `fly by hand: on (camera); a hand has the controls of model:lincoln ...`. `stage_fly` with `action: "state"` gives
+  the same line alone.
+- **While `human_has_controls` is true, that model's camera and pose are the human's.** A `set` from an agent on its
+  `close`, `orbit`, `aim_x`, `aim_y`, `graze`, `lane_x`, `lane_y`, `look_x`, `look_y`, `along`, `turn`, `tilt`, `roll`
+  or `size` is refused by the Stage ("a human is flying this model by hand"). So are a `batch` that holds such a
+  `set`, a driver added to or changed on one of those controls, `slot_gen_preset` and `slot_randomize_gen` on that
+  cell, a NEXT edit of them, `look_apply` and `preset_apply` onto that cell, adding, changing or playing a timeline
+  lane on one of those controls (`tl_stop` is always allowed), and `undo` / `redo`. Undo and redo are refused for
+  every cell while the hand holds, not only that model's, because undo is one stack for the whole show; they work
+  again `idle_s` after the human's last move. Colour, look, effects and the other
+  layers are free. It ends `idle_s` seconds after the human's last move (8 unless they changed it).
+- **The Full show stands by by itself.** Its camera writes nothing while the hand holds, it does not replace that
+  model's clip, and it carries on from where the hand left the camera. You do not need to stop it.
+- **Flying it yourself.** On a live-allowed stage, `stage_fly` with `action: "move"` flies for `seconds` (0.1 to 30)
+  and comes to rest by itself: `z` forward / back, `x` left / right, `y` up / down, `look_x`, `look_y`, each -1..1,
+  with `fast` or `slow`. `mode` chooses the camera or the model. The motion has the same acceleration and damping as
+  the human's keys; send one move and let it finish, not a stream of small ones. `stop` and `off` are always allowed;
+  `reset` puts back what was flown. Your move also "holds the controls" (the flag does not say whose hand it is, and your own `set` on those controls is
+  refused until it clears): the Full show's camera waits `idle_s` after
+  it.
+- **Do not switch it on for the human.** `action: "on"` changes what their Space and R keys do (Stop and Put back
+  instead of GO and Resync). Do it only when they ask.
+- **In the session log** a `humanfly` line marks when a hand took the controls and when it let go (who, mode, model,
+  and where it left the controls).
 
 ## Real objects: models that stand at the projector
 

@@ -138,6 +138,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   `3D unfold`, `3D evert`), as a chain of up to five models that one clip travels through with its **Morph** control,
   or let the Full show do it: it now morphs by default whenever a 3D model follows a different 3D model on a layer
   (switch **Morph 3D models into each other** off in the Full show popover for plain fades). See [3D morphs](docs/WALKTHROUGH.md#3d-morphs-one-model-becoming-another).
+- **Fly by hand**: press V and fly the playing 3D model with W A S D, Q E and the arrow keys: its camera (through a
+  fly-through, or in close and round a single model) or, with C, the model itself (turn, tilt, roll, size). Smooth
+  at any frame rate, with pads on the screen for touch, in the panel and in the output window. The Full show's camera
+  waits while you fly and carries on a few seconds after you stop. See [Fly a 3D model by hand](docs/WALKTHROUGH.md#fly-a-3d-model-by-hand).
 - **Floating objects**: send copies of an image through the scene from any side, or from the centre toward you.
 - **Timeline**: arrange clips, column cues, automation lanes, markers and hold sections, and record your moves.
 - **Sound**: loopback or microphone capture, eight bands, a tempo estimate, and kick / snare / hat detection by a

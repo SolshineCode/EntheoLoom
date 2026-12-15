@@ -108,6 +108,22 @@ const TIPS = {
   'Change the scene': 'How often the scene changes, on the phrase lines. A drop in the music can bring a change forward to the next bar.',
   'Take over again': 'When you touch any control the Full show pauses. Choose whether it takes over again after some bars without a touch.',
   'Let the AI set direction': 'Every few scenes the Assistant suggests a style and some tags to favour. Needs the Assistant switched on; without it the Full show works on its own.',
+  // FLY (fly.js): fly the playing 3D model by hand
+  'Fly by hand': 'FLY, on the OUTPUT monitor: fly the 3D model that is playing with the keys or the pads. It says what the keys move: FLY: CAMERA or FLY: MODEL. Opens its pads and settings. Key: V',
+  'Start or stop flying by hand': 'Start: W A S D, Q E and the arrow keys fly the playing 3D model, and Space and R become Stop and Put back. Stop: every key has its usual meaning again. Key: V',
+  'Fly the camera': 'The keys and pads move the camera: through a fly-through, or in close and round a single model. Key: C switches',
+  'Fly the model': 'The keys and pads move the model itself: turn, tilt, roll and size. Key: C switches',
+  'Move pad': 'Drag from the middle: left and right, forward and back (for a model: turn and size). The further you drag, the faster. Let go and it comes to rest. Keys: W A S D',
+  'Look pad': 'Drag from the middle to look left, right, up and down (for a model: turn and tilt). Let go and it comes to rest. Keys: the arrows, or J L K I',
+  'Fly up': 'Hold to go up (for a model: roll). Key: E',
+  'Fly down': 'Hold to go down (for a model: roll the other way). Key: Q',
+  'Fly speed slow': 'Slow: a third of the speed, for fine moves. Key: hold Z',
+  'Fly speed normal': 'The normal speed.',
+  'Fly speed fast': 'Fast: twice the speed. Key: hold Shift',
+  'Stop flying where it is': 'Stop at once and stay here. Key: Space (while FLY is on)',
+  'Put back what you moved': 'Put the camera or model back where it was before you moved it. Key: R (while FLY is on)',
+  'Full show camera waits': 'While you fly, the Full show leaves this model\u2019s camera alone. This is how long after your last move it waits before it flies again. The scenes go on meanwhile.',
+  'Show the FLY sign on the output': 'Off: the words FLY: CAMERA or FLY: MODEL show only on this page. On: they are also drawn in the corner of the output window, so they are on the projector too. Never in a recording.',
   // the co-pilot (copilot.js): proposals in PREVIEW
   'Co-pilot': 'CO-PILOT: once per phrase it proposes the next look into PREVIEW, labelled on the PREVIEW monitor. GO takes it; keep playing and it goes away by itself. It never touches the output and never replaces a cue you made. Opens its settings.',
   'Switch the co-pilot on or off': 'Switch on: an idea comes on the next bar line, then one in the last bar before every phrase line. Switch off: its idea is taken back (a cue you changed stays).',
@@ -245,12 +261,14 @@ const KEYS = [
   ['Space', 'GO: launch what is cued on the beat chosen in Launch on'], ['Esc', 'cancel the cue, or close a menu'], ['T', 'tap the tempo'], ['R', 'resync: this moment is beat 1'],
   ['Tab', 'flip ADJUST between LIVE and NEXT'], ['1 to 9', 'cue column 1 to 9'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+C / Ctrl+V', 'copy / paste the selected cell'],
   ['Ctrl+X', 'cut the selected cell'], ['Ctrl+S', 'save the show'], ['Shift+B', 'BLACKOUT / RESTORE'], ['Shift+Space', 'GO NOW: launch at once, whatever Launch on says'], ['Delete', 'clear the selected cell or cells'], ['Shift + tap', 'pick several cells'],
-  ['G / M', 'switch the grid area between the grid, the timeline (G) and projection mapping (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'], ['?', 'this quick start'],
+  ['G / M', 'switch the grid area between the grid, the timeline (G) and projection mapping (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'],
+  ['V', 'FLY: fly the playing 3D model by hand, on / off'], ['W A S D, Q E', 'while FLY is on: forward, left, back, right, down, up'], ['Arrows or J L K I', 'while FLY is on: look or turn'],
+  ['Shift / Z', 'while FLY is on: hold for fast / slow'], ['Space, R, C', 'while FLY is on: stop, put back, switch between camera and model'], ['?', 'this quick start'],
 ];
 
 const OUT_KEYS = [['B', 'blackout, press again to restore'], ['F', 'freeze the picture, press again to let it go'], ['Space', 'GO on the next bar'],
   ['Enter', 'GO now'], ['Backspace', 'cancel the cue'], ['1 to 9, 0', 'cue column 1 to 10'], ['[  ]', 'previous / next deck'], ['T', 'tap the tempo'],
-  ['R', 'resync'], ['H', 'show this list on the output'], ['Ctrl+R', 'record a video']];
+  ['R', 'resync'], ['H', 'show this list on the output'], ['V', 'fly the playing 3D model by hand: W A S D, Q E, arrows, Shift fast, Ctrl or Z slow, Space stop, R put back, C camera / model'], ['Ctrl+R', 'record a video']];
 
 let overlay = null, step = 0, keysView = false;
 export const helpOpen = () => !!overlay;

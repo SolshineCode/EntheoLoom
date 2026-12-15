@@ -109,6 +109,8 @@ const TABLE = {
   copilot: (c) => (c.on === true ? 'Switch the co-pilot on' + (c.every_bars ? ', an idea every ' + num(c.every_bars) + ' bars' : '') : 'Switch the co-pilot off'),
   copilot_skip: () => 'Skip the idea the co-pilot cued',
   copilot_next: () => 'Ask the co-pilot for another idea',
+  humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
+    : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : ' follow the launch unit of the whole show'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),

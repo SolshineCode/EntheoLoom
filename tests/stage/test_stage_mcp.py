@@ -868,3 +868,52 @@ def test_a_config_grants_only_on_a_real_true(tmp_path):
     cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", **{g: True for g in grants})])), encoding="utf-8")
     s = ms.make_hub(["--config", str(cfg)], environ={})[0].stages["a"]
     assert all(getattr(s, g) for g in grants)
+
+
+# ------------------------------------------------------------------------------------------------ hands-on flying (stage.humanfly)
+def test_state_says_whether_a_human_is_flying_by_hand(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    d = json.loads(text_of(call(hub, "stage_state", {"format": "json"})))
+    assert d["fly_by_hand"] == dict(on=False, mode="camera", human_has_controls=False, target=None, idle_s=8.0)
+    mock.submit(dict(cmd="humanfly", on=True, mode="model"))
+    assert wait_for(lambda: mock.live["humanfly"]["on"] is True)
+    text = text_of(call(hub, "stage_state"))
+    assert "fly by hand: on (model)" in text
+    assert json.loads(text_of(call(hub, "stage_state", {"format": "json"})))["fly_by_hand"]["mode"] == "model"
+
+
+def test_fly_tool_hands_back_always_and_flies_only_on_a_live_stage(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    res = call(hub, "stage_fly", {"action": "state"})
+    assert not err(res) and "fly by hand: off" in text_of(res)
+    for args in ({"action": "on"}, {"action": "move", "z": 1.0, "seconds": 2.0}, {"action": "mode", "mode": "model"}, {"action": "reset"}):
+        res = call(hub, "stage_fly", args)
+        assert err(res) and "PREVIEW-only" in text_of(res), args
+    assert not cmds(mock, "humanfly")
+    for action in ("off", "stop"):                                       # handing the keys back, or stopping: always allowed
+        assert not err(call(hub, "stage_fly", {"action": action})), action
+    assert cmds(mock, "humanfly") == [dict(cmd="humanfly", on=False), dict(cmd="humanfly", stop=True)]
+    hub = make_hub(mocks, live=("main",))
+    res = call(hub, "stage_fly", {"action": "move", "z": 1.0, "look_x": -0.5, "seconds": 3.0, "fast": True})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "humanfly")[-1] == dict(cmd="humanfly", on=True, axes=dict(x=0.0, y=0.0, z=1.0, lx=-0.5, ly=0.0), for_s=3.0, fast=True, slow=False)
+    assert not err(call(hub, "stage_fly", {"action": "mode", "mode": "model"}))
+    assert wait_for(lambda: mock.live["humanfly"]["mode"] == "model" and mock.live["humanfly"]["on"])
+    assert err(call(hub, "stage_fly", {"action": "move", "z": 3.0}))     # out of range: the tool says so
+    assert err(call(hub, "stage_fly", {"action": "mode"}))
+    assert not err(call(hub, "stage_fly", {"action": "idle", "idle_s": 20}))
+    assert wait_for(lambda: mock.live["humanfly"]["idle_s"] == 20)
+
+
+def test_humanfly_through_the_command_tool_follows_the_same_rule(mocks):
+    hub = make_hub(mocks)
+    main = hub.stages["main"]
+    assert hub.prepare(main, dict(cmd="humanfly", on=False, mode="model")) == dict(cmd="humanfly", on=False)
+    assert hub.prepare(main, dict(cmd="humanfly", stop=True)) == dict(cmd="humanfly", stop=True)
+    with pytest.raises(ms.StageError):
+        hub.prepare(main, dict(cmd="humanfly", on=True))
+    live = make_hub(mocks, live=("main",))
+    c = live.prepare(live.stages["main"], dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0))
+    assert c == dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0) and "adjust" not in c

@@ -69,6 +69,7 @@ RUN_FILE = "entheoloom.run.json"
 DARK = 0.001                           # master at or below this is "dark" (stage.safety.DARK)
 LOOK_WHICH = ("output", "preview", "both")
 SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
+FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
@@ -77,7 +78,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_fly", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -379,6 +380,13 @@ class Hub:
         name = c["cmd"]
         if name in ("showpilot", "autopilot") and c.get("on") is False:
             return dict(cmd=name, on=False)                              # handing back control is always allowed, and nothing rides along
+        if name == "humanfly":                                           # hands-on flying (stage.humanfly): no NEXT for it
+            if c.get("on") is False:
+                return dict(cmd=name, on=False)                          # giving the keys back is always allowed
+            if set(c) == {"cmd", "stop"} and c["stop"] is True:
+                return c                                                 # so is stopping a move where it is
+            self._need_live(s, "humanfly (it moves the output at once and changes what the operator's keys do)")
+            return c
         if name == "slot_from_source":
             self._screen_source(s, c)
         if name in ("cue_cell", "cue_column", "cue_only") and not s.allow_camera:
@@ -626,6 +634,9 @@ class Hub:
             autopilot=bool((live.get("autopilot") or {}).get("on")), master=_fmt(master),
             blackout=bool(sf.get("blackout")), frozen=bool(sf.get("frozen")), warnings=warnings,
             agent_may=s.rights())
+        hf = live.get("humanfly") or {}                # hands-on flying (stage.humanfly): while a human has the controls, leave that model's camera and pose alone
+        out["fly_by_hand"] = dict(on=bool(hf.get("on")), mode=hf.get("mode") or "camera", human_has_controls=bool(hf.get("active")),
+                                  target=hf.get("target"), idle_s=hf.get("idle_s"))
         flying = (live.get("health") or {}).get("flying")
         if flying:                                   # models being flown through: where in the segment the camera is (0..1)
             out["flying"] = flying
@@ -688,6 +699,7 @@ class Hub:
                      "power saving), so the picture is slow whatever the show does; tell the operator, do not strip the show")
         for f in d.get("flying") or []:
             L.append(f"flying through {f.get('clip_id')}: at {f.get('at')} of its segment")
+        L.append(self._fly_line(d["fly_by_hand"]))
         L.append("warnings: " + ("; ".join(d["warnings"]) if d["warnings"] else "none"))
         L.append(f"you may: {d['agent_may']}")
         if detail:
@@ -821,6 +833,47 @@ class Hub:
             c["style"] = style
         if scene_bars is not None and action != "stop":
             c["scene_bars"] = scene_bars
+        text, failed = self.run(s, [c])
+        return self._finish(text, failed)
+
+    @staticmethod
+    def _fly_line(f):
+        if not f.get("on"):
+            return "fly by hand: off"
+        who = ("a hand has the controls of " + str(f.get("target")) + ": do not set its camera or pose (refused until "
+               f"{f.get('idle_s'):g} s after the last move)") if f.get("human_has_controls") else \
+            ("nobody is moving " + str(f.get("target")) if f.get("target") else "no 3D model is playing")
+        return f"fly by hand: on ({f.get('mode')}); {who}"
+
+    def tool_fly(self, stage=None, action="state", mode=None, x=0.0, y=0.0, z=0.0, look_x=0.0, look_y=0.0, seconds=2.0,
+                 fast=False, slow=False, idle_s=None):
+        self.caller(tool="stage_fly")
+        s = self.stage(stage)
+        if action not in FLY_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(FLY_ACTIONS))
+        if action == "state":
+            return self._fly_line(self.state_dict(s, palette=False)["fly_by_hand"])
+        if action == "off":
+            c = dict(cmd="humanfly", on=False)
+        elif action == "stop":
+            c = dict(cmd="humanfly", stop=True)
+        elif action == "on":
+            c = dict(cmd="humanfly", on=True, **(dict(mode=mode) if mode is not None else {}))
+        elif action == "mode":
+            if mode is None:
+                raise StageError("action mode needs a mode: camera or model")
+            c = dict(cmd="humanfly", on=True, mode=mode)
+        elif action == "reset":
+            c = dict(cmd="humanfly", reset=True)
+        elif action == "idle":
+            if idle_s is None:
+                raise StageError("action idle needs idle_s (seconds)")
+            c = dict(cmd="humanfly", idle_s=idle_s)
+        else:                                            # move: these axes for `seconds`, then it comes to rest by itself
+            c = dict(cmd="humanfly", on=True, axes=dict(x=float(x), y=float(y), z=float(z), lx=float(look_x), ly=float(look_y)),
+                     for_s=float(seconds), fast=bool(fast), slow=bool(slow))
+            if mode is not None:
+                c["mode"] = mode
         text, failed = self.run(s, [c])
         return self._finish(text, failed)
 
@@ -1094,6 +1147,27 @@ def build_server(hub, name="entheoloom-stage"):
         """The Full show plays the whole set by itself, following the music. Starting it or changing its style needs a
         live-allowed stage; stopping it (handing control back) is always allowed."""
         return guard(hub.tool_showpilot, stage, action, style, scene_bars, ctx=ctx)
+
+    @server.tool()
+    def stage_fly(action: Annotated[Literal[FLY_ACTIONS], Field(description="state, on, off, mode, move, stop, reset or idle.")],
+                  stage: StageName = None,
+                  mode: Annotated[Optional[Literal["camera", "model"]], Field(description="What is flown: the camera, or the model itself.")] = None,
+                  x: Annotated[float, Field(ge=-1, le=1, description="move: left (-1) to right (1).")] = 0.0,
+                  y: Annotated[float, Field(ge=-1, le=1, description="move: down (-1) to up (1).")] = 0.0,
+                  z: Annotated[float, Field(ge=-1, le=1, description="move: back (-1) to forward (1).")] = 0.0,
+                  look_x: Annotated[float, Field(ge=-1, le=1, description="move: look or turn left (-1) to right (1).")] = 0.0,
+                  look_y: Annotated[float, Field(ge=-1, le=1, description="move: look or tilt down (-1) to up (1).")] = 0.0,
+                  seconds: Annotated[float, Field(ge=0.1, le=30, description="move: how long, then it comes to rest by itself.")] = 2.0,
+                  fast: Annotated[bool, Field(description="move: twice the speed.")] = False,
+                  slow: Annotated[bool, Field(description="move: a third of the speed.")] = False,
+                  idle_s: Annotated[Optional[float], Field(ge=1, le=120, description="idle: seconds after the last move before the Full show's camera flies again.")] = None,
+                  ctx: Ctx = None):
+        """Fly by hand: the operator (or you, on a live-allowed stage) steers the camera of the playing 3D model, or the
+        model itself, smoothly. `state` says whether it is on, what is flown and whether a human has the controls right
+        now: while one has, never set that model's camera or pose (the Stage refuses it). `off` and `stop` are always
+        allowed; the rest moves the output at once and changes what the operator's keys do, so it needs a live-allowed
+        stage. `move` flies for `seconds` and then comes to rest; the Full show's camera waits `idle_s` after the last move."""
+        return guard(hub.tool_fly, stage, action, mode, x, y, z, look_x, look_y, seconds, fast, slow, idle_s, ctx=ctx)
 
     @server.tool()
     def stage_safety(action: Annotated[Literal[SAFETY_ACTIONS], Field(description="blackout_on, blackout_off, freeze_on or freeze_off.")],
