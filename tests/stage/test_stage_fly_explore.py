@@ -449,3 +449,79 @@ def test_broken_control_values_are_taken_as_the_controls_at_rest():
     assert np.isfinite(out).all()
     assert md.fly_speed_step(float("nan"), float("inf"), 1 / 60, 0.5) == 0.0
     assert np.isfinite(md.fly_view(0, ZERO, (0.5, 0.5, 0.5), 9, -9, 9, -9, 9, 99)).all()
+
+
+# --- review of c94ed36: a start inside rock, and the cost of asking -----------------------------------------------
+def brute(sp, start, want, at, ahead=0.0, period=None):
+    """meshes.reachable the plain way: the whole map flattened over the slices, then the ray."""
+    occ, lo, cell = sp["occ"], sp["lo"], sp["cell"]
+    ga, gb, gl = occ.shape
+    start, want = np.asarray(start, np.float64), np.asarray(want, np.float64)
+    length = sp["length"]
+    period = max(float(period), length) if period else length
+    step = length / gl
+    a, b = sorted((float(at), float(at) + float(ahead)))
+    a, b = a - step, min(b + step, a - step + period)
+    y = (a + np.arange(int(math.ceil((b - a) / (0.5 * step))) + 1) * 0.5 * step) % period
+    ks = np.unique(np.floor(y[y < length] / step).astype(np.int64).clip(0, gl - 1))
+    if len(ks) == 0:
+        return 1.0
+    plane = occ[:, :, ks].any(2)
+    n = int(math.ceil(float(np.abs((want - start) / cell).max()) * 2.0)) + 1
+    t = np.linspace(0.0, 1.0, n + 1)
+    c = np.floor((start[None, :] + (want - start)[None, :] * t[:, None] - lo) / cell).astype(np.int64)
+    inside = (c[:, 0] >= 0) & (c[:, 0] < ga) & (c[:, 1] >= 0) & (c[:, 1] < gb)
+    hit = np.zeros(len(t), bool)
+    hit[inside] = plane[c[inside, 0], c[inside, 1]]
+    if hit[0]:
+        return 0.0
+    return 1.0 if not hit.any() else float(t[max(int(np.argmax(hit)) - 1, 0)])
+
+
+def test_a_start_inside_rock_gives_no_way_out_so_the_camera_stays_in_the_corridor():
+    sp = me.occupancy(hall(), 2)
+    assert me.reachable(sp, (1.0, 0.0), (3.6, 0.0), 3.5) == 0.0               # the start is in the +x wall
+    assert me.reachable(sp, (1.0, 0.0), (0.0, 0.0), 3.5) == 0.0               # even towards open space: nothing is known
+    assert me.reachable(sp, (1.0, 0.0), (1.0, 0.0), 3.5) == 0.0
+    assert "itself taken gives 0" in " ".join(me.reachable.__doc__.split())
+    # no corridor was found, so the section's centre sits in the wall: every reach falls back to the corridor's share
+    sec = (np.array([1.0, 0.0, 0.0]), np.array([0.5, 0.5, 2.0]))
+    for reach in (1.5, 2.0, 4.0):
+        for lanes in ((1.0, 0.0), (-1.0, 0.0), (0.3, -0.8)):
+            assert md.fly_room(sp, sec, 0, lanes, reach, 3.5, 0.0, 4.0, {}, None) == pytest.approx(1.0 / reach)
+            assert md.fly_room(sp, sec, 0, lanes, reach, 3.5, 0.9, 4.0, {}, 1 / 60) == pytest.approx(1.0 / reach)
+
+
+def test_the_way_out_is_the_same_as_flattening_the_whole_map_and_only_the_cells_on_the_way_are_read():
+    sp = me.occupancy(hall(), 2)
+    rng = np.random.default_rng(7)
+    for _ in range(300):
+        start = rng.uniform((-1.2, -1.2), (3.2, 1.2))
+        want = start + rng.uniform(-4.0, 4.0, 2)
+        at, ahead = float(rng.uniform(-1.0, 9.0)), float(rng.choice([0.0, 0.0, rng.uniform(-3.0, 3.0)]))
+        period = [None, 4.0, 8.0][int(rng.integers(3))]
+        assert me.reachable(sp, start, want, at, ahead, period) == brute(sp, start, want, at, ahead, period)
+
+    class Counted(np.ndarray):
+        most = 0
+
+        def __getitem__(self, key):
+            out = np.asarray(self).__getitem__(key)
+            Counted.most = max(Counted.most, int(np.size(out)))
+            return out
+    seen = dict(sp, occ=sp["occ"].view(Counted))
+    ga, gb, gl = sp["occ"].shape
+    assert me.reachable(seen, (0.0, 0.0), (3.6, 0.0), 2.0) == me.reachable(sp, (0.0, 0.0), (3.6, 0.0), 2.0)
+    assert 0 < Counted.most < ga * gb // 4, Counted.most                     # three slices: a few hundred cells, not 9216
+    Counted.most = 0
+    assert me.reachable(seen, (0.0, 0.0), (3.6, 0.0), 2.0, ahead=1.5) == me.reachable(sp, (0.0, 0.0), (3.6, 0.0), 2.0, ahead=1.5)
+    assert 0 < Counted.most < ga * gb * 2, Counted.most                      # fast flight: never the whole map's worth
+
+
+def test_a_reach_that_is_not_a_number_is_no_reach():
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        assert md._reach(bad) == 1.0
+    assert md._reach(2.5) == 2.5 and md._reach(99.0) == md.FLY_REACH_MAX and md._reach(0.0) == 1.0
+    sp = me.occupancy(hall(), 2)
+    sec = (np.zeros(3), np.array([0.5, 0.5, 2.0]))
+    assert md.fly_room(sp, sec, 0, (1.0, 0.0), float("nan"), 3.5, 0.0, 4.0, {}, None) == 1.0

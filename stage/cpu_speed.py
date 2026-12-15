@@ -14,7 +14,6 @@ import sys
 import time
 
 MAX_SPEED = 4.0             # turbo can report well above 1; anything above this is a broken reading, capped
-SLOW = 0.6                  # below this share of its nominal speed, the processor is being held back
 GIVE_UP = 5                 # failed reads in a row before the counter is left alone
 COUNTER = "\\Processor Information(_Total)\\% Processor Performance"
 

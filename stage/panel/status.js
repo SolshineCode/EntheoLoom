@@ -56,8 +56,8 @@ function render(live) {
       fps.classList.toggle('bad', bad);
       const tip = late ? 'The output is running late: 95% of frames take under ' + Math.round(ms) + ' ms, and it should be under ' + AMBER_MS + ' ms (red above ' + RED_MS + '). Fewer effects, a smaller output or a lighter recording help.'
         : 'How fast the output draws: frames per second, and the time 95% of frames stay under. It turns amber above ' + AMBER_MS + ' ms and red above ' + RED_MS + ' ms.';
-      const cs = Number(hl.cpu_speed);                     // under 0.6: the computer is holding its processor back
-      const held = late && Number.isFinite(cs) && cs > 0 && cs < 0.6
+      const cs = Number(hl.cpu_speed);                     // cpu_held: the Stage says the computer is holding its processor back
+      const held = late && hl.cpu_held === true && Number.isFinite(cs) && cs > 0
         ? ' The processor is running at ' + Math.round(cs * 100) + '% of its speed: the computer is holding it back (heat or power saving). Give it air, plug it in, choose the best performance power mode.' : '';
       if (fps.title !== tip + held) fps.title = tip + held;
     }

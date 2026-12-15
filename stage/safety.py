@@ -351,6 +351,8 @@ class Health:
         speed = self._speed()
         if speed is not None:                        # 0.35: a laptop holding its processor back (heat, power saving)
             self._built["cpu_speed"] = round(speed, 2)
+            if speed < HELD_BACK:                    # the one place that says so: the panel and the agents read this
+                self._built["cpu_held"] = True
         self._at = t
         self._dog(t, p95, speed)
         return self._built

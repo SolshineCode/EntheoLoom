@@ -101,7 +101,7 @@ def test_an_agent_is_told_when_the_processor_is_held_back(monkeypatch):
     from stage import mcp_server as ms
     hub = ms.Hub([ms.Stage("main", "http://127.0.0.1:9", "t")], {})
     monkeypatch.setattr(hub, "structure", lambda s, live=None: {})
-    monkeypatch.setattr(hub, "live", lambda s: dict(health=dict(fps=24.0, cpu_speed=0.35)))
+    monkeypatch.setattr(hub, "live", lambda s: dict(health=dict(fps=24.0, cpu_speed=0.35, cpu_held=True)))
     assert hub.state_dict(hub.stage("main"), palette=False)["cpu_speed"] == 0.35
     said = hub.tool_state("main")
     assert "processor" in said and "35%" in said and "holding it back" in said
@@ -111,3 +111,23 @@ def test_an_agent_is_told_when_the_processor_is_held_back(monkeypatch):
     monkeypatch.setattr(hub, "live", lambda s: dict(health=dict(cpu_speed="junk")))
     assert "cpu_speed" not in hub.state_dict(hub.stage("main"), palette=False)
     hub.tool_state("main")
+
+
+def test_one_place_says_how_slow_is_held_back():
+    """The threshold is safety.HELD_BACK; the snapshot says `cpu_held`, and the panel and the agents' state read that."""
+    from stage import cpu_speed as cs, mcp_server as ms
+    root = Path(__file__).resolve().parents[2]
+    assert not hasattr(cs, "SLOW")
+    for speed, held in ((sf.HELD_BACK - 0.01, True), (sf.HELD_BACK, False), (1.1, False)):
+        h = sf.Health(now=lambda: 0.0, log=lambda s: None, cpu=lambda s=speed: s)
+        assert h.snapshot(lambda: {}, lambda: {}).get("cpu_held", False) is held
+    assert "cpu_held" not in sf.Health(now=lambda: 0.0, log=lambda s: None).snapshot(lambda: {}, lambda: {})
+    for name in ("mcp_server.py", "panel/status.js"):
+        text = (root / "stage" / name).read_text(encoding="utf-8")
+        assert "cpu_held" in text and "0.6" not in "".join(ln for ln in text.splitlines() if "cpu_speed" in ln), name
+    hub = ms.Hub([ms.Stage("main", "http://127.0.0.1:9", "t")], {})
+    hub.structure = lambda s, live=None: {}
+    hub.live = lambda s: dict(health=dict(fps=24.0, cpu_speed=0.7, cpu_held=True))   # the Stage's word, not a number here
+    assert "holding it back" in hub.tool_state("main")
+    hub.live = lambda s: dict(health=dict(fps=24.0, cpu_speed=0.3))
+    assert "holding it back" not in hub.tool_state("main")

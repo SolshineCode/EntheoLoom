@@ -551,7 +551,8 @@ def reachable(space, start, want, at, ahead=0.0, period=None):
     the start of the box; `ahead` may be negative, flying backwards): the way must be clear in every slice between, and
     one more each side. The segment repeats every `period` (its own length by default; longer with a gap between
     repeats, where there is nothing). Outside the box across is
-    open too. A `start` that is itself taken gives 1 (nothing is known: the caller's place is not in open space)."""
+    open too. A `start` that is itself taken gives 0 (it is in or against a surface, as when no corridor was found: the
+    caller keeps to what it knows). Only the cells on the way are read, in the slices asked for."""
     if space is None:
         return 1.0
     occ, lo, cell = space["occ"], space["lo"], space["cell"]
@@ -568,16 +569,16 @@ def reachable(space, start, want, at, ahead=0.0, period=None):
     ks = np.unique(np.floor(y[y < length] / step).astype(np.int64).clip(0, gl - 1))
     if len(ks) == 0:
         return 1.0
-    plane = occ[:, :, ks].any(2)
     d = (want - start) / cell
     n = int(math.ceil(float(np.abs(d).max()) * 2.0)) + 1          # steps of at most half a cell
     t = np.linspace(0.0, 1.0, n + 1)
     c = np.floor((start[None, :] + (want - start)[None, :] * t[:, None] - lo) / cell).astype(np.int64)
     inside = (c[:, 0] >= 0) & (c[:, 0] < ga) & (c[:, 1] >= 0) & (c[:, 1] < gb)
     hit = np.zeros(len(t), bool)
-    hit[inside] = plane[c[inside, 0], c[inside, 1]]
+    c = c[inside]
+    hit[inside] = occ[c[:, 0][:, None], c[:, 1][:, None], ks[None, :]].any(1)     # the way's cells only, never the whole map
     if hit[0]:
-        return 1.0
+        return 0.0
     if not hit.any():
         return 1.0
     return float(t[max(int(np.argmax(hit)) - 1, 0)])

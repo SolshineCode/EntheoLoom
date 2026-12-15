@@ -585,7 +585,8 @@ def fly_section(lo, hi, corridor, coord):
 
 
 def _reach(reach):
-    return min(max(float(reach), 1.0), FLY_REACH_MAX)
+    reach = float(reach)
+    return min(max(reach, 1.0), FLY_REACH_MAX) if math.isfinite(reach) else 1.0
 
 
 def fly_clear(axis, centre, half, lane_x, lane_y, reach=1.0):
