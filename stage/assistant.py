@@ -145,6 +145,8 @@ COMMANDS = {
                     "on", "style scene_bars resume_after_bars layers morph", adjust=False),
     "copilot": _e("transport", "Co-pilot: cues an idea into PREVIEW each phrase. RULE: on=true ONLY when the operator asks for "
                   "the co-pilot", "on", "every_bars source expire_bars", adjust=False),
+    "anchors": _e("edit", "a 3D model's three morph anchors", "model op", "points", allow=False,
+                  why="anchors are placed in the model's Anchors sheet or by an agent's stage_anchors tool"),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
@@ -355,7 +357,7 @@ _MODEL_MEAN = {
     "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
     "morph_snap": "0 even..1 holds, locks", "morph_flow": "liquid", "morph_lines": "guide lines", "morph_color": "colour drift",
     "morph_dive": "moves in", "morph_wave": "bass waves", "morph_shiver": "highs tremble",
-    "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish",
+    "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish", "morph_anchor": "0/1 line faces up by their anchors",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
     "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
     "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",

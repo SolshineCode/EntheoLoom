@@ -140,6 +140,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
 | `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
+| `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | none: it changes a file beside the model, not the show; the vision agent is off for AIs by default, and `place` with it is limited to 15 models per run |
 | `stage_safety` | blackout and freeze | safety |
 | `stage_broadcast` | the same cue, GO, value, look or commands to several stages or fleets, with a delay between stages and a spread of values | each stage's own rules |
 
@@ -300,6 +301,36 @@ One 3D model can re-form into another (not a fade). Everything is an ordinary co
 - A model's first morph waits 1 to 5 seconds for its distance field; the plain model shows meanwhile. The compositor's
   `stats()["models"]["morph"]` has `fields`, `making` and `bytes`, and open scans are listed in `issues` as drawn
   as a thin shell.
+
+## Anchors: faces that meet eye to eye
+
+A 3D morph between two faces looks right when the eyes and the mouth of the one become the eyes and the mouth of the
+other. A model can carry three **anchors** for that (`eye_l`, `eye_r`, `mouth`; or `a`, `b`, `c` for anything that
+is not a face). When both models of a morph have anchors with the same names, the incoming model is turned, sized and
+moved so its anchors lie on the outgoing model's for the whole change, and both glide to the incoming model's own pose
+by the end. Nothing else changes: the same transition kinds, the same chain, the same controls.
+
+- **See what is there.** `stage_anchors` with `action: "state"` lists every model: `- lincoln: anchors by agent,
+  confidence 0.894` or `- temple: no anchors`, and says whether the Stage has a vision agent, whether it is `on for
+  you` or `off for you`, and how many of this run's 15 agent placings are used. With `model` it gives the three points.
+- **The vision agent is opt-in.** It spends the operator's Claude Code credits and calls an outside program, so it
+  is **off by default**: nothing is placed unasked, a model without anchors morphs in its own pose, and your `place`
+  uses the shape alone (the saved notes say so). You cannot switch it on. The operator does, either for one model
+  (the **Place anchors with an agent** button in the model's Anchors sheet) or for the run (`--anchor-agent on`).
+  If a face has no anchors and the agent is off for you, say so and ask the operator; do not keep calling `place`.
+- **A new model, with the agent on.** Call `stage_anchors` with `action: "place"` and its `model`. The Stage draws
+  the model, asks its vision agent where the eyes and the mouth are, checks the answer and saves it, in the
+  background (20 to 80 seconds; two to five calls). Read `state` again for the result. With `--anchor-agent on` the
+  Stage also does this unasked for models that join a morph chain without anchors, once per model and run; your
+  placings and those share the 15 per run.
+- **Read the confidence, and do not trust it alone.** It is the placing agent's agreement with itself. On the ten
+  models it was tried on, eight were right and one confident answer (0.77) was wrong. Under 0.6, or `by geometry`
+  (the shape alone, at most 0.4), tell the operator to check the model's Anchors sheet.
+- **Setting them yourself.** `action: "set"` with `points` (three `[x, y, z]` in the model's own space, radius 1).
+  `eye_l` is the eye on the LEFT OF THE PICTURE when the face looks at you. Three points in a line are refused.
+- **Off for one clip.** `{"cmd": "set", "path": "clip/0/2/0/gen/morph_anchor", "value": 0}` gives each model its own
+  pose again; 1 (the default) lines them up.
+- A whole figure against a head: the scale is held to 0.4..2.5, so the faces meet in place and angle, not in size.
 
 ## The local model is not an agent
 

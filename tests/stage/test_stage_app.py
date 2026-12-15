@@ -1893,3 +1893,36 @@ def test_the_fly_sign_is_drawn_on_the_output_only_when_the_setting_says_so(fakes
     for i, name in enumerate(b.order):
         if isinstance(name, tuple):
             assert "record" not in b.order[i + 1:i + 2]                                         # after the recorder: never recorded
+
+
+# ------------------------------------------------------------------ --anchor-agent (stage.anchor_desk)
+def test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_agent(monkeypatch):
+    from stage import anchor_agent as ag
+    from stage import app
+
+    class Desk:
+        auto, agent = False, None
+    warned = []
+    warn = lambda *a: warned.append(a)    # noqa: E731
+    monkeypatch.setattr(ag.shutil, "which", lambda name: "C:/x/claude.cmd")
+    assert app.parse_args([]).anchor_agent == "off"
+    with pytest.raises(SystemExit):
+        app.parse_args(["--anchor-agent", "auto"])
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args([]), warn)               # off: the agent is there for a person's click only
+    assert isinstance(e.anchor_desk.agent, ag.ClaudeCLI) and e.anchor_desk.auto is False
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args(["--anchor-agent", "on"]), warn)
+    assert isinstance(e.anchor_desk.agent, ag.ClaudeCLI) and e.anchor_desk.auto is True and not warned
+    for argv in (["--frames", "3"], ["--frames", "3", "--anchor-agent", "on"]):
+        e = type("E", (), dict(anchor_desk=Desk()))()
+        app._attach_anchor_agent(e, app.parse_args(argv), warn)
+        assert e.anchor_desk.agent is None and e.anchor_desk.auto is False   # a test run spends nobody's credits
+    monkeypatch.setattr(ag.shutil, "which", lambda name: None)
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args([]), warn)
+    assert e.anchor_desk.agent is None and not warned                   # not asked for: nothing to warn about
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args(["--anchor-agent", "on"]), warn)
+    assert e.anchor_desk.agent is None and e.anchor_desk.auto is False and "not found" in str(warned[-1])
+    app._attach_anchor_agent(object(), app.parse_args([]), warn)        # an engine without a desk: nothing happens

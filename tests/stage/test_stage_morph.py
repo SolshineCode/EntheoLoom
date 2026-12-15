@@ -240,7 +240,8 @@ def test_smoke_and_mercury_are_modes_kinds_and_two_more_controls():
     assert morph.MODES[8:] == ("smoke", "mercury") and morph.KINDS["smoke3d"] == 8 and morph.KINDS["mercury3d"] == 9
     assert morph.is_percept(8) and not morph.is_percept(9)       # smoke is made from the two pictures, mercury from the fields
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-2:] == ["morph_fluid", "morph_chrome"] and morph.CONTROLS[-2:] == ("morph_fluid", "morph_chrome")
+    assert names[-3:] == ["morph_fluid", "morph_chrome", "morph_anchor"] and morph.CONTROLS[-3:] == ("morph_fluid", "morph_chrome", "morph_anchor")
+    assert by_default(fx.MODEL["params"], "morph_anchor") == 1           # anchors line faces up unless switched off
     by = {p.name: p for p in fx.MODEL["params"]}
     assert by["morph_mode"].hi == 9 and by["morph_chrome"].default == 0 and 0 < by["morph_fluid"].default <= 1
 
@@ -265,3 +266,28 @@ def test_mercury_reaches_the_shader_as_its_own_field_with_fluid_and_chrome():
     assert morphs.uniforms(_vals(morph_mode=7), dict(t=0.5, bump=1.0))["m_mode"] == 3      # (a perception mode never gets here)
     assert morphs.uniforms(_vals(), dict(t=0.5, bump=1.0))["m_chrome"] == 0.0
     assert morphs.uniforms(_vals(morph_mode=9), dict(t=0.5, bump=1.0))["m_rad"] > morphs.uniforms(_vals(morph_mode=0), dict(t=0.5, bump=1.0))["m_rad"]   # room for drops
+
+
+def by_default(params, name):
+    return next(p.default for p in params if p.name == name)
+
+
+def test_the_march_takes_the_new_form_s_anchor_alignment():
+    """(GL-free) the field shader reads the new form through `m_bi` and scales its distances by `m_bs`."""
+    from stage.render import shaders
+    f = shaders.MORPH_FIELD
+    assert "uniform mat4 m_bi" in f and "uniform float m_bs" in f and f.count("vol(fb,") == 1 and f.count("volb(") >= 6
+    assert "pb = tob(pb)" in f
+
+
+def test_the_alignment_s_numbers_for_the_march():
+    import numpy as np
+    from stage.render import morphs
+    b, s = morphs.anchor_uniforms(None)
+    assert np.allclose(np.frombuffer(b, np.float32).reshape(4, 4), np.eye(4)) and s == 1.0
+    al = dict(s=2.0, r=np.eye(3), t=np.array([0.5, 0.0, 0.0]))
+    b, s = morphs.anchor_uniforms(al)
+    inv = np.frombuffer(b, np.float32).reshape(4, 4).T                 # (column-major for GL)
+    assert s == 2.0 and np.allclose(inv @ [2.5, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0])      # a place of the new form, back in its own space
+    assert morphs.anchor_reach(1.25, al) == 3.0 and morphs.anchor_reach(1.25, dict(s=0.5, r=np.eye(3), t=np.zeros(3))) == 1.25
+    assert morphs.anchor_reach(1.25, dict(s=2.5, r=np.eye(3), t=np.ones(3))) == morphs.REACH_MAX * 1.25

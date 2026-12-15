@@ -65,6 +65,25 @@ def uniforms(vals, m, size_val=1.0):
                 m_color=min(max(float(vals.get("morph_color", 0.0)), 0.0), 1.0))
 
 
+def anchor_uniforms(al):
+    """(m_bi as bytes, m_bs) for the march: the old form's space to the new form's own, and the new form's scale there.
+    `al` is stage.anchors.align's answer or None (then nothing is moved)."""
+    if al is None:
+        return np.eye(4, dtype=np.float32).tobytes(), 1.0
+    from .. import anchors as _an
+    inv = np.linalg.inv(_an.matrix(al, 1.0))
+    return inv.T.astype(np.float32).tobytes(), float(al["s"])
+
+
+REACH_MAX = 2.5                 # an aligned new form may make the marched ball this many times wider, no more
+
+
+def anchor_reach(rad, al):
+    """The ball the rays are marched in, widened so the new form still fits where the alignment puts it."""
+    need = float(al["s"]) * rad + float(np.linalg.norm(al["t"]))
+    return float(min(max(rad, need), REACH_MAX * rad))
+
+
 def dive(view, vals, bump, size_val):
     """The view matrix moved towards the form by `morph_dive` at the middle of a change (never into it)."""
     amount = min(max(float(vals.get("morph_dive", 0.0)), 0.0), 1.0) * min(max(float(bump), 0.0), 1.0)
@@ -233,6 +252,10 @@ class Morphs:
         tg = self._target(size)
         size_val = float(vals.get("size", 1.0))
         u = uniforms(vals, m, size_val)
+        al = m.get("al")                                      # anchors: where the new form stands in the old one's space
+        b_inv, b_scale = anchor_uniforms(al)
+        if al is not None:
+            u["m_rad"] = anchor_reach(u["m_rad"], al)
         view = np.asarray(view, np.float64)
         inv = np.linalg.inv(view)
         aspect = size[0] / float(size[1])
@@ -250,6 +273,9 @@ class Morphs:
             self._set(prog, "m_edge", float(ext - 0.5 * h))
             self._set(prog, "m_pix", float(pix))
             self._set(prog, "m_cam", tuple(float(x) for x in cam))
+            if prog.get("m_bi", None) is not None:
+                prog["m_bi"].write(b_inv)
+            self._set(prog, "m_bs", b_scale)
             for k, v in u.items():
                 self._set(prog, k, v)
         self._set(fprog, "m_eps", float(0.6 * h))

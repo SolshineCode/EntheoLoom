@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import moderngl
 import numpy as np
 
+from .. import anchors as _an
 from .. import meshes as _mesh
 from . import morphs as _morphs
 from . import percepts as _percepts
@@ -29,6 +30,19 @@ from ..mapping import pose as _pose
 from . import shaders as _sh
 
 RECHECK_S = 2.0
+ANCHOR_CENTRE = 0.7             # at the middle of an aligned change the anchors' middle is drawn this far towards the picture's middle
+
+
+def anchored_view(view, xform, centre, k):
+    """The view of a model in an anchor-aligned change (stage.anchors.frames): `xform` moves the model into the frame
+    the pair shares, and the anchors' middle (`centre`, in that frame) is pulled `k` (0..1) of the way to the
+    picture's middle, sideways and up only (never nearer or further)."""
+    v64 = np.asarray(view, np.float64)
+    at = v64 @ np.r_[np.asarray(centre, np.float64), 1.0]
+    shift = np.eye(4)
+    shift[0, 3], shift[1, 3] = -at[0] * k, -at[1] * k
+    return (shift @ v64 @ np.asarray(xform, np.float64)).astype(np.float32)
+
 KEEP = 24
 WARM_BUDGET = 300_000_000      # triangles loaded ahead for a morph (`warm`) stop at this much video memory
 GPU_BUDGET = 1_200_000_000     # ...and at most this much video memory of their shapes and pictures, on a 4 GB card
@@ -639,6 +653,8 @@ class Models:
         self._tgts = OrderedDict()               # size -> (size, surf tex, geo tex, depth, fbo): output and preview
         self._prog = None
         self._pool = None
+        self._anch = {}                          # model name -> dict(mtime, t_check, data, fut): its anchors file (stage.anchors)
+        self._aligned = {}                       # (a, b) -> (the two anchor sets it was solved from, the alignment)
         self._cpool = None                       # the corridor searches (one at a time, apart from the loads)
         self._lock = threading.Lock()
         self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
@@ -705,6 +721,60 @@ class Models:
         if self._pool is None:
             self._pool = ThreadPoolExecutor(1, thread_name_prefix="stage-models")
         e["fut"] = self._pool.submit(_mesh.load_glb, path)
+
+    def anchors(self, cid):
+        """The anchors of a model (stage.anchors.load's dict) or None: none placed, not read yet, or not valid. The
+        file is looked at every RECHECK_S and read on the loader thread, never here."""
+        name = _mesh.model_name(cid)
+        if name is None or self.models_dir is None:
+            return None
+        e = self._anch.get(name)
+        if e is None:
+            e = self._anch[name] = dict(mtime=None, t_check=-math.inf, data=None, fut=None)
+        if e["fut"] is not None and e["fut"].done():
+            try:
+                e["data"] = e["fut"].result()
+            except Exception:                    # a file that cannot be read lines nothing up
+                e["data"] = None
+            e["fut"] = None
+        now = self._clock()
+        if e["fut"] is None and now - e["t_check"] >= RECHECK_S:
+            e["t_check"] = now
+            mt = self._mtime(_an.path_of(self.models_dir, name))
+            if mt != e["mtime"]:
+                e["mtime"] = mt
+                if mt is None:
+                    e["data"] = None
+                else:
+                    if self._pool is None:
+                        self._pool = ThreadPoolExecutor(1, thread_name_prefix="stage-models")
+                    e["fut"] = self._pool.submit(_an.load, self.models_dir, name)
+        return e["data"]
+
+    def _align(self, morph, vals, t):
+        """For a change from morph["a"] to morph["b"] at `t`: (the alignment, the outgoing model's matrix, the incoming
+        model's, the anchors' middle, how far to centre it) when `morph_anchor` is on and both models have anchors
+        of the same names; else None (each model is drawn in its own pose, as without anchors)."""
+        if vals.get("morph_anchor", 1.0) < 0.5:
+            return None
+        a, b = morph.get("a"), morph.get("b")
+        pa, pb = self.anchors(a), self.anchors(b)
+        if pa is None or pb is None or a == b or pa["names"] != pb["names"]:
+            return None
+        got = self._aligned.get((a, b))
+        if got is None or got[0] is not pa or got[1] is not pb:
+            if len(self._aligned) > 64:
+                self._aligned.clear()
+            try:
+                gl = _an.Glide(_an.align(pb["points"], pa["points"]), pb["points"])
+            except _an.AnchorError:
+                gl = None
+            got = self._aligned[(a, b)] = (pa, pb, gl)
+        gl = got[2]
+        if gl is None:
+            return None
+        ta, tb, mid = gl.at(t)
+        return gl.al, ta, tb, mid, ANCHOR_CENTRE * _morph_plan.bump(t)
 
     def _entry(self, cid):
         """The GPU entry for a model id once it is ready to draw, else None (loading, missing or broken)."""
@@ -969,7 +1039,7 @@ class Models:
             self.notes[key] = self.notes.get(key, ()) + (text,)
 
     def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0,
-             morph=None, warm=None, pose=None):
+             morph=None, warm=None, pose=None, xform=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
@@ -988,6 +1058,9 @@ class Models:
         A fly-through and a scene do not use it, and a pose the model cannot be drawn with falls back to the plain
         draw: each says so in `notes` (listed with the issues). A morph does not use it either (it is drawn from
         the clip's own camera: DESIGN.md "After review").
+
+        `xform` (a 4 x 4 matrix, the anchors' middle, how far to centre it: see `anchored_view`) draws the model moved
+        into the frame an anchor-aligned change shares (`_draw_percept`; the plain camera only).
 
         `warm` models' triangles are loaded one at a time and only until they take WARM_BUDGET."""
         if warm:
@@ -1043,6 +1116,8 @@ class Models:
             ax, ay, close, graze, bank, orbit, mem, dt = self._camera(cid, cell, vals)
             view, near = close_view(e["probe"], heading, tilt, vals.get("size", 1.0), vals.get("roll", 0.0) * math.pi + bank,
                                     ax, ay, close, graze, mem, dt, orbit * math.pi)
+            if xform is not None:
+                view = anchored_view(view, *xform)
             mv = view.T.tobytes()
             proj = perspective(size[0] / float(size[1]), near=near).T.tobytes()
             copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
@@ -1106,6 +1181,10 @@ class Models:
         view, _ = close_view(probe, heading, tilt, size_val, vals.get("roll", 0.0) * math.pi + bank, ax, ay, close, graze,
                              mem, dt, orbit * math.pi)
         view = _morphs.dive(view, vals, morph.get("bump", 0.0), size_val)
+        al = self._align(morph, vals, morph.get("t", 0.0))
+        if al is not None:                                  # the fields are marched in the outgoing model's space
+            view = anchored_view(view, al[1], al[3], al[4])
+            morph = dict(morph, al=al[0])
         self.notes.pop((cid, cell), None)
         surf, geo, aura = self.morphs.render(fa, fb, morph, vals, view, size, skin if vals.get("skin", 0.0) > 0.0 else None)
         bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
@@ -1126,8 +1205,10 @@ class Models:
         plain = dict(vals, copies=1, spread=0.0, fly=0.0, glow=0.0, xray=0.0, echo=0.0)
         size_val = float(vals.get("size", 1.0))
         views = []
+        al = self._align(morph, vals, t)
         for which, m in enumerate((a, b)):
-            pics = self.draw(m, plain, turn, wobble_angle, size, beat=beat, skin=skin, cell=cell, cruise=cruise)
+            pics = self.draw(m, plain, turn, wobble_angle, size, beat=beat, skin=skin, cell=cell, cruise=cruise,
+                             xform=None if al is None else (al[1 + which], al[3], al[4]))
             if pics is None:
                 return None
             view = self._last_view                         # the view that draw has just used

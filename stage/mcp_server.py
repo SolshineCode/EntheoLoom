@@ -70,6 +70,7 @@ DARK = 0.001                           # master at or below this is "dark" (stag
 LOOK_WHICH = ("output", "preview", "both")
 SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
+ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
@@ -78,7 +79,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_fly", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -877,6 +878,45 @@ class Hub:
         text, failed = self.run(s, [c])
         return self._finish(text, failed)
 
+    def tool_anchors(self, stage=None, action="state", model=None, points=None):
+        self.caller(tool="stage_anchors")
+        s = self.stage(stage)
+        if action not in ANCHOR_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(ANCHOR_ACTIONS))
+        if action == "state":
+            if model is not None:
+                d = self._http(s, "/api/anchors?" + urllib.parse.urlencode(dict(model=str(model)[:80])))
+                if not d.get("anchored"):
+                    return f"{d.get('model')}: no anchors"
+                p = d.get("provenance") or {}
+                pts = "; ".join(f"{k} {v}" for k, v in (d.get("points") or {}).items())
+                return (f"{d.get('model')}: {pts} (placed by {p.get('method')}"
+                        + (f", confidence {p.get('confidence')}" if p.get("confidence") is not None else "") + ")")
+            d = self._http(s, "/api/anchors")
+            st = d.get("status") or {}
+            lines = [f"- {m.get('model')}: " + ((f"anchors by {m.get('method')}"
+                                                + (f", confidence {m.get('confidence')}" if m.get("confidence") is not None else ""))
+                                               if m.get("anchored") else "no anchors") for m in d.get("models") or []]
+            head = (f"vision agent: {st.get('agent') or 'none'}, "
+                    + ("on for you" if st.get("auto") and st.get("agent") else
+                       "off for you (place finds them from the shape alone; the operator starts Stage with "
+                       "--anchor-agent on, or presses Place anchors with an agent in the panel)")
+                    + f"; placing now: {st.get('busy') or 'nothing'}; {st.get('auto_used', 0)} of "
+                      f"{st.get('auto_limit', 0)} agent placings used this run")
+            return "\n".join([head] + (lines or ["no 3D models"]))
+        if not isinstance(model, str) or not model:
+            raise StageError(f"action {action} needs a model (a 3D model's name)", category="invalid")
+        c = dict(cmd="anchors", model=model, op=action)
+        if action == "set":
+            from . import anchors as _an
+            try:
+                names, pts = _an.clean(points)
+            except _an.AnchorError as ex:
+                raise StageError(f"anchors: {ex}", category="invalid") from None
+            c["points"] = {n: [float(v) for v in pts[i]] for i, n in enumerate(names)}
+        text, failed = self.run(s, [], extra=[c])
+        return self._finish(text, failed)
+
     def tool_safety(self, stage=None, action="blackout_on"):
         self.caller(tool="stage_safety")
         s = self.stage(stage)
@@ -1168,6 +1208,20 @@ def build_server(hub, name="entheoloom-stage"):
         allowed; the rest moves the output at once and changes what the operator's keys do, so it needs a live-allowed
         stage. `move` flies for `seconds` and then comes to rest; the Full show's camera waits `idle_s` after the last move."""
         return guard(hub.tool_fly, stage, action, mode, x, y, z, look_x, look_y, seconds, fast, slow, idle_s, ctx=ctx)
+
+    @server.tool()
+    def stage_anchors(action: Annotated[Literal[ANCHOR_ACTIONS], Field(description="state, place, find, set or clear.")],
+                      stage: StageName = None,
+                      model: Annotated[Optional[str], Field(description="A 3D model's name (as in stage_state's 3D MODELS).")] = None,
+                      points: Annotated[Optional[dict], Field(description="set: three points in the model's own space (radius 1), {eye_l: [x, y, z], eye_r: [...], mouth: [...]} for a face or skull, or {a, b, c} for anything else.")] = None,
+                      ctx: Ctx = None):
+        """Morph anchors: three points on a 3D model (two eyes and a mouth; or a, b, c) that a 3D morph lines up with
+        the next model's, so faces meet eye to eye. `state` lists which models have them (with `model`: the points).
+        `place` finds them for one model in the background: with the Stage's vision agent only when the operator
+        started Stage with `--anchor-agent on` (a few calls each; 15 models per run at most), otherwise from the shape
+        alone, as `find` does (often wrong: read the confidence, and `state` says which applies). `set` writes points
+        you give; `clear` removes them. A model without anchors morphs in its own pose. Never needs a live-allowed stage: it changes a file beside the model, not the show."""
+        return guard(hub.tool_anchors, stage, action, model, points, ctx=ctx)
 
     @server.tool()
     def stage_safety(action: Annotated[Literal[SAFETY_ACTIONS], Field(description="blackout_on, blackout_off, freeze_on or freeze_off.")],

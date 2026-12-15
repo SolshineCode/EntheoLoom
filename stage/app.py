@@ -82,6 +82,12 @@ def parse_args(argv=None):
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
                     help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+    ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
+                    help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
+                         "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
+                         "agent, for that one model. on: models that join a morph chain without anchors are placed "
+                         "in the background by the `claude` command line (your Claude Code sign-in: a few calls per "
+                         "model, 15 models per run at most), and an AI's stage_anchors place may use it too")
     ap.add_argument("--session-log", choices=("on", "off"), default=None,
                     help="the session log (who changed what, in <state>/sessions/) on or off for this run; default: as the "
                          "Setup sheet's switch was left, on at first")
@@ -924,6 +930,7 @@ def run(args, backend):
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
         _attach_local_model(engine, args, warn)
+        _attach_anchor_agent(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
             engine.live_source_ids_fn = lambda: list(live_sources())
@@ -1204,6 +1211,29 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
         frames += 1
         if args.frames and frames >= args.frames:
             break
+
+
+def _attach_anchor_agent(engine, args, warn):
+    """The vision agent that places morph anchors (stage.anchor_desk, --anchor-agent). It is opt-in: by default the
+    desk only gets the agent for a person's click in the panel and nothing is ever placed unasked; `on` also lets
+    models that join a morph chain, and an AI's asking, use it. Nothing is called here (only looked for on PATH).
+    A run of a fixed number of frames (tests) never has an agent."""
+    desk = getattr(engine, "anchor_desk", None)
+    if desk is None:
+        return
+    try:
+        desk.auto, desk.agent = False, None
+        if getattr(args, "frames", 0):
+            return
+        on = getattr(args, "anchor_agent", "off") == "on"
+        from . import anchor_agent as _ag
+        cli = _ag.ClaudeCLI()
+        if cli.exe:
+            desk.agent, desk.auto = cli, on
+        elif on:
+            warn("anchor agent", "the claude command line was not found: no anchors are placed unasked")
+    except Exception as ex:
+        warn("anchor agent", ex)
 
 
 def _attach_local_model(engine, args, warn):

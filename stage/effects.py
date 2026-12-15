@@ -405,7 +405,10 @@ MODEL = dict(label="3D model", params=(
     # the fluid styles (appended 2026-12-14; morph_mode 8 smoke, 9 mercury): `morph_fluid` how fluid (smoke: how far the
     # air currents carry the wisps; mercury: how wide the liquid joins, how big the drops); `morph_chrome` a bright
     # mirror finish over the colour or the skin, in any field mode (0: none, as before)
-    _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0)))
+    _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0),
+    # anchors (appended 2026-12-15; stage.anchors): 1 lines the next model's three anchors (two eyes and a mouth) up with
+    # this one's during a change, when both models have them; 0 never (each model in its own pose, as before)
+    _p("morph_anchor", 0, 1, 1, kind="int")))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 

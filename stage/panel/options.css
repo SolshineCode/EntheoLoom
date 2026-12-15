@@ -203,3 +203,17 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .fly-updown { display: grid; gap: 8px; }
 .fly-updown .btn { min-width: 56px; height: 100%; touch-action: none; }
 .fly-keys { margin: 0; font-size: 11px; }
+
+/* The Anchors sheet (anchors.js): the model's picture to click in, and the three points */
+.anchor-sheet { width: min(900px, 100%); }
+.anchor-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.anchor-view { flex: 0 1 420px; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.anchor-frame { position: relative; width: 100%; aspect-ratio: 1; background: #111; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.anchor-img { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
+.anchor-dots { position: absolute; inset: 0; pointer-events: none; }
+.anchor-dot { position: absolute; transform: translate(-50%, -50%); min-width: 18px; height: 18px; border-radius: 9px; border: 2px solid #ff4040; color: #7dff8c; font-size: 11px; line-height: 14px; text-align: center; background: rgba(0, 0, 0, .45); }
+.anchor-sides, .anchor-kinds, .anchor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.anchor-side { flex: 1 1 300px; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.anchor-side p { margin: 0; }
+.anchor-row { text-align: left; min-height: 36px; }
+.anchor-status { font-weight: 600; }

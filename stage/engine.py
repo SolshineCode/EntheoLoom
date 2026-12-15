@@ -33,6 +33,8 @@ from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import anchor_desk as _anchor_desk
+from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
 from . import obs as _obs
@@ -56,7 +58,7 @@ GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS):
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
@@ -227,6 +229,10 @@ class Engine(TimelineMixin, LooksMixin):
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
         self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
+        # morph anchors (stage.anchors): the `anchors` command and placing them in the background. No agent here and
+        # nothing placed unasked: the app sets the agent, and `--anchor-agent on` opts in to the automatic way
+        self.anchor_desk = _anchor_desk.AnchorDesk(lambda: self.models_dir, post=self._post_job, emit=self._anchors_emit)
+        self._anchors_at, self._anchors_seen = None, frozenset()
         self._hf_held, self._hf_dt, self._hf_who, self._ai_ids = False, 0.0, None, set()
         self._flight_hold, self._flight_hold_beat = {}, None
         self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
@@ -665,6 +671,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self.local_model.close()
             except Exception:
                 pass
+        self.anchor_desk.close()
         if self._worker is not None:
             self.flush(2.0)
         try:
@@ -934,6 +941,7 @@ class Engine(TimelineMixin, LooksMixin):
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
+            self._guard("anchors", self._anchors_frame)
             self._guard("flight", self._flight_frame, st)
             self._guard("local model", self._local_frame, self._now())
             self._guard("copilot", self._copilot_frame, st, sig)
@@ -1427,6 +1435,42 @@ class Engine(TimelineMixin, LooksMixin):
             out.append(dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, layer=li, playing=plays,
                             values={n: float(b.base(n)) for n in ("close", "aim_x", "aim_y", "orbit", "graze", "glide", "fly")}))
         return out
+
+    # ------------------------------------------------------------------ morph anchors (stage.anchors, stage.anchor_desk)
+    def _cmd_anchors(self, cid, c, ts):
+        """{model, op: set|clear|find|place, points?}: a 3D model's three anchors (a morph lines the next model's up
+        with this one's). They are kept beside the model's file, not in the show: no undo step, and it is not the
+        operator taking over the Full show."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.anchor_desk.command(c, who=src if isinstance(src, str) else None)
+
+    def _anchors_emit(self, kind, **fields):
+        ob = self.obs
+        if ob is not None:
+            ob.emit(kind, None, **fields)
+
+    def _anchors_frame(self):
+        """About once a second: the models of the current deck's morph chains; those that are new are handed to the
+        desk on the file worker, which places anchors for the ones that have none (once per run each)."""
+        t = self._now()
+        if self._anchors_at is not None and t - self._anchors_at < 1.0:
+            return
+        self._anchors_at = t
+        desk, comp = self.anchor_desk, self.comp
+        if not desk.auto or not comp.decks:
+            return
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        ids = set()
+        for s in comp.decks[di].slots.values():
+            ms = _morph_chain.members(s) if s is not None else None
+            if ms:
+                ids.update(m for m in ms if isinstance(m, str))
+        new = ids - self._anchors_seen
+        if new:
+            self._anchors_seen = self._anchors_seen | frozenset(new)
+            names = sorted(new)
+            self._post_job(lambda: desk.want(names))
 
     # ------------------------------------------------------------------ hands-on flying (stage.humanfly)
     def _cmd_humanfly(self, cid, c, ts):
@@ -2467,6 +2511,7 @@ class Engine(TimelineMixin, LooksMixin):
             obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
+            anchors=self.anchor_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
@@ -2491,4 +2536,5 @@ _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

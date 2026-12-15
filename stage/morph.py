@@ -16,7 +16,7 @@ WARM = 6                        # most models a draw asks to have their fields m
 OVERSHOOT = 0.1                 # the most the timing runs past the new form before it settles (a share of the change)
 HOLD = 0.3                      # at snap 1 the form is held this share of each change at either end
 CONTROLS = ("morph", "morph_speed", "morph_mode", "morph_snap", "morph_flow", "morph_lines", "morph_color",
-            "morph_dive", "morph_wave", "morph_shiver", "morph_fluid", "morph_chrome")
+            "morph_dive", "morph_wave", "morph_shiver", "morph_fluid", "morph_chrome", "morph_anchor")
 
 
 def _f(v, default=0.0):

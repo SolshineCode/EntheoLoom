@@ -917,3 +917,27 @@ def test_humanfly_through_the_command_tool_follows_the_same_rule(mocks):
     live = make_hub(mocks, live=("main",))
     c = live.prepare(live.stages["main"], dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0))
     assert c == dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0) and "adjust" not in c
+
+
+# ------------------------------------------------------------------ morph anchors (stage_anchors)
+def test_anchors_tool_reads_sets_finds_and_clears_without_a_live_stage(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)                                               # PREVIEW-only: anchors are a file beside the model, not the show
+    res = call(hub, "stage_anchors", {"action": "state"})
+    assert not err(res) and "- lattice: no anchors" in text_of(res) and "vision agent: none" in text_of(res)
+    assert "off for you" in text_of(res) and "--anchor-agent on" in text_of(res)      # the agent is opt-in: an AI's place uses the shape
+    face = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
+    res = call(hub, "stage_anchors", {"action": "set", "model": "lattice", "points": face})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "anchors")[-1] == dict(cmd="anchors", model="lattice", op="set", points=face)
+    assert "lattice: anchors by hand" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    one = text_of(call(hub, "stage_anchors", {"action": "state", "model": "lattice"}))
+    assert "eye_l [-0.25, 0.3, 0.6]" in one and "placed by hand" in one
+    assert not err(call(hub, "stage_anchors", {"action": "place", "model": "temple"}))
+    assert "temple: anchors by geometry, confidence 0.4" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    assert not err(call(hub, "stage_anchors", {"action": "clear", "model": "temple"}))
+    assert "temple: no anchors" in text_of(call(hub, "stage_anchors", {"action": "state", "model": "temple"}))
+    for bad in ({"action": "set", "model": "lattice", "points": dict(a=[0, 0, 0], b=[0.3, 0, 0], c=[0.6, 0, 0])},
+                {"action": "set", "model": "lattice"}, {"action": "place"}, {"action": "find", "model": "nope"}):
+        assert err(call(hub, "stage_anchors", bad)), bad
+    assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
