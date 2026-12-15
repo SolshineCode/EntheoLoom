@@ -541,6 +541,9 @@ class Hub:
         flying = (live.get("health") or {}).get("flying")
         if flying:                                   # models being flown through: where in the segment the camera is (0..1)
             out["flying"] = flying
+        speed = (live.get("health") or {}).get("cpu_speed")
+        if isinstance(speed, (int, float)) and not isinstance(speed, bool) and speed > 0:
+            out["cpu_speed"] = speed                 # the processor's speed, 1 nominal; under 0.6 the computer holds it back
         if palette:
             out["palette"] = self.palette(s)
         return out
@@ -590,6 +593,9 @@ class Hub:
         if pal:
             L.append("palette: " + " ".join(f"{c['hex']} {c['share']:.0%}" for c in pal["colors"])
                      + f"; brightness {pal['brightness']}, warmth {pal['warmth']}")
+        if d.get("cpu_speed") is not None and d["cpu_speed"] < 0.6:
+            L.append(f"the processor is running at {d['cpu_speed']:.0%} of its speed: the computer is holding it back (heat or "
+                     "power saving), so the picture is slow whatever the show does; tell the operator, do not strip the show")
         for f in d.get("flying") or []:
             L.append(f"flying through {f.get('clip_id')}: at {f.get('at')} of its segment")
         L.append("warnings: " + ("; ".join(d["warnings"]) if d["warnings"] else "none"))

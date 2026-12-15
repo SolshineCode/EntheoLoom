@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import audio as audio_mod
 from . import overlay as overlay_mod
+from . import cpu_speed
 from . import safety as safety_mod
 from . import awake
 from . import gpu_wait
@@ -994,7 +995,7 @@ def make_guard(engine, pipeline, args):
     probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
                                  models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
-    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync))
+    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync), cpu=cpu_speed.CpuSpeed().value)
     return safety_mod.Guard(engine, pipeline, health, probe)
 
 
