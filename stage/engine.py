@@ -885,6 +885,8 @@ class Engine(TimelineMixin, LooksMixin):
         from .meshes import PointsCache
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
+        from .mapping.objscan import ScanBox
+        self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
 
     def _points_peek(self, model):
         """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and

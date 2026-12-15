@@ -844,9 +844,46 @@ class StageServer:
             raise _Reply(404, "no such model in the models folder")
         return self._json(data)
 
+    # ---- a stripe scan as a helper for calibrating an object (stage.mapping.objscan; made by tools/room_scan.py)
+    def _objscan(self):
+        box = getattr(self.engine, "objscan", None)
+        if box is None or box.info() is None:
+            raise _Reply(404, "no scan: run tools/room_scan.py capture, then points, into the folder objscan of the state folder")
+        return box
+
+    def r_objscan(self, h, q, body):
+        """{ok: true, size, photo, trusted, stamp}, or {ok: false} when there is no scan (not an error: most rooms
+        have none)."""
+        box = getattr(self.engine, "objscan", None)
+        info = box.info() if box is not None else None
+        return self._json(dict(info, ok=True) if info else dict(ok=False))
+
+    def r_objscan_photo(self, h, q, body):
+        data = self._objscan().photo()
+        if not data:
+            raise _Reply(404, "not found")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    def r_objscan_lookup(self, h, q, body):
+        """The projector pixel under a camera pixel of the scan's photo (`?x=&y=`): {ok: true, x, y, spread, n}, or
+        {ok: false, error} when the scan has no honest answer there (an edge, a spot the projector does not reach):
+        that is an answer, not a failure of the request."""
+        box = self._objscan()
+        try:
+            x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+        except ValueError:
+            raise _bad("x and y must be numbers (camera pixels of the photo)") from None
+        if x != x or y != y or abs(x) == float("inf") or abs(y) == float("inf"):
+            raise _bad("x and y must be numbers (camera pixels of the photo)")
+        try:
+            return self._json(dict(box.lookup(x, y), ok=True))
+        except ValueError as ex:
+            return self._json(dict(ok=False, error=str(ex)[:200]))
+
     def _source_routes(self):
         return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
-                "/api/model_points": ("GET", self.r_model_points)}
+                "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
+                "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 
     def _audio_routes(self):
         return {"/api/audio/devices": ("GET", self.r_audio_devices)}
