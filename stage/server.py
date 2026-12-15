@@ -24,13 +24,14 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from . import drivers as _dr
 from .clock import LAUNCH_UNITS as _LAUNCH_UNITS
 from . import effects as _fx
 from . import library as _lib
 from . import importer as _imp
+from . import pairing as _pairing
 from . import starter_job as _sj
 from entheoloom import starter as _starter
 from . import model as _md
@@ -188,7 +189,7 @@ class _HTTPD(ThreadingHTTPServer):
 class StageServer:
     def __init__(self, engine, library, panel_dir, host="127.0.0.1", port=8770, token=None,
                  request_timeout=REQUEST_TIMEOUT, max_connections=MAX_CONNECTIONS, warn=print, importer=None,
-                 on_imported=None, assistant=None, starter_url=None):
+                 on_imported=None, assistant=None, starter_url=None, pairing=None, on_token_rotated=None):
         self.starter_url = starter_url or _starter.DEFAULT_URL   # the starter pack's manifest (a local one in tests)
         self._starter = None
         self.assistant = assistant                        # a stage.assistant.Assistant, or None (the routes then answer 404)
@@ -196,8 +197,11 @@ class StageServer:
         self.host, self.port = host, int(port)
         self.request_timeout, self.max_connections, self._warn = float(request_timeout), int(max_connections), warn
         self.importer, self.on_imported, self.import_timeout = importer, on_imported, IMPORT_READ_TIMEOUT
+        self.pairing = pairing if pairing is not None else _pairing.PairingState()
+        self.on_token_rotated = on_token_rotated
         self._rescan_again = False
         self._allowed, self._allowed_at, self.lan_refresh_every = None, 0.0, 10.0
+        self._token_lock = threading.Lock()
         self.page_token = secrets.token_urlsafe(24)       # what the cookie holds: it opens pages and images, never the API
         self.token = token if token else secrets.token_urlsafe(24)
         self._httpd, self._thread = None, None
@@ -205,10 +209,61 @@ class StageServer:
         self._rescan = dict(running=False, result=None, error=None)
         self._logged_500 = False
 
+    @staticmethod
+    def _format_host(host):
+        return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+    @property
+    def lan_host(self):
+        """Best reachable LAN IPv4 address when bound to a non-loopback address, else None."""
+        if self.host in ("0.0.0.0", ""):
+            addrs = _lan_addresses()
+            primary = _pairing._primary_route_address()
+            return _pairing.pick_lan_address(addrs, primary=primary if primary in addrs else None)
+        if self.host in ("127.0.0.1", "localhost", "::1"):
+            return None
+        return self.host
+
+    @property
+    def display_host(self):
+        if self.host in ("0.0.0.0", ""):
+            return self.lan_host or "127.0.0.1"
+        return self.host
+
     @property
     def url(self):
-        host = "127.0.0.1" if self.host in ("0.0.0.0", "") else self.host
-        return f"http://{host}:{self.port}/?k={self.token}"
+        with self._token_lock:
+            tok = self.token
+        return f"http://{self._format_host(self.display_host)}:{self.port}/?k={tok}"
+
+    @property
+    def local_url(self):
+        with self._token_lock:
+            tok = self.token
+        host = "[::1]" if self.host == "::1" else "127.0.0.1"
+        return f"http://{host}:{self.port}/?k={tok}"
+
+    @property
+    def phone_url(self):
+        with self._token_lock:
+            tok = self.token
+        return f"http://{self._format_host(self.display_host)}:{self.port}/?phone=1&k={tok}"
+
+    def rotate_token(self, new_token=None):
+        """Generate a fresh API token and page cookie secret, invalidating all previous sessions."""
+        tok = new_token if new_token else secrets.token_urlsafe(24)
+        ptok = secrets.token_urlsafe(24)
+        with self._token_lock:
+            self.token = tok
+            self.page_token = ptok
+        self.pairing.bump_version()
+        cb = self.on_token_rotated
+        if cb is not None:
+            try:
+                cb(self)
+            except Exception:
+                log.exception("stage server: the token-rotation callback failed")
+        return tok
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
@@ -332,18 +387,20 @@ class StageServer:
         """The token check. The `X-Token` header (the API token) is accepted everywhere. For `pages` (GET of /, /static,
         /thumb, /monitor) the link's `?k=` is accepted too, and the cookie, which holds a different secret
         (`page_token`) and so never opens the API."""
+        with self._token_lock:
+            api_tok, page_tok = self.token, self.page_token
         given = []
         h = handler.headers.get("X-Token")
         if h:
-            given.append((h, self.token))
+            given.append((h, api_tok))
         if pages:
-            given += [(k, self.token) for k in query.get("k", [])]
+            given += [(k, api_tok) for k in query.get("k", [])]
             cookie = handler.headers.get("Cookie")
             if cookie:
                 try:
                     c = SimpleCookie(cookie)
                     if "stage_token" in c:
-                        given.append((c["stage_token"].value, self.page_token))
+                        given.append((c["stage_token"].value, page_tok))
                 except Exception:
                     pass
         ok = False
@@ -648,12 +705,19 @@ class StageServer:
             text = (self.panel_dir / "index.html").read_text("utf-8")
         except (OSError, ValueError):
             return 200, "text/html; charset=utf-8", _NOT_BUILT.encode("utf-8"), {"Cache-Control": "no-store"}
-        text = text.replace("__STAGE_TOKEN__", self.token)
+        with self._token_lock:
+            tok, ptok = self.token, self.page_token
+        text = text.replace("__STAGE_TOKEN__", tok)
         return 200, "text/html; charset=utf-8", text.encode("utf-8"), {
-            "Cache-Control": "no-store", "Set-Cookie": self.cookie_header()}
+            "Cache-Control": "no-store", "Set-Cookie": self._cookie_for(ptok)}
+
+    @staticmethod
+    def _cookie_for(page_token):
+        return f"stage_token={page_token}; Path=/; HttpOnly; SameSite=Strict"
 
     def cookie_header(self):
-        return f"stage_token={self.page_token}; Path=/; HttpOnly; SameSite=Strict"
+        with self._token_lock:
+            return self._cookie_for(self.page_token)
 
     def static(self, rel):
         rel = unquote(rel)
@@ -852,8 +916,38 @@ class StageServer:
     def _look_routes(self):
         return {"/api/looks": ("GET", self.r_looks)}
 
+    # ---- phone pairing: LAN info, projector QR overlay toggle, and token rotation (X-Token required)
+    def r_pairing(self, h, q, body):
+        return self._json(self.pairing.snapshot(self.host, self.port, lan_host=self.lan_host))
+
+    def r_pairing_overlay(self, h, q, body):
+        d = self._object_body(body)
+        if d.get("toggle") is True:
+            state = self.pairing.toggle_overlay()
+        elif "on" in d:
+            if not isinstance(d["on"], bool):
+                raise _bad("on must be true or false")
+            state = self.pairing.set_overlay(d["on"])
+        else:
+            raise _bad("expected {'on': true|false} or {'toggle': true}")
+        return self._json(dict(ok=True, overlay=state))
+
+    def r_pairing_rotate(self, h, q, body):
+        if body:
+            self._object_body(body)
+        new_tok = self.rotate_token()
+        snap = self.pairing.snapshot(self.host, self.port, lan_host=self.lan_host)
+        payload = json.dumps(dict(ok=True, token=new_tok, token_version=snap["token_version"],
+                                  display_url=snap["display_url"]), separators=(",", ":")).encode("utf-8")
+        return 200, _JSON, payload, {"Set-Cookie": self.cookie_header()}
+
+    def _pairing_routes(self):
+        return {"/api/pairing": ("GET", self.r_pairing),
+                "/api/pairing/overlay": ("POST", self.r_pairing_overlay),
+                "/api/pairing/rotate": ("POST", self.r_pairing_rotate)}
+
     def routes(self):
-        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), "/api/meta": ("GET", self.r_meta), "/api/structure": ("GET", self.r_structure),
+        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/meta": ("GET", self.r_meta), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
@@ -977,7 +1071,9 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._error(405, "method not allowed", {"Allow": "GET"})
                 if path == "/":
                     if query.get("k"):                   # the link's token: set the cookie and drop it from the address bar
-                        return self._send(302, _JSON, b"", {"Location": "/", "Set-Cookie": srv.cookie_header(),
+                        kept = [(k, v) for k, vs in query.items() if k != "k" for v in vs]
+                        loc = "/?" + urlencode(kept) if kept else "/"
+                        return self._send(302, _JSON, b"", {"Location": loc, "Set-Cookie": srv.cookie_header(),
                                                             "Cache-Control": "no-store"})
                     res = srv.index()
                 elif path.startswith("/static/"):
