@@ -414,3 +414,28 @@ def test_stop_ends_the_request_to_the_model(env):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_local_back_end_cannot_calibrate_or_touch_the_mapping(env):
+    fill(env)
+    for target in ("live", "next"):
+        t = text(env, target=target)
+        assert "objcal" not in t and '"cmd":"surf"' not in t and "surf" not in t
+    answer = json.dumps(dict(mode="do", say="Calibrated.", commands=[
+        dict(cmd="objcal", op="begin", model="model:box"), dict(cmd="objcal", op="accept"), dict(cmd="objcal", op="lens_clear"),
+        dict(cmd="surf", op="undo"), dict(cmd="set", path="layer/1/opacity", value=0.4)]))
+    fake = be.FakeBackend([answer], name="local")
+    fake.compact = True
+    asst = assistant(env, fake)
+    try:
+        asst.ask("Line the box up with the real one", mode="do", target="live")
+        assert wait(lambda: not asst.state()["busy"])
+        e = asst.state()["conversation"][-1]
+        assert sorted((c["cmd"]["cmd"], c["status"]) for c in e["commands"]) == [("objcal", "rejected")] * 3 + [("set", "applied"), ("surf", "rejected")]
+        run(env, 0.3)
+        assert env.mapping.objcal.session is None
+    finally:
+        asst.close()
+    opts = [dict(label="Calibrate the box", kinds=["objcal"]), dict(label="Undo a surface", kinds=["surf"]),
+            dict(label="Cue and calibrate", kinds=["cue_cell", "objcal"]), dict(label="Cue column 2", kinds=["cue_column"])]
+    assert lm.menu(opts) == (["Cue column 2"], [3])                                  # the co-pilot's list: cues only

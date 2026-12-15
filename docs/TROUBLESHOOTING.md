@@ -74,6 +74,19 @@ A model cell that cannot be drawn stays empty on the output; the panel does not 
   `python tools/make_demo_models.py library/models`. **fog** at 1 hides everything but what is close; lower it to see
   further. A visible seam as you fly means the model's two ends do not match.
 
+## A 3D model does not land on its real object
+
+"Stand at the projector" is on and the picture sits beside the object. See the table at the end of
+[Mapping a 3D object](MAPPING_AN_OBJECT.md). The short list:
+
+- **Nothing changed when you switched it on.** The model has no calibration in this room. The Clip panel says
+  "needs a calibrated object": MAPPING, Object, Start.
+- **Everything is off by the same amount.** The object or the projector moved. Put the object back, or calibrate
+  again (four points are enough once the lens is saved).
+- **The Clip panel says "Not exact now".** Mapping surfaces, a second output window or an effect that moves the
+  picture is in the way. Remove it, or use one full-frame surface.
+- **Right at the corners, wrong between them.** Lens distortion, which this version does not correct.
+
 ## Only one of two clips shows
 
 - **One layer is at 0% opacity.** The two clips are on two layers and one layer's fader is all the way down. Its row is
@@ -203,5 +216,13 @@ line when the frame time stays above 20 ms for a few seconds.
 - **It slows down some minutes into a show nobody is touching.** At the screen timeout some laptops drop into a
   low-power standby under the show. While Stage has a window it asks Windows to keep the display and the computer awake,
   so your power settings can stay as they are. Closing the lid or pressing the power button still sends it to sleep.
+- **Everything gets slower at once, with nothing else running.** A laptop that is hot, or saving power, slows its
+  processor down, and then every part of the picture takes longer together. Stage reads the processor's speed from
+  Windows: the console line then says so ("the processor is running at 35% of its speed"), the frame rate's
+  tooltip on the OUTPUT monitor says the computer is holding the processor back, and agents see `cpu speed` in the
+  health readout (1 is its nominal speed; under 0.6 it is held back). Measured on a GTX 1650 Ti laptop on mains
+  power: 60 fps fell to about 25 while the processor ran at 35%, after some minutes of work, and came back by
+  itself. Give the laptop air (raise it off the table, clear the vents, a cooler room), keep it plugged in, and
+  choose the best performance power mode. Nothing in the show needs changing.
 - **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
   recording.

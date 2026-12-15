@@ -1221,7 +1221,8 @@ class Compositor:
             st["beat"] = (st.get("beat", 0.0) + step) % _mo.MOTION_PERIOD
             if gname == _fx.MODEL_BANK:               # the skin's scroll and the flight, integrated like the turn
                 st["skin_shift"] = (st.get("skin_shift", 0.0) + vals.get("skin_scroll", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
-                st["fly_pos"] = (st.get("fly_pos", 0.0) + vals.get("fly_speed", 0.0) * step / 4.0) % 1.0    # lengths flown, wrapped
+                st["fly_v"] = _models.fly_speed_step(st.get("fly_v"), vals.get("fly_speed", 0.0), fs["dt"], vals.get("fly_glide", 0.0))
+                st["fly_pos"] = (st.get("fly_pos", 0.0) + st["fly_v"] * step / 4.0) % 1.0    # lengths flown, wrapped
                 st["cruise"] = _models.cruise_step(st.get("cruise", (0.0, 0.0)), vals.get("cruise", 0.0), step)   # close flight
                 self._morph_step(st, vals, step, fs)
         prog, s = "gen_" + gname, self._set
@@ -1238,9 +1239,15 @@ class Compositor:
             pics = self._models.draw(cid, vals, spin * 2.0 * math.pi, wob, tg.size, beat=beat,
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
                                      cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0],
-                                     morph=morph, warm=warm if isinstance(warm, (list, tuple)) else None)
+                                     morph=morph, warm=warm if isinstance(warm, (list, tuple)) else None,
+                                     pose=d.get("pose"))
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
+            if pics.pose is not None:                 # the camera stood at the projector (models.pose_view): the picture
+                tv = dict(tv, x=0.0, y=0.0, scale=1.0, rotate=0.0)     # goes out as drawn, or it misses the object:
+                zc, zf = (0.0, 0.0), 1.0                               # no placement, no transition zoom
+                vals = dict(vals, size=1.0)
+            s(prog, "m_dist", pics.pose if pics.pose is not None else _models.LOOK_DIST)
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)
             s(prog, "mres", (float(tg.size[0]), float(tg.size[1])))
             s(prog, "mbeat", beat)

@@ -2113,6 +2113,11 @@ ready yet draws the plain model.
 - `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
   (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
 - `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.
+- `skin_gain` (0..4, 1) multiplies the skin's colour before it is mixed and lit; `skin_floor` (0..1, 0) then keeps the
+  result at least that share of the colour the surface had without the skin (`max`, so it only lifts). Both were added
+  on 2026-12-14 (appended to the bank) after the fly-through worlds were tried under a dark loop, a bright busy one and
+  a high-contrast one: a loop of lines on black left the walls black with only their emissive details showing, and no
+  gain can brighten black, hence the floor. Emissive parts ignore the skin altogether, so a world keeps its lights.
 
 
 ### Fly-through (2026-12-13)
@@ -2133,6 +2138,16 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   sideways looks). The near plane is computed from the camera's clearance to the corridor wall. Heavy models: copies
   are cut before repeats go below 3 (with fewer than 3, none is kept behind the camera); the cut is listed in
   `Models.stats()['issues']`.
+- **Exploring (2026-12-14)**: three controls appended after `orbit`, neutral by default. `fly_glide` (0..1, 0): per cell
+  `models.fly_glide_step` eases lane, look, roll, fov, `along` and `reach` with the close flight's critically damped
+  spring (roll and along wrap, short way round) and adds a bank from the lane's sideways speed; the compositor eases
+  the integrated speed with `fly_speed_step`. `reach` (1..4, 1) multiplies the lane's travel past the corridor's
+  edge; `meshes.occupancy` (a 96 x 96 x 128 map of the cells holding surface, grown by one cell, made in the background
+  when first needed) and `models.fly_room` hold the camera to the open space on the line from the corridor's middle:
+  an exact limit at the slice it is in, and an eased one over the next 0.75 s of flight so a wall coming up moves it
+  aside. While the map is being made the camera stays in the corridor. The near plane drops to its floor outside
+  the corridor. `along` (0..1, wraps) is added
+  to `fly_pos`. `Models.stats()['flying']` lists `at`, the place in the segment, for cells drawn in the last second.
 - **Open corridor and emissive**: on the loader thread each model gets `meshes.find_corridor` per axis (cached per
   entry, recomputed on hot reload): the largest clear axis-aligned rectangle through the clear cell nearest the
   centre. Lane 0,0 is its centre, +-1 its edges x 0.9. Nothing clear: the box middle is used and an issue is noted.
@@ -2241,6 +2256,49 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
     in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
+
+### A model on its real object: object calibration (2026-12-14)
+
+**Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel
+mock. Nothing has been run on a real projector yet: the lens model, the accuracy numbers and the stripe scan are
+untested there.
+
+- **The maths, `stage/mapping/pose.py` (pure numpy).** A calibration is a 3 x 4 matrix P from the model's normalised
+  space to projector pixels of the output's size (origin top left, y down), `P = K [R | t]`. Three fits: *free*
+  (DLT, 11 unknowns, 6 or more points off one plane), *lens* (9 unknowns: one focal length, cx, cy, rotation,
+  translation; Levenberg-Marquardt with a numeric Jacobian), *pose* (6 unknowns with a saved lens, 4 or more points,
+  may be coplanar). `solve` picks: the saved lens while its fit is within 1.5 x a fresh lens fit plus 0.25 px, else a
+  new lens, else the free fit when its leave-one-out error is under half the lens fit's (keystone is on). The gating
+  number is the leave-one-out error, never the RMS.
+- **What a fit says about itself.** `lens_sure` (the lens is kept for later objects only when the points' depth
+  share is at least 0.2 and the focal length's standard error at most 15 %); "this face can be read two ways" (a
+  flat point set is refined from its mirrored reading too; the lower error wins and a near tie warns);
+  "keystone seems to be on"; "the lens seems to have changed"; a point behind the projector is refused.
+- **The camera, `stage/render/models.py`.** `pose_view(p, size, points)` turns P into `mv` (GL axes) and `proj`
+  (off-centre, from K), near and far from the model's probe points. `Models.draw(..., pose=)` draws with it and
+  ignores speed, tilt, wobble, size, turn, roll, the flights and scenes for that draw; the compositor ignores the
+  clip's x, y, scale, rotate and dive zoom. Read back: a rendered vertex lands within 0.25 px of P's pixel.
+- **The venue data, `stage/mapping/objects.py`.** Per output in `mapping.json`: `objects` (model id -> points, p,
+  lens, fit, loo, rms, size, when, stamp) and `lens`. Version stays 1; old files load. They live in the surface
+  set's `extra`, so `accept`, `remove` and `lens_clear` are each one step of the Mapping view's undo.
+- **The command `objcal`:** `begin`, `point_add`, `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`,
+  `accept`, `cancel`, `remove`, `lens_clear`. A session is runtime state. Solving runs on the engine's worker;
+  `accept` finishes when the answer arrives. A session ends when its output is removed.
+- **The crosshair aid** (`output_pass`): window only, never in the program picture, preview or a recording; at most
+  190 / 255 bright over an 85 % black backdrop; hollow dots where the fit puts the unused landmarks.
+- **The control.** `projector` is the last control of the `effects.MODEL` bank (append-only). `Transport` adds the
+  pose to the draw when it is on and a pose exists; otherwise the model is drawn as usual with a note.
+- **Exactness.** The pose is exact on the unmapped path or with one full-frame surface, one output window, and the
+  calibration's aspect. Otherwise the live packet says `exact: false` with the reason.
+- **Routes.** `GET /api/model_points?model=` (up to 4,000 points with normals, landmarks first: sharp corners, the
+  box extremes, and any a file names in `extras.stage_landmarks`); `GET /api/objscan`, `/api/objscan/photo.jpg`,
+  `/api/objscan/lookup?x=&y=` (a stripe scan made by `tools/room_scan.py points`, read from `<state>/objscan`).
+  `GET /api/mapping` carries the session in full (`objcal`); the live packet `mapping.objects` a small copy and
+  the saved poses.
+- **Agents.** The assistant sees an `OBJECTS` line and may set `projector`; `objcal` is refused for it. Over MCP
+  `objcal` needs the per-stage `mapping` grant; `surf` stays refused with every grant.
+- **Not done.** Lens distortion, more than one projector on one object, a pose together with mapping surfaces,
+  running the stripe scan inside a live Stage, and the silhouette check after a bump (phase 13 of the plan).
 
 ## Assistant: a compact context for a local back end (`stage/assistant_context.py`, built 2026-12-14)
 

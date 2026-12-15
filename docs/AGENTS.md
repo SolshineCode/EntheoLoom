@@ -9,7 +9,7 @@ the same checks as the built-in assistant, plus the limits described below.
 
 ## What the limits cover, and what they do not
 
-The limits on this page (preview only, `!live`, `!safety`, `!camera`, the allowlist, the rate limit) are enforced
+The limits on this page (preview only, `!live`, `!safety`, `!camera`, `!mapping`, the allowlist, the rate limit) are enforced
 inside the MCP server. They bind the tools that go through the MCP server, and nothing else.
 
 The MCP server holds the panel token. Stage itself cannot tell an agent from you: whoever has that token has the
@@ -43,13 +43,13 @@ Options:
 - `--stage NAME=URL#TOKEN` (repeatable), `--fleet NAME=a,b` (repeatable), `--config FILE`;
 - `--local` with `--token=TOKEN` (write it with the `=`: a token can begin with `-`) and, if Stage was started with
   its own state folder, `--state FOLDER`. `--local` finds a Stage started with `entheoloom play`;
-- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`;
+- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`, `--allow-mapping NAME|all`;
 - `--per-minute N` (commands per minute per stage, default 120);
 - `--http PORT`, `--http-token=TOKEN`, `--host ADDRESS`, `--allow-remote`, `--allow-host NAME` (see "Over HTTP").
 
 Environment instead of arguments: `ENTHEOLOOM_STAGES="a=URL#T;b=URL#T"`, `ENTHEOLOOM_MCP_CONFIG`,
 `ENTHEOLOOM_TOKEN` (for `--local`), `ENTHEOLOOM_MCP_TOKEN` (for `--http`). A grant can also ride on the spec:
-`main=http://...#TOKEN!live!safety!camera`.
+`main=http://...#TOKEN!live!safety!camera!mapping`.
 
 A config file:
 
@@ -57,7 +57,7 @@ A config file:
 {
   "stages": [
     {"name": "main", "url": "http://10.0.0.10:8770", "token": "...", "allow_live": false, "allow_safety": false,
-     "allow_camera": false, "per_minute": 120},
+     "allow_camera": false, "allow_mapping": false, "per_minute": 120},
     {"name": "left", "url": "http://10.0.0.11:8770", "token": "..."},
     {"name": "right", "url": "http://10.0.0.12:8770", "token": "..."}
   ],
@@ -173,8 +173,47 @@ Set **glide** to about 0.3 before moving anything, so that each new value is a s
 `aim_y` and `close` a phrase at a time. To bring the model home set `close`, `aim_x`, `aim_y`, `graze`, `orbit` and
 `cruise` to 0.
 
+### Inside a fly-through
+
+With `fly` on the camera is inside the model (a tunnel, a cave, a street) and these steer it:
+
+| Control | Range | What it does |
+|---|---|---|
+| `fly_speed` | -8..8 | segments per 4 beats; 0 stops |
+| `lane_x`, `lane_y` | -1..1 | the camera across the clear corridor (camera right and up) |
+| `look_x`, `look_y` | -1..1 | turns the view, 60 degrees at 1 |
+| `roll` | -1..1 | banks, half a turn at 1 |
+| `fly_glide` | 0..1 | how long the camera takes to follow all of these (0 at once, 1 about three seconds) |
+| `reach` | 1..4 | how far lane +-1 goes: past 1 the camera leaves the corridor, into side chambers |
+| `along` | 0..1 | moves the camera that fraction of a segment further on (wraps) |
+
+Set `fly_glide` to 0.6 or more first: every later change is then a smooth move, and the camera banks into turns. To
+visit a detail: lower `fly_speed` (or set it to 0), turn `look_x` towards it, then move `lane_x` / `lane_y` with
+`reach` above 1 to go to it; set them back to return. The camera stops just short of walls and gives way to what
+comes up as it flies, so a far lane is safe; look (`stage_look`) to see where it ended up. Where the camera is in the segment (0..1) is in `stage_state` (the line "flying through ...", or `flying[].at` in
+the json format; refreshed twice a second); a scene's source in `shape-forge/scenes/` says where its details are. With `fly_speed`
+0, `along` alone places the camera: step it by less than 0.5 at a time (it goes the short way round).
+
 The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
+
+## Real objects: models that stand at the projector
+
+A 3D model can be calibrated to the real object it was made from, so its picture lands on the object itself
+([Mapping a 3D object](MAPPING_AN_OBJECT.md)). For an agent:
+
+| What | Allowed | How |
+|---|---|---|
+| See what is calibrated | always | `stage_state` with `detail`: the `OBJECTS` line lists each calibrated model with its fit, its error in pixels, and whether it is exact now |
+| Use it | as any clip edit (NEXT by default, live with the live grant) | `stage_set` on `clip/D/L/C/gen/projector` (0 or 1). On, the model is drawn from the projector's place and `speed`, `tilt`, `size`, the flight controls and the clip's own position do nothing |
+| Calibrate (`objcal`) | only with the mapping grant | `stage_command` with `{"cmd": "objcal", "op": ...}`: `begin` (model), `point_add` (p [x, y, z] in the model's space, optional x, y in projector pixels), `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`, `accept`, `cancel`, `remove`, `lens_clear` |
+
+Why calibrating needs its own grant: its crosshairs show on the projector the moment a session begins, and `accept`
+rewrites the room's saved mapping. There is no NEXT for it. The built-in assistant never calibrates.
+
+An agent cannot see the real object unless it has a camera, so by hand it can only replay points a person gave it.
+As everywhere on this page, the grant binds the tools that go through the MCP server, not an agent that has a shell
+on the same computer.
 
 *Since 2026-12-14 the Full show does fly the camera* (the sentence above describes the versions before): with **Fly 3D
 models** on (it is, unless switched off) it makes slow moves on a playing model with `close`, `aim_x`, `aim_y`,
@@ -259,11 +298,14 @@ By default a stage is **preview only** for agents:
   for a moment;
 - blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
   settable by an agent;
-- show files, settings, recording, projection mapping and OSC are never on the allowlist;
+- show files, settings, recording, the mapping surfaces (`surf`: surfaces, edge blend, calibration aids, test
+  pictures), the output windows and OSC are never on the allowlist, whatever the grants;
+- calibrating a real object (`objcal`, see below) needs the mapping grant (`--allow-mapping`, `!mapping`). The grant
+  covers `objcal` and nothing else;
 - each stage has a rate limit (120 commands a minute by default).
 
-The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`, or
-`!live`, `!safety`, `!camera` after the token in a stage spec. See "What the limits cover" above for what a grant
+The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`,
+`--allow-mapping`, or `!live`, `!safety`, `!camera`, `!mapping` after the token in a stage spec. See "What the limits cover" above for what a grant
 does not protect against.
 
 The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
@@ -273,6 +315,8 @@ you switch it on in Setup. An agent cannot switch it off.
 the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto
 the model in a cell (no `clip_id` takes it off). It follows the same rules as any clip edit: in NEXT on a playing
 clip, live only with the live grant on one that is not playing.
+If the skin leaves the model dark (`stage_look` shows shapes lost in black), set `skin_floor` 0.5 and `skin_gain` up
+to 2 before trying another loop; `edges` and `glow` add lit outlines.
 
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and

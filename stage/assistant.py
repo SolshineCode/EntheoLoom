@@ -171,6 +171,8 @@ COMMANDS = {
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
+    "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
+                 why="calibrating an object is done in the Mapping view"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",
                  "layer start end length slot deck column transition path beat value curve name hold snap", adjust=False),
     "tl_move": _e("timeline", "move an item", "id", "beat start layer value snap", adjust=False),
@@ -318,7 +320,8 @@ _MODEL_MEAN = {
     "copies": "1..12 ring", "spread": "0..2", "xray": "see-through", "echo": "shells fly out",
     "glow": "line bloom", "iridescence": "oil colours", "scan": "depth bands",
     "skin": "amount", "mapping": "0..3 box sphere cylinder own", "skin_scale": "0.25..8",
-    "skin_scroll": "-4..4",
+    "skin_scroll": "-4..4", "skin_gain": "0..4 the skin's brightness (1 as it is; up when a dark loop leaves the model dark)",
+    "skin_floor": "0..1 never darker than this share of its own colour (up when a loop's black parts hide the shapes)",
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
@@ -330,6 +333,10 @@ _MODEL_MEAN = {
     "morph_mode": "0..3 reform melt unfold evert", "morph_snap": "0 even .. 1 holds, rushes, locks",
     "morph_flow": "how liquid mid-change", "morph_lines": "glowing guide lines", "morph_color": "colour drift mid-change",
     "morph_dive": "view moves in mid-change", "morph_wave": "bass makes slow waves", "morph_shiver": "highs tremble the surface",
+    "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
+    "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
+    "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
+    "along": "0..1 flying: place along the segment, added to the distance flown (wraps)",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
@@ -1239,6 +1246,28 @@ def _library_pick(sample, request, n=LIBRARY_LINES):
     return picked
 
 
+def _objects_line(live):
+    """The OBJECTS line of the state: the real objects calibrated for the projector on this output (the Mapping view's
+    Object card; stage.mapping.objects). [] when there are none. Read-only for the model."""
+    ob = _as_dict(_as_dict(live.get("mapping")).get("objects"))
+    poses = [p for p in ob.get("poses") if isinstance(p, dict) and isinstance(p.get("model"), str)] if isinstance(ob.get("poses"), list) else []
+    parts = []
+    for p in poses[:8]:
+        loo = p.get("loo")
+        err = f", {_num(loo, 2)} px" if isinstance(loo, (int, float)) and not isinstance(loo, bool) else ""
+        parts.append(f"{_short(p['model'], 48)} ({_short(str(p.get('fit')), 8)} fit{err}"
+                     + (", NOT exact" if p.get("exact") is False else "") + (", the model file changed since" if p.get("changed") is True else "") + ")")
+    out = []
+    if parts:
+        why = ob.get("why")
+        out.append("OBJECTS calibrated for the projector (a model clip's `projector` control puts the model on the real object): "
+                   + "; ".join(parts) + (". " + _short(why, 160) if isinstance(why, str) and why else ""))
+    ses = ob.get("session")
+    if isinstance(ses, dict) and isinstance(ses.get("model"), str):
+        out.append(f"OBJECT being calibrated by the operator now: {_short(ses['model'], 48)} (crosshairs are on the projector)")
+    return out
+
+
 def summarise(structure_json, live_packet, library_sample, request=""):
     """The show as compact text for the model (the assistant's prompt, and MCP `stage_state` with detail). Heard lyric
     lines are in it only when the live packet's `settings.senses.share_lyrics` is true. Never raises. `structure_json` is `engine.structure()[1]` (text or the
@@ -1268,6 +1297,7 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         room = _as_dict(live.get("room"))
         if room.get("on") is True:
             lines.append("ROOM (camera) " + " ".join(f"{w} {_num(room.get(k, 0), 2)}" for k, w in (("motion", "movement"), ("crowd", "crowd"))))
+        lines.extend(_objects_line(live))
         ly = _as_dict(live.get("lyrics"))
         heard = [_short(x, 80) for x in ly.get("lines", []) if isinstance(x, str) and x.strip()] if isinstance(ly.get("lines"), list) else []
         share = _as_dict(_as_dict(live.get("settings")).get("senses")).get("share_lyrics") is True

@@ -94,7 +94,7 @@ def test_blend_values_glides_numbers_switches_halfway_and_keeps_the_morph_contro
 def test_the_morph_controls_are_appended_to_the_model_bank_and_do_nothing_by_default():
     names = [q.name for q in fx.MODEL["params"]]
     assert tuple(names[-len(morph.CONTROLS):]) == morph.CONTROLS    # the bank is append-only
-    assert names[names.index("morph") - 1] == "orbit"
+    assert names[names.index("morph") - 1] == "skin_floor"          # after the bank as it was when they were merged in
     by = {q.name: q for q in fx.MODEL["params"]}
     assert (by["morph"].lo, by["morph"].hi, by["morph"].default, by["morph"].wrap) == (0, 1, 0.0, True)
     assert by["morph_speed"].default == 0.0

@@ -191,6 +191,8 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
+        #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -850,6 +852,10 @@ class Transport:
             warm = self._morph_warm(play, slot, layer, index)
             if warm:
                 out[-1]["morph_warm"] = warm
+            if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
+                pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
+                if pose is not None:                        # the draw carries the pose, as it carries a scene
+                    out[-1]["pose"] = pose
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out

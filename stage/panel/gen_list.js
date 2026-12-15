@@ -116,6 +116,8 @@ export function initGenerators() {
   on('structure', paintSkins); on('adjust', paintSkins);
   on('structure', paintScenes); on('adjust', paintScenes);
   on('structure', paintMorphs); on('adjust', paintMorphs);
+  on('live', (live) => { liveMapping = live && live.mapping ? live.mapping : null; paintProjNotes(); });
+  on('structure', paintProjNotes);
   loadModels();
 }
 
@@ -292,7 +294,33 @@ export const MODEL_TIPS = {
   morph_dive: 'How far the view moves in towards the form at the middle of each change.',
   morph_wave: 'Slow large waves through the form, as strong as the bass.',
   morph_shiver: 'A fine tremble of the surface, as strong as the highs.',
+  projector: 'Draws the model from where the projector stands, so its picture lands on the real object it was calibrated for (Mapping, Object). Speed, tilt, size, the flight and the clip\'s own position then do nothing.',
 };
+const MODEL_LABELS = { projector: 'Stand at the projector' };
+
+// Effects that move the picture: with one of them on, a model that stands at the projector no longer lands on its object.
+const MOVERS = new Set(['mirror', 'kaleidoscope', 'kaleido_polar', 'zoom', 'displace', 'trails', 'infinite_zoom', 'wave', 'tile', 'pixelate',
+  'fly_into', 'fly_plane', 'fly_sphere', 'fly_torus', 'fly_tunnel', 'blur', 'blur_dir', 'blur_radial', 'rgb_split']);
+let liveMapping = null;
+function paintProjNotes() {
+  for (const note of document.querySelectorAll('.projnote')) {
+    const ob = liveMapping && liveMapping.objects;
+    const pose = ob && Array.isArray(ob.poses) ? ob.poses.find((p) => p.model === note.dataset.model) : null;
+    const s = slotView(Number(note.dataset.d), Number(note.dataset.l), Number(note.dataset.c));
+    const layer = S.comp && S.comp.layers && S.comp.layers[Number(note.dataset.l)];
+    const fx = [...((s && s.effects) || []), ...((layer && layer.effects) || [])].map((e) => e && e.type).filter((t) => MOVERS.has(t));
+    let text, warn = false;
+    if (!pose) text = 'Stand at the projector needs a calibrated object: Mapping, Object.';
+    else {
+      text = 'This model is calibrated for this room (' + pose.fit + ' fit' + (typeof pose.loo === 'number' ? ', ' + pose.loo.toFixed(1) + ' px' : '') + '): with Stand at the projector on, its picture lands on the real object.';
+      if (pose.exact === false) { warn = true; text += ' Not exact now: ' + (ob.why || 'the picture is moved after it is drawn') + '.'; }
+      if (pose.changed) { warn = true; text += ' The model file changed since it was calibrated: calibrate it again.'; }
+      if (fx.length) { warn = true; text += ' An effect that moves the picture (' + [...new Set(fx)].map(pretty).join(', ') + ') takes it off the object.'; }
+    }
+    if (note.textContent !== text) note.textContent = text;
+    note.classList.toggle('warn', warn);
+  }
+}
 
 // The Clip panel's GENERATOR section for a generator slot (null for a clip).
 export function genSection(target, s) {
@@ -337,5 +365,11 @@ export function genSection(target, s) {
     h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
     actions,
     presets,
-    h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: pretty(p.name), p, tip: model ? MODEL_TIPS[p.name] : undefined }).el)));
+    h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: (model && MODEL_LABELS[p.name]) || pretty(p.name), p, tip: model ? MODEL_TIPS[p.name] : undefined }).el)),
+    model && hasCell ? projNote(s.clip.id, deck, layer, column) : null);
+}
+function projNote(id, d, l, c) {
+  const note = h('p', { class: 'dim hint projnote', role: 'note', 'data-model': id, 'data-d': d, 'data-l': l, 'data-c': c, text: '' });
+  setTimeout(paintProjNotes, 0);                     // once it is in the page
+  return note;
 }

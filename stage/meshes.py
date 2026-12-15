@@ -13,6 +13,9 @@ PNG or JPEG, is read: see `Mesh.texture`); compressed meshes (Draco, meshopt) an
 with the reason. Every read is bounds-checked: a broken file is a `ModelError`, never a crash.
 """
 import json
+import math
+import threading
+import zlib
 import time
 import re
 import struct
@@ -482,6 +485,105 @@ def find_corridor(positions, axis, grid=CORRIDOR_GRID, cancel=None, deadline=COR
     return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
 
 
+SPACE_GRID = (96, 96, 128)            # cells across, across and along the segment for `occupancy`
+SPACE_SECONDS = 20.0
+SPACE_SAMPLES = 2_000_000             # points of the surface marked per step
+
+
+def occupancy(positions, axis, grid=SPACE_GRID, cancel=None, deadline=SPACE_SECONDS):
+    """Where a segment flown along model axis `axis` (0 x, 1 y, 2 z) has surface: dict(occ, lo, cell, a0, length) with
+    `occ` a (ga, gb, gl) bool array over the model's box (the two other axes in order, then along), `lo` and `cell` the
+    corner and cell size on the two other axes, `a0` and `length` where the box starts along the axis and how long it
+    is. A cell is taken when a triangle passes through it or through a cell next to it (every triangle is marked at
+    points at most half a cell apart, then the result is grown by one cell): the growth closes what the sampling
+    could miss and is the room a camera keeps from a wall. None for no triangles or a flat or broken box. `cancel` and
+    `deadline` as in `coverage`: CorridorGaveUp."""
+    pos = np.asarray(positions, np.float64).reshape(-1, 3, 3)
+    ci = [i for i in range(3) if i != axis] + [axis]
+    q = pos[:, :, ci]
+    if len(q) == 0 or not np.isfinite(q).all():
+        return None
+    lo, hi = q.reshape(-1, 3).min(0), q.reshape(-1, 3).max(0)
+    size = hi - lo
+    if not (size > 1e-9).all():
+        return None
+    g = np.array([max(int(v), 2) for v in grid], np.int64)
+    cell = size / g
+    q = (q - lo) / cell                                       # cell units
+    a, ab, ac = q[:, 0], q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+    longest = np.sqrt(np.maximum(np.maximum((ab ** 2).sum(1), (ac ** 2).sum(1)), ((ac - ab) ** 2).sum(1)))
+    steps = np.clip(np.ceil(longest / 0.5), 1, 4096).astype(np.int64)      # points half a cell apart along the longest side
+    key = np.ceil(np.log2(steps)).astype(np.int64)
+    occ = np.zeros(tuple(g), bool)
+    t_end = None if deadline is None else time.monotonic() + float(deadline)
+    for k in np.unique(key):
+        n = 1 << int(k)
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = i + j <= n
+        u, v = i[keep] / n, j[keep] / n                       # the same points for every triangle of this size
+        idx = np.nonzero(key == k)[0]
+        per = max(SPACE_SAMPLES // len(u), 1)
+        for s in range(0, len(idx), per):
+            if (cancel is not None and cancel.is_set()) or (t_end is not None and time.monotonic() > t_end):
+                raise CorridorGaveUp("the search for open space was stopped")
+            t = idx[s:s + per]
+            p = a[t][:, None, :] + ab[t][:, None, :] * u[None, :, None] + ac[t][:, None, :] * v[None, :, None]
+            c = np.clip(np.floor(p.reshape(-1, 3)).astype(np.int64), 0, g - 1)
+            occ[c[:, 0], c[:, 1], c[:, 2]] = True
+    grown = occ.copy()
+    for ax in range(3):                                       # one cell every way; along the segment it wraps (the next repeat)
+        src = grown.copy()
+        if ax == 2:
+            grown |= np.roll(src, 1, 2) | np.roll(src, -1, 2)
+        else:
+            sl = [slice(None)] * 3
+            a_, b_ = list(sl), list(sl)
+            a_[ax], b_[ax] = slice(1, None), slice(None, -1)
+            grown[tuple(a_)] |= src[tuple(b_)]
+            grown[tuple(b_)] |= src[tuple(a_)]
+    return dict(occ=grown, lo=lo[:2].copy(), cell=cell[:2].copy(), a0=float(lo[2]), length=float(size[2]))
+
+
+def reachable(space, start, want, at, ahead=0.0, period=None):
+    """How far a camera may go from `start` towards `want` (points of the section, on the two axes other than the one
+    flown, as in `occupancy`) before it meets surface: the share 0..1 of the way that is clear. `at` is where along
+    the segment it is and `ahead` how much further it will soon be (both in the units of the axis, `at` measured from
+    the start of the box; `ahead` may be negative, flying backwards): the way must be clear in every slice between, and
+    one more each side. The segment repeats every `period` (its own length by default; longer with a gap between
+    repeats, where there is nothing). Outside the box across is
+    open too. A `start` that is itself taken gives 0 (it is in or against a surface, as when no corridor was found: the
+    caller keeps to what it knows). Only the cells on the way are read, in the slices asked for."""
+    if space is None:
+        return 1.0
+    occ, lo, cell = space["occ"], space["lo"], space["cell"]
+    ga, gb, gl = occ.shape
+    start, want = np.asarray(start, np.float64), np.asarray(want, np.float64)
+    if not (np.isfinite(start).all() and np.isfinite(want).all() and math.isfinite(at) and math.isfinite(ahead)):
+        return 0.0
+    length = space["length"]
+    period = max(float(period), length) if period else length
+    step = length / gl
+    a, b = sorted((float(at), float(at) + float(ahead)))
+    a, b = a - step, min(b + step, a - step + period)             # one slice more each side; never more than a whole repeat
+    y = (a + np.arange(int(math.ceil((b - a) / (0.5 * step))) + 1) * 0.5 * step) % period
+    ks = np.unique(np.floor(y[y < length] / step).astype(np.int64).clip(0, gl - 1))
+    if len(ks) == 0:
+        return 1.0
+    d = (want - start) / cell
+    n = int(math.ceil(float(np.abs(d).max()) * 2.0)) + 1          # steps of at most half a cell
+    t = np.linspace(0.0, 1.0, n + 1)
+    c = np.floor((start[None, :] + (want - start)[None, :] * t[:, None] - lo) / cell).astype(np.int64)
+    inside = (c[:, 0] >= 0) & (c[:, 0] < ga) & (c[:, 1] >= 0) & (c[:, 1] < gb)
+    hit = np.zeros(len(t), bool)
+    c = c[inside]
+    hit[inside] = occ[c[:, 0][:, None], c[:, 1][:, None], ks[None, :]].any(1)     # the way's cells only, never the whole map
+    if hit[0]:
+        return 0.0
+    if not hit.any():
+        return 1.0
+    return float(t[max(int(np.argmax(hit)) - 1, 0)])
+
+
 def load_glb(src):
     """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use."""
     try:
@@ -621,3 +723,208 @@ def _load(src):
     return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
                 None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None,
                 texture, texon, tuple(tex_notes))
+
+
+# ---------------------------------------------------------------------------------------------- points to pick from
+
+POINTS_MAX = 4000            # points served for the Mapping view's point picker
+LANDMARKS_MAX = 256
+SHARP_DEG = 60.0             # three face normals further apart than this meet at a vertex: a corner, a landmark
+EXTRA_LANDMARKS_MAX = 64     # landmarks a file may name itself ("extras": {"stage_landmarks": [[x, y, z], ...]})
+
+
+def glb_landmarks(src):
+    """The landmarks a .glb names itself: its top-level "extras": {"stage_landmarks": [[x, y, z], ...]}, in the
+    model's NORMALISED space (bounding box centred, furthest vertex at radius 1), at most EXTRA_LANDMARKS_MAX. For
+    places a person can find on the real object that are no corners of the mesh, like the marked centre of a box's
+    face (tools/make_box_model.py writes them). [] for a file without them or one that cannot be read: never raises."""
+    try:
+        data = memoryview(src) if isinstance(src, (bytes, bytearray, memoryview)) else memoryview(Path(src).read_bytes())
+        raw = (_chunks(data)[0].get("extras") or {}).get("stage_landmarks")
+    except Exception:
+        return []
+    out = []
+    for q in raw if isinstance(raw, list) else ():
+        if (isinstance(q, list) and len(q) == 3
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) <= 2.0 for v in q)):
+            out.append([float(v) for v in q])
+            if len(out) >= EXTRA_LANDMARKS_MAX:
+                break
+    return out
+
+
+def _is_corner(normals, cos_limit):
+    """True when three of these unit normals are pairwise more than SHARP_DEG apart."""
+    kept = []
+    for n in normals:
+        if all(float(n @ k) < cos_limit for k in kept):
+            kept.append(n)
+            if len(kept) >= 3:
+                return True
+    return False
+
+
+def model_points(mesh, extra=()):
+    """As `_model_points`, with the landmarks the file names itself (`glb_landmarks`) listed after the corners: each
+    once, none that is a landmark already, with the normal of the face it lies nearest to."""
+    out = _model_points(mesh)
+    if not extra or not out["points"]:
+        return out
+    pos = np.asarray(mesh.positions, np.float64).reshape(-1, 3, 3)
+    nrm = np.asarray(mesh.normals, np.float64).reshape(-1, 3, 3)
+    mid = pos.mean(1)
+    n = out["landmarks"]
+    marks, normals = out["points"][:n], out["normals"][:n]
+    for q in extra:
+        q = np.round(np.asarray(q, np.float64), 5)
+        if any(np.abs(q - np.asarray(m)).max() < 1.0e-4 for m in marks):
+            continue
+        face = nrm[int(np.argmin(((mid - q) ** 2).sum(1)))].mean(0)
+        ln = float(np.linalg.norm(face))
+        marks.append(q.tolist())
+        normals.append(np.round(face / ln, 4).tolist() if ln > 1.0e-9 else [0.0, 0.0, 1.0])
+    room = max(POINTS_MAX - len(marks), 0)
+    return dict(points=marks + out["points"][n:][:room], normals=normals + out["normals"][n:][:room],
+                landmarks=len(marks), total=out["total"])
+
+
+def _model_points(mesh):
+    """{points: [[x, y, z]], normals: [[x, y, z]], landmarks: n, total: vertices} of a loaded model, in its normalised
+    space (what the vertex buffer holds): at most POINTS_MAX of its vertices, each once, with the mean of its faces'
+    normals. The first `landmarks` are the points a person can find on the real object: the vertices where three or
+    more faces meet at over SHARP_DEG to each other (a box's corners), then the vertices furthest out towards each of
+    the box's eight corners; the rest are every k-th vertex. For calibrating a real object (stage.mapping.objects)."""
+    pos = np.asarray(mesh.positions, np.float64).reshape(-1, 3)
+    nrm = np.asarray(mesh.normals, np.float64).reshape(-1, 3)
+    if not len(pos):
+        return dict(points=[], normals=[], landmarks=0, total=0)
+    key = np.round(pos, 5)
+    uniq, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    n = len(uniq)
+    pts = pos[first]
+    total = np.zeros((n, 3))
+    np.add.at(total, inv, nrm)
+    count = np.bincount(inv, minlength=n).astype(np.float64)
+    length = np.linalg.norm(total, axis=1)
+    mean = np.where(length[:, None] > 1.0e-9, total / np.maximum(length, 1.0e-9)[:, None], [0.0, 0.0, 1.0])
+    # corners: only where the faces' normals disagree at all (their sum is short); the exact test on those, sharpest first
+    cos_limit = math.cos(math.radians(SHARP_DEG))
+    spread = length / np.maximum(count, 1.0)
+    cand = np.nonzero(spread < 0.95)[0]
+    cand = cand[np.argsort(spread[cand], kind="stable")][:20000]
+    order = np.argsort(inv, kind="stable")
+    starts = np.concatenate([[0], np.cumsum(np.bincount(inv, minlength=n))])
+    marks = []
+    for v in cand:
+        if len(marks) >= LANDMARKS_MAX:
+            break
+        if _is_corner(nrm[order[starts[v]:starts[v + 1]]], cos_limit):
+            marks.append(int(v))
+    seen = set(marks)
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                v = int(np.argmax(pts @ np.array([sx, sy, sz])))
+                if v not in seen and len(marks) < LANDMARKS_MAX + 8:
+                    seen.add(v)
+                    marks.append(v)
+    rest = np.array([i for i in range(n) if i not in seen], np.int64) if n <= 4 * POINTS_MAX else np.setdiff1d(
+        np.arange(n), np.array(marks, np.int64), assume_unique=True)
+    room = max(POINTS_MAX - len(marks), 0)
+    if len(rest) > room:
+        rest = rest[:: int(math.ceil(len(rest) / max(room, 1)))][:room] if room else rest[:0]
+    idx = np.concatenate([np.array(marks, np.int64), rest]).astype(np.int64)
+    return dict(points=np.round(pts[idx], 5).tolist(), normals=np.round(mean[idx], 4).tolist(), landmarks=len(marks),
+                total=int(n))
+
+
+def points_stamp(pts):
+    """A number for a model's shape as `model_points` gives it: it changes when the landmarks or the point count do
+    (a saved calibration keeps it, to notice a file that was replaced by another shape)."""
+    marks = (pts.get("points") or [])[:LANDMARKS_MAX]
+    text = repr([[round(float(v), 4) for v in p[:3]] for p in marks]) + f"|{pts.get('total')}|{len(pts.get('points') or [])}"
+    return zlib.crc32(text.encode())
+
+
+class PointsCache:
+    """`model_points` of the models in a folder, read once a file (again when it changes), with a `stamp` of the
+    shape (a number that changes when the points do). A file that cannot be read is remembered too, so it is not
+    read again until it changes. `get` reads (never call it on the render thread); `peek` and `wanted` only look."""
+
+    def __init__(self, models_dir):
+        self.models_dir = models_dir
+        self._lock = threading.Lock()
+        self._have = {}                  # model id -> (file time, data)
+        self._bad = {}                   # model id -> (file time, the reason it could not be read)
+        self._asked = set()              # ids a background read is out for
+
+    def peek(self, clip_id):
+        got = self._have.get(clip_id)
+        return got[1] if got is not None else None
+
+    @staticmethod
+    def _mtime(path):
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def wanted(self, clip_id):
+        """True when an id that names a file should be read: the first time it is asked for, and again after the
+        file changed if it could not be read (the caller then starts a read). One stat for a file known to be bad,
+        nothing else."""
+        if clip_id in self._asked:
+            return False
+        path = path_of(self.models_dir, clip_id)
+        if path is None:
+            return False
+        bad = self._bad.get(clip_id)
+        if bad is not None and bad[0] == self._mtime(path):
+            return False
+        self._asked.add(clip_id)
+        return True
+
+    def load_quietly(self, clip_id):
+        try:
+            self.get(clip_id)
+        except Exception:
+            pass
+        finally:
+            self._asked.discard(clip_id)
+
+    def get(self, clip_id):
+        """The points of a model id, or None when it names no file. Raises ModelError for an unreadable file (from
+        memory when the file has not changed since it failed)."""
+        path = path_of(self.models_dir, clip_id)
+        if path is None:
+            return None
+        mtime = self._mtime(path)
+        if mtime is None:
+            return None
+        got = self._have.get(clip_id)
+        if got is not None and got[0] == mtime:
+            return got[1]
+        with self._lock:
+            got = self._have.get(clip_id)
+            if got is not None and got[0] == mtime:
+                return got[1]
+            bad = self._bad.get(clip_id)
+            if bad is not None and bad[0] == mtime:
+                raise ModelError(bad[1])
+            try:
+                pts = model_points(load_glb(path), glb_landmarks(path))
+            except Exception as ex:
+                if len(self._bad) >= 64:
+                    self._bad.pop(next(iter(self._bad)))
+                self._bad[clip_id] = (mtime, str(ex) or type(ex).__name__)
+                self._have.pop(clip_id, None)
+                if isinstance(ex, ModelError):
+                    raise
+                raise ModelError(f"could not read the model ({type(ex).__name__})") from ex
+            self._bad.pop(clip_id, None)
+            data = dict(model=clip_id, stamp=points_stamp(pts), **pts)
+            if len(self._have) >= 32:
+                self._have.pop(next(iter(self._have)))
+            self._have[clip_id] = (mtime, data)
+            return data

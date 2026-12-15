@@ -209,6 +209,24 @@ def test_the_skin_and_its_amount_show_on_a_morph(env):
         assert lit(shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0, mapping=mapping)))[m].mean() > 0.95
 
 
+def test_the_skin_gain_and_floor_work_on_a_morph(env):
+    """`skin_gain` and `skin_floor` (the skin's brightness, and never darker than a share of the model's own colour)
+    do on a changing form what they do on the triangles; at their defaults (1 and 0) nothing changes."""
+    ready(env, "slab", "pillar")
+    env["cache"].add("dim", flat((0.2, 0.0, 0.0), 16, 16))
+    skin = dict(clip_id="dim", frame=0)
+    one = shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0))
+    same = shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0, skin_gain=1.0, skin_floor=0.0))
+    up = shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0, skin_gain=3.0))
+    off = shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0, skin_gain=0.0))
+    floor = shot(env, mdraw("model:pillar", tr(0.5), skin_clip=skin, skin=1.0, skin_floor=0.8))
+    m = lit(shot(env, mdraw("model:pillar", tr(0.5))))
+    assert np.array_equal(one, same)
+    assert up[m][:, 0].mean() > 2.0 * one[m][:, 0].mean() > 0.0
+    assert off[m][:, 0].mean() < 0.02
+    assert floor[m][:, 1].mean() > one[m][:, 1].mean() + 0.2       # the model's own green comes back under the dark skin
+
+
 def test_own_colours_come_from_the_two_models(env):
     red = glb([((CUBE_V - 0.5) * 1.6, CUBE_T, 4)], materials=[(1, 0, 0)])
     blue = glb([((CUBE_V - 0.5) * 1.6, CUBE_T, 4)], materials=[(0, 0, 1)])

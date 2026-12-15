@@ -1511,3 +1511,44 @@ def test_showlog_summary_says_what_the_flight_and_the_local_model_did(tmp_path):
     text = showlog.format_summary(s)
     assert "camera moves on 3D models: 2" in text and "local model: 2 picks" in text and "mean 3.0 s" in text and "stood aside 1" in text
     assert "local model" not in showlog.format_summary(showlog.summarise(showlog.load(tmp_path / "sessions")) | dict(local=dict(picks=0, no_pick=0, stood_aside=0, looks=0, mean_latency_s=None, models=[])))
+
+
+# ================================================================== calibrating a real object (objcal) is in the log too
+
+def test_an_agents_calibration_commands_are_logged_with_who_sent_them(env):
+    who = dict(server="entheoloom-stage", tool="stage_command", client=dict(name="hermes", version="1"))
+    env.submit(dict(cmd="objcal", op="begin", model="model:nothing_here"), source="mcp", who=who)
+    env.submit(dict(cmd="objcal", op="point_add", p=[0.1, 0.2, 0.3], x=400.0, y=300.0), source="mcp", who=who)
+    env.submit(dict(cmd="objcal", op="cancel"), source="mcp", who=who)
+    env.submit(dict(cmd="objcal", op="accept"), source="mcp", who=who)          # nothing is being calibrated any more
+    env.submit(dict(cmd="objcal", op="lens_clear"), source="panel")
+    run(env, 0.2)
+    got = cmds(env, "objcal")
+    assert [r["cmd"]["op"] for r in got] == ["begin", "point_add", "cancel", "accept", "lens_clear"]
+    assert [r["actor"]["kind"] for r in got] == ["mcp", "mcp", "mcp", "mcp", "human"]
+    assert got[0]["actor"]["client"] == dict(name="hermes", version="1") and got[0]["actor"]["tool"] == "stage_command"
+    assert got[0]["ok"] is True and got[0]["cmd"]["model"] == "model:nothing_here"
+    assert got[3]["ok"] is False and got[3]["error"]                                                      # refused by the engine: logged as refused
+    assert got[1]["cmd"]["p"] == [0.1, 0.2, 0.3] and got[1]["cmd"]["x"] == 400.0                          # the point as it was sent
+    assert "error" not in got[1] and got[2]["ok"] is True
+
+
+def test_calibration_refusals_by_the_mcp_server_are_reported_and_sorted(mock):
+    hub = hub_for(mock, allow_live=True, allow_safety=True, allow_camera=True)       # every grant but mapping
+    hub.caller(client=dict(name="hermes", version="1"))
+    begin = dict(cmd="objcal", op="begin", model="model:box")
+    with pytest.raises(ms.StageError, match="mapping grant"):
+        hub.tool_command(commands=[begin], target="live")
+    ev = mock.obs_events[-1]["body"]
+    assert ev["kind"] == "refused" and ev["category"] == "permission" and ev["commands"] == [begin] and ev["tool"] == "stage_command"
+    full = hub_for(mock, allow_live=True, allow_safety=True, allow_camera=True, allow_mapping=True)
+    with pytest.raises(ms.StageError):
+        full.tool_command(commands=[dict(cmd="objcal", op="explode")], target="live")
+    assert mock.obs_events[-1]["body"]["category"] == "invalid"
+    with pytest.raises(ms.StageError):
+        full.tool_command(commands=[dict(cmd="surf", op="undo")], target="live")     # surfaces stay the operator's, with every grant
+    assert mock.obs_events[-1]["body"]["commands"] == [dict(cmd="surf", op="undo")]
+    assert not [s for s in mock.senders if s["path"] == "/api/cmd"]                   # nothing of all that was sent
+    full.tool_command(commands=[begin], target="live")
+    sent = [s for s in mock.senders if s["path"] == "/api/cmd"]
+    assert len(sent) == 1 and sent[0]["agent"] == "mcp" and sent[0]["info"]["tool"] == "stage_command"   # and the stage logs who
