@@ -256,10 +256,12 @@ def _play(argv):
         _say("Stop it first with:  entheoloom stop")
         return 1
     os.chdir(ROOT)
-    write_run(state, port=play_option(argv, "--port", "8770"), host=play_option(argv, "--host", "127.0.0.1"))
+    default_host = "0.0.0.0" if "--headless" in argv else "127.0.0.1"
+    run_host = play_option(argv, "--host", default_host)
+    write_run(state, port=play_option(argv, "--port", "8770"), host=run_host)
     _clear_stop(state)                                    # a note left over from an earlier run is not for this one
     done = watch_for_stop(state)
-    unwrap = _note_bound_port(state, play_option(argv, "--host", "127.0.0.1"))
+    unwrap = _note_bound_port(state, run_host)
     try:
         return _run_target("stage.app", argv)
     except KeyboardInterrupt:                             # a stop that arrived before Stage was ready to catch it
@@ -672,6 +674,9 @@ COMMANDS = {
                     "  --program-size WxH     size of the picture that mapping warps onto the projector\n"
                     "  --host 0.0.0.0         let a phone or tablet on the network open the panel\n"
                     "  --port N               panel port (default 8770)\n"
+                    "  --headless             headless projector run (--host 0.0.0.0, --no-browser, --no-midi, fullscreen)\n"
+                    "  --qr-overlay           show the phone pairing QR on the projector output at start (Q hides it)\n"
+                    "  --no-qr                do not print the pairing QR in the terminal\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"

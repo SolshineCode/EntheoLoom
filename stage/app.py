@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import audio as audio_mod
 from . import overlay as overlay_mod
+from . import pairing as pairing_mod
 from . import safety as safety_mod
 from .audio_input import AudioInput
 from .engine import Engine
@@ -72,6 +73,11 @@ def parse_args(argv=None):
     ap.add_argument("--flash-limit", choices=("on", "off"), default=None,
                     help="the output flash limiter for this run (default: the saved setting, which starts off)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
+    ap.add_argument("--headless", action="store_true",
+                    help="headless projector run: bind LAN 0.0.0.0, no browser, no MIDI, fullscreen on projector")
+    ap.add_argument("--qr-overlay", action="store_true",
+                    help="show the phone pairing QR overlay on the projector output at start (Q or phone hides it)")
+    ap.add_argument("--no-qr", action="store_true", help="do not print the pairing QR code in the terminal")
     ap.add_argument("--no-vsync", action="store_true")
     ap.add_argument("--hidden", action="store_true", help="no visible window (tests)")
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
@@ -87,6 +93,12 @@ def parse_args(argv=None):
     raw = sys.argv[1:] if argv is None else list(argv)
     args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
     args.vram_given = any(a == "--vram" or a.startswith("--vram=") for a in raw)
+    host_given = any(a == "--host" or a.startswith("--host=") for a in raw)
+    if args.headless:
+        if not host_given:
+            args.host = "0.0.0.0"
+        args.no_browser = True
+        args.no_midi = True
     return args
 
 
@@ -229,6 +241,15 @@ def _on_a_display(infos, x, y, w):
     return any(ix <= px < ix + iw and iy <= py < iy + ih for _name, iw, ih, ix, iy in infos)
 
 
+def pick_headless_monitor(infos):
+    """For --headless without --monitor: choose the external projector (index 1) when 2+ displays exist, else 0."""
+    if len(infos) >= 2:
+        return 1
+    if len(infos) == 1:
+        return 0
+    return None
+
+
 def plan_window(args, remembered, infos):
     """Where the output window opens. `remembered` holds the settings' `window` {x, y, w, h} and `monitor` {index, name, w, h};
     `infos` are the displays now, (name, width, height, x, y) each. The command line wins over what was remembered
@@ -259,6 +280,8 @@ def plan_window(args, remembered, infos):
             mon = i
         else:
             note = f"remembered display {rm['name']!r} is not connected: opening windowed on the primary display"
+    if mon is None and not hidden and getattr(args, "headless", False) and not getattr(args, "windowed", False):
+        mon = pick_headless_monitor(infos)
     pos = at
     if pos is None and mon is None and rw and note is None and _on_a_display(infos, rw["x"], rw["y"], size[0]):
         pos = (rw["x"], rw["y"])
@@ -384,6 +407,11 @@ class GlfwWindow:
         self._rec_fn = fn
         self._install_keys()
 
+    def on_qr_key(self, fn):
+        """Q in the output window toggles the pairing QR overlay."""
+        self._qr_fn = fn
+        self._install_keys()
+
     def on_key_commands(self, submit, deck_info=None):
         """The other keys of the output window (see stage.keys): each becomes the engine command the panel would send,
         passed to submit(cmd). deck_info() -> (current deck, number of decks) for the column and deck keys. They work
@@ -411,6 +439,10 @@ class GlfwWindow:
             elif action == g.RELEASE:
                 help_.release()
             return
+        qr_fn = getattr(self, "_qr_fn", None)
+        if qr_fn is not None and k == getattr(g, "KEY_Q", None) and action == g.PRESS and not mods & (g.MOD_CONTROL | g.MOD_ALT | g.MOD_SUPER):
+            qr_fn()
+            return
         submit = getattr(self, "_cmd_fn", None)
         if submit is not None:
             for cmd in key_commands(k, action, mods, g, getattr(self, "_deck_info", None)):
@@ -434,6 +466,7 @@ class GlfwPipeline:
         self.recorder = None
         self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
         self._painter = None                 # the help overlay's painter, made at first use
+        self._qr_painter = None              # the pairing QR overlay's painter, made at first use
 
     def capture(self, drawn):
         """Right after the screen render, before the preview (which may reuse the output's buffers): hand the
@@ -515,6 +548,12 @@ class GlfwPipeline:
             self._painter = overlay_mod.OverlayPainter(self.ctx)
         self._painter.draw(fw, fh, tuple(lines), lambda: overlay_mod.help_image(lines))
 
+    def draw_qr(self, fw, fh, key, make_image):
+        """The phone pairing QR over the picture. Drawn after recorder and monitor capture: never recorded."""
+        if self._qr_painter is None:
+            self._qr_painter = overlay_mod.OverlayPainter(self.ctx)
+        self._qr_painter.draw(fw, fh, key, make_image)
+
     def attach_mapping(self, store, program_size, log=_say, display=None):
         """Projection mapping (stage.mapping): from now on render() goes through the mapped output stage, which draws
         exactly as before while the window's output has no surfaces and no edge blend."""
@@ -569,7 +608,8 @@ class GlfwPipeline:
                     part.release()
             except Exception as ex:
                 _say(f"[stage] closing renderer: {_one_line(ex)}")
-        for fn in (self.release_hold, self._painter.release if self._painter is not None else None):
+        for fn in (self.release_hold, self._painter.release if self._painter is not None else None,
+                   self._qr_painter.release if self._qr_painter is not None else None):
             try:
                 if fn is not None:
                     fn()
@@ -760,11 +800,28 @@ def make_assistant(engine, library):
         return None
 
 
-def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None, assistant=None):
+def format_pairing_banner(server, show_qr=True, stream=None):
+    """Lines printed at startup for the control panel (and phone link + terminal QR when LAN-bound)."""
+    lines = [f"[stage] control panel: {server.url}"]
+    if server.host not in ("127.0.0.1", "localhost", "::1"):
+        if server.lan_host:
+            lines.append(f"[stage] phone panel: {server.phone_url}")
+            if show_qr:
+                try:
+                    lines.append(pairing_mod.terminal_qr(server.phone_url, stream=stream))
+                except ValueError:
+                    pass
+        else:
+            lines.append("[stage] note: no LAN address found yet (connect Wi-Fi or a phone hotspot, then reload).")
+    return lines
+
+
+def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None, assistant=None,
+                 pairing=None, on_token_rotated=None):
     """Start the panel server. A port that cannot be had (in use, or refused by Windows) falls back to any free port
     and says so; any other failure raises."""
     srv = StageServer(engine, library, panel_dir, host=host, port=port, token=token, warn=_say, on_imported=on_imported,
-                      assistant=assistant)
+                      assistant=assistant, pairing=pairing, on_token_rotated=on_token_rotated)
     try:
         srv.start()
     except OSError as ex:
@@ -772,7 +829,7 @@ def start_server(engine, library, panel_dir, host, port, token=None, on_imported
             raise
         _say(f"[stage] port {port} is not available ({_reason(ex)}): using another free port instead")
         srv = StageServer(engine, library, panel_dir, host=host, port=0, token=token, warn=_say, on_imported=on_imported,
-                          assistant=assistant)
+                          assistant=assistant, pairing=pairing, on_token_rotated=on_token_rotated)
         srv.start()
         _say(f"[stage] the panel is on port {srv.port} instead of {port}")
     return srv
@@ -970,13 +1027,31 @@ def run(args, backend):
         assistant = make_assistant(engine, library) if lean_prof.assistant_enabled else None
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
-        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
+        pairing_state = pairing_mod.PairingState(overlay=bool(getattr(args, "qr_overlay", False)))
+        on_qr = getattr(window, "on_qr_key", None)
+        if on_qr is not None:
+            on_qr(pairing_state.toggle_overlay)
+        show_qr = not getattr(args, "no_qr", False)
+
+        def on_rotated(srv):
+            link = srv.phone_url if srv.lan_host else srv.url
+            _say(f"[stage] panel token rotated: {link}")
+            if srv.lan_host and show_qr:
+                try:
+                    _say(pairing_mod.terminal_qr(srv.phone_url))
+                except ValueError:
+                    pass
+
+        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
+                              assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
-        _say(f"[stage] control panel: {server.url}")
+        for line in format_pairing_banner(server, show_qr=show_qr):
+            _say(line)
         if not (args.no_browser or args.hidden):
-            _quiet(lambda: webbrowser.open(server.url), warn, "open browser")
+            open_url = server.local_url if server.host in ("0.0.0.0", "") else server.url
+            _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         step = "running"
-        _loop(args, window, engine, pipeline, warn, guard, remember)
+        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
     except KeyboardInterrupt:
         _say("[stage] stopping (Ctrl+C)")
     except StartupError as ex:
@@ -1116,7 +1191,7 @@ class FrameLog:
         self.acc, self.n, self.t0 = {}, 0, now
 
 
-def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
+def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
@@ -1205,6 +1280,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
+            draw_qr = getattr(pipeline, "draw_qr", None)
+            if visible and draw_qr is not None and pairing is not None and pairing.overlay and server is not None:
+                qr_key = (pairing.token_version, server.display_host, server.port)
+                _quiet(lambda: draw_qr(fw, fh, qr_key, lambda: pairing_mod.qr_image(
+                    server.phone_url, label=pairing_mod.overlay_label(server.display_host, server.port))), warn, "qr overlay")
             if shared:
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:
