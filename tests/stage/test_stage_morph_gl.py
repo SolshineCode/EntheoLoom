@@ -318,3 +318,20 @@ def test_a_broken_model_in_a_chain_draws_the_good_one_and_says_why(env):
         img = shot(env, d)
     assert lit(img).any()
     assert any(i["clip_id"] == "model:bad" for i in env["comp"].stats()["models"]["issues"])
+
+
+def test_the_models_to_keep_ready_have_their_triangles_loaded_too(env):
+    """A morph transition hands back to the arriving model's triangles at its end. Loading them when the morph starts
+    froze the picture for half a second in the middle of it (a 150k triangle scan: measured in a recording), so the
+    models a draw lists in `morph_warm` are loaded as triangles as well as fields, before any of them is launched."""
+    mods = env["comp"]._models
+    d = mdraw("model:slab", warm=["model:pillar", "model:cube"])
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 30.0:
+        shot(env, d)
+        if all(mods._gpu.get("model:" + i, {}).get("vao") is not None for i in ("pillar", "cube")):
+            break
+        time.sleep(0.02)
+    assert all(mods._gpu.get("model:" + i, {}).get("vao") is not None for i in ("pillar", "cube")), mods.stats()
+    shot(env, mdraw("model:slab", warm=["model:not-there", 7]))        # a bad name in the list is no error
+    assert lit(shot(env, mdraw("model:slab"))).any()

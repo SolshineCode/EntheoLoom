@@ -2480,6 +2480,12 @@ describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
   every model of the layer's row when the layer or clip transition is a morph kind; a cued model in the preview).
   While a field is being made the nearer of the two models is drawn as triangles. A transition keeps the arriving
   model's triangles loaded so the hand-back at the end is immediate.
+- **No freeze in the middle.** The models in `morph_warm` are loaded as triangles as well as fields. Before this the
+  arriving model's triangles were asked for when the morph began and arrived about 1.5 s later: uploading a 150k
+  triangle scan then held the frame for about half a second (render 190 to 250 ms, then the wait for the card 330 to
+  390 ms), in the middle of the change. Measured in a 77 s recording of 7 morphs: 48 repeated frames of 2320 in five
+  clusters before, 5 of 2318 after (the uploads now happen when the cells are filled). A model's first plain launch
+  still has this upload, as before this feature.
 - **Known limits.** (1) A transition swaps triangles for the field picture at its start and back at its end; at 96
   voxels fine detail and photo textures are softer, so there is a small visible softening at those two moments
   (the timing's hold makes it brief, the motion hides most of it). A chain is always drawn from fields. (2) `explode`,

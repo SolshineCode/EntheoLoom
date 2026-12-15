@@ -754,9 +754,12 @@ class Models:
         into the one picture with a shared depth buffer instead (`_draw_scene`). `morph` (dict(a, b, t, bump, mode, ...),
         see morphs.uniforms) draws model `a` re-forming into model `b` from their distance fields instead (`_draw_morph`;
         it wins over a scene and a fly-through); until both fields are ready the nearer of the two models is drawn as
-        triangles. `warm` lists models whose fields should be made ready in the background."""
+        triangles. `warm` lists models whose fields and triangles should be made ready in the background."""
         if warm:
             self.morphs.warm(warm)
+            for m in warm:                       # and their triangles: a transition ends on them, and loading a big
+                if isinstance(m, str) and m != cid:      # scan in the middle of a morph froze the picture (DESIGN.md)
+                    self._entry(m)
         if morph is not None:
             pics = self._draw_morph(cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise)
             if pics is not None:
