@@ -2809,3 +2809,25 @@ The first build's notes above stand except where this section says otherwise.
   one being flown (a scene change, a model launched on a higher layer), the list is dropped, and R afterwards puts
   back only what was moved on the new one. The first model keeps the values it was left with (undo still takes that
   flight back).
+
+### After the second review (2026-12-14)
+
+- **Looks and the timeline are doors too.** While the hand holds, from an AI (`source` assistant, agent, mcp):
+  `look_apply` and `preset_apply` whose `to` is the flown cell (parsed with `looks.parse_owner`, so `clip/0/00/0` is
+  the same cell; a look for one of the cell's effects, `.../fx/<j>`, is not refused) are refused at the door, because
+  the look comes back from the worker as an internal `look_ready` that is nobody's. On the timeline: `tl_add` of a
+  point on a flown control, any `tl_*` that names such a point by `id` (`tl_set`, `tl_move`, `tl_resize`,
+  `tl_remove`), `tl_undo` and `tl_redo` always, and `tl_play`, `tl_seek`, `tl_jump`, `tl_loop`, `tl_rec`,
+  `tl_release`, `tl_hold_release` when the arrangement has a lane on a flown control. `tl_stop` is always allowed, and
+  so is playing a timeline with no such lane.
+- **What "by any door" covers, exactly.** The commands named here and in the section above: `set`, `batch`, the three
+  driver commands, `slot_gen_preset`, `slot_randomize_gen`, `look_apply`, `preset_apply`, the `tl_*` commands as
+  listed, `undo`, `redo`. Not covered: commands that replace or clear the cell itself (`slot_set`, `slot_clear`,
+  `slot_from_*`), launching another clip on that layer, and `show_load`; those change which clip plays, not the
+  flown clip's camera, and the MCP hub already keeps them to live-allowed stages.
+- **AI undo and redo are refused for every cell while the hand holds**, not only for the flown one, until `idle_s`
+  after the human's last move: undo is one stack for the whole show, so there is no undoing "something else" without
+  risking the flight. The human's own undo works as always.
+- **`asks_for_fly` is narrower.** "steer" counts only as "steer it / the model / the camera", and "manual" only as
+  "fly ... manually" or "manual flight / flying" ("steer the full show toward calm" and "set the tempo manually" do
+  not ask for it). A `stop` that also carries a gesture id `g` is still a bare stop for `fly_needs_ask`.

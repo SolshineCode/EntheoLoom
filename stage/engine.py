@@ -33,6 +33,7 @@ from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import looks as _lk
 from . import localmodel as _lm
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
@@ -1490,7 +1491,24 @@ class Engine(TimelineMixin, LooksMixin):
                 return any(has(x, depth + 1) for x in (c.get("cmds") if isinstance(c.get("cmds"), list) else []))
             if name in ("slot_gen_preset", "slot_randomize_gen"):
                 return (c.get("deck"), c.get("layer"), c.get("column")) == cell
-            return name in ("undo", "redo")
+            if name in ("look_apply", "preset_apply"):         # a saved look holds the cell's camera and pose (it comes back
+                try:                                           # from the worker as an internal look_ready, which is nobody's)
+                    o = _lk.parse_owner(c.get("to"))
+                except _lk.LookError:                          # not a place a look can go: the command fails by itself
+                    return False
+                return o.get("base") == "clip" and o.get("fx") is None and (o["deck"], o["layer"], o["column"]) == cell
+            if isinstance(name, str) and name.startswith("tl_"):   # the timeline: a lane on a flown control writes it every frame
+                if name == "tl_stop":
+                    return False
+                if name in ("tl_undo", "tl_redo") or flown(c.get("path")):
+                    return True
+                try:
+                    if c.get("id") is not None and flown(self.arr._pt_index.get(c.get("id"))):
+                        return True
+                    return name in _HF_TL_RUN and any(flown(p) for p in self.arr.lane_paths())
+                except Exception:
+                    return True
+            return name in ("undo", "redo")                    # one stack for the whole show: any undo may take the flight back
         return has(cmd)
 
     def _humanfly_frame(self, st):
@@ -2470,6 +2488,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
+_HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

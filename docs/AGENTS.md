@@ -210,7 +210,10 @@ camera, or the model itself. An agent has to know, because two hands on one came
   `close`, `orbit`, `aim_x`, `aim_y`, `graze`, `lane_x`, `lane_y`, `look_x`, `look_y`, `along`, `turn`, `tilt`, `roll`
   or `size` is refused by the Stage ("a human is flying this model by hand"). So are a `batch` that holds such a
   `set`, a driver added to or changed on one of those controls, `slot_gen_preset` and `slot_randomize_gen` on that
-  cell, a NEXT edit of them, and `undo` / `redo`. Colour, look, effects and the other
+  cell, a NEXT edit of them, `look_apply` and `preset_apply` onto that cell, adding, changing or playing a timeline
+  lane on one of those controls (`tl_stop` is always allowed), and `undo` / `redo`. Undo and redo are refused for
+  every cell while the hand holds, not only that model's, because undo is one stack for the whole show; they work
+  again `idle_s` after the human's last move. Colour, look, effects and the other
   layers are free. It ends `idle_s` seconds after the human's last move (8 unless they changed it).
 - **The Full show stands by by itself.** Its camera writes nothing while the hand holds, it does not replace that
   model's clip, and it carries on from where the hand left the camera. You do not need to stop it.

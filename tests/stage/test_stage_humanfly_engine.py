@@ -196,11 +196,16 @@ def test_with_two_models_playing_the_one_on_the_higher_layer_is_flown(flying):
     dict(cmd="driver_add", path="clip/0/00/0/gen/turn", spec=dict(kind="lfo", shape="sine", rate=1.0, mode="add", amount=0.5)),
     dict(cmd="set", path="clip/0/0/0/gen/orbit", value=-0.5, adjust="next"),
     dict(cmd="undo"),
+    dict(cmd="redo"),
+    dict(cmd="tl_add", kind="point", path="clip/0/0/0/gen/orbit", beat=4, value=-0.5),          # a timeline lane on a flown control
+    dict(cmd="tl_add", kind="point", path="clip/0/00/0/gen/close", beat=0, value=0.9),
+    dict(cmd="tl_undo"),
 ])
 @pytest.mark.parametrize("source", ["mcp", "agent", "assistant"])
 def test_an_ai_cannot_move_what_the_hand_is_flying_by_any_door(flying, cmd, source):
     """Review 2026-12-14: other spellings of the path, a batch, a preset, a randomize, a driver and undo all got through."""
     env = flying
+    lanes0 = list(env.arr.lane_paths())
     send(env, dict(cmd="humanfly", on=True, idle_s=5.0, axes=dict(x=1.0)))
     run(env, 20)
     send(env, dict(cmd="humanfly", stop=True))
@@ -210,7 +215,7 @@ def test_an_ai_cannot_move_what_the_hand_is_flying_by_any_door(flying, cmd, sour
     env.submit(dict(cmd), source=source)
     run(env, 2)
     after = {n: gen.base(n) for n in se._humanfly.CONTROLS}, {n: len(gen._specs[n]) for n in se._humanfly.CONTROLS}, gen.base("hue")
-    assert after == before
+    assert after == before and list(env.arr.lane_paths()) == lanes0
     assert [e["error"] for e in errors(env)][n:] == ["a human is flying this model by hand: its camera and pose are theirs until they let go"]
 
 
@@ -246,14 +251,106 @@ def test_the_assistant_touches_flying_by_hand_only_when_asked():
     """Review 2026-12-14: like the autopilot, the Full show and the co-pilot (it changes what Space and R do)."""
     from stage import assistant as sa
     for text in ("let me fly the camera by hand", "switch FLY on", "fly-by-hand please", "I want WASD control", "hands-on flying, model mode",
-                 "fly the model yourself for 3 seconds", "let me steer it", "manual flight"):
+                 "fly the model yourself for 3 seconds", "let me steer it", "steer the camera left a bit", "I'll steer the model",
+                 "fly it manually", "let me fly the camera manually", "manual flight", "manual flying please"):
         assert sa.asks_for_fly(text), text
-    for text in ("make it fly through the tunnel", "a slow flight over the face", "switch the co-pilot on", "play the full show", "", None):
+    for text in ("make it fly through the tunnel", "a slow flight over the face", "switch the co-pilot on", "play the full show",
+                 "steer the full show toward calm", "steer the mood toward calm",
+                 "set the tempo manually", "I cue manually tonight", "manual tempo please", "a manual for the fly-through", "", None):
         assert not sa.asks_for_fly(text), text
     for c in (dict(cmd="humanfly", on=True), dict(cmd="humanfly", toggle="on"), dict(cmd="humanfly", axes=dict(x=1.0), for_s=2.0),
-              dict(cmd="humanfly", mode="model"), dict(cmd="humanfly", reset=True), dict(cmd="humanfly", idle_s=20)):
+              dict(cmd="humanfly", mode="model"), dict(cmd="humanfly", reset=True), dict(cmd="humanfly", idle_s=20),
+              dict(cmd="humanfly", stop=True, on=True), dict(cmd="humanfly", stop=True, axes=dict(x=1.0))):
         assert sa.fly_needs_ask(c), c
-    for c in (dict(cmd="humanfly", on=False), dict(cmd="humanfly", stop=True), dict(cmd="set", path="comp/master", value=1)):
+    for c in (dict(cmd="humanfly", on=False), dict(cmd="humanfly", stop=True), dict(cmd="humanfly", stop=True, g="g12"),
+              dict(cmd="set", path="comp/master", value=1)):
         assert not sa.fly_needs_ask(c), c
     src = (ROOT / "stage" / "assistant.py").read_text("utf-8")
     assert "fly_needs_ask(c) and not asks_for_fly(entry.get(\"text\", \"\"))" in src       # and the answer loop applies it
+
+
+def hold(env, idle_s=30.0):
+    send(env, dict(cmd="humanfly", on=True, idle_s=idle_s, axes=dict(x=-1.0)))
+    run(env, 20)
+    send(env, dict(cmd="humanfly", stop=True))
+
+
+REFUSED = "a human is flying this model by hand: its camera and pose are theirs until they let go"
+
+
+@pytest.mark.parametrize("cmd", ["look_apply", "preset_apply"])
+@pytest.mark.parametrize("to", ["clip/0/0/0", "clip/0/00/0"])
+def test_an_ai_cannot_put_a_saved_look_on_the_flown_cell(flying, cmd, to):
+    """Re-review 2026-12-14: look_apply comes back from the worker as an internal look_ready, which is nobody's: the
+    saved camera landed on the cell under the hand. It is refused at the door instead."""
+    import time
+    env = flying
+    send(env, dict(cmd="set", path="clip/0/0/0/gen/orbit", value=0.4))
+    send(env, dict(cmd="look_save", kind="clip", **{"from": "clip/0/0/0"}, name="cam", tags=[]))
+    for _ in range(100):
+        run(env, 2)
+        if env.looks.list_looks():
+            break
+        time.sleep(0.02)
+    lid = env.looks.list_looks()[0]["id"]
+    hold(env)
+    orbit, n = val(env, "orbit"), len(errors(env))
+    assert abs(orbit - 0.4) > 0.02
+    env.submit(dict(cmd=cmd, id=lid, to=to), source="mcp")
+    for _ in range(30):
+        run(env, 2)
+        time.sleep(0.01)
+    assert val(env, "orbit") == orbit and [e["error"] for e in errors(env)][n:] == [REFUSED]
+    if cmd == "look_apply":                                           # the human's own Apply still works
+        env.submit(dict(cmd=cmd, id=lid, to="clip/0/0/0"), source="panel")
+        for _ in range(100):
+            run(env, 2)
+            if val(env, "orbit") == pytest.approx(0.4):
+                break
+            time.sleep(0.02)
+        assert val(env, "orbit") == pytest.approx(0.4) and len(errors(env)) == n + 1
+
+
+def test_an_ai_cannot_play_or_edit_a_timeline_lane_on_a_flown_control(flying):
+    env = flying
+    send(env, dict(cmd="tl_add", kind="point", path="clip/0/0/0/gen/orbit", beat=0, value=0.8))       # the human's own lane
+    send(env, dict(cmd="tl_add", kind="point", path="layer/0/opacity", beat=0, value=1.0))
+    pid = [i for i, path in env.arr._pt_index.items() if path.endswith("orbit")][0]
+    other = [i for i, path in env.arr._pt_index.items() if path.endswith("opacity")][0]
+    hold(env)
+    orbit, n = val(env, "orbit"), len(errors(env))
+    for c in (dict(cmd="tl_play"), dict(cmd="tl_seek", beat=0), dict(cmd="tl_set", id=pid, value=-0.9), dict(cmd="tl_move", id=pid, beat=2),
+              dict(cmd="tl_remove", id=pid), dict(cmd="tl_redo")):
+        env.submit(c, source="mcp")
+    run(env, 4)
+    assert [e["error"] for e in errors(env)][n:] == [REFUSED] * 6 and val(env, "orbit") == orbit
+    assert env.arr.get(pid)["value"] == 0.8 and not env.live()["timeline"]["playing"]
+    env.submit(dict(cmd="tl_set", id=other, value=0.5), source="mcp")                                 # a lane the hand does not fly
+    env.submit(dict(cmd="tl_stop"), source="mcp")                                                     # stopping is always allowed
+    run(env, 2)
+    assert len(errors(env)) == n + 6 and env.arr.get(other)["value"] == 0.5
+
+
+def test_an_ai_may_play_a_timeline_that_has_no_lane_on_a_flown_control(flying):
+    env = flying
+    send(env, dict(cmd="tl_add", kind="point", path="layer/0/opacity", beat=0, value=1.0))
+    hold(env)
+    n = len(errors(env))
+    env.submit(dict(cmd="tl_play"), source="mcp")
+    run(env, 2)
+    assert errors(env)[n:] == [] and env.live()["timeline"]["playing"]
+
+
+def test_ai_undo_is_refused_for_every_cell_while_the_hand_holds_and_free_again_after(flying):
+    """Undo is one stack for the whole show: there is no undoing "another cell" without risking the flight."""
+    env = flying
+    send(env, dict(cmd="set", path="layer/0/opacity", value=0.5))
+    hold(env, idle_s=2.0)
+    n = len(errors(env))
+    env.submit(dict(cmd="undo"), source="assistant")
+    run(env, 2)
+    assert [e["error"] for e in errors(env)][n:] == [REFUSED]
+    run(env, 60 * 3)
+    env.submit(dict(cmd="undo"), source="assistant")
+    run(env, 2)
+    assert len(errors(env)) == n + 1

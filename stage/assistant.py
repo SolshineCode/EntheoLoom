@@ -253,8 +253,8 @@ def asks_for_copilot(text):
     return isinstance(text, str) and bool(_COPILOT_WORDS.search(text))
 
 
-_FLY_WORDS = re.compile(r"\bby[\s_-]hand|hands?[\s_-]on|\bwasd\b|\bmanual(?:ly)?\b|\bsteer|\bfly (?:it|the (?:model|camera)) yourself|"
-                        r"\bhuman[\s_-]?fly", re.I)
+_FLY_WORDS = re.compile(r"\bby[\s_-]hand|hands?[\s_-]on|\bwasd\b|\bsteer (?:it|the (?:model|camera))\b|\bfly\b[^.;!?\n]{0,40}\bmanually\b|"
+                        r"\bmanual (?:flight|flying|fly)\b|\bfly (?:it|the (?:model|camera)) yourself|\bhuman[\s_-]?fly", re.I)
 _FLY_CAPS = re.compile(r"\bFLY\b")
 
 
@@ -271,7 +271,7 @@ def fly_needs_ask(c):
         return False
     if c.get("on") is False:
         return False
-    return not (c.get("stop") is True and set(c) <= {"cmd", "stop"})
+    return not (c.get("stop") is True and set(c) <= {"cmd", "stop", "g"})        # (`g`, a gesture id, changes nothing)
 
 
 def handlers():
