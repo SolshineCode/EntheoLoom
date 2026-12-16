@@ -249,20 +249,25 @@ class StageServer:
             tok = self.token
         return f"http://{self._format_host(self.display_host)}:{self.port}/?phone=1&k={tok}"
 
-    def rotate_token(self, new_token=None):
-        """Generate a fresh API token and page cookie secret, invalidating all previous sessions."""
+    def _rotate_token_snapshot(self, new_token=None):
+        """Generate a fresh API token and page cookie secret, returning (token, page_token, version) atomically."""
         tok = new_token if new_token else secrets.token_urlsafe(24)
         ptok = secrets.token_urlsafe(24)
         with self._token_lock:
             self.token = tok
             self.page_token = ptok
-        self.pairing.bump_version()
+            ver = self.pairing.bump_version()
         cb = self.on_token_rotated
         if cb is not None:
             try:
                 cb(self)
             except Exception as ex:
                 log.error("stage server: the token-rotation callback failed (%s)", type(ex).__name__)
+        return tok, ptok, ver
+
+    def rotate_token(self, new_token=None):
+        """Generate a fresh API token and page cookie secret, invalidating all previous sessions."""
+        tok, _, _ = self._rotate_token_snapshot(new_token)
         return tok
 
     # ------------------------------------------------------------------ lifecycle
@@ -957,11 +962,11 @@ class StageServer:
     def r_pairing_rotate(self, h, q, body):
         if body:
             self._object_body(body)
-        new_tok = self.rotate_token()
+        new_tok, page_tok, ver = self._rotate_token_snapshot()
         snap = self.pairing.snapshot(self.host, self.port, lan_host=self.lan_host)
-        payload = json.dumps(dict(ok=True, token=new_tok, token_version=snap["token_version"],
+        payload = json.dumps(dict(ok=True, token=new_tok, token_version=ver,
                                   display_url=snap["display_url"]), separators=(",", ":")).encode("utf-8")
-        return 200, _JSON, payload, {"Set-Cookie": self.cookie_header()}
+        return 200, _JSON, payload, {"Set-Cookie": self._cookie_for(page_tok)}
 
     def _pairing_routes(self):
         return {"/api/pairing": ("GET", self.r_pairing),

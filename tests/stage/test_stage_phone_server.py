@@ -239,3 +239,29 @@ def test_rotation_callback_exception_never_logs_api_token(srig, caplog):
         assert all(r.exc_info is None for r in caplog.records)
     finally:
         srv.stop()
+
+
+def test_concurrent_rotation_builds_response_from_atomic_snapshot(srig):
+    seen = []
+    def racing_cb(server):
+        if len(seen) == 0:
+            seen.append(server.token)
+            # Simulate rotation B completing before rotation A builds its HTTP response
+            server.rotate_token("token-from-rotation-B")
+
+    srv = ss.StageServer(srig["eng"], srig["lib"], srig["panel"], port=0, token=TOKEN, on_token_rotated=racing_cb)
+    srv.start()
+    try:
+        st, hdrs, data = _raw(srv, "POST", "/api/pairing/rotate", headers={"X-Token": TOKEN}, body={})
+        assert st == 200
+        res = json.loads(data)
+        assert res["token"] == seen[0]
+        assert res["token"] != "token-from-rotation-B"
+        assert res["token_version"] == 2
+        # Rotation A's cookie must be A's snapshot, NOT B's active page_token
+        cookie_hdr = hdrs.get("set-cookie", "")
+        assert f"stage_token={srv.page_token}" not in cookie_hdr
+        cookie_val = cookie_hdr.split(";", 1)[0]
+        assert _raw(srv, "GET", "/", headers={"Cookie": cookie_val})[0] == 403
+    finally:
+        srv.stop()
