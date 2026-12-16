@@ -123,7 +123,7 @@ def _load_db_private_ids(library_root: Path) -> Set[str]:
         return set()
     con = None
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
         rows = con.execute("SELECT clip_id FROM user_tag WHERE LOWER(tag) = 'private'").fetchall()
         return {str(r[0]).lower() for r in rows if r and r[0]}
     except sqlite3.Error:
