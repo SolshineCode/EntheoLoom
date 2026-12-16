@@ -111,6 +111,20 @@ class BakeQueue:
         self._items: List[dict] = []
         self._load()
 
+    def _safe_clip_dir(self, slug) -> Optional[Path]:
+        """Return the resolved clip directory under `clips/` when `slug` is a valid safe slug, else None."""
+        if not isinstance(slug, str) or not slug:
+            return None
+        try:
+            _lk_lib.check_slug(slug)
+            clips_root = (self.library_root / _lk_lib.CLIPS_DIR).resolve()
+            clip_dir = (clips_root / slug).resolve()
+            if clip_dir == clips_root or not clip_dir.is_relative_to(clips_root):
+                return None
+            return clip_dir
+        except (OSError, RuntimeError, ValueError):
+            return None
+
     def _load(self) -> None:
         if not self.queue_path.is_file():
             return
@@ -134,13 +148,17 @@ class BakeQueue:
             status = it.get("status", "pending")
             if status == "running":
                 status = "pending"  # interrupted mid-bake: safe to retry
+            raw_slug = it.get("slug")
+            slug = raw_slug if (raw_slug is None or self._safe_clip_dir(raw_slug) is not None) else None
+            if raw_slug is not None and slug is None and status in ("done", "skipped"):
+                status = "pending"
             cleaned.append({
                 "recipe_key": rec.recipe_key(),
                 "title": rec.title,
                 "kind": rec.kind,
                 "recipe": rec.to_dict(),
                 "status": status,
-                "slug": it.get("slug"),
+                "slug": slug,
                 "video_bytes": int(it.get("video_bytes") or 0),
                 "error": it.get("error"),
                 "seconds": float(it.get("seconds") or 0.0),
@@ -217,9 +235,9 @@ class BakeQueue:
 
     def _clip_output_valid(self, slug: Optional[str]) -> bool:
         """True when `slug` has a readable sidecar and an existing video file inside its clip directory."""
-        if not isinstance(slug, str) or not slug:
+        clip_dir = self._safe_clip_dir(slug)
+        if clip_dir is None:
             return False
-        clip_dir = self.library_root / _lk_lib.CLIPS_DIR / slug
         sc_path = clip_dir / f"{slug}.loop.json"
         if not sc_path.is_file():
             return False
@@ -353,10 +371,25 @@ class BakeQueue:
                     raise
                 continue
 
+            res_slug = getattr(res, "slug", None)
+            safe_dir = self._safe_clip_dir(res_slug) if res_slug is not None else None
+            if res_slug is not None and safe_dir is None:
+                msg = f"unsafe clip slug from worker: {res_slug!r}"
+                with self._lock:
+                    it["status"] = "failed"
+                    it["slug"] = None
+                    it["error"] = msg
+                    it["seconds"] = round(time.monotonic() - t0, 3)
+                    self._save()
+                _emit()
+                if stop_on_error:
+                    raise ValueError(msg)
+                continue
+
             # Post-bake budget enforcement: roll back if actual size pushed library past budget
             used_after = measure_library_bytes(self.library_root)
-            if used_after > self.budget_bytes and getattr(res, "slug", None):
-                shutil.rmtree(self.library_root / _lk_lib.CLIPS_DIR / res.slug, ignore_errors=True)
+            if used_after > self.budget_bytes and safe_dir is not None:
+                shutil.rmtree(safe_dir, ignore_errors=True)
                 msg = (
                     f"library size budget exceeded after baking {rec.title!r}: "
                     f"actual total {_fmt_mb(used_after)} exceeds budget {_fmt_mb(self.budget_bytes)}"
@@ -373,7 +406,7 @@ class BakeQueue:
 
             with self._lock:
                 it["status"] = "done"
-                it["slug"] = getattr(res, "slug", None)
+                it["slug"] = res_slug
                 it["video_bytes"] = int(getattr(res, "video_bytes", 0) or 0)
                 it["seconds"] = round(getattr(res, "seconds", time.monotonic() - t0), 3)
                 it["error"] = None

@@ -280,3 +280,65 @@ def test_queue_rebakes_done_and_skipped_items_when_video_is_missing(tmp_path):
     summary = q2.run(bake_fn=bake_again)
     assert calls2 == ["orbit", "hero_tilt"]
     assert summary["done"] == 2 and summary["failed"] == 0
+
+
+def test_queue_validates_worker_and_persisted_slugs_before_rollback_or_persistence(tmp_path):
+    # 1) Post-bake over-budget rollback with unsafe worker slug must NOT delete outside clips/
+    victim = tmp_path / "important_keep"
+    victim.mkdir()
+    (victim / "data.txt").write_text("do not delete", encoding="utf-8")
+    lib_root = tmp_path / "lib"
+    (lib_root / "clips").mkdir(parents=True)
+
+    r1 = recipe.model_recipe("temple", beats=1, fps=6, size=(64, 36))
+    # Budget large enough to pass pre-bake estimate, small enough that worker's file exceeds it
+    q = bake_queue.BakeQueue(lib_root, budget_bytes=200_000)
+    q.add([r1])
+
+    worker_ran = [False]
+    def evil_over_budget(rec, root):
+        worker_ran[0] = True
+        (lib_root / "clips" / "big.bin").write_bytes(b"y" * 250_000)
+        return runner.BakeResult(slug="../../important_keep", status="written", codec="hap",
+                                 size=(64, 36), frames=3, video_bytes=250_000, seam=None, seconds=0.01)
+
+    summary = q.run(bake_fn=evil_over_budget)
+    assert worker_ran[0] is True
+    assert (victim / "data.txt").is_file()
+    assert summary["failed"] == 1 and summary["done"] == 0
+    assert q.items()[0]["slug"] is None
+
+    # 2) Under-budget unsafe worker slug must also be rejected and never persisted
+    lib2 = tmp_path / "lib2"
+    (lib2 / "clips").mkdir(parents=True)
+    q2 = bake_queue.BakeQueue(lib2, budget_bytes=10 * 1024 * 1024)
+    q2.add([r1])
+    s2 = q2.run(bake_fn=lambda rec, root: runner.BakeResult(
+        slug="../../important_keep", status="written", codec="hap",
+        size=(64, 36), frames=3, video_bytes=100, seam=None, seconds=0.01,
+    ))
+    assert s2["failed"] == 1 and q2.items()[0]["slug"] is None
+
+    # 3) Persisted traversal slug on restart must be sanitized/rejected (not treated as valid)
+    lib3 = tmp_path / "lib3"
+    (lib3 / "clips").mkdir(parents=True)
+    q3_file = lib3 / ".stage" / "bake_queue.json"
+    q3_file.parent.mkdir(parents=True)
+    q3_file.write_text(json.dumps({
+        "format": bake_queue.QUEUE_FORMAT,
+        "version": bake_queue.QUEUE_VERSION,
+        "items": [{
+            "recipe_key": r1.recipe_key(),
+            "title": r1.title,
+            "kind": r1.kind,
+            "recipe": r1.to_dict(),
+            "status": "done",
+            "slug": "../../important_keep",
+            "error": None,
+            "video_bytes": 0,
+            "seconds": 0.0,
+        }],
+    }), encoding="utf-8")
+    q3 = bake_queue.BakeQueue(lib3, queue_path=q3_file, budget_bytes=10 * 1024 * 1024)
+    assert q3.items()[0]["slug"] is None
+    assert q3.items()[0]["status"] == "pending"
