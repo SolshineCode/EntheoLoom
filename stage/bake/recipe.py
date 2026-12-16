@@ -708,6 +708,24 @@ def chapter_recipe(
     )
 
 
+def _merge_chapter_kwargs(defaults: dict, overrides: dict) -> dict:
+    """Merge show/chapter defaults with explicit caller/CLI overrides without duplicate keywords."""
+    merged = dict(defaults)
+    for k, v in overrides.items():
+        if k == "tags":
+            base_tags = list(merged.get("tags") or ())
+            extra_tags = list(v or ())
+            merged["tags"] = base_tags + [t for t in extra_tags if t not in base_tags]
+        elif k in ("credits", "licence", "licence_notes"):
+            if v:
+                merged[k] = v
+        elif k == "private":
+            merged["private"] = bool(merged.get("private", False) or v)
+        elif v is not None:
+            merged[k] = v
+    return merged
+
+
 def chapters_from_show(
     show_data: dict,
     *,
@@ -733,22 +751,20 @@ def chapters_from_show(
             name = _clean_str(ch.get("name") or ch.get("title") or "Chapter", 120)
             if chapter_name and name.lower() != chapter_name.strip().lower():
                 continue
-            rec = chapter_recipe(
-                name,
-                ch.get("scenes") or [],
-                theme=doc_theme,
-                show_name=show_name or show_data.get("name"),
-                preset=preset,
-                beats=ch.get("beats"),
-                tags=ch.get("tags"),
-                credits=ch.get("credits") or doc_credits,
-                licence=ch.get("licence", ch.get("license", doc_licence)),
-                licence_notes=ch.get("licence_notes", ""),
-                commercial=ch.get("commercial", show_data.get("commercial")),
-                origin=ch.get("origin", show_data.get("origin")),
-                private=bool(ch.get("private", doc_private)),
-                **kwargs,
-            )
+            ch_defaults = {
+                "theme": doc_theme,
+                "show_name": show_name or show_data.get("name"),
+                "preset": preset,
+                "beats": ch.get("beats"),
+                "tags": ch.get("tags"),
+                "credits": ch.get("credits") or doc_credits,
+                "licence": ch.get("licence", ch.get("license", doc_licence)),
+                "licence_notes": ch.get("licence_notes", ""),
+                "commercial": ch.get("commercial", show_data.get("commercial")),
+                "origin": ch.get("origin", show_data.get("origin")),
+                "private": bool(ch.get("private", doc_private)),
+            }
+            rec = chapter_recipe(name, ch.get("scenes") or [], **_merge_chapter_kwargs(ch_defaults, kwargs))
             recipes.append(rec)
         return recipes
 
@@ -805,19 +821,15 @@ def chapters_from_show(
                 if scene_layers:
                     scenes.append({"beats": col_beats, "transition": "fade", "layers": scene_layers})
             if scenes:
-                recipes.append(
-                    chapter_recipe(
-                        d_name,
-                        scenes,
-                        theme=doc_theme,
-                        show_name=show_name or show_data.get("show"),
-                        preset=preset,
-                        credits=doc_credits,
-                        licence=doc_licence,
-                        private=doc_private,
-                        **kwargs,
-                    )
-                )
+                deck_defaults = {
+                    "theme": doc_theme,
+                    "show_name": show_name or show_data.get("show"),
+                    "preset": preset,
+                    "credits": doc_credits,
+                    "licence": doc_licence,
+                    "private": doc_private,
+                }
+                recipes.append(chapter_recipe(d_name, scenes, **_merge_chapter_kwargs(deck_defaults, kwargs)))
     return recipes
 
 

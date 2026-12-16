@@ -171,3 +171,39 @@ def test_bake_cli_rejects_negative_zero_nan_and_inf_budgets(tmp_path):
         ["model", "temple", "--library", str(tmp_path), "--budget-gb", "inf", "--enqueue-only"],
     ):
         assert bake_cli.main(argv) == 1, argv
+
+
+def test_bake_cli_chapter_merges_defaults_and_overrides_for_themed_and_stage_shows(tmp_path, capsys):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    themed = tmp_path / "themed.json"
+    themed.write_text(json.dumps({
+        "name": "Forest",
+        "theme": "forest",
+        "licence": "CC-BY-4.0",
+        "chapters": [{
+            "name": "Dawn",
+            "beats": 8,
+            "tags": ["calm"],
+            "scenes": [{"beats": 4, "layers": [{"clip_id": "gen:solid"}]}],
+        }],
+    }), encoding="utf-8")
+    stage_show = tmp_path / "stage_show.json"
+    stage_show.write_text(json.dumps({
+        "show": "LiveSet",
+        "layers": [{"blend": "add"}],
+        "decks": [{
+            "name": "Intro",
+            "slots": {"0:0": {"clip": {"id": "gen:solid", "beats": 4}}},
+        }],
+    }), encoding="utf-8")
+
+    assert bake_cli.main([
+        "chapter", str(themed), "--library", str(lib), "--tags", "live", "--enqueue-only", "--json",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["pending"] == 1
+
+    assert bake_cli.main([
+        "chapter", str(stage_show), "--library", str(lib), "--licence", "CC0-1.0", "--enqueue-only", "--json",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["pending"] == 2
