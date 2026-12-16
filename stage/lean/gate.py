@@ -394,8 +394,8 @@ class CapabilityGate:
             return CapabilityEntry(cid, "clip", LIVE_OK, ON)
         w, h = int(clip.get("width") or 0), int(clip.get("height") or 0)
         est_mb = _estimate_clip_vram_mb(clip)
-        # A single clip taking over 60% of the entire cache budget starves transitions & other layers
-        single_cap_mb = self.profile.vram_budget_mb * 0.60
+        # Enforce the shared single-clip VRAM ceiling (matches budgets.max_clip_vram_mb / BakeQueue)
+        single_cap_mb = max_clip_vram_mb(self.profile)
         tags = [str(t) for t in (clip.get("tags") or ()) if isinstance(t, str)]
         if est_mb > single_cap_mb:
             return CapabilityEntry(

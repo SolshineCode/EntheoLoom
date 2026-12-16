@@ -178,3 +178,18 @@ def test_packet_catalog_and_agent_text_are_compact_and_only_offer_runnable_items
     assert "LEAN" in txt and "venue11" in txt
     assert "DEGRADED" in txt and "OFF" in txt
     assert len(txt) < 2500
+
+
+def test_classify_clip_uses_shared_max_clip_vram_mb_budget():
+    from stage.lean import budgets as lb
+
+    prof = lp.get_preset("venue11")
+    g = lg.CapabilityGate(prof)
+    cap_mb = lb.max_clip_vram_mb(prof)  # 45% of 224 = 100.8 MB
+    assert 99.0 < cap_mb < 102.0
+    # 854x480 Hap (0.196 MB/frame) * 600 frames ~= 117 MB: over 45% cap, under 60%
+    clip_117mb = dict(id="mid-117mb", slug="long-480p", width=854, height=480, frames=600, codec="hap")
+    est = lb.estimate_clip_vram_mb(854, 480, 600, "hap")
+    assert cap_mb < est < prof.vram_budget_mb * 0.60
+    res = g.classify_clip(clip_117mb)
+    assert res.cost == lg.BAKED_ONLY and res.state == lg.OFF
