@@ -162,6 +162,13 @@ def _clip_is_private(clip: _lk_lib.Clip, clip_dir: Path, priv_set: Set[str]) -> 
     return False
 
 
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _model_meta_and_private(models_dir: Path, name: str, priv_set: Set[str]) -> Tuple[dict, bool]:
     low = name.lower()
     is_priv = low in priv_set or f"model:{low}" in priv_set
@@ -170,7 +177,7 @@ def _model_meta_and_private(models_dir: Path, name: str, priv_set: Set[str]) -> 
     meta: dict = {}
     for suffix in (".credits.json", ".meta.json"):
         p = models_dir / f"{name}{suffix}"
-        if p.is_file():
+        if p.is_file() and _is_within(p, models_dir):
             try:
                 raw = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
@@ -252,7 +259,7 @@ def _clip_licence_and_credits(clip: _lk_lib.Clip, clip_dir: Path) -> Tuple[dict,
     """Read licence flags, normalized credit entries, and raw credits doc (if on disk) for a library clip."""
     cr_path = clip_dir / _entry.credits_filename(clip.slug)
     cr_doc = None
-    if cr_path.is_file():
+    if cr_path.is_file() and _is_within(cr_path, clip_dir):
         try:
             raw = json.loads(cr_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
@@ -367,8 +374,11 @@ def build_pack(
     want_models: List[str] = []
     for m in models or ():
         if isinstance(m, str) and m.strip():
-            name = _meshes.model_name(m.strip()) if m.strip().startswith(_meshes.PREFIX) else m.strip()
-            if name and name not in want_models:
+            try:
+                name = _rec._clean_model_name(m)
+            except ValueError as ex:
+                raise ValueError(f"invalid model name {m!r}: {ex}") from None
+            if name not in want_models:
                 want_models.append(name)
 
     excluded_private: List[str] = []
@@ -464,13 +474,15 @@ def build_pack(
 
     def _add_bytes(rel_posix: str, data: bytes, kind: str) -> dict:
         nonlocal running_bytes
+        target = _safe_rel(stage_dir, rel_posix)
+        if target is None:
+            raise ValueError(f"unsafe pack destination path: {rel_posix!r}")
         n = len(data)
         if running_bytes + n > budget_bytes:
             raise PackBudgetError(
                 f"lean pack budget exceeded at {rel_posix}: "
                 f"{_fmt_mb(running_bytes + n)} exceeds budget {_fmt_mb(budget_bytes)}"
             )
-        target = stage_dir / Path(*PurePosixPath(rel_posix).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         running_bytes += n
@@ -480,13 +492,15 @@ def build_pack(
 
     def _add_file(rel_posix: str, src: Path, kind: str) -> dict:
         nonlocal running_bytes
+        target = _safe_rel(stage_dir, rel_posix)
+        if target is None:
+            raise ValueError(f"unsafe pack destination path: {rel_posix!r}")
         n = src.stat().st_size
         if running_bytes + n > budget_bytes:
             raise PackBudgetError(
                 f"lean pack budget exceeded at {rel_posix}: "
                 f"{_fmt_mb(running_bytes + n)} exceeds budget {_fmt_mb(budget_bytes)}"
             )
-        target = stage_dir / Path(*PurePosixPath(rel_posix).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, target)
         sha, actual = _sha256_file(target)
@@ -512,8 +526,9 @@ def build_pack(
             flags, entries, cr_doc = _clip_licence_and_credits(clip, clip_dir)
             cr_rel: Optional[str] = None
             cr_name = _entry.credits_filename(slug)
-            if (clip_dir / cr_name).is_file():
-                _add_file(f"{rel_base}/{cr_name}", clip_dir / cr_name, "credits")
+            cr_src = clip_dir / cr_name
+            if cr_src.is_file() and _is_within(cr_src, clip_dir):
+                _add_file(f"{rel_base}/{cr_name}", cr_src, "credits")
                 cr_rel = f"{rel_base}/{cr_name}"
             elif flags["non_cc0"] or flags["non_commercial"] or entries:
                 synth = {
@@ -555,6 +570,8 @@ def build_pack(
             if not glb_path.is_file():
                 warnings.append(f"model not found: {name}")
                 continue
+            if not _is_within(glb_path, models_dir):
+                raise ValueError(f"model source resolves outside models directory: {name!r}")
             m_meta, is_priv = _model_meta_and_private(models_dir, name, priv_set)
             if is_priv:
                 excluded_private.append(f"model:{name}")
@@ -572,7 +589,7 @@ def build_pack(
             entries = _rec.normalize_credits(m_meta.get("entries") or m_meta.get("credits"))
             cr_rel = None
             src_cr = models_dir / f"{name}.credits.json"
-            if src_cr.is_file():
+            if src_cr.is_file() and _is_within(src_cr, models_dir):
                 cr_rel = f"library/models/{name}.credits.json"
                 _add_file(cr_rel, src_cr, "credits")
             elif flags["non_cc0"] or flags["non_commercial"] or entries:
