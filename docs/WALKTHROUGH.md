@@ -494,6 +494,18 @@ mercury**). Smoke comes apart into drifting matter that the air draws into the n
 necks and drops. Turn **morph_fluid** up for more of either, **morph_chrome** up for a mirror finish on mercury (or on
 re-form, melt, unfold, evert).
 
+**Fog (volumetric smoke and fog).** **3D fog** (`fog3d`, `morph_mode` 10, preset **Morph: fog**) sits after mercury in
+the transition list and is also chosen automatically by the Full show and Theme show between 3D models. Unlike **3D
+smoke** (which splats 2D points), **3D fog** dissolves the first 3D model into drifting volumetric wisps with soft
+glowing edges carried on 3D air currents, thins in the middle, and re-condenses into the next model; when both models
+have anchors (**morph_anchor** on), faces stay lined up while the fog moves. Turn **morph_fluid** up for wider drift
+and thinning, **morph_flow** for stronger swirl, **morph_lines** for brighter glowing edges, and **morph_color** for
+atmospheric colour drift. At Lean sizes (`854 x 480` and below, such as a 30 fps venue11 setup) it automatically uses a
+cheap one-pass path with no bloom post-FX; at full sizes (`1280 x 720` and up) it uses multi-octave wisps and allows
+**glow** bloom. The same output flash limiter applies with no bypass. *Measured:* pure CPU parameter and anchor setup
+(~0.02 ms without anchors, ~0.20–0.22 ms with anchor glide). *UNMEASURED:* GPU frame time on Lean (`854 x 480`) and
+Full (`1280 x 720`) hardware, and rendered WCAG flash percentages.
+
 **1. As a transition.** Put two models in two cells of the same layer. Open the layer's settings and set its
 transition to **3D morph** (or **3D melt**, **3D unfold**, **3D evert**), 4 to 8 beats. Now cue the second model and
 press GO: the first re-forms into it. A clip can have its own transition too (Clip panel, Launch options), and GO in

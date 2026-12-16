@@ -3287,3 +3287,40 @@ chapters in order as 3D morphs, the hold giving way, record, the session log), `
 Assistant, the mock, `stage_theme` and its grants), `test_stage_theme_panel.py` (the sheet in a browser),
 `test_stage_recorder.py` (a take of a fixed length and its credits file), `test_stage_localmodel.py` (`pick_one`),
 `test_stage_themeshow.py::test_the_benchmark_s_rule_numbers_are_what_the_design_says` (the "rules alone" column).
+
+## Smoke and fog morph (`fog`, `fog3d`, mode 10, built 2026-12-16)
+
+An additional volumetric smoke-and-fog transition style alongside the existing 0..9 modes (which stay unchanged).
+`morph_mode` 10 (`"fog"`), transition kind `fog3d` (labelled **3D fog** in the panel), preset `morph_fog`, and included
+in `showpilot.MORPH_TRANSITION` for calm, flow and peak (used by both the Full show and Theme show chapter changes).
+
+- **How it works.** Rather than 2D screen-space point splatting (`smoke`, mode 8), `fog` marches a single volumetric
+  ray through both 3D signed distance fields (`fa`, `fb`) and colour volumes (`ca`, `cb`) in `stage/render/morphs.py`
+  and `shaders.MORPH_FOG_FRAGMENT`. As `t` advances (`morph.fog_ease` and `morph.fog_plan`), the outgoing solid core
+  erodes into divergence-free 3D curl air currents (`fog_curl`, `fog_wind`) and gyroid volumetric wisps (`fog_wisp`),
+  the cloud density thins smoothly at peak drift while carrying soft glowing edges in the continuous `aura` buffer
+  (compressed by `MODEL_LOOK`'s Beer-Lambert `soft_light`), and then re-condenses into the incoming solid core. At exact
+  ends (`t = 0` and `t = 1`), `Models._draw_morph` hands over to the plain triangle models.
+- **Anchors.** Uses the same `Models._align` / `anchors.Glide` pipeline (`m_bi`, `m_bs`, `anchor_reach`, `anchored_view`)
+  when `morph_anchor` is on, so anchored faces line up eye to eye and mouth to mouth in 3D while the fog drifts.
+- **Frame budget (Lean vs Full profile).** `morph.clean_fog_profile` (`"auto"`, `"lean"`, `"full"`) and
+  `morph.fog_is_lean(size, profile)` choose between two compile-time shader variants (`shaders.morph_fog_fragment`):
+  - **Lean profile** (venue11 target: `854 x 480` at 30 fps; auto-selected at or below `854 x 480` pixels): **one pass**
+    directly into the model FBO (no coarse pre-pass), `14` ray steps, `1` wisp/curl octave, skips per-step skin lookup,
+    and disables the multi-pass `_bloom` post-FX (`allow_bloom=False`).
+  - **Full profile** (`> 854 x 480`, e.g. `1280 x 720` at 60 fps): single volumetric pass with `32` ray steps, `3` wisp
+    octaves, 2-octave curl wind, backlit rim sheen, volumetric skin sampling, and `_bloom` enabled when `glow > 0`.
+- **Safety.** No bypass of the output flash or motion limits: rendered frames pass through `MODEL_MAIN` and
+  `Compositor`'s `flashlimit` unchanged. `fog_ease` is monotone without elastic overshoot and ray-start dithering is
+  static in screen space to avoid per-frame flicker.
+- **Measured vs UNMEASURED.**
+  - *Measured (pure CPU, 20,000 calls):* `fog_plan` 5.97 us (Lean) / 5.81 us (Full); `fog_uniforms` 21.04 us (Lean
+    `854 x 480`) / 22.42 us (Full `1280 x 720`); `fog_uniforms` + `anchors.Glide.at` + `anchor_uniforms` 220.34 us
+    (Lean) / 204.52 us (Full).
+  - *UNMEASURED:* GPU frame time on the Lean profile (`854 x 480` at 30 fps), GPU frame time on the Full profile
+    (`1280 x 720` at 60 fps; `stage/render/bench_morph.py` updated with a `fog lean 854x480` case alongside `morph fog`),
+    shader compilation on hardware GL drivers, and rendered WCAG flash cell percentages (GL tests in
+    `tests/stage/test_stage_fog_gl.py` were written but not executed here).
+- **Tests.** Pure TDD suite in `tests/stage/test_stage_fog.py` (14 tests covering control wiring, parameter validation,
+  Lean 1-pass / no-bloom dispatch, anchor alignment, Full/Theme show selection, and flash-limiter integrity) plus
+  optional GL tests in `tests/stage/test_stage_fog_gl.py` (unrun).
