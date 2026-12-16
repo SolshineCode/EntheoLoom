@@ -157,6 +157,28 @@ def test_explicit_flags_override_auto_detection():
     assert sel_off.profile.name == "off" and sel_off.profile.active is False
 
 
+def test_explicit_mode_ignores_saved_off_preset_while_preserving_explicit_off_preset():
+    saved_off = {"mode": "off", "preset": "off"}
+    hd4200 = _probe(renderer="Intel(R) HD Graphics 4200", vendor="Intel", gl_version="4.3.0",
+                    version_code=430, ram_mb=4096, logical_cores=4, gpu_score=0.18, cpu_score=0.30)
+
+    # Explicit --lean on ignores saved preset='off'
+    sel_on = lp.select_profile(mode="on", preset=None, probe=_probe(), saved=saved_off)
+    assert sel_on.profile.active is True and sel_on.profile.name == "lean-generic"
+
+    # Explicit --lean auto ignores saved preset='off' and runs hardware detection
+    sel_auto = lp.select_profile(mode="auto", preset=None, probe=hd4200, saved=saved_off)
+    assert sel_auto.profile.active is True and sel_auto.profile.name == "venue11" and sel_auto.auto_triggered is True
+
+    # Explicit --lean-preset off still disables Lean
+    sel_preset_off = lp.select_profile(mode="on", preset="off", probe=hd4200, saved=None)
+    assert sel_preset_off.profile.active is False and sel_preset_off.profile.name == "off"
+
+    # Omitted mode still inherits saved preset='off'
+    sel_inherited = lp.select_profile(mode=None, preset=None, probe=hd4200, saved={"mode": "auto", "preset": "off"})
+    assert sel_inherited.profile.active is False and sel_inherited.profile.name == "off"
+
+
 def test_fps_cap_override_is_validated_and_applied():
     sel = lp.select_profile(mode="on", preset="venue11", probe=_probe(), fps_cap=24)
     assert sel.profile.fps_cap == 24

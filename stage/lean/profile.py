@@ -367,7 +367,13 @@ def select_profile(
     if eff_mode not in MODES:
         raise ValueError(f"lean mode must be one of {', '.join(MODES)}, not {eff_mode!r}")
 
-    eff_preset = preset if preset is not None else (saved_clean["preset"] if saved_clean else None)
+    saved_preset = saved_clean["preset"] if saved_clean else None
+    if preset is not None:
+        eff_preset = preset
+    elif mode is not None and saved_preset == "off":
+        eff_preset = None
+    else:
+        eff_preset = saved_preset
     eff_fps = fps_cap if fps_cap is not None else (saved_clean.get("fps_cap") if saved_clean else None)
 
     if eff_mode == "off" or eff_preset == "off":

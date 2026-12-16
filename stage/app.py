@@ -1150,7 +1150,7 @@ def _resolve_lean(args, window, early):
                 gpu_score=0.10 if soft else (0.20 if weak else 1.0),
                 cpu_score=1.0, bench_ms=0.0,
             )
-    sel = _lp.select_profile(mode=eff_mode, preset=preset, probe=probe, saved=saved, fps_cap=fps_cap)
+    sel = _lp.select_profile(mode=mode, preset=preset, probe=probe, saved=saved, fps_cap=fps_cap)
     gate = _lg.CapabilityGate(sel.profile, probe=probe)
     gl_rep = _la.audit_gl_context(ctx, profile=sel.profile) if ctx is not None else None
     mem = _lbud.MemoryWatchdog(sel.profile.process_memory_mb, log=_say) if sel.profile.process_memory_mb > 0 else None
