@@ -725,16 +725,16 @@ def build_pack(
 
 
 def _safe_rel(pack_root: Path, rel: str) -> Optional[Path]:
-    if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) or "\\" in rel or ":" in rel:
+    if not isinstance(rel, str) or not rel or "\x00" in rel or rel.startswith(("/", "\\")) or "\\" in rel or ":" in rel:
         return None
     p = PurePosixPath(rel)
     if not p.parts or any(part in ("..", ".", "") for part in p.parts):
         return None
-    full = (pack_root / Path(*p.parts)).resolve()
     try:
+        full = (pack_root / Path(*p.parts)).resolve()
         if not full.is_relative_to(pack_root.resolve()):
             return None
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return None
     return full
 
@@ -755,6 +755,7 @@ def verify_pack(pack_dir) -> VerifyResult:
     errors: List[str] = []
     checked = 0
     total = m_path.stat().st_size
+    seen_paths: Set[str] = set()
     for entry in m["files"]:
         if not isinstance(entry, dict):
             errors.append("malformed file entry in manifest")
@@ -764,6 +765,11 @@ def verify_pack(pack_dir) -> VerifyResult:
         if full is None:
             errors.append(f"unsafe file path in manifest: {rel!r}")
             continue
+        key = rel.lower()
+        if key in seen_paths:
+            errors.append(f"duplicate file path in manifest: {rel}")
+            continue
+        seen_paths.add(key)
         if not full.is_file():
             errors.append(f"missing file: {rel}")
             continue
@@ -777,7 +783,10 @@ def verify_pack(pack_dir) -> VerifyResult:
             checked += 1
 
     budget = m.get("budget_bytes")
-    if isinstance(budget, int) and total > budget:
-        errors.append(f"pack exceeds its own budget ({total} > {budget} bytes)")
+    if budget is not None:
+        if isinstance(budget, bool) or not isinstance(budget, int) or budget <= 0:
+            errors.append(f"invalid budget_bytes in manifest: {budget!r}")
+        elif total > budget:
+            errors.append(f"pack exceeds its own budget ({total} > {budget} bytes)")
 
     return VerifyResult(not errors, checked, total, tuple(errors))
