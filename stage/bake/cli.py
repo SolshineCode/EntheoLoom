@@ -232,10 +232,19 @@ def _shared_recipe_kwargs(args) -> dict:
     }
 
 
+def _positive_budget_bytes(value: float, unit_bytes: int, flag: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{flag} must be a finite positive number, got {value!r}")
+    b = int(round(float(value) * unit_bytes))
+    if b <= 0:
+        raise ValueError(f"{flag} must be at least 1 byte, got {value!r}")
+    return b
+
+
 def _run_recipes(args, recipes: Sequence[_rec.BakeRecipe]) -> int:
     from stage.lean import profile as _lean_profile
 
-    budget_bytes = int(round(max(args.budget_gb, 0.001) * (1024 ** 3)))
+    budget_bytes = _positive_budget_bytes(args.budget_gb, 1024 ** 3, "--budget-gb")
     prof = _lean_profile.PRESETS.get(getattr(args, "preset", ""))
     q = _queue.BakeQueue(args.library, queue_path=args.queue, budget_bytes=budget_bytes, profile=prof)
     q.add(recipes)
