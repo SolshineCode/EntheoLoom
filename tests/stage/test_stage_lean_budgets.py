@@ -124,6 +124,15 @@ def test_decimate_mesh_is_noop_when_already_within_budget():
     assert out is mesh
 
 
+def test_decimate_arrays_rejects_non_finite_positions_within_and_over_budget():
+    for val in (np.nan, np.inf, -np.inf):
+        bad = np.array([[0.0, 0.0, 0.0], [1.0, val, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+        with pytest.raises(ValueError, match="finite"):
+            lb.decimate_arrays(bad, None, None, None, None, 10)  # within budget
+        with pytest.raises(ValueError, match="finite"):
+            lb.decimate_arrays(np.vstack([bad, bad]), None, None, None, None, 1)  # over budget
+
+
 def test_load_glb_honors_lean_triangle_budget_by_decimating_or_refusing():
     mesh = _make_grid_mesh(30, 30)  # 1,800 triangles
     glb = _pack_glb(mesh)

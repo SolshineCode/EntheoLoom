@@ -191,6 +191,8 @@ def decimate_arrays(
     if isinstance(max_triangles, bool) or not isinstance(max_triangles, int) or max_triangles < 1:
         raise ValueError(f"max_triangles must be a positive whole number, got {max_triangles!r}")
     pos = np.asarray(positions, dtype=np.float64).reshape(-1, 3, 3)
+    if not np.isfinite(pos).all():
+        raise ValueError("positions must be finite (no NaN or infinity)")
     n_tris = len(pos)
     if n_tris <= max_triangles:
         return (
