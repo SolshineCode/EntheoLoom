@@ -238,3 +238,45 @@ def test_queue_never_deletes_outside_clips_dir_on_bad_slug(tmp_path):
     with pytest.raises(bake_queue.BudgetExceededError):
         q.run(bake_fn=evil_worker)
     assert (victim / "data.txt").is_file()
+
+
+def test_queue_rebakes_done_and_skipped_items_when_video_is_missing(tmp_path):
+    r1 = recipe.model_recipe("temple", camera_move="orbit", beats=1, fps=6, size=(64, 36))
+    r2 = recipe.model_recipe("temple", camera_move="hero_tilt", beats=1, fps=6, size=(64, 36))
+    q_file = tmp_path / ".stage" / "bake_queue.json"
+
+    calls = []
+    def bake_ok(rec, lib_root):
+        calls.append(rec.params["camera_move"])
+        return runner.bake_one(
+            rec, lib_root, frame_renderer=_fake_frame_renderer, ffmpeg="fake-ffmpeg", has_hap=True, popen=_fake_popen_factory(1024)
+        )
+
+    q1 = bake_queue.BakeQueue(tmp_path, queue_path=q_file, budget_bytes=10 * 1024 * 1024)
+    q1.add([r1, r2])
+    q1.run(bake_fn=bake_ok)
+    assert calls == ["orbit", "hero_tilt"]
+
+    # Mark second item as "skipped" in persisted queue to exercise both done and skipped branches
+    doc = json.loads(q_file.read_text(encoding="utf-8"))
+    doc["items"][1]["status"] = "skipped"
+    q_file.write_text(json.dumps(doc), encoding="utf-8")
+
+    # Delete ONLY the .mov videos while leaving .loop.json sidecars behind
+    for it in doc["items"]:
+        slug = it["slug"]
+        vid = tmp_path / "clips" / slug / f"{slug}.mov"
+        assert vid.is_file()
+        vid.unlink()
+
+    calls2 = []
+    def bake_again(rec, lib_root):
+        calls2.append(rec.params["camera_move"])
+        return runner.bake_one(
+            rec, lib_root, frame_renderer=_fake_frame_renderer, ffmpeg="fake-ffmpeg", has_hap=True, popen=_fake_popen_factory(1024)
+        )
+
+    q2 = bake_queue.BakeQueue(tmp_path, queue_path=q_file, budget_bytes=10 * 1024 * 1024)
+    summary = q2.run(bake_fn=bake_again)
+    assert calls2 == ["orbit", "hero_tilt"]
+    assert summary["done"] == 2 and summary["failed"] == 0

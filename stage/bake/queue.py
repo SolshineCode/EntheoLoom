@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 
 from loopkit import library as _lk_lib
+from loopkit import sidecar as _lk_sc
 from stage.lean import budgets as _lean_budgets
 from stage.lean.profile import LeanProfile
 
@@ -214,6 +215,27 @@ class BakeQueue:
             "remaining_bytes": max(0, self.budget_bytes - lib_bytes),
         }
 
+    def _clip_output_valid(self, slug: Optional[str]) -> bool:
+        """True when `slug` has a readable sidecar and an existing video file inside its clip directory."""
+        if not isinstance(slug, str) or not slug:
+            return False
+        clip_dir = self.library_root / _lk_lib.CLIPS_DIR / slug
+        sc_path = clip_dir / f"{slug}.loop.json"
+        if not sc_path.is_file():
+            return False
+        try:
+            data = _lk_sc.load(sc_path)
+        except Exception:
+            return False
+        video = data.get("video")
+        if not isinstance(video, str) or not video or "/" in video or "\\" in video or "\x00" in video:
+            return False
+        vpath = clip_dir / video
+        try:
+            return vpath.is_file() and vpath.resolve().is_relative_to(clip_dir.resolve())
+        except (OSError, ValueError):
+            return False
+
     def run(
         self,
         *,
@@ -250,17 +272,14 @@ class BakeQueue:
                 rec = _rec.BakeRecipe.from_dict(it["recipe"])
                 key = it["recipe_key"]
 
-            if status == "done":
-                # Verify the output still exists on disk; if removed, re-bake
-                slug = it.get("slug")
-                clip_dir = (self.library_root / _lk_lib.CLIPS_DIR / slug) if slug else None
-                if clip_dir is not None and (clip_dir / f"{slug}.loop.json").is_file():
+            if status in ("done", "skipped"):
+                # Verify the output sidecar and referenced video still exist on disk; if removed, re-bake
+                if self._clip_output_valid(it.get("slug")):
                     continue
                 with self._lock:
                     it["status"] = "pending"
+                    it["slug"] = None
                     self._save()
-            elif status == "skipped":
-                continue
             elif status not in ("pending",):
                 continue
 
