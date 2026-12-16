@@ -520,8 +520,14 @@ def build_pack(
 
             _add_file(f"{rel_base}/{clip.data['video']}", clip_dir / clip.data["video"], v_kind)
             _add_file(f"{rel_base}/{slug}.loop.json", clip_dir / f"{slug}.loop.json", "sidecar")
-            if clip.data.get("thumbnail") and (clip_dir / clip.data["thumbnail"]).is_file():
-                _add_file(f"{rel_base}/{clip.data['thumbnail']}", clip_dir / clip.data["thumbnail"], "thumbnail")
+            thumb_name = clip.data.get("thumbnail")
+            if isinstance(thumb_name, str) and thumb_name and "/" not in thumb_name and "\\" not in thumb_name and "\x00" not in thumb_name:
+                thumb_path = clip_dir / thumb_name
+                if thumb_path.is_file():
+                    if _is_within(thumb_path, clip_dir):
+                        _add_file(f"{rel_base}/{thumb_name}", thumb_path, "thumbnail")
+                    else:
+                        warnings.append(f"thumbnail resolves outside clip directory, skipped: {slug}/{thumb_name}")
 
             flags, entries, cr_doc = _clip_licence_and_credits(clip, clip_dir)
             cr_rel: Optional[str] = None

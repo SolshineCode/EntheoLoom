@@ -307,3 +307,28 @@ def test_verify_pack_handles_null_byte_duplicate_paths_and_bool_budget(tmp_path)
     assert any("unsafe" in e for e in ver.errors)
     assert any("duplicate" in e for e in ver.errors)
     assert any("budget" in e for e in ver.errors)
+
+
+def test_build_pack_skips_thumbnail_escaping_clip_dir(tmp_path, monkeypatch):
+    lib_root = tmp_path / "library"
+    lib_root.mkdir()
+    outside = tmp_path / "outside_secret.jpg"
+    outside.write_bytes(b"SECRET-THUMB")
+    slug, _ = _add_plain_clip(lib_root, "thumb-escape")
+    clip_dir = lib_root / "clips" / slug
+    thumb = clip_dir / f"{slug}.jpg"
+    thumb.write_bytes(b"ok")
+
+    # Simulate a symlinked thumbnail resolving outside clip_dir (works even without Windows symlink privilege)
+    orig_resolve = Path.resolve
+    def fake_resolve(self, *a, **kw):
+        if self == thumb:
+            return orig_resolve(outside, *a, **kw)
+        return orig_resolve(self, *a, **kw)
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    out_dir = tmp_path / "thumb_pack"
+    res = pack.build_pack(lib_root, out_dir, clips=[slug])
+    assert res.ok is True
+    assert not (out_dir / "library" / "clips" / slug / f"{slug}.jpg").exists()
+    assert any("thumbnail" in w.lower() for w in res.warnings)
