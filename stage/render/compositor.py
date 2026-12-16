@@ -43,11 +43,13 @@ What it is not: it decodes nothing (it samples the clip cache it is given, throu
 plays nothing (playheads and transitions come from the transport) and owns no window. It must be called from the
 thread that owns the GL context.
 """
+import json
 import math
 import sys
 import time
 import traceback
 from collections import Counter, OrderedDict
+from pathlib import Path
 
 import moderngl
 import numpy as np
@@ -383,6 +385,7 @@ class Compositor:
         # Optional Lean Mode profile or CapabilityGate (None or inactive -> 100% standard behavior)
         self._lean_profile = None
         self._lean_gate = None
+        self._clip_allowed = {}
         self._working_dtype = "f2"
         self._render_scale = 1.0
         self._output_size = None
@@ -1167,19 +1170,65 @@ class Compositor:
         self._pass("fxlayer", tg.fbo["O%d" % (1 - o)], ((0, tg.tex["L%d" % i]), (1, tg.tex["O%d" % o])), tg.size)
         fs["o"] = 1 - o
 
+    def _clip_ok_for_lean(self, cid, path=None, handle=None):
+        """True when clip `cid` is within Lean Mode resolution and single-clip VRAM limits."""
+        gate = getattr(self, "_lean_gate", None)
+        prof = getattr(self, "_lean_profile", None)
+        if gate is None or not getattr(prof, "active", False) or cid.startswith("live:"):
+            return True
+        allowed = getattr(self, "_clip_allowed", None)
+        if allowed is None:
+            allowed = self._clip_allowed = {}
+        cached = allowed.get(cid)
+        if cached is not None:
+            if not cached:
+                self._notes["lean_clip_blocked"] += 1
+            return cached
+        info = None
+        if handle is not None:
+            w, h = int(getattr(handle, "width", 0) or 0), int(getattr(handle, "height", 0) or 0)
+            if w > 0 and h > 0:
+                info = dict(id=cid, width=w, height=h, frames=int(getattr(handle, "frames", 1) or 1),
+                            codec=str(getattr(handle, "format", None) or "hap"))
+        elif path:
+            try:
+                sc_path = Path(path).with_suffix(".loop.json")
+                if sc_path.is_file():
+                    raw = json.loads(sc_path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        w, h = int(raw.get("width") or 0), int(raw.get("height") or 0)
+                        if w > 0 and h > 0:
+                            info = dict(id=cid, width=w, height=h, frames=int(raw.get("frames") or 1),
+                                        codec=str(raw.get("codec") or "hap"))
+            except Exception:
+                info = None
+        if info is None:
+            return True
+        ok = gate.classify_clip(info).cost == "live-ok"
+        allowed[cid] = ok
+        if not ok:
+            self._notes["lean_clip_blocked"] += 1
+        return ok
+
     def _handle(self, cid):
+        if not self._clip_ok_for_lean(cid):
+            return None
         if self.resolve_path is not None:
             try:
                 path = self.resolve_path(cid)
             except Exception:
                 path = None
             if path:
+                if not self._clip_ok_for_lean(cid, path=path):
+                    return None
                 self.cache.want(cid, path)
         h = self.cache.get(cid)
         if h is None:
             st = getattr(self.cache, "status", None)
             s = st(cid) if callable(st) else None
             self._notes["clip_failed" if getattr(s, "state", None) == "failed" else "clip_not_ready"] += 1
+            return None
+        if not self._clip_ok_for_lean(cid, handle=h):
             return None
         return h
 

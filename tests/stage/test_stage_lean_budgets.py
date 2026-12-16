@@ -255,3 +255,68 @@ def test_compositor_scaled_size_caps_to_profile_output_size_before_render_scale(
     c._output_size = None
     c._render_scale = 1.0
     assert c._scaled_size(1920, 1080) == (1920, 1080)
+
+
+def test_compositor_handle_enforces_lean_clip_resolution_and_vram_limits(tmp_path):
+    from collections import Counter
+    from stage.lean import gate as lg
+    from stage.render.compositor import Compositor
+
+    # 1) 4K clip with sidecar on disk must be blocked BEFORE cache.want() is ever called
+    clip_dir = tmp_path / "clips" / "huge-4k"
+    clip_dir.mkdir(parents=True)
+    vid_4k = clip_dir / "huge-4k.mov"
+    vid_4k.write_bytes(b"fake")
+    (clip_dir / "huge-4k.loop.json").write_text(json.dumps({
+        "width": 3840, "height": 2160, "frames": 10, "codec": "hap",
+    }), encoding="utf-8")
+
+    # 2) Normal 480p clip with sidecar
+    ok_dir = tmp_path / "clips" / "ok-480p"
+    ok_dir.mkdir(parents=True)
+    vid_ok = ok_dir / "ok-480p.mov"
+    vid_ok.write_bytes(b"fake")
+    (ok_dir / "ok-480p.loop.json").write_text(json.dumps({
+        "width": 854, "height": 480, "frames": 60, "codec": "hap",
+    }), encoding="utf-8")
+
+    class _Handle:
+        def __init__(self, w, h, frames, fmt="hap"):
+            self.width, self.height, self.frames, self.frames_ready, self.format = w, h, frames, frames, fmt
+
+    wanted = []
+    handles = {
+        "cid-4k": _Handle(3840, 2160, 10),
+        "cid-over-vram": _Handle(854, 480, 600),  # ~117 MB > 100.8 MB single-clip cap
+        "cid-ok": _Handle(854, 480, 60),
+    }
+
+    class _FakeCache:
+        def want(self, cid, path):
+            wanted.append((cid, path))
+        def get(self, cid):
+            return handles.get(cid)
+        def status(self, cid):
+            return None
+
+    paths = {"cid-4k": str(vid_4k), "cid-ok": str(vid_ok)}
+    prof = lp.get_preset("venue11")
+    c = Compositor.__new__(Compositor)
+    c._lean_profile = prof
+    c._lean_gate = lg.CapabilityGate(prof)
+    c._clip_allowed = {}
+    c._notes = Counter()
+    c.cache = _FakeCache()
+    c.resolve_path = paths.get
+
+    assert c._handle("cid-4k") is None
+    assert wanted == []
+    assert c._notes["lean_clip_blocked"] == 1
+
+    # Over-budget handle without sidecar is also blocked before drawing
+    assert c._handle("cid-over-vram") is None
+    assert c._notes["lean_clip_blocked"] == 2
+
+    # Within-budget 480p clip loads and returns handle normally
+    assert c._handle("cid-ok") is handles["cid-ok"]
+    assert wanted == [("cid-ok", str(vid_ok))]
