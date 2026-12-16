@@ -237,3 +237,21 @@ def test_subsystem_policy_disables_unused_and_privacy_sensitive_subsystems_in_le
     assert v["recorder"] is False
     assert v["extra_outputs"] is False
     assert v["flash_limit_preserved"] is True
+
+
+def test_compositor_scaled_size_caps_to_profile_output_size_before_render_scale():
+    from stage.render.compositor import Compositor
+
+    c = Compositor.__new__(Compositor)
+    v11 = lp.get_preset("venue11")
+    c._output_size = v11.output_size
+    c._render_scale = v11.render_scale
+    assert c._scaled_size(1920, 1080) == (854, 480)
+    assert c._scaled_size(640, 360) == (640, 360)
+
+    c._render_scale = 0.5
+    assert c._scaled_size(1920, 1080) == (428, 240)
+
+    c._output_size = None
+    c._render_scale = 1.0
+    assert c._scaled_size(1920, 1080) == (1920, 1080)

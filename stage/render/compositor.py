@@ -385,6 +385,7 @@ class Compositor:
         self._lean_gate = None
         self._working_dtype = "f2"
         self._render_scale = 1.0
+        self._output_size = None
         self._preview_enabled = True
         self._monitor_enabled = True
         self._max_layers = MAX_LAYERS
@@ -407,6 +408,7 @@ class Compositor:
             if getattr(lp, "active", False):
                 self._working_dtype = lp.working_dtype
                 self._render_scale = float(lp.render_scale)
+                self._output_size = tuple(lp.output_size) if getattr(lp, "output_size", None) else None
                 self._preview_enabled = bool(lp.preview_enabled)
                 self._monitor_enabled = bool(lp.monitor_enabled)
                 self._max_layers = min(MAX_LAYERS, max(1, int(lp.max_layers)))
@@ -686,6 +688,13 @@ class Compositor:
         return n + sum(h["size"][0] * h["size"][1] * b_px for h in hs)
 
     def _scaled_size(self, w, h):
+        cap = getattr(self, "_output_size", None)
+        if cap is not None:
+            mw, mh = max(int(cap[0]), 2), max(int(cap[1]), 2)
+            if w > mw or h > mh:
+                ratio = min(mw / float(w), mh / float(h))
+                w = min(mw, max(2, int(round(w * ratio / 2.0)) * 2))
+                h = min(mh, max(2, int(round(h * ratio / 2.0)) * 2))
         if self._render_scale >= 0.999:
             return w, h
         from ..lean.budgets import scaled_size
