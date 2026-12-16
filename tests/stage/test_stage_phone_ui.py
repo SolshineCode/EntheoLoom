@@ -269,3 +269,80 @@ console.log('ok');
     p = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(PANEL), capture_output=True, text=True, timeout=15)
     assert p.returncode == 0, f"node failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}"
 
+
+def test_state_polling_serializes_ticks_on_retry_and_visibility_change():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = """
+let visListeners = [];
+globalThis.document = {
+  hidden: false,
+  querySelector: () => null,
+  addEventListener(ev, fn) { if (ev === 'visibilitychange') visListeners.push(fn); },
+};
+globalThis.window = { location: { search: '?phone=1', href: 'http://127.0.0.1/?phone=1' } };
+globalThis.performance = { now: () => 1000 };
+
+let activeTimers = new Map();
+let nextTimerId = 1;
+globalThis.setTimeout = (fn, ms) => { const id = nextTimerId++; activeTimers.set(id, { fn, ms }); return id; };
+globalThis.clearTimeout = (id) => { activeTimers.delete(id); };
+
+let liveDeferreds = [];
+let liveInFlight = 0;
+let maxLiveInFlight = 0;
+globalThis.fetch = (url) => {
+  const path = String(url);
+  if (path.includes('/api/live')) {
+    liveInFlight += 1;
+    if (liveInFlight > maxLiveInFlight) maxLiveInFlight = liveInFlight;
+    return new Promise((resolve) => {
+      liveDeferreds.push(() => {
+        liveInFlight -= 1;
+        resolve({
+          ok: true, status: 200,
+          json: async () => ({ revision: 1, values: {}, transport: {} }),
+          text: async () => '{}',
+        });
+      });
+    });
+  }
+  const body = path.includes('/api/structure')
+    ? { revision: 1, comp: { deck: 0, decks: [], layers: [] }, next: { layers: [], slots: [] }, meta: { shows: [] } }
+    : { version: 1 };
+  return Promise.resolve({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+};
+
+const { startPolling, retryNow, setTelemetryConfig } = await import('./state.js');
+setTelemetryConfig({ phoneMode: true, rateHz: 4 });
+startPolling();
+
+// While first /api/live is still in flight, call retryNow() and fire visibilitychange multiple times
+retryNow();
+retryNow();
+for (const fn of visListeners) fn();
+
+if (maxLiveInFlight !== 1) {
+  throw new Error('concurrent /api/live ticks started: maxLiveInFlight=' + maxLiveInFlight);
+}
+if (liveDeferreds.length !== 1) {
+  throw new Error('expected exactly 1 in-flight live request, got ' + liveDeferreds.length);
+}
+
+// Resolve the in-flight tick and flush microtasks
+liveDeferreds.shift()();
+await new Promise((r) => queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => queueMicrotask(r)))));
+await new Promise((r) => setImmediate(r));
+
+if (activeTimers.size !== 1) {
+  throw new Error('expected exactly 1 scheduled poll timer, got ' + activeTimers.size);
+}
+const [onlyTimer] = activeTimers.values();
+if (onlyTimer.ms !== 0) {
+  throw new Error('expected deferred restart timer with delay 0, got ' + onlyTimer.ms);
+}
+console.log('ok');
+"""
+    p = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(PANEL), capture_output=True, text=True, timeout=15)
+    assert p.returncode == 0, f"node failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}"
+

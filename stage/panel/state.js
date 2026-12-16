@@ -223,22 +223,25 @@ let polling = false;
 let structBusy = false;
 let parked = false;
 let pollTimer = null;
+let tickInFlight = false;
+let tickQueued = false;
+
+function scheduleNow() {
+  if (!polling) return;
+  parked = false;
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+  if (tickInFlight) { tickQueued = true; return; }
+  tick();
+}
 
 export function setTelemetryConfig({ phoneMode, rateHz } = {}) {
   if (typeof phoneMode === 'boolean') S.telemetry.phoneMode = phoneMode;
   if (typeof rateHz === 'number' && Number.isFinite(rateHz)) S.telemetry.rateHz = Math.min(15, Math.max(1, Math.round(rateHz)));
-  if (polling && pollTimer !== null) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-    tick();
-  }
+  if (polling && (pollTimer !== null || tickInFlight)) scheduleNow();
 }
 
 export function retryNow() {
-  if (!polling) return;
-  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
-  parked = false;
-  tick();
+  scheduleNow();
 }
 
 function adoptStructure(r) {
@@ -268,9 +271,11 @@ function adoptSelection(live) {
 }
 
 async function tick() {
-  if (!polling) return;
+  if (!polling || tickInFlight) return;
   pollTimer = null;
   if (document.hidden && !S.telemetry.phoneMode) { parked = true; return; }      // desktop parks while hidden; phone drops to a low rate
+  tickInFlight = true;
+  tickQueued = false;
   const t0 = performance.now();
   let delay = computePollDelay({ phoneMode: S.telemetry.phoneMode, rateHz: S.telemetry.rateHz, hidden: document.hidden, fails: 0, denied: false });
   try {
@@ -311,9 +316,13 @@ async function tick() {
       S.conn.stale = nextStale;
       emit('conn');
     }
+  } finally {
+    tickInFlight = false;
   }
   if (!polling) return;
-  if (document.hidden && !S.telemetry.phoneMode) parked = true;
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+  if (document.hidden && !S.telemetry.phoneMode) { parked = true; tickQueued = false; }
+  else if (tickQueued) { tickQueued = false; pollTimer = setTimeout(tick, 0); }
   else pollTimer = setTimeout(tick, delay);
 }
 
@@ -325,11 +334,7 @@ export function startPolling() {
   };
   sender.onNotice = pushNotice;
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && (parked || S.telemetry.phoneMode)) {
-      parked = false;
-      if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
-      tick();
-    }
+    if (!document.hidden && (parked || S.telemetry.phoneMode)) scheduleNow();
   });
   tick();
 }
