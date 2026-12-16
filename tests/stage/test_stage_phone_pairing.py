@@ -329,3 +329,10 @@ def test_pairing_state_lifecycle_and_no_token_in_snapshot():
     assert snap["lan_host"] == "192.168.1.42"
     assert snap["display_url"] == "http://192.168.1.42:8770/"
     assert "k=" not in raw and "token" not in raw.replace("token_version", "")
+
+
+def test_pairing_state_snapshot_brackets_ipv6_hosts():
+    st = pairing.PairingState()
+    assert st.snapshot("::1", 8770)["display_url"] == "http://[::1]:8770/"
+    assert st.snapshot("fe80::1", 8770)["display_url"] == "http://[fe80::1]:8770/"
+    assert st.snapshot("[::1]", 8770)["display_url"] == "http://[::1]:8770/"

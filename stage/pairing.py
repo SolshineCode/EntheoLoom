@@ -596,6 +596,7 @@ class PairingState:
         """JSON-safe pairing state for `/api/pairing`. Never contains a token."""
         lan_enabled = host not in ("127.0.0.1", "localhost", "::1")
         shown_host = lan_host if (lan_enabled and lan_host) else ("127.0.0.1" if host in ("0.0.0.0", "") else host)
+        url_host = f"[{shown_host}]" if ":" in shown_host and not shown_host.startswith("[") else shown_host
         with self._lock:
             return dict(
                 overlay=self._overlay,
@@ -604,5 +605,5 @@ class PairingState:
                 lan_host=lan_host if lan_enabled else None,
                 host=host,
                 port=int(port),
-                display_url=f"http://{shown_host}:{int(port)}/",
+                display_url=f"http://{url_host}:{int(port)}/",
             )
