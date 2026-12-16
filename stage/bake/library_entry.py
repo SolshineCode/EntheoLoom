@@ -266,7 +266,24 @@ def baked_metadata(sidecar_data: dict, clip_dir: Optional[Path] = None) -> Optio
     extra = prov.get("extra") if isinstance(prov.get("extra"), dict) else {}
     flags = _rec.licence_flags(extra.get("licence"), extra.get("commercial"))
     cr_name = extra.get("credits_sidecar")
-    cr_path = (Path(clip_dir) / cr_name) if (clip_dir is not None and isinstance(cr_name, str) and cr_name) else None
+    cr_path = None
+    if (
+        clip_dir is not None
+        and isinstance(cr_name, str)
+        and cr_name
+        and "\x00" not in cr_name
+        and "/" not in cr_name
+        and "\\" not in cr_name
+        and cr_name not in (".", "..")
+        and Path(cr_name).name == cr_name
+    ):
+        try:
+            clip_root = Path(clip_dir).resolve()
+            cand = (clip_root / cr_name).resolve()
+            if cand != clip_root and cand.is_relative_to(clip_root):
+                cr_path = cand
+        except (OSError, ValueError):
+            cr_path = None
     credits_list = extra.get("credits") if isinstance(extra.get("credits"), list) else []
     if cr_path is not None and cr_path.is_file():
         try:
