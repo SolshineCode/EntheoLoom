@@ -346,6 +346,12 @@ def build_pack(
 
     lib_root = Path(library_root)
     dest_dir = Path(out_dir)
+    lib_real = lib_root.resolve()
+    dest_real = dest_dir.resolve()
+    if dest_real == dest_real.parent:
+        raise ValueError(f"out_dir cannot be a filesystem root: {out_dir!r}")
+    if dest_real == lib_real or lib_real.is_relative_to(dest_real):
+        raise ValueError(f"out_dir cannot equal or contain library_root: {out_dir!r}")
     models_dir = lib_root / "models"
 
     priv_set = _load_privacy_list(lib_root) | _load_db_private_ids(lib_root)
