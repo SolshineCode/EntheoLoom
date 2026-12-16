@@ -150,6 +150,8 @@ def test_validate_cmd_rejects_path_traversal_and_invalid_models():
         bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "venue11_pack", "models": ["../../evil"]})
     with pytest.raises(ValueError, match="shows"):
         bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "venue11_pack", "shows": ["../../secret.json"]})
+    with pytest.raises(ValueError, match="themes"):
+        bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "venue11_pack", "themes": ["../secret.json"]})
     with pytest.raises(ValueError, match="model"):
         bake_cli.validate_cmd({
             "cmd": "bake", "op": "enqueue",

@@ -12,8 +12,9 @@ Subcommands:
 """
 import argparse
 import json
+import math
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import List, Optional, Sequence, Tuple
 
 from . import decimate as _dec
@@ -23,6 +24,19 @@ from . import recipe as _rec
 from . import runner as _runner
 
 ENGINE_OPS = ("enqueue", "start", "cancel", "status", "pack")
+
+
+def _validate_safe_rel_path(value, label: str) -> str:
+    """Validate that `value` is a safe relative path (no absolute path, drive, null byte, or '..')."""
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise ValueError(f"bake pack '{label}' must be a non-empty relative path")
+    s = value.strip()
+    if s.startswith(("/", "\\")) or ":" in s or Path(s).is_absolute() or PureWindowsPath(s).is_absolute():
+        raise ValueError(f"bake pack '{label}' must be a relative path without drive or leading slash: {value!r}")
+    parts = [p for p in s.replace("\\", "/").split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError(f"bake pack '{label}' must not contain path traversal: {value!r}")
+    return "/".join(parts)
 
 
 def validate_cmd(c) -> dict:
@@ -46,16 +60,24 @@ def validate_cmd(c) -> dict:
                 raise ValueError("budget_bytes must be a positive whole number")
             out["budget_bytes"] = b
     elif op == "pack":
-        dest = c.get("out")
-        if not isinstance(dest, str) or not dest.strip():
-            raise ValueError("bake pack requires an 'out' folder name")
-        out["out"] = dest.strip()
+        out["out"] = _validate_safe_rel_path(c.get("out"), "out")
         for key in ("clips", "models", "shows", "themes"):
             v = c.get(key)
             if v is not None:
                 if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
                     raise ValueError(f"bake pack '{key}' must be a list of strings")
-                out[key] = list(v)
+                if key == "models":
+                    out[key] = [_rec._clean_model_name(x) for x in v]
+                elif key in ("shows", "themes"):
+                    out[key] = [_validate_safe_rel_path(x, key) for x in v]
+                else:
+                    cleaned = []
+                    for x in v:
+                        s = x.strip()
+                        if not s or "\x00" in s or "/" in s or "\\" in s or ".." in s:
+                            raise ValueError(f"bake pack 'clips' contains invalid clip id {x!r}")
+                        cleaned.append(s)
+                    out[key] = cleaned
         for key in ("budget_bytes", "max_triangles", "max_texture_px"):
             if key in c:
                 v = c[key]
