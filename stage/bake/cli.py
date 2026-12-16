@@ -359,7 +359,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
 
         if args.subcmd == "pack":
-            budget_bytes = int(round(max(args.budget_mb, 0.01) * (1024 ** 2)))
+            budget_bytes = _positive_budget_bytes(args.budget_mb, 1024 ** 2, "--budget-mb")
             res = _pack.build_pack(
                 args.library,
                 args.out,
