@@ -56,10 +56,12 @@ class SourceCache:
     SAMPLE_GLSL = SAMPLE_GLSL
     FORMAT_ID = FORMAT_ID
 
-    def __init__(self, clip_cache, ctx, source_factory=None, clock=time.monotonic, idle_release_s=IDLE_RELEASE_S):
+    def __init__(self, clip_cache, ctx, source_factory=None, clock=time.monotonic, idle_release_s=IDLE_RELEASE_S,
+                 lean=None):
         self.clips, self.ctx = clip_cache, ctx
         self._factory = source_factory or default_source_factory
         self._clock, self.idle_release_s = clock, float(idle_release_s)
+        self._lean = lean
         self._sources = {}              # id -> LiveSource, in the order first wanted
         self._bad = {}                  # invalid live id -> reason (what status() reports)
         self._full = {}                 # live id refused only for want of room -> reason (asked again each time)
@@ -88,6 +90,12 @@ class SourceCache:
                 if len(self._bad) < MAX_BAD:
                     self._bad[clip_id] = str(ex)
                 return None
+            if self._lean is not None:
+                entry = self._lean.classify_source({"id": clip_id, "kind": sid.kind})
+                if entry.cost != "live-ok":
+                    if len(self._bad) < MAX_BAD:
+                        self._bad[clip_id] = entry.reason or "live source disabled in Lean Mode"
+                    return None
             if len(self._sources) >= MAX_SOURCES:
                 if len(self._full) < MAX_BAD:   # not remembered as bad: it opens once another source has closed
                     self._full[clip_id] = f"at most {MAX_SOURCES} live sources are open at once"

@@ -281,14 +281,26 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return c
 
+    def _check_live_source(self, sid):
+        """Reject live sources blocked by the active Lean Mode capability gate."""
+        if not self.lean_active or not isinstance(sid, str) or not sid.startswith(LIVE_PREFIX):
+            return
+        kind = sid[len(LIVE_PREFIX):].split(":", 1)[0]
+        gate = self.lean_gate
+        if gate is not None:
+            entry = gate.classify_source({"id": sid, "kind": kind})
+            if entry.cost != "live-ok":
+                raise ValueError(entry.reason or "live source is disabled in Lean Mode")
+        elif kind == "camera":
+            raise ValueError("webcams are disabled in Lean Mode")
+
     def _resolve_source_cmd(self, c):
         """HTTP thread: validate the live source id with stage.sources.parse and turn the command into a `slot_set` whose
         clip is the source's clip dict. A live id is never a library clip: nothing is added to `clip_paths`. An id that
         does not parse keeps the original command, which the render thread rejects (as `slot_from_source`)."""
         try:
             sid = c.get("source_id")
-            if self.lean_active and isinstance(sid, str) and sid.startswith(LIVE_PREFIX + "camera:"):
-                return c                                       # Lean Mode never opens a webcam: refused on render thread
+            self._check_live_source(sid)
             from .sources import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=clip_dict(sid), _as="slot_from_source")
@@ -398,8 +410,7 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_slot_from_source(self, cid, c, ts):
         """Only reached when the id did not parse on the submitting thread (a good one arrives as slot_set)."""
         sid = c.get("source_id")
-        if self.lean_active and isinstance(sid, str) and sid.startswith(LIVE_PREFIX + "camera:"):
-            raise ValueError("webcams are disabled in Lean Mode")
+        self._check_live_source(sid)
         from .sources import parse
         parse(sid)                                     # raises the reason as a ValueError
         raise ValueError("the live source could not be used")
@@ -736,6 +747,8 @@ class Engine(TimelineMixin, LooksMixin):
         if fn is not None and name in _ENGINE_CMDS:
             fn(cid, c, ts)
         else:
+            if name == "slot_set" and isinstance(c.get("clip"), dict):
+                self._check_live_source(c["clip"].get("id"))
             if undo:
                 self.comp.apply(c)
             else:

@@ -575,3 +575,65 @@ def test_cli_flags_help_coherence_and_lean_off_unchanged(capsys):
     assert ex2.value.code == 0
     bpack_help = capsys.readouterr().out
     assert "venue11" in bpack_help and "lean-generic" in bpack_help and "--max-triangles" in bpack_help
+
+
+def test_lean_enforces_source_restrictions_at_command_and_source_cache_boundaries(tmp_path):
+    from stage.sources import SourceCache, clip_dict
+
+    root = tmp_path / "lib"
+    root.mkdir()
+    lib = sl.Library(root)
+    t = [1000.0]
+    eng = se.Engine(root, tmp_path / "state", analyzer=DummyAnalyzer(), clock=Clock(now=lambda: t[0]),
+                    now=lambda: t[0], library=lib)
+    sel = lp.select_profile(mode="on", preset="venue11")
+    gate = lg.CapabilityGate(sel.profile)
+    eng.attach_lean(sel, gate=gate)
+    eng.frame(1.0 / 30.0)
+
+    # Direct slot_set with camera must be rejected
+    eng.submit(dict(cmd="slot_set", deck=0, layer=0, column=0, clip=clip_dict("live:camera:0")))
+    eng.frame(1.0 / 30.0)
+    assert eng.comp.decks[0].slots.get((0, 0)) is None
+    assert eng.live()["errors"]
+
+    # slot_from_source and direct slot_set with Spout under venue11 must be rejected
+    eng.submit(dict(cmd="slot_from_source", deck=0, layer=0, column=1, source_id="live:spout:VJ"))
+    eng.submit(dict(cmd="slot_set", deck=0, layer=0, column=2, clip=clip_dict("live:spout:VJ")))
+    eng.frame(1.0 / 30.0)
+    assert eng.comp.decks[0].slots.get((0, 1)) is None
+    assert eng.comp.decks[0].slots.get((0, 2)) is None
+
+    # SourceCache with lean gate must refuse camera and venue11 Spout across pin/want/get
+    created = []
+    class _FakeClipCache:
+        def want(self, cid, path=None): pass
+        def pin(self, cids): pass
+        def get(self, cid): return None
+        def status(self, cid): return None
+        def release(self): pass
+
+    sc = SourceCache(_FakeClipCache(), None, source_factory=lambda sid, ctx: created.append(sid) or None, lean=gate)
+    sc.pin(["live:camera:0", "live:spout:VJ"])
+    sc.want("live:camera:0")
+    sc.want("live:spout:VJ")
+    assert sc.get("live:camera:0") is None
+    assert sc.get("live:spout:VJ") is None
+    assert created == []
+    assert sc.status("live:camera:0").state == "failed"
+    assert sc.status("live:spout:VJ").state == "failed"
+
+    # Under lean-generic (non-venue11, hardware GL), Spout is allowed while camera stays blocked
+    gen_gate = lg.CapabilityGate(lp.select_profile(mode="on", preset="lean-generic").profile)
+    class _StubSource:
+        frames_ready = 0
+        handle = None
+        last_wanted = 0.0
+        def status(self): return None
+        def release(self): pass
+    sc2 = SourceCache(_FakeClipCache(), None, source_factory=lambda sid, ctx: created.append(sid.id) or _StubSource(), lean=gen_gate)
+    sc2.want("live:camera:0")
+    sc2.want("live:spout:VJ")
+    assert created == ["live:spout:VJ"]
+    eng.close()
+    lib.close()
