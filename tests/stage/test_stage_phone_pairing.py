@@ -124,12 +124,15 @@ def _decode_qr_byte_mode(matrix):
     func[4 * ver + 9][8] = True
     assert matrix[4 * ver + 9][8] is True, "dark module must be True"
     align = pairing._ALIGN_POSITIONS[ver]
+    finder_corners = {(align[0], align[0]), (align[0], align[-1]), (align[-1], align[0])} if align else set()
     for ar in align:
         for ac in align:
-            if func[ar][ac]:
+            if (ar, ac) in finder_corners:
                 continue
             for dr in range(-2, 3):
                 for dc in range(-2, 3):
+                    expected = max(abs(dr), abs(dc)) != 1
+                    assert matrix[ar + dr][ac + dc] is expected, f"missing alignment pattern at ({ar}, {ac})"
                     func[ar + dr][ac + dc] = True
     if ver >= 7:
         for i in range(18):

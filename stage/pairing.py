@@ -200,11 +200,12 @@ def _draw_function_patterns(ver):
         put(6, i, dark)
         put(i, 6, dark)
 
-    # Alignment patterns (Versions 2..10)
+    # Alignment patterns (Versions 2..10): skip only the three finder-overlapping corners
     align = _ALIGN_POSITIONS[ver]
+    finder_corners = {(align[0], align[0]), (align[0], align[-1]), (align[-1], align[0])} if align else set()
     for ar in align:
         for ac in align:
-            if func[ar][ac]:
+            if (ar, ac) in finder_corners:
                 continue
             for dr in range(-2, 3):
                 for dc in range(-2, 3):
