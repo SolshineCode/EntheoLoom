@@ -261,8 +261,8 @@ class StageServer:
         if cb is not None:
             try:
                 cb(self)
-            except Exception:
-                log.exception("stage server: the token-rotation callback failed")
+            except Exception as ex:
+                log.error("stage server: the token-rotation callback failed (%s)", type(ex).__name__)
         return tok
 
     # ------------------------------------------------------------------ lifecycle

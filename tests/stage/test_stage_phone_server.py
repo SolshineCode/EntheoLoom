@@ -222,3 +222,20 @@ def test_token_is_never_logged_on_requests_errors_or_rotation(srig, caplog, monk
         assert new_tok not in joined
     finally:
         srv.stop()
+
+
+def test_rotation_callback_exception_never_logs_api_token(srig, caplog):
+    def boom_cb(server):
+        raise RuntimeError(f"broken callback for {server.phone_url} / {server.page_token}")
+
+    srv = ss.StageServer(srig["eng"], srig["lib"], srig["panel"], port=0, token=TOKEN, on_token_rotated=boom_cb)
+    srv.start()
+    try:
+        with caplog.at_level(logging.DEBUG):
+            new_tok = srv.rotate_token()
+        assert new_tok != TOKEN
+        assert new_tok not in caplog.text
+        assert srv.page_token not in caplog.text
+        assert all(r.exc_info is None for r in caplog.records)
+    finally:
+        srv.stop()
