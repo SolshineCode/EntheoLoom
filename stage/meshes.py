@@ -376,8 +376,12 @@ def load_glb(src, max_triangles=None, decimate=False):
     """Read a .glb (a path or its bytes) into a `Mesh`. ModelError says what is wrong with a file it cannot use.
     When `max_triangles` is given (Lean Mode), a model over that budget is either decimated (`decimate=True`) or
     refused with a clear reason (`decimate=False`)."""
+    load_cap = max_triangles
+    if decimate and max_triangles is not None:
+        from .lean import gate as _lean_gate
+        load_cap = max(int(max_triangles), int(_lean_gate.MAX_DECIMATE_SOURCE_TRIANGLES))
     try:
-        mesh = _load(src, max_triangles=None if decimate else max_triangles)
+        mesh = _load(src, max_triangles=load_cap)
     except ModelError:
         raise
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, RecursionError, OverflowError) as ex:

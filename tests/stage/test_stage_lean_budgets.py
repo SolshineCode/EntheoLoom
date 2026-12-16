@@ -140,6 +140,28 @@ def test_load_glb_honors_lean_triangle_budget_by_decimating_or_refusing():
     assert "400" in msg and "triangle" in msg
 
 
+def test_load_glb_enforces_source_triangle_cap_before_decimation(monkeypatch):
+    from stage.lean import gate as lg
+
+    mesh = _make_grid_mesh(30, 30)  # 1,800 triangles
+    glb = _pack_glb(mesh)
+    # Simulate source ceiling of 1,000 triangles while target budget is 400
+    monkeypatch.setattr(lg, "MAX_DECIMATE_SOURCE_TRIANGLES", 1000)
+    called = []
+    monkeypatch.setattr(lb, "enforce_model_budget", lambda *a, **k: called.append(True))
+
+    with pytest.raises(lb.ModelBudgetError):
+        sm.load_glb(glb, max_triangles=400, decimate=True)
+    assert called == []
+
+    # Under the source ceiling (2,000 >= 1,800), decimation still proceeds to the 400-triangle budget
+    monkeypatch.setattr(lg, "MAX_DECIMATE_SOURCE_TRIANGLES", 2000)
+    monkeypatch.undo()
+    monkeypatch.setattr(lg, "MAX_DECIMATE_SOURCE_TRIANGLES", 2000)
+    dec = sm.load_glb(glb, max_triangles=400, decimate=True)
+    assert 1 <= dec.triangles <= 400
+
+
 # ------------------------------------------------------------------ process memory watchdog & Health hook
 
 def test_memory_watchdog_warns_at_threshold_respects_cooldown_and_recovers():
