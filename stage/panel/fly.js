@@ -17,7 +17,9 @@ export function createTouchPad({ title, xLabel, yLabel, xKey, yKey, getPrefix })
   const pad = h('div', {
     class: 'fly-pad', role: 'slider', tabindex: 0,
     'aria-label': title + ' pad (' + xLabel + ', ' + yLabel + ')',
-    title: title + ': drag to steer, double-tap to center.',
+    'aria-valuemin': '-1', 'aria-valuemax': '1', 'aria-valuenow': '0.00',
+    'aria-valuetext': xLabel + ' 0.00, ' + yLabel + ' 0.00',
+    title: title + ': drag or use arrow keys to steer, double-tap or Home to center.',
   },
   h('span', { class: 'fly-axis-x', 'aria-hidden': 'true' }),
   h('span', { class: 'fly-axis-y', 'aria-hidden': 'true' }),
@@ -35,6 +37,8 @@ export function createTouchPad({ title, xLabel, yLabel, xKey, yKey, getPrefix })
     dot.style.left = ((curX + 1) * 50).toFixed(1) + '%';
     dot.style.top = ((1 - curY) * 50).toFixed(1) + '%';
     readout.textContent = curX.toFixed(2) + ', ' + curY.toFixed(2);
+    pad.setAttribute('aria-valuenow', curX.toFixed(2));
+    pad.setAttribute('aria-valuetext', xLabel + ' ' + curX.toFixed(2) + ', ' + yLabel + ' ' + curY.toFixed(2));
   }
 
   function emitAxes(x, y, g) {
@@ -72,6 +76,20 @@ export function createTouchPad({ title, xLabel, yLabel, xKey, yKey, getPrefix })
     pad.classList.remove('active');
   };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, end);
+  pad.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.25 : 0.1;
+    let nx = curX, ny = curY;
+    if (e.key === 'ArrowLeft') nx = clamp(curX - step, -1, 1);
+    else if (e.key === 'ArrowRight') nx = clamp(curX + step, -1, 1);
+    else if (e.key === 'ArrowUp') ny = clamp(curY + step, -1, 1);
+    else if (e.key === 'ArrowDown') ny = clamp(curY - step, -1, 1);
+    else if (e.key === 'PageUp') ny = clamp(curY + 0.25, -1, 1);
+    else if (e.key === 'PageDown') ny = clamp(curY - 0.25, -1, 1);
+    else if (e.key === 'Home' || e.key === '0' || e.key === 'Backspace') { nx = 0; ny = 0; }
+    else return;
+    e.preventDefault();
+    emitAxes(nx, ny, newGesture());
+  });
   onDoubleTap(pad, () => emitAxes(0, 0, newGesture()));
 
   const wrap = h('div', { class: 'fly-pad-wrap' },

@@ -117,3 +117,81 @@ def test_modified_and_new_js_modules_have_valid_es_syntax():
         p = subprocess.run([NODE, "--check", str(PANEL / name)], capture_output=True, text=True, timeout=10)
         assert p.returncode == 0, f"JS syntax error in {name}:\n{p.stderr}"
 
+
+def test_fly_touch_pad_supports_keyboard_controls_and_aria_values():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = """
+import { readFileSync } from 'node:fs';
+// Verify fly.js exposes ARIA slider bounds/values and handles keyboard navigation on both axes
+const src = readFileSync('./fly.js', 'utf8');
+if (!src.includes('aria-valuemin') || !src.includes('aria-valuemax') || !src.includes('aria-valuenow') || !src.includes('aria-valuetext')) {
+  throw new Error('missing ARIA value/bound attributes in fly.js');
+}
+if (!src.includes("'keydown'") && !src.includes('"keydown"')) {
+  throw new Error('missing keydown handler in fly.js');
+}
+
+// Execute createTouchPad with a lightweight DOM stub
+const listeners = new Map();
+class FakeNode {}
+globalThis.Node = FakeNode;
+function makeEl(tag) {
+  const attrs = new Map();
+  const el = Object.assign(new FakeNode(), {
+    tagName: tag, style: {}, dataset: {}, className: '', textContent: '', children: [],
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    append(...kids) { this.children.push(...kids); },
+    appendChild(k) { this.children.push(k); return k; },
+    addEventListener(ev, fn) {
+      if (!listeners.has(this)) listeners.set(this, {});
+      (listeners.get(this)[ev] ||= []).push(fn);
+    },
+    dispatch(ev, e) { for (const fn of (listeners.get(this)?.[ev] || [])) fn(e); },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; },
+  });
+  return el;
+}
+globalThis.document = {
+  createElement: (tag) => makeEl(tag),
+  createTextNode: (t) => ({ textContent: String(t) }),
+  querySelector: () => null,
+  hidden: false,
+  addEventListener() {},
+  body: makeEl('body'),
+};
+globalThis.window = { location: { search: '', href: 'http://127.0.0.1/' }, history: { replaceState() {} } };
+globalThis.performance = { now: () => 1000 };
+
+const { createTouchPad } = await import('./fly.js');
+const { sender } = await import('./api.js');
+const sent = [];
+sender.sendCoalesced = (key, payload) => sent.push(payload);
+
+const padObj = createTouchPad({
+  title: 'Move', xLabel: 'lane left/right', yLabel: 'lane up/down',
+  xKey: 'lane_x', yKey: 'lane_y', getPrefix: () => 'clip/0/0/0/gen',
+});
+const padEl = padObj.el.children[1];
+if (padEl.getAttribute('aria-valuemin') !== '-1' || padEl.getAttribute('aria-valuemax') !== '1') {
+  throw new Error('bad aria bounds: ' + padEl.getAttribute('aria-valuemin') + '..' + padEl.getAttribute('aria-valuemax'));
+}
+padEl.dispatch('keydown', { key: 'ArrowRight', shiftKey: false, preventDefault() {} });
+padEl.dispatch('keydown', { key: 'ArrowUp', shiftKey: false, preventDefault() {} });
+const vt = padEl.getAttribute('aria-valuetext') || '';
+if (!vt.includes('0.10') || !vt.includes('lane up/down')) {
+  throw new Error('unexpected aria-valuetext: ' + vt);
+}
+if (!sent.some(c => c.path === 'clip/0/0/0/gen/lane_x' && c.value > 0)) throw new Error('ArrowRight did not send lane_x');
+if (!sent.some(c => c.path === 'clip/0/0/0/gen/lane_y' && c.value > 0)) throw new Error('ArrowUp did not send lane_y');
+padEl.dispatch('keydown', { key: 'Home', shiftKey: false, preventDefault() {} });
+if (padEl.getAttribute('aria-valuenow') !== '0.00' && padEl.getAttribute('aria-valuenow') !== '0') {
+  throw new Error('Home did not reset aria-valuenow: ' + padEl.getAttribute('aria-valuenow'));
+}
+console.log('ok');
+"""
+    p = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(PANEL), capture_output=True, text=True, timeout=15)
+    assert p.returncode == 0, f"node failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}"
+
