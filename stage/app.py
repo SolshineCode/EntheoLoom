@@ -920,12 +920,28 @@ def run(args, backend):
             CameraSource.room = senses.room
             stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
             _quiet(lambda: attach_senses(senses), warn, "senses")
-        if audio_input is not None:                                # the sound input picker: panel command, route and packet
-            def _audio_select(c):
-                if lean_prof.active and c.get("kind") == "input":
+        def _select_audio(inp, c):
+            dev, kind = c["device"], c.get("kind")
+            if lean_prof.active:
+                if kind == "input":
                     raise ValueError("microphones are disabled in Lean Mode")
-                return audio_input.select(c["device"], c.get("kind"))
-            engine.audio_input_command = _audio_select
+                if kind is None:
+                    resolve = getattr(inp, "resolve", None)
+                    if callable(resolve):
+                        resolved = resolve(dev, None)
+                        if resolved.get("kind") == "input":
+                            try:
+                                lb = resolve(dev, "loopback")
+                            except ValueError:
+                                raise ValueError("microphones are disabled in Lean Mode") from None
+                            return inp.select(lb["name"], lb["kind"])
+                        return inp.select(resolved["name"], resolved["kind"])
+                    if isinstance(dev, str) and dev.strip().lower() not in ("loopback", "none"):
+                        return inp.select(dev, "loopback")
+            return inp.select(dev, kind)
+
+        if audio_input is not None:                                # the sound input picker: panel command, route and packet
+            engine.audio_input_command = lambda c: _select_audio(audio_input, c)
             engine.audio_input_state = audio_input.state
             engine.audio_devices_fn = (
                 (lambda: [d for d in audio_input.devices() if d.get("kind") != "input"])
@@ -933,9 +949,7 @@ def run(args, backend):
             )
         if sidechain_input is not None:
             def sidechain_select(c):                               # runs on the render thread, like every command
-                if lean_prof.active and c.get("kind") == "input":
-                    raise ValueError("microphones are disabled in Lean Mode")
-                choice = sidechain_input.select(c["device"], c.get("kind"))
+                choice = _select_audio(sidechain_input, c)
                 engine.sidechain_analyzer = sidechain_analyzer if choice["kind"] != "none" else None
                 return choice
             engine.sidechain_input_command = sidechain_select

@@ -637,3 +637,81 @@ def test_lean_enforces_source_restrictions_at_command_and_source_cache_boundarie
     assert created == ["live:spout:VJ"]
     eng.close()
     lib.close()
+
+
+def test_lean_rejects_implicit_microphone_selection_for_main_and_sidechain(monkeypatch, tmp_path):
+    from stage.audio_input import AudioInput
+
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+
+    fake_devices = [
+        {"name": "Speakers", "kind": "loopback", "default": True},
+        {"name": "USB Mic", "kind": "input", "default": True},
+        {"name": "Headset", "kind": "loopback", "default": False},
+        {"name": "Headset", "kind": "input", "default": False},
+    ]
+    opened = []
+
+    class _FakeSrc:
+        def __init__(self, device, capture):
+            opened.append((device, capture is not None))
+            self.taps = []
+        def start(self): pass
+        def stop(self): pass
+
+    def _make_audio_input(analyzer, choice=None, devices=None, **kw):
+        return AudioInput(
+            analyzer, choice=choice, devices=devices or (lambda: list(fake_devices)),
+            capture_for=lambda kind, name: (lambda *a: None) if kind == "input" else None,
+            make_source=lambda an, dev, cap, log, bo: _FakeSrc(dev, cap),
+            log=lambda *a: None,
+        )
+
+    monkeypatch.setattr(app, "AudioInput", _make_audio_input)
+    monkeypatch.setattr(app, "start_midi", lambda *a, **k: None)
+    monkeypatch.setattr(app, "make_assistant", lambda *a, **k: None)
+    monkeypatch.setattr(app, "start_server", lambda *a, **k: type("S", (), {"url": "http://127.0.0.1:1/?k=t", "stop": lambda self: None})())
+
+    seen_engine = []
+    real_engine = app.Engine
+    def wrap_engine(*a, **k):
+        e = real_engine(*a, **k)
+        seen_engine.append(e)
+        return e
+    monkeypatch.setattr(app, "Engine", wrap_engine)
+
+    # Keep AudioInput open long enough to test commands inside a frame hook
+    results = {}
+    orig_frame = real_engine.frame
+    ran = [False]
+    def wrapped_frame(self, dt):
+        if not ran[0] and self.audio_input_command is not None and self.sidechain_input_command is not None:
+            ran[0] = True
+            for label, fn in (("main", self.audio_input_command), ("sidechain", self.sidechain_input_command)):
+                try:
+                    fn({"device": "USB Mic"})
+                    results[f"{label}_mic"] = "ALLOWED"
+                except ValueError as ex:
+                    results[f"{label}_mic"] = str(ex)
+                results[f"{label}_headset"] = fn({"device": "Headset"})
+                results[f"{label}_speakers"] = fn({"device": "Speakers"})
+        return orig_frame(self, dt)
+    monkeypatch.setattr(real_engine, "frame", wrapped_frame)
+
+    backend = _FakeBackend(renderer="Intel(R) HD Graphics 4200", frames=2)
+    args = app.parse_args([
+        "--library", str(lib_dir), "--state", str(state_dir),
+        "--hidden", "--no-browser", "--port", "0",
+        "--lean", "on", "--lean-preset", "venue11",
+    ])
+    assert app.run(args, backend) == 0
+    assert "microphone" in results["main_mic"].lower()
+    assert "microphone" in results["sidechain_mic"].lower()
+    assert results["main_headset"]["kind"] == "loopback"
+    assert results["sidechain_headset"]["kind"] == "loopback"
+    assert results["main_speakers"]["kind"] == "loopback"
+    assert results["sidechain_speakers"]["kind"] == "loopback"
+    assert all(not is_input for _, is_input in opened)
