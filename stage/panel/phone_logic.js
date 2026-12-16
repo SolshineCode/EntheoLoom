@@ -22,14 +22,11 @@ export const PERFORMANCE_CMDS = new Set([
 
 function queryParam(search, key) {
   if (!search || typeof search !== 'string') return null;
-  const s = search.startsWith('?') ? search.slice(1) : search;
-  for (const part of s.split('&')) {
-    if (!part) continue;
-    const eq = part.indexOf('=');
-    const k = eq < 0 ? part : part.slice(0, eq);
-    if (decodeURIComponent(k) === key) return eq < 0 ? '' : decodeURIComponent(part.slice(eq + 1));
+  try {
+    return new URLSearchParams(search).get(key);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 // Explicit ?phone=1 / ?phone=0 always wins; otherwise auto-select on small touch screens.

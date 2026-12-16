@@ -182,3 +182,15 @@ console.log(JSON.stringify({
     assert res["playingFallback"]["pathPrefix"] == "clip/0/1/2/gen"
     assert res["deckFallback"]["pathPrefix"] == "clip/0/0/1/gen"
     assert res["none"] is None
+
+
+def test_query_parsing_tolerates_malformed_percent_encoding():
+    res = _run_js("""
+import { detectPhoneMode, parseTelemetryRate } from './phone_logic.js';
+console.log(JSON.stringify({
+  badRate: parseTelemetryRate('?rate=%zz', 4),
+  badKeyWithPhone: detectPhoneMode({ search: '?%zz=1&phone=1', width: 1280 }),
+  badPhoneVal: detectPhoneMode({ search: '?phone=%E0%A4%A', width: 1280 }),
+}));
+""")
+    assert res == {"badRate": 4, "badKeyWithPhone": True, "badPhoneVal": False}
