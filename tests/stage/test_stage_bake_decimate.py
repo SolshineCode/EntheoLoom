@@ -244,3 +244,19 @@ def test_decimate_glb_rejects_invalid_budgets():
         decimate.decimate_glb(raw, max_triangles=0)
     with pytest.raises(ValueError, match="max_texture_px"):
         decimate.decimate_glb(raw, max_texture_px=0)
+
+
+def test_allocate_budgets_never_exceeds_total_budget_with_many_groups():
+    alloc = decimate._allocate_budgets([10, 50, 20, 40, 30], 3)
+    assert sum(alloc) <= 3
+    assert all(a >= 0 for a in alloc)
+    # Largest groups keep budget
+    assert alloc[1] == 1 and alloc[3] == 1 and alloc[4] == 1
+
+
+def test_decimate_arrays_rejects_non_finite_positions():
+    from stage.lean.budgets import decimate_arrays
+    bad = np.array([[0.0, 0.0, 0.0], [1.0, np.nan, 0.0], [0.0, 1.0, 0.0],
+                    [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]], dtype=np.float32)
+    with pytest.raises(ValueError, match="finite"):
+        decimate_arrays(bad, None, None, None, None, 1)

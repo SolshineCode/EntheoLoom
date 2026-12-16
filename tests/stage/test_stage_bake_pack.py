@@ -230,3 +230,80 @@ def test_build_pack_excludes_clip_tagged_private_in_stage_library_db(tmp_path):
     assert res.ok is True
     assert not (out_dir / "library" / "clips" / slug).exists()
     assert f"clip:{slug}" in res.excluded_private
+
+
+def test_build_pack_rejects_model_path_traversal_and_library_wipe(tmp_path):
+    lib_root = tmp_path / "library"
+    (lib_root / "models").mkdir(parents=True)
+    pos, tris, uvs = _make_grid_mesh(4, 4)
+    (tmp_path / "outside.glb").write_bytes(_build_glb(pos, tris, uvs=uvs))
+    (lib_root / "keep.txt").write_text("keep", encoding="utf-8")
+
+    # Model traversal without "model:" prefix must be rejected
+    with pytest.raises(ValueError, match="model"):
+        pack.build_pack(lib_root, tmp_path / "pack_out", models=["../../outside"])
+
+    # Output directory equal to or ancestor of library_root must be refused before rmtree
+    with pytest.raises(ValueError, match="out_dir"):
+        pack.build_pack(lib_root, lib_root)
+    with pytest.raises(ValueError, match="out_dir"):
+        pack.build_pack(lib_root, tmp_path)
+    assert (lib_root / "keep.txt").is_file()
+
+
+def test_build_pack_excludes_sqlite_private_clip_when_path_has_hash(tmp_path):
+    from stage import library as stage_lib
+
+    lib_root = tmp_path / "my#library"
+    lib_root.mkdir()
+    slug, cid = _add_plain_clip(lib_root, "hash-private-clip", tags=["calm"])
+    with stage_lib.Library(lib_root) as lib:
+        lib.rescan()
+        lib.set_user(cid, add_tags=["private"])
+
+    out_dir = tmp_path / "pack_hash"
+    res = pack.build_pack(lib_root, out_dir, clips=[slug])
+    assert res.ok is True
+    assert not (out_dir / "library" / "clips" / slug).exists()
+    assert f"clip:{slug}" in res.excluded_private
+
+
+def test_build_pack_disambiguates_duplicate_show_basenames_and_verifies(tmp_path):
+    lib_root = tmp_path / "library"
+    lib_root.mkdir()
+    s1 = tmp_path / "a" / "show.json"
+    s2 = tmp_path / "b" / "show.json"
+    s1.parent.mkdir()
+    s2.parent.mkdir()
+    s1.write_text(json.dumps({"decks": []}), encoding="utf-8")
+    s2.write_text(json.dumps({"decks": [], "note": "second"}), encoding="utf-8")
+
+    out_dir = tmp_path / "dup_pack"
+    res = pack.build_pack(lib_root, out_dir, shows=[s1, s2])
+    assert res.ok is True
+    ver = pack.verify_pack(out_dir)
+    assert ver.ok is True and ver.errors == ()
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    show_paths = [f["path"] for f in manifest["files"] if f["kind"] == "show"]
+    assert len(show_paths) == 2 and len(set(show_paths)) == 2
+
+
+def test_verify_pack_handles_null_byte_duplicate_paths_and_bool_budget(tmp_path):
+    pdir = tmp_path / "bad_pack"
+    pdir.mkdir()
+    (pdir / "a.txt").write_bytes(b"ok")
+    sha = pack._sha256_bytes(b"ok")
+    (pdir / "manifest.json").write_text(json.dumps({
+        "format": pack.PACK_FORMAT,
+        "budget_bytes": True,
+        "files": [
+            {"path": "bad\x00name", "bytes": 0, "sha256": "x"},
+            {"path": "a.txt", "bytes": 2, "sha256": sha},
+            {"path": "a.txt", "bytes": 2, "sha256": sha},
+        ],
+    }), encoding="utf-8")
+    ver = pack.verify_pack(pdir)
+    assert ver.ok is False
+    assert any("unsafe" in e for e in ver.errors)
+    assert any("duplicate" in e for e in ver.errors)
+    assert any("budget" in e for e in ver.errors)

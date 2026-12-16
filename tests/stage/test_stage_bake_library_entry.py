@@ -153,3 +153,19 @@ def test_explicit_live_thumbnail_is_reused_when_provided(tmp_path):
     px = np.asarray(img)
     # Green channel dominates (copied from live_thumb, not the red dummy frame)
     assert px[..., 1].mean() > px[..., 0].mean() + 80
+
+
+def test_baked_metadata_ignores_traversing_credits_sidecar(tmp_path):
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"entries": [{"author": "SECRET"}]}), encoding="utf-8")
+    clip_dir = tmp_path / "clips" / "c1"
+    clip_dir.mkdir(parents=True)
+    sc = {
+        "provenance": {
+            "program": library_entry.PROGRAM,
+            "extra": {"baked": True, "credits_sidecar": "../../secret.json", "credits": []},
+        }
+    }
+    meta = library_entry.baked_metadata(sc, clip_dir)
+    assert meta is not None
+    assert meta["credits"] == []

@@ -207,3 +207,16 @@ def test_invalid_recipes_raise_clear_value_errors():
         recipe.morph_recipe("a", "b", mode="explode")
     with pytest.raises(ValueError, match="scene"):
         recipe.chapter_recipe("Empty", [])
+
+
+def test_bake_recipe_from_dict_validates_params_size_and_bools():
+    with pytest.raises(ValueError, match="model"):
+        recipe.BakeRecipe.from_dict({"kind": "model", "title": "x", "params": {"model": "../../evil"}})
+    with pytest.raises(ValueError, match="size"):
+        recipe.BakeRecipe.from_dict({"kind": "model", "title": "x", "size": [-10, 480], "params": {"model": "temple"}})
+    with pytest.raises(ValueError, match="fps"):
+        recipe.BakeRecipe.from_dict({"kind": "model", "title": "x", "fps": True, "params": {"model": "temple"}})
+    with pytest.raises(ValueError, match="source_a"):
+        recipe.BakeRecipe.from_dict({"kind": "morph", "title": "x", "params": {}})
+    with pytest.raises(ValueError, match="scene"):
+        recipe.BakeRecipe.from_dict({"kind": "chapter", "title": "x", "params": {}})

@@ -215,3 +215,26 @@ def test_queue_refuses_clearly_when_over_library_size_budget(tmp_path):
     prog = q.progress()
     assert prog["refused_budget"] == 1
     assert prog["done"] == 0
+
+
+def test_queue_never_deletes_outside_clips_dir_on_bad_slug(tmp_path):
+    victim = tmp_path / "important_keep"
+    victim.mkdir()
+    (victim / "data.txt").write_text("do not delete", encoding="utf-8")
+    lib_root = tmp_path / "lib"
+    (lib_root / "clips").mkdir(parents=True)
+    # Pre-fill library close to budget so post-bake rollback triggers
+    (lib_root / "clips" / "existing.bin").write_bytes(b"x" * 200_000)
+
+    r1 = recipe.model_recipe("temple", beats=1, fps=6, size=(64, 36))
+    q = bake_queue.BakeQueue(lib_root, budget_bytes=250_000)
+    q.add([r1])
+
+    def evil_worker(rec, root):
+        (lib_root / "clips" / "big.bin").write_bytes(b"y" * 100_000)
+        return runner.BakeResult(slug="../../important_keep", status="written", codec="hap",
+                                 size=(64, 36), frames=3, video_bytes=100_000, seam=None, seconds=0.01)
+
+    with pytest.raises(bake_queue.BudgetExceededError):
+        q.run(bake_fn=evil_worker)
+    assert (victim / "data.txt").is_file()

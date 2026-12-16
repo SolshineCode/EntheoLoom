@@ -139,3 +139,33 @@ def test_entheoloom_cli_registers_bake_and_lean_pack_commands(monkeypatch):
     assert seen[-1][0] == "stage.bake.cli"
     assert seen[-1][1][0] == "pack"
     assert "--out" in seen[-1][1]
+
+
+def test_validate_cmd_rejects_path_traversal_and_invalid_models():
+    with pytest.raises(ValueError, match="out"):
+        bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "../../etc/evil"})
+    with pytest.raises(ValueError, match="out"):
+        bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "/abs/path"})
+    with pytest.raises(ValueError, match="model"):
+        bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "venue11_pack", "models": ["../../evil"]})
+    with pytest.raises(ValueError, match="shows"):
+        bake_cli.validate_cmd({"cmd": "bake", "op": "pack", "out": "venue11_pack", "shows": ["../../secret.json"]})
+    with pytest.raises(ValueError, match="model"):
+        bake_cli.validate_cmd({
+            "cmd": "bake", "op": "enqueue",
+            "recipe": {"kind": "model", "title": "x", "params": {"model": "../../evil"}},
+        })
+
+
+def test_bake_cli_rejects_negative_zero_nan_and_inf_budgets(tmp_path):
+    for argv in (
+        ["pack", "--library", str(tmp_path), "--out", str(tmp_path / "p1"), "--budget-mb", "-5"],
+        ["pack", "--library", str(tmp_path), "--out", str(tmp_path / "p2"), "--budget-mb", "0"],
+        ["pack", "--library", str(tmp_path), "--out", str(tmp_path / "p3"), "--budget-mb", "nan"],
+        ["pack", "--library", str(tmp_path), "--out", str(tmp_path / "p4"), "--budget-mb", "inf"],
+        ["model", "temple", "--library", str(tmp_path), "--budget-gb", "-2", "--enqueue-only"],
+        ["model", "temple", "--library", str(tmp_path), "--budget-gb", "0", "--enqueue-only"],
+        ["model", "temple", "--library", str(tmp_path), "--budget-gb", "nan", "--enqueue-only"],
+        ["model", "temple", "--library", str(tmp_path), "--budget-gb", "inf", "--enqueue-only"],
+    ):
+        assert bake_cli.main(argv) == 1, argv
