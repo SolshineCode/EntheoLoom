@@ -195,3 +195,77 @@ console.log('ok');
     p = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(PANEL), capture_output=True, text=True, timeout=15)
     assert p.returncode == 0, f"node failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}"
 
+
+def test_reentering_phone_view_refreshes_structure_from_current_state():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = """
+class FakeNode {}
+globalThis.Node = FakeNode;
+function makeEl(tag) {
+  const attrs = new Map();
+  const el = Object.assign(new FakeNode(), {
+    tagName: tag, style: {}, dataset: {}, className: '', textContent: '', children: [], hidden: false,
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    append(...kids) { this.children.push(...kids); },
+    appendChild(k) { this.children.push(k); return k; },
+    replaceChildren(...kids) { this.children = [...kids]; },
+    addEventListener() {},
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+  });
+  return el;
+}
+function collectText(node, out = []) {
+  if (!node) return out;
+  if (typeof node === 'string') { out.push(node); return out; }
+  if (node.textContent) out.push(node.textContent);
+  for (const ch of (node.children || [])) collectText(ch, out);
+  return out;
+}
+globalThis.document = {
+  createElement: (tag) => makeEl(tag),
+  createTextNode: (t) => Object.assign(new FakeNode(), { textContent: String(t) }),
+  querySelector: () => null,
+  getElementById: () => null,
+  hidden: false,
+  addEventListener() {},
+  body: makeEl('body'),
+};
+globalThis.window = {
+  location: { search: '?phone=1', href: 'http://127.0.0.1/?phone=1' },
+  innerWidth: 390,
+  matchMedia: () => ({ matches: true }),
+  history: { replaceState() {} },
+  addEventListener() {},
+};
+Object.defineProperty(globalThis, 'navigator', { value: { maxTouchPoints: 5 }, configurable: true });
+globalThis.MutationObserver = class { observe() {} disconnect() {} };
+globalThis.performance = { now: () => 1000 };
+
+const { S, emit } = await import('./state.js');
+const { initPhone, setPhoneMode } = await import('./phone.js');
+
+S.comp = { deck: 0, decks: [{ name: 'Deck One', columns: 1, slots: { '0:0': { name: 'Old Clip', clip: { id: 'c1' } } } }], layers: [{ name: 'L1' }] };
+const root = makeEl('div');
+initPhone(root);
+if (!collectText(root).some(t => t.includes('Old Clip'))) throw new Error('initial clip missing');
+
+// Switch to Desktop, update structure while Phone is inactive
+setPhoneMode(false);
+S.comp = { deck: 0, decks: [{ name: 'Deck Two', columns: 1, slots: { '0:0': { name: 'Updated Clip', clip: { id: 'c2' } } } }], layers: [{ name: 'L1' }] };
+emit('structure', S.comp);
+
+// Re-enter Phone view: structure must repaint with Updated Clip
+setPhoneMode(true);
+const texts = collectText(root);
+if (!texts.some(t => t.includes('Updated Clip'))) {
+  throw new Error('Phone view stayed stale after re-entering; saw: ' + texts.join(' | '));
+}
+console.log('ok');
+"""
+    p = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(PANEL), capture_output=True, text=True, timeout=15)
+    assert p.returncode == 0, f"node failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}"
+

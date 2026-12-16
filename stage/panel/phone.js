@@ -15,6 +15,7 @@ import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityG
 
 let active = false;
 let built = false;
+let repaintPhone = null;
 let rateHz = 4;
 let directLaunch = false;
 let rootEl = null;
@@ -49,9 +50,13 @@ export function setPhoneMode(on_, updateUrl = false) {
   setThumbsEnabled(!active);
   setTelemetryConfig({ phoneMode: active, rateHz });
   if (updateUrl) setUrlPhoneParam(active);
-  if (active && rootEl && !built) {
-    buildPhoneUi(rootEl);
-    built = true;
+  if (active && rootEl) {
+    if (!built) {
+      buildPhoneUi(rootEl);
+      built = true;
+    } else if (repaintPhone) {
+      repaintPhone();
+    }
   }
 }
 
@@ -759,10 +764,13 @@ function buildPhoneUi(root) {
     }
   }
 
+  repaintPhone = () => {
+    if (S.comp) rebuildStructure(S.comp);
+    if (S.live) paintLive(S.live);
+    paintConn();
+  };
   on('structure', (comp) => { if (active) rebuildStructure(comp); });
   on('live', paintLive);
   on('conn', paintConn);
-  if (S.comp) rebuildStructure(S.comp);
-  if (S.live) paintLive(S.live);
-  paintConn();
+  repaintPhone();
 }
