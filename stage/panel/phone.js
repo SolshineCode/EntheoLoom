@@ -119,7 +119,7 @@ export function initPhone(root) {
 
 function buildPhoneUi(root) {
   // ---------------------------------------------------------------- 1. Stale / Reconnect Banner
-  const staleMsg = h('span', { class: 'phone-stale-msg', text: 'Connection lost — display is stale.' });
+  const staleMsg = h('span', { class: 'phone-stale-msg', text: 'Connection lost: display is stale.' });
   const retryBtn = btn('Retry now', () => retryNow(), 'phone-btn', { 'aria-label': 'Retry connection now' });
   const reloadBtn = btn('Reload', () => window.location.reload(), 'phone-btn', { hidden: true, 'aria-label': 'Reload page' });
   const staleBanner = h('div', { class: 'phone-stale', role: 'alert', hidden: true, 'data-ui': 'phone.stale' },
@@ -607,10 +607,10 @@ function buildPhoneUi(root) {
     connDot.classList.toggle('stale', isStale && !c.denied);
     connDot.classList.toggle('down', !!c.denied || c.fails >= 4);
     if (c.denied) {
-      staleMsg.textContent = 'Token expired or Stage restarted — scan the new QR or press Reload.';
+      staleMsg.textContent = 'Token expired or Stage restarted: scan the new QR or press Reload.';
     } else if (isStale) {
       const secs = Math.max(1, Math.round((c.retryMs || 1000) / 1000));
-      staleMsg.textContent = 'Connection lost — display is stale. Retrying in ' + secs + 's...';
+      staleMsg.textContent = 'Connection lost: display is stale. Retrying in ' + secs + 's...';
     }
   }
 

@@ -23,6 +23,7 @@ import json
 import math
 import random
 import re
+import secrets
 import struct
 import sys
 import tempfile
@@ -44,6 +45,7 @@ from stage import model as _md  # noqa: E402
 from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
 from stage.mapping.multiout import OUTPUT_CMDS, OutputsControl  # noqa: E402     the engine's output windows door (pure)
 from stage import osc as _osc  # noqa: E402     OSC settings and the live packet's `osc` key (standard library only)
+from stage.pairing import PairingState  # noqa: E402     phone pairing state (standard library only)
 from stage import timeline as _tl  # noqa: E402
 from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_op as _safety_op  # noqa: E402
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
@@ -219,6 +221,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._pub_t = 0.0
         self.last_adj, self.last_shape = self.comp.adjust_rev, self.comp.adjust_shape
         self.assistant = MockAssistant(self)
+        self.pairing = PairingState()
         # the Full show: the engine's own pilot over the mock's grid; its commands go straight into the queue, never into the
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
@@ -1277,6 +1280,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(dict(recordings=[dict(r) for r in m.recordings[:20]]))
             if method == "GET" and path == "/api/assistant":
                 return self.js(m.assistant.state())
+            if method == "GET" and path == "/api/pairing":
+                return self.js(m.pairing.snapshot("127.0.0.1", self.server.server_address[1]))
+            if method == "GET" and path == "/api/lean":
+                return self.js(dict(summary=dict(active=False, preset="off", tier="standard"), features={}, items={}, runnable={}))
             if method == "GET" and path == "/api/library":
                 clips, total = m.search(q)
                 return self.js(dict(clips=clips, total=total))
@@ -1318,6 +1325,33 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(d, dict):
                         raise Reply(400, "body must be a JSON object")
                     return self.js(m.assistant.route(path[len("/api/assistant/"):], d))
+                if path == "/api/pairing/overlay":
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict):
+                        raise Reply(400, "body must be a JSON object")
+                    if d.get("toggle") is True:
+                        state = m.pairing.toggle_overlay()
+                    elif "on" in d:
+                        if not isinstance(d["on"], bool):
+                            raise Reply(400, "on must be true or false")
+                        state = m.pairing.set_overlay(d["on"])
+                    else:
+                        raise Reply(400, "expected {'on': true|false} or {'toggle': true}")
+                    return self.js(dict(ok=True, overlay=state))
+                if path == "/api/pairing/rotate":
+                    if body:
+                        d = json.loads(body.decode())
+                        if not isinstance(d, dict):
+                            raise Reply(400, "body must be a JSON object")
+                    with m.lock:
+                        new_tok = secrets.token_urlsafe(24)
+                        type(self).token = new_tok
+                        m.pairing.bump_version()
+                    snap = m.pairing.snapshot("127.0.0.1", self.server.server_address[1])
+                    payload = json.dumps(dict(ok=True, token=new_tok, token_version=snap["token_version"],
+                                              display_url=snap["display_url"]), separators=(",", ":")).encode("utf-8")
+                    return self.send(200, "application/json; charset=utf-8", payload,
+                                     {"Set-Cookie": f"stage_token={new_tok}; Path=/; HttpOnly; SameSite=Strict"})
                 if path == "/api/library/imports/cancel":
                     d = json.loads(body.decode())
                     for j in m.imports:
