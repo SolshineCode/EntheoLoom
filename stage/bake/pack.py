@@ -631,11 +631,22 @@ def build_pack(
                 "decimation": dec_res.summary(),
             })
 
-        # 3. Show and theme files
+        # 3. Show and theme files (disambiguate colliding basenames case-insensitively)
+        def _unique_rel(folder: str, name: str, used: Set[str]) -> str:
+            stem, suffix = Path(name).stem, Path(name).suffix
+            cand, idx = name, 2
+            while cand.lower() in used:
+                cand = f"{stem}-{idx}{suffix}"
+                idx += 1
+            used.add(cand.lower())
+            return f"{folder}/{cand}"
+
+        used_shows: Set[str] = set()
         for p, raw_bytes in parsed_shows:
-            _add_bytes(f"shows/{p.name}", raw_bytes, "show")
+            _add_bytes(_unique_rel("shows", p.name, used_shows), raw_bytes, "show")
+        used_themes: Set[str] = set()
         for p, raw_bytes in parsed_themes:
-            _add_bytes(f"themes/{p.name}", raw_bytes, "theme")
+            _add_bytes(_unique_rel("themes", p.name, used_themes), raw_bytes, "theme")
 
         # 4. Pack-level CREDITS.json & CREDITS.txt
         credits_doc = {
