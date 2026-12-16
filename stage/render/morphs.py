@@ -19,6 +19,7 @@ import moderngl
 import numpy as np
 
 from .. import meshes as _mesh
+from .. import morph as _morph
 from .. import sdf as _sdf
 from . import shaders as _sh
 
@@ -65,6 +66,41 @@ def uniforms(vals, m, size_val=1.0):
                 m_color=min(max(float(vals.get("morph_color", 0.0)), 0.0), 1.0))
 
 
+def fog_uniforms(vals, m, size, profile="auto", al=None):
+    """The numbers the volumetric fog shader takes for one draw (mode 10), plus profile budget flags (`lean`,
+    `steps`, `octaves`, `passes`, `allow_bloom`). Pure: tested without a graphics card."""
+    lean = _morph.fog_is_lean(size, profile)
+    t = _morph._clamp01(m.get("t", 0.0), 0.0)
+    bump = _morph._clamp01(m.get("bump", 0.0), 0.0)
+    live = bump if m.get("transition") else 0.35 + 0.65 * bump
+    copies = int(min(max(round(_morph._f(vals.get("copies", 1), 1.0)), 1), 12))
+    spread = min(max(_morph._f(vals.get("spread", 0.0), 0.0), 0.0), 2.0) if copies > 1 else 0.0
+    grow = 1.0 + 0.6 * spread
+    fluid = _morph._clamp01(vals.get("morph_fluid", 0.6), 0.6)
+    flow = _morph._clamp01(vals.get("morph_flow", 0.5), 0.5)
+    lines = _morph._clamp01(vals.get("morph_lines", 0.6), 0.6)
+    color = _morph._clamp01(vals.get("morph_color", 0.4), 0.4)
+    wave = _morph._clamp01(vals.get("morph_wave", 0.0), 0.0) * _morph._clamp01(m.get("low", 0.0), 0.0) * live
+    shiver = _morph._clamp01(vals.get("morph_shiver", 0.0), 0.0) * _morph._clamp01(m.get("high", 0.0), 0.0) * live
+    plan = _morph.fog_plan(t, fluid=fluid, flow=flow, lines=lines, color=color, lean=lean)
+    chrome = _morph._clamp01(vals.get("morph_chrome", 0.0), 0.0) * (min(1.0, 2.5 * bump) if m.get("transition") else 1.0)
+    rad = (1.2 + 0.6 * spread + 0.55 * plan["drift"] + 0.25 * plan["wisp"] + 0.18 * wave + 0.05) / grow
+    if al is not None:
+        rad = anchor_reach(rad, al)
+    return dict(
+        m_t=t, m_bump=bump, m_mode=0, m_fluid=fluid, m_chrome=chrome,
+        m_flow=flow, m_wave=wave, m_shiver=shiver,
+        m_time=_morph._f(m.get("beat", 0.0), 0.0), m_wph=_morph._f(m.get("wph", 0.0), 0.0),
+        m_copies=copies, m_spread=spread, m_grow=grow, m_rad=float(rad),
+        m_lines=lines, m_color=color,
+        f_solid_a=plan["solid_a"], f_solid_b=plan["solid_b"], f_mix=plan["mix"],
+        f_density=plan["density"], f_wisp=plan["wisp"], f_drift=plan["drift"],
+        f_edge_glow=plan["edge_glow"], f_color_drift=plan["color_drift"],
+        lean=plan["lean"], steps=plan["steps"], octaves=plan["octaves"],
+        passes=plan["passes"], allow_bloom=plan["allow_bloom"],
+    )
+
+
 def anchor_uniforms(al):
     """(m_bi as bytes, m_bs) for the march: the old form's space to the new form's own, and the new form's scale there.
     `al` is stage.anchors.align's answer or None (then nothing is moved)."""
@@ -101,11 +137,13 @@ def dive(view, vals, bump, size_val):
 
 
 class Morphs:
-    def __init__(self, ctx, created, models, sample_glsl, res=RES):
+    def __init__(self, ctx, created, models, sample_glsl, res=RES, fog_profile="auto"):
         self.ctx, self.created, self._models, self._sample, self.res = ctx, created, models, sample_glsl, res
+        self.fog_profile = _morph.clean_fog_profile(fog_profile)
         self._fields = OrderedDict()             # model id -> dict(state, mtime, fut, cancel, dist, color, bytes, notes, t_check, t_used)
         self._tgts = OrderedDict()               # size -> dict(surf, geo, aura, fbo, coarse, cfbo, csize)
         self._progs = None
+        self._fog_progs = {}                     # bool(lean) -> (program, vao), compiled lazily
         self._pool = None
         self.issues = OrderedDict()
 
@@ -126,6 +164,23 @@ class Morphs:
             self._progs = ((coarse, self.ctx.vertex_array(coarse, [])), (full, self.ctx.vertex_array(full, [])))
             self.created["program"] += 2
         return self._progs
+
+    def _fog_program(self, lean):
+        key = bool(lean)
+        got = self._fog_progs.get(key)
+        if got is None:
+            try:
+                prog = self.ctx.program(vertex_shader=_sh.VERTEX,
+                                        fragment_shader=_sh.morph_fog_fragment(self._sample, lean=key))
+            except moderngl.Error as e:
+                raise RuntimeError(f"stage.render: the fog morph shader failed to compile:\n{e}") from None
+            for name, unit in (("fa", UNIT_FA), ("fb", UNIT_FB), ("ca", UNIT_CA), ("cb", UNIT_CB), ("skin_tex", SKIN_UNIT)):
+                u = prog.get(name, None)
+                if u is not None:
+                    u.value = unit
+            got = self._fog_progs[key] = (prog, self.ctx.vertex_array(prog, []))
+            self.created["program"] += 1
+        return got
 
     def warm(self, ids):
         """Have these models' fields made (or checked) in the background; nothing is drawn."""
@@ -252,7 +307,11 @@ class Morphs:
     def render(self, fa, fb, m, vals, view, size, skin=None):
         """March the blend of two fields (entries from `field`) into this size's pictures. `view` is the 4 x 4 view
         matrix the triangles would be drawn with (models.model_view / close_view); `m` the compositor's morph numbers
-        (see `uniforms`); `skin` as Models.draw takes it. Returns (surface, geometry, guide lines or None)."""
+        (see `uniforms`); `skin` as Models.draw takes it. Returns (surface, geometry, guide lines / volumetric aura or None)."""
+        mode = m.get("mode")
+        mode = int(round(vals.get("morph_mode", 0))) if mode is None else int(mode)
+        if _morph.is_fog(mode):
+            return self._render_fog(fa, fb, m, vals, view, size, skin)
         (cprog, cvao), (fprog, fvao) = self._programs()
         tg = self._target(size)
         size_val = float(vals.get("size", 1.0))
@@ -315,6 +374,66 @@ class Morphs:
         lines = u["m_lines"] * u["m_bump"] > 0.0
         return tg["surf"], tg["geo"], (tg["aura"] if lines else None)
 
+    def _render_fog(self, fa, fb, m, vals, view, size, skin=None):
+        """Single-pass volumetric smoke and fog morph (mode 10): Lean (venue11) uses fewer steps and 1 octave with no
+        coarse pass or bloom; Full uses richer multi-octave volumetric wisps and backlit glowing edges."""
+        tg = self._target(size)
+        al = m.get("al")
+        profile = m.get("fog_profile", self.fog_profile)
+        u = fog_uniforms(vals, m, size, profile=profile, al=al)
+        prog, vao = self._fog_program(u["lean"])
+        b_inv, b_scale = anchor_uniforms(al)
+        view = np.asarray(view, np.float64)
+        inv = np.linalg.inv(view)
+        aspect = size[0] / float(size[1])
+        ty = math.tan(self._models_fov() / 2.0)
+        cam = inv[:3, 3]
+        cam = cam / max(float(np.linalg.norm(cam)), 1.0e-9)
+        ext = fa.get("ext", _sdf.EXT)
+        res = fa.get("res", self.res)
+        h = 2.0 * ext / res
+        if prog.get("mv", None) is not None:
+            prog["mv"].write(view.T.astype(np.float32).tobytes())
+        prog["inv_mv"].write(inv.T.astype(np.float32).tobytes())
+        self._set(prog, "m_tan", (ty * aspect, ty))
+        self._set(prog, "m_ext", float(ext))
+        self._set(prog, "m_edge", float(ext - 0.5 * h))
+        self._set(prog, "m_cam", tuple(float(x) for x in cam))
+        self._set(prog, "m_eps", float(0.6 * h))
+        if prog.get("m_bi", None) is not None:
+            prog["m_bi"].write(b_inv)
+        self._set(prog, "m_bs", b_scale)
+        for k, v in u.items():
+            if k not in ("lean", "steps", "octaves", "passes", "allow_bloom"):
+                self._set(prog, k, v)
+        for k in _FLOATS:
+            self._set(prog, "u_" + k, float(vals.get(k, 0.0)))
+        amt = float(vals.get("skin", 0.0)) if skin is not None else 0.0
+        self._set(prog, "skin_amt", amt)
+        if amt > 0.0:
+            mp = int(round(vals.get("mapping", 0)))
+            self._set(prog, "skin_map", 0 if mp == 3 else mp)
+            self._set(prog, "skin_frame", float(skin["frame"]))
+            self._set(prog, "skin_fmt", int(skin["fmt"]))
+            self._set(prog, "skin_alpha", int(skin["alpha"]))
+            self._set(prog, "skin_shift", float(skin["shift"]))
+            self._set(prog, "u_skin_scale", float(vals.get("skin_scale", 1.0)))
+            from .models import skin_gain
+            self._set(prog, "u_skin_gain", skin_gain(vals.get("skin_gain", 1.0)))
+            self._set(prog, "u_skin_floor", skin_gain(vals.get("skin_floor", 0.0), 1.0, 0.0))
+            skin["handle"].bind(SKIN_UNIT)
+        fa["dist"].use(UNIT_FA)
+        fb["dist"].use(UNIT_FB)
+        fa["color"].use(UNIT_CA)
+        fb["color"].use(UNIT_CB)
+        ctx = self.ctx
+        ctx.disable(moderngl.BLEND)
+        ctx.disable(moderngl.DEPTH_TEST)
+        tg["fbo"].use()
+        vao.render(moderngl.TRIANGLES, vertices=3)
+        has_aura = u["f_density"] > 0.0 or u["f_edge_glow"] > 0.0
+        return tg["surf"], tg["geo"], (tg["aura"] if has_aura else None)
+
     def _models_fov(self):
         from . import models
         return models.FOV_Y
@@ -354,6 +473,10 @@ class Morphs:
             vao.release()
             prog.release()
         self._progs = None
+        for prog, vao in self._fog_progs.values():
+            vao.release()
+            prog.release()
+        self._fog_progs.clear()
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None

@@ -5,12 +5,18 @@ models carries the chain), the compositor (where along the chain the picture is,
 and the engine (checking a chain). The drawing itself is stage/render/morphs.py."""
 import math
 
-MODES = ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest", "smoke", "mercury")
+MODES = ("reform", "melt", "unfold", "evert", "hollow", "flat", "pivot", "nest", "smoke", "mercury", "fog")
 PERCEPT = 4                     # modes from here on are the perception family: drawn from the two models' own pictures
 # Transition kinds (stage.model.TRANSITIONS) and the mode each forces (None: the incoming clip's `morph_mode`).
 KINDS = {"morph3d": None, "melt3d": 1, "unfold3d": 2, "evert3d": 3, "hollow3d": 4, "flat3d": 5, "pivot3d": 6, "nest3d": 7,
-         "smoke3d": 8, "mercury3d": 9}
-PERCEPT_END = 9                 # modes PERCEPT..PERCEPT_END - 1 are made from the pictures (smoke too); mercury is a field mode
+         "smoke3d": 8, "mercury3d": 9, "fog3d": 10}
+PERCEPT_END = 9                 # modes PERCEPT..PERCEPT_END - 1 are made from the pictures (smoke too); mercury and fog are field modes
+FOG_MODE = 10                   # volumetric smoke and fog: 3D distance-field wisps carried on curl air currents
+FOG_PROFILES = ("auto", "lean", "full")
+LEAN_SIZE = (854, 480)          # Lean profile target (venue11: 854x480 at 30 fps, one pass, no heavy post-FX)
+LEAN_MAX_PIXELS = LEAN_SIZE[0] * LEAN_SIZE[1]
+LEAN_FOG_STEPS, FULL_FOG_STEPS = 14, 32
+LEAN_FOG_OCTAVES, FULL_FOG_OCTAVES = 1, 3
 MAX = 4                         # more models in a chain besides the cell's own
 WARM = 6                        # most models a draw asks to have their fields made ready
 OVERSHOOT = 0.1                 # the most the timing runs past the new form before it settles (a share of the change)
@@ -205,3 +211,86 @@ def share(n, pos=None, control=0.0, travel=0.0):
     if pos is not None:
         return chain(pos, n, loop=False)[2]
     return chain(_f(control) * n + _f(travel), n, loop=True)[2]
+
+
+# ---------------------------------------------------------------- volumetric smoke and fog (mode 10)
+def is_fog(mode):
+    """True when `mode` is the volumetric smoke-and-fog style (FOG_MODE)."""
+    if isinstance(mode, bool):
+        return False
+    try:
+        return int(mode) == FOG_MODE
+    except (TypeError, ValueError):
+        return False
+
+
+def clean_fog_profile(profile="auto"):
+    """Validate the fog rendering profile: 'auto', 'lean' (venue11: 854x480 @ 30 fps, one pass, no bloom) or 'full'."""
+    if not isinstance(profile, str) or profile not in FOG_PROFILES:
+        raise ValueError("fog profile must be one of " + ", ".join(FOG_PROFILES))
+    return profile
+
+
+def fog_is_lean(size, profile="auto"):
+    """Whether a fog draw of `size` (w, h) should run the cheap Lean path (1 pass, 1 octave, no bloom).
+    With profile='auto', sizes at or under LEAN_SIZE (854x480) use Lean and larger sizes use Full."""
+    p = clean_fog_profile(profile)
+    if p == "lean":
+        return True
+    if p == "full":
+        return False
+    try:
+        w, h = int(size[0]), int(size[1])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("fog size must be (width, height)")
+    if w <= 0 or h <= 0:
+        raise ValueError("fog size must be positive")
+    return w * h <= LEAN_MAX_PIXELS
+
+
+def fog_ease(u, snap=0.6):
+    """Smooth, monotone timing for volumetric smoke and fog: exact ends, brief hold by `snap`, no elastic snap."""
+    return percept_ease(u, snap)
+
+
+def _clamp01(v, default=0.0):
+    return min(max(_f(v, default), 0.0), 1.0)
+
+
+def fog_plan(t, fluid=0.6, flow=0.5, lines=0.6, color=0.4, lean=False):
+    """Pure, validated parameters for volumetric smoke-and-fog mode at `t` (0 first form, 1 second form).
+
+    At t=0 and t=1 the form is solid with zero fog, drift or edge glow. Between them the first form breaks into
+    drifting volumetric wisps with soft glowing edges, density thins gently at peak drift while curl air currents carry
+    the matter, and the cloud re-condenses into the second form."""
+    t = _clamp01(t, 0.0)
+    fluid = _clamp01(fluid, 0.6)
+    flow = _clamp01(flow, 0.5)
+    lines = _clamp01(lines, 0.6)
+    color = _clamp01(color, 0.4)
+    lean = bool(lean)
+    solid_a = 1.0 - _sm(t / 0.42)
+    solid_b = _sm((t - 0.58) / 0.42)
+    mix = _sm((t - 0.12) / 0.76)
+    air = 0.0 if (t <= 0.0 or t >= 1.0) else math.sin(math.pi * t)
+    wisp = (air ** 0.85) * (0.45 + 0.55 * fluid) if air > 0.0 else 0.0
+    thin = 1.0 - (0.30 + 0.25 * fluid) * (air * air)
+    density = (0.35 + 0.65 * (0.5 + 0.5 * fluid)) * (air ** 0.75) * thin if air > 0.0 else 0.0
+    drift = (0.14 + 0.46 * fluid) * (0.45 + 0.55 * flow) * air
+    edge_glow = (0.28 + 0.72 * lines) * (air ** 0.85) if air > 0.0 else 0.0
+    color_drift = color * air
+    out = dict(
+        solid_a=solid_a, solid_b=solid_b, mix=mix, air=air,
+        wisp=wisp, thin=thin, density=density, drift=drift,
+        edge_glow=edge_glow, color_drift=color_drift,
+    )
+    for k, v in out.items():
+        out[k] = 0.0 if abs(v) < 1e-12 else float(v)
+    out.update(
+        lean=lean,
+        steps=LEAN_FOG_STEPS if lean else FULL_FOG_STEPS,
+        octaves=LEAN_FOG_OCTAVES if lean else FULL_FOG_OCTAVES,
+        passes=1,
+        allow_bloom=not lean,
+    )
+    return out

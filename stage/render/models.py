@@ -641,7 +641,7 @@ def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll, reach=1.0
 
 
 class Models:
-    def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None):
+    def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None, fog_profile="auto"):
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
         self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
         self._cams = {}                          # (clip id, cell) -> the close-flight camera's glide and ground memory
@@ -659,7 +659,7 @@ class Models:
         self._lock = threading.Lock()
         self.issues = OrderedDict()              # clip id -> reason it cannot be drawn
         self.notes = {}                          # (clip id, cell) -> what the fly-through had to cut (listed with the issues)
-        self.morphs = _morphs.Morphs(ctx, created, self, self._sample)     # 3D morphs: nothing is made until one is drawn
+        self.morphs = _morphs.Morphs(ctx, created, self, self._sample, fog_profile=fog_profile)     # 3D morphs: nothing is made until one is drawn
         self.percepts = _percepts.Percepts(ctx, created)                   # perception morphs: likewise
         self._last_view = None
 
@@ -1167,6 +1167,12 @@ class Models:
         mode = int(round(vals.get("morph_mode", 0))) if mode is None else int(mode)
         if _morph_plan.is_percept(mode):
             return self._draw_percept(cid, dict(morph, mode=mode), vals, turn, wobble_angle, size, beat, skin, cell, cruise)
+        is_fog = _morph_plan.is_fog(mode)
+        if is_fog:
+            t = _morph_plan.fog_ease(morph.get("u", morph.get("t", 0.0)), vals.get("morph_snap", 0.6))
+            if not 0.0 < t < 1.0:
+                return None                                  # exact ends hand over to the plain triangles
+            morph = dict(morph, mode=mode, t=t, bump=_morph_plan.bump(t))
         fa, fb = self.morphs.field(morph["a"]), self.morphs.field(morph["b"])
         for m in morph.get("mesh") or ():
             self._entry(m)
@@ -1187,7 +1193,8 @@ class Models:
             morph = dict(morph, al=al[0])
         self.notes.pop((cid, cell), None)
         surf, geo, aura = self.morphs.render(fa, fb, morph, vals, view, size, skin if vals.get("skin", 0.0) > 0.0 else None)
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        lean_fog = is_fog and _morph_plan.fog_is_lean(size, morph.get("fog_profile", self.morphs.fog_profile))
+        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if (vals.get("glow", 0.0) > 0.0 and not lean_fog) else None
         return Pics(surf, geo, aura, bloom, None)
 
     def _draw_percept(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):

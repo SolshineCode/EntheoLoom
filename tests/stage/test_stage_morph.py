@@ -165,7 +165,7 @@ def test_the_perception_modes_and_their_transition_kinds():
     from stage import model
     assert all(k in model.TRANSITIONS for k in morph.KINDS)
     by = {q.name: q for q in fx.MODEL["params"]}
-    assert (by["morph_mode"].lo, by["morph_mode"].hi, by["morph_mode"].default) == (0, 9, 0)
+    assert (by["morph_mode"].lo, by["morph_mode"].hi, by["morph_mode"].default) == (0, len(morph.MODES) - 1, 0)
 
 
 @pytest.mark.parametrize("mode", [4, 5, 6, 7])
@@ -237,13 +237,13 @@ def test_share_is_the_plain_place_between_two_forms():
 
 # ---------------------------------------------------------------- the fluid styles: smoke and mercury
 def test_smoke_and_mercury_are_modes_kinds_and_two_more_controls():
-    assert morph.MODES[8:] == ("smoke", "mercury") and morph.KINDS["smoke3d"] == 8 and morph.KINDS["mercury3d"] == 9
+    assert morph.MODES[8:10] == ("smoke", "mercury") and morph.KINDS["smoke3d"] == 8 and morph.KINDS["mercury3d"] == 9
     assert morph.is_percept(8) and not morph.is_percept(9)       # smoke is made from the two pictures, mercury from the fields
     names = [p.name for p in fx.MODEL["params"]]
     assert names[-3:] == ["morph_fluid", "morph_chrome", "morph_anchor"] and morph.CONTROLS[-3:] == ("morph_fluid", "morph_chrome", "morph_anchor")
     assert by_default(fx.MODEL["params"], "morph_anchor") == 1           # anchors line faces up unless switched off
     by = {p.name: p for p in fx.MODEL["params"]}
-    assert by["morph_mode"].hi == 9 and by["morph_chrome"].default == 0 and 0 < by["morph_fluid"].default <= 1
+    assert by["morph_mode"].hi == len(morph.MODES) - 1 and by["morph_chrome"].default == 0 and 0 < by["morph_fluid"].default <= 1
 
 
 def test_smoke_hands_over_to_the_solid_model_at_both_ends_and_never_jumps():

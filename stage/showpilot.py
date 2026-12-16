@@ -75,8 +75,9 @@ TRANSITION = {"calm": dict(kind="fade", beats=4), "flow": dict(kind="fade", beat
 DROP_TRANSITION = dict(kind="cut", beats=0)                  # calm keeps its fade, also on a drop
 # A 3D model following a 3D model on a layer re-forms into it (`morph` on, stage.morph.KINDS): the kinds each style
 # takes in turn, and how long. Longer than the fades: the change is the picture. A drop still cuts.
-MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8), "flow": (("mercury3d", "hollow3d", "smoke3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
-                    "peak": (("mercury3d", "evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
+MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "fog3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8),
+                    "flow": (("mercury3d", "hollow3d", "smoke3d", "fog3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
+                    "peak": (("mercury3d", "evert3d", "fog3d", "nest3d", "morph3d", "pivot3d"), 2)}
 MORPH_SLOW = ("pivot3d", "nest3d")   # these move a fine pattern or a turning solid: under MORPH_MIN_BEATS they come near the
 MORPH_MIN_BEATS = 8                  # flash rule (measured: DESIGN.md "Perception morphs"), so they never get fewer
 

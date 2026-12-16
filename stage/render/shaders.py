@@ -2745,3 +2745,281 @@ void main() {
 def morph_fragment(sample_glsl):
     """MORPH_FRAGMENT with the clip cache's stage_sample in it (for the skin)."""
     return MORPH_FRAGMENT.replace("//SKIN_SAMPLE", sample_glsl, 1)
+
+
+# Volumetric smoke and fog morph (mode 10; stage/render/morphs.py, DESIGN.md "Smoke and fog morph").
+# Single-pass volumetric ray march through the two 3D distance fields and colour volumes.
+# Two compile-time variants: Lean (venue11: 14 steps, 1 octave, 1 pass, no bloom) and Full (32 steps, 3 octaves,
+# richer multi-octave curl wisps, soft backlit edge glow and skin inside the fog, plus bloom when glow > 0).
+# Both use the same anchor alignment (m_bi, m_bs, volb, tob) so faces stay lined up while the smoke drifts.
+MORPH_FOG_FRAGMENT = "#version 330\n//FOG_DEFS\n//SKIN_SAMPLE\n" + MORPH_FIELD + """
+in vec2 uv;
+layout(location = 0) out vec4 surf;
+layout(location = 1) out vec4 geo;
+layout(location = 2) out vec4 aura;
+uniform sampler3D ca;                         // the colours of the two forms
+uniform sampler3D cb;
+uniform float m_eps;
+uniform float m_lines, m_color;
+uniform float u_hue, u_saturation, u_rainbow, u_own_colors;
+uniform sampler2DArray skin_tex;
+uniform float skin_amt, skin_frame, skin_shift, u_skin_scale;
+uniform float u_skin_gain, u_skin_floor;
+uniform int skin_fmt, skin_map, skin_alpha;
+uniform float f_solid_a, f_solid_b, f_mix, f_density, f_wisp, f_drift, f_edge_glow, f_color_drift;
+
+vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+vec4 skin_at(vec2 u) {
+    return stage_sample(skin_tex, 1.0 - abs(1.0 - 2.0 * fract(u * 0.5)), skin_frame, skin_fmt);
+}
+vec4 skin_colour(vec3 p, vec3 wn) {
+    float k = u_skin_scale;
+    if (skin_map == 1 || skin_map == 2) {
+        float u = (atan(p.z, p.x) / M_TAU + 0.5) * max(1.0, floor(k + 0.5)) * 2.0 + skin_shift;
+        float v = skin_map == 1 ? acos(clamp(p.y / max(length(p), 1.0e-6), -1.0, 1.0)) / M_PI : 0.5 - 0.5 * p.y;
+        return skin_at(vec2(u, (v - 0.5) * k + 0.5));
+    }
+    vec3 w = pow(abs(wn), vec3(4.0));
+    vec3 q = p * (0.5 * k);
+    vec2 o = vec2(0.5 + skin_shift, 0.5);
+    vec4 c = vec4(0.0);
+    float ws = 0.0;
+    if (w.x > 0.01) { c += w.x * skin_at(o + vec2(-sign(wn.x) * q.z, -q.y)); ws += w.x; }
+    if (w.y > 0.01) { c += w.y * skin_at(o + vec2(q.x, sign(wn.y) * q.z)); ws += w.y; }
+    if (w.z > 0.01 || ws == 0.0) { float z = max(w.z, 1.0e-4); c += z * skin_at(o + vec2(sign(wn.z) * q.x, -q.y)); ws += z; }
+    return c / ws;
+}
+vec3 colour_of(sampler3D c, vec3 p) {
+    return texture(c, clamp(p, vec3(-m_edge), vec3(m_edge)) / (2.0 * m_ext) + 0.5).rgb;
+}
+void nothing() { surf = vec4(0.0); geo = vec4(0.0); aura = vec4(0.0); }
+
+// Static screen-space dither (never animated per frame, so it removes stepping bands without temporal flicker).
+float fog_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Divergence-free 3D curl velocity (no sources or sinks: wisps swirl smoothly on air currents).
+vec3 fog_curl(vec3 q, float w) {
+    return vec3(
+        1.25 * cos(2.7 * q.y + 1.3 * w) - 1.05 * cos(1.9 * q.z - 1.1 * w),
+        1.15 * cos(2.5 * q.z - 0.9 * w) - 1.20 * cos(2.1 * q.x + 1.0 * w),
+        1.10 * cos(2.3 * q.x + 1.2 * w) - 1.15 * cos(1.7 * q.y - 0.8 * w)
+    );
+}
+vec3 fog_wind(vec3 pf, float ph) {
+    vec3 v = fog_curl(1.25 * pf, 0.35 * ph);
+#if FOG_OCTAVES >= 2
+    v += 0.55 * fog_curl(2.75 * pf + vec3(2.3, -1.7, 3.1), 0.52 * ph + 1.4);
+#endif
+    // gentle rising thermal draft and soft swirl round the upright axis
+    v += vec3(-0.45 * pf.z, 0.38, 0.45 * pf.x) * (0.4 + 0.6 * m_flow);
+    return v * 0.42;
+}
+float fog_gyroid(vec3 p) { return dot(sin(p), cos(p.yzx)); }
+float fog_wisp(vec3 q, float ph) {
+    float g = fog_gyroid(2.6 * q + vec3(0.0, -0.55 * ph, 0.25 * ph));
+#if FOG_OCTAVES >= 2
+    vec3 q2 = vec3(0.8 * q.x - 0.6 * q.z, q.y, 0.6 * q.x + 0.8 * q.z);
+    g += 0.50 * fog_gyroid(5.3 * q2 + vec3(1.7, -0.95 * ph, -0.4 * ph));
+#endif
+#if FOG_OCTAVES >= 3
+    vec3 q3 = vec3(q.x, 0.8 * q.y - 0.6 * q.z, 0.6 * q.y + 0.8 * q.z);
+    g += 0.25 * fog_gyroid(10.7 * q3 + vec3(-2.1, -1.4 * ph, 0.8 * ph));
+#endif
+    return clamp(0.5 + 0.28 * g, 0.0, 1.0);
+}
+
+// Eroding / condensing solid core: exact form A at t=0, exact form B at t=1, absent during peak volumetric drift.
+float fog_solid(vec3 p0, out float tl, out vec3 pa, out vec3 pb) {
+    vec3 pf = fold(p0 * m_grow);
+    pa = pf;
+    pb = tob(pf);
+    if (f_solid_a <= 0.001 && f_solid_b <= 0.001) {
+        tl = f_mix;
+        return 10.0;
+    }
+    float w = fog_wisp(pf, m_wph);
+    float da = f_solid_a > 0.001 ? vol(fa, pf) + (1.0 - f_solid_a) * (0.28 + 0.16 * w) : 10.0;
+    float db = f_solid_b > 0.001 ? volb(pf) + (1.0 - f_solid_b) * (0.28 + 0.16 * w) : 10.0;
+    tl = da <= db ? 0.0 : 1.0;
+    return min(da, db) / m_grow;
+}
+float fog_solid(vec3 p0) {
+    float tl;
+    vec3 pa, pb;
+    return fog_solid(p0, tl, pa, pb);
+}
+
+vec3 fog_albedo(vec3 pa, vec3 pb, float tl, vec3 on_, bool allow_skin) {
+    float h = u_hue + u_rainbow * (atan(on_.z, on_.x) / M_TAU + 0.5 * on_.y);
+    vec3 c = hsv2rgb(vec3(fract(h), u_saturation, 1.0));
+    if (u_own_colors > 0.0) c = mix(c, mix(colour_of(ca, pa), colour_of(cb, pb), tl), u_own_colors);
+    if (allow_skin && skin_amt > 0.0) {
+        vec4 sk = skin_colour(mix(pa, pb, tl), on_);
+        sk.rgb *= u_skin_gain;
+        vec3 under = c * u_skin_floor;
+        if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
+        else c = mix(c, sk.rgb, skin_amt * (skin_alpha == 1 ? sk.a : 1.0));
+        c = max(c, under);
+    }
+    return c;
+}
+
+void main() {
+    vec3 ro, rd;
+    float t0, t1;
+    if (!ray(uv, ro, rd, t0, t1)) { nothing(); return; }
+    float dt = (t1 - t0) / float(FOG_STEPS);
+    float t = t0 + dt * (0.25 + 0.5 * fog_hash(gl_FragCoord.xy));
+    float trans = 1.0;
+    vec3 accum_rgb = vec3(0.0);
+    float accum_a = 0.0;
+    bool has_solid = (f_solid_a > 0.001 || f_solid_b > 0.001);
+    bool hit_solid = false;
+    float t_hit = t1;
+    float t_prev = t0;
+    float shell = 0.06 + 0.28 * f_wisp;
+    float edge_w = 0.055 + 0.065 * f_wisp;
+    float da_amp = f_drift * (0.35 + 0.65 * f_mix);
+    float db_amp = f_drift * (1.0 - 0.65 * f_mix);
+    float wave_boost = 1.0 + 0.55 * m_wave;
+    bool do_fog = (f_density > 0.0005 || f_edge_glow > 0.0005);
+
+    for (int i = 0; i < FOG_STEPS; i++) {
+        if (t > t1) break;
+        vec3 p = ro + rd * t;
+        if (has_solid) {
+            float ds = fog_solid(p);
+            if (ds < 0.0) {
+                float lo = t_prev, hi = t;
+#if FOG_LEAN
+                for (int k = 0; k < 3; k++) {
+#else
+                for (int k = 0; k < 5; k++) {
+#endif
+                    float mid = 0.5 * (lo + hi);
+                    if (fog_solid(ro + rd * mid) < 0.0) hi = mid; else lo = mid;
+                }
+                hit_solid = true;
+                t_hit = hi;
+                break;
+            }
+        }
+        if (do_fog) {
+            vec3 pf = fold(p * m_grow);
+            vec3 wind = fog_wind(pf, m_wph) * wave_boost;
+            vec3 pa = pf - da_amp * wind;
+            vec3 pb = pf + db_amp * wind;
+            if (m_shiver > 0.0) {
+                vec3 flt = m_shiver * 0.025 * f_wisp * vec3(
+                    sin(19.0 * pf.y + 6.0 * m_time),
+                    sin(17.0 * pf.z - 5.0 * m_time),
+                    sin(21.0 * pf.x + 5.5 * m_time)
+                );
+                pa += flt;
+                pb -= flt;
+            }
+            float da = vol(fa, pa);
+            float db = volb(pb);
+            float loc_mix = clamp(f_mix + 0.14 * pf.y * f_wisp, 0.0, 1.0);
+            float d_lin = mix(da, db, loc_mix);
+            float d_bridge = smin(da + 0.25 * loc_mix, db + 0.25 * (1.0 - loc_mix), 0.20 + 0.26 * f_wisp);
+            float d_cloud = mix(d_lin, d_bridge, 0.45 * f_wisp);
+            if (d_cloud < shell) {
+                float wisp = fog_wisp(pf - 0.45 * f_drift * wind, m_wph);
+                float env = smoothstep(shell, -0.22, d_cloud);
+                float filament = mix(0.32, 1.0, smoothstep(0.18, 0.82, wisp));
+                float sigma = env * filament * f_density * 3.4;
+                float band = exp(-abs(d_cloud) / edge_w) * smoothstep(-0.35, 0.02, d_cloud);
+                float rim_e = band * f_edge_glow * (0.45 + 0.85 * wisp * wisp);
+                vec3 pbb = tob(pb);
+                vec3 dir_n = normalize(pf + vec3(0.0, 0.0, 1.0e-5));
+#if FOG_LEAN
+                vec3 c_fog = fog_albedo(pa, pbb, loc_mix, dir_n, false);
+#else
+                vec3 c_fog = fog_albedo(pa, pbb, loc_mix, dir_n, true);
+#endif
+                if (f_color_drift > 0.0) {
+                    float cx = u_hue + 0.08 * m_time + 0.45 * wisp + 0.25 * pf.y;
+                    vec3 film = 0.5 + 0.5 * cos(M_TAU * (cx + vec3(0.0, 0.33, 0.67)));
+                    c_fog = mix(c_fog, film * (0.3 + 0.7 * max(c_fog.r, max(c_fog.g, c_fog.b))), 0.55 * f_color_drift);
+                }
+                float soft_lit = 0.55 + 0.45 * clamp(0.5 + 0.5 * pf.y, 0.0, 1.0);
+                vec3 edge_tint = hsv2rgb(vec3(fract(u_hue + 0.06 + 0.14 * wisp), 0.45 * u_saturation + 0.15, 1.0));
+                vec3 edge_col = mix(c_fog, edge_tint, 0.55);
+#if !FOG_LEAN
+                // subtle backlit sheen on the wisps
+                float back_lit = 0.85 + 0.30 * pow(clamp(1.0 - abs(dot(rd, dir_n)), 0.0, 1.0), 2.0);
+                edge_col *= back_lit;
+#endif
+                float ext = sigma + 0.25 * rim_e;
+                float alpha_s = 1.0 - exp(-ext * dt);
+                vec3 emit = c_fog * soft_lit * sigma * 0.92 + edge_col * rim_e * 1.15;
+                accum_rgb += trans * emit * dt;
+                accum_a += trans * ext * dt;
+                trans *= (1.0 - alpha_s);
+                if (trans < 0.025) break;
+            }
+        }
+        t_prev = t;
+        t += dt;
+    }
+
+    if (hit_solid) {
+        vec3 p_hit = ro + rd * t_hit;
+        const vec2 e = vec2(1.0, -1.0);
+        vec3 wn = normalize(e.xyy * fog_solid(p_hit + e.xyy * m_eps) + e.yyx * fog_solid(p_hit + e.yyx * m_eps)
+                            + e.yxy * fog_solid(p_hit + e.yxy * m_eps) + e.xxx * fog_solid(p_hit + e.xxx * m_eps) + vec3(0.0, 0.0, 1.0e-9));
+        float tl;
+        vec3 pa, pb;
+        fog_solid(p_hit, tl, pa, pb);
+        vec3 n = normalize(mat3(mv) * wn);
+        if (n.z < 0.0) n = -n;
+        vec3 on_ = normalize(mix(wn, normalize(mat3(m_bi) * wn), tl) + vec3(0.0, 0.0, 1.0e-6));
+        vec3 c = fog_albedo(pa, pb, tl, on_, true);
+        if (f_color_drift > 0.0) {
+            float x = u_hue + 0.10 * m_time + 0.9 * (1.0 - abs(n.z)) + 0.35 * mix(pa, pb, tl).y;
+            vec3 film = 0.5 + 0.5 * cos(M_TAU * (x + vec3(0.0, 0.33, 0.67)));
+            c = mix(c, film * (0.25 + 0.75 * max(c.r, max(c.g, c.b))), 0.6 * f_color_drift);
+        }
+        vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
+        float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+        vec3 shade = c * lit;
+        if (m_chrome > 0.0) {
+            vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+            float sky = smoothstep(-0.35, 0.75, r.y);
+            float strips = smoothstep(0.6, 0.98, sin(3.0 * r.x + 1.2 * r.y + 0.6)) * smoothstep(-0.1, 0.5, r.y);
+            float edge = pow(1.0 - n.z, 3.0);
+            vec3 metal = mix(vec3(0.82, 0.88, 1.0), c, 0.4);
+            shade = mix(shade, metal * (0.12 + 0.58 * sky + 0.25 * strips + 0.25 * edge), m_chrome);
+        }
+        // soft glowing condensation edge on the dissolving / re-forming solid core
+        if (f_edge_glow > 0.001) {
+            float core_rim = pow(1.0 - clamp(n.z, 0.0, 1.0), 2.2) * f_edge_glow * 0.85;
+            vec3 rc = mix(c, hsv2rgb(vec3(fract(u_hue + 0.08), 0.5 * u_saturation + 0.15, 1.0)), 0.5);
+            accum_rgb += trans * rc * core_rim;
+            accum_a += trans * core_rim * 0.6;
+        }
+        surf = vec4(shade * trans, 0.0);
+        geo = vec4(n, max(-(mv * vec4(p_hit, 1.0)).z, 1.0e-4));
+        aura = vec4(clamp(accum_rgb, 0.0, 8.0), clamp(accum_a, 0.0, 8.0));
+    } else if (accum_a > 1.0e-4) {
+        surf = vec4(0.0);
+        geo = vec4(0.0);
+        aura = vec4(clamp(accum_rgb, 0.0, 8.0), clamp(accum_a, 0.0, 8.0));
+    } else {
+        nothing();
+    }
+}
+"""
+
+
+def morph_fog_fragment(sample_glsl, lean=False):
+    """MORPH_FOG_FRAGMENT compiled for the Lean (venue11) or Full profile, with stage_sample injected."""
+    from .. import morph as _morph
+    steps = _morph.LEAN_FOG_STEPS if lean else _morph.FULL_FOG_STEPS
+    octaves = _morph.LEAN_FOG_OCTAVES if lean else _morph.FULL_FOG_OCTAVES
+    defs = f"#define FOG_STEPS {steps}\n#define FOG_OCTAVES {octaves}\n#define FOG_LEAN {1 if lean else 0}"
+    return MORPH_FOG_FRAGMENT.replace("//FOG_DEFS", defs, 1).replace("//SKIN_SAMPLE", sample_glsl, 1)

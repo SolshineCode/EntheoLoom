@@ -339,7 +339,8 @@ def _sample_glsl(cache):
 class Compositor:
     def __init__(self, ctx, cache, size=(1280, 720), resolve_path=None, flash_limit=True, soft_highlights=True,
                  highlight_knee=HIGHLIGHT_KNEE, dither=True, linear_light=False, frame_blend=True,
-                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None):
+                 filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None,
+                 fog_profile="auto"):
         """flash_limit: the output flash limiter on the screen output. Leave it on; tests of other behaviour that
         render unrelated pictures back to back construct the compositor with it off.
         soft_highlights: a hue-preserving shoulder above highlight_knee (0.5..0.95) instead of a hard clip at 1.
@@ -434,7 +435,7 @@ class Compositor:
         self._now = time.monotonic                     # the preview's refresh clock (tests replace it)
         self._pv_last, self._pv_sig, self._pv_dt = None, None, 0.0
         self.final_output = None                     # (draw(fbo, size), (w, h)) of the last screen frame, for recording
-        self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
+        self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache), fog_profile=fog_profile)
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):

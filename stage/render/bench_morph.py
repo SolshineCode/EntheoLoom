@@ -114,6 +114,10 @@ def main():
         cases["all up " + _morph.MODES[m]] = (lambda m: lambda i: P(bg(i) + [mlayer(b, tr(m), **FULL)], i))(m)
     cases["filling the frame"] = lambda i: P(bg(i) + [mlayer(b, tr(0), size=2.6, morph_flow=0.5, morph_lines=0.6, morph_color=0.4)], i)
     cases["morph alone"] = lambda i: P([mlayer(b, tr(0), morph_flow=0.5, morph_lines=0.6, morph_color=0.4, morph_dive=0.3)], i)
+    # Lean fog profile case (venue11: 854x480 target, 1 pass, no bloom)
+    lean_fbo = ctx.framebuffer([ctx.texture(_morph.LEAN_SIZE, 4)])
+    cases["fog lean 854x480"] = lambda i: P([mlayer(b, tr(_morph.FOG_MODE), morph_flow=0.7, morph_fluid=0.75, morph_lines=0.7,
+                                                    morph_color=0.35, glow=0.6)], i)
     q = GL.glGenQueries(1)[0]
     res = {k: dict(wall=[], gpu=[], cpu=[], p95=[], max=[]) for k in cases}
     for _ in range(args.rounds):
@@ -121,9 +125,11 @@ def main():
             wall, gpu, cpu = [], [], []
             for i in range(args.per + 10):
                 p = fn(i)
+                tgt = lean_fbo if k == "fog lean 854x480" else fbo
+                step_dt = 1 / 30 if k == "fog lean 854x480" else 1 / 60
                 t0 = time.perf_counter()
                 GL.glBeginQuery(GL.GL_TIME_ELAPSED, q)
-                comp.render(p, fbo, dt=1 / 60)
+                comp.render(p, tgt, dt=step_dt)
                 GL.glEndQuery(GL.GL_TIME_ELAPSED)
                 t1 = time.perf_counter()
                 ctx.finish()
@@ -145,18 +151,19 @@ def main():
     for k, v in med.items():
         print(f"{k:18s} {v['wall']:7.2f} {v['gpu']:7.2f} {v['cpu']:7.2f} {v['p95']:7.2f} {v['max']:7.2f}")
     base = med["background"]["gpu"]
-    percept = {"morph " + n for n in _morph.MODES[_morph.PERCEPT:]}
+    percept = {"morph " + n for n in _morph.MODES[_morph.PERCEPT:_morph.PERCEPT_END]}
     checks = [(k + " added GPU", med[k]["gpu"] - base, GATE_GPU_PERCEPT if k in percept else GATE_GPU)
               for k in cases if k.startswith("morph ") and k != "morph alone"]
     checks += [(k + " added GPU", med[k]["gpu"] - base, GATE_GPU_PERCEPT_FULL) for k in cases if k.startswith("all up ")]
     checks += [("everything up added GPU", med["everything up"]["gpu"] - base, GATE_GPU_FULL),
                ("filling the frame added GPU", med["filling the frame"]["gpu"] - base, GATE_GPU_CLOSE)]
-    checks += [(k + " wall p95", med[k]["p95"], GATE_P95) for k in cases if k not in ("background", "triangles", "morph alone")]
+    checks += [(k + " wall p95", med[k]["p95"], GATE_P95) for k in cases if k not in ("background", "triangles", "morph alone", "fog lean 854x480")]
     ok = True
     for name, got, lim in checks:
         good = got <= lim
         ok &= good
         print(f"GATE {'pass' if good else 'FAIL'}: {name} {got:.2f} ms (limit {lim})")
+    lean_fbo.release()
     comp.release()
     cache.release()
     if loader is not None:
