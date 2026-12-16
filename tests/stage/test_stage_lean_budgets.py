@@ -320,3 +320,42 @@ def test_compositor_handle_enforces_lean_clip_resolution_and_vram_limits(tmp_pat
     # Within-budget 480p clip loads and returns handle normally
     assert c._handle("cid-ok") is handles["cid-ok"]
     assert wanted == [("cid-ok", str(vid_ok))]
+
+
+def test_compositor_degraded_transition_crossfades_and_bypasses_dive_zoom():
+    from collections import Counter
+    from stage.render.compositor import Compositor
+
+    calls = []
+    uniforms = {}
+
+    class _FakeTg:
+        size = (854, 480)
+        tex = {"C0": "texC0", "L0": "texL0", "L1": "texL1"}
+        fbo = {"C0": "fboC0", "L0": "fboL0", "L1": "fboL1"}
+
+    c = Compositor.__new__(Compositor)
+    c._degraded_transitions = {"morph": "fade", "soup": "fade", "dive": "fade"}
+    c._notes = Counter()
+    c._set = lambda prog, k, v: uniforms.setdefault(prog, {}).__setitem__(k, v)
+    c._pass = lambda prog, dst, texs, size: calls.append((prog, dict(uniforms.get(prog, {}))))
+
+    lay = {"i": 0, "blend": "alpha", "direct": False}
+    fs = {"tg": _FakeTg(), "w": 854, "h": 480, "name": "output"}
+    c._finish_draw(0, lay, fs, op=0.8, reveal={"kind": "morph", "progress": 0.4, "soft": 0.05, "x": 0.0, "y": 0.0, "fade": 1.0}, additive=False)
+    assert len(calls) == 1
+    prog, vals = calls[0]
+    assert prog != "blend_add"
+    assert prog == "blend_iris"
+    assert vals["op"] == pytest.approx(0.8)
+    assert vals["fade"] == pytest.approx(0.4)
+    assert vals["radius"] >= 1000.0
+
+    # Dive zoom/dimming helper must be bypassed when dive is degraded
+    assert c._dive_transform({"kind": "dive", "progress": 0.5, "x": 0.2, "y": -0.3, "soft": 0.05, "fade": 1.0}, fs) == ((0.0, 0.0), 1.0, 1.0)
+    assert c._dive_transform({"kind": "dive_out", "progress": 0.5, "x": 0.2, "y": -0.3, "soft": 0.05, "fade": 1.0}, fs) == ((0.0, 0.0), 1.0, 1.0)
+
+    # Without degradation, dive_out zooms and dims as usual
+    c._degraded_transitions = {}
+    zc, zf, bright = c._dive_transform({"kind": "dive_out", "progress": 0.5, "x": 0.2, "y": -0.3, "soft": 0.05, "fade": 1.0}, fs)
+    assert zc == (0.2, -0.3) and zf > 1.0 and bright < 1.0

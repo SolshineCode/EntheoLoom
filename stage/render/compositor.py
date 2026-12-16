@@ -1210,6 +1210,18 @@ class Compositor:
             self._notes["lean_clip_blocked"] += 1
         return ok
 
+    def _dive_transform(self, reveal, fs):
+        """Return (zc, zf, bright) for dive / dive_out reveals, bypassed when dive is degraded."""
+        if reveal is None or "dive" in self._degraded_transitions:
+            return (0.0, 0.0), 1.0, 1.0
+        if reveal["kind"] == "dive":
+            e = 1.0 - (1.0 - reveal["progress"]) ** 2
+            return (reveal["x"], reveal["y"]), max(DIVE_IN_FROM + (1.0 - DIVE_IN_FROM) * e, self._dive_cover(reveal, fs)), 1.0
+        if reveal["kind"] == "dive_out":
+            p = reveal["progress"]
+            return (reveal["x"], reveal["y"]), 1.0 + (DIVE_OUT_TO - 1.0) * p, 1.0 - (1.0 - DIVE_OUT_DIM) * p
+        return (0.0, 0.0), 1.0, 1.0
+
     def _handle(self, cid):
         if not self._clip_ok_for_lean(cid):
             return None
@@ -1284,14 +1296,7 @@ class Compositor:
         if not isinstance(fid, int):
             fid = self._format_ids.get(fmt_name, 0) if isinstance(self._format_ids, dict) else 0
         clip_alpha = fmt_name == "hap_alpha" or bool(getattr(h, "has_alpha", False))
-        zc, zf, bright = (0.0, 0.0), 1.0, 1.0
-        if reveal is not None and reveal["kind"] == "dive":
-            e = 1.0 - (1.0 - reveal["progress"]) ** 2
-            zc = (reveal["x"], reveal["y"])
-            zf = max(DIVE_IN_FROM + (1.0 - DIVE_IN_FROM) * e, self._dive_cover(reveal, fs))
-        elif reveal is not None and reveal["kind"] == "dive_out":
-            p = reveal["progress"]
-            zc, zf, bright = (reveal["x"], reveal["y"]), 1.0 + (DIVE_OUT_TO - 1.0) * p, 1.0 - (1.0 - DIVE_OUT_DIM) * p
+        zc, zf, bright = self._dive_transform(reveal, fs)
         tg = fs["tg"]
         s = self._set
         mo = self._motion_of(d)
@@ -1350,14 +1355,7 @@ class Compositor:
         tv = self._values(CLIP_PARAMS.values(), d.get("values"))
         raw = d.get("gen")
         vals = self._values(_fx.GEN_SPECS[gname]["params"], raw if isinstance(raw, dict) or raw is None else "x")
-        zc, zf, bright = (0.0, 0.0), 1.0, 1.0
-        if reveal is not None and reveal["kind"] == "dive":
-            e = 1.0 - (1.0 - reveal["progress"]) ** 2
-            zc = (reveal["x"], reveal["y"])
-            zf = max(DIVE_IN_FROM + (1.0 - DIVE_IN_FROM) * e, self._dive_cover(reveal, fs))
-        elif reveal is not None and reveal["kind"] == "dive_out":
-            p = reveal["progress"]
-            zc, zf, bright = (reveal["x"], reveal["y"]), 1.0 + (DIVE_OUT_TO - 1.0) * p, 1.0 - (1.0 - DIVE_OUT_DIM) * p
+        zc, zf, bright = self._dive_transform(reveal, fs)
         st = self._st((fs["name"], uid, cid, "gen"), fs["name"])
         if self._once(st, fs):                        # speed is cycles per 4 beats, integrated (no jump when driven)
             step = fs["dbeat"] if fs["has_beat"] else fs["dt"] * (fs["bpm"] or 120.0) / 60.0
@@ -1464,10 +1462,14 @@ class Compositor:
             s("blend_add", "op", op)
             self._pass("blend_add", dst, texs, tg.size)
         elif reveal["kind"] in self._degraded_transitions:
-            # Lean Mode: degrade morph/soup/dive to a cheap crossfade
+            # Lean Mode: degrade morph/soup/dive to a linear crossfade mix(A, B * op, progress)
             self._notes["lean_transition_degraded"] += 1
-            s("blend_add", "op", op * reveal["progress"])
-            self._pass("blend_add", dst, texs, tg.size)
+            s("blend_iris", "op", op)
+            s("blend_iris", "radius", 1.0e6)
+            s("blend_iris", "width", 1.0e-3)
+            s("blend_iris", "ctr", (0.0, 0.0))
+            s("blend_iris", "fade", reveal["progress"])
+            self._pass("blend_iris", dst, texs, tg.size)
         elif reveal["kind"] == "morph":
             p = reveal["progress"]
             s("blend_morph", "op", op)
