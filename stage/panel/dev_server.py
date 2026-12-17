@@ -51,7 +51,9 @@ from stage.safety import DARK as _DARK, blackout_step as _blackout_step, safety_
 from stage.timeline_engine import TL_CMDS, TimelineMixin  # noqa: E402
 from stage.transport import Transport  # noqa: E402
 from stage import senses as _senses  # noqa: E402
+from stage.themedesk import ThemeDesk  # noqa: E402     the real theme desk (pure Python): storyboards from the mock's clips and models
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
+from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
@@ -73,8 +75,9 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next",
-               "sidechain_input", "slot_randomize_gen", "slot_gen_preset"} | OUTPUT_CMDS
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
+               "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
+               "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -159,6 +162,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.live = {}
         self.text_dirty, self.val_dirty = False, False
         self.hits = collections.Counter()          # requests seen per route (tests count /api/structure)
+        # the session log's switch (stage.obs; the real Stage writes a file, the mock only keeps the switch) and what
+        # agents said about themselves: senders [{path, agent, info}], obs_events [{body, info}] (the MCP tests read them)
+        self.obs = dict(available=True, on=True, thumbs=False, session="mock", file="session_mock.jsonl", folder="(mock)",
+                        events=0, dropped=0, bytes=0, waiting=0, error=None, schema=1)
+        self.senders, self.obs_events, self.obs_broken = [], [], False
         self.stall, self.stall_after, self.requests = False, None, 0
         self.stall_only = None                     # a tuple of path prefixes: stall only those (None: every route)
         self.imports, self.import_log = [], []     # fake import jobs (newest last) and what each upload carried
@@ -204,6 +212,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._map_dir = tempfile.TemporaryDirectory(prefix="stage-dev-mapping-")
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
         self.mapping.attach_output(None, (1280, 800))
+        self.mapping.objcal.points_of = self.model_points       # as the engine: the calibration reads a model's points
+        self.objscan = None                                     # a test sets {size, photo}: GET /api/objscan (a stripe scan to take points from)
         self.mapping.publish(force=True)
         # output windows and OSC: the engine's own pure parts over a settings dict of the mock's (no window opens here, so
         # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
@@ -225,7 +235,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # the Full show: the engine's own pilot over the mock's grid; its commands go straight into the queue, never into the
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
+        self.who, self._cur_who = {}, None
+        self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
+                                             [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
+        self.humanfly = HumanFly()                       # hands-on flying: the real switchboard, nothing to fly
+        self.anchor_files, self.anchor_recent = {}, []   # morph anchors: model name -> {points, provenance}
+        self.anchor_agent, self.anchor_used, self.anchor_limit = None, 0, 15      # (a test sets an agent's name to try the allowance)
         self._tl_init()
         self._lm_init()                                  # looks, sound presets and MIDI (dev_looks_midi.py)
         self._tl_publish()
@@ -260,12 +276,40 @@ class Mock(TimelineMixin, LooksMidiMixin):
         return dict(id=rec["id"], name=rec["slug"].replace("-", " ").title(), beats=rec["beats"], frames=rec["frames"], fps=24.0)
 
     # ---- any thread
-    def submit(self, c):
+    def model_points(self, model):
+        """GET /api/model_points for a model the mock lists (stage.meshes.model_points' shape): every model here is a box
+        with its 8 corners and 6 face centres as landmarks and a few points on each face. None for any other id."""
+        if model not in {x["id"] for x in self.models}:
+            return None
+        half = [0.6694, 0.5578, 0.4912]                    # corners at radius 1
+        pts, nrm = [], []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    pts.append([sx * half[0], sy * half[1], sz * half[2]])
+                    nrm.append([round(v * 0.5774, 4) for v in (sx, sy, sz)])
+        faces = [(a, s) for a in range(3) for s in (-1, 1)]
+        for a, s in faces:
+            pts.append([s * half[a] if i == a else 0.0 for i in range(3)])
+            nrm.append([float(s) if i == a else 0.0 for i in range(3)])
+        for a, s in faces:
+            b, c = [i for i in range(3) if i != a]
+            for u in (-0.5, 0.5):
+                for v in (-0.5, 0.5):
+                    p = [0.0, 0.0, 0.0]
+                    p[a], p[b], p[c] = s * half[a], u * half[b], v * half[c]
+                    pts.append(p)
+                    nrm.append([float(s) if i == a else 0.0 for i in range(3)])
+        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214)
+
+    def submit(self, c, who=None):
         with self.lock:
             self.ids += 1
             self.queue.append((self.ids, c))
             self.log.append(c)
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next")):
+            if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
+                self.who[self.ids] = who
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -278,6 +322,62 @@ class Mock(TimelineMixin, LooksMidiMixin):
         """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
         return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+
+    def local_status(self):
+        """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
+        on = self.copilot.on and self.copilot.source == "local"
+        model = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"         # stage.localmodel.DEFAULT_MODEL (a test checks they agree)
+        return dict(state="missing" if on else "off", model=model, hint="run: entheoloom model" if on else "", latency_s=None, wait_s=0, picks=0,
+                    reason=f"the model is not on this computer. run: entheoloom model  (or: ollama pull {model})" if on else "")
+
+    def anchors_apply(self, c):
+        """The `anchors` command as the real desk takes it (stage.anchor_desk), kept in memory; find and place "find"
+        a fixed face at once."""
+        from stage import anchors as _an
+        name = c.get("model")
+        name = name[len("model:"):] if isinstance(name, str) and name.startswith("model:") else name
+        if c.get("op") not in ("set", "clear", "find", "place", "more"):
+            raise ValueError("anchors: op must be one of set, clear, find, place, more")
+        if c["op"] == "more":
+            if c.get("confirm") is not True:
+                raise ValueError("anchors: op more needs confirm: true")
+            self.anchor_limit += 15
+            self.anchor_recent.append(dict(status="allowed", note=f"{self.anchor_limit} placings with the vision agent are allowed this run now"))
+            return
+        if not any(x["name"] == name for x in self.models):
+            raise ValueError("anchors: model must be a 3D model in the models folder")
+        if c["op"] == "clear":
+            self.anchor_files.pop(name, None)
+            self.anchor_recent.append(dict(model=name, status="cleared"))
+            return
+        if c["op"] == "set":
+            try:
+                names, pts = _an.clean(c.get("points"))
+            except _an.AnchorError as ex:
+                raise ValueError(f"anchors: {ex}") from None
+            points, prov = {n: [float(v) for v in pts[i]] for i, n in enumerate(names)}, dict(method="hand", date="2026-12-15")
+        else:
+            points = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
+            prov = dict(method="geometry", confidence=0.4, date="2026-12-15", notes=["found from the shape alone: check them by eye"])
+            if c["op"] == "place" and self.anchor_agent:
+                if self.anchor_used >= self.anchor_limit:
+                    raise ValueError(f"anchors: {self.anchor_limit} placings with the vision agent were made this run already")
+                self.anchor_used += 1
+                prov = dict(method="agent", agent=self.anchor_agent, confidence=0.9, date="2026-12-15")
+        self.anchor_files[name] = dict(points=points, provenance=prov)
+        self.anchor_recent.append(dict(model=name, status="placed", method=prov["method"],
+                                       **({"confidence": prov["confidence"]} if "confidence" in prov else {})))
+
+    def anchor_row(self, name, full=False):
+        got = self.anchor_files.get(name)
+        row = dict(model=name, anchored=got is not None)
+        if got is not None:
+            p = got["provenance"]
+            if full:
+                row.update(points=got["points"], provenance=p)
+            else:
+                row.update(names=list(got["points"]), **{k: p[k] for k in ("method", "confidence", "date") if k in p})
+        return row
 
     def copilot_apply(self, cmds):
         """As Engine._copilot_apply: the co-pilot's cues at once (cues only), then it remembers the cue it made."""
@@ -317,10 +417,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             batch = [self.queue.popleft() for _ in range(min(64, len(self.queue)))]
         for cid, c in batch:
             name = c.get("cmd") if isinstance(c, dict) else None
+            self._cur_who = self.who.pop(cid, None)
             try:
                 self.dispatch(c)
             except Exception as ex:
                 self.err(cid, name if isinstance(name, str) else "?", ex)
+            finally:
+                self._cur_who = None
         if not self.paused:                              # tempo_pause holds the beat (stage.clock.Clock.pause)
             self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
         b = self.beat
@@ -348,6 +451,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._tl_frame(st)
         self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
         self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        if self.theme_desk.run is not None:              # as the engine: the chapter clock tells the Full show its chapter
+            d = self.theme_desk.frame(int(b // 4), False, self.showpilot.on and not self.showpilot.paused)
+            if d is not None or (self.showpilot.theme is None and self.showpilot.on):
+                self.showpilot.set_theme(d or self.theme_desk.direction())
+        elif self.showpilot.theme is not None:
+            self.showpilot.set_theme(None)
         if self.showpilot.on:
             for c in self.showpilot.tick(b, 4.0, sig, self.pilot_state, operator_commands=self.pilot_ops):
                 self.pilot_submit(c)
@@ -472,6 +581,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name in ("slot_scene", "slot_morph"):      # as stage/engine.py: a slot_opts with the model ids (no file check here)
+            ms = c.get("models")
+            ids = [m if str(m).startswith("model:") else "model:" + str(m) for m in (ms or [])] if isinstance(ms, list) or ms is None else ms
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), **{name[len("slot_"):]: ids or None})
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
         elif name == "select":
             if "layer" in c:
                 v = c["layer"]
@@ -543,6 +660,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.senses = new_senses
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
+            self.mapping.object_command(c)
         elif name == "slot_from_source":
             reg = self._registry
             sid = reg.parse(c.get("source_id"))            # raises the parser's reason, as the engine does
@@ -603,6 +722,25 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
             self.copilot_apply(self.copilot.configure(c, tr.state()))
+        elif name == "anchors":                         # morph anchors (stage.anchor_desk): the mock keeps them in memory
+            self.anchors_apply(c)
+        elif name == "theme":                           # a show on a stated theme (stage.themedesk): the real desk, the mock's grid
+            out = self.theme_desk.command(c, who=self._cur_who, ctx=self.theme_ctx)
+            if out:
+                if out.get("clear"):
+                    self.showpilot.set_theme(None)
+                for c2 in out.get("place") or ():
+                    self.dispatch(c2)
+                if out.get("pilot_on"):
+                    self.showpilot.set_theme(self.theme_desk.direction())
+                    if not self.showpilot.on or self.showpilot.paused:
+                        for c2 in self.showpilot.configure(dict(cmd="showpilot", on=True, resume=True)):
+                            self.pilot_submit(c2)
+                if out.get("rec"):
+                    self.rec_command(out["rec"])
+        elif name == "humanfly":                        # hands-on flying (stage.humanfly): the mock keeps the mode, it flies nothing
+            self.humanfly.configure(c, time.monotonic())
+            self.humanfly.axes = dict.fromkeys(self.humanfly.axes, 0.0)
         elif name == "copilot_skip":
             self.copilot_apply(self.copilot.skip(tr.state()))
         elif name == "copilot_next":
@@ -630,6 +768,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.swap(_md.Composition.from_json(json.loads(self.shows[slug])), slug)
         elif name == "show_new":
             self.swap(_md.Composition.new(4, 8), None)
+
+    def theme_ctx(self):
+        st = self.pilot_state()
+        lays = [i for i, l in enumerate(st["layers"]) if not l["fx"] and not l["ignore"]]
+        return dict(grid=dict(deck=st["deck"], columns=st["columns"], layers=lays, cells={(r[0], r[1]): r[2] for r in st["cells"]}),
+                    bpm=self.bpm, bar_beats=4)
 
     # ---- recording (the shape of stage.recorder's command and state: the encoder takes a moment to start and to finish)
     def rec_notice(self, msg, level="info"):
@@ -688,6 +832,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._sel_layer_uid, self._sel_ref = comp.layers[0].uid, None
         if self.showpilot.on:                            # as the engine: the Full show does not carry over into another show
             self.showpilot.off("off: a show was loaded")
+        self.theme_desk.reset_run()
+        self.showpilot.set_theme(None)
         self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     # ---- publishing
@@ -805,7 +951,12 @@ class Mock(TimelineMixin, LooksMidiMixin):
             rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=self.copilot.packet(),
+            obs=dict(on=bool(self.obs["on"]), dropped=0),
+            humanfly=self.humanfly.packet(time.monotonic()),
+            theme=self.theme_desk.status(),
+            anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
+            flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
+            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
@@ -1270,6 +1421,49 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
+                if path == "/api/objscan":
+                    return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))
+                if m.objscan is None:
+                    raise Reply(404, "no scan")
+                if path == "/api/objscan/photo.jpg":
+                    return self.send(200, "image/png", png(200, m.objscan["photo"][0] // 4, m.objscan["photo"][1] // 4))
+                if path == "/api/objscan/lookup":
+                    try:
+                        x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+                    except ValueError:
+                        raise Reply(400, "x and y must be numbers")
+                    if x < 20:
+                        return self.js(dict(ok=False, error="that spot is on an edge (part of it is the object, part what is behind)"))
+                    return self.js(dict(ok=True, x=2 * x, y=2 * y, spread=0.5, n=49))
+                raise Reply(404, "not found")
+            if method == "GET" and path == "/api/model_points":
+                name = q.get("model", [""])[0]
+                if not re.fullmatch(r"model:[A-Za-z0-9_\-]{1,64}", name):
+                    raise Reply(400, "model must be a 3D model's id, like model:box")
+                got = m.model_points(name)
+                if got is None:
+                    raise Reply(404, "no such model")
+                return self.js(got)
+            if path.startswith("/api/obs") and m.obs_broken:
+                raise Reply(404, "not found")
+            if method == "GET" and path == "/api/obs":
+                return self.js(dict(m.obs))
+            if method == "GET" and path == "/api/anchors":
+                one = q.get("model", [None])[0]
+                if one is None:
+                    return self.js(dict(models=[m.anchor_row(x["name"]) for x in m.models], status=m.live["anchors"]))
+                name = one[len("model:"):] if one.startswith("model:") else one
+                if not any(x["name"] == name for x in m.models):
+                    raise Reply(404, "anchors: model must be a 3D model in the models folder")
+                return self.js(dict(m.anchor_row(name, full=True), views=list("ABCDEF"), size=384))
+            if method == "GET" and path == "/api/anchor_view":
+                return self.send(200, "image/png", png(200 + 20 * "ABCDEF".find(q.get("side", ["A"])[0]), 384, 384))
+            if method == "GET" and path == "/api/anchor_pick":
+                x, y = float(q.get("x", ["0"])[0]), float(q.get("y", ["0"])[0])
+                if not (40 <= x <= 344 and 40 <= y <= 344):
+                    return self.js(dict(ok=False, error="that place is not on the model"))
+                return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
             if method == "GET" and path == "/api/sources":
@@ -1309,6 +1503,31 @@ class Handler(BaseHTTPRequestHandler):
                 if int(n) > BODY_MAX:
                     raise Reply(413, "body too large")
                 body = self.rfile.read(int(n))
+                agent = self.headers.get("X-Agent")
+                try:
+                    said = json.loads(self.headers.get("X-Agent-Info") or "null")
+                except ValueError:
+                    said = None
+                if agent:
+                    m.senders.append(dict(path=path, agent=agent, info=said))
+                    del m.senders[:-200]
+                if path == "/api/obs":
+                    if agent:
+                        raise Reply(403, "the session log belongs to the human: an agent cannot switch it or delete it")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or not d or any(k not in ("on", "thumbs") or not isinstance(v, bool) for k, v in d.items()):
+                        raise Reply(400, "expected {on: true | false} and / or {thumbs: true | false}")
+                    m.obs.update(d)
+                    return self.js(dict(m.obs))
+                if path == "/api/obs/event":
+                    if not agent:
+                        raise Reply(403, "only an agent's own server reports here")
+                    d = json.loads(body.decode())
+                    if not isinstance(d, dict) or d.get("kind") != "refused":
+                        raise Reply(400, "kind must be refused")
+                    m.obs_events.append(dict(body=d, info=said))
+                    del m.obs_events[:-200]
+                    return self.js(dict(ok=True))
                 if path == "/api/cmd":
                     cmds = json.loads(body.decode())
                     if not isinstance(cmds, list) or len(cmds) > COMMANDS_MAX:
@@ -1319,7 +1538,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not self.quiet:
                         for c in cmds:
                             print("cmd", json.dumps(c, separators=(",", ":")), flush=True)
-                    return self.js(dict(ok=True, ids=[m.submit(c) for c in cmds]))
+                    who = "agent" if self.headers.get("X-Agent") else "panel" if self.headers.get("X-Stage-Client") == "panel" else "http"
+                    return self.js(dict(ok=True, ids=[m.submit(c, who) for c in cmds]))
                 if path.startswith("/api/assistant/"):
                     d = json.loads(body.decode())
                     if not isinstance(d, dict):

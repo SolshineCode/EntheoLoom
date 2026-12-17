@@ -58,6 +58,7 @@ from .. import effects as _fx
 from .. import model as _md
 from . import flashlimit as _fl
 from . import models as _models
+from .. import morph as _morph
 from . import motion as _mo
 from . import shaders as _sh
 from .models import Models as _Models
@@ -513,6 +514,7 @@ class Compositor:
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
         """Draw one frame of plan["layers"] into target (a framebuffer, or None for the screen)."""
+        self._models.tidy()                      # (the morphs' render targets, unused for a few seconds, are let go)
         p = plan if isinstance(plan, dict) else {}
         if not isinstance(plan, dict):
             self._skip("plan_not_dict")
@@ -625,6 +627,9 @@ class Compositor:
             return None
         return self.monitor.jpeg(name)
 
+    def monitor_jpeg_at(self, name):
+        return self.monitor.jpeg_at(name) if name in ("output", "preview") else None
+
     def stats(self):
         in_use = sum(1 for s in self._state.values() if s.get("hist") is not None)
         return dict(frames=self._frames, size_last=self._size_last, passes_last=self._fs["passes"], draws_last=self._fs["draws"],
@@ -685,7 +690,7 @@ class Compositor:
 
     def _vram(self):
         mon_b = self.monitor.bytes_held() if self.monitor is not None else 0
-        n = sum(t.nbytes for t in self._targets.values()) + mon_b
+        n = sum(t.nbytes for t in self._targets.values()) + mon_b + self._models.texture_bytes()
         hs = [s["hist"] for s in self._state.values() if s.get("hist") is not None] + self._hist_free
         b_px = 4 if self._working_dtype == "f1" else 8
         return n + sum(h["size"][0] * h["size"][1] * b_px for h in hs)
@@ -1363,18 +1368,33 @@ class Compositor:
             st["beat"] = (st.get("beat", 0.0) + step) % _mo.MOTION_PERIOD
             if gname == _fx.MODEL_BANK:               # the skin's scroll and the flight, integrated like the turn
                 st["skin_shift"] = (st.get("skin_shift", 0.0) + vals.get("skin_scroll", 0.0) * step / 4.0) % _mo.MOTION_PERIOD
-                st["fly_pos"] = (st.get("fly_pos", 0.0) + vals.get("fly_speed", 0.0) * step / 4.0) % 1.0    # lengths flown, wrapped
+                st["fly_v"] = _models.fly_speed_step(st.get("fly_v"), vals.get("fly_speed", 0.0), fs["dt"], vals.get("fly_glide", 0.0))
+                st["fly_pos"] = (st.get("fly_pos", 0.0) + st["fly_v"] * step / 4.0) % 1.0    # lengths flown, wrapped
+                st["cruise"] = _models.cruise_step(st.get("cruise", (0.0, 0.0)), vals.get("cruise", 0.0), step)   # close flight
+                self._morph_step(st, vals, step, fs)
         prog, s = "gen_" + gname, self._set
         tg = fs["tg"]
         textures = ()
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
-            pics = self._models.draw(cid, vals, st["phase"] * 2.0 * math.pi, wob, tg.size, beat=beat,
+            scene = d.get("scene") if _models.scene_parse(d.get("scene")) is not None else None
+            if scene is not None:                     # a 3D scene: no fly-through, no copies (DESIGN.md "3D scenes")
+                vals = dict(vals, fly=0.0, copies=1, spread=0.0)
+            morph, spin = self._morph(d, vals, st, fs, uid)
+            warm = d.get("morph_warm")
+            pics = self._models.draw(cid, vals, spin * 2.0 * math.pi, wob, tg.size, beat=beat,
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
-                                     cell=(fs["name"], uid))
+                                     cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0],
+                                     morph=morph, warm=warm if isinstance(warm, (list, tuple)) else None,
+                                     pose=d.get("pose"))
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
+            if pics.pose is not None:                 # the camera stood at the projector (models.pose_view): the picture
+                tv = dict(tv, x=0.0, y=0.0, scale=1.0, rotate=0.0)     # goes out as drawn, or it misses the object:
+                zc, zf = (0.0, 0.0), 1.0                               # no placement, no transition zoom
+                vals = dict(vals, size=1.0)
+            s(prog, "m_dist", pics.pose if pics.pose is not None else _models.LOOK_DIST)
             textures = tuple((u, t) for u, t in zip((2, 3, 4, _models.BLOOM_UNIT), pics) if t is not None)
             s(prog, "mres", (float(tg.size[0]), float(tg.size[1])))
             s(prog, "mbeat", beat)
@@ -1407,6 +1427,41 @@ class Compositor:
         if late_key:
             ci = self._lumakey(ci, tg)
         return self._finish_draw(ci, lay, fs, op, reveal, additive)
+
+    @staticmethod
+    def _morph_step(st, vals, step, fs):
+        """A model clip's morph state, once a frame: the forms travelled by `morph_speed`, the waves' slow phase, and
+        the bass and the highs followed smoothly (the bass slowly: its waves are large and slow)."""
+        st["morph_trav"] = (st.get("morph_trav", 0.0) + vals.get("morph_speed", 0.0) * step / 4.0) % 60.0
+        st["morph_wph"] = (st.get("morph_wph", 0.0) + step * 0.6) % (2.0 * math.pi * 1000.0)
+        bands = fs["audio"][1]
+        low, high = max(bands[0], bands[1]), max(bands[5], bands[6], bands[7])
+        dt = min(max(float(fs["dt"]), 0.0), 0.25)
+        for key, x, tau in (("morph_low", low, 0.30), ("morph_high", high, 0.07)):
+            old = st.get(key, 0.0)
+            st[key] = old + (x - old) * (1.0 - math.exp(-dt / tau))
+
+    def _morph(self, d, vals, st, fs, uid):
+        """(what Models.draw needs to draw this clip as a 3D morph, or None; the spin to draw it at, in turns). A
+        transition's morph (its `pos`) carries the leaving clip's spin over into this clip's, the short way round."""
+        spin = st["phase"]
+        mo = _morph.parse(d.get("morph"))
+        if mo is None:
+            return None, spin
+        models = mo["models"]
+        i, j, t, bump = _morph.place(len(models), mo["pos"], vals.get("morph", 0.0), st.get("morph_trav", 0.0),
+                                     vals.get("morph_snap", 0.6))
+        if mo["pos"] is not None and mo["back"] is not None:
+            old = self._state.get((fs["name"], uid, mo["back"]["clip_id"], "gen"))
+            if old is not None and old is not st:
+                p = min(max(mo["pos"], 0.0), 1.0)
+                s = p * p * (3.0 - 2.0 * p)
+                a = old.get("phase", 0.0)
+                spin = a + (((spin - a + 0.5) % 1.0) - 0.5) * s
+        u = _morph.share(len(models), mo["pos"], vals.get("morph", 0.0), st.get("morph_trav", 0.0))
+        return dict(a=models[i], b=models[j], t=t, u=u, bump=bump, mode=mo["mode"], low=st.get("morph_low", 0.0),
+                    high=st.get("morph_high", 0.0), wph=st.get("morph_wph", 0.0), beat=st.get("beat", 0.0),
+                    transition=mo["pos"] is not None, mesh=[d.get("clip_id")] if mo["pos"] is not None else None), spin
 
     def _skin(self, skin, vals, st):
         """What Models.draw needs to wrap the draw's skin clip onto a model: dict(handle, frame, fmt, alpha, shift),

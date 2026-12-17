@@ -1,0 +1,21 @@
+
+LFM3-VL-2B-GGUF:Q4_K_M compact: right 11/18, parsed 18, nothing rejected 18, median 7.0 s, prompt 4610 chars
+   - Start the wormhole loop. :: [] rej=[] 
+   - Bring the camera right up close to :: [] rej=[] 
+   - Swap the kene loop for tide pools. :: [] rej=[] 
+   - Make the statue layer blend with s :: [] rej=[] 
+   - Fade the rings out completely. :: [] rej=[] 
+   - Stop the statue. :: [] rej=[] 
+   - Have the camera circle the statue  :: [] rej=[] 
+
+LFM3-1.7B-GGUF:Q4_K_M compact: right 8/18, parsed 17, nothing rejected 17, median 10.0 s, prompt 4610 chars
+   - Set the tempo to 100. :: [{"cmd": "bpm", "value": 120.0}] rej=[] 
+   - Bring the camera right up close to :: [] rej=[] no answer in the expected JSON form was found
+   - Make the statue pulse with the kic :: [{"cmd": "driver_add", "path": "layer/0/opacity", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, "dep rej=[] 
+   - Swap the kene loop for tide pools. :: [{"cmd": "launch_cell", "deck": 0, "layer": 1, "column": 0}, {"cmd": "cue_column", "deck": 0, "column": 0}] rej=[] 
+   - Put a mirror effect on the rings. :: [{"cmd": "fx_add", "target": "layer/3", "type": "kaleidoscope"}] rej=[] 
+   - Make the statue layer blend with s :: [{"cmd": "layer_set", "layer": 0, "blend": "add"}] rej=[] 
+   - Fade the rings out completely. :: [{"cmd": "set", "path": "clip/0/3/0/gen/count", "value": 0.0}, {"cmd": "set", "path": "clip/0/3/0/gen/width",  rej=[] 
+   - Stop the statue. :: [{"cmd": "stop_layer", "layer": 0}] rej=[] 
+   - Have the camera circle the statue  :: [{"cmd": "set", "path": "clip/0/1/0/gen/orbit", "value": 0.3}] rej=[] 
+   - Make the statue twice as big. :: [] rej=[] 

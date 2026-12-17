@@ -5,6 +5,10 @@ graphics card, a projector on a second display output, and some music playing on
 
 Something not working? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
+Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline), [generators](#22-generators),
+[dials](#23-dials-macros), [clip autopilot](#24-clip-autopilot), [keyboard shortcuts](#25-keyboard-shortcuts), [the session log](#26-the-session-log),
+[updating](#27-update-to-a-new-version) and [macOS and Linux](#28-macos-and-linux).
+
 ## 1. Install
 
 You need:
@@ -27,6 +31,23 @@ python -m venv .venv
 `entheoloom doctor` checks Python, every package, ffmpeg with Hap, OpenGL, the loop library, the drum weights and sound
 capture. It says what to do about anything missing. Optional parts (MIDI, Spout, cameras) only switch their feature off
 when they are missing.
+
+**Optional: a local model for the co-pilot.** The co-pilot (step 18) can let a small AI model that runs on this
+computer pick among its ideas, with nothing sent anywhere. Stage works without it. To set it up:
+
+1. Install [Ollama](https://ollama.com/download), the free program that runs the model. EntheoLoom never installs it
+   for you.
+2. Run `.\entheoloom model`.
+
+It checks that Ollama is running and that this computer has the disk space and free memory, says what it is about to
+fetch, and then downloads it with `ollama pull`: the model **LFM3-VL 2B** by Liquid AI
+(`hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`), about 1.3 GB, from
+[Hugging Face](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF). The model comes under the **LFM Open License v1.0**:
+free to use, change and share, also commercially, unless you or your organisation has a yearly revenue of 10 million
+US dollars or more, in which case commercial use is not licensed. That is a summary;
+[read the licence](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE) before you rely on it. Run the
+command again and it downloads nothing. `--check` only says whether the model is there, `--model NAME` fetches another
+Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom repository holds no model files.
 
 ## 2. Get some loops
 
@@ -183,6 +204,11 @@ Up to four sources per control. The sound meters in the middle bar (Level, Low, 
 kick, snare and hat) show what Stage hears. **Tap the meters** to choose the sound input: "What this laptop is playing"
 (loopback) or a microphone or line input.
 
+**Music that is not playing from this laptop** (a DJ's sound system, a band, a renegade wall at a festival): tap the
+meters and pick a microphone, or a line input fed from the mixer. A line feed is far cleaner than a microphone. With a
+microphone, put it where the music is louder than the crowd. Stage remembers the choice, so switch back to "What this
+laptop is playing" at home. A recording made this way records what the microphone hears, voices included.
+
 ### A voice in the music
 
 A Sound band or Breath source can listen to **Voice (singing or speech)** instead of a band: it rises while someone
@@ -242,7 +268,12 @@ Senses) that needs a pose model file; Setup says where to put it.
 - **RESYNC** (or R) makes this moment beat 1 of the phrase, without changing the tempo.
 - **−** and **+** nudge the beat earlier or later while you hold them. **½** and **2×** halve or double the tempo.
 - **MIDI clock**: if a controller or DJ software sends MIDI clock, Stage follows it. Turn this off with **Follow MIDI
-  clock** in the MIDI settings.
+  clock** in the MIDI settings. While a MIDI clock is driving the beat, TAP does not change the tempo.
+- **Pause** (the button next to TAP) holds the beat. Clips that follow the tempo and waiting launches wait, while free
+  clips keep running. Press it again to carry on from the same beat.
+  While a MIDI clock is driving the beat, Pause does not hold it.
+- **Ableton Link**: Stage does not join a Link session yet. There is code for it, but nothing in the program switches
+  it on. To follow other software, send Stage MIDI clock, or tap along.
 
 Loops are locked to the beat, so an 8-beat loop stays 8 beats long at any tempo.
 
@@ -276,23 +307,62 @@ case letters, digits, `-` and `_`.
    for any clip. The model is drawn on a transparent background, so the layers below show around it.
 3. Select the cell. The Clip panel shows **3D MODEL · NAME** and its controls:
    - **Motion:** speed (turns per 4 beats, negative turns the other way), tilt, wobble (a rock on the beat), size.
+     To face the object by hand: **turn** sets the heading about its upright axis (-1 to 1 is half a turn each way,
+     and it adds to the spin: with speed 0 it holds it there), **tilt** leans it towards you and **roll** banks it
+     like a plane (clockwise, half a turn each way). Heading comes first, then tilt, then roll, so tilt and roll
+     always mean "towards me" and "round the view" whichever way it faces. In a fly-through turn does nothing.
    - **Drawing:** fill (lit surface), edges (glowing outlines of edges and creases), width, rim, hue, saturation,
-     rainbow (colour by the way each face points), own colors (the file's material colours).
+     rainbow (colour by the way each face points), own colors (the file's material colours, and its own photo
+     texture when it has one, as museum 3D scans do: only a base colour picture inside the `.glb` is shown, a skin
+     replaces it).
    - **Looks:** explode (faces fly apart and come back: drive it with the bass), shrink (gaps between faces), twist,
      ripple (a bulge travelling up the model), copies and spread (a ring of copies: a mandala; spread 0 gives a
      star), xray (see-through), echo (shells flying outward, one per beat), glow (bloom on lines and rim),
      iridescence (oil-on-water colours), scan (depth bands moving toward you).
    - **Skin:** skin (how much the skin covers the colour), mapping (0 box, 1 sphere, 2 cylinder, 3 the file's own
-     texture layout), skin scale (repeats), skin scroll (slides it along).
+     texture layout), skin scale (repeats), skin scroll (slides it along), skin gain (the skin's brightness, 1 as
+     it is), skin floor (the surface is never darker than this share of the model's own colour).
    - **Fly-through:** fly (the switch), fly speed (model lengths per 4 beats, negative flies backwards), axis (0 along
      Z, 1 along X, 2 up Y), lane x and lane y (where the camera is across the model), look x and look y (steer), roll,
      fov, fog (how far you see before it fades into the layer below) and gap (space between repeats).
+   - **Exploring inside a fly-through** (the last three controls): fly glide (the time the camera takes to follow lane,
+     look, roll, fov, reach, along and fly speed: 0 at once, 1 about three seconds, eased in and out, and it banks into
+     a sideways move, so a knob thrown over is a smooth turn), reach (how far lane x and lane y go: 1 stays in the
+     clear middle, up to 4 takes the camera out of it, into a side chamber or right up to a far wall; it stops just
+     short of anything solid and moves aside for what comes up as it flies, so it never goes through a wall) and along (moves the camera further along the model: with fly speed 0
+     you stop at a detail and place yourself by hand). To go into a detail: turn fly glide up to about 0.7, slow fly
+     speed down, turn look x towards the side, then push lane x over with reach above 1. The preset buttons **Fly: along
+     the left wall**, **Fly: along the right wall**, **Fly: low over the floor**, **Fly: into the left side**, **Fly:
+     into the right side** and **Fly: back to the middle** do those moves in one tap.
+   - **Close flight** (the last seven controls; the model stays an object and the camera comes to it): close (brings
+     the camera from its usual place down to just above the surface), aim x and aim y (the spot it flies to and looks
+     at, across and up the model: a face, a crown), graze (lays the view over so you look along the surface instead
+     of straight down at it), glide (how long the camera takes to follow those four and orbit: 0 at once, 1 about three
+     seconds; it eases in and out and banks into sideways moves, so a knob thrown over or a preset is a smooth flight,
+     never a jump) and cruise (flies on by itself: the model pitches under the camera, once round in 32 beats at 1,
+     negative backwards; back at 0 the model comes upright again) and orbit (carries the camera round the spot it is
+     aimed at, half a turn each way, so you circle a hand or a face rather than the model's middle; put a saw LFO
+     on it with **Sound** to keep circling). One tap does it: the preset buttons **Fly low over
+     it**, **Orbit close** and **Skim round and over** glide the camera down into a flight, and **Fly back out**
+     brings it home. With speed the model also turns under you. The camera follows the ground and does not go inside the model's resting shape (explode, ripple, twist, copies and spread move the surface and can
+     reach the camera, so keep them off while you are close).
+
+   An AI agent or the Assistant can fly it too ([flying round 3D models](AGENTS.md#flying-round-3d-models)); a clip
+   that does is in [the demo clips](DEMO_CLIPS.md#4-flying-over-the-gwaneum).
 
    Every control can follow the sound like any other (step 9). **Randomize look** picks a new motion, colour and
    glow, but never breaks the model apart and never changes the skin.
 4. **Skin it.** In the Clip panel's **Skin** row, drag a loop from the Library onto the row, or tap a loop in the
    Library and press **Use the tapped loop**. The loop plays on the model's surface, one loop per its own length in
    beats. **Clear** takes it off. Like any clip setting, a skin on a playing clip waits in NEXT until GO.
+
+   **When a skin leaves the model too dark** (a loop of thin lines on black, or any dark loop on the walls of a
+   fly-through, where you are inside and little light reaches): turn **skin floor** up first (0.5 keeps the shapes
+   in half their own colour wherever the loop is black), then **skin gain** (2 doubles the loop's brightness),
+   then **edges** and **glow** for lit outlines. In a fly-through, less **fog** shows more of what is ahead, and
+   **skin** under 1 lets the model's colours through everywhere. A busy bright loop that washes the shapes out
+   wants the opposite: **skin** down to 0.6, **edges** up. **mapping** 0 (box) suits flat walls and stairs; 2
+   (cylinder) suits round tunnels and caves, and stretches on flat faces seen end on.
 
 5. **Fly through it.** A model made as a tileable segment (a street, a tunnel, a shaft whose two ends match) can be
    flown through. Run `python tools/make_demo_models.py library/models` to write three: `city_street`, `tunnel_ribs`
@@ -308,6 +378,225 @@ Save the file again under the same name and the new shape shows within two secon
 Files must be self-contained `.glb` (not `.gltf` with separate files), without Draco or meshopt compression, at most
 2 million triangles and 256 MB. Simple models cost well under a millisecond a frame; many copies, echo and glow on a
 detailed model cost the most. If a model does not show, see [Troubleshooting](TROUBLESHOOTING.md#a-3d-model-does-not-show).
+
+**Scenes: several models in one space.** A model cell can hold up to three more models. They share one depth, so
+they cross in front of, behind and through each other.
+
+1. Select the model's cell. The Clip panel has a **Scene** row.
+2. Drag a model from the 3D models list onto that row, or tap one in the list and press **Add the tapped model**.
+   The **x** on a name takes it out, and **Clear** takes them all out. Like a skin, a change on a playing clip
+   waits in NEXT until GO.
+3. Pick a ready-made look: **Drift through**, **Phase in turn**, **Crossing light**, **Ghosts**, **Kick scatter**,
+   **Sometimes bump** or **Bumper cars**.
+
+| Control | What it does |
+|---|---|
+| scene bounce | the share of meetings that bounce. 0 (the default) always passes through, 1 always bounces |
+| scene drift | how fast they wander |
+| scene kick | how hard each kick drum pushes them |
+| scene phase | the models dissolve and come back in turn (0 is off) |
+| scene glow | a line of light where two surfaces cross (0 is off) |
+
+They follow the sound like any other control. A smaller **size** gives them more room, so they overlap less. A cell
+with no extra models plays as before. Scenes cost more graphics time than one model, so watch the frame rate.
+
+**Making models: shape-forge.** The [`shape-forge`](../shape-forge/README.md) folder is a separate workspace for
+making models, not part of the show. It needs Node.js (`npm ci` in that folder installs Sculta) and Python with
+numpy, pytest and Pillow.
+
+- `python -m shape_forge.build --install ../library` builds every scene in `shape-forge/scenes` with Sculta,
+  checks it (a fly segment must be exactly one repeat long, with matching ends and a clear path for the camera)
+  and copies it into the library's `models` folder.
+- **Museum scans:** `python -m shape_forge.smithsonian search life mask` lists 3D scans from the Smithsonian's
+  Open Access collection that are CC0 (free to use, change and show). `fetch 3d_package:ID --name NAME --install
+  ../library` downloads one, with a note of where it came from. Searching wants a free api.data.gov key in
+  `SI_API_KEY`; without one only a few searches an hour are allowed.
+- A Sculta scene can start from a scan (`load("scans/NAME.glb") | remesh(...)`) and change it: twist it, cut it,
+  ring it with copies. `scenes/lincoln_mandala.sculta` is an example.
+- The agent skill `shape-forge/skills/entheoloom-shapes/SKILL.md` teaches Claude Code or Hermes the whole workflow:
+  copy it into the agent's skills folder, and add Sculta's MCP server (`node shape-forge/node_modules/sculta-3d/bin/sculta-mcp.mjs`).
+
+**Onto the real object.** If the model is a model of a real thing in the room (a box, a cast, a print), Stage can
+draw it from where the projector stands, so its picture lands on the thing itself. The switch is **Stand at the
+projector** in the Clip panel; it needs the object calibrated first. See [Mapping a 3D object](MAPPING_AN_OBJECT.md).
+This has been tested against a simulated projector only.
+
+### Fly a 3D model by hand
+
+You can fly the 3D model that is playing with the keyboard, or with two pads on the screen. Press **V**, or the
+**FLY** button in the corner of the OUTPUT monitor. The button turns orange and says what the keys move:
+**FLY: CAMERA** or **FLY: MODEL**. Press **V** again to switch it off.
+
+| Key (while FLY is on) | Camera, in a fly-through | Camera, round a single model | Model |
+|---|---|---|---|
+| W / S | forward / back along the route | in close / back out | larger / smaller |
+| A / D | left / right | round it, left / right | turn left / right |
+| Q / E | down / up | aim lower / higher | roll |
+| Left / Right arrow, or J / L | look left / right | aim left / right | turn left / right |
+| Up / Down arrow, or I / K | look up / down | look along the surface, more / less | tilt |
+| Shift (hold) | twice as fast | | |
+| Z (hold) | a third of the speed, for fine moves (Ctrl also works in the output window) | | |
+| Space | stop where it is | | |
+| R | put back what you moved | | |
+| C | switch between camera and model | | |
+| V | FLY off | | |
+
+- **It moves smoothly.** A key does not jump the picture: the speed builds up, and when you let go it coasts to rest
+  in about a second. It is the same at any frame rate. Close up it turns slower, so a face that fills the picture does
+  not whip round. The fastest turn (a model, with Shift) is 72 degrees a second.
+- **Which model.** The one that is playing; with several, the one on the highest layer. With none playing the keys do
+  nothing. A model with **Fly** on is flown through; any other model is flown round.
+- **The pads.** Press the **FLY** button for the same controls on the screen: drag in **Move** or **Look** (further
+  from the middle is faster, let go and it rests), hold **Up** or **Down**, choose **Slow**, **Normal** or **Fast**,
+  and press **Stop**, **Put back**, **Camera** or **Model**.
+- **Space and R change meaning while FLY is on.** They are Stop and Put back, not GO and Resync. Use the GO button
+  (or Enter in the output window) to launch while you fly; T, B, F, H and the number keys work as always. Switch FLY
+  off and Space is GO again. Keys do nothing while you type in a text field.
+- **With the Full show.** Flying by hand does not pause the Full show. While you fly, its camera leaves that model
+  alone and it does not replace that model's clip; the other layers change scenes as usual. After you stop touching
+  the keys for the time in **Full show waits** (8 seconds unless you change it; 4 seconds to 1 minute), its camera
+  carries on from where you left it.
+- **What it changes.** The same controls you see in the clip panel (Close, Orbit, Aim, Turn, Size and so on), so
+  what you flew stays, can be undone, and is saved with the show. **Put back** returns them to where they were before
+  you moved them.
+- **On the projector.** The FLY sign shows only in the panel. Tick **Show the FLY sign on the output** to also draw it
+  in the corner of the output window. It is never in a recording.
+- **If the panel or window goes away while a key is down** (the connection drops, you switch to another program),
+  the keys are let go for you within a second and a half and the flight coasts to rest.
+- **Fast close-ups can flicker.** Flying is gentle at normal speed. Holding Shift with several keys at once on a
+  close-up can sweep bright bands across the whole picture; leave the flash limiter on (see
+  [Performing safely](#20-performing-safely)).
+- **Stage now guards this for you.** While you fly, the flash limiter is on whatever its switch says (Setup shows
+  "on while you fly a 3D model by hand"), and it goes back to your switch a few seconds after your last move. Close
+  to a surface, Shift adds less and less, and with the camera pushed right into a corner it creeps.
+- **Put back remembers one model.** If another model becomes the one you fly (the scene changes, or you launch one
+  on a higher layer), **Put back** forgets the first: it then puts back only what you moved on the new one. Undo
+  still takes the earlier flight back.
+- **With a menu open** (Load, a clip's menu), W A S D and the arrows belong to the menu; Space and R still stop and
+  put back. In the FLY panel all the keys fly.
+- There is no gamepad support in Stage yet, so there is no stick mapping.
+
+### 3D morphs: one model becoming another
+
+A 3D model can re-form into another one. This is not a fade between two pictures: the first form bends and stretches,
+holes open and close, and it sets again as the next form. There are three ways to use it.
+
+**Perception morphs.** Four more kinds sit after them in the transition list: **3D hollow flip**, **3D flatten**,
+**3D pivot**, **3D nested**. They do not blend the two shapes; they change how the picture is read (its depth turned
+inside out, a sheet of contour lines, one solid with two outlines, a model made of small copies of the next). Set 8
+beats or more so each can be read. On a cell with a Morph row, the presets **Morph: hollow flip / flatten / pivot /
+nested** (or `morph_mode` 4 to 7) hold or drive them by hand, LFO or sound like the others: `morph_flow` is how far
+the view sways, `morph_lines` the contour lines, `morph_wave` and `morph_shiver` the bass waves and the fine tremble.
+With `copies` at 4 or 6 the picture is a mirrored ring that changes as one.
+
+**Smoke and mercury.** **3D smoke** and **3D mercury** are in the same list (presets **Morph: smoke**, **Morph:
+mercury**). Smoke comes apart into drifting matter that the air draws into the next form; mercury is liquid metal with
+necks and drops. Turn **morph_fluid** up for more of either, **morph_chrome** up for a mirror finish on mercury (or on
+re-form, melt, unfold, evert).
+
+**1. As a transition.** Put two models in two cells of the same layer. Open the layer's settings and set its
+transition to **3D morph** (or **3D melt**, **3D unfold**, **3D evert**), 4 to 8 beats. Now cue the second model and
+press GO: the first re-forms into it. A clip can have its own transition too (Clip panel, Launch options), and GO in
+the middle bar can take one for a single launch. If one of the two clips is not a 3D model, these transitions are a
+plain fade of the same length.
+
+**2. As a chain you play.** Tap a model in the 3D models list, then in the Clip panel of a model cell press
+**Add the tapped model** in the **Morph** row (or drag the model onto the row). Add up to four. The clip now travels
+through them in order and back to its own form:
+
+| Control | What it does |
+|---|---|
+| morph | where along the chain the form is: 0 its own model, then each model in turn, 1 its own again. Turn it by hand, or put an LFO or the sound on it |
+| morph speed | travels by itself, forms per 4 beats |
+| morph mode | 0 re-form (every contour bends across), 1 melt (it sags and flows from the top down, then sets), 2 unfold (the change opens round the upright axis), 3 evert (the middle opens toward you and the next form grows inside) |
+| morph snap | the timing: 0 is even; higher holds each form, rushes through the change, runs a little past and locks |
+| morph flow | how liquid it is on the way |
+| morph lines | glowing lines over the surface where it is changing (raise **glow** to make them bloom) |
+| morph color | how far the colour drifts, like oil on water, during a change |
+| morph dive | how far the view moves in during a change |
+| morph wave | slow large waves, as strong as the bass |
+| morph shiver | a fine tremble of the surface, as strong as the highs |
+
+The row of presets has five ready-made ones: **Morph: re-form**, **melt**, **unfold**, **evert** and **hold**.
+
+**3. In the Full show.** See [section 19](#19-full-show).
+
+Things to know:
+
+- **The skin works.** A loop in the Skin row wraps the changing form, with the same **skin** amount, **skin scale**
+  and **skin scroll**. A form has no texture coordinates of its own, so mapping 3 uses the box mapping.
+- **Copies** make a symmetric form: every copy is the mirror of its neighbour and all of them change together.
+- **Colours, edges, rim, glow, iridescence and scan** all apply. **Own colors** shows each model's own colours (a
+  museum scan's photo colours, softer than on the model itself) and blends them as the form changes.
+- **Not during a morph:** explode, shrink, twist, ripple, x-ray, echo, the fly-through and a Scene. A cell that has
+  both a Scene and a Morph chain shows the morph.
+- **The first time** a model takes part, Stage works out its shape as a block of distances. That takes 1 to 5 seconds
+  per model in the background, and the result is kept in a `.morph-cache` folder beside the models. Until it is ready
+  the plain model is shown. Stage prepares the models of a layer in advance when the layer's transition is a 3D
+  morph, and a cued model while it waits in PREVIEW.
+- **Open scans** (a relief with no back, a bowl, a sheet) become a thin shell, about a fiftieth of the model's size
+  thick, so they still morph. Very fine detail (thin fingers, lettering) is smoothed: the block is 96 steps each way.
+- **A transition swaps the picture twice**: from the model's triangles to the changing form at the start and back at
+  the end. With fine or photo-textured models you can see a small softening at those two moments. A chain does not
+  have this: it is always drawn as a form.
+- **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
+  waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
+  limiter as for everything else in Stage; leave it on.
+- **A morph does not sit on a mapped object.** A model with **Projector** on and a calibrated pose is drawn in the
+  plain view while it morphs (any kind): the morph uses the clip's own camera, not the projector's. On a mapped
+  object use a fade.
+
+
+### Anchors: make faces meet eye to eye
+
+When one face becomes another, it looks best if the eyes turn into the eyes and the mouth into the mouth. For that a
+model can carry three **anchors**: the two eyes and the mouth. If both models of a morph have them, Stage turns,
+sizes and moves the new model so the three points lie on the old model's for the whole change, and lets it settle
+into its own pose by the end. Without anchors a morph works as before: each model in its own pose.
+
+**Nothing is placed unless you ask.** An agent can find the anchors for you, but it uses your Claude Code sign-in
+and its credits and runs the `claude` command line, so Stage never starts it by surprise. You ask in one of two ways:
+
+- **One model:** in the model's Anchors sheet press **Place anchors with an agent**. Stage draws the model, asks the
+  agent where the eyes and the mouth are, checks the answer and saves it, in the background. One model takes 20 to
+  80 seconds and two to five calls.
+- **Every model you put in a Morph row, for this run:** start Stage with `--anchor-agent on`. Models that join a
+  morph chain without anchors are then placed in the background.
+
+Stage counts every placing with the agent, yours and an AI helper's alike, and stops at 15 per run. The sheet shows
+the count ("Placings with the agent this run: 3 of 15"). At the limit the button is greyed and **Allow 15 more agent
+placings** appears; press it, then **Yes, spend the credits: allow 15 more**. Only you can do that.
+
+The agent sees one picture of the model and nothing else: not your library, not your files, not the model's name.
+
+If `claude` is not installed the button looks at the shape alone, which is often wrong.
+
+**Check them, place them with the agent, or place them yourself:**
+
+1. Select the 3D model clip. On its **Morph** row press **Anchors**.
+2. The sheet shows the model. **Front, Right, Back, Left, Top, Bottom** turn it.
+3. It says how the anchors were placed and how sure the agent was. If the numbered marks sit on the eyes and the
+   mouth, press **Done**.
+4. To place them: press **1 Eye on the picture's left** and click that eye in the picture, then **2** and the other
+   eye, then **3** and the mouth. On a skull use the two eye sockets and the front teeth or the nose opening.
+5. Press **Save**.
+
+- **Place anchors with an agent** asks the agent for this model (again, if it has anchors). **From the shape** uses
+  the shape alone and asks nobody.
+- **Remove anchors** takes them away. The file that was there is kept beside the model as
+  `<name>.anchors.json.bak`, so one step back is never lost.
+- If the sheet says **The two eyes look swapped**, the first point is not on the picture's left eye. Place the three
+  again in order. (Swapped eyes turn the face round in a morph.)
+- An AI helper cannot change or remove anchors you placed by hand.
+- For something that is not a face choose **Something else** and mark three points A, B, C; mark the matching three
+  on the other model. Two models line up only when both are marked the same way.
+- **Morph anchor** in the clip's controls switches the lining up off (0) or on (1) for that clip.
+- To place a whole library at once: `python -m stage.anchor_agent --models <library>/models` (it asks before more
+  than 15 models).
+
+What to expect: the agent placed 8 of the 10 models of our face set correctly; for the other two (two sculpted
+animal heads) it was wrong or unsure, once while saying it was sure. So look at the marks of a new model once. A
+whole figure with a small face against a large head only half lines up: the faces meet in place and angle, not in size.
 
 ## 12. BLACKOUT, FREEZE and Master
 
@@ -361,6 +650,8 @@ Plug in a controller. It shows up within a few seconds. Press **MIDI** in the mi
 - **Learn MIDI**: right-click a slider, or right-click (or hold) a button such as GO, CANCEL or TAP, and choose **Learn
   MIDI**. Then move a knob or press a pad. The **MIDI** button in a control's Sound sheet does the same.
 
+Learn works on a clip's generator and 3D model controls too.
+
 MIDI needs the `mido` and `python-rtmidi` packages (in `requirements.txt`). `--no-midi` starts Stage without it.
 
 ## 16. Projection mapping
@@ -369,8 +660,59 @@ Press **MAPPING** above the grid (or the M key). Press **+ Quad** to add a surfa
 wall, screen or object. Everything outside the surfaces is black. With no surfaces, the picture goes to the projector
 as it is. Test pictures and calibration aids show on the projector only.
 
-**Setup** (under the GO row) adds output windows for a second or third projector, and has **Two projectors side by
-side** for one wide picture with a blended overlap.
+![The mapping view with two surfaces](img/walkthrough_mapping.jpg)
+
+Mapping belongs to the room, not to the show. It is saved by itself, apart from your shows, so loading another show
+keeps the surfaces where they are. The top of the view says **Saved** or **Saving...**, and says so if it could not
+save.
+
+**Add and remove surfaces** with the buttons above the picture:
+
+- **+ Quad**: a surface with four corners.
+- **+ Polygon**: a surface cut to a shape with 3 to 8 points that you can drag. **+ Point** and **- Point** (in the
+  side card) add and remove points.
+- **Duplicate** copies the selected surface. **Remove** takes it away (tap twice). **Clear all** asks first and takes
+  every surface away.
+
+**Line them up.** Drag a corner onto the real corner, or drag inside a surface to move the whole thing. For fine work,
+pick a corner and use the arrow keys: one pixel at a time, ten with Shift. **Undo mapping** and **Redo mapping** (or
+Ctrl+Z and Ctrl+Y while this view is open) work on the mapping only, not on your show.
+
+**The Surfaces list** selects a surface and switches it **ON** or **OFF**. Surfaces lower in the list are drawn on
+top: **Draw earlier** and **Draw later** change the order.
+
+**The selected surface** has these settings:
+
+| Setting | What it does |
+|---|---|
+| Name | The name on the list and on the outlines. |
+| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. |
+| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
+| Shape | **Four corners** or **Polygon**. |
+| Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
+| Soft edge | Fades the picture out over up to 200 pixels at the edge. |
+| Rotate | Turns the surface to an exact angle. |
+| Square it up, Level it | Makes it the nearest rectangle. **Level it** also takes the tilt out. |
+| Full frame | Puts the surface back to the whole projector picture (tap twice). |
+
+**Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
+each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
+surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
+show in PREVIEW or in a recording, and are not saved.
+
+**Edge blend**, for two projectors whose pictures overlap: for each edge set **Width px** (use the same width on the
+two facing edges), **Gamma** (2.2 suits most projectors) and **Black lift** (match it with the Black level picture).
+
+**More than one projector.** **Setup** (under the GO row) adds output windows for a second or third projector. For
+each one you can set a name, the display it goes to, full screen or a window, and a size. **Two projectors side by
+side** has **Span the picture**, which spreads one wide picture over two or three projectors with a blended overlap.
+Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
+the main output only. It has no control for picking another output.
+
+**An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
+you tap points on the model and walk a crosshair onto the same points of the object. Six points are the least, ten
+are better. The steps, the numbers to look for and what to do when it goes wrong are in
+[Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
 
 ## 17. Recording
 
@@ -382,6 +724,9 @@ When you stop, Stage joins the picture and the sound into one file. For a long r
 half a minute for 20 minutes of video on the test laptop). You can close Stage meanwhile: the file is finished in
 the background. Do not end the process by force from Task Manager while it saves. The Full show keeps playing when
 a recording starts or stops.
+
+A recording of a fixed length that stops by itself, with a credits file beside it, is made from the Theme show sheet
+(section 19, "A show on a theme").
 
 ## 18. Play with a co-pilot
 
@@ -398,7 +743,7 @@ never onto the audience's screen, and never over a cue you made yourself.
 7. Or just keep playing: the idea goes away by itself when it expires, and a new one comes before the next phrase.
 
 If you cue something yourself, your cue stays: the co-pilot's idea shows as grey words only ("your cue stays") and
-waits until your cue is gone. If you change its cue, the cue is yours and the co-pilot leaves it alone. Let several
+waits until your cue is gone. If you change its cue, the cue is yours and the co-pilot leaves it alone. Let
 three ideas go in a row and it proposes half as often (up to every 32 bars); take one and it goes back to your
 setting. The popover counts what you took and what you let go. While the Full show plays, the co-pilot waits
 ("waiting: the Full show is playing").
@@ -409,6 +754,70 @@ The co-pilot's keys, in the panel: **Space** takes the idea (GO), **N** asks for
 the pilot proposes. Both need the Assistant switched on (browser, Assistant tab). Without it the co-pilot uses its
 own ideas and says so. With AI or Both, each request sends the sound energy, the tags of what plays and the names of
 the looks to choose from to the AI service. MIDI: learn the actions `copilot_skip` and `copilot_next` to a pad.
+
+**From: Local model** lets a small model on this computer pick among the pilot's best ideas (up to four). Nothing
+leaves the computer. Set it up once with `.\entheoloom model` (step 1). It is off until you choose it.
+
+- **What it can do.** Only choose one of the ideas the pilot already made, and those only ever go to PREVIEW. It is
+  never offered GO, a launch, a stop, the Full show or co-pilot switches, the tempo, BLACKOUT, FREEZE or Master, so
+  nothing it answers can do any of those. When it is asked, and whether an idea is shown at all, is decided by Stage's
+  own rules (the phrase, your own cue, the Full show), not by the model. You still press GO.
+- **It stays out of the show's way.** It runs on the processor, never the graphics card, on at most four threads, at
+  below normal priority, and only when at least 4 GB of memory stays free. It answers on its own thread, so the picture
+  never waits for it. On battery it is asked for every other idea only.
+- **It stands aside.** When the frame rate drops below nine tenths of what this run has held, or the sound input was
+  dropped, three seconds in a row, it stops being asked for 30 seconds (longer each time, up to 10 minutes). The
+  popover says **Local model: standing aside for N s: the frame rate dropped** and the pilot proposes meanwhile.
+- **When it is missing** the popover says **Local model: not on this computer. run: entheoloom model** (or that
+  Ollama is not running), and the pilot proposes. Stage never downloads a model by itself.
+- **Let it look at the output** (off unless you tick it): for one idea in four it is shown one small still of the
+  OUTPUT and says how busy the picture is and whether it has a clear subject; how bright it is gets measured, not
+  guessed. Never a camera picture, and no still at all while a camera is open. A look takes several seconds.
+- **What to expect.** A pick among the co-pilot's four ideas took 2 to 4 seconds on a laptop processor here (longer
+  lists took 5 to 7, and the first pick waits a few seconds more while the model loads), so the idea appears a little
+  after the bar line. See "How well the local model does" below for what was measured, and what was not.
+- **The Assistant can use it too.** In the browser's **Assistant** tab the **Tool** list shows **Local model** once
+  the model is installed. Nothing is sent anywhere with that tool. It is slower and weaker than the other tools (see
+  below), and its commands go through the same checks, limits and PREVIEW rules as theirs.
+
+### How well the local model does
+
+Measured on one laptop (16 processor threads, the model on 4 of them, no graphics card), in December 2026. These are
+small tests on shows we made up. They say whether the model does what it is asked, not whether it has taste. The
+scripts are in `tools/eval/`; the raw results, one file for each number below, are in
+[docs/research/local_model_eval](research/local_model_eval/README.md).
+
+- **Picking from a list** (what the co-pilot uses it for). Ten plain requests, a list of 23 possible moves, each
+  request asked in three different orders of the list: LFM3-VL 2B picked the right move 30 times in 30, LFM3 1.7B 27,
+  LFM2.5 2.6B 22. The median pick took 6.7, 8.0 and 5.6 seconds. A wider test, 31 requests from a list of 31 moves in two orders: LFM3-VL 2B
+  56 in 62, median 5.2 seconds (layers 8 of 8, effects 8 of 8, sound reactions 6 of 6, 3D looks 6 of 6, tempo 4 of 4,
+  generators, selections and transitions 2 of 2 each, launches 7 of 8, 3D flight 7 of 8, pilots 3 of 4, sweeps 1 of 2).
+- **It has no restraint.** Asked "that's perfect, don't touch anything" it chose "press GO on what is cued" both times
+  (0 in 2), and twice mixed up GO with starting the auto-pilot. This is why the co-pilot never lets it decide whether
+  to act and never shows it GO, a launch, a stop, a pilot switch, the tempo or a safety control: it only chooses among
+  ideas that go to PREVIEW.
+- **Matching the energy.** Asked for the idea whose energy is closest to the music's, it picked the closest of four
+  11 times in 16 (7 in 16 when asked which idea "fits the music best"), in 2 to 4 seconds. The pilot's own choice already uses the energy, so expect the local model to pick differently from
+  the pilot now and then, not better.
+- **Writing commands itself** (the Assistant's tool **Local model**). With a short manual of commands the small
+  models could not do it (LFM3 1.7B 1 right in 10, LFM2.5 2.6B 3 in 10; Claude Haiku with the full manual 9 in 10). When Stage writes out only the commands that apply
+  to the show as it is, with its real layer numbers, and three worked examples, LFM3 1.7B and LFM3-VL 2B got 9 in 11
+  on the requests that text was first written around. On requests written afterwards, on two made-up shows:
+  LFM3-VL 2B 12 in 18 and 12 in 16, LFM3 1.7B 12 in 18 and 12 in 16, at 7 to 15 seconds an answer. So about two
+  requests in three come out right, and a wrong one is usually "nothing happened" or the wrong control, never a
+  command outside the list. Those numbers are from before the next point: the model could still launch, stop and
+  change the tempo.
+- **It only prepares NEXT.** Whatever you aim the request at, the Local model tool works in **NEXT**: it cues a clip
+  or a column and edits what is cued, and a launch, a stop or a tempo change in its answer is refused, in Suggest
+  mode too. Look at PREVIEW and press GO yourself. Kept to that, LFM3-VL 2B got 9 of 18 and 9 of 16 of the same
+  requests: two in each set (a tempo change, a stop) cannot be done in NEXT at all, and twice it cued the clip that
+  was asked for where the test expected a launch. So expect about half of what you ask to come out as you meant.
+- **It stands aside and it stops.** While the show is struggling (the same rule as for the co-pilot) the tool answers
+  "the local model is standing aside" and does not run. **Stop** ends its work at once.
+- **The Assistant with the Local model tool** only knows the everyday moves on what is in the show now: opacity,
+  blend, effects on and off, cueing a clip or a column, a 3D model's camera and size, a pulse on the drum, a slow
+  sweep. For anything else (tempo, starting and stopping clips at once, the timeline, new layers, clips from the
+  library, questions about the panel) choose Claude Code or Antigravity as the tool.
 
 ## 19. Full show
 
@@ -451,6 +860,85 @@ always in force while Full show, the co-pilot or an AI agent is playing; for you
 
 While the Full show plays, the co-pilot (step 18) waits. Pause or stop the Full show to get its ideas again.
 
+### The Full show flies 3D models
+
+When a 3D model plays (see [3D models](#3d-models)), the Full show also moves its camera: in close, slowly round the
+spot it looks at, a drift to another spot, back out. The switch is **Fly 3D models** in the Full show popover. It is on
+unless you switch it off.
+
+- **Slow, on the phrase.** A new move starts every 8 bars (16 in Calm). The camera then moves one small step a beat
+  with **Glide** turned up, so it never jumps. Loud music brings it closer more often; quiet music and breaks pull it
+  back.
+- **Which controls.** Only the model's **Close**, **Aim** (left-right and up-down), **Orbit**, **Graze** and
+  **Glide**. It leaves the model alone while **Fly** (fly-through) is on.
+- **Your hand wins.** Touch any of those controls and the camera is yours: the Full show leaves that model alone for
+  16 bars and puts nothing back under your hand. The control you touched stays where you put it, in a saved show
+  too; the others go back to the clip's own values when the Full show stops or the clip ends, and a saved show always
+  holds the clip's own values for them. (Touching a control also pauses the Full show, as always.)
+- **Scenes change behind it.** For the first 32 bars a model plays, the Full show does not replace it: it changes the
+  scenes on the other layers, cell by cell, and the model flies on in front. After that the model's layer is the Full
+  show's again. To keep a model for a whole set, put it on a layer with **Ignore column** on, or give the Full show
+  only the other layers: it is then flown for as long as it plays and never replaced.
+- **When it stops.** Stop the Full show, switch **Fly 3D models** off, or let the model stop playing, and the clip gets
+  its own camera values back (Glide a few beats later, so the way home is smooth too). A saved show always holds the
+  clip's own values, never the flight.
+- The popover shows what the camera is doing (**Camera: in close: the music is loud**). With the co-pilot alone
+  (no Full show), a model is flown only after you pressed GO on a co-pilot idea that brought it on.
+
+### The Full show morphs 3D models
+
+When the Full show changes a layer from one 3D model to a different 3D model, the first re-forms into the second
+instead of fading: a melt or a re-form over 8 beats in Calm, a re-form, unfold or melt over 4 beats in Flow, an evert,
+re-form or unfold over 2 beats in Peak. A drop still cuts. Anything else on the other layers fades for the same
+length. The switch is **Morph 3D models into each other** in the Full show popover; it is on unless you switch it
+off. The clip autopilot needs no switch: it launches with the layer's (or the clip's) transition, so set that to a
+3D morph.
+
+The Full show may also pick the perception kinds. **3D pivot** and **3D nested** need time to be read, so it gives
+those two at least 8 beats, whatever the style.
+
+### A show on a theme
+
+Open the Full show popover and press **Theme show...**. Type a theme, for example **Human Evolution**, choose how
+many chapters and how long each lasts, and press **Make storyboard**. Nothing on the output changes yet.
+
+Stage looks through your library's tags and names and through your 3D models (their file names, and the title and
+tags in the `.json` file beside a model, if there is one) and makes a list of chapters: one 3D model in front and one
+clip behind for each. For some themes it knows the order of the story; for Human Evolution the ape skulls come
+first, then the human face, then the portrait. The line above the list says how many things are on the theme and
+how many are **fillers**: things that do not fit, used because nothing else was there. If most of it is fillers, tag
+some clips, or add words to a model's `.json` file (`"tags": ["skull", "ape"]`), and make the storyboard again.
+
+Change what you like: a chapter's title, its style (Calm, Flow, Peak), its length, the order (Up, Down), or remove
+it. Each chapter also has two lists, its 3D model and its clip: choose any model and any clip you have, whatever
+their tags say (the clip list holds the first 200 of your library by name). **Add a chapter** puts an empty one at
+the end; a chapter must show something before you can save. Press **Save changes**, then **Start**. Stage puts the chapters into empty columns of the grid (your own cells
+are left alone) and the Full show plays them in order. When a 3D model follows another one, the first re-forms into
+the second. **Previous**, **Next** and **Hold** steer it while it plays, Up and Down in the list change the order at
+once, and **Stop** ends the theme show (the Full show itself keeps playing: stop it with its own button). You can
+still fly a model by hand; a chapter change then leaves that model on until you let go.
+
+**Record a video**: set the length in seconds, type the music's credit line if there is music, and press **Record a
+video**. Stage fits the story to the length, plays it once from the start and records the output. The recording
+stops by itself. Beside the video (in `stage_state/recordings/`) there is a text file with the same name ending in
+`.credits.txt`: what was shown, each licence, and a plain sentence if something may not be used commercially. Keep
+it with the video. The credits are not written into the picture. Two things to know: play the show through once
+before you record (a 3D model is loaded the first time it is shown, which can hold the picture for a moment), and
+keep your hands off the controls during the take: touching them pauses the Full show as always, and the story then
+waits on the chapter it is at while the recording runs on.
+
+**Faces to the camera.** A 3D model that has anchors (its Anchors sheet: two eyes and the mouth) is shown still,
+face-on or a little to one side, and the camera stays near its front. A model without anchors turns round as
+usual, because Stage cannot know where its face is; the line under the storyboard says how many of those there are.
+
+The Assistant can make a storyboard for you and, when you ask for a theme show in your own words, start it. Use
+the words "theme show" ("start a theme show about oceans"): "start a story show about oceans" is refused, and so is
+anything that only mentions a theme ("make the theme darker"). It
+cannot record: **Record a video** is yours to press.
+
+If a local model is set up (section 18), the sheet also offers **Ask the local model**: it picks which of your
+library's own words fit the theme. It can pick nothing else, and when it picks nothing the rule is used.
+
 ## 20. Performing safely
 
 EntheoLoom can strobe and flash hard. The **flash limiter** holds back full-screen flashing above three flashes a
@@ -465,3 +953,256 @@ Two more safety nets:
 - **Keys in the output window** keep working if the browser tab dies (step 12).
 
 When you are done, close the output window or run `entheoloom stop`.
+
+## 21. The timeline
+
+The grid is for playing by hand. The timeline is for arranging a set ahead: which clip plays on which layer, on which
+bar. Press **TIMELINE** above the grid (or the G key). **GRID** (or G again) takes you back.
+
+![The timeline: clips on layer tracks, a marker, a hold section, a cue and an opacity lane](img/walkthrough_timeline.jpg)
+
+Each layer is a track, with bars and beats running from left to right. The timeline is saved with the show.
+
+**Put clips on it.** Drag a loop from the Library onto a track, or tap the loop and then tap the track. If that layer
+has no cell with this loop, Stage puts it in the first empty cell of the layer. Then:
+
+- Drag a block to move it, or drag an edge to make it longer or shorter.
+- **Delete** removes the selected blocks. **Ctrl+D** copies each one to right after itself. Shift-click picks several.
+- Where two blocks on one track overlap, the one that starts later takes over. When a block ends with nothing after
+  it, the layer stops.
+- **Cues** (the row under the ruler): click it and pick a column number to add a cue that launches that column on that
+  beat.
+
+**Play it.** **PLAY** starts from the playhead and **STOP** pauses there (the P key does both). The layers keep playing
+what they are playing. While stopped, click the ruler to move the playhead. You can still play the grid by hand: a
+clip you launch on a layer stays until that layer's next block.
+
+**Move around.** The wheel scrolls sideways over the ruler (or with Shift), **Ctrl** and the wheel zooms, and **+** and
+**-** do the same. **FOLLOW** keeps the playhead in view. **Snap** sets where edits land: Off, 1/4 beat, Beat or Bar.
+
+**Markers.** Double-click the ruler, type a name and press Enter. Click a marker to jump there (on the Launch on timing
+while the timeline plays, at once when it is stopped). Drag it to move it. Click it and press Delete to remove it.
+
+**Sections and loops.** Drag across the lower half of the ruler to pick a range. **LOOP** or **Loop this** repeats it,
+and LOOP again switches that off. **Make section** gives the range a name. A section with **HOLD** on repeats until you
+press **RELEASE**, which is handy when you do not know how long a part of the night will last. Double-click a section
+to rename it, change HOLD or remove it.
+
+**Record your moves.** Switch on **REC MOVES** and press PLAY. The clips you launch and the controls you move are
+written into the timeline. It does not record video: that is REC VIDEO (step 17).
+
+**Automation lanes** draw a curve for one control over time. Open a track with the small arrow on it, press **+ lane**
+and pick a control. Click the lane to add a point, drag a point to move it, and double-click or right-click it for
+**Hold**, **Linear**, **Smooth** or **Remove point**. The arrow beside **Cues** holds the lanes for the whole show. If
+you move a control that a lane drives while the timeline plays, your hand wins until you press **RELEASE** on the lane, the next block on that layer starts, or you press PLAY again.
+
+The timeline has its own undo: the **Undo** and **Redo** buttons in its bar, or Ctrl+Z and Ctrl+Y while it is showing.
+
+## 22. Generators
+
+Generators are pictures made live, with no file. They are at the top of the **Sources** tab in the browser. There are
+10 simple ones (colour, gradients, noise, tunnel lines, rings, grid, stripes, starfield, spectrum) and 8 3D and
+fractal scenes (Ascend Portal, Glass Torus, Hilbert Torus, Twirl Tunnel, Sacred Lotus, Hyper Cube, Plasma Nebula,
+Fractal Temple).
+
+Drag one onto a grid cell, or tap it and then tap a cell. The cell shows a **GEN** tag, and you cue it and press GO like
+any clip. Select the cell and the Clip panel shows its **GENERATOR** controls. Each has a **Sound** button (step 9).
+Every generator has **Randomize scene** and **Save preset** (which adds it to the Looks tab). The 8 scenes also have
+preset buttons.
+
+Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
+the OUTPUT monitor.
+
+## 23. Dials (macros)
+
+A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides
+them.
+
+1. On each control you want to move, press **Sound**, add a source of kind **Dial**, and choose which dial.
+2. Turn the dial. Every control that follows it moves.
+
+A dial does nothing until a control follows it. Point at a dial to see what it moves, type over its name to rename it,
+and double-tap it to put it back to 0. The names are remembered in this browser only, not in the show file. To put a
+dial on a hardware knob, right-click the dial and choose **Learn MIDI**.
+
+## 24. Clip autopilot
+
+The clip autopilot moves a layer along its own row of clips. It is a simpler thing than the Full show (step 19): it
+only does what you set on a layer or a clip.
+
+1. Select a layer. In the Layer panel open **LAUNCH OPTIONS** and set **Autopilot, this layer** to **Then: next clip**,
+   **previous clip**, **random clip** or **first clip**.
+2. Set **after** how many loops of the clip, or bars of music.
+3. Press **AUTO PILOT** in the middle bar. It is off at every start.
+
+A single clip can do something else: select it, open **PLAYBACK** in the Clip panel and set **Autopilot, this clip**
+(**Follow the layer**, **Hold this clip**, or its own next step). The next clip launches on its Launch on timing, so it
+can come a little after the count is up. Switching AUTO PILOT off takes back a launch it had waiting.
+
+## 25. Keyboard shortcuts
+
+**In the control panel.** Keys do nothing while you are typing in a text field. While a sheet is open (Sound, Setup,
+MIDI, import, a question), only Esc works. On a Mac, use Ctrl: the panel ignores the Command key.
+
+| Key | What it does |
+|---|---|
+| Space | GO, on the Launch on timing |
+| Shift+Space | NOW: launch at once |
+| Esc | Close what is open, else cancel the cue |
+| 1 to 9 | Cue column 1 to 9 |
+| T | Tap the tempo |
+| R | Resync: this moment is beat 1 |
+| Tab | Switch ADJUST between LIVE and NEXT |
+| Shift+B | BLACKOUT / RESTORE |
+| Ctrl+Z | Undo |
+| Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Ctrl+S | Save the show |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste the selected cell |
+| Delete | Clear the selected cell or cells |
+| Enter | Tap the focused cell (cue it, or take it out of the cue) |
+| F2 | Rename the focused layer |
+| G | Timeline, and back to the grid |
+| M | Projection mapping, and back to the grid |
+| N, X | Co-pilot: next idea, skip (while it shows an idea) |
+| V | FLY: fly the playing 3D model by hand, on and off |
+| ? | Quick start and key list |
+
+With the mouse: **Alt-tap** cues only that clip (every other layer stops on GO, step 7), **Shift-tap** picks several cells, and dragging a cell moves it (hold
+**Ctrl** to copy, **Alt** to swap).
+
+**While FLY is on** (press V; see [Fly a 3D model by hand](#fly-a-3d-model-by-hand)), these change, in the panel and
+in the output window:
+
+| Key | What it does |
+|---|---|
+| W, A, S, D | Forward, left, back, right |
+| Q, E | Down, up |
+| Arrow keys, or J, L, I, K | Look or turn |
+| Shift (hold) | Fast |
+| Z (hold) | Slow. In the output window Ctrl also works |
+| Space | Stop where it is (not GO) |
+| R | Put back what you moved (not Resync) |
+| C | Switch between camera and model |
+| V | FLY off |
+
+**While the timeline is showing**, these change:
+
+| Key | What it does |
+|---|---|
+| P | PLAY / STOP the timeline |
+| Delete or Backspace | Remove the selected items |
+| Ctrl+D | Copy the selected blocks |
+| Ctrl+Z, Ctrl+Y | Undo and redo timeline edits |
+| + and - | Zoom in and out |
+| Esc | Drop the selection or picked range first |
+
+**While the mapping view is showing**, the arrow keys move the chosen corner (ten pixels with Shift), Ctrl+Z and Ctrl+Y
+undo and redo the mapping, and Delete does nothing.
+
+**In the output window** (these work with the browser closed):
+
+| Key | What it does |
+|---|---|
+| B | Blackout, press again to restore |
+| F | Freeze the picture, press again to let it go |
+| Space | GO, on the Launch on timing |
+| Enter | GO now |
+| Backspace | Cancel the cue |
+| 1 to 9, 0 | Cue column 1 to 10 |
+| [ and ] | Previous and next deck |
+| T | Tap the tempo |
+| R | Resync |
+| Ctrl+R | Start or stop a video recording |
+| H | Show the key list. Hold it to peek, tap it to keep the list up |
+| V | FLY: fly the playing 3D model by hand, on and off (the keys in the FLY table above) |
+
+Esc does nothing in the output window.
+
+## 26. The session log
+
+Stage writes down what happens in a set: every control change and who made it (you at the panel, the keyboard, a MIDI
+controller, OSC, the Assistant, an AI agent, the co-pilot, the Full show, the clip autopilot), and about once a second a
+small picture in numbers of what was playing and how loud the sound was. You can look at a set afterwards with it, and
+the same files can later teach a small model to play.
+
+- **Where.** One text file per run in `stage_state/sessions/`, named `session_<date>_<time>_<number>.jsonl`. Each line
+  is one event.
+- **It is on unless you switch it off.** The file is small text (a few megabytes for a long night), it stays on your
+  computer, and a set that was not written down cannot be brought back afterwards. The **LOG** badge in the corner of
+  the OUTPUT monitor shows that it is on; it reads **LOG OFF** when it is not.
+- **Switch it off, or open the folder:** Setup, then **Session log**. The switch is remembered. To decide for one run
+  only, start with `.\entheoloom stage --session-log off` (or `on`).
+- **What is never in it:** no sound, no lyric lines, no camera pictures, no passwords or panel keys. File names are
+  kept without their folders. Nothing is sent anywhere.
+- **Pictures** are off. If you switch on **Pictures** in the same card (or start with `--session-thumbs`), Stage also
+  keeps a small picture of the output every 10 seconds. It keeps none while a camera is open.
+- **Recording.** While REC VIDEO runs, every line also holds its time in the video, so you can find the moment an
+  agent or you did something.
+- **Space.** A file is closed and a new part begun at 16 MB. The folder is kept under 512 MB: the oldest sessions are
+  deleted first. If the disk is full the show goes on and the log counts what it could not write.
+- The Assistant and AI agents cannot switch the log off, open it or delete it.
+- The card shows the folder as text with a **Copy** button (there is no button that opens a folder window): paste
+  it into your file manager.
+- **Also written down:** each camera move the Full show makes on a 3D model and why (`flight`), and each pick of the
+  co-pilot's local model with the model's name and how long it took (`local`).
+- **Flying by hand** (`humanfly`): when a hand took the controls of a 3D model and when it let go, with who it was
+  (panel, keyboard or an agent), camera or model, and where the controls were left. The small steps in between are
+  not written one by one.
+
+To read one:
+
+```powershell
+.venv\Scripts\python tools\showlog.py summary stage_state\sessions
+.venv\Scripts\python tools\showlog.py at stage_state\sessions --seq 412
+.venv\Scripts\python tools\showlog.py export stage_state\sessions -o train.jsonl --actors human
+```
+
+`summary` says who sent how many commands, how the Assistant and the co-pilot did, and which recordings were made.
+It also counts the Full show's camera moves on 3D models and the local model's picks with their mean time.
+`at` says where a line is in the recorded video. `export` writes one line per command with what its sender could see
+just before it (state, actor, action), for training. A folder means its newest session.
+
+## 27. Update to a new version
+
+You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
+PowerShell, in the EntheoLoom folder:
+
+```powershell
+git pull
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\entheoloom doctor
+```
+
+The second line picks up anything new that Stage needs. Your loops (`library/clips`) and your shows, settings and
+mapping (`stage_state`) are not part of the download, so `git pull` leaves them as they are. If you changed one of the
+program's own files, `git pull` may stop and name it. `.\entheoloom version` prints the version you have.
+
+## 28. macOS and Linux
+
+EntheoLoom is developed and tested on Windows 11. **macOS and Linux are untested.** What follows comes from reading the
+program, not from running it there.
+
+To try it, use the Python module in place of the `entheoloom` command, which is a Windows file:
+
+```bash
+git clone https://github.com/SolshineCode/EntheoLoom
+cd EntheoLoom
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m entheoloom doctor
+.venv/bin/python -m entheoloom --windowed
+```
+
+`requirements.txt` also lists two Windows packages, `SpoutGL` and `pywinpty`. If pip stops on either, delete its line
+and install again. You still need an ffmpeg with the Hap encoder on your PATH.
+
+Not expected to work outside Windows:
+
+- **Spout sources.**
+- **Cameras**, and so the Room sense. Stage opens them through DirectShow, which only Windows has.
+- **Keeping the display awake.** Switch off sleep and the screen saver yourself before a show.
+- **Open folder** for recordings. Look in `stage_state/recordings/`.
+- **The Antigravity choice for the Assistant**, which needs `pywinpty`.
+
+Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
+if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.

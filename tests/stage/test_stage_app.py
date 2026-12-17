@@ -1763,7 +1763,7 @@ def test_the_app_creates_the_assistant_switched_off_and_gives_it_to_the_server(t
 
 def test_run_wires_the_assistant_into_the_server_and_closes_it():
     src = (Path(__file__).resolve().parents[2] / "stage" / "app.py").read_text("utf-8")
-    assert "make_assistant(engine, library)" in src and "assistant=assistant" in src
+    assert "make_assistant(engine, library" in src and "assistant=assistant" in src
     assert '("assistant", assistant.close' in src
 
 
@@ -1782,3 +1782,148 @@ def test_the_frame_log_writes_one_line_a_second_with_mean_and_longest_step(tmp_p
     r = rows[0]["ms"]["render"]
     assert 4.0 < r[0] < 5.5 and r[1] == 10.0, r           # mean and the longest
     assert rows[0]["ms"]["sleep"][1] == 12.0
+
+
+# ------------------------------------------------------- waiting for the graphics card without holding up the audio
+def test_the_loop_waits_for_the_graphics_card_after_every_swap(fakes, monkeypatch):
+    calls = []
+    backend = FakeBackend(fakes)
+    monkeypatch.setattr(app.gpu_wait, "finish", lambda: calls.append(backend.window.swaps))
+    assert app.run(fakes.args_audio, backend) == 0
+    assert backend.window.swaps == 3 and calls == [1, 2, 3]
+
+
+def test_a_minimised_window_has_nothing_to_wait_for(fakes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app.gpu_wait, "finish", lambda: calls.append(1))
+    assert app.run(fakes.args_audio, FakeBackend(fakes, size=(0, 0))) == 0
+    assert calls == []
+
+
+# ------------------------------------------------------------------ hands-on flying in the output window (stage.humanfly)
+class FlyG(KG):
+    KEY_W, KEY_A, KEY_S, KEY_D, KEY_V, KEY_C = 87, 65, 83, 68, 86, 67
+    KEY_LEFT_SHIFT, KEY_LEFT_CONTROL = 340, 341
+
+    def __init__(self):
+        super().__init__()
+        self.focus_cb = None
+
+    def set_window_focus_callback(self, win, cb):
+        self.focus_cb = cb
+
+
+def fly_window():
+    from stage.keys import HelpState
+    g, state = FlyG(), dict(on=False)
+    w = app.GlfwWindow.__new__(app.GlfwWindow)
+    w.glfw, w.win, w.help = g, object(), HelpState()
+    sent = []
+    w.on_key_commands(sent.append, lambda: (0, 3))
+    w.on_fly_keys(sent.append, lambda: state["on"])
+    return w, g, sent, state
+
+
+def test_the_window_s_fly_keys_take_space_and_r_only_while_flying_is_on():
+    w, g, sent, state = fly_window()
+    for key in (g.KEY_SPACE, g.KEY_R):
+        g.cb(w.win, key, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_W, 0, g.PRESS, 0)
+    assert sent == [dict(cmd="go"), dict(cmd="resync")]                   # off: Space is GO, R is resync, W is nothing
+    sent.clear()
+    g.cb(w.win, g.KEY_V, 0, g.PRESS, 0)
+    assert sent == [dict(cmd="humanfly", toggle="on")]
+    state["on"] = True
+    sent.clear()
+    g.cb(w.win, g.KEY_W, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_SPACE, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_R, 0, g.PRESS, 0)
+    g.cb(w.win, g.KEY_B, 0, g.PRESS, 0)
+    assert [c["cmd"] for c in sent] == ["humanfly", "humanfly", "humanfly", "blackout"]       # B is always blackout
+    assert sent[0]["axes"]["z"] == 1.0 and sent[1] == dict(cmd="humanfly", stop=True) and sent[2] == dict(cmd="humanfly", reset=True)
+
+
+def test_a_held_fly_key_is_said_again_each_frame_and_losing_the_focus_lets_go():
+    w, g, sent, state = fly_window()
+    state["on"] = True
+    g.cb(w.win, g.KEY_D, 0, g.PRESS, 0)
+    sent.clear()
+    w.fly_service(now=100.0)
+    w.fly_service(now=100.1)
+    w.fly_service(now=100.7)
+    assert len(sent) == 2 and all(c["axes"]["x"] == 1.0 for c in sent)
+    sent.clear()
+    g.focus_cb(w.win, 0)                                                  # the window lost the focus: no release will come
+    assert sent == [dict(cmd="humanfly", axes=dict(x=0.0, y=0.0, z=0.0, lx=0.0, ly=0.0), fast=False, slow=False)]
+    w.fly_service(now=102.0)
+    assert len(sent) == 1
+
+
+def test_the_fly_sign_is_drawn_on_the_output_only_when_the_setting_says_so(fakes, monkeypatch):
+    from stage.keys import HelpState
+
+    class W(FakeWindow):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.help = HelpState()
+
+    class E(ScriptedEngine):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.humanfly = type("H", (), {})()
+            self.humanfly.on, self.humanfly.on_output, self.humanfly.mode = True, False, "model"
+
+        def frame(self, dt):
+            if self.n == 3:
+                self.humanfly.on_output = True
+            return super().frame(dt)
+
+    class B(RecordingBackend):
+        def open_window(self, args):
+            self.window = W(self.ev, **self.window_kw)
+            return self.window
+
+        def make_pipeline(self, window, args, resolve_path):
+            p = super().make_pipeline(window, args, resolve_path)
+            p.draw_help = lambda fw, fh, lines: self.order.append(("sign", tuple(lines)))
+            return p
+    b = B(fakes, closes_after=6)
+    assert run_loop(fakes, monkeypatch, E, b) == 0
+    signs = [x for x in b.order if isinstance(x, tuple)]
+    assert signs and len(signs) < 6 and all(s == ("sign", ("FLY: MODEL",)) for s in signs)      # not before the setting was on
+    for i, name in enumerate(b.order):
+        if isinstance(name, tuple):
+            assert "record" not in b.order[i + 1:i + 2]                                         # after the recorder: never recorded
+
+
+# ------------------------------------------------------------------ --anchor-agent (stage.anchor_desk)
+def test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_agent(monkeypatch):
+    from stage import anchor_agent as ag
+    from stage import app
+
+    class Desk:
+        auto, agent = False, None
+    warned = []
+    warn = lambda *a: warned.append(a)    # noqa: E731
+    monkeypatch.setattr(ag.shutil, "which", lambda name: "C:/x/claude.cmd")
+    assert app.parse_args([]).anchor_agent == "off"
+    with pytest.raises(SystemExit):
+        app.parse_args(["--anchor-agent", "auto"])
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args([]), warn)               # off: the agent is there for a person's click only
+    assert isinstance(e.anchor_desk.agent, ag.ClaudeCLI) and e.anchor_desk.auto is False
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args(["--anchor-agent", "on"]), warn)
+    assert isinstance(e.anchor_desk.agent, ag.ClaudeCLI) and e.anchor_desk.auto is True and not warned
+    for argv in (["--frames", "3"], ["--frames", "3", "--anchor-agent", "on"]):
+        e = type("E", (), dict(anchor_desk=Desk()))()
+        app._attach_anchor_agent(e, app.parse_args(argv), warn)
+        assert e.anchor_desk.agent is None and e.anchor_desk.auto is False   # a test run spends nobody's credits
+    monkeypatch.setattr(ag.shutil, "which", lambda name: None)
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args([]), warn)
+    assert e.anchor_desk.agent is None and not warned                   # not asked for: nothing to warn about
+    e = type("E", (), dict(anchor_desk=Desk()))()
+    app._attach_anchor_agent(e, app.parse_args(["--anchor-agent", "on"]), warn)
+    assert e.anchor_desk.agent is None and e.anchor_desk.auto is False and "not found" in str(warned[-1])
+    app._attach_anchor_agent(object(), app.parse_args([]), warn)        # an engine without a desk: nothing happens

@@ -1,0 +1,15 @@
+{
+ "what": "Records behind the numbers on morph anchors in stage/DESIGN.md (section Morph anchors), measured 2026-12-15.",
+ "files": {
+  "results.csv": "one row per model: what the vision agent (claude -p, default model) did on the first run and on the retry, the verdict by eye on the marked pictures, and how the final anchors were placed",
+  "agent_first_run.txt": "the first run's log: seconds, calls, provenance and the agent's answers (pixels) per model",
+  "agent_retry.txt": "the retry of the three models that were not right, after the pick_near fix",
+  "shape_only.json": "the shape-only finder on the same ten models, with each point's distance to the final anchor",
+  "eyes_swapped_check.txt": "stage.anchor_find.eyes_swapped on the ten final anchor sets as saved (must be False) and with the eyes swapped (must be True)",
+  "video_stutter_check.txt": "stutter.py on the two takes and the first side-by-side file of the test video (the credit line was corrected afterwards by encoding again: that file measured 19 timing jumps and 4 repeats of 1233 frames)",
+  "video_recording_runs.txt": "the recording script's own lines for both takes (frames per second, dropped frames)",
+  "memory.json": "peak memory of the placing tool's picture and click, before and after the change to pieces of 32-bit numbers"
+ },
+ "not here": "the model files (scans and sculpted models), the pictures the agent was shown, the anchor points themselves and the video: none of them is in the repository",
+ "verdicts": "by eye means: one person looked at the model drawn from the front and a quarter turn with the three points marked. It is a judgement, not a measurement."
+}

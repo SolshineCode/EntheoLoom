@@ -37,7 +37,8 @@ export function plainSlider({ label, lo, hi, value, step, onInput, format }) {
   };
 }
 
-// opts: {path, label, p: {lo, hi, default, kind, wrap}, compact, noSound, bare (the slider alone, label as tooltip)}
+// opts: {path, label, p: {lo, hi, default, kind, wrap}, compact, noSound, bare (the slider alone, label as tooltip),
+//        tip (what the control does, for its tooltip)}
 export function makeControl(opts) {
   const { path, label, p } = opts;
   const isBool = p.kind === 'bool';
@@ -65,7 +66,7 @@ export function makeControl(opts) {
       lastAt = performance.now();
     });
   } else {
-    input = h('input', { type: 'range', min: p.lo, max: p.hi, step: p.kind === 'int' ? 1 : (p.hi - p.lo) / 2000, 'aria-label': label, title: label + ': drag to change it, double-tap to reset it.' });
+    input = h('input', { type: 'range', min: p.lo, max: p.hi, step: p.kind === 'int' ? 1 : (p.hi - p.lo) / 2000, 'aria-label': label, title: label + ': ' + (opts.tip ? opts.tip + ' Drag' : 'drag') + ' to change it, double-tap to reset it.' });
     drag = dragState(input, () => { g = newGesture(); });
     input.addEventListener('input', () => send(+input.value));
     onDoubleTap(input, () => { g = newGesture(); input.value = p.default; send(p.default); });

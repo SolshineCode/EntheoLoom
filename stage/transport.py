@@ -28,10 +28,13 @@ ignore_column and fader_start, and the deterministic autopilot (off unless `auto
 
 What this module is not: it draws nothing and decodes nothing.
 """
+import collections
 import math
 import random
 
 from . import model as _md
+from . import morph as _morph
+from . import scene_physics as _scene
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -111,6 +114,41 @@ def _map_position(pos, length, direction, scrub, mode="loop", offset=0.0):
     return min(max(x - math.floor(x), 0.0), 1.0 - 1e-9)
 
 
+def _scene_members(slot):
+    """The model ids of a 3D scene (the cell's own model first), or None: no scene, or not a model."""
+    sc = getattr(slot, "scene", None)
+    cid = getattr(slot, "clip_id", "")
+    if not sc or not isinstance(cid, str) or not cid.startswith(_md._fx.MODEL_PREFIX):
+        return None
+    return [cid] + list(sc)[:_scene.MAX_MEMBERS - 1]
+
+
+def _is_model(slot):
+    cid = getattr(slot, "clip_id", None)
+    return isinstance(cid, str) and cid.startswith(_md._fx.MODEL_PREFIX)
+
+
+def _morph_form(slot, gen):
+    """The model a clip shows as a morph transition leaves it: its own, or (a clip with a morph chain) the form its
+    `morph` control is nearest to."""
+    ms = _morph.members(slot)
+    if not ms:
+        return slot.clip_id
+    i, j, u = _morph.chain(float(gen.get("morph", 0.0) or 0.0) * len(ms), len(ms))
+    return ms[j if u >= 0.5 else i]
+
+
+def _scene_preview(slot, beat=None):
+    """A cued scene in the preview: its starting layout, not stepped (as the preview's drivers are peeked)."""
+    members = _scene_members(slot)
+    if not members:
+        return {}
+    g = slot.gen_peek() if hasattr(slot, "gen_peek") else {}
+    fade = _scene.fades(beat, len(members), g.get("scene_phase", 0.0))
+    return dict(scene=dict(models=members, at=[list(p) + [f] for p, f in zip(_scene.layout(len(members), slot.uid, g.get("size")),
+                                                                              fade)]))
+
+
 class _Cell:
     """A grid cell by the identity of its slot (uid), with the place it was last seen. uid None = by place only."""
 
@@ -137,6 +175,7 @@ class _Play(_Cell):
         self.start = None                # the beat it was launched on (autopilot bars)
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
         self.ap_done = False             # the autopilot has scheduled the next clip for this play
+        self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
 
 
 class _LayerState:
@@ -152,6 +191,8 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
+        #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -167,6 +208,7 @@ class Transport:
         self._auto = {}                  # layer uid -> the _Cell the autopilot scheduled for it (still waiting, maybe)
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
+        self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
 
     # ---------------------------------------------------------------- lookups
     def _uid(self, layer):
@@ -596,6 +638,8 @@ class Transport:
         cell = _Cell(play.deck, target, tslot.uid)
         self._schedule({layer.uid: cell}, "now", None, at=at)
         self._auto[layer.uid] = cell                                        # so switching off or a resync can take it back
+        self.auto_log.append({"layer": index, "deck": play.deck, "from": play.column, "to": target, "rule": dict(spec),
+                              "unit": unit, "at_beat": round(at, 3)})        # for the session log (the engine empties it)
         play.ap_done = True
 
     @property
@@ -759,6 +803,12 @@ class Transport:
         p = self._tr_progress(st)
         p = 1.0 if p is None else p
         kind = st.tr["kind"] if st.tr is not None else None
+        morphing = None                                                     # a 3D morph: both clips are 3D models (else a fade)
+        if kind in _morph.KINDS:
+            if st.cur is not None and st.out is not None and len(plays) == 2 and all(_is_model(s) for _, s, _ in plays):
+                morphing, kind = kind, None
+            else:
+                kind = "fade"
         out = []
         for play, slot, vals in plays:
             incoming = play is st.cur
@@ -789,7 +839,67 @@ class Transport:
             if sk:                       # a 3D model's skin: a library loop at the frame the beat says, in its own length
                 pos = (_num(sig.get("beat"), 0.0) / max(sk["beats"], 1e-3)) % 1.0
                 out[-1]["skin"] = dict(clip_id=sk["id"], frame=min(pos * sk["frames"], sk["frames"] - 1.0))
+            members = _scene_members(slot)
+            if members:                  # a 3D scene: one simulation per play, stepped here once a tick (DESIGN.md "3D scenes")
+                if play.scene is None or play.scene.n != len(members):
+                    play.scene = _scene.SceneSim(len(members), slot.uid)
+                at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
+                fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
+                out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
+            chain = _morph.members(slot)
+            if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
+                out[-1]["morph"] = dict(models=chain)
+            warm = self._morph_warm(play, slot, layer, index)
+            if warm:
+                out[-1]["morph_warm"] = warm
+            if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
+                pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
+                if pose is not None:                        # the draw carries the pose, as it carries a scene
+                    out[-1]["pose"] = pose
+        if morphing is not None and len(out) == 2:
+            out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _morph_warm(self, play, slot, layer, index):
+        """The models whose distance fields should be ready: this clip's and its chain's, and (when this layer or clip
+        launches with a 3D morph) the other 3D models in the layer's row, so a morph never has to wait for one."""
+        if not _is_model(slot):
+            return None
+        ids = list(_morph.members(slot) or ())
+        tr = getattr(slot, "transition", None) or layer.transition
+        if (tr or {}).get("kind") in _morph.KINDS or layer.transition.get("kind") in _morph.KINDS:
+            ids = ids or [slot.clip_id]
+            deck = getattr(play, "deck", None)
+            try:
+                d = self.comp.decks[deck] if deck is not None else None
+            except (IndexError, TypeError):
+                d = None
+            for c in range(d.columns if d is not None else 0):
+                other = d.slots.get((index, c))
+                if other is not None and _is_model(other) and other.clip_id not in ids:
+                    ids.append(other.clip_id)
+        return ids[:_morph.WARM] or None
+
+    @staticmethod
+    def _morph_draw(old, new, plays, p, kind):
+        """The one draw of a 3D morph transition: the incoming clip's draw with the leaving clip's model re-forming into
+        its own. Opacity, place and the look glide from the old clip's to the new one's; the new clip's morph controls
+        say how; the skin changes over halfway; effects are the new clip's."""
+        s = p * p * (3.0 - 2.0 * p)
+        d = dict(new)
+        d["opacity"] = old["opacity"] + (new["opacity"] - old["opacity"]) * s
+        d["values"] = {k: old["values"][k] + (new["values"][k] - old["values"][k]) * s for k in new["values"]}
+        d["gen"] = _morph.blend_values(old["gen"], new["gen"], p, _md._fx.MODEL["params"], keep=_morph.CONTROLS)
+        d["reveal"] = None
+        d.pop("scene", None)
+        d.pop("skin", None)
+        skin = (old if p < 0.5 else new).get("skin")
+        if skin:
+            d["skin"] = skin
+        d["morph"] = dict(models=[_morph_form(plays[0][1], old["gen"]), new["clip_id"]], pos=p, mode=_morph.KINDS[kind],
+                          back=dict(clip_id=old["clip_id"]))
+        d["morph_warm"] = list(dict.fromkeys((old.get("morph_warm") or []) + (new.get("morph_warm") or [])))[:_morph.WARM] or None
+        return d
 
     @staticmethod
     def _loop_len(slot):
@@ -940,6 +1050,17 @@ class Transport:
                     selection=self._selection(layer_now.selection, 0.0, sig, True),
                     effects=self._effects(layer_now.effects, 0.0, sig, True), draws=draws)
 
+    @staticmethod
+    def _morph_preview(slot):
+        """A cued model in the preview: its morph chain, and its distance field made ready before GO."""
+        if not _is_model(slot):
+            return {}
+        chain = _morph.members(slot)
+        out = dict(morph_warm=(chain or [slot.clip_id])[:_morph.WARM])
+        if chain:
+            out["morph"] = dict(models=chain)
+        return out
+
     def _preview_draw(self, slot, pos, phase, sig):
         vals = slot.bank.peek()
         pm = slot.motion.bank.peek()
@@ -948,7 +1069,8 @@ class Transport:
                     values={k: vals[k] for k in ("scale", "x", "y", "rotate")},
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
-                    gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {})
+                    gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
+                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot))
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):

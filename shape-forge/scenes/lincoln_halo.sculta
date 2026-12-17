@@ -1,0 +1,7 @@
+# entheoloom: object budget=150000
+# The Smithsonian scan titled "Abraham Lincoln" (National Portrait Gallery, CC0), a face mask, healed into a solid,
+# given a slow twist, a window through the brow and a thin halo ring.
+# Needs the scan: python -m shape_forge.smithsonian fetch 3d_package:2b4a081a-9ea1-4b0c-b1c3-6f5389da3244 --name lincoln
+# (search for it first if scans/search.json does not have it: python -m shape_forge.smithsonian search lincoln life mask)
+mask = load("scans/lincoln.glb", yup=true) | remesh(voxel_size=2.5) | deform("twist", axis=z, angle=40) | cut(cyl(16, 400, axis=y), at=(0.37, 0, 52.3)) | mat("bronze", color=(0.72, 0.5, 0.3), metallic=0.6, roughness=0.4)
+halo = torus(120, 3.5) | move(0, 0, 70) | mat("halo", color=(0.6, 0.9, 1.0), emissive=(0.4, 0.8, 1.0), emissive_strength=3.0)

@@ -476,7 +476,7 @@ body.phone-mode {
   flex: 1;
   min-height: 48px;
 }
-.fly-pads {
+.fly-box .fly-pads {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -495,7 +495,7 @@ body.phone-mode {
   font-family: var(--mono);
   color: var(--dim);
 }
-.fly-pad {
+.fly-box .fly-pad {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
@@ -508,7 +508,7 @@ body.phone-mode {
   -webkit-user-select: none;
   overflow: hidden;
 }
-.fly-pad.active {
+.fly-box .fly-pad.active {
   border-color: var(--blue);
   background: #101e2e;
 }

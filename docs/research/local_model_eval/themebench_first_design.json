@@ -1,0 +1,350 @@
+{
+ "date": "2026-12-15",
+ "chapters": 5,
+ "library": {
+  "clips": 30,
+  "models": 15
+ },
+ "threads": 4,
+ "num_gpu": 0,
+ "themes": {
+  "Human Evolution": {
+   "on": 12,
+   "story": true
+  },
+  "Deep Ocean": {
+   "on": 9,
+   "story": false
+  },
+  "Desert caravan at dusk": {
+   "on": 9,
+   "story": false
+  }
+ },
+ "rules": {
+  "Human Evolution": {
+   "chapters": 5,
+   "shown": 9,
+   "on_theme": 9,
+   "precision": 1.0,
+   "fillers": 0,
+   "order": 1.0,
+   "plan": [
+    [
+     "model:orangutan_skull",
+     "c01"
+    ],
+    [
+     "model:gibbon_skull",
+     "c01"
+    ],
+    [
+     "model:early_human_skull",
+     "c02"
+    ],
+    [
+     "model:life_mask",
+     "c06"
+    ],
+    [
+     "model:marble_bust",
+     "c05"
+    ]
+   ]
+  },
+  "Deep Ocean": {
+   "chapters": 5,
+   "shown": 7,
+   "on_theme": 6,
+   "precision": 0.86,
+   "fillers": 0,
+   "order": null,
+   "plan": [
+    [
+     "model:whale",
+     "c07"
+    ],
+    [
+     "model:whale",
+     "c08"
+    ],
+    [
+     "model:whale",
+     "c11"
+    ],
+    [
+     "model:clay_jar",
+     "c09"
+    ],
+    [
+     "model:clay_jar",
+     "c12"
+    ]
+   ]
+  },
+  "Desert caravan at dusk": {
+   "chapters": 5,
+   "shown": 1,
+   "on_theme": 1,
+   "precision": 1.0,
+   "fillers": 0,
+   "order": null,
+   "plan": [
+    [
+     "c16"
+    ],
+    [
+     "c16"
+    ],
+    [
+     "c16"
+    ],
+    [
+     "c16"
+    ],
+    [
+     "c16"
+    ]
+   ]
+  }
+ },
+ "models": {
+  "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M": {
+   "picks": {
+    "Human Evolution": {
+     "chapters": 5,
+     "shown": 7,
+     "on_theme": 5,
+     "precision": 0.71,
+     "fillers": 0,
+     "order": 0.5,
+     "planner": "model",
+     "fallback": false,
+     "asked": 11,
+     "usable": 11,
+     "words": [
+      "human",
+      "animal",
+      "skull",
+      "ape",
+      "geometry",
+      "abyss"
+     ],
+     "seconds": 43.1,
+     "median_s": 4.3,
+     "plan": [
+      [
+       "model:life_mask",
+       "c30"
+      ],
+      [
+       "model:marble_bust",
+       "c30"
+      ],
+      [
+       "model:early_human_skull",
+       "c30"
+      ],
+      [
+       "model:orangutan_skull",
+       "c11"
+      ],
+      [
+       "model:gibbon_skull",
+       "c11"
+      ]
+     ]
+    },
+    "Deep Ocean": {
+     "chapters": 5,
+     "shown": 6,
+     "on_theme": 3,
+     "precision": 0.5,
+     "fillers": 0,
+     "order": null,
+     "planner": "model",
+     "fallback": false,
+     "asked": 11,
+     "usable": 11,
+     "words": [
+      "abyss",
+      "deep",
+      "campfire",
+      "cave",
+      "clouds",
+      "water"
+     ],
+     "seconds": 39.4,
+     "median_s": 4.3,
+     "plan": [
+      [
+       "model:clay_jar",
+       "c07"
+      ],
+      [
+       "model:clay_jar",
+       "c08"
+      ],
+      [
+       "model:clay_jar",
+       "c05"
+      ],
+      [
+       "model:clay_jar",
+       "c11"
+      ],
+      [
+       "model:clay_jar",
+       "c02"
+      ]
+     ]
+    },
+    "Desert caravan at dusk": {
+     "chapters": 5,
+     "shown": 6,
+     "on_theme": 3,
+     "precision": 0.5,
+     "fillers": 0,
+     "order": null,
+     "planner": "model",
+     "fallback": false,
+     "asked": 11,
+     "usable": 11,
+     "words": [
+      "campfire",
+      "field",
+      "sky",
+      "cave",
+      "camel",
+      "abyss"
+     ],
+     "seconds": 38.6,
+     "median_s": 4.3,
+     "plan": [
+      [
+       "model:camel",
+       "c01"
+      ],
+      [
+       "model:camel",
+       "c17"
+      ],
+      [
+       "model:camel",
+       "c02"
+      ],
+      [
+       "model:camel",
+       "c05"
+      ],
+      [
+       "model:camel",
+       "c16"
+      ]
+     ]
+    }
+   },
+   "freeform": {
+    "Human Evolution": {
+     "valid": true,
+     "error": "",
+     "seconds": 28.2,
+     "raw": null,
+     "chapters": 5,
+     "shown": 8,
+     "on_theme": 5,
+     "precision": 0.62,
+     "fillers": 0,
+     "order": null,
+     "plan": [
+      [
+       "c04",
+       "c06"
+      ],
+      [
+       "c02",
+       "c06"
+      ],
+      [
+       "c03",
+       "c05"
+      ],
+      [
+       "c06",
+       "c30"
+      ],
+      [
+       "c19",
+       "c20"
+      ]
+     ]
+    },
+    "Deep Ocean": {
+     "valid": true,
+     "error": "",
+     "seconds": 28.9,
+     "raw": null,
+     "chapters": 5,
+     "shown": 7,
+     "on_theme": 5,
+     "precision": 0.71,
+     "fillers": 0,
+     "order": null,
+     "plan": [
+      [
+       "c11"
+      ],
+      [
+       "c08",
+       "c09"
+      ],
+      [
+       "c12"
+      ],
+      [
+       "c07"
+      ],
+      [
+       "c15",
+       "c17"
+      ]
+     ]
+    },
+    "Desert caravan at dusk": {
+     "valid": true,
+     "error": "",
+     "seconds": 28.4,
+     "raw": null,
+     "chapters": 5,
+     "shown": 9,
+     "on_theme": 5,
+     "precision": 0.56,
+     "fillers": 0,
+     "order": null,
+     "plan": [
+      [
+       "c16",
+       "c17"
+      ],
+      [
+       "c05",
+       "c14"
+      ],
+      [
+       "c15",
+       "c28"
+      ],
+      [
+       "c16",
+       "c30"
+      ],
+      [
+       "c18",
+       "c20"
+      ]
+     ]
+    }
+   }
+  }
+ }
+}

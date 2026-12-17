@@ -35,10 +35,13 @@ from pathlib import Path
 from . import audio as audio_mod
 from . import overlay as overlay_mod
 from . import pairing as pairing_mod
+from . import cpu_speed
 from . import safety as safety_mod
+from . import awake
+from . import gpu_wait
 from .audio_input import AudioInput
 from .engine import Engine
-from .keys import HELP_LINES, HelpState, key_commands
+from .keys import HELP_LINES, FlyKeys, HelpState, key_commands
 from .mapping import multiout as _mo
 from .library import Library
 from .server import StageServer
@@ -88,6 +91,19 @@ def parse_args(argv=None):
     ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
                     help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
     ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
+    ap.add_argument("--local-model", default=None, metavar="NAME",
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+    ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
+                    help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
+                         "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
+                         "agent, for that one model. on: models that join a morph chain without anchors are placed "
+                         "in the background by the `claude` command line (your Claude Code sign-in: a few calls per "
+                         "model, 15 models per run at most), and an AI's stage_anchors place may use it too")
+    ap.add_argument("--session-log", choices=("on", "off"), default=None,
+                    help="the session log (who changed what, in <state>/sessions/) on or off for this run; default: as the "
+                         "Setup sheet's switch was left, on at first")
+    ap.add_argument("--session-thumbs", action="store_true",
+                    help="keep a small picture of the output in the session log every 10 seconds (off by default)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
     args = ap.parse_args(argv)
     raw = sys.argv[1:] if argv is None else list(argv)
@@ -355,6 +371,7 @@ class GlfwWindow:
             self.glfw.wait_events_timeout(wait)
         else:
             self.glfw.poll_events()
+        self.fly_service()
 
     def service(self):
         """Hot-plug: park the borderless window when its display is unplugged (it must not cover the panel on the
@@ -419,6 +436,32 @@ class GlfwWindow:
         self._cmd_fn, self._deck_info = submit, deck_info
         self._install_keys()
 
+    def on_fly_keys(self, submit, is_on):
+        """Hands-on flying (stage.humanfly, stage.keys.FlyKeys): V switches it; while is_on() says it is on, W A S D
+        Q E, the arrows, J L K I, C, Space and R fly instead of their usual meaning. Losing the focus lets every key go."""
+        self._fly, self._fly_fn = FlyKeys(is_on), submit
+        self._install_keys()
+        setter = getattr(self.glfw, "set_window_focus_callback", None)
+        if setter is not None and getattr(self, "_focus_cb", None) is None:
+            self._focus_cb = self._on_focus                 # keep a reference for as long as the window lives
+            setter(self.win, self._focus_cb)
+
+    def _on_focus(self, _win, focused):
+        try:
+            fly = getattr(self, "_fly", None)
+            if fly is not None and not focused:
+                for cmd in fly.blur():
+                    self._fly_fn(cmd)
+        except Exception as ex:                              # a glfw callback must never raise
+            _key_failure(ex)
+
+    def fly_service(self, now=None):
+        """Every frame: a held fly key is said again (the engine lets axes go that nobody repeats)."""
+        fly = getattr(self, "_fly", None)
+        if fly is not None and fly.held:
+            for cmd in fly.keepalive(time.monotonic() if now is None else now):
+                self._fly_fn(cmd)
+
     def _on_key(self, _win, k, _scancode, action, mods):
         try:
             self.handle_key(k, action, mods)
@@ -439,6 +482,13 @@ class GlfwWindow:
             elif action == g.RELEASE:
                 help_.release()
             return
+        fly = getattr(self, "_fly", None)
+        if fly is not None:
+            taken = fly.event(k, action, mods, g)
+            if taken is not None:                            # a fly key: not GO, not resync, not QR overlay
+                for cmd in taken:
+                    self._fly_fn(cmd)
+                return
         qr_fn = getattr(self, "_qr_fn", None)
         if qr_fn is not None and k == getattr(g, "KEY_Q", None) and action == g.PRESS and not mods & (g.MOD_CONTROL | g.MOD_ALT | g.MOD_SUPER):
             qr_fn()
@@ -593,6 +643,9 @@ class GlfwPipeline:
 
     def monitor_jpeg(self, name):
         return self.comp.monitor_jpeg(name)
+
+    def monitor_jpeg_at(self, name):
+        return self.comp.monitor_jpeg_at(name)
 
     def forget_failed(self):
         """Library paths changed (a scan found clips): let clips that failed for want of a path try again. Called from
@@ -788,13 +841,13 @@ def _unwind(stack):
             _say(f"[stage] closing {name}: {_one_line(ex)}")
 
 
-def make_assistant(engine, library):
+def make_assistant(engine, library, local_model=None):
     """The panel's Assistant (stage.assistant). It starts switched off with no back end chosen, so nothing is sent to any
     AI until the operator turns it on in the Assistant tab. Creating it also gives the Full show its AI direction hook.
     None if it cannot be made (the show goes on without it)."""
     try:
         from .assistant import Assistant
-        return Assistant(engine, library)
+        return Assistant(engine, library, local_model=local_model)
     except Exception as ex:                                   # never let the assistant stop a show from starting
         _say(f"[stage] the assistant is not available: {_one_line(ex)}")
         return None
@@ -908,6 +961,9 @@ def run(args, backend):
             if (not getattr(args, "hidden", False) and getattr(engine, "settings", None) is not None
                     and (lean_prof.active or getattr(args, "lean", None) is not None)):
                 _quiet(lambda: engine.settings.update(lean=lean_sel.to_setting()), warn, "lean setting")
+        log = make_session_log(engine, args)                        # who changed what (stage.obs); the engine closes it
+        if log is not None and log.status()["on"]:
+            _say(f"[stage] note: the session log is on, in {log.folder} (Setup > Session log switches it off)")
         # the optional senses: a voice in the music (fed by the Analyzer), lyrics, and movement seen by a camera source
         from .senses import Senses
         from .sources.camera import CameraSource
@@ -989,6 +1045,9 @@ def run(args, backend):
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
+        engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        _attach_local_model(engine, args, warn)
+        _attach_anchor_agent(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
         if callable(live_sources):                                 # which live sources are open (cameras in use are not probed)
             engine.live_source_ids_fn = lambda: list(live_sources())
@@ -1008,23 +1067,29 @@ def run(args, backend):
         if hasattr(pipeline, "forget_failed"):
             engine.on_paths_changed = pipeline.forget_failed
         step = "recorder"
+        by_key = labelled(engine, "keyboard") if hasattr(engine, "submit") else None   # a key on an output window
         make_recorder = getattr(backend, "make_recorder", None) if lean_prof.recorder_enabled else None
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
             engine.recorder_command, engine.recorder_state = recorder.command, recorder.state
+            engine.recorder_ready = getattr(recorder, "ready", None)      # (a stand-in recorder may have none)
+            engine.recorder_timing = getattr(recorder, "timing", None)     # the session log maps its lines into the video
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:
-                on_key(lambda: engine.submit({"cmd": "rec", "op": "toggle"}))
+                on_key(lambda: by_key({"cmd": "rec", "op": "toggle"}))
         keys = getattr(window, "on_key_commands", None)               # B F Space ... work with no browser connected
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
-            keys(engine.submit, deck_info)
+            keys(by_key, deck_info)
+        fly_keys = getattr(window, "on_fly_keys", None)             # V: fly the 3D model by hand (stage.humanfly)
+        if fly_keys is not None and hasattr(engine, "submit") and hasattr(engine, "humanfly"):
+            fly_keys(by_key, lambda: engine.humanfly.on)
         make_extras = getattr(backend, "make_extras", None) if lean_prof.extra_outputs_enabled else None          # a second and third projector (the outputs setting)
         if make_extras is not None and hasattr(engine, "submit"):
             step = "output windows"
-            rec_key = (lambda: engine.submit({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
-            extras = _quiet(lambda: make_extras(window, pipeline, engine, args, engine.submit, deck_info, rec_key), warn, "output windows")
+            rec_key = (lambda: by_key({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
+            extras = _quiet(lambda: make_extras(window, pipeline, engine, args, by_key, deck_info, rec_key), warn, "output windows")
             if extras is not None:
                 stack.append(("output windows", extras.close, False))   # GL: on this thread, before the renderer goes
         if hasattr(engine, "attach_osc"):                             # OSC in and out (off unless asked for)
@@ -1041,7 +1106,7 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        assistant = make_assistant(engine, library) if lean_prof.assistant_enabled else None
+        assistant = make_assistant(engine, library, local_model=getattr(args, "local_model", None)) if lean_prof.assistant_enabled else None
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
         pairing_state = pairing_mod.PairingState(overlay=bool(getattr(args, "qr_overlay", False)))
@@ -1068,6 +1133,8 @@ def run(args, backend):
             srv_host = getattr(server, "host", "127.0.0.1")
             open_url = getattr(server, "local_url", server.url) if srv_host in ("0.0.0.0", "") else server.url
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
+        if not args.hidden:                                           # the screen timeout must not stall a show
+            stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
     except KeyboardInterrupt:
@@ -1171,6 +1238,7 @@ def make_guard(engine, pipeline, args):
         from .lean.budgets import p95_limit_for_fps
         p95_lim = p95_limit_for_fps(lean_prof.fps_cap)
     health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync),
+                               cpu=cpu_speed.CpuSpeed().value,
                                p95_limit_ms=p95_lim, memory_watchdog=getattr(args, "_lean_mem", None))
     return safety_mod.Guard(engine, pipeline, health, probe)
 
@@ -1298,6 +1366,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
+            elif visible and draw_help is not None:
+                hfly = getattr(engine, "humanfly", None)          # the FLY sign: only when its setting puts it on the output
+                if hfly is not None and hfly.on and hfly.on_output:
+                    sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")
+                    _quiet(lambda: draw_help(fw, fh, (sign,)), warn, "fly sign")
             draw_qr = getattr(pipeline, "draw_qr", None)
             if visible and draw_qr is not None and pairing is not None and pairing.overlay and server is not None:
                 qr_key = (pairing.token_version, server.display_host, server.port)
@@ -1307,6 +1380,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:
                 window.swap()                                                     # the main window waits for vsync
+            if visible or shown_any:
+                _quiet(gpu_wait.finish, warn, "graphics wait")      # here, not inside a draw call: see stage/gpu_wait.py
             mark("swap")
         elif capture is not None:                           # no picture: the recorder still keeps time
             _quiet(lambda: capture(False), warn, "recording")
@@ -1333,6 +1408,45 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             break
 
 
+def _attach_anchor_agent(engine, args, warn):
+    """The vision agent that places morph anchors (stage.anchor_desk, --anchor-agent). It is opt-in: by default the
+    desk only gets the agent for a person's click in the panel and nothing is ever placed unasked; `on` also lets
+    models that join a morph chain, and an AI's asking, use it. Nothing is called here (only looked for on PATH).
+    A run of a fixed number of frames (tests) never has an agent."""
+    desk = getattr(engine, "anchor_desk", None)
+    if desk is None:
+        return
+    try:
+        desk.auto, desk.agent = False, None
+        if getattr(args, "frames", 0):
+            return
+        on = getattr(args, "anchor_agent", "off") == "on"
+        from . import anchor_agent as _ag
+        cli = _ag.ClaudeCLI()
+        if cli.exe:
+            desk.agent, desk.auto = cli, on
+        elif on:
+            warn("anchor agent", "the claude command line was not found: no anchors are placed unasked")
+    except Exception as ex:
+        warn("anchor agent", ex)
+
+
+def _attach_local_model(engine, args, warn):
+    """The co-pilot's local model (stage.localmodel). Nothing is asked, loaded or downloaded until the operator chooses
+    "From: Local model" in the co-pilot; a problem here never stops the show."""
+    if not hasattr(engine, "attach_local_model"):
+        return
+    try:
+        from . import audio as _audio
+        from . import localmodel as _lm
+        engine.audio_glitches_fn = _audio.discontinuities
+        if getattr(args, "hidden", False) or getattr(args, "no_vsync", False):
+            engine.target_fps = 60.0                  # the loop is paced to 60 then; with vsync the run's usual rate is used
+        engine.attach_local_model(_lm.LocalPicker(model=getattr(args, "local_model", None) or _lm.DEFAULT_MODEL))
+    except Exception as ex:
+        warn("local model", ex)
+
+
 def main(argv=None):
     args = parse_args(argv)
     if args.size is not None:
@@ -1348,12 +1462,44 @@ def main(argv=None):
     return run(args, GlfwBackend())
 
 
+def labelled(engine, source):
+    """`engine.submit` for one door (the keyboard, OSC): its commands say where they came in, for the session log."""
+    def submit(cmd):
+        try:
+            return engine.submit(cmd, source=source)
+        except TypeError:                                    # an engine whose submit has no `source`
+            return engine.submit(cmd)
+    return submit
+
+
+def make_session_log(engine, args):
+    """Attach the session log (stage.obs) to the engine. On unless the human switched it off in the Setup sheet;
+    --session-log on|off decides for this run only and changes no setting. None when this engine has no log. A log
+    that cannot be started never stops the show."""
+    attach = getattr(engine, "attach_obs", None)
+    if attach is None:
+        return None
+    try:
+        from .obs import SessionLog
+        saved = getattr(engine, "settings", None)
+        on = saved is None or saved.get("session_log") is not False
+        thumbs = (saved is not None and saved.get("session_thumbs") is True) or bool(getattr(args, "session_thumbs", False))
+        if getattr(args, "session_log", None) in ("on", "off"):
+            on = args.session_log == "on"
+        log = SessionLog(Path(args.state) / "sessions", enabled=on, thumbs=thumbs)
+        attach(log)
+        return log
+    except Exception as ex:
+        _say(f"[stage] the session log could not start: {_one_line(ex)}")
+        return None
+
+
 def start_osc(engine, args, deck_info=None, warn=None):
     """OSC in and out (stage.osc), from the `osc` setting and --osc-in. The bridge is attached even when both are off,
     so the panel's osc_settings command can switch them on live. None when it could not be made."""
     try:
         from .osc import OscBridge
-        bridge = OscBridge(engine.submit, engine.live, settings=getattr(engine, "settings", None), deck_info=deck_info,
+        bridge = OscBridge(labelled(engine, "osc"), engine.live, settings=getattr(engine, "settings", None), deck_info=deck_info,
                            in_port_override=getattr(args, "osc_in", None), log=_say)
         engine.attach_osc(bridge)
         return bridge

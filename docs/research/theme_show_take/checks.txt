@@ -1,0 +1,6 @@
+stage_20261215_033517.mp4: 68.1s sound, 23 timing jumps in 271 quarter-seconds, drift -5.82..111.50s, 1 with a silent gap; picture: 2041 frames, 12 repeats
+stage_20261215_033517.mp4: 68 seconds of sound, median offset -0.285 s, seconds off the median by more than 15 ms: [(0, 0.572)]
+stage_20261215_033748.mp4: 68.1s sound, 20 timing jumps in 272 quarter-seconds, drift -5.30..112.00s, 1 with a silent gap; picture: 2041 frames, 5 repeats
+stage_20261215_033748.mp4: 68 seconds of sound, median offset 0.217 s, seconds off the median by more than 15 ms: []
+stage_20261215_042144.mp4: 68.1s sound, 17 timing jumps in 272 quarter-seconds, drift -3.08..111.04s, 1 with a silent gap; picture: 2041 frames, 4 repeats
+stage_20261215_042144.mp4: 68 seconds of sound, median offset 0.267 s, seconds off the median by more than 15 ms: []

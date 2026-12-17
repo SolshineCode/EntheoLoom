@@ -74,7 +74,8 @@ def test_manual_size(manual):
     # more even with the compact effect lines (stage/assistant.py _fmt_group), so the limit is now 30 KB. It had crept to 30,008
     # bytes by 2026-12-09 (before the Full show's `showpilot` line), so the limit is now 31 KB
     # 2026-12-13: the 3D model fly-through controls need ~1 KB more; 34 KB (the wording stays whole, it is not cut to fit)
-    assert 3000 < len(manual.encode("utf-8")) < 34_000        # 31 KB until the scenes and the torus flight (31.4 KB)
+    # 2026-12-14: the `humanfly` line (flying by hand) is 218 bytes; 35.5 KB
+    assert 3000 < len(manual.encode("utf-8")) < 35_500        # 35 KB after the 3D morphs (34.6 KB); 31 KB until the scenes and the torus flight (31.4 KB)
 
 
 def test_manual_keeps_its_full_wording(manual):
@@ -1446,7 +1447,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 34_000                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
+    assert len(m) < 35_500                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):
@@ -1529,3 +1530,30 @@ def test_the_new_paths_targets_and_generator_command_are_understood():
     m = sa.build_manual()
     assert "GENERATORS" in m and "slot_from_generator" in m and "comp" in m and "luma_key" in m and "depth" in m
     assert "slot_from_generator" in sa.allowed_commands()
+
+
+# ------------------------------------------------------------------ a calibrated real object
+def test_the_state_has_an_objects_line_only_when_something_is_calibrated():
+    live = dict(mapping=dict(objects=dict(session=None, poses=[])))
+    assert "OBJECTS" not in sa.summarise({}, live, [])
+    live["mapping"]["objects"]["poses"] = [dict(model="model:box_300x200x150", fit="lens", loo=1.24, when="2026-12-14 21:30", exact=True, changed=False),
+                                           dict(model="model:head", fit="pose", loo=None, when="2026-12-14 22:00", exact=False, changed=True)]
+    live["mapping"]["objects"]["why"] = "the output has mapping surfaces that move the picture"
+    text = sa.summarise({}, live, [])
+    line = next(L for L in text.splitlines() if L.startswith("OBJECTS"))
+    assert "model:box_300x200x150 (lens fit, 1.24 px)" in line and "model:head (pose fit" in line
+    assert "NOT exact" in line and "mapping surfaces" in line and "changed" in line and "projector" in line
+    assert len(line) < 700
+    live["mapping"]["objects"] = dict(session=dict(model="model:x", points=[[1, 2]] * 3), poses=[])
+    assert "being calibrated" in sa.summarise({}, live, [])
+    for junk in ("x", [], dict(poses="x"), dict(poses=[1, "a", dict(model=5)]), dict(session=3, poses=[{}])):
+        sa.summarise({}, dict(mapping=dict(objects=junk)), [])               # never raises on a strange packet
+
+
+def test_the_manual_lists_projector_and_objcal_stays_the_operators():
+    manual = sa.build_manual()
+    assert "projector" in manual and "stand at the projector" in manual
+    assert sa.COMMANDS["objcal"]["allow"] is False and "Mapping view" in sa.COMMANDS["objcal"]["why"]
+    with pytest.raises(sa._Bad, match="Mapping view"):
+        sa.check_command(dict(cmd="objcal", op="begin", model="model:box"))
+    assert sa.COMMANDS["surf"]["allow"] is False

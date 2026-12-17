@@ -31,8 +31,17 @@ from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
 from .settings import Settings
 from . import senses as _senses
+from . import flightpilot as _flight
+from . import humanfly as _humanfly
+from . import anchor_desk as _anchor_desk
+from . import themedesk as _themedesk
+from . import anchors as _anchors
+from . import morph as _morph_chain
+from . import looks as _lk
+from . import localmodel as _lm
+from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
-from .showpilot import ShowPilot
+from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
 from .copilot import CoPilot
 
 MAX_PER_FRAME = 64
@@ -48,10 +57,13 @@ _RESERVED = {"con", "prn", "aux", "nul", "autosave"} | {f"com{i}" for i in range
 _UNITS = _LAUNCH_UNITS                 # one list for the whole program (stage.clock)
 LIVE_PREFIX = "live:"                  # a live source id (stage.sources): never a library clip, never in clip_paths
 GEN_PREFIX = "gen:"                    # a generator (stage.effects.GENERATORS): no file, never in clip_paths
+THEME_WAIT_FRAMES = 60                 # frames a theme show waits for its chapters to lie in the grid before it starts anyway
+THEME_ORBIT_REACH = 0.2        # while a theme show runs the camera orbits at most this far from a model's front (36 degrees)
+MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are read (title, source, license, tags)
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
@@ -133,6 +145,12 @@ class Engine(TimelineMixin, LooksMixin):
         self._pilot_dirs = collections.deque(maxlen=4)
         # Co-pilot (stage.copilot): proposals in PREVIEW. Off at every start, never saved
         self.copilot = CoPilot(seed=0)
+        self.copilot_local = None                  # as copilot_ai, for source "local" (attach_local_model sets it)
+        self.local_model = None                    # stage.localmodel.LocalPicker, or None
+        self.target_fps = None                     # the frame rate the output aims for; None: this run's usual rate (a median)
+        self.audio_glitches_fn = None              # set by the app: fn() -> how many times the sound was dropped so far
+        self._local_at, self._local_glitches, self._local_probed, self._local_cam_at = None, None, False, None
+        self._local_fps = collections.deque(maxlen=60)       # one frame rate a second, for the last minute
         self.copilot_ai = None                     # fn(context, done) -> None, non-blocking; done(answer | None) from any thread
         self._copilot_answers = collections.deque(maxlen=4)
         self._errors = collections.deque(maxlen=MAX_ERRORS)
@@ -154,6 +172,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.live_source_ids_fn = None      # set by the app: fn() -> ids of the live sources that are open (cameras in use)
         self.recorder_command = None        # set by the app: fn(cmd dict) on the render thread, ValueError when malformed
         self.recorder_state = None          # set by the app: fn() -> the `rec` dict of the live packet
+        self.recorder_ready = None          # set by the app: fn() -> "" when a take can start, else why not
         self._rec_failed = False
         self.bake_command = None            # optional offline bake handler: fn(validated cmd dict)
         self.bake_state = None              # optional fn() -> the `bake` dict of the live packet
@@ -208,6 +227,7 @@ class Engine(TimelineMixin, LooksMixin):
         from .mapping.outputs import MappingStore
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
                                     now=now, log=lambda m: self._err(0, "surf", m))
+        self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
@@ -215,6 +235,28 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gate = None
         self.lean_gl_audit = None
         self.lean_memory = None
+        # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
+        self.obs = None
+        self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
+        self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
+        self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
+        self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
+        self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
+        # morph anchors (stage.anchors): the `anchors` command and placing them in the background. No agent here and
+        # nothing placed unasked: the app sets the agent, and `--anchor-agent on` opts in to the automatic way
+        self.anchor_desk = _anchor_desk.AnchorDesk(lambda: self.models_dir, post=self._post_job, emit=self._anchors_emit)
+        self._anchors_at, self._anchors_seen = None, frozenset()
+        self.theme_desk = _themedesk.ThemeDesk(self._theme_sources, post=self._post_job, emit=self._theme_emit)
+        self._theme_wait = None                    # a theme show that starts once its chapters lie in the grid
+        self._hf_held, self._hf_dt, self._hf_who, self._ai_ids = False, 0.0, None, set()
+        self._flight_hold, self._flight_hold_beat = {}, None
+        self._flight_ok = set()                    # (deck, layer, column) of model clips that came on with a taken co-pilot idea
+        self._flight_was, self._flight_taken = False, 0
+        self._cur_who = None                       # ... of the command being applied now
+        self.recorder_timing = None                # set by the app: fn() -> {file, ago, fps, source} while a take records, else None
+        self._obs_rec, self._obs_rec_t0 = None, 0.0
+        self._obs_sp = None
+        self._obs_cp, self._obs_cp_n = None, (0, 0, 0, 0)
         self._tl_init()
         self._looks_init()
         self._scan_shows()
@@ -225,14 +267,17 @@ class Engine(TimelineMixin, LooksMixin):
         self._queue_paths(set(self._known_ids) | ({self.fallback_clip} if self.fallback_clip else set()))
 
     # ------------------------------------------------------------------ any thread
-    def submit(self, cmd, source=None):
+    def submit(self, cmd, source=None, who=None):
         """Queue one command. Never raises. Returns its id. A full queue drops the command and records an error.
         `source="assistant"` marks the assistant's own commands: every other command counts toward the live packet's
-        `operator_commands`."""
+        `operator_commands`. `source` also says where a command came in for the session log (stage.obs.actor: panel,
+        keyboard, osc, agent, assistant; None is "unknown", never a guess) and `who` is what the sender said about
+        itself (an MCP server's name, its client and the tool; the assistant's request)."""
         try:
             t = self._now()
         except Exception:
             t = None
+        sent = cmd                                        # as it was sent: the session log writes this, not what it became
         if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
             cmd = self._resolve_library_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_source":
@@ -243,15 +288,30 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_model_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_skin":
             cmd = self._resolve_skin_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_scene":
+            cmd = self._resolve_scene_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
+            cmd = self._resolve_morph_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
                 name = cmd.get("cmd") if isinstance(cmd, dict) else None
                 self._errors.append(dict(id=cid, cmd=str(name)[:32], error="queue full: command dropped"))
+                if self.obs is not None:
+                    self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
+                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
+                # with or without a log
+                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
+                    self._who[cid] = (source, who)
+                if self.obs is not None:
+                    if sent is not cmd:
+                        self._sent[cid] = sent
                 if source in AGENT_SOURCES and t is not None:
                     self._agent_t = t
+                if source in AGENT_SOURCES and self.humanfly.on:
+                    self._ai_ids.add(cid)                # an AI's command while a human may be flying (see frame())
                 if source in ("assistant", "showpilot"):
                     self._own_ids.add(cid)
                 if source == "showpilot":
@@ -381,6 +441,77 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return c
 
+    def _scene_ids(self, c, most=None, what="scene"):
+        """The model ids of a `slot_scene` (or `slot_morph`) command's `models` (names or ids), checked: (ids, None) or
+        (None, reason). An empty list or null is ([], None): the scene (the chain) comes off."""
+        from .meshes import model_name, path_of
+        from .model import SCENE_MAX
+        SCENE_MAX = SCENE_MAX if most is None else most
+        ms = c.get("models")
+        if ms is None:
+            return [], None
+        if not isinstance(ms, (list, tuple)):
+            return None, "models is a list of 3D model names"
+        if len(ms) > SCENE_MAX:
+            return None, f"at most {SCENE_MAX} more models (a {what} is the cell's model and at most {SCENE_MAX} more)"
+        ids = []
+        for m in ms:
+            mid = self._model_id_of(dict(model=m))
+            if model_name(mid) is None:
+                return None, "a model name is lower case letters, digits, - and _ (the file name without .glb)"
+            p = path_of(self.models_dir, mid)
+            if p is None or not p.is_file():
+                return None, f"no model {model_name(mid)!r} (no {model_name(mid)}.glb in the models folder)"
+            ids.append(mid)
+        return ids, None
+
+    def _resolve_scene_cmd(self, c):
+        """`slot_scene {deck, layer, column, models}`: up to SCENE_MAX more 3D models (names or ids) that share the
+        cell's 3D space with its own model (an empty list or null takes them off). Each file must exist; checked here
+        (it stats files) and turned into a `slot_opts` with `scene`, so NEXT, undo and saving work as for any clip
+        option. Anything wrong keeps the original command, which the render thread refuses with the reason."""
+        try:
+            ids, why = self._scene_ids(c)
+            if why is not None:
+                return c
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       scene=ids or None, _as="slot_scene")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _resolve_morph_cmd(self, c):
+        """`slot_morph {deck, layer, column, models}`: up to MORPH_MAX more 3D models (names or ids) the cell's own model
+        re-forms into, in turn (an empty list or null takes the chain off). As `slot_scene`: each file is checked here
+        and it becomes a `slot_opts` with `morph`, so NEXT, undo and saving work as for any clip option."""
+        try:
+            from .model import MORPH_MAX
+            ids, why = self._scene_ids(c, MORPH_MAX, "morph chain")
+            if why is not None:
+                return c
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       morph=ids or None, _as="slot_morph")
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            return cmd
+        except Exception:
+            return c
+
+    def _cmd_slot_morph(self, cid, c, ts):
+        """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
+        from .model import MORPH_MAX
+        _, why = self._scene_ids(c, MORPH_MAX, "morph chain")
+        raise ValueError(f"slot_morph: {why or 'the models could not be checked'}")
+
+    def _cmd_slot_scene(self, cid, c, ts):
+        """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
+        _, why = self._scene_ids(c)
+        raise ValueError(f"slot_scene: {why or 'the models could not be checked'}")
+
     def _cmd_slot_skin(self, cid, c, ts):
         """Only reached when the clip was not a library clip (a good one arrives as slot_opts)."""
         raise ValueError(f"slot_skin: {c.get('clip_id')!r} is not a clip in the library (a skin is a library loop)")
@@ -503,6 +634,8 @@ class Engine(TimelineMixin, LooksMixin):
                 by = "copilot"
             elif self._agent_t is not None and 0.0 <= self._now() - self._agent_t < AGENT_FLASH_HOLD:
                 by = "assistant"
+            elif self._hf_held:                            # a hand is flying a 3D model (stage.humanfly): fast close-ups
+                by = "humanfly"
         except Exception:
             by = "showpilot"                               # the rule could not be read: the safe side
         setting = self.flash_limit is True
@@ -572,6 +705,12 @@ class Engine(TimelineMixin, LooksMixin):
                 self._autosave()
         except Exception:
             pass
+        if self.local_model is not None:
+            try:
+                self.local_model.close()
+            except Exception:
+                pass
+        self.anchor_desk.close()
         if self._worker is not None:
             self.flush(2.0)
         try:
@@ -588,6 +727,11 @@ class Engine(TimelineMixin, LooksMixin):
                 self.osc.close()
             except Exception:
                 pass
+        if self.obs is not None:                        # the session log's last line, and its file closed
+            try:
+                self.obs.close()
+            except Exception:
+                pass
         self._closed = True                             # from here on no new job is accepted
         if self._worker is not None:
             self._wq.put(None)
@@ -600,29 +744,165 @@ class Engine(TimelineMixin, LooksMixin):
                 pass
 
     # ------------------------------------------------------------------ errors
-    def _err(self, cid, cmd, error):
+    def _err(self, cid, cmd, error, logged=False):
+        """`logged`: the caller writes this failure into the session log itself (as the command's own line)."""
         e = dict(id=cid, cmd=str(cmd)[:32], error=str(error)[:200])
         with self._lock:
             last = self._errors[-1] if self._errors else None
             if cid == 0 and last is not None and last["cmd"] == e["cmd"] and last["error"] == e["error"]:
                 return
             self._errors.append(e)
+        ob = self.obs
+        if ob is not None and not logged:
+            ob.emit("error", _SYSTEM, id=cid, where=e["cmd"], error=e["error"])
+
+    # ------------------------------------------------------------------ the session log (stage.obs)
+    def attach_obs(self, log):
+        """Give the engine a stage.obs.SessionLog (or None); the engine closes it. The log's writer thread reads the
+        published live packet and structure for its snapshots, so they cost the render thread nothing."""
+        old, self.obs = self.obs, log
+        if old is not None and old is not log:
+            old.close()
+        if log is not None:
+            log.state_fn, log.grid_fn = self.live, self.structure
+            log.camera_fn, log.thumb_fn = self._obs_camera_open, self._obs_thumb
+
+    def _obs_camera_open(self):
+        """True while any live source that is not a Spout sender is open (a camera): then no thumbnail is kept."""
+        fn = self.live_source_ids_fn
+        return any(not str(i).startswith("live:spout:") for i in fn()) if fn is not None else False
+
+    def _obs_thumb(self):
+        """(JPEG of the output, how many seconds old it is) or None. Each call also asks the monitor for new ones."""
+        fn = getattr(self, "monitor_jpeg_at", None)
+        return fn("output") if callable(fn) else None
+
+    def obs_status(self):
+        """Any thread: the session log as the panel shows it ({available: false, on: false} without one)."""
+        ob = self.obs
+        if ob is None:
+            return dict(available=False, on=False)
+        return dict(ob.status(), available=True)
+
+    def set_session_log(self, on=None, who=None, thumbs=None):
+        """Any thread, but never a command: the human's switch (the panel's route, the command line). Remembered in
+        settings.json. Nothing an assistant or an agent can send reaches this."""
+        ob = self.obs
+        if ob is None:
+            raise ValueError("the session log is not available in this run")
+        for v in (on, thumbs):
+            if v is not None and not isinstance(v, bool):
+                raise ValueError("on and thumbs must be true or false")
+        if on is not None:
+            self.settings.update(session_log=on)
+            ob.set_enabled(on, who)
+        if thumbs is not None:
+            self.settings.update(session_thumbs=thumbs)
+            ob.set_thumbs(thumbs, who)
+        return self.obs_status()
+
+    def _obs_cmd(self, ob, cid, cmd, who, failed, ts, t, sent=None):
+        """One `cmd` line: the command as it was sent, who sent it, whether the engine took it. A command that
+        submit() rewrote (slot_from_library and its kin become slot_set) is written as sent, with what it became."""
+        src, w = who if who is not None else (None, None)
+        f = dict(id=cid, ok=failed is None, cmd=dict(cmd) if isinstance(cmd, dict) else cmd)
+        if isinstance(sent, dict) and sent is not cmd:
+            f["cmd"] = dict(sent)
+            if isinstance(cmd, dict):
+                clip = cmd.get("clip") if isinstance(cmd.get("clip"), dict) else None
+                f["resolved"] = dict(cmd=cmd.get("cmd"), **(dict(clip={k: clip.get(k) for k in ("id", "name", "beats") if k in clip}) if clip else {}))
+        if failed is not None:
+            f["error"] = str(failed)[:200]
+        if ts is not None and t is not None:
+            f["wait_ms"] = round((t - ts) * 1000.0, 1)
+        ob.emit("cmd", _obs.actor(src, w), **f)
+
+    def _obs_frame(self, ob, st):
+        """Render thread, once a frame, a few comparisons: the musical position for every line, and the pilots' and the
+        recorder's news."""
+        ob.pos = (st.bpm, st.beat, st.beats_per_bar)
+        ob.hush = self.senses_config.get("share_lyrics") is True     # the AI may repeat lyric lines: its free text is not kept
+        sp = self.showpilot
+        key = (sp.on, sp.paused, sp.reason, sp._scenes)
+        if key != self._obs_sp:
+            was, self._obs_sp = self._obs_sp, key
+            if sp.on or (was is not None and was[0]):
+                ob.emit("showpilot", _SHOWPILOT, on=sp.on, paused=sp.paused, reason=sp.reason, scenes=sp._scenes,
+                        style=sp.effective_style(), energy=round(sp.energy.energy, 3), phase=sp.energy.phase,
+                        vocal=bool(sp.vocal), quiet=bool(sp.quiet), scene_bars=sp.scene_bars,
+                        direction=dict(sp._direction) if (sp.ai and sp._direction) else None)
+        if self.copilot.on or self._obs_cp is not None:
+            self._obs_copilot(ob, None)
+        log = getattr(self.transport, "auto_log", None)
+        while log:
+            ob.emit("autopilot", _AUTOPILOT, **log.popleft())
+        fn = self.recorder_timing
+        if fn is not None or self._obs_rec is not None:
+            try:
+                tm = fn() if fn is not None else None
+            except Exception:
+                tm = None
+            name = tm.get("file") if isinstance(tm, dict) else None
+            if name != self._obs_rec:
+                if self._obs_rec is not None:
+                    ob.rec_stopped(self._obs_rec, seconds=round(ob.now() - self._obs_rec_t0, 3))
+                if name is not None:
+                    ago = float(tm.get("ago") or 0.0)
+                    self._obs_rec_t0 = ob.now() - ago
+                    ob.rec_started(name, ago=ago, fps=tm.get("fps"), source=tm.get("source"))
+                self._obs_rec = name
+
+    def _obs_copilot(self, ob, who):
+        """What became of the co-pilot's idea: offered, taken, skipped, let go (it expired or was replaced), edited (the
+        human changed the cue, so it is theirs). `who` is the command that decided it, when one did."""
+        cp = self.copilot
+        p = cp.proposal
+        if p is not None and p["state"] == "placing":
+            return                                               # between tick and placed: looked at again this frame
+        pid = p["id"] if p is not None else None
+        n = (cp.taken, cp.skipped, cp.expired, cp.edited)
+        old, was = self._obs_cp, self._obs_cp_n
+        if pid == old and n == was:
+            return
+        self._obs_cp, self._obs_cp_n = pid, n
+        if old is not None and pid != old:
+            what = ("taken" if n[0] > was[0] else "skipped" if n[1] > was[1] else "let_go" if n[2] > was[2]
+                    else "edited" if n[3] > was[3] else "let_go")
+            f = dict(what=what, idea=old, note=cp.note)
+            by = who if who is not None else (self._obs_cp_by if what in ("taken", "skipped") else None)
+            if by is not None:                                   # a GO for the next bar lands frames after its command
+                f["by"] = _obs.actor(*by)
+            ob.emit("copilot", _COPILOT, **f)
+        if pid != old:
+            self._obs_cp_by = None
+        if pid is not None and pid != old:
+            ob.emit("copilot", _COPILOT, what="offered", idea=pid, label=p["label"], why=p["why"], made_by=p["made_by"],
+                    state=p["state"], cells=[list(x) for x in p["cells"]], note=cp.note,
+                    energy=round(cp.brain.energy.energy, 3), phase=cp.brain.energy.phase,
+                    expires_in_bars=round(max(0.0, (p["expires"] - cp._beat) / cp._bb), 2))
 
     # ------------------------------------------------------------------ render thread
     def frame(self, dt):
         t = self._now()
+        self._hf_dt = float(dt) if isinstance(dt, (int, float)) and dt == dt else 0.0
         if self.midi is not None:
             self._midi_frame(t)
         batch = []
         with self._lock:
             while self._q and len(batch) < MAX_PER_FRAME:
                 batch.append(self._q.popleft())
+        ob = self.obs
         for cid, cmd, ts in batch:
             with self._lock:
                 own = cid in self._own_ids
                 self._own_ids.discard(cid)
                 pilot = cid in self._pilot_ids
                 self._pilot_ids.discard(cid)
+                who = self._who.pop(cid, None) if self._who else None
+                ai = cid in self._ai_ids
+                self._ai_ids.discard(cid)
+                sent = self._sent.pop(cid, None) if self._sent else None
+            failed = None
             name = cmd.get("cmd") if isinstance(cmd, dict) else None
             if not isinstance(name, str):                # anything else (a list, a dict) is not a command: rejected below
                 name = None
@@ -633,14 +913,27 @@ class Engine(TimelineMixin, LooksMixin):
                 self._operator_cmds += 1
                 if name not in PILOT_NOT_OPERATOR:
                     self._pilot_ops += 1
+            self._cur_who = who
             try:
+                if ai and self._hf_held and self._hand_has(cmd):
+                    raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
                 if pilot:
                     self._pilot_dispatch(cid, cmd, ts, name)
                 else:
                     self._dispatch(cid, cmd, ts)
             except Exception as ex:                      # ValueError from the model or transport, or anything else
                 label = cmd.get("_as") if isinstance(cmd, dict) and isinstance(cmd.get("_as"), str) else name
-                self._err(cid, label if isinstance(label, str) else "?", f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex)
+                failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
+                self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
+            self._cur_who = None
+            if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
+                pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
+            elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
+                self._obs_cmd(ob, cid, cmd, who, failed, ts, t, sent)
+                if self.copilot.on or self._obs_cp is not None:   # GO, skip, next: the idea's fate, with who decided it
+                    if who is not None and name in ("go", "copilot", "launch_cell", "launch_column") and self._obs_cp is not None:
+                        self._obs_cp_by = who
+                    self._guard("obs", self._obs_copilot, ob, who)
             self._guard("frame", self._sync_rev, name != "set")   # a plain value change is not a structural one
         ticked = False
         try:
@@ -676,6 +969,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             ticked = True
@@ -684,10 +978,19 @@ class Engine(TimelineMixin, LooksMixin):
             if self._plan is None:
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
+            self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
+            self._guard("humanfly", self._humanfly_frame, st)
+            self._guard("anchors", self._anchors_frame)
+            self._guard("flight", self._flight_frame, st)
+            self._guard("local model", self._local_frame, self._now())
             self._guard("copilot", self._copilot_frame, st, sig)
+            if ob is not None:
+                self._guard("obs", self._obs_frame, ob, st)
         try:                                             # the last word on the plan, after the Full show and the co-pilot:
-            if self.safety_state()["blackout"]:          # dark means dark, and a sound source on master cannot lift it
+            dark = self.safety_state()["blackout"]
+            self.mapping.dark = dark                     # ...and the object calibration's crosshairs go dark with it
+            if dark:                                     # dark means dark, and a sound source on master cannot lift it
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
@@ -858,6 +1161,32 @@ class Engine(TimelineMixin, LooksMixin):
         """Any thread: (revision, json text) of the full mapping for the Mapping tab (`GET /api/mapping`)."""
         return self.mapping.api()
 
+    # ---- calibrated real objects (stage.mapping.objects): the `objcal` command and a model's points to pick from
+    def _objects_init(self):
+        from .meshes import PointsCache
+        self._points = PointsCache(self.models_dir)
+        self.mapping.objcal.points_of = self._points_peek
+        from .mapping.objscan import ScanBox
+        self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
+
+    def _points_peek(self, model):
+        """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and
+        the read is started on the worker so asking again finds them. Never reads a file here."""
+        got = self._points.peek(model)
+        if got is None and self._points.wanted(model):
+            self._post_job(lambda: self._points.load_quietly(model))
+        return got
+
+    def model_points(self, model):
+        """Any thread but the render thread: {model, points, normals, landmarks, total} of a 3D model for the Mapping
+        view's point picker (stage.meshes.model_points), None when there is no such model. Raises meshes.ModelError
+        for a file that cannot be read."""
+        return self._points.get(model)
+
+    def _cmd_objcal(self, cid, c, ts):
+        """Calibrating a real object: validated and applied by the store (stage.mapping.objects); refusals raise."""
+        self.mapping.object_command(c)
+
     def _cmd_output_add(self, cid, c, ts):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
         self.outputs.command(c)
@@ -1004,6 +1333,9 @@ class Engine(TimelineMixin, LooksMixin):
                 val = round(rng.uniform(0.55, 1.25), 3)
             elif model and p.name == "tilt":
                 val = round(rng.uniform(-0.5, 0.5), 3)
+            elif model and p.name == "turn":              # any heading (roll stays as the operator set it, below)
+                val = round(rng.uniform(-1.0, 1.0), 3)
+                val = min(val, 0.999)
             elif model and p.name == "wobble":
                 val = round(rng.uniform(0.0, 0.5), 3)
             elif model and p.name in ("fill", "edges"):   # and visible: at least one of the two is well up
@@ -1011,8 +1343,10 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name == "own_colors":
                 val = 0
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
-                                      "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap"):
-                continue                                  # the skin and the fly-through are the operator's choice: Randomize leaves them
+                                      "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
+                                      "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
+                                      "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor") or (model and p.name.startswith("morph")):
+                continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
             elif model and p.name in ("twist", "xray"):
@@ -1123,6 +1457,370 @@ class Engine(TimelineMixin, LooksMixin):
                     sp.set_direction(None)
                     self._err(0, "showpilot", f"AI direction: {type(ex).__name__}: {ex}")
 
+    # ---- the Full show flies 3D models (stage.flightpilot)
+    _FLIGHT_WHO = dict(part="flight")
+
+    def _flight_models(self):
+        """Every 3D model clip on the current deck as the flight pilot reads it (built once a beat, while it is needed)."""
+        comp = self.comp
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1) if comp.decks else 0
+        if not comp.decks:
+            return []
+        playing = {}
+        try:
+            for k, v in self.transport.state()["playing"].items():
+                cell = v.get("cell")
+                if cell and cell[0] == di:
+                    playing[int(k)] = cell[1]
+        except Exception:
+            pass
+        only = None if self.showpilot.on else self._flight_ok    # (a paused Full show holds its flight where it is)
+        out = []
+        for (li, col), s in sorted(comp.decks[di].slots.items()):
+            if s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
+                continue
+            plays = playing.get(li) == col
+            if plays and only is not None and (di, li, col) not in only:
+                plays = False                                # with the co-pilot alone: only what a taken idea brought on
+            b = s.gen
+            out.append(dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, layer=li, playing=plays,
+                            values={n: float(b.base(n)) for n in ("close", "aim_x", "aim_y", "orbit", "graze", "glide", "fly")}))
+        return out
+
+    # ------------------------------------------------------------------ morph anchors (stage.anchors, stage.anchor_desk)
+    def _cmd_anchors(self, cid, c, ts):
+        """{model, op: set|clear|find|place, points?} or {op: more, confirm: true}: a 3D model's three anchors (a morph
+        lines the next model's up with this one's), or the operator allowing more placings with the vision agent. What
+        is allowed depends on who sent it (stage.anchor_desk). They are kept beside the model's file, not in the show: no undo step, and it is not the
+        operator taking over the Full show."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.anchor_desk.command(c, who=src if isinstance(src, str) else None)
+
+    def _anchors_emit(self, kind, **fields):
+        ob = self.obs
+        if ob is not None:
+            ob.emit(kind, None, **fields)
+
+    def _anchors_frame(self):
+        """About once a second: the models of the current deck's morph chains; those that are new are handed to the
+        desk on the file worker, which places anchors for the ones that have none (once per run each)."""
+        t = self._now()
+        if self._anchors_at is not None and t - self._anchors_at < 1.0:
+            return
+        self._anchors_at = t
+        desk, comp = self.anchor_desk, self.comp
+        if not desk.auto or not comp.decks:
+            return
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        ids = set()
+        for s in comp.decks[di].slots.values():
+            ms = _morph_chain.members(s) if s is not None else None
+            if ms:
+                ids.update(m for m in ms if isinstance(m, str))
+        new = ids - self._anchors_seen
+        if new:
+            self._anchors_seen = self._anchors_seen | frozenset(new)
+            names = sorted(new)
+            self._post_job(lambda: desk.want(names))
+
+    # ------------------------------------------------------------------ theme show (stage.themeshow, stage.themedesk)
+    _THEME = dict(kind="showpilot", part="theme")
+    _THEME_WHO = dict(part="theme")
+
+    def _cmd_theme(self, cid, c, ts):
+        """{op: plan, theme, chapters?, chapter_bars?, advance?, seed?, planner?} | {op: set, plan} | {op: start, loop?} |
+        {op: stop} | {op: skip, by?} | {op: hold, on} | {op: reorder, order} | {op: record, seconds, music?}: a show on a
+        stated theme. The plan is a storyboard of chapters made of what the library and the models folder hold; start
+        puts its chapters into empty cells of the grid and switches the Full show on, which then plays them in order.
+        A plan is made off the render thread; it is not part of the show file. Not the operator taking over."""
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        if not isinstance(src, str):                     # a sender that named no source: "http" when it came over HTTP
+            via = who[1].get("via") if isinstance(who, (tuple, list)) and len(who) > 1 and isinstance(who[1], dict) else None
+            src = via if via == "http" else None
+        if c.get("op") == "record":
+            if self.recorder_command is None:
+                raise ValueError("theme: recording is not available")
+            why = self.recorder_ready() if self.recorder_ready is not None else ""
+            if why:                                      # before the show is started: no themed show without its video
+                raise ValueError(f"theme: not recording: {why}")
+        out = self.theme_desk.command(c, who=src, ctx=self._theme_ctx)
+        if not out:
+            return
+        sp = self.showpilot
+        if out.get("clear"):
+            sp.set_theme(None)
+        for cmd in out.get("place") or ():
+            if cmd.get("cmd") == "slot_from_library":
+                self._pilot_submit(cmd)
+            else:
+                self.submit(cmd, source="showpilot", who=self._THEME_WHO)
+        for cmd in out.get("face") or ():                # after its cell exists: the model faces the camera (stage.anchors.facing)
+            self.submit(cmd, source="showpilot", who=self._THEME_WHO)
+        if out.get("clear"):
+            self._theme_wait = None
+        if out.get("pilot_on"):                          # once the chapters lie in the grid (they are applied next frame): the
+            self._theme_wait = dict(cells=[(x["layer"], x["column"]) for x in out.get("place") or ()], frames=0)   # Full show
+        if out.get("rec"):
+            self.recorder_command(out["rec"])
+
+    def _theme_ctx(self):
+        """Render thread, for start and record: the grid the chapters go into (the current deck, the layers the Full
+        show may use and that show), and the tempo."""
+        st, sp = self._showpilot_state(), self.showpilot
+        lays = st.get("layers") or ()
+        allowed = [i for i, l in enumerate(lays) if isinstance(l, dict) and not l.get("fx") and not l.get("ignore")
+                   and (sp.layers is None or i in sp.layers)]
+        shown = [i for i in allowed if _showpilot_layer_kind(lays[i]) == "shown"]
+        cells = {(int(r[0]), int(r[1])): r[2] for r in st.get("cells") or ()}
+        cs = self.clock.state() if hasattr(self.clock, "state") else None
+        return dict(grid=dict(deck=st.get("deck", 0), columns=st.get("columns", 0), layers=shown or allowed, cells=cells),
+                    bpm=getattr(cs, "bpm", None) or getattr(self.clock, "bpm", None) or 120.0,
+                    bar_beats=getattr(cs, "beats_per_bar", None) or 4)
+
+    def _theme_sources(self):
+        """File worker: what a storyboard may use. The library's clips (the same copy the Full show places from, made
+        fresh) and the 3D models, each with what its <name>.json beside the .glb says (title, source, license, tags)."""
+        pool = self._pilot_pool_read()
+        if pool is not None:
+            self._pilot_pool, self._pilot_pool_t = pool, self._now()
+        models = []
+        from .meshes import list_models
+        for m in list_models(self.models_dir):
+            row = dict(name=m["name"])
+            got = _anchors.load(self.models_dir, m["name"])      # which way it faces, where anchors are placed
+            if got is not None:
+                row["anchors"] = [[float(v) for v in p] for p in got["points"]]
+            try:
+                f = Path(self.models_dir) / f"{m['name']}.json"
+                if f.is_file() and f.stat().st_size <= MODEL_SIDECAR_MAX:
+                    side = json.loads(f.read_text(encoding="utf-8"))
+                    if isinstance(side, dict):
+                        for k in ("title", "tags", "themes", "source", "license", "licence", "commercial", "credit"):
+                            if k in side:
+                                row[k] = side[k]
+            except Exception:
+                pass                                         # a sidecar that cannot be read: the model is known by its name
+            models.append(row)
+        return [dict(id=r["id"], name=r["clip"].get("name") or r["name"], tags=r["tags"]) for r in (pool or self._pilot_pool)], models
+
+    def _theme_emit(self, kind, **fields):
+        ob = self.obs
+        if ob is not None:
+            ob.emit(kind, self._THEME, **fields)
+
+    def _theme_frame(self, st):
+        """Render thread, every frame, before the Full show: the chapter clock. A new chapter is told to the Full show
+        (its columns, style and words); the story waits while the Full show is off or paused."""
+        desk, sp = self.theme_desk, self.showpilot
+        self.flight.orbit_reach = THEME_ORBIT_REACH if desk.run is not None else 1.0     # a chapter's model keeps its face in view
+        if desk.run is None:
+            self._theme_wait = None
+            if sp.theme is not None:
+                sp.set_theme(None)
+            return
+        w = self._theme_wait
+        if w is not None:
+            w["frames"] += 1
+            have = {(int(r[0]), int(r[1])) for r in self._showpilot_state().get("cells") or ()} if w["cells"] else ()
+            if w["frames"] < THEME_WAIT_FRAMES and not all(x in have for x in w["cells"]):
+                return
+            self._theme_wait = None
+            sp.set_theme(desk.direction())               # before its first scene: it never plays something else first
+            if not sp.on or sp.paused:
+                self._cmd_showpilot(0, dict(cmd="showpilot", on=True, resume=True), None)
+        bar = int(math.floor((st.beat + 1e-9) / max(float(st.beats_per_bar), 1.0)))
+        d = desk.frame(bar, sp.energy.phase == "drop", sp.on and not sp.paused)
+        if d is not None:
+            sp.set_theme(d)
+        elif sp.theme is None and sp.on:
+            sp.set_theme(desk.direction())
+
+    # ------------------------------------------------------------------ hands-on flying (stage.humanfly)
+    def _cmd_humanfly(self, cid, c, ts):
+        """{on?, mode?: camera|model, idle_s?, on_output?, axes?: {x y z lx ly}, fast?, slow?, stop?, reset?}: a human
+        flies the playing 3D model's camera, or the model. Never saved; off at every start. It is not the operator
+        taking over the Full show (PILOT_NOT_OPERATOR): the scenes go on, only the flight pilot stands by."""
+        self.humanfly.configure(c, self._now())
+        self._hf_who = self._cur_who                     # whose hand it is (panel, keyboard, an agent), for the session log
+
+    def _humanfly_target(self):
+        """The 3D model the hand flies: the playing one on the highest layer of the current deck."""
+        comp = self.comp
+        if not comp.decks:
+            return None
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        best = None
+        try:
+            playing = self.transport.state()["playing"]
+        except Exception:
+            return None
+        for k, v in playing.items():
+            cell = v.get("cell")
+            if not cell or cell[0] != di:
+                continue
+            s = comp.decks[di].slots.get((int(k), cell[1]))
+            if s is None or s.gen is None or not s.clip_id.startswith(MODEL_PREFIX):
+                continue
+            if best is None or int(k) > best[0]:
+                best = (int(k), cell[1], s)
+        if best is None:
+            return None
+        li, col, s = best
+        return dict(key=s.uid or id(s), path=f"clip/{di}/{li}/{col}/gen", name=s.clip_id, fly=s.gen.base("fly") >= 0.5,
+                    values={n: float(s.gen.base(n)) for n in _humanfly.CONTROLS})
+
+    _HUMANFLY_WHO = dict(part="humanfly")
+
+    def _hand_has(self, cmd):
+        """Would this command (from an AI) change the camera or pose of the model the hand is flying? Cells are
+        compared as numbers (a path may spell 0 as 00), every command inside a batch counts, and so do the commands
+        that rewrite a whole cell's controls (a preset, a randomize) and undo / redo, which would take the flight back.
+        A NEXT edit counts too: it would land on the flown clip at the next GO."""
+        m = _HF_LAYER_CELL.match(self.humanfly.packet(self._now())["path"] or "")
+        if m is None or not isinstance(cmd, dict):
+            return False
+        cell = tuple(int(x) for x in m.groups())
+
+        def flown(path):
+            parts = path.split("/") if isinstance(path, str) else []
+            if len(parts) != 6 or parts[0] != "clip" or parts[4] != "gen" or parts[5] not in _humanfly.CONTROLS:
+                return False
+            try:
+                return tuple(int(x) for x in parts[1:4]) == cell
+            except ValueError:
+                return False
+
+        def has(c, depth=0):
+            name = c.get("cmd") if isinstance(c, dict) else None
+            if name in ("set", "driver_add", "driver_update", "driver_remove"):
+                return flown(c.get("path"))
+            if name == "batch" and depth < 4:
+                return any(has(x, depth + 1) for x in (c.get("cmds") if isinstance(c.get("cmds"), list) else []))
+            if name in ("slot_gen_preset", "slot_randomize_gen"):
+                return (c.get("deck"), c.get("layer"), c.get("column")) == cell
+            if name in ("look_apply", "preset_apply"):         # a saved look holds the cell's camera and pose (it comes back
+                try:                                           # from the worker as an internal look_ready, which is nobody's)
+                    o = _lk.parse_owner(c.get("to"))
+                except _lk.LookError:                          # not a place a look can go: the command fails by itself
+                    return False
+                return o.get("base") == "clip" and o.get("fx") is None and (o["deck"], o["layer"], o["column"]) == cell
+            if isinstance(name, str) and name.startswith("tl_"):   # the timeline: a lane on a flown control writes it every frame
+                if name == "tl_stop":
+                    return False
+                if name in ("tl_undo", "tl_redo") or flown(c.get("path")):
+                    return True
+                try:
+                    if c.get("id") is not None and flown(self.arr._pt_index.get(c.get("id"))):
+                        return True
+                    return name in _HF_TL_RUN and any(flown(p) for p in self.arr.lane_paths())
+                except Exception:
+                    return True
+            return name in ("undo", "redo")                    # one stack for the whole show: any undo may take the flight back
+        return has(cmd)
+
+    def _humanfly_frame(self, st):
+        """Render thread, every frame, before the flight pilot: the hand's moves are applied at once (not queued: a
+        held key is 60 small steps a second), as `set` commands of the hand's own that neither count as the operator
+        taking over nor are written to the session log one by one (the log has when the hand took and let go)."""
+        hf = self.humanfly
+        now = self._now()
+        held = hf.holding(now)
+        ob = self.obs
+        if not hf.on and not self._hf_held:
+            return
+        dt = self._hf_dt
+        tg = self._humanfly_target() if hf.on else None
+        cmds = hf.tick(dt, now, tg) if hf.on else []
+        if tg is not None:
+            for c in cmds:                               # (the log line at letting go says where the hand left them)
+                tg["values"][c["path"].rsplit("/", 1)[1]] = c["value"]
+        self._cur_who = self._HUMANFLY_WHO
+        try:
+            for c in cmds:
+                self._dispatch(0, c, now)
+        finally:
+            self._cur_who = None
+        if cmds:
+            self._sync_rev(False)
+        held = hf.holding(now)
+        if held != self._hf_held:
+            self._hf_held = held
+            if not held:
+                self.flight.reset()                      # the pilot starts again from where the hand left the camera
+            if ob is not None:
+                src, w = self._hf_who if isinstance(self._hf_who, tuple) else (None, None)
+                moved = {} if held or tg is None else {n: round(tg["values"][n], 4) for n in hf.moved()}
+                ob.emit("humanfly", _obs.actor(src, w), what="took" if held else "released", mode=hf.mode,
+                        target=hf.packet(now)["target"], view=hf.packet(now)["view"], **(dict(moved=moved) if moved else {}))
+
+    def _flight_frame(self, st):
+        """Render thread, every frame, after the Full show: slow camera moves on a playing 3D model, as the Full show's
+        own commands. Active while the Full show runs (not paused) or, with the co-pilot alone, for the models a taken
+        idea brought on. Going inactive puts the clips' own values back."""
+        fl, sp, cp = self.flight, self.showpilot, self.copilot
+        if cp.on and cp.taken != self._flight_taken:             # the human pressed GO on an idea: its models may be flown
+            self._flight_taken = cp.taken
+            try:
+                di = int(getattr(self.comp, "deck", 0) or 0)
+                for k, v in self.transport.state()["playing"].items():
+                    cell = v.get("cell")
+                    if cell and cell[0] == di:
+                        self._flight_ok.add((di, int(k), cell[1]))
+            except Exception:
+                pass
+        if not cp.on and self._flight_ok:
+            self._flight_ok.clear()
+            self._flight_taken = cp.taken
+        active = bool(sp.flight and ((sp.on and not sp.paused) or (cp.on and self._flight_ok)))
+        if self._hf_held:                                # a hand is flying (stage.humanfly): the pilot writes nothing and
+            m = _HF_LAYER.match(self.humanfly.packet(self._now())["path"] or "")     # puts nothing back, until idle_s after the last input
+            if sp.on and m and int(m.group(1)) not in sp.keep:
+                sp.keep = frozenset(sp.keep | {int(m.group(1))})     # and the Full show leaves that layer's clip on meanwhile
+            return
+        if not active and not self._flight_was and not fl.landing():
+            return
+        cmds = []
+        if self._flight_was and not active and not (sp.on and sp.paused and sp.flight):
+            cmds += fl.restore(self._flight_models(), math.floor(st.beat))      # switched off: the clips' own values come back
+            self._flight_was = False
+        elif active:
+            self._flight_was = True
+        e = sp.energy if sp.on else cp.brain.energy
+        cmds += fl.tick(st.beat, st.beats_per_bar, self._flight_models, energy=e.energy, phase=e.phase,
+                        style=sp.effective_style() if sp.on else "flow", active=active)
+        for c in cmds:
+            self.submit(c, source="showpilot", who=self._FLIGHT_WHO)
+        self._flight_hold_frame(st, active and sp.on)
+        ob = self.obs
+        while fl.events:
+            ev = fl.events.popleft()
+            if ob is not None:
+                ob.emit("flight", _FLIGHT, **ev)
+
+    def _flight_hold_frame(self, st, on):
+        """Once a beat: the layers whose playing 3D model the Full show must not change yet (`ShowPilot.keep`). A model
+        is held for HOLD_BARS bars from when it was first seen playing; after that its layer is the Full show's again."""
+        sp = self.showpilot
+        if not on:
+            if self._flight_hold or sp.keep:
+                self._flight_hold, sp.keep, self._flight_hold_beat = {}, frozenset(), None
+            return
+        bi = math.floor(st.beat)
+        if bi == self._flight_hold_beat:
+            return
+        last, self._flight_hold_beat = self._flight_hold_beat, bi
+        if last is not None and bi < last:
+            self._flight_hold = {}                               # the beat went back: a new time line
+        now = {m["key"]: m["layer"] for m in self._flight_models() if m["playing"] and m["values"].get("fly", 0.0) < 0.5}
+        self._flight_hold = {k: self._flight_hold.get(k, st.beat) for k in now}
+        span = _flight.HOLD_BARS * max(float(st.beats_per_bar), 1.0)
+        sp.keep = frozenset(now[k] for k, since in self._flight_hold.items() if st.beat - since < span)
+        if self.theme_desk.run is not None:
+            sp.keep = frozenset()                # a theme show: a model is held for its chapter, and the next chapter's model
+            #                                      re-forms out of it (a hand that flies still keeps its layer: _flight_frame)
+
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
         never make it dirty or start an autosave), and nothing it does is a hand on the timeline (see _tl_after_set)."""
@@ -1148,6 +1846,16 @@ class Engine(TimelineMixin, LooksMixin):
         """For what is saved and autosaved (see _show_json): the values the Full show is breathing are written at their
         homes, so its small moves never reach a file (a Save pauses it mid-breath; a quit autosaves)."""
         sp = self.showpilot
+        try:                                                  # nor does the flight: a model clip is saved with its own camera
+            for path, home in self.flight.held(self._flight_models()) if self.flight._mine else ():
+                part = path.split("/")
+                node = data["decks"][int(part[1])]["slots"][f"{part[2]}:{part[3]}"]["gen"]
+                node = node["params"] if "params" in node else node
+                node = node[part[5]]
+                if isinstance(node, dict):
+                    node["base"] = home
+        except Exception as ex:
+            self._err(0, "flight", f"save: {type(ex).__name__}: {ex}")
         if sp.on and sp._mine:
             try:
                 for path, home in sp.held(self._showpilot_state()):
@@ -1180,20 +1888,26 @@ class Engine(TimelineMixin, LooksMixin):
         self._pilot_pool_busy, self._pilot_pool_t = True, t
 
         def work():
-            pool = []
             try:
-                for r in self._get_library().search(limit=PILOT_POOL_MAX):
-                    if getattr(r, "missing", False):
-                        continue
-                    pool.append(dict(id=r.id, tags=list(r.tags), palette=list(r.palette), name=r.slug, clip=r.slot_clip(),
-                                     video=str(r.video)))
-            except Exception:
-                pool = None
+                pool = self._pilot_pool_read()
             finally:
                 self._pilot_pool_busy = False
             if pool is not None:
                 self._pilot_pool = pool
         self._post_job(work)
+
+    def _pilot_pool_read(self):
+        """File worker: the library as the Full show (and a theme's storyboard) sees it, or None when it cannot be read."""
+        pool = []
+        try:
+            for r in self._get_library().search(limit=PILOT_POOL_MAX):
+                if getattr(r, "missing", False):
+                    continue
+                pool.append(dict(id=r.id, tags=list(r.tags), palette=list(r.palette), name=r.slug, clip=r.slot_clip(),
+                                 video=str(r.video)))
+        except Exception:
+            return None
+        return pool
 
     def _showpilot_state(self):
         """What the pilot reads (built only on the frames it needs it): the current deck's cells, the layers, what plays."""
@@ -1262,10 +1976,14 @@ class Engine(TimelineMixin, LooksMixin):
         for c in cmds:
             if not isinstance(c, dict) or c.get("cmd") not in ("cue_column", "cue_cell", "cue_only", "uncue"):
                 continue
+            failed = None
             try:
                 self._dispatch(0, c, None)
             except Exception as ex:
-                self._err(0, "copilot", f"{c.get('cmd')}: {ex}")
+                failed = f"{c.get('cmd')}: {ex}"
+                self._err(0, "copilot", failed, logged=self.obs is not None)
+            if self.obs is not None:
+                self._obs_cmd(self.obs, 0, c, ("copilot", None), failed, None, None)
         if self.copilot.proposal is not None:
             for c in self.copilot.placed(self.transport.state()) or ():
                 if c.get("cmd") == "uncue":
@@ -1288,12 +2006,13 @@ class Engine(TimelineMixin, LooksMixin):
         self._copilot_apply(cmds)
         want = cp.wants_ai()
         if want is not None:
-            hook = self.copilot_ai
+            local = want.get("via") == "local"
+            hook = self.copilot_local if local else self.copilot_ai
             if hook is None:
                 cp.set_ai(None)
             else:
                 try:
-                    hook(want, self._copilot_answers.append)
+                    hook(want, self._local_answer if local else self._copilot_answers.append)
                 except Exception as ex:
                     cp.set_ai(None)
                     self._err(0, "copilot", f"AI: {type(ex).__name__}: {ex}")
@@ -1349,6 +2068,102 @@ class Engine(TimelineMixin, LooksMixin):
         if self.lean_gl_audit is not None:
             cat["gl_audit"] = self.lean_gl_audit
         return cat
+
+    # ---- the co-pilot's local model (stage.localmodel): off the render thread, never more than a pick among cues
+    _LOCAL = dict(kind="copilot", part="local")
+
+    def attach_local_model(self, picker):
+        """Give the co-pilot a local model to ask (source "local"). It is asked only while that source is chosen; the
+        show's health is told to its governor all the time, for anything else that uses the model (the Assistant)."""
+        self.local_model = picker
+        picker.log = self._local_log
+        if picker.still is None:
+            picker.still = self._local_still
+        self.copilot_local = picker.ask
+        if hasattr(picker, "pick_one"):
+            self.theme_desk.chooser = picker.pick_one    # a theme's storyboard may ask it too: one pick from a short list at a time
+
+    def _local_log(self, ev):
+        """Any thread: one line in the session log for what the local model did (pick, look, standing aside)."""
+        ob = self.obs
+        if ob is not None:
+            ob.emit("local", self._LOCAL, **ev)
+
+    def _local_answer(self, d):
+        """Any thread: the local model's answer for the co-pilot. No pick: say why, so the bar can show it."""
+        if d is None:
+            p = self.local_model
+            st = p.status() if p is not None else {}
+            note = {"missing": "the local model is not installed (" + _lm.SETUP_HINT + ")",
+                    "no_ollama": "Ollama is not running (" + _lm.SETUP_HINT + ")",
+                    "aside": "the local model is standing aside (" + str(st.get("reason", "")).split(": ", 1)[-1] + ")",
+                    "memory": "not enough free memory for the local model",
+                    "thinking": "the local model is still busy"}.get(st.get("state"), "the local model gave no answer")
+            if "battery" in str(st.get("reason", "")):
+                note = "on battery the local model is asked every other time"
+            d = dict(note=note)
+        self._copilot_answers.append(d)
+
+    def _local_still(self):
+        """The JPEG of the OUTPUT for the local model to look at, or None (it is decoded on the model's thread). Never
+        while a camera is open, never a picture older than two seconds, and never one made less than two seconds after a
+        camera was last open (a camera may be in it)."""
+        if self._obs_camera_open():
+            return None
+        fn = getattr(self, "monitor_jpeg_at", None)
+        got = fn("output") if callable(fn) else None
+        if not got or not got[0] or got[1] is None or got[1] > 2.0 or len(got[0]) > _lm.STILL_MAX:
+            return None
+        if self._local_cam_at is not None and self._now() - self._local_cam_at < 2.0 + got[1]:
+            return None
+        return got[0]
+
+    def _local_status(self):
+        cp, p = self.copilot, self.local_model
+        if p is None or not cp.on or cp.source != "local":
+            return dict(state="off", reason="", model=p.model if p is not None else _lm.DEFAULT_MODEL, hint="", latency_s=None, wait_s=0, picks=0)
+        return p.status()
+
+    def _local_frame(self, t):
+        """Render thread. Every frame: note an open camera. About once a second: tell the local model's governor how the
+        show is doing (whoever is using the model), and, while the co-pilot's model may look, keep the monitor making
+        pictures of the output so that one is there when it is asked."""
+        p, cp = self.local_model, self.copilot
+        if p is None:
+            return
+        cam = self._obs_camera_open()
+        if cam:
+            self._local_cam_at = t
+        first = self._local_at is None
+        if not first and t - self._local_at < 1.0:
+            return
+        self._local_at = t
+        on = bool(cp.on and cp.source == "local")
+        p.look = bool(on and cp.look)
+        if on and not self._local_probed:
+            p.probe()                                            # so the panel says at once when the model is missing
+        self._local_probed = on
+        if p.look and not cam:
+            fn = getattr(self, "monitor_jpeg_at", None)
+            if callable(fn):
+                fn("output")                                     # asking is what keeps the pictures coming
+        if self._fps > 0:
+            self._local_fps.append(self._fps)
+        # "dropped" is measured against the target, or against what this run usually holds: the median of the last
+        # minute, which one fast moment cannot raise and which follows a show that settles at another rate
+        target = float(self.target_fps) if self.target_fps else (sorted(self._local_fps)[len(self._local_fps) // 2] if self._local_fps else 0.0)
+        if target > 0:
+            p.gov.target_fps = target
+        n = None
+        try:
+            n = (self.audio_glitches_fn() if self.audio_glitches_fn is not None else 0) + int(getattr(self.analyzer, "dropped", 0) or 0)
+        except Exception:
+            pass
+        behind = 1.0 if (n is not None and self._local_glitches is not None and n > self._local_glitches) else 0.0
+        self._local_glitches = n
+        if first:
+            return
+        p.sample(self._fps if target > 0 and self._fps > 0 else None, behind)
 
     def _cmd_settings(self, cid, c, ts):
         """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, lean?: ...}: remembered. Every
@@ -1552,10 +2367,19 @@ class Engine(TimelineMixin, LooksMixin):
         self._operator_cmds += 1                         # a hand on a controller is the operator, not the assistant
         if name not in PILOT_NOT_OPERATOR:               # as in frame(): a co-pilot or REC button is not taking over
             self._pilot_ops += 1
+        failed = None
+        self._cur_who = _MIDI
         try:
             self._dispatch(0, cmd, self._now())
         except Exception as ex:
-            self._err(0, name if isinstance(name, str) else "?", ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}")
+            failed = ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"
+            self._err(0, name if isinstance(name, str) else "?", failed, logged=self.obs is not None)
+        self._cur_who = None
+        ob = self.obs
+        if ob is not None:
+            self._obs_cmd(ob, 0, cmd, _MIDI, failed, None, None)
+            if self.copilot.on or self._obs_cp is not None:
+                self._guard("obs", self._obs_copilot, ob, _MIDI)
         self._sync_rev(name != "set")
 
     def _midi_command(self, c):
@@ -1680,6 +2504,13 @@ class Engine(TimelineMixin, LooksMixin):
             self._stale_pilot = set(self._pilot_ids)
         if self.showpilot.on:                            # the Full show does not carry over into another show
             self.showpilot.off("off: a show was loaded")
+        self.flight.reset()                              # nor does a flight: the old show's clips, values and holds are gone
+        self._flight_ok.clear()
+        self._flight_hold, self._flight_hold_beat, self._flight_was = {}, None, False
+        self._flight_taken = self.copilot.taken
+        self.showpilot.keep = frozenset()
+        self.theme_desk.reset_run()                      # a theme's run was built into the old show's grid (the plan stays)
+        self.showpilot.set_theme(None)
         self.copilot.drop("a show was loaded: the idea went with the old cue")
 
     def _cmd_show_load(self, cid, c, ts):
@@ -1920,8 +2751,13 @@ class Engine(TimelineMixin, LooksMixin):
             flash_limit=self.flash_limit_state(),
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            obs=self.obs.brief() if self.obs is not None else None,
             showpilot=self.showpilot.packet(),
-            copilot=self.copilot.packet(),
+            humanfly=self.humanfly.packet(self._now()),
+            anchors=self.anchor_desk.status(),
+            theme=self.theme_desk.status(),
+            flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
+            copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             lean=self.lean_packet(),
@@ -1929,11 +2765,22 @@ class Engine(TimelineMixin, LooksMixin):
             fps=_r(self._fps, 1))
 
 
+_SYSTEM, _SHOWPILOT, _COPILOT, _AUTOPILOT = (dict(kind=k) for k in ("system", "showpilot", "copilot", "autopilot"))
+_FLIGHT = dict(kind="showpilot", part="flight")
+_MIDI = ("midi", None)
 _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap",
                           "resync", "nudge", "bpm", "half", "double", "slot_from_library", "select", "show_save", "adjust_discard", "adjust_commit",
                           "show_load", "show_new", "rec", "blackout", "freeze", "audio_input", "settings", "slot_from_source"]) | TL_CMDS | LOOK_CMDS \
-    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "showpilot", "copilot", "copilot_skip",
+    | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
+_HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
+_HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
+_HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
+_HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

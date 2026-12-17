@@ -25,6 +25,7 @@ The panel flags most of these on its own: a red bar on OUTPUT says why, with a b
 | The crossfader is on the other side | The bar says "is on side A with the crossfader at B" (or the reverse). | Move the **A / B** fader, or set the layer's side button to **A B** (both). |
 | Nothing is playing | OUTPUT shows nothing and no cell is orange. The GO button says "nothing cued". | Cue a clip and press GO. See [Cue, then GO](WALKTHROUGH.md#6-cue-then-go). |
 | FREEZE is on | The picture does not move. FREEZE is lit. | Press FREEZE again (or F in the output window). |
+| Windows went to sleep or locked itself | The projector is black after a quiet spell, and the laptop asks you to sign in when touched. | Sign in. Stage asks Windows to stay awake while its output window is up (not with `--hidden`), but it cannot stop you closing the lid, pressing the power button or locking it yourself. On a long unattended show, plug in the charger and set the lid to do nothing. |
 | The output is on the wrong display | The panel's OUTPUT monitor shows a picture, but the projector does not. | Run `entheoloom devices`, then restart with the projector's number: `entheoloom --monitor 1`. |
 | The window is on the wrong screen | You ran with `--windowed`, or the remembered display is not connected (Stage then opens a window on the main display and prints a line). | Drag the window to the projector, or restart with `--monitor N`. `--windowed` forgets a remembered display. |
 | A clip file is missing or broken | The grid cell of that clip gets a warning mark with the reason. | Fix or re-import the clip. Set a fallback loop (a loop's **⋮** menu, **Use as fallback when a clip fails**) so a broken clip shows something instead of black. |
@@ -62,12 +63,29 @@ A model cell that cannot be drawn stays empty on the output; the panel does not 
   and 256 MB. Open it in another viewer (Blender, or any glTF viewer) to see whether it is broken.
 - **It is there but tiny, black or hidden.** Raise **size**, **fill** or **edges**; with fill and edges both at 0
   only the rim draws. A model's own colours can be dark: switch **own colors** off. Layers above it may cover it.
+- **A scanned model is a flat colour, not its photo.** Switch **own colors** on. Stage shows the base colour
+  picture only when it is a PNG or JPEG inside the `.glb` (not a separate image file, not KTX2/WebP), and only one
+  picture per model: when it has several, the one covering most of it. Pictures bigger than 2048 pixels are scaled down. Anything it cannot
+  use falls back to the flat colour, and the reason is listed with the model's issues.
 - **The skin does not show.** The skin is a library loop: it shows once that loop has loaded (a moment after it is
   set). **skin** at 0 hides it. Under ADJUST: NEXT a skin on a playing model waits for GO.
 - **Fly is on and you see a wall or nothing.** The camera is inside the model: it needs a hollow one, such as a street
   or a tunnel, flown along the right **axis** (0 Z, 1 X, 2 Y). The demo models come from
   `python tools/make_demo_models.py library/models`. **fog** at 1 hides everything but what is close; lower it to see
   further. A visible seam as you fly means the model's two ends do not match.
+
+## A 3D model does not land on its real object
+
+"Stand at the projector" is on and the picture sits beside the object. See the table at the end of
+[Mapping a 3D object](MAPPING_AN_OBJECT.md). The short list:
+
+- **Nothing changed when you switched it on.** The model has no calibration in this room. The Clip panel says
+  "needs a calibrated object": MAPPING, Object, Start.
+- **Everything is off by the same amount.** The object or the projector moved. Put the object back, or calibrate
+  again (four points are enough once the lens is saved).
+- **The Clip panel says "Not exact now".** Mapping surfaces, a second output window or an effect that moves the
+  picture is in the way. Remove it, or use one full-frame surface.
+- **Right at the corners, wrong between them.** Lens distortion, which this version does not correct.
 
 ## Only one of two clips shows
 
@@ -116,6 +134,33 @@ earlier run is refused.
   downloads them again even if they are there.
 - **The clips are not in the panel.** The panel rescans by itself after a download from the panel. After
   `entheoloom starter` in a terminal, press Rescan (the round arrow) in the Library.
+
+## The local model (co-pilot, From: Local model)
+
+It is optional. Without it the co-pilot uses its own ideas and everything else works.
+
+- **"Local model: not on this computer. run: entheoloom model."** Run `.\entheoloom model` in a terminal. It needs
+  [Ollama](https://ollama.com/download) installed first, which EntheoLoom does not install for you, and about 1.3 GB.
+- **"Ollama is not running."** Start the Ollama app (or `ollama serve` in a terminal), then try again.
+- **`entheoloom model` says there is not enough disk space or memory.** Free some and run it again. It wants the
+  model's size plus 1 GB on the disk, and memory for the model with 4 GB left over for the show. `--force` downloads
+  anyway.
+- **The download stopped.** Run `.\entheoloom model` again: Ollama carries on where it stopped.
+- **"Standing aside: the frame rate dropped" (or "the sound is falling behind").** The show was struggling, so the
+  model is not asked for a while and the pilot proposes. It comes back by itself. If it happens all the time, this
+  computer is too busy to run a model next to the show: use **From: Pilot**.
+- **Its picks come late.** A pick among four ideas took 2 to 4 seconds on a laptop processor here, and the first one
+  a few seconds more while the model loads. Use **Propose: every 8 bars** or more.
+- **The Assistant's Local model tool refuses a launch, a stop or the tempo.** It only prepares NEXT. Press GO
+  yourself, or choose Claude Code or Antigravity as the tool for those.
+- **I want another model.** `.\entheoloom model --model NAME`, then start with `.\entheoloom --local-model NAME`. Only
+  the default has been measured here.
+- **To remove it:** `ollama rm hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`.
+- **The Assistant with the tool "Local model" answers "Holding" and does nothing, or changes the wrong thing.** That
+  happens for about one request in three with a model this small. Say it with the words the panel uses ("the 3D
+  model", the clip's name, "layer 2"), ask for one thing at a time, keep it aimed at NEXT, or choose another tool.
+- **"Local model" is not in the Assistant's Tool list.** The list shows it only when Ollama is running and the model
+  is installed (`.\entheoloom model --check`). It can take a few seconds to appear after Stage starts.
 
 ## Nothing reacts to the music
 
@@ -168,5 +213,16 @@ line when the frame time stays above 20 ms for a few seconds.
 - **Graphics memory.** The small bar next to the frame rate shows how much of the clip budget is in use. `--vram` sets the budget
   in MB (default 1200). On a 4 GB card, leave room for the rest of the program.
 - **Close other programs** that use the graphics card, such as browsers playing video, games or screen recorders.
+- **It slows down some minutes into a show nobody is touching.** At the screen timeout some laptops drop into a
+  low-power standby under the show. While Stage has a window it asks Windows to keep the display and the computer awake,
+  so your power settings can stay as they are. Closing the lid or pressing the power button still sends it to sleep.
+- **Everything gets slower at once, with nothing else running.** A laptop that is hot, or saving power, slows its
+  processor down, and then every part of the picture takes longer together. Stage reads the processor's speed from
+  Windows: the console line then says so ("the processor is running at 35% of its speed"), the frame rate's
+  tooltip on the OUTPUT monitor says the computer is holding the processor back, and agents see `cpu speed` in the
+  health readout (1 is its nominal speed; under 0.6 it is held back). Measured on a GTX 1650 Ti laptop on mains
+  power: 60 fps fell to about 25 while the processor ran at 35%, after some minutes of work, and came back by
+  itself. Give the laptop air (raise it off the table, clear the vents, a cooler room), keep it plugged in, and
+  choose the best performance power mode. Nothing in the show needs changing.
 - **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
   recording.

@@ -1,0 +1,3 @@
+short manual 975 chars; full manual 32982 chars
+LFM2.5-2.6B-GGUF:Q4_K_M          picked right 22/30 of 23 moves  median 5.6s
+qwen3.5:0.8b                     picked right 15/30 of 23 moves  median 3.8s

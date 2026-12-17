@@ -1,0 +1,12 @@
+waited 0s
+library: 30 clips, 15 3D models; 5 chapters; a plan can show at most 10 things
+rules     Human Evolution          on theme 9/9 shown (precision 1.0), fillers 0, story order 1.0
+rules     Deep Ocean               on theme 6/7 shown (precision 0.86), fillers 0, story order None
+rules     Desert caravan at dusk   on theme 1/1 shown (precision 1.0), fillers 0, story order None
+picks     Human Evolution          on theme 5/7 shown (precision 0.71), fillers 0, story order 0.5, words: human, animal, skull, ape, geometry, abyss; asked 11 (11 usable), 43.1 s
+freeform  Human Evolution          VALID: on theme 5/8 shown (precision 0.62), story order None; 28.2 s
+picks     Deep Ocean               on theme 3/6 shown (precision 0.5), fillers 0, story order None, words: abyss, deep, campfire, cave, clouds, water; asked 11 (11 usable), 39.4 s
+freeform  Deep Ocean               VALID: on theme 5/7 shown (precision 0.71), story order None; 28.9 s
+picks     Desert caravan at dusk   on theme 3/6 shown (precision 0.5), fillers 0, story order None, words: campfire, field, sky, cave, camel, abyss; asked 11 (11 usable), 38.6 s
+freeform  Desert caravan at dusk   VALID: on theme 5/9 shown (precision 0.56), story order None; 28.4 s
+exit 0

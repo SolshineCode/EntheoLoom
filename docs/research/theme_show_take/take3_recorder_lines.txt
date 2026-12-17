@@ -1,0 +1,2 @@
+[rec] recording stage_20261215_042144.mp4 (output, 30 fps, native, h264_nvenc, audio input)
+[rec] saved stage_20261215_042144.mp4 (68 s, 80 MB)

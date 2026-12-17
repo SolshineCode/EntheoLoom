@@ -28,7 +28,9 @@ def by():
 
 def test_the_fly_controls_come_last_and_start_neutral():
     names = [p.name for p in fx.MODEL["params"]]
-    assert tuple(names[EARLIER:]) == FLY
+    assert tuple(names[EARLIER:EARLIER + len(FLY) + 1]) == FLY + ("turn",)   # the facing control was appended after the fly-through ones
+    assert tuple(names[EARLIER + len(FLY) + 1:-13]) == ("scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor")   # then the 3D scene ones, close flight, the calibrated camera, exploring a fly-through
+    assert len(names[-13:]) == 13 and all(n.startswith("morph") for n in names[-13:])   # then the 3D morph ones
     b = by()
     assert b["fly"].kind == "bool" and b["fly"].default == 0
     assert b["axis"].kind == "int" and (b["axis"].lo, b["axis"].hi, b["axis"].default) == (0, 2, 0)
@@ -506,7 +508,7 @@ def test_no_new_gl_objects_after_the_first_frames_of_a_fly_through(env):
 def test_a_model_that_is_not_flying_draws_the_same_with_every_fly_control_at_any_value(env):
     a = settle(env, mdraw("model:tube", speed=0.0))
     b = shot(env, mdraw("model:tube", speed=0.0, fly=0, fly_speed=5, axis=2, lane_x=0.7, lane_y=-0.6, look_x=0.9, look_y=-0.4,
-                        roll=0.5, fov=1.0, fog=1.0, gap=0.7))
+                        fov=1.0, fog=1.0, gap=0.7))
     assert np.array_equal(a, b)
 
 

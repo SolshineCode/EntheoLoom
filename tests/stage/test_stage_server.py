@@ -1245,3 +1245,87 @@ def test_the_mcp_hub_marks_its_requests_as_an_agents():
     from stage import mcp_server as ms
     import inspect
     assert '"X-Agent": "mcp"' in inspect.getsource(ms.Hub._http)
+
+
+# ------------------------------------------------------------------ a model's points to pick from: GET /api/model_points
+def test_model_points_route_serves_points_normals_and_landmarks(rig):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_stage_meshes import cube_glb
+    folder = rig.eng.models_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cube.glb").write_bytes(cube_glb())
+    (folder / "broken.glb").write_bytes(b"glTF")
+    assert req(rig, "/api/model_points?model=model:cube", token=False)[0] == 403
+    st, _, body = req(rig, "/api/model_points?model=model:cube")
+    assert st == 200 and body["model"] == "model:cube" and body["landmarks"] == 8
+    assert len(body["points"]) == 8 and len(body["normals"]) == 8 and all(len(p) == 3 for p in body["points"])
+    assert req(rig, "/api/model_points?model=cube")[0] == 200            # a bare name is the same model
+    assert req(rig, "/api/model_points?model=model:nope")[0] == 404
+    assert req(rig, "/api/model_points")[0] == 400
+    for smuggled in ("../cube", "model:../cube", "model:..%2Fcube", "C:%5Ccube", "model:cube.glb", "model:Cube"):
+        assert req(rig, "/api/model_points?model=" + smuggled)[0] == 400, smuggled
+    st, _, body = req(rig, "/api/model_points?model=model:broken")
+    assert st == 422 and "error" in body
+    assert req(rig, "/api/model_points?model=model:cube", method="POST", body=[])[0] == 405
+
+
+def test_mapping_route_carries_the_calibrated_objects(rig):
+    st, _, body = req(rig, "/api/mapping")
+    assert st == 200 and body["outputs"][0]["objects"] == {} and body["outputs"][0]["lens"] is None
+    assert body["objcal"] is None and body["limits"]["objects"] == dict(max_points=32, max_objects=8)
+
+
+# ------------------------------------------------------------------ a stripe scan as a helper for object points: /api/objscan
+def test_objscan_routes_serve_the_photo_and_look_a_click_up(rig):
+    import numpy as np
+    st, _, body = req(rig, "/api/objscan")
+    assert st == 200 and body == dict(ok=False)                           # no scan in the state folder yet: not an error
+    assert req(rig, "/api/objscan/photo.jpg")[0] == 404
+    assert req(rig, "/api/objscan/lookup?x=5&y=5")[0] == 404
+    folder = rig.eng.state_dir / "objscan"
+    folder.mkdir(parents=True, exist_ok=True)
+    ys, xs = np.mgrid[0:60, 0:80]
+    ok = np.ones((60, 80), bool)
+    ok[:, :10] = False
+    np.savez_compressed(folder / "decode.npz", px=(xs * 2.0).astype(np.float32), py=(ys * 2.0 + 7).astype(np.float32), ok=ok,
+                        size=np.array([160, 127], np.int32))
+    (folder / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9")
+    assert req(rig, "/api/objscan", token=False)[0] == 403
+    st, _, body = req(rig, "/api/objscan")
+    assert st == 200 and body["ok"] is True and body["size"] == [160, 127] and body["photo"] == [80, 60] and "stamp" in body
+    st, hd, data = req(rig, "/api/objscan/photo.jpg", raw=True)
+    assert st == 200 and hd["Content-Type"] == "image/jpeg" and data[:2] == b"\xff\xd8"
+    st, _, body = req(rig, "/api/objscan/lookup?x=40&y=30")
+    assert st == 200 and body["ok"] is True and abs(body["x"] - 80.0) < 0.01 and abs(body["y"] - 67.0) < 0.01
+    st, _, body = req(rig, "/api/objscan/lookup?x=3&y=30")
+    assert st == 200 and body["ok"] is False and "does not reach" in body["error"]       # an answer, not a failed request
+    for bad in ("x=a&y=1", "x=1", "x=nan&y=2", ""):
+        assert req(rig, "/api/objscan/lookup?" + bad)[0] == 400, bad
+    assert req(rig, "/api/objscan/lookup?x=4000&y=30")[2]["ok"] is False
+    assert req(rig, "/api/objscan", method="POST", body=[])[0] == 405
+
+
+# ------------------------------------------------------------------ morph anchors (stage.anchor_desk): the placing tool's routes
+def test_anchor_routes_list_show_and_pick(rig):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_stage_anchor_agent import write_model
+    from test_stage_anchor_find import head
+    from stage import anchors as an
+    folder = rig.eng.models_dir
+    write_model(folder, "face", head(30))
+    assert req(rig, "/api/anchors", token=False)[0] == 403
+    st, _, body = req(rig, "/api/anchors")
+    assert st == 200 and body["models"] == [dict(model="face", anchored=False)] and body["status"]["auto_limit"] == 15
+    st, _, body = req(rig, "/api/anchors?model=face")
+    assert st == 200 and body["anchored"] is False and body["views"] == list("ABCDEF") and body["size"] == 384
+    st, hd, png = req(rig, "/api/anchor_view?model=face&side=A&marks=0,0,0.7;0.1,0.1,0.6", raw=True)
+    assert st == 200 and hd["Content-Type"] == "image/png" and png[:4] == b"\x89PNG"
+    st, _, body = req(rig, "/api/anchor_pick?model=face&side=A&x=192&y=192")
+    assert st == 200 and body["ok"] and abs(body["point"][0]) < 0.03 and body["point"][2] > 0.5
+    assert req(rig, "/api/anchor_pick?model=face&side=A&x=2&y=2")[2] == dict(ok=False, error="that place is not on the model")
+    for bad in ("/api/anchors?model=nope", "/api/anchor_view?model=../x&side=A", "/api/anchor_view?model=face&side=Q",
+                "/api/anchor_pick?model=face&side=A&x=a&y=1", "/api/anchor_view?model=face&side=A&marks=1,2"):
+        assert req(rig, bad)[0] in (400, 404), bad
+    an.save(folder, "face", dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65]))
+    body = req(rig, "/api/anchors?model=model:face")[2]
+    assert body["anchored"] and body["provenance"]["method"] == "hand" and body["points"]["eye_l"] == [-0.25, 0.3, 0.6]

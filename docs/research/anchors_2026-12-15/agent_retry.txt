@@ -1,0 +1,12 @@
+orangutan_skull 30 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.895, 'notes': ['2 calls; eyes mirror within 1 %']}
+    {"step": "find", "answer": {"panel": "E", "points": {"1": [537, 605], "2": [611, 605], "3": [575, 730]}}}
+    {"step": "check", "answer": {"ok": true}}
+owl_face 40 s 3 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.772, 'notes': ['3 calls; eyes mirror within 3 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [132, 201], "2": [243, 201], "3": [192, 230]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [178, 348], "2": [302, 354], "3": [245, 378]}, "quarter": {"1": [682, 342], "2": [795, 358], "3": [728, 380]}}}
+    {"step": "check", "answer": {"ok": true}}
+serpent_head 63 s 4 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.321, 'notes': ['the agent did not confirm these: check them by eye', '4 calls; eyes mirror within 29 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [145, 82], "2": [240, 82], "3": [192, 160]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [256, 168]}, "quarter": {"3": [785, 168]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [284, 212]}, "quarter": {"3": [728, 215]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [258, 160]}, "quarter": {"3": [768, 160]}}}

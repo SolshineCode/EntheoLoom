@@ -10,6 +10,7 @@ general web server: it serves only the panel folder, library thumbnails and the 
 provides, and it holds no composition state of its own.
 """
 import hmac
+import collections
 import json
 import logging
 import math
@@ -35,6 +36,7 @@ from . import pairing as _pairing
 from . import starter_job as _sj
 from entheoloom import starter as _starter
 from . import model as _md
+from . import obs as _obs
 
 log = logging.getLogger("stage.server")
 
@@ -186,6 +188,31 @@ class _HTTPD(ThreadingHTTPServer):
         super().server_close()
 
 
+OBS_EVENTS_PER_MINUTE = 30           # refusal reports an agent's server may write into the session log
+OBS_EVENT_COMMAND_BYTES = 2048       # ... and how much of the refused commands one report keeps
+_obs_categories = ("invalid", "permission", "safety", "rate_limit", "other")
+
+
+def agent_info(text):
+    """What an MCP server said about itself in `X-Agent-Info` (JSON): {server, version, tool, stage, client: {name,
+    version}}, every word cut short and nothing else kept. None when there is none or it is not that."""
+    if not isinstance(text, str) or not text or len(text) > 2048:
+        return None
+    try:
+        d = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(d, dict):
+        return None
+
+    def word(v):
+        return v[:80] if isinstance(v, str) and v else None
+    out = {k: word(d.get(k)) for k in ("server", "version", "tool", "stage") if word(d.get(k))}
+    c = d.get("client")
+    out["client"] = ({k: word(c.get(k)) for k in ("name", "version") if word(c.get(k))} or None) if isinstance(c, dict) else None
+    return out
+
+
 class StageServer:
     def __init__(self, engine, library, panel_dir, host="127.0.0.1", port=8770, token=None,
                  request_timeout=REQUEST_TIMEOUT, max_connections=MAX_CONNECTIONS, warn=print, importer=None,
@@ -206,6 +233,7 @@ class StageServer:
         self.token = token if token else secrets.token_urlsafe(24)
         self._httpd, self._thread = None, None
         self._lock = threading.Lock()
+        self._obs_seen = collections.deque()                 # when the last refusal reports came (their rate limit)
         self._rescan = dict(running=False, result=None, error=None)
         self._logged_500 = False
 
@@ -489,9 +517,101 @@ class StageServer:
         for c in cmds:
             if not isinstance(c, dict) or not isinstance(c.get("cmd"), str):
                 raise _bad("every command must be an object with a text 'cmd'")
-        if h.headers.get("X-Agent"):                     # the MCP server says so: an AI sent these, not a hand
-            return self._json(dict(ok=True, ids=[self.engine.submit(c, source="agent") for c in cmds]))
-        return self._json(dict(ok=True, ids=[self.engine.submit(c) for c in cmds]))
+        source, who = self.sender(h)                     # an MCP server says so itself: an AI sent these, not a hand
+        return self._json(dict(ok=True, ids=[self._submit(c, source, who) for c in cmds]))
+
+    # ---- who is asking (for the session log, stage.obs). What a sender says about itself, never a guess
+    @staticmethod
+    def sender(h):
+        """(source, who) for `engine.submit`: an `X-Agent` header is an AI agent (with what `X-Agent-Info` says of the MCP
+        server, its client and the tool), the panel's pages say `X-Stage-Client: panel`, and anything else that holds the
+        token is unknown (a script, another program)."""
+        if h.headers.get("X-Agent"):
+            return "agent", agent_info(h.headers.get("X-Agent-Info"))
+        if h.headers.get("X-Stage-Client") == "panel":
+            return "panel", None
+        return None, dict(via="http")
+
+    def _submit(self, c, source, who):
+        try:
+            return self.engine.submit(c, source=source, who=who)
+        except TypeError:                                # an engine whose submit takes no `who` (or no `source`)
+            if source == "agent":
+                return self.engine.submit(c, source="agent")
+            return self.engine.submit(c)
+
+    # ---- the session log (stage.obs): the human's switch. These are routes, not commands, so nothing an assistant or
+    # an agent may send reaches them, and a request that says it comes from an agent is refused here too
+    def _obs_log(self):
+        fn = getattr(self.engine, "obs_status", None)
+        if not callable(fn) or getattr(self.engine, "obs", None) is None:
+            raise _Reply(409, "the session log is not available in this run")
+        return self.engine.obs
+
+    @staticmethod
+    def _humans_only(h):
+        if h.headers.get("X-Agent"):
+            raise _Reply(403, "the session log belongs to the human: an agent cannot switch it, open it or delete it")
+
+    def r_obs(self, h, q, body):
+        fn = getattr(self.engine, "obs_status", None)
+        d = fn() if callable(fn) else dict(available=False, on=False)
+        if h.headers.get("X-Agent"):                     # an agent may know that it is logged, not where the files are
+            d = {k: v for k, v in d.items() if k not in ("folder", "file", "session")}
+        return self._json(d)
+
+    def r_obs_set(self, h, q, body):
+        self._humans_only(h)
+        d = self._object_body(body)
+        if not d or any(k not in ("on", "thumbs") for k in d) or any(not isinstance(v, bool) for v in d.values()):
+            raise _bad("expected {on: true | false} and / or {thumbs: true | false}")
+        self._obs_log()
+        try:
+            return self._json(self.engine.set_session_log(on=d.get("on"), thumbs=d.get("thumbs"), who=_obs.actor(*self.sender(h))))
+        except ValueError as ex:
+            raise _bad(str(ex)[:200]) from None
+
+    def r_obs_event(self, h, q, body):
+        """An MCP server tells the log what it refused by itself (those commands never reach `/api/cmd`). Only that
+        one kind of line, only from a sender that says it is an agent, every field cut to size."""
+        if not h.headers.get("X-Agent"):
+            raise _Reply(403, "only an agent's own server reports here")
+        d = self._object_body(body)
+        if d.get("kind") != "refused":
+            raise _bad("kind must be refused")
+        log = getattr(self.engine, "obs", None)
+        if log is None:
+            return self._json(dict(ok=False))
+        now = time.monotonic()
+        with self._lock:                                 # at most OBS_EVENTS_PER_MINUTE: an agent cannot fill the disk with refusals
+            seen = self._obs_seen
+            while seen and now - seen[0] > 60.0:
+                seen.popleft()
+            over = len(seen) >= OBS_EVENTS_PER_MINUTE
+            if not over:
+                seen.append(now)
+        if over:
+            log.emit("error", dict(kind="system"), where="obs", error=f"refusal reports over the limit of {OBS_EVENTS_PER_MINUTE} a minute were not written")
+            raise _Reply(429, "too many reports: slow down")
+        cat = d.get("category") if d.get("category") in _obs_categories else "other"
+        cmds, used, cut = [], 0, False
+        for c in (d.get("commands") if isinstance(d.get("commands"), list) else []):
+            c = _obs.clean(c) if isinstance(c, dict) else None
+            size = len(json.dumps(c)) if c is not None else 0
+            if c is None or used + size > OBS_EVENT_COMMAND_BYTES or len(cmds) >= 16:
+                cut = True
+                continue
+            cmds.append(c)
+            used += size
+        f = dict(by="mcp server", tool=str(d.get("tool") or "")[:60], reason=str(d.get("reason") or "")[:400], category=cat,
+                 target=str(d.get("target") or "")[:12], commands=cmds)
+        if cut:
+            f["commands_cut"] = True
+        log.emit("refused", _obs.actor(*self.sender(h)), **f)
+        return self._json(dict(ok=True))
+
+    def _obs_routes(self):
+        return {"/api/obs": ("GET", self.r_obs), "/api/obs/event": ("POST", self.r_obs_event)}
 
     def r_library(self, h, q, body):
         text = q.get("text", [""])[0][:200]
@@ -915,8 +1035,130 @@ class StageServer:
             return self._json(dict(summary=dict(active=False, preset="off", tier="standard"), features={}, items={}, runnable={}))
         return self._json(fn())
 
+    def r_model_points(self, h, q, body):
+        """A model's points to pick from when calibrating a real object (`?model=model:box` or `box`): up to 4,000
+        vertices with normals, the landmarks first (stage.meshes.model_points). Read on this HTTP thread, kept until
+        the file changes. The name is checked by stage.meshes.model_name: no path gets through."""
+        from . import meshes
+        raw = q.get("model", [""])[0]
+        mid = raw if meshes.model_name(raw) is not None else (meshes.PREFIX + raw)
+        if meshes.model_name(mid) is None:
+            raise _bad("model must be a 3D model's name: lower case letters, digits, - and _")
+        fn = getattr(self.engine, "model_points", None)
+        if not callable(fn):
+            raise _Reply(404, "3D models are not available")
+        try:
+            data = fn(mid)
+        except meshes.ModelError as ex:
+            raise _Reply(422, f"that model cannot be read: {ex}") from None
+        if data is None:
+            raise _Reply(404, "no such model in the models folder")
+        return self._json(data)
+
+    # ---- a stripe scan as a helper for calibrating an object (stage.mapping.objscan; made by tools/room_scan.py)
+    def _objscan(self):
+        box = getattr(self.engine, "objscan", None)
+        if box is None or box.info() is None:
+            raise _Reply(404, "no scan: run tools/room_scan.py capture, then points, into the folder objscan of the state folder")
+        return box
+
+    def r_objscan(self, h, q, body):
+        """{ok: true, size, photo, trusted, stamp}, or {ok: false} when there is no scan (not an error: most rooms
+        have none)."""
+        box = getattr(self.engine, "objscan", None)
+        info = box.info() if box is not None else None
+        return self._json(dict(info, ok=True) if info else dict(ok=False))
+
+    def r_objscan_photo(self, h, q, body):
+        data = self._objscan().photo()
+        if not data:
+            raise _Reply(404, "not found")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    def r_objscan_lookup(self, h, q, body):
+        """The projector pixel under a camera pixel of the scan's photo (`?x=&y=`): {ok: true, x, y, spread, n}, or
+        {ok: false, error} when the scan has no honest answer there (an edge, a spot the projector does not reach):
+        that is an answer, not a failure of the request."""
+        box = self._objscan()
+        try:
+            x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+        except ValueError:
+            raise _bad("x and y must be numbers (camera pixels of the photo)") from None
+        if x != x or y != y or abs(x) == float("inf") or abs(y) == float("inf"):
+            raise _bad("x and y must be numbers (camera pixels of the photo)")
+        try:
+            return self._json(dict(box.lookup(x, y), ok=True))
+        except ValueError as ex:
+            return self._json(dict(ok=False, error=str(ex)[:200]))
+
+    # ---- morph anchors (stage.anchor_desk): reading only; placing is the `anchors` command
+    def _desk(self):
+        desk = getattr(self.engine, "anchor_desk", None)
+        if desk is None:
+            raise _Reply(404, "anchors are not available")
+        return desk
+
+    def r_anchors(self, h, q, body):
+        """Without `model`: {models: [{model, anchored, method?, confidence?, ...}], status} for every 3D model. With
+        `?model=`: that model's anchors ({model, anchored, points?, provenance?, views, size})."""
+        desk = self._desk()
+        model = q.get("model", [None])[0]
+        try:
+            if model is None:
+                return self._json(dict(models=desk.listing(), status=desk.status()))
+            return self._json(desk.info(model))
+        except ValueError as ex:
+            raise _Reply(404, str(ex)[:200]) from None
+
+    @staticmethod
+    def _marks(text):
+        marks = []
+        for i, part in enumerate(p for p in (text or "").split(";") if p):
+            try:
+                xyz = [float(v) for v in part.split(",")]
+            except ValueError:
+                raise _bad("marks are x,y,z;x,y,z") from None
+            if len(xyz) != 3 or len(marks) >= 3 or not all(-2.0 <= v <= 2.0 for v in xyz):
+                raise _bad("marks are up to three x,y,z;x,y,z")
+            marks.append((i + 1, xyz))
+        return marks
+
+    def r_anchor_view(self, h, q, body):
+        """A PNG of a model from one side (`?model=&side=A..F`, A the front, E the top) with numbered `marks`
+        (`x,y,z;x,y,z`), drawn without the GPU on this HTTP thread: the picture the Anchors sheet is clicked in."""
+        desk = self._desk()
+        marks = self._marks(q.get("marks", [""])[0])
+        try:
+            png = desk.view_png(q.get("model", [""])[0], q.get("side", ["A"])[0], marks)
+        except ValueError as ex:
+            raise _Reply(404 if "3D model" in str(ex) else 400, str(ex)[:200]) from None
+        except Exception as ex:                          # a model that cannot be read
+            raise _Reply(422, f"that model cannot be drawn: {str(ex)[:160]}") from None
+        return 200, "image/png", png, {"Cache-Control": "no-store"}
+
+    def r_anchor_pick(self, h, q, body):
+        """The point of the model under pixel (`x`, `y`) of that picture: {ok: true, point: [x, y, z]} or {ok: false}."""
+        desk = self._desk()
+        try:
+            x, y = float(q.get("x", [""])[0]), float(q.get("y", [""])[0])
+        except ValueError:
+            raise _bad("x and y are numbers (pixels of the picture)") from None
+        try:
+            hit = desk.pick(q.get("model", [""])[0], q.get("side", ["A"])[0], x, y)
+        except ValueError as ex:
+            raise _Reply(404 if "3D model" in str(ex) else 400, str(ex)[:200]) from None
+        except Exception as ex:
+            raise _Reply(422, f"that model cannot be read: {str(ex)[:160]}") from None
+        if hit is None:
+            return self._json(dict(ok=False, error="that place is not on the model"))
+        return self._json(dict(ok=True, point=hit))
+
     def _source_routes(self):
-        return {"/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models)}
+        return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
+                "/api/anchor_pick": ("GET", self.r_anchor_pick),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
+                "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 
     def _audio_routes(self):
         return {"/api/audio/devices": ("GET", self.r_audio_devices)}
@@ -974,7 +1216,7 @@ class StageServer:
                 "/api/pairing/rotate": ("POST", self.r_pairing_rotate)}
 
     def routes(self):
-        return {**self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
+        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
@@ -1131,6 +1373,8 @@ class _Handler(BaseHTTPRequestHandler):
             route = srv.routes().get(path)
             if route is None and path.startswith("/api/looks/"):
                 route = ("GET", lambda h, q, body, _id=path[len("/api/looks/"):]: srv.r_look(_id))
+            if path == "/api/obs" and method == "POST":  # the one path with a GET (the status) and a POST (the switch)
+                route = ("POST", srv.r_obs_set)
             if route is None:
                 return self._error(404, "not found")
             if method != route[0]:

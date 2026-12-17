@@ -1,0 +1,59 @@
+{
+ "about": "tracemalloc peaks (Python and numpy allocations), 2026-12-15, one 384 pixel side. 'before' is commit 405f6e5. Before, the first request of the placing tool measured 230 / 375 / 540 MB for these three (file loading included), every further request drew the picture again (1 to 2 s) and a click cast against all triangles at once.",
+ "models": {
+  "lincoln": {
+   "triangles": 99944,
+   "before": {
+    "triangles_held_mb": 7.2,
+    "picture_peak_mb": 119.0,
+    "picture_seconds": 1.09
+   },
+   "after": {
+    "triangles_held_mb": 3.6,
+    "picture_peak_mb": 45.3,
+    "picture_seconds": 1.07,
+    "first_request_peak_mb_with_loading_the_file": 228,
+    "first_request_seconds": 1.41,
+    "same_side_again_seconds": 0.012,
+    "click_seconds": 0.027,
+    "held_afterwards_mb": 4.4
+   }
+  },
+  "orangutan_skull": {
+   "triangles": 505276,
+   "before": {
+    "triangles_held_mb": 36.4,
+    "picture_peak_mb": 217.6,
+    "picture_seconds": 1.67
+   },
+   "after": {
+    "triangles_held_mb": 18.2,
+    "picture_peak_mb": 39.5,
+    "picture_seconds": 1.82,
+    "first_request_peak_mb_with_loading_the_file": 375,
+    "first_request_seconds": 2.19,
+    "same_side_again_seconds": 0.007,
+    "click_seconds": 0.121,
+    "held_afterwards_mb": 18.8
+   }
+  },
+  "gibbon_skull": {
+   "triangles": 726301,
+   "before": {
+    "triangles_held_mb": 52.3,
+    "picture_peak_mb": 314.1,
+    "picture_seconds": 1.92
+   },
+   "after": {
+    "triangles_held_mb": 26.1,
+    "picture_peak_mb": 45.0,
+    "picture_seconds": 1.84,
+    "first_request_peak_mb_with_loading_the_file": 540,
+    "first_request_seconds": 2.57,
+    "same_side_again_seconds": 0.008,
+    "click_seconds": 0.169,
+    "held_afterwards_mb": 26.8
+   }
+  }
+ }
+}

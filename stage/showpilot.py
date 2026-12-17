@@ -34,6 +34,9 @@ What it does, every frame:
 - What it varies it remembers by identity (layer uid, effect key) with the value it found there (the home). A control
   whose value is no longer the one it wrote belongs to whoever moved it. Homes survive a pause, so nothing drifts.
 - A beat that jumps backwards (resync, MIDI Start, Link join) starts the plan again on the new time line.
+- `flight` (on unless switched off) lets the engine's stage.flightpilot make slow camera moves on a playing 3D model.
+  While a model is held (`keep`, the first flightpilot.HOLD_BARS bars it plays) scenes are composed cell by cell on
+  the other layers, so the scenes change behind the model and the model is not cut away.
 """
 import collections
 import colorsys
@@ -44,7 +47,7 @@ import re
 STYLES = ("calm", "flow", "peak")
 SCENE_BARS = (4, 8, 16, 32)
 RESUME_BARS = (0, 8, 16, 32)
-CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai")
+CONFIG_KEYS = ("on", "style", "scene_bars", "layers", "resume_after_bars", "ai", "flight", "morph")
 _SKIP_KEYS = ("cmd", "g", "adjust", "target")
 MAX_LAYER_INDEX = 63
 HISTORY = 4                    # scenes remembered to avoid repeats
@@ -70,6 +73,22 @@ STEP = {"calm": 0.02, "flow": 0.035, "peak": 0.05}          # largest move of on
 BREATHE_EVERY = {"calm": 2, "flow": 1, "peak": 1}             # beats between breathing steps
 TRANSITION = {"calm": dict(kind="fade", beats=4), "flow": dict(kind="fade", beats=2), "peak": dict(kind="fade", beats=1)}
 DROP_TRANSITION = dict(kind="cut", beats=0)                  # calm keeps its fade, also on a drop
+# A 3D model following a 3D model on a layer re-forms into it (`morph` on, stage.morph.KINDS): the kinds each style
+# takes in turn, and how long. Longer than the fades: the change is the picture. A drop still cuts.
+MORPH_TRANSITION = {"calm": (("flat3d", "smoke3d", "melt3d", "hollow3d", "mercury3d", "morph3d"), 8), "flow": (("mercury3d", "hollow3d", "smoke3d", "morph3d", "pivot3d", "unfold3d", "nest3d"), 4),
+                    "peak": (("mercury3d", "evert3d", "nest3d", "morph3d", "pivot3d"), 2)}
+MORPH_SLOW = ("pivot3d", "nest3d")   # these move a fine pattern or a turning solid: under MORPH_MIN_BEATS they come near the
+MORPH_MIN_BEATS = 8                  # flash rule (measured: DESIGN.md "Perception morphs"), so they never get fewer
+
+
+def morph_transition(style, n):
+    """The 3D morph the Full show uses for its `n`-th scene in `style`: the style's kinds in turn at the style's
+    length, but never under MORPH_MIN_BEATS for the kinds in MORPH_SLOW."""
+    kinds, beats = MORPH_TRANSITION[style]
+    kind = kinds[n % len(kinds)]
+    return dict(kind=kind, beats=max(beats, MORPH_MIN_BEATS) if kind in MORPH_SLOW else beats)
+
+
 WAIT_BONUS = 0.04              # a prepared column gains this much per scene since it was last shown (none is starved)
 REWIND_BEATS = 1.0             # the beat going back by at least this much is a new time line, not jitter
 SAME = 1e-6                    # a value this close to the one it wrote is still the pilot's
@@ -112,7 +131,7 @@ def clean_config(c):
 
 
 def clean_field(key, v):
-    if key == "on" or key == "ai" or key == "resume":
+    if key == "on" or key == "ai" or key == "resume" or key == "flight" or key == "morph":
         if not isinstance(v, bool):
             raise ValueError(f"showpilot: {key} must be true or false")
         return v
@@ -158,6 +177,31 @@ def clean_direction(d):
             if words:
                 out[k] = words[:8]
     return out or None
+
+
+THEME_COLUMNS = 8              # columns one chapter of a theme may name
+
+
+def clean_theme(d):
+    """A theme chapter's direction (stage.themeshow.ThemeRun), `{style?, tags?: [words], columns?: [column numbers],
+    title?, chapter?, of?}`, cleaned; None when it has no style, no words and no columns."""
+    if not isinstance(d, dict):
+        return None
+    out = clean_direction(dict(style=d.get("style"), tags=d.get("tags"))) or {}
+    cols = []
+    for c in (d.get("columns") if isinstance(d.get("columns"), (list, tuple)) else ()):
+        if isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= MAX_LAYER_INDEX and c not in cols:
+            cols.append(c)
+    if cols:
+        out["columns"] = cols[:THEME_COLUMNS]
+    if not out:
+        return None
+    if isinstance(d.get("title"), str) and d["title"].strip():
+        out["title"] = " ".join("".join(ch if ch.isprintable() else " " for ch in d["title"]).split())[:48]
+    for k in ("chapter", "of"):
+        if isinstance(d.get(k), int) and not isinstance(d.get(k), bool) and 0 <= d[k] <= 64:
+            out[k] = d[k]
+    return out
 
 
 # ---------------------------------------------------------------- clips: energy and coherence from tags and palette
@@ -345,6 +389,12 @@ class ShowPilot:
     def __init__(self, seed=0):
         self.rng = random.Random(seed)
         self.on, self.style, self.scene_bars, self.layers, self.resume_after_bars, self.ai = False, "flow", 8, None, 0, False
+        self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
+        self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
+        self.morph = True                          # may a 3D model re-form into the next one (a 3D morph, not a fade)?
+        self.theme = None                          # a theme show's chapter (set_theme): its columns, style and words
+        self._theme_due, self._theme_note = False, ""
+        self._grid_now = ({}, {})                  # (layer -> playing column, (layer, column) -> clip info) of the last look
         self.energy = EnergyModel()
         self.reason = "off"
         self._reset_run()
@@ -406,8 +456,20 @@ class ShowPilot:
         self.on, self.paused, self.reason = False, False, why
 
     def effective_style(self):
+        if self.theme and self.theme.get("style"):
+            return self.theme["style"]                              # a theme's chapter says its own style
         d = self._direction
         return d["style"] if (self.ai and d and d.get("style") in STYLES) else self.style
+
+    def set_theme(self, d):
+        """A theme show's chapter (see `clean_theme`), or None for no theme. While one is set the pilot chooses its
+        scenes among the chapter's columns only (whole columns), in the chapter's style, favouring its words, and puts
+        nothing from the library into the grid. A chapter with other columns than the last is brought on the next bar
+        line. It does not need the `ai` switch: the theme is the operator's own direction."""
+        d = clean_theme(d)
+        if (d or {}).get("columns") != (self.theme or {}).get("columns"):
+            self._theme_due = d is not None
+        self.theme = d
 
     # ---------------------------------------------------------------- AI hook
     def wants_direction(self):
@@ -429,7 +491,7 @@ class ShowPilot:
         if self.on and not self.paused and self._next_change is not None:
             nxt = round(max(0.0, (self._next_change * self._bar_beats - self._beat_f) / self._bar_beats), 2)
         return dict(on=self.on, style=self.style, scene_bars=self.scene_bars, resume_after_bars=self.resume_after_bars,
-                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, phase=self.energy.phase if self.on else "off",
+                    layers=list(self.layers) if self.layers is not None else None, ai=self.ai, flight=self.flight, morph=self.morph, phase=self.energy.phase if self.on else "off",
                     next_change_in_bars=nxt, energy=round(self.energy.energy, 3) if self.on else 0.0,
                     paused_by_operator=bool(self.on and self.paused), reason=self.reason, scenes=self._scenes,
                     vocal=bool(self.on and self.vocal), quiet=bool(self.on and self.quiet),
@@ -492,6 +554,10 @@ class ShowPilot:
             if self.quiet:
                 nxt += (QUIET_SLOW - 1) * self.scene_bars
             self._next_change = nxt
+        if self._theme_due and self._emitted_for != self._next_change:
+            self._theme_due = False                                 # a theme's next chapter: on the next bar line
+            if self._next_change - bar > 1:
+                self._next_change = bar + 1
         young = self._scene_bar is not None and bar + 1 - self._scene_bar < MIN_SCENE_BARS
         if ev and ev["drop"] and self._next_change - bar > 1 and self._emitted_for != self._next_change and not young:
             self._next_change, self._drop_pending = bar + 1, True   # (a scene that has only just come is not cut)
@@ -570,6 +636,8 @@ class ShowPilot:
         for i, l in enumerate(s.get("layers") or ()):
             if not isinstance(l, dict) or l.get("fx") or l.get("ignore"):
                 continue
+            if i in self.keep:                                  # a 3D model in flight: its layer is left as it is
+                continue
             if self.layers is None or i in self.layers:
                 out.append(i)
         return out
@@ -619,6 +687,18 @@ class ShowPilot:
         if calm:
             target = _clamp(target - VOCAL_CALM)
         fav = set(self._direction.get("tags", []) + self._direction.get("mood", [])) if (self.ai and self._direction) else set()
+        theme, chapter, self._theme_note = self.theme, None, ""
+        if theme:
+            fav |= set(theme.get("tags", ()))
+            place = False                                            # a theme show's grid is built from its plan
+            if theme.get("columns"):
+                chapter = sorted({c for (_, c) in cells} & set(theme["columns"]))
+                name = f'"{theme["title"]}"' if theme.get("title") else "this chapter"
+                if chapter:
+                    cells = {k: v for k, v in cells.items() if k[1] in chapter}
+                    self._theme_note = f". Theme: {name}"
+                else:
+                    self._theme_note = f". Theme: {name}: the chapter's column is empty, so it plays the whole grid"
         playing = {}
         for k, col in (s.get("playing") or {}).items():
             try:
@@ -627,6 +707,7 @@ class ShowPilot:
                 continue
         current = [all_cells[(l, c)] for l, c in playing.items() if c is not None and (l, c) in all_cells]
         self._ctx = (current, lib)
+        self._grid_now = (playing, all_cells)
         placed_cmd, placed = None, None
         prepared = sorted({c for (_, c) in cells})
         if place and len(prepared) < 2 and len(cells) < SPARSE_CELLS and self._placed < MAX_PLACED and lib:
@@ -639,7 +720,7 @@ class ShowPilot:
             self.reason = "nothing to play: put clips in the grid, or in the library"
             return [], placed_cmd
         cands = []
-        if len(prepared) >= 2:
+        if len(prepared) >= 2 or chapter:
             for c in prepared:
                 sc = [(l, c) for l in allowed if (l, c) in cells]
                 cands.append((("col", c), sc))
@@ -714,7 +795,7 @@ class ShowPilot:
         return "*" in w or any(self._sig_peak.get(x, 0.0) >= ACCENT_ALIVE for x in w)
 
     def _cue_cmds(self, s, deck, allowed, key, sc):
-        if key[0] == "col" and self.layers is None:
+        if key[0] == "col" and self.layers is None and not self.keep:
             return [dict(cmd="cue_column", deck=deck, column=key[1])]
         out = [dict(cmd="cue_only", deck=deck, layer=sc[0][0], column=sc[0][1])]
         for l, c in sc[1:]:
@@ -723,6 +804,19 @@ class ShowPilot:
             if i not in allowed and isinstance(l, dict) and not l.get("fx") and not l.get("ignore"):
                 out.append(dict(cmd="uncue", layer=i))
         return out
+
+    def _morphs_into(self, cells):
+        """Does this change put a 3D model where another 3D model plays (same layer)? Then the GO is a 3D morph; the
+        layers that change anything else fade for the same length (stage.transport)."""
+        if not self.morph:
+            return False
+        playing, all_cells = self._grid_now
+        for l, c in cells:
+            old, new = all_cells.get((l, playing.get(l))), all_cells.get((l, c))
+            if (old and new and str(old.get("id", "")).startswith("model:") and str(new.get("id", "")).startswith("model:")
+                    and old["id"] != new["id"]):
+                return True
+        return False
 
     def steer(self, d):
         """Set the AI direction directly (the co-pilot's own pilot, which is never switched on). None clears it."""
@@ -736,15 +830,19 @@ class ShowPilot:
         best = choices[0]
         key = best["key"]
         if best["playing"]:                                         # the one usable choice: never restart what already plays
-            self.reason = f"holding {best['where']}: it is the only choice and it already plays"
+            self.reason = f"holding {best['where']}: it is the only choice and it already plays" + self._theme_note
             return out
         style = self.effective_style()
         current, lib = self._ctx
         out += best["cmds"]
-        out.append(dict(cmd="go", unit="bar", transition=dict(DROP_TRANSITION if (drop and style != "calm") else TRANSITION[style])))
+        tr = dict(DROP_TRANSITION if (drop and style != "calm") else TRANSITION[style])
+        if tr["kind"] != "cut" and self._morphs_into(best["cells"]):   # a 3D model follows a 3D model: it re-forms into it
+            tr = morph_transition(style, self._scenes)
+        out.append(dict(cmd="go", unit="bar", transition=tr))
         self.shown(key)
         self._scenes += 1
         self.reason = ("drop: " if drop else "") + f"scene {self._scenes} ({style}{', vocals' if (self.vocal and not drop) else ''}): {best['where']}"
+        self.reason += self._theme_note
         if self.quiet:
             self.reason += f". No sound: slow changes (every {self.scene_bars * QUIET_SLOW} bars)"
         if self.ai and not self._dir_pending and (self._scenes - 1) % AI_EVERY == 0:

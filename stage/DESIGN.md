@@ -35,6 +35,7 @@ so a driver can act on part of a picture.
 | `stage/render/` | compositor, blend modes, effects, transitions, outputs | yes | lead |
 | `stage/server.py`, `stage/panel/` | control surface in the browser | no | lead |
 | `stage/app.py` | the main loop | yes | lead |
+| `stage/obs.py` | the session log: who did what, what they could see | no | agent |
 
 Tests: `tests/stage/test_stage_<module>.py` (unique file names; add the repo root to `sys.path` as the loopkit
 tests do; no `__init__.py` in the tests folder).
@@ -1558,6 +1559,45 @@ true}`. The dev server runs the same `ShowPilot` over its mock grid.
   still go out for the empty cell.
 - A change of beats per bar moves the bar number (an off-grid scene); the energy model always counts 4 beats to the bar.
 
+### The Full show flies 3D models (`stage/flightpilot.py`, built 2026-12-14)
+
+Tests: `tests/stage/test_stage_flightpilot.py`. Pure Python, no GL, no threads; the engine calls it after the Full show
+each frame and submits what it returns with `source="showpilot"` and `who={"part": "flight"}`, so its sets are
+validated like any command, are not undo steps, do not make the show dirty and are not the operator's hand.
+
+- **Controls.** `clip/<d>/<l>/<c>/gen/` `close`, `aim_x`, `aim_y`, `orbit`, `graze`, and `glide`. Never `fly`, `cruise`
+  or anything else; a model whose `fly` is on is left alone.
+- **Moves.** `approach`, `orbit`, `drift`, `pull_back`, chosen on a phrase line (`PHRASE_BARS`: 8 bars, 16 in calm)
+  from the energy and the phase the Full show already tracks (loud and drops: closer; breaks and quiet: back out),
+  with a seeded generator, so a run is repeatable. Each move sets targets; every beat each control goes at most `STEP`
+  toward its target (close 0.03, aim 0.025, orbit 0.02, graze 0.03). `glide` is raised to 0.8 first. `orbit` wraps in
+  the renderer, so a move never crosses the wrap. Nothing ever jumps.
+- **Ownership.** As the Full show: it remembers the clip's own value of each control (the home) and what it last
+  wrote. A control whose value is no longer what it wrote was moved by somebody else: a `hands_off` event, that clip
+  is left alone for `HANDS_OFF_BARS` (16) and nothing is put back. Homes are what a saved show holds.
+  Since the second review (2026-12-14): only the control that was touched is given up (its home, its written value).
+  The other controls keep their homes, so a Save still writes the clip's own camera for them and stopping still puts
+  them back; before, the hand-off forgot every home of the clip and a Save wrote the flown values. Each step is taken
+  from the control's value as it is, not from what was last sent, so a lost command is not followed by a double step.
+  A paused Full show counts its models as playing (`_flight_models`), which is what makes "a pause freezes it" below
+  true. Loading or starting a show calls `FlightPilot.reset()` and clears `_flight_ok`, the hold and
+  `ShowPilot.keep`: clip keys can repeat between shows, and none of it belongs to the new one.
+- **Stopping.** Full show off, `flight: false`, the clip no longer playing, or `fly` switched on: the homes are put
+  back step by step and `glide` last, `LAND_BEATS` (8) later. A pause (the operator took the controls) freezes it and
+  restores nothing.
+- **Scenes behind it.** `ShowPilot.keep` is the set of layers the engine asks the Full show to leave alone: the layer
+  of a playing model for its first `HOLD_BARS` (32) bars. `_allowed` skips those layers and `_cue_cmds` then never
+  sends `cue_column`, so scenes are composed cell by cell on the other layers and the kept layer is `uncue`d. After
+  the hold the layer is the Full show's again. A model on a layer the Full show may not use (`layers`, ignore-column)
+  is flown too and never replaced. Checked on the real output (2026-12-14, one take: 15 scene changes and 7 camera
+  moves at about 60 fps, no error lines).
+- **With the co-pilot alone** a model is flown only once the human pressed GO on a co-pilot idea that brought it on
+  (`Engine._flight_ok`); a clip the human launched by hand is never flown.
+- **Setting and packet.** `showpilot {flight: bool}` (default true, in `ShowPilot.packet()`); live key `flight:
+  {on, flying, move, reason, holding}`. Panel: a checkbox in the Full show popover and a `Camera: ...` line.
+- **Not done.** It flies one model at a time (the first playing one). It does not use `cruise` or fly-through. The
+  step sizes were judged on one model in one take.
+
 ## Senses: voice, lyrics and the room (built 2026-12-10)
 
 Three optional senses, each a small module with its own worker thread, each simply off (with a sentence that says what
@@ -1755,6 +1795,95 @@ pilot · goes in 3 bars", with Take (GO) (the normal GO), Skip, Next idea; a gho
 grey dashed bar without Take; "asking the AI for an idea..." while it waits. Keys: Space takes it (GO), N next idea, X skip (only
 while an idea is shown). The dev server runs the same `CoPilot` over its mock grid (no AI there: source `ai` falls back).
 
+## Session log (observability) (`stage/obs.py`, built 2026-12-14)
+
+What happened in a set, written so that it can be analysed and so that (state, actor, action) examples can be cut
+from it to train small models. Tests: `tests/stage/test_stage_obs.py`. Reader: `tools/showlog.py`.
+
+**File.** `<state>/sessions/session_<YYYYmmdd_HHMMSS>_<pid>[_pNNN].jsonl`, append only, one JSON object per line,
+UTF-8. The folder has a `.gitignore` of `*`. A part is closed at 16 MB (`FILE_MAX`) and the next one opened; the
+folder is kept under 512 MB (`TOTAL_MAX`) by deleting the oldest sessions first.
+
+**Every line:** `v` (schema, 1), `seq` (counts up by one per line in a session), `t` (seconds on the monotonic clock
+since the session began), `wall` (Unix time), `bpm`, `bar`, `beat` (in the bar, from 0), `abeat` (beats since the
+clock's start), `kind`, and while a recording runs `vt` (seconds into the video). Lines that somebody caused have
+`actor`.
+
+**Actor.** `{"kind": ...}` with `human` (`via`: `panel`, `keyboard`, `midi`, `osc`), `assistant` (`request`, `run`,
+`mode`), `mcp` (`server`, `version`, `tool`, `stage`, `client`: `{name, version}` or null), `copilot`, `showpilot`,
+`autopilot`, `system`, `unknown` (`via`: `http` or the word the sender gave). Never a guess: the engine labels a
+command from the `source` and `who` given to `Engine.submit(cmd, source=None, who=None)`; a command with no source is
+`unknown`. The server labels `/api/cmd` from what the sender says: `X-Stage-Client: panel` (the panel's pages),
+`X-Agent` with `X-Agent-Info` (the MCP server), otherwise `unknown, via http`. These are statements, not proof.
+
+**Kinds.**
+
+| kind | what | fields |
+| --- | --- | --- |
+| `session`, `session_end` | first line of each part; last line | `session`, `part`, `started`; `events`, `dropped` |
+| `cmd` | one command as the engine applied or refused it | `id`, `ok`, `cmd`, `error`, `wait_ms`; quick runs of `set` on one path by one actor are merged: `n`, `t0` |
+| `state` | what a decision maker could see | `state`: `layers` (`l`, `clip`, `cell`, `cued`, `op`), `vals` (the composition's values), `audio` (level, low, mid, high, hits, `bands`, `voice`), `pilot`, `safety`, `rec`, `next`, `sel`, `fps`, `pending` |
+| `grid` | which clip is in which cell, when the structure changed | `rev`, `layers`, `decks[].cells["layer:column"] = {id, name}` |
+| `assistant` | `what`: `request`, `reply`, `apply`, `stop`, `settings`, `direction`, `pick`, `autopilot_end` | `request`, `text`, `mode`, `target`, `backend`, `model` (null when Stage did not choose one), `latency_s`, `status`, `say`, `steps`, `commands[] = {cmd, status, reason}`, `applied`, `refused`, `ids` |
+| `refused` | a command an MCP server refused by itself | `by`, `tool`, `reason`, `target`, `commands` |
+| `copilot` | `what`: `offered`, `taken`, `skipped`, `let_go`, `edited` | `idea`, `label`, `why`, `made_by`, `cells`, `energy`, `phase`, `by` |
+| `showpilot` | a Full show decision, or it starting, pausing, stopping | `on`, `paused`, `reason`, `scenes`, `style`, `energy`, `phase`, `vocal`, `quiet`, `direction` |
+| `autopilot` | the clip autopilot launched the next clip | `layer`, `deck`, `from`, `to`, `rule`, `unit`, `at_beat` |
+| `rec` | `what`: `start`, `stop` | `file`, `t0` (session time of video time 0), `fps`, `source`; `seconds` |
+| `thumb` | a small picture of the output was kept (only when switched on) | `file`, `bytes`, or `skipped` |
+| `logging` | the log or its pictures were switched | `on`, `thumbs` |
+| `error` | an engine error that belongs to no command | `error` |
+
+**State pictures** are taken by the writer thread from `engine.live()` (the published snapshot), so they cost the
+render thread nothing: at most one a second when something changed, one every 10 seconds when nothing did, and one
+0.15 s after a command. `compact_state` picks its fields one by one; lyric lines, the room's numbers, device names
+and the spectrum are not among them.
+
+**Recording.** The recorder's video time 0 is `Session.t0` on its clock (frame k of the file shows the output at
+`t0 + k / fps`; frame 0 is the black primer). `Recorder.timing()` gives `{file, ago, fps, source}`; the engine turns
+it into the `rec` start line with `t0 = now - ago`, and from then on every line has `vt = t - t0`.
+
+**Cost.** `emit` appends one tuple to a deque and returns: no lock, no formatting, no file. A writer thread wakes 20
+times a second, formats and writes. The queue holds 4096 events; when it is full the event is dropped and counted
+(`dropped` on a later line and in the status). A disk that fails is retried every 10 seconds, the show goes on, and
+the lines that could not be written are counted. Measured with `tools/showlog.py bench --engine` on the test laptop
+(2026-12-14): `emit` about 2 microseconds; the engine's frame step about 3 microseconds longer with the log on and
+nothing happening; the writer spends about 45 microseconds per line on its own thread. With one control change on
+every frame and frames run back to back (the writer then shares the interpreter with the frame loop) a frame took
+50 to 115 microseconds longer, under 1% of a 60 fps frame. The musical position on a `cmd` line is the one the
+engine had at the end of the frame before (commands are applied before the clock moves), so it is at most one
+frame old. Checked against a real recording (hidden window, 30 fps, six master changes): the picture changed 0 to 1
+frame after the line's `vt` (0 to 34 ms).
+
+**The switch belongs to the human.** `GET /api/obs` (status), `POST /api/obs` `{on}` / `{thumbs}`, `POST
+/api/obs/open` (open the folder). They are routes, not engine commands, so the Assistant's allowlist and the MCP
+server's validators cannot reach them, and they answer 403 to a request with `X-Agent`. `POST /api/obs/event` is the
+other way round: only for an agent's server, only `kind: refused`. `--session-log on|off` decides for one run;
+`--session-thumbs` switches the pictures on. The settings `session_log` and `session_thumbs` remember the panel's
+switch. Default: on (text, local, capped; a set that was not logged cannot be recovered), pictures off. The live
+packet has `obs: {on, dropped}` for the panel's LOG badge.
+
+**Never written:** audio, lyric lines, camera pictures, tokens, panel keys (`clean` removes any key named like a
+secret), folders of file paths. The Assistant's words are left out while `share_lyrics` is on, because lyric lines
+are then part of what it reads and it may repeat them.
+
+**Not yet:** moves made by the timeline while it plays are not labelled as their own actor; replay saves are not
+logged; the output pictures are not linked to single commands.
+
+**Changed after review (2026-12-14).** There is no route and no button that opens the folder any more (`POST
+/api/obs/open` is gone): the panel shows the folder as text with a Copy button, and `tests/conftest.py` stops any test
+from opening a window. Added line kinds: `grid_more` (a grid of more than 150 cells continues on these lines),
+`flight` (the Full show's camera moves on a 3D model: `what` move | hands_off | restore, `move`, `why`, `clip`,
+`targets`, `energy`, actor `{kind: showpilot, part: flight}`; its sets are `cmd` lines with the same actor) and
+`local` (the co-pilot's local model: `what` pick | look | aside, `model`, `latency_s`, `pick`, `options`, `ok`,
+`error`, actor `{kind: copilot, part: local}`). `refused` lines carry a `category` (invalid, permission, safety,
+rate_limit, other); `tools/showlog.py export` counts only invalid and permission as negative examples. A line over
+32 KB is replaced by a stub (`cut: true, bytes`). Repeated `error` lines are written once a minute with `repeats`.
+A `cmd` line holds the command as it was sent and, for commands the engine fills in, `resolved`. Thumbnails are taken
+in two steps so that no picture older than the ask is ever kept (`Monitor.jpeg_at`). `POST /api/obs/event` takes at
+most 30 events a minute. A co-pilot line made by the local model keeps its label while lyric lines are shared: that
+model is never given lyric lines.
+
 ## Renderer additions (2026-12-06): blends, mix, the comp chain, new effects, generators, depth
 
 What exists is after the Resolume study in `research/` (lists and parameter ranges only); every shader is written from
@@ -1891,14 +2020,36 @@ are made somewhere else (an agent using a CAD tool such as Sculta, or any 3D pro
 - **Reading** (`stage/meshes.load_glb`, plain numpy, on a worker thread). Every triangle primitive in the default
   scene, through the node tree's transforms, with each material's base colour and the file's own normals where it
   has them (else the face normal). Centred on its bounding box and scaled to fit a sphere of radius 1. Lines, points,
-  textures, skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
+  textures other than the base colour picture (below), glTF skins and animations are ignored. Compressed meshes (Draco, meshopt), external buffers, more than
   `MAX_TRIANGLES` (2 million) and files over 256 MB are refused with the reason. Every read is bounds-checked.
-- **Drawing** (`stage/render/models.py`, `shaders.MODEL_*`). The triangles are drawn with a depth buffer into two
+- **Own photo texture** (2026-12-13, for museum scans). A material's `baseColorTexture` whose image is embedded in
+  the `.glb` (a `bufferView`, PNG or JPEG, texCoord 0, no texture extension) is decoded with Pillow, scaled so its
+  longest side is at most 2048, multiplied by `baseColorFactor`, and carried on the `Mesh` as `texture` with the
+  file's `uvs` (glTF and OpenGL both start the picture at the top left, so the rows go up as they are and v is not
+  flipped). External URIs, KTX2/basisu, WebP, a second UV set, `KHR_texture_transform` and unreadable or oversized
+  pictures fall back to the flat colour, with the reason listed in `stats()["models"]["issues"]`. Only one picture is
+  used: the one covering the most triangle corners (chosen after every part is read, because the order of the
+  parts says nothing about which is the main surface; a tie keeps the first listed; one that will not decode gives
+  way to the next). Parts with another picture (or another factor) keep their flat colour (the per-corner
+  `in_tx` attribute, `Mesh.tex_on`). Normal, occlusion and the other textures are ignored.
+- **Drawing** (`stage/render/models.py`, `shaders.MODEL_*`). With `own_colors` on and a picture, the surface colour
+  is the picture sampled at `v_uv` (mipmapped, texture unit `TEX_UNIT` = 8; 0-5 are the compositor's, 6 the skin, 7 the
+  bloom), lit like the flat colour; a skin still replaces it. The GL texture is released with the model (eviction,
+  reload, `release`) and its bytes with mip levels are in `stats()["models"]["texture_bytes"]` and the compositor's
+  `vram_bytes`. The triangles are drawn with a depth buffer into two
   pictures the size of the target: the lit surface, and the view-space normal and distance per pixel. The `gen_model`
   pass (a generator-style pass, so the draw's x, y, scale, rotate, a dive's zoom and a dive-out's dimming apply) makes
   the clip from those: the surface times `fill`, outlines where the normal or distance jumps (silhouette and creases)
   times `edges` (`width` in pixels), and a rim glow. Around the model the clip is transparent (premultiplied), so it
   is never brightness-keyed on an alpha layer. About 0.25 ms a frame for a few thousand triangles at 480 x 270.
+- **Facing by hand** (2026-12-13, object mode): `turn` (appended last in the bank, -1..1 = -180..180 degrees, wraps)
+  is added to the integrated spin inside `Models.draw`, so moving it never disturbs the spin's phase and with `speed` 0
+  it holds a heading. `roll` (already in the bank for the fly camera, same scale) banks the object about the view
+  axis, positive clockwise. `model_view(turn, tilt, size, roll)` composes heading (about the upright axis), then tilt
+  (towards the viewer), then roll (about the view axis): `Rz @ Rx @ Ry`, so tilt and roll are screen-relative at any
+  heading. In fly mode `turn` is ignored (and `roll` is the camera's barrel roll). Randomize gives `turn` any heading
+  and leaves `roll` as set. Like any clip control both can be driven (LFO, audio, MIDI). Changed with this: `roll` used
+  to act only in fly mode, so a saved show that set or drives `roll` now also banks the object when `fly` is off.
 - **Controls**: the bank `stage.effects.MODEL`, at the generator paths `clip/<d>/<l>/<c>/gen/<ctl>`, so drivers,
   the timeline, looks, Randomize and undo work as for a generator. `speed` is turns per 4 beats (integrated, so a
   driven speed never jumps), `wobble` rocks it once every two beats.
@@ -1962,6 +2113,11 @@ ready yet draws the plain model.
 - `skin_scale` (0.25..8): repeats. Mappings 0 to 2 mirror every other copy, so the clip's edges always meet themselves
   (a video is not a tile); round the axis the count is a whole even number, so there is no seam.
 - `skin_scroll` (-4..4): slides it along the mapping, cycles per 4 beats, integrated in the compositor state.
+- `skin_gain` (0..4, 1) multiplies the skin's colour before it is mixed and lit; `skin_floor` (0..1, 0) then keeps the
+  result at least that share of the colour the surface had without the skin (`max`, so it only lifts). Both were added
+  on 2026-12-14 (appended to the bank) after the fly-through worlds were tried under a dark loop, a bright busy one and
+  a high-contrast one: a loop of lines on black left the walls black with only their emissive details showing, and no
+  gain can brighten black, hence the floor. Emissive parts ignore the skin altogether, so a world keeps its lights.
 
 
 ### Fly-through (2026-12-13)
@@ -1982,6 +2138,16 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   sideways looks). The near plane is computed from the camera's clearance to the corridor wall. Heavy models: copies
   are cut before repeats go below 3 (with fewer than 3, none is kept behind the camera); the cut is listed in
   `Models.stats()['issues']`.
+- **Exploring (2026-12-14)**: three controls appended after `orbit`, neutral by default. `fly_glide` (0..1, 0): per cell
+  `models.fly_glide_step` eases lane, look, roll, fov, `along` and `reach` with the close flight's critically damped
+  spring (roll and along wrap, short way round) and adds a bank from the lane's sideways speed; the compositor eases
+  the integrated speed with `fly_speed_step`. `reach` (1..4, 1) multiplies the lane's travel past the corridor's
+  edge; `meshes.occupancy` (a 96 x 96 x 128 map of the cells holding surface, grown by one cell, made in the background
+  when first needed) and `models.fly_room` hold the camera to the open space on the line from the corridor's middle:
+  an exact limit at the slice it is in, and an eased one over the next 0.75 s of flight so a wall coming up moves it
+  aside. While the map is being made the camera stays in the corridor. The near plane drops to its floor outside
+  the corridor. `along` (0..1, wraps) is added
+  to `fly_pos`. `Models.stats()['flying']` lists `at`, the place in the segment, for cells drawn in the last second.
 - **Open corridor and emissive**: on the loader thread each model gets `meshes.find_corridor` per axis (cached per
   entry, recomputed on hot reload): the largest clear axis-aligned rectangle through the clear cell nearest the
   centre. Lane 0,0 is its centre, +-1 its edges x 0.9. Nothing clear: the box middle is used and an issue is noted.
@@ -2013,6 +2179,1114 @@ without end, for streets between buildings, tunnels and shafts. Eleven controls 
   (axis 0), `shaft.glb` (axis 2), pure numpy, one flat material colour per part. Each segment's two ends have the same
   section and nothing pokes past them (tested), so the extent along the travel axis is the period. It is in the
   export's file list (`tools/export_entheoloom.py`) so the release walkthrough can name it.
+
+
+### 3D scenes (2026-12-13)
+
+Several 3D models in one 3D space: they drift, bounce off the frame's edges and off each other, are pushed by kicks, or
+pass through each other. Measurements for it were taken on the test laptop (GTX 1650 Ti) with the gate below.
+
+- **The clip**: a model cell keeps its own model as member 0 and takes the slot option `scene`, a list of up to 3 more
+  model ids (`model.SCENE_MAX`; the same model may come twice). Set with the engine command `slot_scene`
+  `{deck, layer, column, models}` (names or ids; `[]` or null takes them off). The engine checks each file on the HTTP
+  thread, as `slot_skin` does, and turns it into a `slot_opts` with `scene`, so NEXT, undo, saving and loading work as for
+  any clip option. A missing file, a bad name or more than 3 is refused with the reason. Only a model cell takes one.
+  Agents may send it (MCP: a cell command, not a fill). The assistant checks the names against MODELS.
+- **Controls**: appended to `stage.effects.MODEL` after `turn`: `scene_bounce` (0..1, now 0: see below) how hard they bounce off each
+  other, 0 = they pass through each other; `scene_kick` (0..1, 0.5) the push each kick gives; `scene_drift` (0..1, 0.3)
+  their wandering speed, up to a frame half height per beat. They do nothing without a scene. `size` is each member's
+  radius (x 0.45). Randomize leaves them to the operator. In a scene `fly`, `copies` and `spread` do nothing; the rest of
+  the look (colours, edges, explode, `xray`, `echo`, glow, skin...) applies to every member. Each member faces the scene's
+  heading (spin, `turn`) turned on by the golden angle per member.
+- **Physics** (`stage/scene_physics.py`, pure Python): spheres in a box ASPECT (16/9) wide either way, 1 high, 0.6 deep
+  (frame half heights). Walls always bounce. Pairs: equal masses, restitution `scene_bounce`, pushed apart; at 0 no
+  response at all. A kick (a step of the audio's `kick_n` counter, at most 4 a tick) adds a push of `scene_kick` x 1.5 half
+  heights per beat to every member in a direction drawn from the scene's seed and the kick's number; speed relaxes back to
+  the drift speed at 2 per beat. Steps are a fixed grid of 1/120 beat from the first tick, so the motion depends on the beat
+  and the kicks, not on how frames slice it (tested bit for bit); a jump forward simulates at most a quarter beat, the beat going
+  back holds.
+- **Where it runs, and determinism**: one simulation per playing clip (`_Play.scene`, made on the first draw, seeded by the
+  slot's uid), stepped once per tick in `Transport._layer_draws`; the draw carries `scene = {models, at: [[x, y, z,
+  radius], ...]}`. So every output, the recording and the monitors show the same places. Not in the compositor: its state
+  is per pass and the preview pass would simulate differently. A relaunch starts again from the same layout. The motion is
+  chaotic: a kick one frame later ends up elsewhere within seconds, so a show with kicks is not the same twice, and a
+  recorded or captured loop of a bouncing scene does not loop seamlessly (spin and fly do). A cued scene in the preview
+  shows its starting layout, not stepped (`scene_physics.layout`).
+- **Drawing** (`Models.draw(..., scene=)`, `Models._draw_scene`): every member that is ready into the one surface and
+  geometry picture with one depth clear, so members hide and cut through each other where they meet; the `gen_model`
+  look pass, the bloom and the compositor are unchanged. x = +-16/9 maps to the frame's sides whatever the output's
+  shape. A member still loading is skipped; a broken one is skipped and listed in `stats()["models"]["issues"]`; members
+  past `SCENE_TRIANGLES` (700,000) are left out with a note. The shells (`xray`, `echo`) are drawn for every member. A
+  scene of one member at the middle is pixel-identical to the plain model (tested). A malformed `scene` draws the plain
+  model.
+- **Cost** (`stage/render/bench_scene.py`, the gate; 1280 x 720, GTX 1650 Ti, 4 clip layers with effects as background,
+  4 museum scans = 478k triangles): the scene adds 1.5 ms GPU and 0.6 ms CPU submit, wall p95 6.4 ms; with `xray` 2.8 ms
+  GPU; the same models as 4 layers cost more (3.0 ms GPU). A simulation tick of 4 members: 0.06 ms at p95 in normal play (about 1 ms at most after a stall).
+  Kicks that arrive while the beat stands still are ignored. The gate
+  exits 1 past: 2.0 ms GPU, 1.0 ms CPU, 10 ms p95, 3.5 ms GPU with xray, 0.3 ms a tick.
+- **Panel**: a Scene row in the Clip panel under Skin: the members as chips with an x each, "Add the tapped model" (tap a
+  model in the 3D models list first) or drag a model onto the row, Clear. The scene controls are in the 3D MODEL grid.
+- **Crossing glow** (`scene_glow`, 0..1, default 0, appended after `scene_drift`): a line of light where two members'
+  surfaces meet. When it is up, each member's view distance is drawn again (MODEL_VERTEX with
+  `MODEL_SEAM_DEPTH_FRAGMENT`, so explode, twist and the rest move the seam with the surface) into its own half-size
+  picture with one depth buffer, then `MODEL_SEAM_FRAGMENT` lights the pixels where two members' nearest distances are
+  within 0.006 + 0.014 x `scene_glow` view units (a falloff, so it fades in as they meet: tested, no frame-to-frame jump)
+  and adds it into the shells picture, which the look pass levels off and adds, tinted by `hue` and `saturation`, and
+  which the bloom takes. Members that do not touch get nothing (tested). Its programs compile with the other model
+  programs, so switching it on mid-show compiles nothing; its pictures are made on first use and kept. Off, it costs
+  nothing. The gate checks it at 4 scans (`GATE_GPU_GLOW`).
+- **Phasing through is the default (later 2026-12-13)**: the user prefers members phasing in and out of each other to
+  bumping. This supersedes the defaults above (the text above is kept as the history):
+  - `scene_bounce` now defaults to 0 and is the share of meetings that bounce: a meeting (a pair starting to overlap)
+    bounces when a number drawn from the scene's seed and the meeting's count is under it, and the choice holds until the
+    pair is apart again. 0 always passes through, 1 always bounces (elastic), 0.3 bumps about one meeting in three. The
+    same beats and kicks give the same choices (tested). The pair response is elastic now (restitution no longer scales).
+  - Wander: each member's course turns slowly (`scene_physics.WANDER`, rates spread evenly up to 0.5 rad per beat, each
+    member its own, from the seed), so members that pass through each other drift apart again. A pass-through that lasts
+    more than `LINGER` (2) beats is steered apart gently (`PART`). Tested: no meeting lasts 6 beats (it is about 4 at
+    most at the defaults).
+  - `scene_phase` (0..1, default 0, appended after `scene_glow`): the members dissolve and come back in turn, one pulse
+    per member every `PHASE_BEATS` (8) beats, staggered so at most one is past half at a time; the control is how far.
+    `scene_physics.fades(beat, n, amount)` is a function of the beat only, so it loops in 8 beats, the preview shows it,
+    and it is drivable like any control (sound, LFO, MIDI). Drawn as a noise cut fixed to the model (`m_fade` in
+    MODEL_FRAGMENT, MODEL_AURA_FRAGMENT and the seam depth pass: `discard`, not see-through), so the depth buffer still
+    decides what is in front and nothing depends on drawing order or blending. A plain model has `m_fade` 0 (pixel
+    identical). The draw's `at` entries take a fifth number, the fade (4 numbers still parse, as fade 0).
+  - Ready-made looks: `effects.GEN_PRESETS["model"]` (the generator presets row, `slot_gen_preset`): Drift through, Phase
+    in turn, Crossing light, Ghosts, Kick scatter, Sometimes bump, Bumper cars. Most keep `scene_bounce` 0.
+  - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
+  - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
+
+### A model on its real object: object calibration (2026-12-14)
+
+**Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel
+mock. Nothing has been run on a real projector yet: the lens model, the accuracy numbers and the stripe scan are
+untested there.
+
+- **The maths, `stage/mapping/pose.py` (pure numpy).** A calibration is a 3 x 4 matrix P from the model's normalised
+  space to projector pixels of the output's size (origin top left, y down), `P = K [R | t]`. Three fits: *free*
+  (DLT, 11 unknowns, 6 or more points off one plane), *lens* (9 unknowns: one focal length, cx, cy, rotation,
+  translation; Levenberg-Marquardt with a numeric Jacobian), *pose* (6 unknowns with a saved lens, 4 or more points,
+  may be coplanar). `solve` picks: the saved lens while its fit is within 1.5 x a fresh lens fit plus 0.25 px, else a
+  new lens, else the free fit when its leave-one-out error is under half the lens fit's (keystone is on). The gating
+  number is the leave-one-out error, never the RMS.
+- **What a fit says about itself.** `lens_sure` (the lens is kept for later objects only when the points' depth
+  share is at least 0.2 and the focal length's standard error at most 15 %); "this face can be read two ways" (a
+  flat point set is refined from its mirrored reading too; the lower error wins and a near tie warns);
+  "keystone seems to be on"; "the lens seems to have changed"; a point behind the projector is refused.
+- **The camera, `stage/render/models.py`.** `pose_view(p, size, points)` turns P into `mv` (GL axes) and `proj`
+  (off-centre, from K), near and far from the model's probe points. `Models.draw(..., pose=)` draws with it and
+  ignores speed, tilt, wobble, size, turn, roll, the flights and scenes for that draw; the compositor ignores the
+  clip's x, y, scale, rotate and dive zoom. Read back: a rendered vertex lands within 0.25 px of P's pixel.
+- **The venue data, `stage/mapping/objects.py`.** Per output in `mapping.json`: `objects` (model id -> points, p,
+  lens, fit, loo, rms, size, when, stamp) and `lens`. Version stays 1; old files load. They live in the surface
+  set's `extra`, so `accept`, `remove` and `lens_clear` are each one step of the Mapping view's undo.
+- **The command `objcal`:** `begin`, `point_add`, `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`,
+  `accept`, `cancel`, `remove`, `lens_clear`. A session is runtime state. Solving runs on the engine's worker;
+  `accept` finishes when the answer arrives. A session ends when its output is removed.
+- **The crosshair aid** (`output_pass`): window only, never in the program picture, preview or a recording; at most
+  190 / 255 bright over an 85 % black backdrop; hollow dots where the fit puts the unused landmarks.
+- **The control.** `projector` is the last control of the `effects.MODEL` bank (append-only). `Transport` adds the
+  pose to the draw when it is on and a pose exists; otherwise the model is drawn as usual with a note.
+- **Exactness.** The pose is exact on the unmapped path or with one full-frame surface, one output window, and the
+  calibration's aspect. Otherwise the live packet says `exact: false` with the reason.
+- **Routes.** `GET /api/model_points?model=` (up to 4,000 points with normals, landmarks first: sharp corners, the
+  box extremes, and any a file names in `extras.stage_landmarks`); `GET /api/objscan`, `/api/objscan/photo.jpg`,
+  `/api/objscan/lookup?x=&y=` (a stripe scan made by `tools/room_scan.py points`, read from `<state>/objscan`).
+  `GET /api/mapping` carries the session in full (`objcal`); the live packet `mapping.objects` a small copy and
+  the saved poses.
+- **Agents.** The assistant sees an `OBJECTS` line and may set `projector`; `objcal` is refused for it. Over MCP
+  `objcal` needs the per-stage `mapping` grant; `surf` stays refused with every grant.
+- **Not done.** Lens distortion, more than one projector on one object, a pose together with mapping surfaces,
+  running the stripe scan inside a live Stage, and the silhouette check after a bump (phase 13 of the plan).
+
+## Assistant: a compact context for a local back end (`stage/assistant_context.py`, built 2026-12-14)
+
+Tests: `tests/stage/test_stage_assistant_context.py`. Measurements: this section; the scripts are in `tools/eval/`
+and every raw result in `docs/research/local_model_eval/` (its README says which file backs which number).
+
+**Why.** The manual the Assistant sends (`build_manual`, about 33,000 characters) lists every command with
+placeholders. Small local models cannot write commands from that, nor from a short placeholder manual (LFM3 1.7B: 1
+right in 10 with the short one and 0 in 10 with the full one; LFM2.5 2.6B 3 in 10; LFM3-VL 2B was not run on it). They can when the text holds only what applies to the show as it is, written out
+whole, with three worked examples of which one changes nothing (9 in 11 for both, with a hand-written text).
+
+**What.** `assistant_context.build(structure_json, live, mode, target)` makes that text from the live show: the layers
+and what plays or is ready on each, the tempo, then one line per thing that can be done now. Each line is a whole
+command with the show's real numbers: opacity and blend of each playing layer, tempo, launch (LIVE) or cue (NEXT) of
+each ready clip, a column cue, stop, add an effect, strength and removal of each effect that is there, a 3D model's
+close / orbit / size / glide if a model plays, two controls of a playing generator, a loop's speed, a kick pulse and a
+slow sweep. Then three examples built from the same lines. No placeholders. Names from the show are reduced to
+letters, digits and a few signs, so a clip name cannot pose as an instruction. About 4,500 characters for a four-layer
+show.
+
+**Rules kept.** Every line is passed through `check_command` before it is written, and the whole context is applied
+to a copy of the show in a test without one error. Nothing the Assistant may not do is ever offered (GO, the pilots,
+blackout, master, show files, recording). Aimed at NEXT it offers cues, not launches, and no tempo or stop: every
+offered line has `next_refusal(...) == ""`. The answer then goes through `parse_answer` and the same screening, budget
+and PREVIEW rule as any other back end's. The context is only what the model reads; it grants nothing.
+
+**Back end.** `assistant_backends.OllamaBackend` (`name` local, `compact = True`): loopback only, processor only
+(`num_gpu` 0), `localmodel.plan` threads, JSON format, 4,096-token window, refuses to run when memory is short, lowers
+the runner's priority, never downloads. `available()` never waits (it asks Ollama on its own thread, at most every 15
+seconds). A back end with `compact` true gets `build(...)` plus the request; the others get the manual as before.
+
+**Measured (2026-12-14, this laptop, 4 threads, temperature 0, one run each).** The requests were written by the same
+person who wrote the builder, after the builder, without looking at its examples; the scorer is Stage's own
+`parse_answer` plus a check that the commands do what was asked. Set A: 18 requests on a show with a loop, a 3D model,
+a generator and an effect. Set B: 16 requests on a second show, written after set A had been used to adjust the
+header. Both include two requests to change nothing.
+
+| | set A, first wording | set A, second wording | set B (fresh) |
+|---|---|---|---|
+| LFM3-VL 2B, compact | 11 / 18 | 12 / 18 | 12 / 16 |
+| LFM3 1.7B, compact | 8 / 18 | 12 / 18 | 12 / 16 |
+| Claude Haiku, compact | | 18 / 18 | 16 / 16 |
+| Claude Haiku, full manual | | 10 / 18 | 10 / 16 |
+| Claude Haiku, full manual + the show's lines | | 16 / 18 | 15 / 16 |
+
+Honest reading. (1) The generated context does worse for the small models than the hand-written one did (about 2 in 3
+against 9 in 11): these requests use other words than the context ("the statue" for the 3D model, "kill", "swap"),
+and there are more lines to choose from. (2) Changing the header to say "do what is asked; only then is commands
+empty" moved set A by one request for LFM3-VL 2B (noise) and by four for LFM3 1.7B. Set A was the set used to make
+that change, so only set B counts as untouched. (3) Almost every answer parsed and almost nothing was
+rejected by the validator: the misses are an empty answer or the wrong line, not an invalid command. (4) The median answer took 7 to 15 s;
+other tests were running beside some of the runs, so read that as rough. (5) The scorer accepts fewer equivalent answers
+for the full manual than a person would: it counted an effect put on the clip in place of the layer, and a column
+counted from 1 as the manual teaches, as wrong (3 of the full manual's misses). Counting those as right the full
+manual has 23 of 34 on sets A and B.
+
+**Larger back ends.** A third set, C: 8 requests the manual covers and the compact context does not list (halve the
+tempo, add a layer, rename a layer, undo, put a generator in a cell, a layer transition, bypass, a spin). Haiku:
+compact 1 / 8, full manual 6 / 8, full manual + the show's lines 6 / 8 (the two misses are a layer counted from 1).
+So the compact context is **not** offered in place of the manual for the larger back ends: it loses everything it
+does not list. What the measurement does support is giving them the show's own lines beside the manual
+(`Assistant.written_out`, on): 37 of 42 over the three sets against 26 of 42 without, and no set got worse. The full
+manual alone left most 3D camera requests unanswered (`commands: []`). One run, one model, 42 requests: enough to
+switch it on, not to call the size of the gain. Set `written_out = False` to get the prompt as it was.
+
+**After the second review (2026-12-14): a local back end only prepares NEXT.** Everything measured above was done
+with the context aimed at LIVE, where it offers launch, stop and tempo, which contradicted what the docs promise for
+a small model. Now a `compact` back end's entry is made with target `next` whatever was asked (`Assistant._new_entry`,
+`next_only`), so its context holds cues in place of launches and no tempo or stop, and `next_refusal` is applied to
+its answer in Suggest mode as well as Do (Apply would send it). A request that was aimed at LIVE gets a note. Measured
+again that way (`ctxbench_local_next.log`): LFM3-VL 2B 9 of 18 on set A and 9 of 16 on set B by the unchanged scorer.
+Two requests in each set (a tempo change, a stop) cannot be done in NEXT; on set B two more answers were the cue for
+the clip asked for, which the scorer counts as wrong (it expects a launch), so 11 of 16 by a fair reading. On set A
+"Start the wormhole loop" got no command at all. The local model is the less able and the more restricted tool; it is
+there for a show with no connection.
+
+The back end also asks the co-pilot's governor (`LocalPicker.aside`, fed by the engine whenever a picker is attached)
+before and while it works, and ends the request when the show is struggling. Stop and a timeout close its own
+connection (`http.client`, no proxy), which ends the generation in Ollama: on the real server the runner used 7.9 s of
+processor time in 2 s while working and 0.0 s in the 2 s after Stop.
+
+**Not done.** No test with a person's real requests during a set. No test of the compact context with other small
+models. The examples are always about opacity and glow, so the model has seen no worked launch or 3D example. A
+larger show (more than six layers, more than four ready clips) is cut to the first ones and the model is not told.
+
+## Local model
+
+A small model may run on this computer (`stage/localmodel.py`). The picture and the sound come first: processor only,
+at most 4 threads (a quarter of the machine), below normal priority, at least 4 GB left free, half as often on battery,
+and it stands aside when the frame rate or the audio falls behind. It picks one move from a list Stage makes, so an
+answer is a valid move or nothing. Only a server on this computer is asked. Not yet wired into Stage.
+
+Chosen 2026-12-14 (Ollama, this laptop, 4 threads): LFM3-VL-2B picked the right move 30 of 30 times (10 requests, three
+orderings, 23 moves), LFM3-1.7B 27, LFM2.5-2.6B 22. None could write commands itself. Brightness of a still is measured
+(`exposure`); the vision model is asked only what counting cannot tell.
+
+**Wired into Stage (2026-12-14).** Tests: `tests/stage/test_stage_localmodel.py`, `test_stage_copilot_local.py`,
+`tests/entheoloom/test_model_setup.py`.
+
+- **One name.** `localmodel.DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M"`; `MODEL_INFO` holds its source,
+  size, licence and the licence's main condition; `SETUP_HINT = "run: entheoloom model"`. `--local-model NAME` picks
+  another for one run. The repository ships no weights (a test lists the tracked files).
+- **Co-pilot source `local`** (`copilot {source: "local", look?: bool}`). As `ai`, the co-pilot makes its own best
+  `AI_OPTIONS` (4) ideas and asks for a pick, through `Engine.copilot_local` (set by `attach_local_model`). Each
+  option carries `kinds`, the commands the idea would send. `localmodel.menu` lists only options whose every kind is
+  in `CUE_ONLY` (`cue_column`, `cue_cell`, `cue_only`, `uncue`), so GO, launches, stops, the pilots' switches, tempo and
+  safety controls cannot be on the list whatever a caller passes. This rule comes from a measurement: asked "that's
+  perfect, don't touch anything" with a 31-move menu, LFM3-VL 2B chose "press GO on what is cued" both times. So
+  the model never decides whether to act: the co-pilot's cadence, the operator's own cue, the Full show and the
+  governor do. No pick (missing model, standing aside, busy, a bad answer, on battery every other time) falls back to
+  the pilot's own idea with a note that says why.
+- **`LocalPicker`.** `ask(context, done)` returns at once; the model answers on one worker thread, one question at a
+  time. `sample(fps, audio_behind)` feeds the `Governor` about once a second from `Engine._local_frame`: the smoothed
+  frame rate against the best this run has held (or `Engine.target_fps`; changed after the second review to the
+  median of the last minute, see the end of this section), and whether the sound input reported a
+  dropped block since the last sample. `status()` is the live key `copilot.local: {state, reason, model, hint,
+  latency_s, wait_s, picks}` with state off | ready | thinking | aside | missing | no_ollama | memory | error.
+  `probe()` runs when the source is chosen, so the panel can say `run: entheoloom model` before the first idea.
+- **Looking** (`look`, off by default): one question in `LOOK_EVERY` (4) the engine hands it a still of the OUTPUT
+  monitor (`Engine._local_still`): never while a live source that is not a Spout sender is open, never a picture older
+  than two seconds, never more than `STILL_MAX` bytes. The model answers `busyness` and `clear_subject`; `exposure` is
+  counted from the pixels. All three go into the text of the next questions.
+- **`entheoloom model`** (`entheoloom/model_setup.py`): Ollama found and answering, disk (size + 1 GB) and memory
+  (`plan`) checked, the model, source, size and licence said, then `ollama pull`. It never installs Ollama. `--check`,
+  `--model`, `--force`. Every outside call is injected (`Env`), so the tests download nothing.
+- **Request wording.** "Choose the idea whose energy is closest to the energy of the music." picked the closest of
+  four 11 times in 16 on this laptop; "fits the music best" 7 in 16. Sixteen cases of my own: a hint, not a result.
+  (`tools/eval/wording.py`; run twice, the same counts both times.)
+
+**Wider test (2026-12-14).** LFM3-VL 2B, 31 requests from a 31-move menu in two orders, 4 threads: 56 of 62 right,
+median 5.2 s. Layers 8/8, effects 8/8, sound reactions 6/6, 3D looks 6/6, tempo 4/4, generators, selections and
+transitions 2/2 each, launch 7/8, 3D flight 7/8, pilot 3/4, sweep 1/2. Restraint 0/2: asked to change nothing it chose
+"press GO on what is cued" both times, and twice confused GO with starting the auto-pilot. Hence the rule above that
+its menu can hold cues only. None of this measures taste: whether its pick is a better look than the pilot's own was
+not tested.
+
+**After the second review (2026-12-14).** Scripts and raw results for every number in this section:
+`tools/eval/` and `docs/research/local_model_eval/`. Changes:
+- Requests go through an opener with `ProxyHandler({})`: a proxy in the environment or the system settings never
+  sees a request to 127.0.0.1.
+- The runner is found in the system's process list (`processes()`: Toolhelp on Windows, `/proc` on Linux; no
+  `tasklist`, so no console window can appear over the output). A runner is `llama-server` / `ollama_llama_server`
+  by name, or a child of an `ollama` process that is itself named `ollama` (the "ollama runner" form). On this laptop
+  (Ollama 0.40.21) the runner is `llama-server.exe` under `ollama.exe`, and it was found and set to below normal;
+  the "ollama runner" form is covered by a test only. The lookup runs once for each load of the model: on the first
+  answer and on any reply whose `load_duration` is over half a second (3.2 s for a load here, 0.02 s when loaded).
+- "The frame rate dropped" is measured against `Engine.target_fps` (the app sets 60 when its loop is paced: hidden
+  or `--no-vsync`) or else against the median of the last 60 one-second samples, not against the best rate ever seen.
+  One fast moment cannot raise a median, and a show that settles at another rate becomes the measure within a minute.
+- The governor is fed whenever a picker is attached, also with the co-pilot off, because the Assistant's local back
+  end asks it too.
+- Looking: while **look** is on, the engine asks the monitor for the output picture once a second, since asking is
+  what keeps the monitor making them (before, a picture was only there if the panel happened to be showing it). The
+  JPEG is decoded on the model's thread. A picture is not used if a camera was open within two seconds before it was
+  made, and none is asked for while a camera is open.
+- Labels, the part of the track and tags are put into the model's text as one printable line each.
+
+## 3D morphs (2026-12-14)
+
+One 3D model re-forms into another: not a cross-fade of two pictures but one surface that bends from the first form to
+the second, opening and closing holes on the way. Asked for as "objects morphing into each other" the way people
+describe visions. Plan and test list: `docs/MORPH_PLAN.md`.
+
+- **Why distance fields.** Two triangle meshes have no common vertices to move between, and museum scans have
+  different topology, holes and open backs. A signed distance field (the distance to the surface at every point,
+  negative inside) of each model can be blended point by point, and the blend's zero level is a new closed surface at
+  every moment: topology changes for free.
+- **Making a field** (`stage/sdf.py`, pure numpy, no new dependency). `RES` 96 voxels each way over -1.15..1.15 (the
+  model is fitted to radius 1), one voxel 0.024. Points are scattered over every triangle (one per quarter voxel area,
+  at most 3 million); each voxel beside the surface keeps its nearest point (so the distance there is better than a
+  voxel); the distance then spreads to the whole cube with a separable min-plus transform (exact for the seeds, short
+  by up to a voxel far away, never long: a safe marching step). **Sign**: the outside is flooded from the cube's faces
+  through voxels at least 2 voxels from any surface (so cracks up to about 4 voxels do not let it in), then brought up
+  to the surface; what is not reached is inside. Beside the surface each triangle's facing decides the side, after it
+  has been checked against the flood (so inward-facing files work, and where the facing agrees with nothing the
+  neighbours decide). **Open surfaces**: surface with no inside within five voxels gets a skin one voxel thick each
+  way, so a relief, a bowl or a sheet is a thin shell instead of nothing; a model that is nearly all like that is
+  reported in `stats()["models"]["issues"]` ("open or leaky surface: drawn as a thin shell in a morph"). A light blur
+  takes the sampling noise out. The **colour volume** (same size, RGB8) holds the nearest surface colour (the
+  material's, or the embedded photo texture sampled at the point), filled outwards through a pyramid.
+  Stored as float16 + uint8, 4.4 MB a model on the graphics card. Measured on the test laptop's CPU (i7, one thread,
+  while another program was rendering): 0.9 s for a 100-triangle Sculta model, 1.3 to 4.8 s for 100k to 166k triangle
+  scans. Kept on disk in `<models>/.morph-cache/<name>@v<VERSION>-<res>-<mtime>-<size>.npz`, so the next start reads it
+  in milliseconds; a model written again gets a new field and the old file is removed; a cache that cannot be read or
+  written is ignored.
+- **Drawing** (`stage/render/morphs.py`, `shaders.MORPH_FIELD`, `MORPH_COARSE`, `MORPH_FRAGMENT`). Two 3D textures a
+  model (R16F distances, RGB8 colours, linear filtering). `field()` blends two of them; a ray is marched through it per
+  pixel inside the ball that holds the form. Two passes: a **coarse** pass at a third of the size each way (a ninth of
+  the pixels, 56 steps at most) stops as soon as the surface is inside the pixel's cone and writes the distance; the
+  **full** pass starts just before the nearest of the four coarse distances round it, takes at most 24 steps, finds
+  the normal with four more field reads and shades. Pixels with nothing near them cost four texel reads. This is where
+  the build differs from the first suggestion (march everything at reduced size and scale up): silhouettes and edge
+  lines stay at full sharpness and the cost is about the same.
+  It writes exactly what the triangle pass writes (`surf`: the lit colour; `geo`: view normal and distance) plus the
+  guide lines into a third picture that is read as the see-through shells are. So `gen_model`, the outline and crease
+  detection, rim, iridescence, scan, the bloom, the transform, the alpha and every clip effect are unchanged code.
+  Texture units 9 to 13 (0-5 the compositor's, 6 skin, 7 bloom, 8 the model's picture).
+- **The four modes** (`morph_mode`, or forced by the transition kind). All are exactly the first model at 0 and the
+  second at 1 (tested against mode 0's ends).
+  0 **reform**: `mix(a, b, t)` where t leads or lags from place to place by a smooth pattern (scaled by `morph_flow`
+  and by how far into the change it is), so contours bend across at different moments and reconnect.
+  1 **melt**: a front comes down the form; above it the new form has set, at the front the surface bulges and the
+  field is read from higher up so matter sags and drips.
+  2 **unfold**: the same with a front that opens round the upright axis from one side, the surface pushed out at the
+  seam.
+  3 **evert**: a ball centred a third of a radius towards the camera grows and is cut out of the old form (smooth
+  maximum), while the new form grows from an eighth of its size inside it (smooth minimum): the middle opens toward
+  the viewer and shows what is inside.
+- **The rest of the look.** Guide lines (`morph_lines`): level lines of a - b (how far apart the two forms are at this
+  point of the surface), which is where the change is going; they flow with the beat and exist only during a change.
+  Colour drift (`morph_color`): thin-film colours by view angle, height and a - b, moving 0.1 cycle a beat.
+  `morph_dive`: the view comes up to 30 % closer at the middle of a change (never into the form). `copies`: a mirror
+  fold round the upright axis (each copy the mirror of its neighbour), so all copies are one field and change
+  together at the cost of one; this differs from the triangle pass, whose copies are not mirrored. `morph_wave`: a
+  low-frequency warp of space whose size follows the bass (`bands[0..1]`, followed with a 0.3 s time constant so the
+  waves are slow); `morph_shiver`: a 0.01 ripple of the distance at high spatial frequency whose size follows the
+  highs (`bands[5..7]`, 0.07 s). In a transition both are scaled by how far into the change it is, so the ends meet
+  the triangles; a chain keeps 35 % of them on its forms.
+- **Timing** (`stage/morph.py`, pure). `ease(u, snap)`: at snap 1 the old form is held for 30 % of the time, the change
+  rushes (it arrives before 60 % of the time), runs at most 10 % past the new form and settles on it, held again.
+  Stateless, so scrubbing by hand shows the same thing. `chain` places the `morph` control (0..1 is once round, it
+  wraps) plus the forms travelled by `morph_speed` (integrated in the compositor state like the spin) on the chain.
+- **Three ways in.**
+  1. Transition kinds `morph3d`, `melt3d`, `unfold3d`, `evert3d` (appended to `model.TRANSITIONS`; the first uses
+     the incoming clip's `morph_mode`). In `Transport._layer_draws`, when both the leaving and the arriving clip are
+     3D models, the layer gets **one** draw: the arriving clip's, with `morph = {models: [old, new], pos: progress,
+     mode, back: {clip_id}}`, opacity, place and model controls blended from the old clip's to the new one's
+     (`morph.blend_values`: numbers glide, wrapping ones the short way, switches halfway; the morph controls are the
+     new clip's), the skin changing over halfway, effects the new clip's. The compositor carries the old clip's spin
+     into the new one's. Anything else (a loop on either side, a stop) is a fade of the same length.
+  2. The slot option `morph` (engine command `slot_morph` `{deck, layer, column, models}`, checked and turned into
+     `slot_opts` as `slot_scene` is; up to `MORPH_MAX` 4 more models). Its draw carries `morph = {models}` and the
+     compositor places it. A transition out of a chain starts from the form the `morph` control is nearest to.
+  3. The Full show (`showpilot.MORPH_TRANSITION`, switch `morph`, on by default): a GO that puts a different 3D model
+     where a 3D model plays takes a morph kind in turn per style, twice the fade's length or more. A drop still cuts.
+- **Never a blank frame.** A draw lists the models whose fields should be ready (`morph_warm`: the clip's own chain;
+  every model of the layer's row when the layer or clip transition is a morph kind; a cued model in the preview).
+  While a field is being made the nearer of the two models is drawn as triangles. A transition keeps the arriving
+  model's triangles loaded so the hand-back at the end is immediate.
+- **No freeze in the middle.** The models in `morph_warm` are loaded as triangles as well as fields. Before this the
+  arriving model's triangles were asked for when the morph began and arrived about 1.5 s later: uploading a 150k
+  triangle scan then held the frame for about half a second (render 190 to 250 ms, then the wait for the card 330 to
+  390 ms), in the middle of the change. Measured in a 77 s recording of 7 morphs: 48 repeated frames of 2320 in five
+  clusters before, 5 of 2318 after (the uploads now happen when the cells are filled). A model's first plain launch
+  still has this upload, as before this feature.
+- **Known limits.** (1) A transition swaps triangles for the field picture at its start and back at its end; at 96
+  voxels fine detail and photo textures are softer, so there is a small visible softening at those two moments
+  (the timing's hold makes it brief, the motion hides most of it). A chain is always drawn from fields. (2) `explode`,
+  `shrink`, `twist`, `ripple`, `xray`, `echo`, the fly-through and a scene do not act during a morph. (3) Thin parts
+  under about two voxels (0.05 of the model's radius) thicken or vanish. (4) The skin's mapping 3 (own texture
+  coordinates) falls back to the box mapping.
+- **Safety.** The protection is the existing output flash limiter, which runs after a morph as after everything else;
+  a morph has no rate or gain caps of its own. What the design does is avoid making flashes: every term is continuous
+  in time and smooth over the surface, the guide lines and colour drift are scaled by `bump` (0 on a form), and the
+  lines go through `soft_light` like the shells. A hard-driven fast morph is still as busy as a fast-spinning model,
+  not calmer: contours and colour bands cross the picture. Measured at 640 x 360 on the limiter's own grid (32 x 18)
+  and by its rule (a flash is two opposing luminance steps of 0.10; the limit is more than 3 a second over a quarter
+  of the picture), two museum scans, 60 frames a second, full-scale sound:
+  - a 2 beat change at 174 BPM (0.69 s, the shortest the Full show makes at a fast tempo): cells with more than 3
+    flashes in the second around it are 0 to 0.9 % with the controls at their defaults and 1.0 to 2.1 % with every
+    morph control at 1 (the rule's threshold is 25 %);
+  - a 2 s change with everything at 1: cells with 4 or more flashes in the 2 s are 3 to 7 % (up to 12 % with
+    `morph_snap` 0, because the change then fills the whole time), 0.3 to 1 % with the morph controls at 0; the worst
+    frame-to-frame step of mean luminance is 0.015. The same model as triangles gives 6 % at `speed` 1 and 0 % at the
+    default look.
+  `test_a_fast_morph_with_everything_up_stays_far_inside_the_flash_rule` (small test fields, 6 pixel cells) is a
+  regression guard on this, not the protection.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `python -m stage.render.bench_morph`, over a background of 4 clip
+  layers with effects; GPU time added to the background alone): the model as triangles 0.8 ms; a morph at its middle
+  0.8 to 0.9 ms in every mode; everything up (lines, colour, waves, tremble, glow, 4 copies) 1.2 ms; filling the
+  frame 1.1 ms; wall p95 7.5 ms a frame. So the picture is shaded at full size; the only
+  reduced-size part is the coarse search pass (a third of the size each way), which is part of the design above, and
+  no further reduction was needed. Two fields
+  are 8.8 MB of graphics memory (4.4 MB a model, at most 10 kept). The recorded demo (8 models, 3 layers, recording
+  on) ran at 37 to 62 frames a second while another program was using the card. The gates in the script: 2 ms a
+  morph, 3 ms everything up or filling the frame, 12 ms wall p95.
+- **Old shows.** The ten controls are appended to `effects.MODEL` and do nothing without a morph (tested pixel for
+  pixel); `morph` is one more slot option that defaults to none; the transition kinds are appended. No field is made
+  and no shader compiled until a morph is first drawn or asked for.
+
+## Perception morphs (2026-12-14)
+
+A second family of 3D morphs, kept beside the first (`morph3d` and its three modes are unchanged). The first blends
+two shapes. These change how one picture is *read*: its depth, its figure and ground, the side it is seen from, what it
+is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`, `nest3d`.
+
+- **Why not the distance fields.** A first sketch drew these from the 96 cubed fields and was soft. Here both models
+  are drawn as triangles, with the clip's look and skin, from the clip's camera, and the picture is made from those
+  two renders: colour (already lit) and the geometry buffer (view normal and depth). So detail is the model's own, a
+  video skin needs nothing special, and no field has to be built (a perception morph can start at once).
+  `stage/render/percepts.py`: `grab` copies each model's two textures and builds a height map (r: height towards the
+  camera, g: covered, b: distance to the outline, by a jump flood at a quarter size); `render` draws one full-frame
+  pass for the mode. At the two ends nothing of this runs: the plain model is drawn, so the hand-over is exact.
+- **Hollow** (4). The picture is a relief of the height map, ray-marched from a camera that sways a little
+  (`morph_flow`). The height goes through zero and negative: the form is pushed in like the inside of a mask, while its
+  colours stay the lit picture, so the light gives no hint (the hollow-mask illusion); only the sway tells. Then the
+  second model's relief rises through it.
+- **Flat** (5). The relief sinks to a sheet; contour lines of the height (`morph_lines`) stay as ink. Outside the
+  outline the height continues (nearest point of the outline, minus the distance), so every line is a closed curve
+  that runs on round the form: none is broken at the outline or at the change. On the sheet the heights go from the
+  first model's to the second's (the lines move across, they never fade out and in), the space round the form lights
+  while the form dims (figure and ground change over), and the second rises. No line is drawn on a level face.
+- **Pivot** (6). One solid: the cone through the first model's outline cut by the cone through the second's, set a
+  quarter turn apart, inside a ball. The camera goes a quarter turn. Each wall carries the other model's picture, the
+  ball's face the picture of the end the view is at. The hit is refined by bisection on the full-size mask, so
+  outlines have no steps.
+- **Nest** (7). The first model's picture is printed with small copies of the second: three sizes, each 2.6 times
+  finer and turned against the last, jittered and leaning (not a grid), the finest coming in as the view goes in. The
+  view goes into the middle copy (6 times) until it is the frame, then the rest fades.
+- **Copies** make a mirrored ring of the picture (the kaleidoscope fold on the screen place), so 4 or 6 copies change
+  as one.
+- **Time.** `morph.percept_plan(mode, t)` is pure and holds each recognisable form; the outer time is
+  `morph.percept_ease` (even, with a short hold), not the elastic rush of the first family, which crammed the change
+  into a third of its length. Bass moves slow waves through the relief (`morph_wave`), highs tremble the lines
+  (`morph_shiver`).
+- **Safety.** The output flash limiter is the protection, as for everything. Measured before it (640 x 360, the
+  limiter's 32 x 18 cells, share of cells with more than 3 flashes in any second; the rule allows 25 %), Lincoln into
+  the Cosmic Buddha: a 4 second change with a show look: hollow 0.9 %, flat 0.0 %, pivot 1.2 %, nest 7.5 %. Every
+  morph control at 1 with full-scale sound, 4 s: 0.3 %, 0.2 %, 4.9 %, 12.7 %; 2 s: 0.7 %, 0.0 %, 17.9 %, 19.1 %. Worst
+  frame-to-frame step of mean brightness 0.08 (pivot, 2 s). So pivot and nest need 8 beats or more; shorter and
+  everything up they come near the rule and the limiter may dim them. What was done to get there: copies are a gentle
+  print on the first model (not bright on dark), the enlarged ground dims to a third on the way in, lines dim while
+  they move, no lines on the pivot's walls. The test boxes with every line control up reach 14 % in the flat mode
+  (flat faces at a small size); the guard test allows 20 %.
+- **Measured** (GTX 1650 Ti Max-Q 4 GB, 1280 x 720, `bench_morph`, over a background of 4 clip layers at 1.58 ms GPU;
+  Lincoln 99k triangles into the Buddha 150k): added GPU time hollow 2.5 ms, flat 3.0, pivot 2.4, nest 3.9; everything
+  up with 4 copies: hollow 4.4, pivot 2.8, nest 4.0 (the first family: 0.8). Wall p95 6.6 to 8.9 ms of the 16.7 a
+  frame has. Gates: 5 ms, 6 ms everything up. Memory: about 66 bytes a pixel of the model picture (61 MB at 1280 x 720).
+- **Known limits.** (1) The cost is two triangle draws, so two very large scans cost more than one. (2) The relief
+  and the pivot know only what the camera sees: the pivot's "side" is the second model's front picture, not its true
+  side. (3) In a close flight (`fly`) or a scene the perception modes draw the plain object view. (4) A model still
+  loading shows the other one meanwhile (never a blank frame).
+
+## Fluid morph styles: smoke and mercury (2026-12-14)
+
+Two more ways one model becomes the next, asked for after the perception family: "more like mercury moves, more like
+how smoke drafts reassemble into form". `morph_mode` 8 and 9, kinds `smoke3d` and `mercury3d`, and two controls
+appended to the bank: `morph_fluid` (how fluid, both) and `morph_chrome` (a mirror finish, any field mode).
+
+- **Mercury** (9) is a field mode (`MORPH_FRAGMENT`, field 4). One liquid: the old form draws in (thin parts first)
+  while the new swells out, joined by a wide smooth union, so necks stretch between them and pinch off; five drops
+  leave the old form, fly an arc and are taken up by the new. The new form is nearly whole before the old lets go (a
+  first version eroded both at once and a thin scan vanished in the middle: liquid keeps its amount). Overshoot and
+  settle are `morph.ease` (`morph_snap`). `morph_fluid` widens the join and grows the drops.
+- **The mirror finish** (`morph_chrome`) reflects a made-up room (bright above, dark below, two soft strip lights)
+  in the surface, tinted by the colour or the skin under it, so it works beside a video skin. In a transition it
+  comes and goes with the change (the two ends are the plain triangles).
+- **Smoke** (8) is made from the two models' pictures like the perception family (`percepts.py`). The matter is
+  points: one for every third pixel of each model's picture, placed in depth by the geometry buffer. A point of the
+  first model ends on the second at the nearest covered place a part-turn round the middle; a point of the second
+  starts on the first the same way. The same points make the first form, the air between and the second form:
+  nothing fades. On the way they ride a divergence-free flow (the curl of a slow potential, three sizes), a draft
+  round the upright axis and one upwards; they leave and arrive by height, layer by layer. They are added up and
+  resolved to a picture; the solid model is shown for the first and last sixth of the time, over the points that
+  already stand on it (the condensing).
+- **Safety and cost** (640 x 360, share of cells over 3 flashes in any second; the rule allows 25 %; Lincoln into the
+  winged guardian): show look, 4 s: smoke 0.2 %, mercury with the finish 0.9 %; everything at 1: 4 s 1.2 % and 6.8 %,
+  2 s 3.1 % and 2.8 %. Added GPU time at 1280 x 720 on the GTX 1650 Ti: smoke 2.3 ms (about 204,000 points), mercury
+  1.4 ms; wall p95 under 8 ms.
+- **Known limits.** (1) Smoke is a soft, dense haze with the form's shading still in it rather than hair-fine wisps:
+  the model picture has no half-covered places (coverage is on or off), so thin haze under a tenth is left out.
+  (2) Smoke points come from what the camera sees of each model. (3) Mercury's drops fly fixed arcs, they are not a
+  simulation. (4) With `morph_snap` high the liquid moves in a third of the time; 0.3 to 0.5 reads better.
+
+### After review (2026-12-14): lengths, graphics memory, the projector pose
+
+- **The Full show never gives the pivot or the nest under 8 beats** (`showpilot.morph_transition`, `MORPH_SLOW`,
+  `MORPH_MIN_BEATS`). The flow and peak styles use 4 and 2 beats for the other kinds; at those lengths these two came
+  near the flash rule (the numbers above), so the pilot was contradicting this document.
+- **Render targets are let go.** A perception or fluid morph holds about 66 bytes a pixel of render targets (137 MB
+  at 1920 x 1080, 547 MB at 3840 x 2160), a field morph about 21. They were kept until the program ended. Now each
+  target set not drawn into for 4 seconds (`IDLE_S`) is released, and made again by the next morph (`Models.tidy`,
+  called once a frame by the compositor, so it also happens when no model is on screen). The fields stay: they take
+  seconds to build. The field morphs' targets are now counted in the video memory figure too.
+- **Triangles loaded ahead have a byte budget.** `morph_warm` can list a whole row of scans. They are loaded in the
+  list's order (the clip's own chain first), one at a time, until those kept ready take `WARM_BUDGET` (300 MB) of
+  video memory; the rest load when a morph draws them (which costs the short freeze the pre-loading was added to
+  avoid, but only past the budget). The models a morph is drawing are always loaded. The older limit on all models
+  (`GPU_BUDGET`, 1.2 GB, least recently used first) still applies on top.
+- **Smoke at large sizes.** The points are laid out on at most 1280 x 720 (`percepts.smoke_grid`): 204,000 of them
+  at any larger size, each covering its share of the picture.
+- **A morph ignores the projector pose.** A cell with `projector` on and a calibrated pose is drawn as the plain
+  object view while it is a morph (any mode): the morph's camera is the clip's own. So a morph on a mapped object
+  does not sit on the object; use a fade there.
+
+## Hands-on flying (`stage/humanfly.py`, built 2026-12-14)
+
+A human flies the playing 3D model by hand: its camera, or the model itself, with held keys or the panel's pads. It is
+not a second camera system. `HumanFly` (pure Python, no clock of its own) turns five axes into `set` commands on the
+controls the clip already has, so the renderer's own smoothing (`fly_glide`, `glide`), the flight pilot, the panel's
+sliders, MIDI and a saved show all see ordinary values.
+
+**Axes.** `x` left / right, `z` back / forward, `y` down / up, `lx` and `ly` look or turn; each -1..1. What they move
+depends on the mode (`camera` or `model`) and on the clip (`fly` on or off):
+
+| | x | y | z | lx | ly |
+|---|---|---|---|---|---|
+| camera, fly-through (`fly` on) | `lane_x` | `lane_y` | `along` | `look_x` | `look_y` |
+| camera, round an object | `orbit` | `aim_y` | `close` | `aim_x` | `graze` |
+| model | `turn` | `roll` | `size` | `turn` | `tilt` |
+
+**Motion.** An axis sets a target speed (`MAP`: units of the control a second); the speed runs to it exponentially with
+`ACCEL_S` 0.18 s when it grows or reverses and `DAMP_S` 0.30 s when the key is let go, and is rest below `STILL` (3 %
+of the full speed, about a second after letting go). The step is `speed * dt` with the exponential taken over `dt`, so
+the path is the same at any frame rate (tests: one second of flight at 24, 30 and 144 fps ends within 0.016 of the 60
+fps result); `dt` is capped at `MAX_DT` 0.1 s, so a stalled frame cannot throw the camera. Shift is `FAST` (2x), Ctrl
+or Z `SLOW` (0.3x). A control stops at the end of its range (and the speed is dropped, so it comes straight back off
+it); `turn`, `orbit` and `along` wrap. Close up the same keys turn slower (`near_scale`): with the camera on the
+surface (`close` 1) orbit, aim and graze run at a quarter speed, and a model larger than its usual size turns slower
+in proportion. The fastest turn is a model with Shift held: 72 degrees a second.
+
+**The command.** `{"cmd": "humanfly", on?, mode?: "camera"|"model", toggle?: "on"|"mode", idle_s?: 1..120,
+on_output?, axes?: {x y z lx ly}, for_s?: 0.1..30, fast?, slow?, stop?, reset?}`. Checked whole before anything
+changes. Off at every start, never saved. `stop` zeroes the axes and the speeds; `reset` puts the controls the hand
+moved on this clip back to what they were before it first moved them (the clip's values, or wherever the pilot had
+them). Held axes let go by themselves after `HOLD_S` 1.5 s unless the sender repeats them (the panel and the output
+window repeat every 0.5 s while something is held) or gave `for_s`: a lost connection or a lost focus never leaves the
+camera flying. The moves themselves are applied on the render thread each frame (`Engine._humanfly_frame`, not
+queued: a held key is 60 small steps a second) on the playing model of the highest layer of the current deck. With
+no model playing nothing moves. Measured: an engine frame with three axes held costs 80 microseconds more than one
+with flying off (323 against 243, `Engine.frame` on the test show).
+
+**Who has the controls.** The hand "holds" from its first move until `idle_s` (8 s unless changed) after the last
+one. While it holds:
+- the flight pilot (`_flight_frame`) writes nothing and puts nothing back; when the hand lets go, the pilot is reset
+  and starts its next move from where the hand left the camera;
+- the Full show does not replace that layer's clip (the layer joins `ShowPilot.keep`, shown as `flight.holding`); its
+  scenes on the other layers go on, and `humanfly` is in `PILOT_NOT_OPERATOR`, so flying does not pause the Full show
+  the way touching a slider does;
+- a `set` from an AI (`source` assistant, agent or mcp) on one of the flown model's camera or pose controls
+  (`humanfly.CONTROLS`) is refused with an error line; the human's own slider or MIDI is not.
+Switching `on` without touching anything holds nothing: the pilot flies until the first key.
+
+**Live packet.** `humanfly: {on, mode, active, moving, idle_s, on_output, target, path, view, fast, slow, label}`.
+`active` is "the hand holds"; `label` is `FLY: CAMERA` or `FLY: MODEL` (null when off).
+
+**Where it shows.** The panel always: the **FLY** button on the OUTPUT monitor carries the label
+(`data-ui="monitors.fly"`, `fly.js`). The output window only when `on_output` is true: the label is then drawn in the
+corner with the key list's painter, after the recorder and the monitor have their frame, so it is never in a
+recording; the extra output windows never draw it.
+
+**Keys.** V switches it in the panel and in the output window. While it is on: W A S D, Q E, the arrows or J L K I,
+Shift fast, Z slow (also Ctrl in the output window; in a browser Ctrl+W closes the tab, so the panel does not use
+Ctrl), Space stop, R put back, C camera / model. While it is off every key keeps its meaning (Space GO, R resync); B,
+F, T, H, the number keys and Enter keep theirs in both states. The panel ignores them while typing in a field, in a
+sheet or dialog (`stage/keys.FlyKeys`, `panel/fly.js`; the panel's key table is checked against the engine's). Only
+the main output window takes the fly keys; the extra output windows (a second and third projector) do not.
+
+**Pads.** The FLY button opens the same controls for a finger or mouse: a Move pad (x, z), a Look pad (lx, ly), Up and
+Down, Slow / Normal / Fast, Stop, Put back, Camera / Model, the idle time and the output sign.
+
+**No gamepad.** Stage has no gamepad or joystick input anywhere, so there is no stick mapping; a stick would send the
+same five axes.
+
+**Agents.** `stage_state` has `fly_by_hand: {on, mode, human_has_controls, target, idle_s}`; `stage_fly` reads it,
+flies for some seconds (`move`, as `axes` with `for_s`), stops, puts back, changes mode. `state`, `off` and `stop` are
+always allowed; the rest needs a live-allowed stage, because it moves the output at once and changes what the
+operator's keys do. The assistant may send `humanfly` only when asked.
+
+**Session log.** Every `humanfly` command is a `cmd` line with its sender. A `humanfly` line marks `took` and
+`released` (who, mode, target, view, and on release the controls the hand moved with their final values). The 60
+steps a second are not logged one by one.
+
+**Flash and motion.** Hand flight goes through the compositor like everything else, so the output flash limiter
+applies as set (and is in force for 120 s after an agent's move, as for any agent command). Measured without the
+limiter on the Lincoln life mask, 640 x 360, 4 s of held keys, share of the 32 x 18 cells with more than 3 flashes in
+any second (the rule allows 25 %): model turn and tilt at normal speed 0.0 %; model turn, tilt and size with Shift
+12.0 %; camera orbit and close 3.5 %, with Shift 11.6 %; each single camera axis with Shift 0.7 to 13.2 %; fly-through
+forward, lanes or look with Shift 2.6 to 10.8 %. Two things go over it: every camera axis held at once with Shift
+until close, both aims and graze are all at their ends (over 50 %: the lens then scrapes the surface at a corner, as
+it does when the same four sliders are pushed to their ends by hand), and reversing every half second with Shift in a
+fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: leave the flash limiter on, and the first
+of the two stays a picture to avoid.
+
+### After review (2026-12-14)
+
+The first build's notes above stand except where this section says otherwise.
+
+- **An AI cannot move what the hand flies, by any door.** The first check compared the path as text and looked only
+  at `set`. `Engine._hand_has` now compares the cell as numbers (`clip/0/00/0/...` is `clip/0/0/0/...`), looks inside
+  every `batch`, and also refuses `driver_add`, `driver_update` and `driver_remove` on a flown control,
+  `slot_gen_preset` and `slot_randomize_gen` on the flown cell, and `undo` / `redo` (which would take the flight
+  back), from `source` assistant, agent or mcp, while the hand holds. A NEXT edit of a flown control is refused too:
+  it would land on the clip at the next GO. The human's own commands and other cells are untouched (tests:
+  `test_an_ai_cannot_move_what_the_hand_is_flying_by_any_door`, 27 cases).
+- **Shift near the ends.** Round an object, Shift gives less from 0.5 and nothing from 0.9 of `close`, either aim or
+  `graze` (`fast_scale`). With `close`, `graze` and an aim all at their ends the camera creeps: orbit, aim and graze
+  run at a fifth of the close-up speed again (`CORNER`), under 2 degrees in the first second.
+- **The flash limiter is in force while the hand holds** (`flash_limit_state` gives `by: "humanfly"`), whatever the
+  saved switch says, as for the pilots; the Setup sheet says so. It goes back to the switch `idle_s` after the last
+  move.
+- **Flash, measured again** (same scan, size and count as above; 4 s unless said). Without the limiter: model turn
+  and tilt 0.0 %, model turn, tilt and size with Shift 12.0 %, camera orbit and close 2.3 %, every camera axis with
+  Shift 15.5 % (9.7 % over 12 s; it was over 50 %), camera reversing every half second with Shift 9.0 %, fly-through
+  every axis with Shift 14.9 %, fly-through reversing every half second with Shift 28.8 %. With the limiter, which is
+  what a flight now always has: 0.0, 12.0, 3.3, 11.1 (9.2 over 12 s), 9.9, 0.5 and 2.6 %. Every case is under the
+  25 % rule; the sentence above about a picture to avoid no longer applies.
+- **The assistant** may send `humanfly` (other than `on: false` and a bare `stop`) only when the operator's words
+  ask for flying by hand (`asks_for_fly`, `fly_needs_ask`: "by hand", "hands-on", "WASD", "manual", "steer", "FLY" in
+  capitals; the plain word "fly" is about the clip and is not enough).
+- **Session log.** A `humanfly` command that carries only key state (`axes`, `for_s`, `fast`, `slow`) is not written
+  as a `cmd` line: `took` and `released` say it. Commands that switch, stop, put back or change a setting are
+  written, and so is any that was refused.
+- **Behind another menu** the panel leaves letters and arrows to the menu; Space and R, which keep their meaning
+  behind every menu, keep their FLY meaning (Stop, Put back) while FLY is on. In the FLY panel itself every fly key
+  works. `flyButton()` adds its document listeners once.
+- **Put back forgets when the model changes.** What R puts back is kept per clip: when another model becomes the
+  one being flown (a scene change, a model launched on a higher layer), the list is dropped, and R afterwards puts
+  back only what was moved on the new one. The first model keeps the values it was left with (undo still takes that
+  flight back).
+
+### After the second review (2026-12-14)
+
+- **Looks and the timeline are doors too.** While the hand holds, from an AI (`source` assistant, agent, mcp):
+  `look_apply` and `preset_apply` whose `to` is the flown cell (parsed with `looks.parse_owner`, so `clip/0/00/0` is
+  the same cell; a look for one of the cell's effects, `.../fx/<j>`, is not refused) are refused at the door, because
+  the look comes back from the worker as an internal `look_ready` that is nobody's. On the timeline: `tl_add` of a
+  point on a flown control, any `tl_*` that names such a point by `id` (`tl_set`, `tl_move`, `tl_resize`,
+  `tl_remove`), `tl_undo` and `tl_redo` always, and `tl_play`, `tl_seek`, `tl_jump`, `tl_loop`, `tl_rec`,
+  `tl_release`, `tl_hold_release` when the arrangement has a lane on a flown control. `tl_stop` is always allowed, and
+  so is playing a timeline with no such lane.
+- **What "by any door" covers, exactly.** The commands named here and in the section above: `set`, `batch`, the three
+  driver commands, `slot_gen_preset`, `slot_randomize_gen`, `look_apply`, `preset_apply`, the `tl_*` commands as
+  listed, `undo`, `redo`. Not covered: commands that replace or clear the cell itself (`slot_set`, `slot_clear`,
+  `slot_from_*`), launching another clip on that layer, and `show_load`; those change which clip plays, not the
+  flown clip's camera, and the MCP hub already keeps them to live-allowed stages.
+- **AI undo and redo are refused for every cell while the hand holds**, not only for the flown one, until `idle_s`
+  after the human's last move: undo is one stack for the whole show, so there is no undoing "something else" without
+  risking the flight. The human's own undo works as always.
+- **`asks_for_fly` is narrower.** "steer" counts only as "steer it / the model / the camera", and "manual" only as
+  "fly ... manually" or "manual flight / flying" ("steer the full show toward calm" and "set the tempo manually" do
+  not ask for it). A `stop` that also carries a gesture id `g` is still a bare stop for `fly_needs_ask`.
+
+## Morph anchors (`stage/anchors.py`, built 2026-12-15)
+
+The user watched the face demo (Lincoln into a skull into a jaguar) and said: the transitions and effects are great,
+but the faces did not line up. Their idea: anchor each model by three key points that correspond between the things
+being changed, "so the size and distance can be triangulated", and for faces and skulls use the two eyes and the mouth.
+This section is that.
+
+**The data.** A model may carry three named points in a small file beside it, `<name>.anchors.json` in the models
+folder (data, never code):
+
+    {"version": 1, "space": "stage",
+     "points": {"eye_l": [x, y, z], "eye_r": [x, y, z], "mouth": [x, y, z]},
+     "provenance": {"method": "agent", "agent": "claude -p", "confidence": 0.89, "date": "2026-12-15", "notes": [...]}}
+
+The points are in the model's normalised space (what Stage draws: the bounding box centred, the furthest vertex at
+radius 1). Two name sets: `eye_l`, `eye_r`, `mouth` for a face or a skull, and `a`, `b`, `c` for anything else (wing
+tips and feet, the ends of a temple). Two models line up when their name sets are the same. **The naming rule:**
+`eye_l` is the eye on the LEFT OF THE PICTURE when the face looks at you. `anchors.clean` refuses a set that is not
+three finite points on the model (no further out than 1.08), two points nearer than 0.02, or three in a line (the
+smallest angle under about 7 degrees: they would fix no turn). `load` gives None for a missing or broken file: a bad
+file lines nothing up and never stops a show.
+
+**Lining up.** `anchors.align(incoming, outgoing)` solves the similarity (one scale, a rotation, a move; least
+squares, Umeyama 1991) that puts the incoming model's three points on the outgoing model's. It is always a proper
+rotation, never a mirror image. The scale is held to 0.4..2.5 (`clamped`): between a whole seated figure and a head the
+solved scale is 5 and more; held, the faces meet in place and angle but not in size. Three points cannot tell a face
+from the same face seen from behind, so nothing is guessed: the tools that place anchors name the eyes from the
+picture (`anchor_agent.upright`, the Anchors sheet), and `anchors.front` is the way the face then looks. (A first
+version guessed "named the other way round" from which side of the triangle the model's middle lies on. On the ten
+real models, all named by the one rule, it called 42 of 90 ordered pairs mirrored, so it was taken out.)
+
+**The glide.** `anchors.Glide(al, incoming).at(t)` gives the two matrices the models are drawn with: at every moment
+of the change the two sets of anchors lie on each other; at t 0 the outgoing model is in its own pose (its matrix is
+the identity), at t 1 the incoming one is, so the change starts and ends on the plain models exactly and the final
+form is unchanged. Between, the pair glides from the one pose to the other: the turn about one axis at an even rate,
+the scale by even ratios, the anchors' middle in a straight line, all eased (`glide`, at rest at both ends). One call
+takes 32 microseconds (measured, this machine); the solve is done once per pair and kept.
+
+**Where it is drawn.** `Models._align` (stage/render/models.py) does it when the clip's `morph_anchor` control is on
+(the default; 0 gives each model its own pose, as before), both models have anchors and the name sets agree.
+- The field morphs (re-form, melt, unfold, evert, mercury) march both distance fields in the outgoing model's space;
+  the new form is read through `m_bi` (that space to its own) with its distances scaled by `m_bs`
+  (`MORPH_FIELD`: `tob`, `volb`), and the glide is in the view (`anchored_view`). What is painted by direction or
+  place (the rainbow, the skin, the colour drift) goes over to the new form's own space with the change, so the end
+  is the plain model. The marched ball is widened to hold the new form where the alignment puts it
+  (`anchor_reach`: the new form's ball scaled, plus how far it is moved). The first build capped that at 2.5 times the
+  ball, which cut a form that was both made large and moved far, without a word (review, 2026-12-15). Now nothing a
+  real alignment asks for is cut: the scale is at most 2.5 and anchors lie inside the model's bounds, so the need is
+  at most 2.5 rad + 3.78, and the guard `REACH_MAX` (8 times) is only met by a broken alignment
+  (`test_the_alignment_s_numbers_for_the_march`; drawn: `test_a_form_the_alignment_moves_far_and_makes_large_is_not_cut_off`,
+  where the old cap darkens a corner of the form).
+- The perception morphs and smoke draw both models as triangles from one camera: each is drawn with its own matrix
+  of the glide (`Models.draw(xform=)`), so the two pictures they are made from already lie on each other. Smoke's
+  particles go from where a place of the old model is in the picture to the nearest covered place of the new one:
+  with the pictures lined up that is eye to eye and mouth to mouth. Mercury's drops are in the shared space too.
+- The camera: at the middle of the change the anchors' middle is drawn 0.7 of the way to the picture's middle
+  (`ANCHOR_CENTRE` times `morph.bump`), sideways and up only, and not at all at the two ends.
+- A morph on a mapped object still ignores the projector pose (as before).
+
+Tested: `test_stage_anchors.py` (the file, the validity check, the solve, the clamp, the glide starting and ending on
+the identity with the anchors together all the way), `test_stage_anchor_gl.py` (two bars a quarter turn apart with
+matching anchors: lined up they stay ONE bar that turns, the picture's lit area within 20 % of the bar's, where
+without anchors it is a cross melting; the ends have the same outline as without anchors; modes 4, 6, 8 and 9 take
+the alignment; anchors on one model only, or with other names, change nothing).
+
+**Placing them: an agent first.** The user asked for the points to be placed automatically by an agent. So the main
+way of placing is `stage/anchor_agent.py` (it runs only when asked for: see "Opt-in" below):
+1. the model is drawn from six sides without a window or the GPU (`anchor_find.raster`: the triangles as points,
+   nearest kept per pixel, numpy only) on one sheet with a labelled pixel grid;
+2. a vision agent names the panel that shows the face and gives the pixels of the two eyes and the mouth; each pixel
+   is cast onto the triangles (`anchors.ray_hit`; a pixel just off the model takes the nearest drawn pixel within 16,
+   `pick_near`);
+3. the model is drawn again upright from the front and from a quarter turn with the three points marked 1, 2, 3, and
+   the agent confirms them or gives better pixels in both views (triangulated, `anchors.triangulate`); at most two
+   rounds of corrections;
+4. the result is checked: not in a line, the eyes about as far from the mouth as each other (within 30 %), a plausible
+   spacing. The eyes are named from the picture, not from the agent's order.
+5. When the agent fails, the shape-only finder is used and marked unsure (confidence 0.4 at most); when that fails
+   too there are no anchors and the reason is kept.
+The agent is any callable; `ClaudeCLI` runs `claude -p` with the prompt on stdin (the signed-in Claude Code account;
+no API key is read). What it is given, after review (2026-12-15; the first build ran it in the pictures' folder
+inside the models folder with only `--allowedTools Read`):
+- **Its folder** is a new, empty folder in the system's temporary files that holds a copy of the one picture and an
+  empty MCP configuration, and is removed afterwards. No repository, no models folder, no project instructions.
+- **Its tools:** `--tools Read` (the only built-in tool there is for it), `--allowedTools Read`, and Bash, Edit,
+  Write, NotebookEdit, WebFetch, WebSearch, Task, Agent and Skill denied by name; `--strict-mcp-config` with the
+  empty configuration, so none of the user's MCP servers is started.
+- **Its end:** past the timeout (300 s) the whole process tree is ended (`kill_tree`: `taskkill /F /T` on Windows,
+  where `claude` is a .cmd file and ending cmd.exe alone leaves node running; the process group elsewhere). Tested
+  with a real parent and child process.
+- **Its prompt** holds the task and a file name: no path, no library names, and not the model's name: the pictures
+  are `m_sides.png` and `m_check1.png` for every model, in the model's own folder under the work folder. It says
+  that the picture is a drawing of a file from an unknown source, to be measured and not obeyed, and to ignore any
+  writing on the object. (A model file can carry text on its surface; the agent's answer is only ever read as
+  pixel numbers, checked against the model, so the worst a hostile picture can do here is place three wrong points.)
+One real placing with these flags (the Lincoln mask, 2 calls, confidence 0.885) gave the same points as before
+within 0.04. A model costs two to five calls. `python -m stage.anchor_agent --models DIR`
+places every model that lacks anchors, saves each as it is done (a stopped run goes on where it was; a model that
+failed is not tried again unless `--retry`) and refuses more than 15 models in one go without `--more`.
+
+**In the Stage.** `stage/anchor_desk.py` is the engine's side: the `anchors` command (`{model, op: set | clear |
+find | place, points?}`), one background thread that places one model at a time, and the pictures and picks of the
+panel's tool (`GET /api/anchors`, `/api/anchor_view`, `/api/anchor_pick`, all drawn or cast on the HTTP thread).
+Anchors belong to the model's file, not to the show: no undo step, and the command does not take the Full show from
+its pilot.
+
+**Opt-in (decided 2026-12-15).** The first build placed anchors unasked whenever a model joined a morph chain. That
+was changed before it was committed: the agent spends Claude Code credits and calls an outside program, and neither
+may start by surprise during a show (or on a lean, headless machine). So `--anchor-agent on | off`, default **off**:
+
+| | off (default) | `--anchor-agent on` |
+|---|---|---|
+| a model without anchors joins a morph chain | nothing is placed; it morphs in its own pose | placed in the background by the agent, once per model and run |
+| the operator presses **Place anchors with an agent** (source `panel`) | the agent, for that one model | the same |
+| an AI's `place` (`stage_anchors`), or any other source | the shape alone; the file's notes say why | the agent |
+| placings with the agent per run, whoever asked | 15, then the operator allows 15 more | the same |
+
+A model without anchors gets a plain morph, not the shape-only finder: on the ten models below the finder alone was
+wrong more often than right, and a wrong alignment looks worse than none. With `on` and no `claude` command line
+found, a warning is printed and nothing is placed unasked. A run with `--frames` never has an agent. The engine looks
+at the current deck's chains once a second on the render thread only when the opt-in is on, and hands new names to
+the file worker. The batch command still refuses more than 15 models without `--more`. Tests:
+`test_the_vision_agent_is_opt_in_an_ai_gets_the_shape_alone_until_stage_is_started_with_it_on`,
+`test_by_default_nothing_is_placed_unasked_and_no_agent_is_called`,
+`test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_agent`.
+
+**Who may spend, and what an AI may not touch (review, 2026-12-15).** The first build let the operator's clicks
+through uncounted, told the operator from an AI by the `X-Stage-Client: panel` header, and let an AI overwrite or
+remove anchors a person had placed. Now:
+- **Every placing with the agent counts** towards 15 per run: the operator's clicks, an AI's `place`, the automatic
+  way's. The header is what the sender says it is (any holder of the Stage's token can send it), so it is not what
+  bounds the spending: the count is. Past it nothing is placed with the agent until `anchors {op: "more", confirm:
+  true}` allows 15 more: in the sheet a button ("Allow 15 more agent placings") and then a second one that says what
+  it does ("Yes, spend the credits: allow 15 more"). The op is refused from an AI's sources and without the
+  confirming yes; the MCP tool has no such action and `stage_command` refuses `anchors` altogether.
+- **An AI may not change anchors placed by hand.** `stage_anchors` set, clear, find and place are refused by the MCP
+  server over a file whose provenance says `hand`, and by the Stage itself for a command from an AI's source. What
+  an AI sets is marked `method: agent` with its source, never `hand`, so it can correct its own work.
+- **Writing needs the live grant.** Anchors change how the model morphs on LIVE at the next change, so every
+  `stage_anchors` action but `state` needs a live-allowed stage (the first build said "never needs live").
+- **One step back is kept.** `anchors.save` copies the file that was there to `<name>.anchors.json.bak` before
+  writing or removing.
+- The engine keeps the sender of an `anchors` command with or without a session log (before, the sender was only
+  known while the log was on: found by `test_allowing_more_agent_placings_is_a_panel_command_with_a_confirming_yes`).
+
+**Swapped eyes.** By the naming rule `front(points)` must point out of the surface. `anchor_find.eyes_swapped`
+tells: from far out along the front each anchor should be the first thing a ray meets, from behind there is the
+rest of the head or the mask's thickness in the way; when both sides see them equally (one open sheet) the facing
+of the triangles at the anchors decides. Points somebody sets are saved as given with a warning in the file's notes
+and the result when it says swapped (a person's marks are not changed for them; the sheet shows the warning). What
+the shape-only finder finds is renamed by it (a mask is found as well from behind). On the ten final anchor sets
+it says "not swapped" for all ten as saved and "swapped" for all ten with the eyes exchanged
+(`docs/research/anchors_2026-12-15/eyes_swapped_check.txt`).
+
+**The placing tool's pictures.** Drawn in pieces of 250,000 points in 32-bit numbers, the triangles kept as the
+32-bit numbers of the file, a ray cast 100,000 triangles at a time, and each side's picture and depth kept (two
+models, six sides, about a megabyte each) so marks and clicks draw nothing anew. Measured on the gibbon skull
+(726,301 triangles): the picture's own peak 314 MB before, 45 MB now; the same side again 1.9 s before, 0.008 s
+now; a click 0.17 s. The first request of a model still peaks at 540 MB, all of it in reading the file
+(`meshes.load_glb`, the loader the renderer uses too), which this change does not touch: open
+(`docs/research/anchors_2026-12-15/memory.json`).
+
+The live packet's `anchors` says who the agent is, whether the opt-in is on (`auto`), how many placings with the agent were made and are allowed (`auto_used`, `auto_limit`), what is being placed and the last results; the session log
+gets an `anchors` line per result. Agents use the MCP tool `stage_anchors` (state, place, find, set, clear); the
+in-app assistant may not send the command.
+
+**The Anchors sheet** (stage/panel/anchors.js; the Anchors button on a model clip's Morph row): the model from six
+sides, three points to press and click, Save, Remove anchors, **Place anchors with an agent** (the agent, in the
+background, for this one model; it also says whether anything is placed unasked) and **From the shape**. A click asks the Stage for the surface point under it, so the depth is the model's own.
+
+**How well placing did on the ten models of the face set** (2026-12-15, `claude -p` with its default model; every
+result checked by eye on the marked pictures; records in the scratch folder, not in the repo):
+
+| Model | Agent, first run | Calls | Verdict by eye |
+|---|---|---|---|
+| Lincoln life mask | confirmed, 0.89 | 2 | right |
+| Hayes bust | confirmed, 0.88 | 2 | right |
+| Jaguar face (sculpted) | confirmed, 0.82 | 2 | right |
+| Gwaneum (a seated figure, small face) | confirmed, 0.88 | 2 | right |
+| Winged guardian (a relief figure) | confirmed, 0.90 | 2 | right |
+| Shrub-ox skull | confirmed, 0.83 | 2 | right (orbits on the sides, the snout's tip) |
+| Gibbon skull | confirmed after two corrections, 0.80 | 4 | right (low in the orbits) |
+| Orangutan skull | its pixels were just off the model: fell to the shape | 2 | fixed by `pick_near`; second run right, 0.90, 2 calls |
+| Owl face (sculpted) | no usable points | 4 | second run CONFIRMED WRONG points (the ear tufts as eyes, 0.77): placed by hand |
+| Serpent head (sculpted) | eyes right, mouth never confirmed, 0.38 | 4 | mouth placed by hand (its pick went through the open mouth) |
+
+So: 7 of 10 right on the first run, 8 of 10 after the fix, 2 needed a hand, and one of those two was a confident
+wrong answer: the confidence is the agent's own agreement with itself, not a measurement. The owl's and the
+serpent's files say `method: hand` with the note "placed by hand after the agent's placing was checked by eye and
+found wrong". An eleventh model, a robed
+figure with a worn head, got "no face" from the agent, which is fair. The shape-only finder alone, on the same
+models, measured against the final anchors (`shape_only.json`): something found on six, nothing on four (Gwaneum,
+jaguar, owl, shrub-ox), and of the six only Lincoln within 0.15 of all three final anchors (and that only since the
+finder names the eyes for the outside of the surface: before, it found the mask from its hollow back). Hayes, the
+serpent and the guardian are 0.6 to 0.8 off, and on the two ape skulls the "mouth" is on the far side of the skull
+(1.3 and 1.7 off; the model's radius is 1). The first write-up of this section said "roughly right on the two ape
+skulls": that was a look at a picture, and it was wrong. Its own confidence on those two is 0.95 and 0.97. That is
+why the finder is only the fallback, why its confidence is capped at 0.4 when used, why nothing is placed from the
+shape unasked, and why the sheet says "check them by eye".
+
+The records behind this section's numbers are in `docs/research/anchors_2026-12-15/` (`about.json` says what each
+file is): the agent's answers per model on both runs, the verdicts, the shape-only finder's distances, the swapped
+check, the memory measurements and the test video's stutter check. No model, picture, anchor point or video is in
+the repository.
+
+**Test video** (2026-12-15, silent feed, 41 s, not in the repo): the same six changes (mask, skulls, bust, sculpted
+faces) recorded with `morph_anchor` 0 and 1 and set side by side with credits. Every model and morph kind is shown
+once before recording starts; without that, the first use of each froze the picture for up to 14 frames. Stutter
+check: anchors off 13 sound timing jumps in 161 quarter-seconds and 13 repeated frames of 1234; anchors on 19 jumps
+and 1 repeated frame of 1233; 60 fps, no dropped frames in both. 13 jumps is what earlier accepted recordings on
+this machine show; one take recorded while the machine was busy had 134 and was thrown away.
+
+Open: anchors for whole figures (the scale clamp); more than three points; the automatic way looks at morph chains
+only, not at models that merely follow each other on a layer (place those with the batch command or the sheet).
+
+
+## Theme show (`stage/themeshow.py`, `stage/themedesk.py`, built 2026-12-15)
+
+The user asked: can I tell the local agent that runs the show to produce a show on a stated theme, such as "Human
+Evolution", and have it produce the show to that theme, or a recorded music video with that theme and story?
+
+**The answer before this section: no.** The Full show took a style and a few favoured words from an AI's direction,
+and only while its `ai` switch was on; nothing made a show *to* a theme, nothing told a story in an order, and a 3D
+model had no words at all (the models folder was listed by file name; a model's `<name>.json` was never read). This
+section adds it. The command is `"theme"`.
+
+**The pieces** (`stage/themeshow.py`, pure Python: no GL, no thread, no model call of its own):
+
+| piece | what it does |
+|---|---|
+| `clean_brief` | what was asked for: `{theme (up to 80 characters), chapters 3..8 (5), chapter_bars 8, 16, 32 or 64 (16), advance "bars" or "energy", seed}` |
+| `index(library, models)` | what there is to show, by id: the library's clips (tags and name) and the 3D models (file name, and from `<name>.json` beside the `.glb`: `title`, `tags`, `themes`, `source`, `license`, `commercial`). Missing clips are left out |
+| `plan_rules` | the storyboard by rule, from data. The same brief, library and seed give the same plan |
+| `plan_with(chooser, ...)` | the storyboard with a small model's help. The model is only ever asked to pick ONE entry of a short numbered list |
+| `clean_plan` | checks a whole plan, whoever wrote it (a planner, an agent, a hand in the panel) |
+| `build(plan, grid)` | the placing commands that put the chapters into EMPTY cells |
+| `ThemeRun` | the chapter clock while the Full show plays the plan: skip, hold, reorder |
+| `credits(plan, index)` | the credit lines of what is shown, with each licence |
+
+**The data** is `stage/themes.json` (plain lower-case words, hand-editable, nothing in it is code): `related` maps a
+theme word to the tag words that belong to it (`evolution` to `fossil`, `skull`, `ape`, `human`, `face`, ...);
+`sequence` gives, for a theme word that tells a story, the order its words come in (for `evolution`: fossils and
+bones, animals and apes, skulls, ancestors, then the human face and the portrait); `arcs` gives the style of each
+chapter for a show of 3 to 8 chapters (`calm, flow, peak, flow, calm` for five). A theme's words are looked up as they
+are: there is no pattern matching and no classifier in this feature. Words come from splitting text at anything that
+is not a letter or a digit.
+
+**The rule planner.** The theme's own words count double, related words once; everything with a score above zero is
+"on the theme". Of the models and of the clips that are on the theme, the best-scoring ones (as many as there are
+chapters) are put in the story's order: by the `sequence` where it knows a word (a thing stands where the LATEST of
+its words stands, so a skull that is also tagged `animal` goes with the skulls), else best first. They are spread
+over the chapters: one 3D model in front and one clip behind per chapter; with fewer things than chapters a thing is
+held for a stretch of chapters. A chapter that would be empty takes a clip that is not on the theme, marked `filler`,
+and the plan's `notes` and counts (`matched`, `fillers`) say so; a model alone on black is preferred to a stray clip
+behind it. When nothing at all carries a word of the theme the plan is made of what there is and its first note says
+that the chapters are not on the theme. With an empty library and no models, planning fails with "nothing to show".
+
+**A small model only picks from lists.** `plan_with` asks three kinds of question, each with a short numbered list
+to pick ONE entry from: (1) which of these words of the library fits the theme (the library's 120 most used words in
+pages of 30, plus "none of these"; every page twice, up to 6 words; words the theme already has, its own and the
+data's, are not asked about); (2) for each word it picked, does it belong to the theme, yes or no; (3) only when the
+data has no story order for the theme, which of its words comes first, and next. At most 20 questions. Its words are
+ADDED to the data's at half the weight of a data word: where the data knows a theme the data leads (its things and
+its story order stay), and the model fills in what the data does not know. An answer that is not the index of an
+entry (text, a number out of range, a command, nothing) is ignored; with no usable word the rule planner's plan is
+returned and its first note says "the model picked nothing usable". The model never writes a plan, an id or a
+command. In the engine the chooser is the co-pilot's local model
+(`LocalPicker.pick_one`, blocking, on a thread of its own, the processor only, standing aside while the show
+struggles, 90 s in all, then the rules finish).
+
+**A plan** is `{version, theme, planner: rules | model | agent | hand, seed, advance, words, chapters: [{title,
+style, tags, bars, items: [{id, kind: clip | model, role, filler?}]}], matched, fillers, notes}`. `clean_plan` refuses
+an id that is not in the index (so not a path either), a style or a length that is not allowed, a chapter that shows
+nothing, more than one 3D model in a chapter (the next chapter's model is what it morphs into) and more than 3
+things in a chapter. Keys it does not know are dropped: a plan holds no commands.
+
+**Into the grid.** `build` writes only empty cells of the current deck: the clip on the lowest layer the Full show
+may use and that shows, the 3D model on the next one up, one column per chapter (the first column that is empty on
+the layers the chapter needs). A chapter whose things already lie in a column uses that column, so starting twice
+places nothing twice. With one usable layer a chapter shows its model or its clip, not both; with too few empty
+columns the chapters that fit are played and a note says how many. No column at all: the command fails ("no room in
+the grid").
+
+**The Full show plays it** (`ShowPilot.set_theme({style, tags, columns, title})`). While a chapter is set, the pilot
+chooses its scenes among the chapter's columns only and launches them whole, in the chapter's style, favouring its
+words; it puts nothing from the library into the grid; a chapter with other columns than the last is brought on the
+next bar line. This does not need the `ai` switch: the theme is the operator's own direction. Because a 3D model then
+follows a 3D model on the same layer, the change is a 3D morph (the Full show's existing rule), and models with
+anchors meet eye to eye. `ThemeRun` gives a chapter's direction one bar BEFORE its line, because the Full show cues
+during the last bar before it launches. With `advance: "energy"` a drop moves on once half the chapter has played,
+and without a drop the chapter ends after twice its length. The story waits while the Full show is off or paused
+(bars spent waiting do not count). After the last chapter it stays on (or begins again with `loop`).
+
+In the engine (`Engine._cmd_theme`, `_theme_frame`): the Full show is switched on only once the chapters lie in the
+grid, with the first chapter already set, so it never plays something else first. The 32-bar hold of a newly playing
+model (`flightpilot.HOLD_BARS`) gives way while a theme show runs: a model is held for its chapter. A hand that is
+flying keeps its layer exactly as before (`_flight_frame`), so the hand-flown model stays on through a chapter
+change, and the flight pilot flies each chapter's model as it does any other. A show load ends the run and keeps the
+plan. `theme` is in `PILOT_NOT_OPERATOR`: it is not the operator taking the controls.
+
+**The command** `theme` (one `op` each):
+
+| op | fields | what happens |
+|---|---|---|
+| `plan` | `theme`, `chapters?`, `chapter_bars?`, `advance?`, `seed?`, `planner?: rules \| model` | makes the storyboard off the render thread (the library is read on the file worker). Nothing on the output changes |
+| `set` | `plan` | a whole storyboard, checked by `clean_plan`; marked `agent` when an AI sent it, else `hand` |
+| `start` | `loop?` | places the chapters, switches the Full show on |
+| `stop` | | ends the theme show; the Full show goes on with the whole grid, the cells stay |
+| `skip` | `by?: 1 \| -1` | the next (or the previous) chapter, on the next bar line |
+| `hold` | `on` | stay on this chapter until released |
+| `reorder` | `order` | the chapters' numbers in the order to play them; the one that is on stays on |
+| `record` | `seconds` (10..1800), `music?` | see below |
+
+The live packet's `theme` is `{busy, error, plan, run, notes, model, rev}`; `run` is `{theme, chapter, of, title,
+order, hold, done, bars_left, columns, bars, titles, loop, recording}`; `model` says whether a local model is
+attached. A plan is not part of the show file. The session log gets `theme` lines (`planned`, `started`, `chapter`,
+`skip`, `hold`, `reorder`, `record`, `stopped`, `failed`) from the actor `{kind: showpilot, part: theme}`, and
+`tools/showlog.py --summary` counts them.
+
+**A themed video.** `record` fits the story to the length (every chapter gets the same number of bars, the largest
+of 8, 16, 32, 64 that still fits at the current tempo; too short for the shortest chapters is refused with "record
+longer, or plan fewer chapters"), starts the show from its first chapter, and sends the recorder `rec {op: start,
+seconds, credits}`. Both fields are new for every `rec start`: with `seconds` the take stops by itself, and
+`credits` (text lines) are written beside the video as `<name>.credits.txt`. The lines are the theme, each thing
+shown once with its source and licence, the music line when one was given, "Made with EntheoLoom.", and, when
+anything shown (or the music) is non-commercial, "Parts of this are licensed for non-commercial use only: so is this
+video."; things with no licence that is plainly a free one are counted ("check before you publish"). A licence is
+read conservatively (`commercial_ok`): non-commercial when the text says NC or non-commercial anywhere; free only
+when the whole text is a plain licence name (CC0, CC BY, CC BY-SA, Public Domain, with or without a version); a
+sentence such as "not CC0: keep private" is neither, is printed as it is, and is counted as unclear. A sidecar's
+own `"commercial": false` wins over the text. The recorder records what it records
+for any take (the output, with the sound setting it has): a themed recording opens no device of its own.
+
+**Who may do what.** The panel: everything (the Theme show sheet, opened from the Full show's popover: theme box,
+Make storyboard, the chapter list with title, style, length, Up, Down, Remove and Save changes, then Start, Loop,
+Stop, Previous, Next, Hold, and Record a video with its length and music credit). The Assistant may send `theme`
+with every op but `set`; a back end that only prepares NEXT (the local model) gets `plan` only, since every other op
+changes the output (`assistant.next_refusal`). An MCP agent has `stage_theme`: `state`, `plan` and `set` need no
+grant; `start`, `stop`, `skip`, `back`, `hold`, `release`, `reorder` and `record` need the stage's live flag. This is
+the one way an AI can start a recording (plain `rec` stays forbidden to the Assistant): the length is fixed and at
+most 30 minutes, it stops by itself, and it writes only into the recordings folder.
+
+**After review (2026-12-15): what the Assistant may not do.** The paragraph above is how it was first built; these
+rules replace it for the Assistant (the panel's own AI helper), and are what the code does now:
+
+- The Assistant can NOT record. `theme` op `record` is refused by `assistant.check_command` like `set` is (and like
+  plain `rec`): "a video is recorded in the Theme sheet (Record a video), not by the Assistant". Its manual line no
+  longer names `record` or `seconds`.
+- The Assistant starts a theme show only when the operator's own words ask for one: `assistant.asks_for_theme` (the
+  word "theme" in the request) guards `theme` op `start` in the answer loop (`theme_needs_ask`), as
+  `asks_for_showpilot` guards the Full show. (Second review, same day: the word alone let "change the colour theme"
+  and "make the theme darker" through. The request must now name the show itself: "theme show", "themed show" or "a
+  show on / about the theme ...". "start a theme show about oceans" passes; "what theme is this clip" does not, and
+  neither does "start a story show about oceans": say "theme show".) Planning is free (it shows nothing); stop, skip, hold and reorder only
+  steer a show that already runs.
+- An MCP agent's `stage_theme` is unchanged: `record` needs the stage's live grant, has a fixed length of 10 to 1800
+  s, and is now the ONLY way an AI can start a recording.
+- `theme record` is refused before the show is started when a take cannot begin (`Recorder.ready`): "a recording is
+  already running: stop it first", or "less than 500 MB free on the recordings drive".
+- Who sent a plan: a sender that named no source over HTTP (a script that holds the token) is logged as `by: "http"`
+  and a storyboard it sets is labelled `planner: "unknown"` ("by another program" in the sheet), not "panel" or
+  "hand". "hand" is only the panel, the keyboard or MIDI; with no sender at all the log says `by: "unknown"`.
+- `stage_theme` looks at the stage's theme state every 0.25 s (`THEME_POLL_S`) while it waits for a plan or a start.
+
+Tests: `test_stage_theme_agents.py` (the record refusal, `asks_for_theme`, the answer loop's guard, the unknown
+sender in the mock, the poll interval), `test_stage_theme_engine.py` (record refused while a take runs or the disk is
+low; `by: "http"`), `test_stage_themedesk.py` (the labels), `test_stage_recorder.py` (`ready`).
+
+**The chapter camera (2026-12-15).** In the first test take the models were seen from wherever their spin had them:
+backs of heads, skulls from above. Now a model that a theme start places is put still and turned to the camera,
+where its anchors say which way it faces: `anchors.facing(points, offset)` gives the model clip's own `turn`, `tilt`
+and `roll` that show the anchors' triangle face-on and upright (front as `anchors.front`, up from the mouth to the
+eyes), and `theme start` sets them and `speed` 0 on the cells it places (`ThemeDesk` returns them as `face`; the
+engine sends them after the placing commands, as the Full show's own). Chapters alternate face-on, 25 degrees to one
+side and 25 to the other (`FACE_OFFSETS` 0, 0.14, -0.14 half turns). While a theme show runs the flight pilot's orbit
+stays within 36 degrees of that (`FlightPilot.orbit_reach` = `THEME_ORBIT_REACH` 0.2; 1.0 again when the theme
+stops), so the camera's moves never show the back. A model WITHOUT anchors is left as it was (it spins): Stage does
+not know its front, and the start's notes say how many such models there are and where to place anchors. Cells that
+were already in the grid (the operator's, or an earlier start's) are not touched. Only as good as the anchors: in
+the take below the gibbon skull, whose anchors came from the geometry finder, sits visibly turned down and to the
+side. Tests: `test_stage_anchors.py` (facing, through the renderer's own `model_view`), `test_stage_themedesk.py`
+(the `face` commands and the note), `test_stage_theme_engine.py` (the real cells, the orbit reach),
+`test_stage_flightpilot.py` (`orbit_reach`).
+
+**Evidence for the takes** is in `docs/research/theme_show_take/` (no video, no scans): for each of the three takes
+the theme, recorder, Full show and flight lines of the session log, the recorder's own console lines, the driving
+script and its output, the credits file, and the two sound and picture checks with the scripts that made them. Take
+3 (after the camera change): 68 s, 2041 frames, 4 repeated frames, 0 dropped by the recorder, all 68 seconds of
+sound at one offset to the track, chapters at 14.5, 31.1 and 47.8 s.
+
+**Measured with the local model (LFM3-VL 2B, Q4_K_M, on the processor, 4 threads; 2026-12-15).**
+`tools/eval/themebench.py` plans three themes over one made-up library (30 clips, 15 models; what is on each theme
+was decided by hand before the first run and is in the script) in three ways. "On theme" is the share of the
+different things a 5-chapter plan shows that are on the theme; a plan can show 10 things.
+
+| theme | rules alone | the model picks words (as Stage uses it) | the model writes the whole plan, unaided |
+|---|---|---|---|
+| Human Evolution (the data has it, with a story order) | 9 of 9, story order right | 9 of 10, story order right | 5 of 8, no 3D model used |
+| Deep Ocean (the data has it) | 6 of 7 | 7 of 8 | 5 of 7, no 3D model used |
+| Desert caravan at dusk (not in the data; one tag matches) | 1 of 1 (one clip for all five chapters) | 3 of 6 | 5 of 9, no 3D model used |
+
+What this says, plainly. The rules are the better planner wherever the data knows the theme, and the model did not
+improve on them there (it added one thing that is off the theme to Human Evolution). For the theme the data does not
+know, the model found more (3 things on the theme against 1) but half of what its plan shows is off the theme: the
+six words it picked were "camel", "dunes", "light", "savanna", "field" and "forest". For Human Evolution, where the
+fitting words were already the data's and so not offered, it still picked six ("geometry", "dawn", "light", "robot",
+"deep", "dark"): it never answered "none of these". And it said yes to all 18 words when asked to confirm them, so
+the confirmation step filtered nothing with this model. Unaided, it wrote a
+storyboard that passed the plan check 3 times of 3, but never used a 3D model and showed between 56% and 71% on the
+theme. A planning call took 40 to 50 s for 12 to 17 questions (median 2.2 to 2.8 s a question); the unaided plan 27
+to 31 s. So: "by rule" is the default, "ask the local model" is worth trying only for a theme Stage has no words
+for, and its storyboard should be read (the sheet marks nothing as wrong: a human or a larger agent has to look).
+
+The first design let the model's picks REPLACE the data's words and showed it only the first 40 words of the library
+by alphabet. Measured the same way it gave 5 of 7 (story order half right), 3 of 6 and 3 of 6: worse than the rules
+on both themes the data knows. That is why the picks now add at half weight and the words are asked about in pages.
+Both runs are kept: `docs/research/local_model_eval/themebench_first_design.log` and `themebench.log` (with the
+`.json` beside each). One run each, one model, one library, labels by one person: small numbers, read them as such.
+
+**By hand.** The sheet's chapter rows carry two pickers (`theme.chapter_model`, `theme.chapter_clip`) filled from
+`/api/models` and `/api/library?limit=200&order=name`, and "Add a chapter": a person can put any model and any clip
+into a chapter whatever the tags say, and the plan goes through `clean_plan` like any other (`theme set`). A chapter
+with nothing in it cannot be saved (the button is disabled; `clean_plan` would drop it).
+
+**A test take (2026-12-15, GTX 1650 Ti, 1280x720, 30 fps, silent feed).** Theme "Human Evolution", 4 chapters of 8
+bars, a scratch library of 8 clips and 6 Smithsonian Open Access scans (CC0) whose `.json` files were given `tags`
+for the test (as downloaded they have a title and a licence but no tags: "Abraham Lincoln" and "Pongo pygmaeus"
+carry no word of the theme, so without tags the rule planner finds neither). The rule planner put orangutan skull,
+gibbon skull, bust, life mask in that order with 8 of 8 things on the theme; the show was played through once by
+hand (Start, Next, Next, Next), then "Record a video" for 68 s. Result: 68.03 s, 2041 frames, 5 repeated frames, 0
+frames dropped by the recorder, every second of the sound at the same offset to the track (no dropout), chapters
+changed at 14.6, 31.3 and 47.4 s (8 bars at 116.65 BPM are 16.5 s), credits file written with the music line and the
+non-commercial sentence (the music was CC BY-NC-SA). A first take showed one chapter for all 68 s: the driving
+script sent a tempo resync after the take began, which is a hand on the controls, so the Full show paused and the
+story waited. That is the handover rule working, and it is why the walkthrough says hands off during a take. The
+video and the scans are not in the repository.
+
+**What it does not do (open).** A themed recording does not load the chapters' models ahead: the first time a model
+is shown it is loaded then (play it through once first). A hand on the controls during a take pauses the story for
+the rest of the take unless the Full show is resumed. It knows words only: tags, names and what a model's `<name>.json` says. A model with
+no sidecar tags is found by its file name and title alone, and no picture is looked at. `themes.json` knows 23
+theme words; any other theme works only through its own words matching tags (or through a model's picks). Library
+clips carry no licence field, so every clip in a credits file counts as having no clear licence. The credits are a text
+file beside the video, not burned into the picture. Chapters go into the current deck only and each needs an empty
+column. The live packet carries the whole plan (up to 8 chapters). A new plan replaces the one in the sheet, also a
+hand-made one (the show that runs keeps its own). Model planning and the co-pilot's local model share one model:
+while one asks, the other gets no answer.
+
+Tests: `tests/stage/test_stage_themeshow.py` (the planners, the checks, build, the clock, credits),
+`test_stage_showpilot_theme.py` (the Full show under a chapter's direction, end to end through the clock),
+`test_stage_themedesk.py` (the command's state), `test_stage_theme_engine.py` (the real engine: sidecars, the grid,
+chapters in order as 3D morphs, the hold giving way, record, the session log), `test_stage_theme_agents.py` (the
+Assistant, the mock, `stage_theme` and its grants), `test_stage_theme_panel.py` (the sheet in a browser),
+`test_stage_recorder.py` (a take of a fixed length and its credits file), `test_stage_localmodel.py` (`pick_one`),
+`test_stage_themeshow.py::test_the_benchmark_s_rule_numbers_are_what_the_design_says` (the "rules alone" column).
 
 
 ### Lean Mode (profiles, headless phone panel, offline baking & Lean Pack)

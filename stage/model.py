@@ -38,7 +38,10 @@ DIRECTIONS = ("forward", "backward", "bounce")
 PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold")
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
-TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup")
+TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
+               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d")
+# The last four (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
+# between anything else they are a fade.
 TRANSITION_UNITS = ("beats", "seconds")
 ACTION_ON = ("kick", "snare", "hat", "onset", "beat", "bar")
 ACTION_DO = ("jump", "restart", "reverse", "random")  # jump: move the playhead `beats`; random: to a random beat
@@ -229,11 +232,55 @@ def _clean_skin(v, slot=None):
     return c
 
 
+SCENE_MAX = 3                   # more models in a 3D scene besides the cell's own (stage.scene_physics.MAX_MEMBERS - 1)
+
+
+def _clean_scene(v, slot=None):
+    """A 3D scene: the model ids ("model:<name>") that share the cell's 3D space with its own model, or None. An empty
+    list is None. The same model may come more than once."""
+    if v is None or (isinstance(v, (list, tuple)) and not v):
+        return None
+    if slot is not None and not str(getattr(slot, "clip_id", "")).startswith(_fx.MODEL_PREFIX):
+        raise ValueError("scene: only a 3D model clip takes a scene")
+    if not isinstance(v, (list, tuple)):
+        raise ValueError("scene: a list of 3D model ids")
+    if len(v) > SCENE_MAX:
+        raise ValueError(f"scene: at most {SCENE_MAX} more models (a scene is at most {SCENE_MAX + 1})")
+    out = []
+    for m in v:
+        if not isinstance(m, str) or not m.startswith(_fx.MODEL_PREFIX) or _fx.gen_name(m) != _fx.MODEL_BANK:
+            raise ValueError(f"scene: {str(m)[:64]!r} is not a 3D model id (model:<name>, a model name)")
+        out.append(m)
+    return out
+
+
+MORPH_MAX = 4                   # more models in a morph chain besides the cell's own (stage.morph.MAX)
+
+
+def _clean_morph(v, slot=None):
+    """A morph chain: the model ids ("model:<name>") the cell's own model re-forms into, in turn, or None. An empty
+    list is None. The same model may come more than once."""
+    if v is None or (isinstance(v, (list, tuple)) and not v):
+        return None
+    if slot is not None and not str(getattr(slot, "clip_id", "")).startswith(_fx.MODEL_PREFIX):
+        raise ValueError("morph: only a 3D model clip takes a morph chain")
+    if not isinstance(v, (list, tuple)):
+        raise ValueError("morph: a list of 3D model ids")
+    if len(v) > MORPH_MAX:
+        raise ValueError(f"morph: at most {MORPH_MAX} more models (a chain is at most {MORPH_MAX + 1})")
+    out = []
+    for m in v:
+        if not isinstance(m, str) or not m.startswith(_fx.MODEL_PREFIX) or _fx.gen_name(m) != _fx.MODEL_BANK:
+            raise ValueError(f"morph: {str(m)[:64]!r} is not a 3D model id (model:<name>, a model name)")
+        out.append(m)
+    return out
+
+
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None)
+                 autopilot=None, skin=None, scene=None, morph=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
-                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin)
+                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.

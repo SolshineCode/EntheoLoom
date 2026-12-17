@@ -1,0 +1,12 @@
+model,kind,first_run_method,first_run_confidence,first_run_calls,first_run_seconds,first_run_by_eye,retry_method,retry_confidence,retry_calls,retry_by_eye,final_method,final_note
+lincoln,scan (life mask),agent,0.894,2,29,right,,,,,agent,
+hayes,scan (bust),agent,0.883,2,41,right,,,,,agent,
+orangutan_skull,scan (skull),geometry,0.4,2,41,wrong (the agent's pixels were just off the model; fell to the shape),agent,0.895,2,right,agent,after the pick_near fix
+gibbon_skull,scan (skull),agent,0.799,4,75,right (after two corrections),,,,,agent,
+shrub_ox_skull,scan (skull),agent,0.828,2,47,right,,,,,agent,
+jaguar_face,sculpted,agent,0.818,2,25,right,,,,,agent,
+owl_face,sculpted,none,,4,72,nothing usable,agent,0.772,3,WRONG and confirmed by the agent (ear tufts as eyes),hand,placed by hand
+serpent_head,sculpted,agent,0.379,4,57,eyes right; mouth wrong and never confirmed,agent,0.321,4,eyes right; mouth wrong and never confirmed,hand,mouth placed by hand
+gwaneum,scan (seated figure),agent,0.881,2,39,right,,,,,agent,
+winged_guardian,scan (relief figure),agent,0.895,2,36,right,,,,,agent,
+cosmic_buddha,scan (robed figure; not in the ten),none,,1,16,the agent says there is no face: fair,,,,,none,not counted

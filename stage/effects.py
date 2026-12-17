@@ -180,8 +180,72 @@ GENERATORS = {
     "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
 }
 
-# Curated factory presets for procedural scenes (name -> list of {id, label, values}).
+# Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks
+# (values of the scene controls and a few looks; they only move models when the cell has a scene).
 GEN_PRESETS = {
+    "model": [
+        dict(id="scene_drift_through", label="Drift through", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.4,
+                                                                          scene_phase=0.0, scene_glow=0.0)),
+        dict(id="scene_phase_in_turn", label="Phase in turn", values=dict(scene_bounce=0.0, scene_drift=0.25, scene_kick=0.3,
+                                                                          scene_phase=1.0, scene_glow=0.0)),
+        dict(id="scene_crossing_light", label="Crossing light", values=dict(scene_bounce=0.0, scene_drift=0.35, scene_kick=0.4,
+                                                                            scene_phase=0.0, scene_glow=0.7, glow=0.4)),
+        dict(id="scene_ghosts", label="Ghosts", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.3, scene_phase=0.6,
+                                                            scene_glow=0.5, xray=0.4)),
+        dict(id="scene_kick_scatter", label="Kick scatter", values=dict(scene_bounce=0.0, scene_drift=0.15, scene_kick=1.0,
+                                                                        scene_phase=0.0)),
+        dict(id="scene_sometimes_bump", label="Sometimes bump", values=dict(scene_bounce=0.3, scene_drift=0.4, scene_kick=0.5,
+                                                                            scene_phase=0.0)),
+        dict(id="scene_bumper_cars", label="Bumper cars", values=dict(scene_bounce=1.0, scene_drift=0.5, scene_kick=0.6,
+                                                                      scene_phase=0.0)),
+        # one-tap close flights (a single model, object mode): the camera glides to each (`glide`), so tapping from one
+        # to another is a smooth move; "Fly back out" is the way home
+        dict(id="flight_low_pass", label="Fly low over it", values=dict(fly=0, close=0.92, graze=0.6, cruise=0.5, aim_x=0.0,
+                                                                        aim_y=0.0, orbit=0.0, glide=0.6, speed=0.0, wobble=0.0)),
+        dict(id="flight_orbit", label="Orbit close", values=dict(fly=0, close=0.75, graze=0.3, cruise=0.0, aim_x=0.0, aim_y=0.0,
+                                                                 orbit=0.0, glide=0.6, speed=0.25, wobble=0.0)),
+        dict(id="flight_skim_round", label="Skim round and over", values=dict(fly=0, close=0.95, graze=0.75, cruise=0.3, aim_x=0.0,
+                                                                              aim_y=0.0, orbit=0.0, glide=0.6, speed=0.12, wobble=0.0)),
+        # one-tap moves inside a fly-through: each glides (`fly_glide`) and leaves the speed and the axis alone
+        dict(id="fly_wall_left", label="Fly: along the left wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=-1.0, lane_y=0.0,
+                                                                              look_x=0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_wall_right", label="Fly: along the right wall", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=1.0, lane_y=0.0,
+                                                                                look_x=-0.25, look_y=0.0, roll=0.0)),
+        dict(id="fly_floor", label="Fly: low over the floor", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=-1.0,
+                                                                         look_x=0.0, look_y=-0.2, roll=0.0)),
+        dict(id="fly_side_left", label="Fly: into the left side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=-1.0, lane_y=0.0,
+                                                                             look_x=-0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_side_right", label="Fly: into the right side", values=dict(fly=1, fly_glide=0.8, reach=2.5, lane_x=1.0, lane_y=0.0,
+                                                                               look_x=0.6, look_y=0.0, roll=0.0)),
+        dict(id="fly_middle", label="Fly: back to the middle", values=dict(fly=1, fly_glide=0.7, reach=1.0, lane_x=0.0, lane_y=0.0,
+                                                                          look_x=0.0, look_y=0.0, roll=0.0)),
+        dict(id="flight_home", label="Fly back out", values=dict(fly=0, close=0.0, graze=0.0, cruise=0.0, aim_x=0.0, aim_y=0.0,
+                                                                 orbit=0.0, glide=0.6, speed=0.25)),
+        # 3D morphs (they move a model only when the cell has a morph chain, the Morph row): each travels round the chain
+        # by itself; "Morph: hold" stops on the form it is nearest
+        dict(id="morph_reform", label="Morph: re-form", values=dict(morph_mode=0, morph_speed=1.0, morph_snap=0.7, morph_flow=0.5,
+                                                                    morph_lines=0.6, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_melt", label="Morph: melt", values=dict(morph_mode=1, morph_speed=0.5, morph_snap=0.4, morph_flow=0.9,
+                                                               morph_lines=0.3, morph_color=0.5, morph_dive=0.2)),
+        dict(id="morph_unfold", label="Morph: unfold", values=dict(morph_mode=2, morph_speed=1.0, morph_snap=0.6, morph_flow=0.6,
+                                                                   morph_lines=0.8, morph_color=0.4, morph_dive=0.3)),
+        dict(id="morph_evert", label="Morph: evert", values=dict(morph_mode=3, morph_speed=1.0, morph_snap=0.5, morph_flow=0.6,
+                                                                 morph_lines=0.5, morph_color=0.6, morph_dive=0.6)),
+        dict(id="morph_hold", label="Morph: hold", values=dict(morph_speed=0.0, morph_snap=1.0)),
+        # the perception family (DESIGN.md "Perception morphs"; appended): slower, so each trick can be read
+        dict(id="morph_hollow", label="Morph: hollow flip", values=dict(morph_mode=4, morph_speed=0.5, morph_snap=0.7, morph_flow=0.8,
+                                                                        morph_lines=0.3, morph_color=0.2, morph_dive=0.2)),
+        dict(id="morph_flat", label="Morph: flatten", values=dict(morph_mode=5, morph_speed=0.5, morph_snap=0.6, morph_flow=0.4,
+                                                                  morph_lines=1.0, morph_color=0.3, morph_dive=0.0)),
+        dict(id="morph_pivot", label="Morph: pivot", values=dict(morph_mode=6, morph_speed=0.5, morph_snap=0.7, morph_flow=0.3,
+                                                                 morph_lines=0.4, morph_color=0.2, morph_dive=0.0)),
+        dict(id="morph_mercury", label="Morph: mercury", values=dict(morph_mode=9, morph_speed=0.5, morph_snap=0.8, morph_flow=0.6,
+                                                                    morph_fluid=0.7, morph_chrome=0.85, morph_lines=0.0, morph_color=0.1)),
+        dict(id="morph_smoke", label="Morph: smoke", values=dict(morph_mode=8, morph_speed=0.5, morph_snap=0.5, morph_fluid=0.7,
+                                                                morph_lines=0.0, morph_color=0.2)),
+        dict(id="morph_nest", label="Morph: nested", values=dict(morph_mode=7, morph_speed=0.5, morph_snap=0.6, morph_flow=0.5,
+                                                                 morph_lines=0.0, morph_color=0.2, morph_dive=0.0)),
+    ],
     "ascend_portal": [
         dict(id="ascend_default", label="Ascend Portal", values=dict(zoom=1.05, tilt=0.0, spin=0.0, twist=0.28, speed=0.55, detail=0.65, layers=6, color=0.08, kaleido=3, mirror=0, echo=0.28, shockwave=0.0, prism=0.22)),
         dict(id="crystal_spire", label="Crystal Spire", values=dict(zoom=1.45, tilt=0.22, spin=0.15, twist=0.65, speed=0.75, detail=0.85, layers=7, color=0.52, kaleido=6, mirror=0, echo=0.4, shockwave=0.12, prism=0.35)),
@@ -239,7 +303,7 @@ GEN_PRESETS = {
 # `speed` is turns per 4 beats about the model's upright axis; `tilt` leans it towards you (1 is a quarter turn);
 # `wobble` rocks it with the beat; `size` 1 fits the model's bounding sphere to the frame height. The picture is the
 # lit surface (`fill`), its outline and creases (`edges`, `width` in pixels) and a glow on its rim (`rim`), coloured
-# by `hue` and `saturation`, or by the direction each face looks (`rainbow`), or by its own materials (`own_colors`).
+# by `hue` and `saturation`, or by the direction each face looks (`rainbow`), or by its own materials (`own_colors`, which also shows an embedded photo texture such as a museum scan's).
 # Everything around the model is transparent.
 MODEL_PREFIX = "model:"
 MODEL_BANK = "model"
@@ -271,10 +335,80 @@ MODEL = dict(label="3D model", params=(
     # the section (a fraction of its half width); `look_x` / `look_y` steer (60 degrees at 1); `roll` banks (180 degrees
     # at 1); `speed` does nothing (the barrel roll is `roll`), `wobble` sways the lane with the beat; `fov` 35 to 110 degrees; `fog` fades
     # the far repeats into the layer below (0 sees far, 1 only close by); `gap` is space between repeats, as a fraction
-    # of the segment. `tilt`, `size`, `rim` and the shells (`xray`, `echo`) do nothing in fly mode.
+    # of the segment. `tilt`, `size`, `rim`, `turn` and the shells (`xray`, `echo`) do nothing in fly mode.
     _p("fly", 0, 1, 0, kind="bool"), _p("fly_speed", -8, 8, 1.0), _p("axis", 0, 2, 0, kind="int"),
     _p("lane_x", -1, 1, 0.0), _p("lane_y", -1, 1, 0.0), _p("look_x", -1, 1, 0.0), _p("look_y", -1, 1, 0.0),
-    _p("roll", -1, 1, 0.0), _p("fov", 0, 1, 0.5), _p("fog", 0, 1, 0.5), _p("gap", 0, 1, 0.0)))
+    _p("roll", -1, 1, 0.0), _p("fov", 0, 1, 0.5), _p("fog", 0, 1, 0.5), _p("gap", 0, 1, 0.0),
+    # Facing the object by hand (object mode only; the bank is append-only, so `turn` comes last): `turn` is the
+    # heading about the upright axis, -1..1 = -180..180 degrees (wraps), added to the spin (with `speed` 0 it holds the
+    # object at that heading); `roll` (above) banks the object about the view axis, 180 degrees at 1, clockwise. The
+    # order is heading, then `tilt`, then `roll`, so tilt and roll are screen-relative. In fly mode `turn` does nothing.
+    _p("turn", -1, 1, 0.0, wrap=True),
+    # 3D scenes (DESIGN.md "3D scenes", 2026-12-13): with the slot option `scene` (up to three more models) the models
+    # share one 3D space, as spheres that drift (`scene_drift`, up to a frame half height per beat), bounce off the frame's
+    # walls, pass through each other or bounce off each other (`scene_bounce`: the share of meetings that bounce, chosen
+    # per meeting from the seed; 0, the default, always passes through) and are pushed by each kick (`scene_kick`). They
+    # do nothing without a scene. Appended after `turn` (the bank is append-only).
+    _p("scene_bounce", 0, 1, 0.0), _p("scene_kick", 0, 1, 0.5), _p("scene_drift", 0, 1, 0.3),
+    # `scene_glow` (off by default): a line of light where two members' surfaces cross (each member's depth drawn again
+    # at half size; costs about 1.5 ms of GPU at four museum scans, nothing when off).
+    _p("scene_glow", 0, 1, 0.0),
+    # `scene_phase` (off by default): the members dissolve and come back in turn, one every 8 beats / members (a function
+    # of the beat, so it loops in 8 beats); how far each goes. Drive it (sound, LFO, MIDI) to phase them with the music.
+    _p("scene_phase", 0, 1, 0.0),
+    # Close flight (object mode; appended last, the bank is append-only): `aim_x` / `aim_y` put a spot of the model in the middle
+    # (its radius at 1) and `close` brings the camera from its usual place down to just above the surface under it.
+    # `graze` lays the view over about that spot, so the camera looks up the picture along the surface (a low flight
+    # when `aim_y` rises or the model turns under it). `glide` is the time those four and `orbit` take to follow their controls
+    # (0 at once, 1 three seconds to cover 90 %), eased in and out, so a knob, a step or a preset is a smooth move; the
+    # camera also banks into a sideways move. `cruise` flies on by itself: the model pitches under the camera, once
+    # round in 32 beats at 1 (negative backwards); back at 0 the model glides upright again.
+    _p("close", 0, 1, 0.0), _p("aim_x", -1, 1, 0.0), _p("aim_y", -1, 1, 0.0), _p("graze", 0, 1, 0.0),
+    # `orbit` carries the camera round the aimed spot (-1..1 = -180..180 degrees, wraps): the model turns about the
+    # upright line through that spot, not through its own middle (`turn` and `speed` do that), so the spot stays put.
+    _p("glide", 0, 1, 0.4), _p("cruise", -4, 4, 0.0), _p("orbit", -1, 1, 0.0, wrap=True),
+    # `projector` (appended after `orbit`, the bank is append-only): the camera stands where the real projector does, from the
+    # pose calibrated for this model on the output (Mapping view, Object; stage.mapping.objects), so the picture lands
+    # on the real object. The camera's own controls and the clip's placement then do nothing. Without a saved pose
+    # the model is drawn as usual.
+    _p("projector", 0, 1, 0, kind="bool"),
+    # Exploring inside a fly-through (appended after `projector`; all three change nothing at their
+    # defaults). `fly_glide` is the time the camera takes to follow `lane_x`, `lane_y`, `look_x`, `look_y`, `roll`, `fov`,
+    # `along`, `reach` and `fly_speed` (0 at once, as before; 1 three seconds to cover 90 %), eased in and out; it also
+    # banks into a sideways move. `reach` is how far lane +-1 goes, in corridor half widths: 1 stays in the clear
+    # corridor, more takes the camera out of it, into a side chamber or close along a far wall; it stops a little
+    # short of any surface in the way (meshes.occupancy), and gives way to one that comes up as it flies. `along` moves the camera that fraction of a segment further on, on
+    # top of the distance flown: with `fly_speed` 0 it is the place in the segment, to stop at a detail (it wraps).
+    _p("fly_glide", 0, 1, 0.0), _p("reach", 1, 4, 1.0), _p("along", 0, 1, 0.0, wrap=True),
+    # `skin_gain` (appended last; 1 changes nothing): the skin's brightness before it is lit. A dark loop on the walls of
+    # a fly-through leaves them near black; turn this up (and `edges`, `glow`) rather than choosing another loop.
+    _p("skin_gain", 0, 4, 1.0),
+    # `skin_floor` (0 changes nothing): the surface is never darker than this share of the model's own colour, so the
+    # black parts of a loop leave the shapes in their colours instead of holes. It only lifts: a bright skin is as it was.
+    _p("skin_floor", 0, 1, 0.0),
+    # 3D morphs (DESIGN.md "3D morphs", stage/morph.py; appended last, the bank is append-only). They do nothing unless
+    # the cell has a morph chain (the slot option `morph`, up to four more models) or a morph transition is running.
+    # `morph` is where along the chain the form is: 0 the cell's own model, then each model in turn, and at 1 back to
+    # its own (it wraps, so a saw LFO goes round for ever); `morph_speed` travels by itself, forms per 4 beats.
+    # `morph_mode` 0 reform (every contour bends across), 1 melt (it sags and flows from the top down, then sets),
+    # 2 unfold (the change sweeps round the upright axis), 3 evert (the middle opens and the next form grows inside);
+    # 4 to 7 are the perception family (stage.morph.percept_plan): 4 hollow (the relief turns inside out), 5 flat (it sinks
+    # into a sheet of contour lines and rises as the next), 6 pivot (one solid, two outlines, a quarter turn), 7 nest (it
+    # is made of small copies of the next; the view goes into one).
+    # `morph_snap` is the timing: 0 even, 1 holds each form, rushes through the change, runs a little past and locks.
+    # `morph_flow` how liquid it is on the way; `morph_lines` the glowing lines that run where the form is changing;
+    # `morph_color` how far the colour drifts during a change; `morph_dive` how far the view moves in during a change;
+    # `morph_wave` slow large waves from the bass; `morph_shiver` a fine tremble of the surface from the highs.
+    _p("morph", 0, 1, 0.0, wrap=True), _p("morph_speed", -4, 4, 0.0), _p("morph_mode", 0, 9, 0, kind="int"),
+    _p("morph_snap", 0, 1, 0.6), _p("morph_flow", 0, 1, 0.5), _p("morph_lines", 0, 1, 0.6), _p("morph_color", 0, 1, 0.4),
+    _p("morph_dive", 0, 1, 0.3), _p("morph_wave", 0, 1, 0.5), _p("morph_shiver", 0, 1, 0.3),
+    # the fluid styles (appended 2026-12-14; morph_mode 8 smoke, 9 mercury): `morph_fluid` how fluid (smoke: how far the
+    # air currents carry the wisps; mercury: how wide the liquid joins, how big the drops); `morph_chrome` a bright
+    # mirror finish over the colour or the skin, in any field mode (0: none, as before)
+    _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0),
+    # anchors (appended 2026-12-15; stage.anchors): 1 lines the next model's three anchors (two eyes and a mouth) up with
+    # this one's during a change, when both models have them; 0 never (each model in its own pose, as before)
+    _p("morph_anchor", 0, 1, 1, kind="int")))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 
@@ -332,5 +466,6 @@ def meta():
                 generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
                                     presets=list(GEN_PRESETS.get(k, ())))
                             for k, v in GENERATORS.items()},
-                model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"])),
+                model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"]),
+                           presets=list(GEN_PRESETS.get(MODEL_BANK, ()))),
                 effect_targets=["comp", "layer/<i>", "clip/<deck>/<layer>/<column>"])

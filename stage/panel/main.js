@@ -1,4 +1,6 @@
 // Wires the modules together: panels, toasts, the connection banner and the keyboard.
+import { anchorsOpen } from './anchors.js';
+import { themeOpen } from './theme.js';
 import { h, btn } from './ui.js';
 import { runBinders, isTyping, popoverOpen, closePopover } from './ui.js';
 import { cmd } from './api.js';
@@ -28,15 +30,17 @@ import { initPlayback } from './clip_opts.js';
 import { initLayerOpts, autopilotButton } from './layer_opts.js';
 import { showpilotButton } from './showpilot.js';
 import { copilotButton, copilotKey } from './copilot.js';
+import { flyKey, flyPopOpen } from './fly.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
+import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);
-const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen();
+const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen() || themeOpen();
 const modalOpen = () => sheetOpen() || popoverOpen();
 
 // Detect phone mode before starting monitors, thumbs, or telemetry so phone sessions stay low-overhead from frame 1.
@@ -128,6 +132,9 @@ document.addEventListener('keydown', (e) => {
   if (isTyping(e) && !(onSelect && !e.ctrlKey && (e.key === ' ' || blackoutKey(e)))) return;
   const k = e.key;
   if (mappingKey(e, modalOpen())) { e.preventDefault(); return; }       // the Mapping view's arrow keys repeat when held, and its Ctrl+Z is its own
+  // FLY (fly.js): V switches it; while it is on W A S D Q E, the arrows, J L K I, Z, C, Space and R fly (held keys are its own business)
+  // Behind another menu the letters and arrows are the menu's own; Space and R keep their FLY meaning (see flyKey).
+  if (!dialogOpen() && !sheetOpen() && flyKey(e, popoverOpen() && !flyPopOpen())) { e.preventDefault(); const a = document.activeElement; if (a && a.tagName === 'BUTTON') a.blur(); return; }
   if (e.repeat) { if (k === ' ' && !sheetOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
   if (dialogOpen()) return;                           // a dialog's own buttons and keys
   if (modalOpen()) {                                  // behind a Sound sheet or a menu only Escape works; the rest is the dialog's own

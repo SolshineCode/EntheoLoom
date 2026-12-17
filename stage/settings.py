@@ -11,6 +11,8 @@
     senses         {voice, lyrics, room, pose}   which optional senses run (stage.senses; lyrics and pose are off
                                               unless switched on)
     osc            {in_enabled, in_host, in_port, out_enabled, out_host, out_port, out_rate}   (stage.osc)
+    session_log    true | false | null        the session log (stage.obs); null = on. Only the human's switch sets it
+    session_thumbs true | false | null        small pictures of the output in the session log; null = off
 
 Reading is tolerant: a missing file gives the defaults, an unreadable or odd file gives the defaults and is kept
 beside the original as `settings.json.bad` (so a bad hand edit is never lost), and one bad value drops only that key.
@@ -120,7 +122,17 @@ def _lean(v):
     return clean_setting(v)
 
 
-CLEAN = dict(senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
+def _switch(name):
+    def check(v):
+        if v is None:
+            return None
+        if not isinstance(v, bool):
+            raise ValueError(f"{name} must be true or false")
+        return v
+    return check
+
+
+CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
              outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
 
 

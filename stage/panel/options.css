@@ -136,6 +136,11 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .skinrow { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 4px; }
 .skinrow.over { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .skinrow .skinname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.scenerow, .morphrow { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 4px; margin-top: 4px; flex-wrap: wrap; }
+.scenerow.over, .morphrow.over { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.scenerow .scenechips, .morphrow .scenechips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.scenerow .scenechip, .morphrow .scenechip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; border: 1px solid var(--line2); border-radius: 3px; }
+.scenerow .scenechip b, .morphrow .scenechip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
 /* the depth selection's note (depth_note.js) */
 .depthnote { margin: 2px 0 0; font-size: 12px; color: var(--dim); }
 .depthnote.warn { color: var(--orange); }
@@ -187,3 +192,46 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .gen-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .gen-presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .gen-presets .btn { padding: 2px 8px; font-size: 11px; }
+/* FLY: fly the playing 3D model by hand (fly.js) */
+.btn.flybtn { position: absolute; right: 4px; bottom: 4px; z-index: 3; min-height: 0; height: 26px; padding: 0 8px; font-size: 10.5px; font-weight: 800; background: rgba(12, 12, 16, .78); white-space: pre; }
+.btn.flybtn.on { background: var(--orange); border-color: var(--orange); color: #1a1205; }
+.fly-pads { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: stretch; }
+.fly-pad { position: relative; aspect-ratio: 1; min-height: 96px; border: 1px solid var(--line, #444); border-radius: 10px; background: rgba(255, 255, 255, 0.04); touch-action: none; user-select: none; cursor: grab; }
+.fly-pad:focus-visible { outline: 2px solid var(--orange); }
+.fly-padname { position: absolute; left: 6px; top: 4px; font-size: 10px; font-weight: 800; opacity: 0.7; pointer-events: none; }
+.fly-knob { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: var(--orange); pointer-events: none; }
+.fly-updown { display: grid; gap: 8px; }
+.fly-updown .btn { min-width: 56px; height: 100%; touch-action: none; }
+.fly-keys { margin: 0; font-size: 11px; }
+
+/* The Anchors sheet (anchors.js): the model's picture to click in, and the three points */
+.anchor-sheet { width: min(900px, 100%); }
+.anchor-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.anchor-view { flex: 0 1 420px; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.anchor-frame { position: relative; width: 100%; aspect-ratio: 1; background: #111; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.anchor-img { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
+.anchor-dots { position: absolute; inset: 0; pointer-events: none; }
+.anchor-dot { position: absolute; transform: translate(-50%, -50%); min-width: 18px; height: 18px; border-radius: 9px; border: 2px solid #ff4040; color: #7dff8c; font-size: 11px; line-height: 14px; text-align: center; background: rgba(0, 0, 0, .45); }
+.anchor-sides, .anchor-kinds, .anchor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.anchor-side { flex: 1 1 300px; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.anchor-side p { margin: 0; }
+.anchor-row { text-align: left; min-height: 36px; }
+.anchor-status { font-weight: 600; }
+
+/* Theme show sheet (theme.js) */
+.theme-sheet { width: min(980px, 100%); }
+.theme-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.theme-brief, .theme-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.theme-name { flex: 1 1 220px; min-width: 160px; }
+.theme-music { flex: 1 1 240px; min-width: 160px; }
+.theme-secs { width: 84px; }
+.theme-status { font-weight: 600; margin: 0; }
+.theme-notes { margin: 0; }
+.theme-h { margin: 6px 0 0; font-size: 13px; }
+.theme-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.theme-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.theme-row.on { border-color: var(--accent, #f0a030); }
+.theme-n { width: 1.4em; text-align: right; font-weight: 600; }
+.theme-title { flex: 1 1 180px; min-width: 120px; }
+.theme-items { flex: 2 1 220px; min-width: 120px; }
+.theme-pick { flex: 1 1 150px; min-width: 110px; max-width: 240px; }

@@ -1,0 +1,24 @@
+== anchors off
+waited 0s
+   1.9s fps 61.0 -> orangutan_skull (mercury3d, 8 beats)
+   8.1s fps 59.3 -> hayes (smoke3d, 8 beats)
+  14.2s fps 60.7 -> gibbon_skull (morph3d, 8 beats)
+  20.4s fps 62.4 -> jaguar_face (flat3d, 8 beats)
+  26.6s fps 61.0 -> owl_face (mercury3d, 8 beats)
+  32.8s fps 61.2 -> lincoln (morph3d, 8 beats)
+  40.3s fps 62.3 stop
+saved: saved stage_20261215_005530.mp4 (41 s, 43 MB) dropped 0
+problems:
+0
+== anchors on
+waited 0s
+   1.9s fps 60.0 -> orangutan_skull (mercury3d, 8 beats)
+   8.0s fps 60.6 -> hayes (smoke3d, 8 beats)
+  14.2s fps 62.6 -> gibbon_skull (morph3d, 8 beats)
+  20.3s fps 62.4 -> jaguar_face (flat3d, 8 beats)
+  26.5s fps 59.7 -> owl_face (mercury3d, 8 beats)
+  32.7s fps 60.3 -> lincoln (morph3d, 8 beats)
+  40.2s fps 62.2 stop
+saved: saved stage_20261215_010332.mp4 (41 s, 43 MB) dropped 0
+problems:
+0

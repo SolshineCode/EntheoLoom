@@ -1,0 +1,6 @@
+# entheoloom: object budget=200000
+# Six copies of the Smithsonian "Abraham Lincoln" face-mask scan (National Portrait Gallery, CC0) in a ring, every
+# face turned the same way (radial about the viewing axis keeps them facing front), around a glowing ring.
+# Needs the scan: python -m shape_forge.smithsonian fetch 3d_package:2b4a081a-9ea1-4b0c-b1c3-6f5389da3244 --name lincoln
+faces = load("scans/lincoln.glb", yup=true) | remesh(voxel_size=4) | move(150, 0, 0) | radial(6, r=0, axis=y) | mat("gold", color=(0.85, 0.62, 0.25), metallic=0.8, roughness=0.35)
+core = torus(60, 6) | rot(90, 0, 0) | move(0, -40, 0) | mat("core", color=(0.7, 0.4, 1.0), emissive=(0.6, 0.3, 1.0), emissive_strength=4.0)

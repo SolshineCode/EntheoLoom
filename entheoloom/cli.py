@@ -339,6 +339,13 @@ def clip_row(slug, data):
                 tags=list(data.get("tags") or []))
 
 
+def cmd_model(argv):
+    """Fetch the co-pilot's local model through Ollama (or check it with --check)."""
+    from . import model_setup as _ms
+    from stage import localmodel as _lm
+    return _ms.setup(model=play_option(argv, "--model", _lm.DEFAULT_MODEL), check="--check" in argv, force="--force" in argv)
+
+
 def cmd_starter(argv):
     """Download the starter clips into the library (or list them with --list)."""
     from . import starter as _st
@@ -749,6 +756,15 @@ COMMANDS = {
     "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library,
                        "  --set-origin SLUG made|owned|external [--credit TEXT]\n"
                        "      record where a clip came from (only made and owned clips go into public starter packs)"),
+    "model": Command("Play", "entheoloom model [--check] [--model NAME] [--force]", "Fetch the co-pilot's local model (optional, about 1.3 GB).",
+                     cmd_model,
+                     "A small model that runs on this computer and picks among the co-pilot's ideas (CO-PILOT > From: Local model).\n"
+                     "Optional: everything else works without it. Needs Ollama (https://ollama.com/download), which this command\n"
+                     "never installs. It says the model, its source (Hugging Face), size and licence, then runs `ollama pull`.\n"
+                     "Run again, it downloads nothing.\n"
+                     "  --check           say whether the model is here, download nothing\n"
+                     "  --model NAME      another Ollama model (then start with: entheoloom --local-model NAME)\n"
+                     "  --force           download even when disk or memory looks too small"),
     "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force]", "Download the free starter loops into the library.",
                        cmd_starter,
                        "About 1 GB of ready-made loops (Loop Studio looks, show recordings and video loops), CC BY-SA 4.0.\n"

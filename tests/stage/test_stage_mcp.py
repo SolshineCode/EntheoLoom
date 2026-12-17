@@ -776,3 +776,185 @@ def test_preview_only_cannot_randomize_or_preset_a_generator_that_is_not_playing
         out = tool_err(hub, "stage_command", {"commands": [c]})
         assert "PREVIEW-only" in out and "not playing" in out, (c, out)
         assert not cmds(mock, c["cmd"]), c
+
+
+# ------------------------------------------------------------------------------------------------ a calibrated real object
+def test_objcal_needs_the_mapping_grant_and_surf_is_never_allowed(mocks):
+    url, mock = mocks[0]
+    begin = {"cmd": "objcal", "op": "begin", "model": "model:lattice"}
+    for hub in (make_hub(mocks), make_hub(mocks, live=("main",), safety=("main",))):
+        out = tool_err(hub, "stage_command", {"commands": [begin], "target": "live"})
+        assert "mapping" in out and "operator" in out, out
+    assert not cmds(mock, "objcal") and mock.mapping.objcal.session is None
+    hub = make_hub(mocks)                                            # the mapping grant alone: no live grant is needed
+    hub.stages["main"].allow_mapping = True
+    res = call(hub, "stage_command", {"commands": [begin, {"cmd": "objcal", "op": "point_add", "p": [0.1, 0.2, 0.3], "junk": 1}]})
+    assert not err(res), text_of(res)
+    assert wait_for(lambda: mock.mapping.objcal.session is not None and len(mock.mapping.objcal.session.points) == 1)
+    sent = cmds(mock, "objcal")
+    assert sent[0] == begin and "junk" not in sent[1] and "adjust" not in sent[1]
+    assert "op" in tool_err(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "banana"}]})
+    assert "model" in tool_err(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "begin", "model": "../x"}]})
+    assert not err(call(hub, "stage_command", {"commands": [{"cmd": "objcal", "op": "cancel"}]}))
+    assert wait_for(lambda: mock.mapping.objcal.session is None)
+    hub = make_hub(mocks, live=("main",), safety=("main",))          # every grant there is: mapping surfaces stay the human's
+    hub.stages["main"].allow_mapping = hub.stages["main"].allow_camera = True
+    out = tool_err(hub, "stage_command", {"commands": [{"cmd": "surf", "op": "add"}], "target": "live"})
+    assert "surf" in out and not cmds(mock, "surf")
+    assert "mapping" in text_of(call(hub, "stage_list"))
+    assert "mapping" not in text_of(call(make_hub(mocks), "stage_list")).split("fleet")[0]
+
+
+def test_objcal_is_rate_limited_as_any_command(mocks):
+    hub = make_hub(mocks, per_minute=3)
+    hub.stages["main"].allow_mapping = True
+    sel = {"cmd": "objcal", "op": "lens_clear"}
+    out = tool_err(hub, "stage_command", {"commands": [sel] * 4})
+    assert "rate limit" in out
+
+
+def test_the_mapping_flag_in_specs_config_and_options(tmp_path):
+    s = ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!mapping")
+    assert s.allow_mapping and not s.allow_live and s.public()["allow_mapping"] is True and "object calibration" in s.rights()
+    assert not ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!live!camera").allow_mapping
+    with pytest.raises(ValueError, match="!mapping"):
+        ms.parse_stage_spec("main=http://127.0.0.1:9999#abc!banana")
+    cfg = tmp_path / "stages.json"
+    cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", allow_mapping=True),
+                                           dict(name="b", url="http://127.0.0.1:2", token="t")])), encoding="utf-8")
+    hub, _ = ms.make_hub(["--config", str(cfg)], environ={})
+    assert hub.stages["a"].allow_mapping and not hub.stages["b"].allow_mapping
+    hub, _ = ms.make_hub(["--config", str(cfg), "--allow-mapping", "b"], environ={})
+    assert hub.stages["b"].allow_mapping
+    assert "mapping" in ms.GRANTS
+
+
+def test_the_projector_control_follows_the_next_rule_and_the_state_lists_calibrated_objects(mocks):
+    url, mock = mocks[0]
+    live = make_hub(mocks, live=("main",))
+    cell = dict(deck=0, layer=0, column=1)
+    assert not err(call(live, "stage_command", {"commands": [dict(cmd="slot_from_model", model="lattice", **cell)], "target": "live"}))
+    hub = make_hub(mocks)
+    out = tool_err(hub, "stage_set", {"path": "clip/0/0/1/gen/projector", "value": 1})
+    assert "not playing" in out and not [c for c in cmds(mock, "set") if "projector" in c["path"]]
+    assert not err(call(live, "stage_cue", {"column": 1, "layer": 0}))
+    assert not err(call(live, "stage_go", {"unit": "now"}))
+    assert wait_for(lambda: mock.live["transport"]["playing"].get("0", {}).get("cell") == [0, 1])
+    res = call(hub, "stage_set", {"path": "clip/0/0/1/gen/projector", "value": 1})
+    assert not err(res), text_of(res)
+    sent = [c for c in cmds(mock, "set") if "projector" in c["path"]][-1]
+    assert sent["adjust"] == "next"
+    assert "OBJECTS" not in text_of(call(hub, "stage_state", {"detail": True}))
+    st = mock.mapping                                           # the operator calibrates the lattice
+    st.object_command(dict(cmd="objcal", op="begin", model="model:lattice"))
+    for i, q in enumerate([[x, y, z] for x in (-0.5, 0.5) for y in (-0.4, 0.4) for z in (-0.3, 0.3)][:7]):
+        st.object_command(dict(cmd="objcal", op="point_add", p=q, x=640 + 900 * q[0] / (q[2] + 3), y=400 + 900 * q[1] / (q[2] + 3)))
+    assert wait_for(lambda: (mock.mapping.objcal.session is not None and mock.mapping.objcal.session.fit is not None), 5.0)
+    st.object_command(dict(cmd="objcal", op="accept"))
+    assert wait_for(lambda: "OBJECTS" in text_of(call(hub, "stage_state", {"detail": True})), 5.0)
+    line = next(L for L in text_of(call(hub, "stage_state", {"detail": True})).splitlines() if L.startswith("OBJECTS"))
+    assert "model:lattice" in line and "px" in line
+
+
+def test_a_config_grants_only_on_a_real_true(tmp_path):
+    cfg = tmp_path / "stages.json"
+    grants = ("allow_live", "allow_safety", "allow_camera", "allow_mapping")
+    for junk in ("false", "true", "no", 1, 0, "0", [], {}, None, [True]):
+        cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", **{g: junk for g in grants})])), encoding="utf-8")
+        hub, _ = ms.make_hub(["--config", str(cfg)], environ={})
+        s = hub.stages["a"]
+        assert not any(getattr(s, g) for g in grants), junk
+        assert s.rights() == "preview only", junk
+    cfg.write_text(json.dumps(dict(stages=[dict(name="a", url="http://127.0.0.1:1", token="t", **{g: True for g in grants})])), encoding="utf-8")
+    s = ms.make_hub(["--config", str(cfg)], environ={})[0].stages["a"]
+    assert all(getattr(s, g) for g in grants)
+
+
+# ------------------------------------------------------------------------------------------------ hands-on flying (stage.humanfly)
+def test_state_says_whether_a_human_is_flying_by_hand(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    d = json.loads(text_of(call(hub, "stage_state", {"format": "json"})))
+    assert d["fly_by_hand"] == dict(on=False, mode="camera", human_has_controls=False, target=None, idle_s=8.0)
+    mock.submit(dict(cmd="humanfly", on=True, mode="model"))
+    assert wait_for(lambda: mock.live["humanfly"]["on"] is True)
+    text = text_of(call(hub, "stage_state"))
+    assert "fly by hand: on (model)" in text
+    assert json.loads(text_of(call(hub, "stage_state", {"format": "json"})))["fly_by_hand"]["mode"] == "model"
+
+
+def test_fly_tool_hands_back_always_and_flies_only_on_a_live_stage(mocks):
+    url, mock = mocks[0]
+    hub = make_hub(mocks)
+    res = call(hub, "stage_fly", {"action": "state"})
+    assert not err(res) and "fly by hand: off" in text_of(res)
+    for args in ({"action": "on"}, {"action": "move", "z": 1.0, "seconds": 2.0}, {"action": "mode", "mode": "model"}, {"action": "reset"}):
+        res = call(hub, "stage_fly", args)
+        assert err(res) and "PREVIEW-only" in text_of(res), args
+    assert not cmds(mock, "humanfly")
+    for action in ("off", "stop"):                                       # handing the keys back, or stopping: always allowed
+        assert not err(call(hub, "stage_fly", {"action": action})), action
+    assert cmds(mock, "humanfly") == [dict(cmd="humanfly", on=False), dict(cmd="humanfly", stop=True)]
+    hub = make_hub(mocks, live=("main",))
+    res = call(hub, "stage_fly", {"action": "move", "z": 1.0, "look_x": -0.5, "seconds": 3.0, "fast": True})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "humanfly")[-1] == dict(cmd="humanfly", on=True, axes=dict(x=0.0, y=0.0, z=1.0, lx=-0.5, ly=0.0), for_s=3.0, fast=True, slow=False)
+    assert not err(call(hub, "stage_fly", {"action": "mode", "mode": "model"}))
+    assert wait_for(lambda: mock.live["humanfly"]["mode"] == "model" and mock.live["humanfly"]["on"])
+    assert err(call(hub, "stage_fly", {"action": "move", "z": 3.0}))     # out of range: the tool says so
+    assert err(call(hub, "stage_fly", {"action": "mode"}))
+    assert not err(call(hub, "stage_fly", {"action": "idle", "idle_s": 20}))
+    assert wait_for(lambda: mock.live["humanfly"]["idle_s"] == 20)
+
+
+def test_humanfly_through_the_command_tool_follows_the_same_rule(mocks):
+    hub = make_hub(mocks)
+    main = hub.stages["main"]
+    assert hub.prepare(main, dict(cmd="humanfly", on=False, mode="model")) == dict(cmd="humanfly", on=False)
+    assert hub.prepare(main, dict(cmd="humanfly", stop=True)) == dict(cmd="humanfly", stop=True)
+    with pytest.raises(ms.StageError):
+        hub.prepare(main, dict(cmd="humanfly", on=True))
+    live = make_hub(mocks, live=("main",))
+    c = live.prepare(live.stages["main"], dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0))
+    assert c == dict(cmd="humanfly", on=True, axes=dict(x=1.0), for_s=2.0) and "adjust" not in c
+
+
+# ------------------------------------------------------------------ morph anchors (stage_anchors)
+def test_anchors_tool_reads_anywhere_and_writes_only_with_the_live_grant_and_never_over_a_hand_s_work(mocks):
+    url, mock = mocks[0]
+    face = dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65])
+    hub = make_hub(mocks)                                               # PREVIEW-only: reading is fine, writing is not
+    res = call(hub, "stage_anchors", {"action": "state"})
+    assert not err(res) and "- lattice: no anchors" in text_of(res) and "vision agent: none" in text_of(res)
+    assert "off for you" in text_of(res) and "--anchor-agent on" in text_of(res)      # the agent is opt-in: an AI's place uses the shape
+    for args in ({"action": "set", "model": "lattice", "points": face}, {"action": "clear", "model": "lattice"},
+                 {"action": "place", "model": "lattice"}, {"action": "find", "model": "lattice"}):
+        res = call(hub, "stage_anchors", args)
+        assert err(res) and "PREVIEW-only" in text_of(res), args        # anchors change how the model morphs on LIVE
+    assert cmds(mock, "anchors") == []
+    hub = make_hub(mocks, live=("main",))
+    assert not err(call(hub, "stage_anchors", {"action": "place", "model": "temple"}))
+    assert "temple: anchors by geometry, confidence 0.4" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    assert not err(call(hub, "stage_anchors", {"action": "clear", "model": "temple"}))
+    assert "temple: no anchors" in text_of(call(hub, "stage_anchors", {"action": "state", "model": "temple"}))
+    res = call(hub, "stage_anchors", {"action": "set", "model": "lattice", "points": face})
+    assert not err(res), text_of(res)
+    assert cmds(mock, "anchors")[-1] == dict(cmd="anchors", model="lattice", op="set", points=face)
+    one = text_of(call(hub, "stage_anchors", {"action": "state", "model": "lattice"}))
+    assert "eye_l [-0.25, 0.3, 0.6]" in one and "placed by hand" in one   # (the mock calls every set a hand's: as if the operator had)
+    # what a person placed by hand is not an agent's to change: nothing is sent
+    n = len(cmds(mock, "anchors"))
+    for args in ({"action": "set", "model": "lattice", "points": dict(face, mouth=[0.0, -0.3, 0.6])},
+                 {"action": "clear", "model": "lattice"}, {"action": "place", "model": "lattice"},
+                 {"action": "find", "model": "lattice"}):
+        res = call(hub, "stage_anchors", args)
+        assert err(res) and "placed by hand" in text_of(res) and "operator" in text_of(res), args
+    assert len(cmds(mock, "anchors")) == n
+    assert "lattice: anchors by hand" in text_of(call(hub, "stage_anchors", {"action": "state"}))
+    for bad in ({"action": "set", "model": "temple", "points": dict(a=[0, 0, 0], b=[0.3, 0, 0], c=[0.6, 0, 0])},
+                {"action": "set", "model": "temple"}, {"action": "place"}, {"action": "find", "model": "nope"},
+                {"action": "more"}):
+        assert err(call(hub, "stage_anchors", bad)), bad
+    assert "more" not in ms.ANCHOR_ACTIONS                              # allowing more agent placings is the operator's
+    assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
+    assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", op="more", confirm=True)]}))

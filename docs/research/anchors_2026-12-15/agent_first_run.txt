@@ -1,0 +1,41 @@
+lincoln 29 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.894, 'notes': ['2 calls; eyes mirror within 1 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [148, 152], "2": [238, 152], "3": [194, 250]}}}
+    {"step": "check", "answer": {"ok": true}}
+hayes 41 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.883, 'notes': ['2 calls; eyes mirror within 2 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [157, 105], "2": [203, 105], "3": [180, 150]}}}
+    {"step": "check", "answer": {"ok": true}}
+orangutan_skull 41 s 2 calls {'method': 'geometry', 'date': '2026-12-15', 'confidence': 0.4, 'notes': ['the agent could not place them', 'found from the shape alone: check them by eye', 'mirror plane score 0.95', 'hollow strength 0.379 (the other side 0.000)']}
+    {"step": "find", "answer": {"panel": "E", "points": {"1": [537, 607], "2": [609, 607], "3": [575, 733]}}}
+    {"step": "find", "note": "a point is not on the model in that panel"}
+    {"step": "find", "answer": {"panel": "E", "points": {"1": [538, 603], "2": [609, 603], "3": [575, 735]}}}
+    {"step": "find", "note": "a point is not on the model in that panel"}
+gibbon_skull 75 s 4 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.799, 'notes': ['4 calls; eyes mirror within 0 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [138, 160], "2": [240, 160], "3": [190, 245]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [186, 340], "2": [328, 340]}, "quarter": {"1": [688, 345], "2": [792, 345]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [195, 360], "2": [322, 365]}, "quarter": {"1": [732, 360], "2": [820, 370]}}}
+    {"step": "check", "answer": {"ok": true}}
+shrub_ox_skull 47 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.828, 'notes': ['2 calls; eyes mirror within 8 %']}
+    {"step": "find", "answer": {"panel": "B", "points": {"1": [553, 142], "2": [553, 243], "3": [648, 190]}}}
+    {"step": "check", "answer": {"ok": true}}
+jaguar_face 25 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.818, 'notes': ['2 calls; eyes mirror within 9 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [144, 180], "2": [243, 180], "3": [190, 266]}}}
+    {"step": "check", "answer": {"ok": true}}
+owl_face 72 s 4 calls {'method': 'none', 'date': '2026-12-15', 'notes': ['the eyes do not mirror each other about the mouth', 'the mouth is implausibly near or far from the eyes', 'the shape-only finder: no pair of mirrored hollows over a wide one was found: place the anchors by hand']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [133, 200], "2": [244, 200], "3": [191, 230]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [182, 344], "2": [327, 350], "3": [249, 378]}, "quarter": {"1": [684, 343], "2": [790, 350], "3": [729, 383]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [150, 243], "2": [376, 245]}, "quarter": {"1": [768, 245]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"1": [180, 332], "2": [333, 332]}, "quarter": {"1": [668, 328], "2": [772, 335]}}}
+serpent_head 57 s 4 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.379, 'notes': ['the agent did not confirm these: check them by eye', '4 calls; eyes mirror within 16 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [141, 82], "2": [243, 82], "3": [190, 158]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [256, 168]}, "quarter": {"3": [765, 160]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [232, 205]}, "quarter": {"3": [745, 208]}}}
+    {"step": "check", "answer": {"ok": false, "front": {"3": [243, 162]}, "quarter": {"3": [765, 165]}}}
+gwaneum 39 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.881, 'notes': ['2 calls; eyes mirror within 2 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [224, 114], "2": [242, 114], "3": [233, 134]}}}
+    {"step": "check", "answer": {"ok": true}}
+winged_guardian 36 s 2 calls {'method': 'agent', 'date': '2026-12-15', 'agent': 'claude -p', 'confidence': 0.895, 'notes': ['2 calls; eyes mirror within 1 %']}
+    {"step": "find", "answer": {"panel": "A", "points": {"1": [186, 68], "2": [224, 68], "3": [205, 105]}}}
+    {"step": "check", "answer": {"ok": true}}
+cosmic_buddha 16 s 1 calls {'method': 'none', 'date': '2026-12-15', 'notes': ['the shape-only finder: no pair of mirrored hollows over a wide one was found: place the anchors by hand']}
+    {"step": "find", "answer": {"panel": null}}
+    {"step": "find", "note": "the agent sees no face"}

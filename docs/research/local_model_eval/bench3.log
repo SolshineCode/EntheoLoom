@@ -1,0 +1,25 @@
+short manual 975 chars; full manual 32982 chars
+LFM3-1.7B-GGUF:Q4_K_M            picked right 27/30 of 23 moves  median 8.0s
+LFM3-1.7B-GGUF:Q4_K_M, short       done 1/10  all-valid 1/10  parsed 10/10  median 17.2s  12 tok/s
+      Bring the 3D model's layer d: [{"command": {"cmd": "set", "path": "layer/L/opacity", "value": 0.5}, "reason": "'layer/L/opacity' is not a va
+      Put a kaleidoscope effect on: [{"command": {"cmd": "layer_set", "layer": 0, "blend": "alpha|add|screen|multiply"}, "reason": "unknown blend"
+      Fly the camera close over th: [{"command": {"cmd": "layer_set", "layer": "L", "blend": "close"}, "reason": "layer must be a whole number fro
+      Make the 3D model pulse in s: [{"command": {"cmd": "layer_set", "layer": "L", "blend": "alpha|add|screen|multiply"}, "reason": "layer must b
+LFM3-VL-2B-GGUF:Q4_K_M: answered 17/17  brightness 9/17  subject 12/14  median 7.4s  threads 4
+    t135: said too_dark, is good
+    t30: said too_dark, is good
+    t5: said too_dark, is good
+    t62: said too_dark, is good
+    t75: said too_bright, is good
+    t90: said too_bright, is good
+    white: said good, is too_bright
+    whole: said too_dark, is good
+short manual 975 chars; full manual 32982 chars
+LFM3-VL-2B-GGUF:Q4_K_M           picked right 30/30 of 23 moves  median 6.7s
+runner GB 1.58 priority BelowNormal
+7 MiB
+LFM3-1.7B-GGUF:Q4_K_M, full        done 0/10  all-valid 1/10  parsed 5/10  median 63.2s  5 tok/s
+      Bring the 3D model's laye: HTTPError HTTP Error 500: Internal Server Error
+      Put a kaleidoscope effect: HTTPError HTTP Error 500: Internal Server Error
+      Fly the camera close over: HTTPError HTTP Error 500: Internal Server Error
+      Make the 3D model pulse in s: [{"command": {"cmd": "fx_add", "target": "layer/1/fx/0/size", "type": "pulse"}, "reason": "target must be laye

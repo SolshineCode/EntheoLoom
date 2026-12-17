@@ -83,6 +83,10 @@ _WIN = sys.platform == "win32"
 _FLAGS = (0x08000000 | 0x00004000) if _WIN else 0      # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
 
 
+TAKE_MAX_S = 3600                    # the longest take of a fixed length (`rec start` with seconds)
+CREDIT_LINES_MAX, CREDIT_LINE_MAX = 60, 240
+
+
 # ----------------------------------------------------------------------------- command validation (server thread)
 def validate_cmd(c):
     """Normalized copy of a {"cmd": "rec"} command; ValueError if malformed."""
@@ -92,6 +96,17 @@ def validate_cmd(c):
     if op not in OPS:
         raise ValueError("unknown rec op")
     out = {"cmd": "rec", "type": "rec", "op": op}
+    if op == "start":
+        if "seconds" in c:                                   # a take of a fixed length: it stops by itself
+            v = c["seconds"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 < v <= TAKE_MAX_S:
+                raise ValueError(f"bad seconds (a take of a fixed length lasts up to {TAKE_MAX_S} s)")
+            out["seconds"] = float(v)
+        if "credits" in c:                                   # credit lines, written beside the file as <name>.credits.txt
+            v = c["credits"]
+            if not isinstance(v, (list, tuple)) or len(v) > CREDIT_LINES_MAX:
+                raise ValueError("bad credits (a list of text lines)")
+            out["credits"] = [" ".join(x.split())[:CREDIT_LINE_MAX] for x in v if isinstance(x, str) and x.strip()]
     if op != "set":
         return out
     for key, allowed in (("source", SOURCES), ("res", RES_CHOICES), ("audio", AUDIO_MODES), ("quality", QUALITIES)):
@@ -1494,7 +1509,7 @@ class Recorder:
             self._toggle_t = now
             self.stop() if self.active else self.start()
         elif op == "start":
-            self.start()
+            self.start(c.get("seconds"), credits=c.get("credits"))
         elif op == "stop":
             self.stop()
         elif op == "save_replay":
@@ -1529,7 +1544,18 @@ class Recorder:
         free = self._free()
         return free is None or free >= STOP_FREE
 
-    def start(self, seconds=None):
+    def ready(self):
+        """"" when a take can start now, else why not (one is running; the drive is nearly full). For a caller that
+        must know before it starts something else with the take (a themed recording starts a show)."""
+        if self.active:
+            return "a recording is already running: stop it first"
+        if not self._disk_ok():
+            return "less than 500 MB free on the recordings drive"
+        return ""
+
+    def start(self, seconds=None, credits=None):
+        """`seconds`: the take stops by itself after this long. `credits`: text lines written beside the file as
+        <name>.credits.txt (what is shown and its licences; stage.themeshow.credits), so they travel with the video."""
         if self.active:
             return
         if not self._disk_ok():
@@ -1539,6 +1565,8 @@ class Recorder:
         s = Session(self, self.settings, "file")
         self.rec = s
         self.auto_stop_at = None if not seconds else ("pending", float(seconds))
+        if credits:
+            self._bg(self._write_credits, s.name, list(credits)) if self.start_async else self._write_credits(s.name, list(credits))
         if self.start_async:
             self._bg(self._start_session, s)
         else:
@@ -1556,6 +1584,12 @@ class Recorder:
                             f"and dropped frames; DRAFT quality / 30 fps help", "warn")
             else:
                 self.notice(f"recording {s.name} ({s.source}, {s.fps} fps, {s.s['res']}, {s.encoder}{extra})", "info")
+
+    def _write_credits(self, name, lines):
+        try:
+            (self.dir / (Path(name).stem + ".credits.txt")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except Exception as ex:
+            self._log(f"[rec] credits: {ex}")
 
     def _start_replay(self):
         if not self._disk_ok():
@@ -1741,6 +1775,16 @@ class Recorder:
                 self._warned = True
                 self.notice(f"low disk space: {free / 2 ** 30:.1f} GB free (recording stops at 0.5 GB + the "
                             f"size of the recording)", "warn")
+
+    def timing(self):
+        """For the session log (stage.obs): while a take is being written, {file, ago, fps, source}; `ago` is how many
+        seconds ago the video's time 0 was (frame k of the file shows the output at time 0 + k / fps, so an event that
+        happened `x` seconds after time 0 is at `x` seconds into the video). None before the encoder is open and after
+        the take stops. Render thread; a few attribute reads."""
+        s = self.rec
+        if s is None or not s.ready or s.stopping or s.failed or s.t0 is None:
+            return None
+        return dict(file=s.name, ago=self.clock() - s.t0, fps=s.fps, source=s.source)
 
     def auto_pending(self):
         """Headless --record-seconds: True until the timed recording has stopped and been written."""

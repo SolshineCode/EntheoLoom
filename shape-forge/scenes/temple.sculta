@@ -1,0 +1,5 @@
+# entheoloom: object
+# A stepped temple with a glowing shrine on top, seen from outside.
+base = box(6, 6, 1) | align(z, min, 0) | add(box(4.6, 4.6, 1) | align(z, min, 1)) | add(box(3.2, 3.2, 1) | align(z, min, 2)) | mat("temple_stone", color=(0.7, 0.6, 0.45))
+stairs = box(1.2, 1.6, 0.5) | align(z, min, 0) | move(0, -3.4, 0) | add(box(1.2, 1.0, 1.5) | align(z, min, 0) | move(0, -2.9, 0)) | mat("stairs", color=(0.6, 0.5, 0.38))
+shrine = box(1.6, 1.6, 1.4) | align(z, min, 3) | cut(box(0.8, 2, 0.9) | align(z, min, 3)) | mat("shrine", color=(1.0, 0.8, 0.3), emissive=(0.8, 0.5, 0.1))

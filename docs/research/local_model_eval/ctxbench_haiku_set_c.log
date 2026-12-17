@@ -1,0 +1,14 @@
+set c
+
+haiku compact: right 1/8, parsed 8, nothing rejected 8, median 3.8 s, prompt 4527 chars
+   - Add another layer on top. :: [] rej=[] 
+   - Rename layer 1 to Statue. :: [] rej=[] 
+   - Undo that last change. :: [] rej=[] 
+   - Put a starfield generator in layer :: [] rej=[] 
+   - Make layer 0 fade over 4 beats whe :: [] rej=[] 
+   - Mute the rings layer without stopp :: [{"cmd": "set", "path": "layer/3/opacity", "value": 0.0}] rej=[] 
+   - Give the kene loop a slow spin mot :: [{"cmd": "driver_add", "path": "layer/0/opacity", "spec": {"kind": "lfo", "mode": "range", "amount": 0.5, "dep rej=[] 
+
+haiku full manual: right 6/8, parsed 8, nothing rejected 8, median 3.4 s, prompt 34315 chars
+   - Rename layer 1 to Statue. :: [{"cmd": "layer_set", "layer": 0, "name": "Statue"}] rej=[] 
+   - Put a starfield generator in layer :: [{"cmd": "slot_from_generator", "deck": 0, "layer": 1, "column": 2, "generator": "starfield"}] rej=[]

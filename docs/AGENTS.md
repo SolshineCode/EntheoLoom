@@ -9,7 +9,7 @@ the same checks as the built-in assistant, plus the limits described below.
 
 ## What the limits cover, and what they do not
 
-The limits on this page (preview only, `!live`, `!safety`, `!camera`, the allowlist, the rate limit) are enforced
+The limits on this page (preview only, `!live`, `!safety`, `!camera`, `!mapping`, the allowlist, the rate limit) are enforced
 inside the MCP server. They bind the tools that go through the MCP server, and nothing else.
 
 The MCP server holds the panel token. Stage itself cannot tell an agent from you: whoever has that token has the
@@ -43,13 +43,13 @@ Options:
 - `--stage NAME=URL#TOKEN` (repeatable), `--fleet NAME=a,b` (repeatable), `--config FILE`;
 - `--local` with `--token=TOKEN` (write it with the `=`: a token can begin with `-`) and, if Stage was started with
   its own state folder, `--state FOLDER`. `--local` finds a Stage started with `entheoloom play`;
-- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`;
+- `--allow-live NAME|all`, `--allow-safety NAME|all`, `--allow-camera NAME|all`, `--allow-mapping NAME|all`;
 - `--per-minute N` (commands per minute per stage, default 120);
 - `--http PORT`, `--http-token=TOKEN`, `--host ADDRESS`, `--allow-remote`, `--allow-host NAME` (see "Over HTTP").
 
 Environment instead of arguments: `ENTHEOLOOM_STAGES="a=URL#T;b=URL#T"`, `ENTHEOLOOM_MCP_CONFIG`,
 `ENTHEOLOOM_TOKEN` (for `--local`), `ENTHEOLOOM_MCP_TOKEN` (for `--http`). A grant can also ride on the spec:
-`main=http://...#TOKEN!live!safety!camera`.
+`main=http://...#TOKEN!live!safety!camera!mapping`.
 
 A config file:
 
@@ -57,7 +57,7 @@ A config file:
 {
   "stages": [
     {"name": "main", "url": "http://10.0.0.10:8770", "token": "...", "allow_live": false, "allow_safety": false,
-     "allow_camera": false, "per_minute": 120},
+     "allow_camera": false, "allow_mapping": false, "per_minute": 120},
     {"name": "left", "url": "http://10.0.0.11:8770", "token": "..."},
     {"name": "right", "url": "http://10.0.0.12:8770", "token": "..."}
   ],
@@ -99,6 +99,29 @@ Keep the token out of shared config files where you can: pass it through the cli
 - The Host and Origin of each request are checked. With `--allow-remote` the server accepts the bind address and
   this computer's name; add other names clients use with `--allow-host NAME`. Web pages on other sites are refused.
 
+## What Stage writes down about agents
+
+Stage keeps a session log on the computer that runs it (`stage_state/sessions/`, one JSON object per line; see
+"The session log" in [WALKTHROUGH.md](WALKTHROUGH.md)). For agents it holds:
+
+- every command that reached the stage through the MCP server, labelled `"actor": {"kind": "mcp", ...}` with the
+  tool that was used, the stage's name, this server's name and version, and the name and version the MCP client gave
+  when it connected (`null` if it gave none);
+- whether the engine applied the command or refused it, and why;
+- the commands the MCP server refused by itself (PREVIEW-only stage, the allowlist, no safety or camera grant, the
+  rate limit), as `"kind": "refused"` lines with the reason;
+- what the show looked like around it: what played on each layer, key values, sound levels, the tempo and the bar.
+
+The labels are what each sender says about itself. Stage cannot prove them: an agent that found the panel token and
+calls the panel directly, without saying it is an agent, is logged as `unknown`, never as the human.
+
+No tool reads, switches or deletes the log. The switch is in the panel (Setup, Session log) and on the command line,
+and the panel's routes for it refuse any request that says it comes from an agent. This holds for the tools, in the
+same way as the other limits on this page: an agent with a shell on the same computer can reach the files.
+
+`tools/showlog.py summary` counts what each agent did; `tools/showlog.py export --actors mcp` writes its actions with
+the state before each one.
+
 ## The tools
 
 Layers, columns and decks count from 0 (the panel shows them from 1). Every result is short text with a
@@ -116,6 +139,9 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_command` | allowlisted commands (effects, drivers, clips, looks); NEXT by default | live for live-only commands and for clips that are not playing (filling an empty cell is allowed); camera for camera sources |
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
+| `stage_theme` | a show on a stated theme ("Human Evolution"): plan a storyboard of chapters from what the library and the 3D models hold, read it, submit your own, start it (the Full show plays the chapters in order), steer it (skip, back, hold, release, reorder, stop), or record it as a video of a fixed length with a credits file | `state`, `plan` and `set` change nothing that is shown and need no flag; everything else needs live |
+| `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
+| `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | live for everything but `state` (anchors change how the model morphs on LIVE); never over anchors a person placed by hand; the vision agent is off for AIs by default, and all placings with it are limited to 15 per run |
 | `stage_safety` | blackout and freeze | safety |
 | `stage_broadcast` | the same cue, GO, value, look or commands to several stages or fleets, with a delay between stages and a spread of values | each stage's own rules |
 
@@ -128,6 +154,245 @@ What an agent can read: the show (names of layers, decks and clips, tags, contro
 levels, whether a voice is heard and, while a camera plays, the room's movement numbers. Lyric lines heard by the
 Lyrics sense are in `stage_state` with `detail` only if you switched on **Share lyrics with AI** in Setup, under Senses (the
 setting `share_lyrics`); it is off by default. `stage_look` returns pictures of the output and the preview.
+
+## Flying round 3D models
+
+A 3D model cell is played with ordinary controls, so an agent sets them with `stage_set` (or drives them) like any
+other: `clip/<deck>/<layer>/<column>/gen/<name>`. `stage_controls` lists them all. For flying:
+
+| Control | Range | What it does |
+|---|---|---|
+| `close` | 0..1 | brings the camera down from its usual place to just above the surface |
+| `aim_x`, `aim_y` | -1..1 | the spot it flies to and looks at |
+| `graze` | 0..1 | looks along the surface instead of straight down |
+| `orbit` | -1..1 | carries the camera round the aimed spot |
+| `glide` | 0..1 | how long the camera takes to follow (1 is about three seconds) |
+| `cruise` | -4..4 | flies on by itself |
+
+A model keeps whatever heading its spin had reached when **speed** is set to 0, so it may face sideways. To start
+from the front, set speed 0 before the clip is first launched; **turn** then sets the heading.
+
+Set **glide** to about 0.3 before moving anything, so that each new value is a smooth flight. Then change `aim_x`,
+`aim_y` and `close` a phrase at a time. To bring the model home set `close`, `aim_x`, `aim_y`, `graze`, `orbit` and
+`cruise` to 0.
+
+### Inside a fly-through
+
+With `fly` on the camera is inside the model (a tunnel, a cave, a street) and these steer it:
+
+| Control | Range | What it does |
+|---|---|---|
+| `fly_speed` | -8..8 | segments per 4 beats; 0 stops |
+| `lane_x`, `lane_y` | -1..1 | the camera across the clear corridor (camera right and up) |
+| `look_x`, `look_y` | -1..1 | turns the view, 60 degrees at 1 |
+| `roll` | -1..1 | banks, half a turn at 1 |
+| `fly_glide` | 0..1 | how long the camera takes to follow all of these (0 at once, 1 about three seconds) |
+| `reach` | 1..4 | how far lane +-1 goes: past 1 the camera leaves the corridor, into side chambers |
+| `along` | 0..1 | moves the camera that fraction of a segment further on (wraps) |
+
+Set `fly_glide` to 0.6 or more first: every later change is then a smooth move, and the camera banks into turns. To
+visit a detail: lower `fly_speed` (or set it to 0), turn `look_x` towards it, then move `lane_x` / `lane_y` with
+`reach` above 1 to go to it; set them back to return. The camera stops just short of walls and gives way to what
+comes up as it flies, so a far lane is safe; look (`stage_look`) to see where it ended up. Where the camera is in the segment (0..1) is in `stage_state` (the line "flying through ...", or `flying[].at` in
+the json format; refreshed twice a second); a scene's source in `shape-forge/scenes/` says where its details are. With `fly_speed`
+0, `along` alone places the camera: step it by less than 0.5 at a time (it goes the short way round).
+
+The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
+then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
+
+## When a human flies by hand
+
+The operator can fly the playing 3D model with the keyboard or the panel's pads (the **FLY** button, key V): the
+camera, or the model itself. An agent has to know, because two hands on one camera fight.
+
+- **Read it.** `stage_state` has `fly_by_hand: {on, mode, human_has_controls, target, idle_s}` and a line such as
+  `fly by hand: on (camera); a hand has the controls of model:lincoln ...`. `stage_fly` with `action: "state"` gives
+  the same line alone.
+- **While `human_has_controls` is true, that model's camera and pose are the human's.** A `set` from an agent on its
+  `close`, `orbit`, `aim_x`, `aim_y`, `graze`, `lane_x`, `lane_y`, `look_x`, `look_y`, `along`, `turn`, `tilt`, `roll`
+  or `size` is refused by the Stage ("a human is flying this model by hand"). So are a `batch` that holds such a
+  `set`, a driver added to or changed on one of those controls, `slot_gen_preset` and `slot_randomize_gen` on that
+  cell, a NEXT edit of them, `look_apply` and `preset_apply` onto that cell, adding, changing or playing a timeline
+  lane on one of those controls (`tl_stop` is always allowed), and `undo` / `redo`. Undo and redo are refused for
+  every cell while the hand holds, not only that model's, because undo is one stack for the whole show; they work
+  again `idle_s` after the human's last move. Colour, look, effects and the other
+  layers are free. It ends `idle_s` seconds after the human's last move (8 unless they changed it).
+- **The Full show stands by by itself.** Its camera writes nothing while the hand holds, it does not replace that
+  model's clip, and it carries on from where the hand left the camera. You do not need to stop it.
+- **Flying it yourself.** On a live-allowed stage, `stage_fly` with `action: "move"` flies for `seconds` (0.1 to 30)
+  and comes to rest by itself: `z` forward / back, `x` left / right, `y` up / down, `look_x`, `look_y`, each -1..1,
+  with `fast` or `slow`. `mode` chooses the camera or the model. The motion has the same acceleration and damping as
+  the human's keys; send one move and let it finish, not a stream of small ones. `stop` and `off` are always allowed;
+  `reset` puts back what was flown. Your move also "holds the controls" (the flag does not say whose hand it is, and your own `set` on those controls is
+  refused until it clears): the Full show's camera waits `idle_s` after
+  it.
+- **Do not switch it on for the human.** `action: "on"` changes what their Space and R keys do (Stop and Put back
+  instead of GO and Resync). Do it only when they ask.
+- **In the session log** a `humanfly` line marks when a hand took the controls and when it let go (who, mode, model,
+  and where it left the controls).
+
+## Real objects: models that stand at the projector
+
+A 3D model can be calibrated to the real object it was made from, so its picture lands on the object itself
+([Mapping a 3D object](MAPPING_AN_OBJECT.md)). For an agent:
+
+| What | Allowed | How |
+|---|---|---|
+| See what is calibrated | always | `stage_state` with `detail`: the `OBJECTS` line lists each calibrated model with its fit, its error in pixels, and whether it is exact now |
+| Use it | as any clip edit (NEXT by default, live with the live grant) | `stage_set` on `clip/D/L/C/gen/projector` (0 or 1). On, the model is drawn from the projector's place and `speed`, `tilt`, `size`, the flight controls and the clip's own position do nothing |
+| Calibrate (`objcal`) | only with the mapping grant | `stage_command` with `{"cmd": "objcal", "op": ...}`: `begin` (model), `point_add` (p [x, y, z] in the model's space, optional x, y in projector pixels), `point_move`, `point_nudge`, `point_select`, `point_del`, `solve`, `accept`, `cancel`, `remove`, `lens_clear` |
+
+Why calibrating needs its own grant: its crosshairs show on the projector the moment a session begins, and `accept`
+rewrites the room's saved mapping. There is no NEXT for it. The built-in assistant never calibrates.
+
+An agent cannot see the real object unless it has a camera, so by hand it can only replay points a person gave it.
+As everywhere on this page, the grant binds the tools that go through the MCP server, not an agent that has a shell
+on the same computer.
+
+*Since 2026-12-14 the Full show does fly the camera* (the sentence above describes the versions before): with **Fly 3D
+models** on (it is, unless switched off) it makes slow moves on a playing model with `close`, `aim_x`, `aim_y`,
+`orbit`, `graze` and `glide`, one small step a beat, a new move every 8 bars. What this means for an agent:
+
+- Its sets are logged as `"actor": {"kind": "showpilot", "part": "flight"}`, and each move as a `flight` line with the
+  move, the reason and the targets.
+- A value an agent (or a human) sets on one of those controls is respected: the flight leaves that model alone for 16
+  bars and does not put its own value back. An agent's command also pauses the Full show, like any operator command.
+- The live packet has `flight: {on, flying, move, reason, holding}`. `holding` lists the layers whose model the Full
+  show will not replace yet (the first 32 bars a model plays); its scene changes use the other layers meanwhile.
+- `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
+  flight stops, the clip's own values come back.
+
+## Morphing 3D models into each other
+
+One 3D model can re-form into another (not a fade). Everything is an ordinary command, so `stage_command`,
+`stage_set` and `stage_cue` are enough, and the session log records each one with its actor.
+
+- **A transition.** The kinds `morph3d`, `melt3d`, `unfold3d` and `evert3d` work wherever a transition is taken:
+  `{"cmd": "go", "unit": "bar", "transition": {"kind": "evert3d", "beats": 4}}`, `launch_cell`, a layer
+  (`{"cmd": "layer_set", "layer": 2, "transition": {"kind": "morph3d", "beats": 4}}`) or a clip (`slot_opts`
+  `transition`). Both clips on the layer must be 3D models; otherwise it is a fade of the same length. `morph3d`
+  uses the incoming clip's `morph_mode`; the other three force their mode.
+- **A chain.** `{"cmd": "slot_morph", "deck": 0, "layer": 2, "column": 0, "models": ["lincoln", "cosmic_buddha"]}`
+  gives a model cell up to 4 more models to travel through (`[]` or null takes them off). It is a cell command, like
+  `slot_scene`: allowed in preview-only mode on a cell that is not playing.
+- **Playing it.** The controls are at `clip/<deck>/<layer>/<column>/gen/<name>`:
+- **Perception kinds.** `hollow3d`, `flat3d`, `pivot3d` and `nest3d` are used the same way
+  (`{"cmd": "layer_set", "layer": 2, "transition": {"kind": "nest3d", "beats": 8}}`); `morph_mode` 4, 5, 6, 7 picks them
+  for a chain. They change how the model is read (inside out, a sheet of lines, two outlines of one solid, made of
+  small copies). Use 8 beats or more: shorter, with every morph control up, pivot and nest come near the flash rule
+  and the output limiter may dim them.
+- **Fluid kinds.** `smoke3d` and `mercury3d` (`morph_mode` 8 and 9), with `morph_fluid` 0..1 (how fluid) and
+  `morph_chrome` 0..1 (a mirror finish in the field modes 0 to 3 and 9). Presets `morph_smoke`, `morph_mercury`.
+- **Morphs and a mapped object.** A morph (any `*3d` kind or `morph_mode`) is drawn from the clip's own camera and
+  ignores the projector pose; on a cell with `projector` on, use a fade. The Full show gives `pivot3d` and `nest3d`
+  at least 8 beats whatever the style.
+
+| Control | Range | What it does |
+|---|---|---|
+| `morph` | 0..1, wraps | where along the chain: 0 the cell's model, then each in turn, 1 the cell's model again |
+| `morph_speed` | -4..4 | forms per 4 beats, by itself |
+| `morph_mode` | 0..3 | re-form, melt, unfold, evert |
+| `morph_snap` | 0..1 | timing: 0 even, 1 holds, rushes, overshoots a little and locks |
+| `morph_flow`, `morph_lines`, `morph_color`, `morph_dive` | 0..1 | how liquid, the guide lines, the colour drift, the move forward |
+| `morph_wave`, `morph_shiver` | 0..1 | how much the bass makes slow waves and the highs a fine tremble |
+
+  Drive `morph` with `driver_add` (an LFO, the sound, MIDI) like any control.
+- **The Full show** does this by itself when a model follows a model on a layer.
+  `{"cmd": "showpilot", "on": true, "morph": false}` switches that off.
+- A model's first morph waits 1 to 5 seconds for its distance field; the plain model shows meanwhile. The compositor's
+  `stats()["models"]["morph"]` has `fields`, `making` and `bytes`, and open scans are listed in `issues` as drawn
+  as a thin shell.
+
+## Anchors: faces that meet eye to eye
+
+A 3D morph between two faces looks right when the eyes and the mouth of the one become the eyes and the mouth of the
+other. A model can carry three **anchors** for that (`eye_l`, `eye_r`, `mouth`; or `a`, `b`, `c` for anything that
+is not a face). When both models of a morph have anchors with the same names, the incoming model is turned, sized and
+moved so its anchors lie on the outgoing model's for the whole change, and both glide to the incoming model's own pose
+by the end. Nothing else changes: the same transition kinds, the same chain, the same controls.
+
+- **See what is there.** `stage_anchors` with `action: "state"` lists every model: `- lincoln: anchors by agent,
+  confidence 0.894` or `- temple: no anchors`, and says whether the Stage has a vision agent, whether it is `on for
+  you` or `off for you`, and how many of this run's 15 agent placings are used. With `model` it gives the three points.
+- **The vision agent is opt-in.** It spends the operator's Claude Code credits and calls an outside program, so it
+  is **off by default**: nothing is placed unasked, a model without anchors morphs in its own pose, and your `place`
+  uses the shape alone (the saved notes say so). You cannot switch it on. The operator does, either for one model
+  (the **Place anchors with an agent** button in the model's Anchors sheet) or for the run (`--anchor-agent on`).
+  If a face has no anchors and the agent is off for you, say so and ask the operator; do not keep calling `place`.
+- **A new model, with the agent on.** Call `stage_anchors` with `action: "place"` and its `model`. The Stage draws
+  the model, asks its vision agent where the eyes and the mouth are, checks the answer and saves it, in the
+  background (20 to 80 seconds; two to five calls). Read `state` again for the result. With `--anchor-agent on` the
+  Stage also does this unasked for models that join a morph chain without anchors, once per model and run. Every
+  placing with the agent counts towards 15 per run: yours, the automatic ones and the operator's own. Past that
+  `place` is refused; only the operator can allow more (in the Anchors sheet). You have no action for it: say so.
+- **What a person placed by hand is not yours to change.** `set`, `clear`, `find` and `place` are refused over
+  anchors whose `state` says `placed by hand`. Tell the operator what you would change and why. What you set
+  yourself is marked as an agent's, and you may correct it. The file before any change is kept as `.bak`.
+- **Writing needs the live grant.** Every action but `state` needs a live-allowed stage: anchors take effect on LIVE
+  at the model's next morph.
+- **Read the confidence, and do not trust it alone.** It is the placing agent's agreement with itself. On the ten
+  models it was tried on, eight were right and one confident answer (0.77) was wrong. Under 0.6, or `by geometry`
+  (the shape alone, at most 0.4), tell the operator to check the model's Anchors sheet.
+- **Setting them yourself.** `action: "set"` with `points` (three `[x, y, z]` in the model's own space, radius 1).
+  `eye_l` is the eye on the LEFT OF THE PICTURE when the face looks at you. Three points in a line are refused.
+  If you give the eyes the wrong way round the Stage saves them and warns ("eye_l and eye_r look swapped" in the
+  result and the file's notes): set them again the right way.
+- **Off for one clip.** `{"cmd": "set", "path": "clip/0/2/0/gen/morph_anchor", "value": 0}` gives each model its own
+  pose again; 1 (the default) lines them up.
+- A whole figure against a head: the scale is held to 0.4..2.5, so the faces meet in place and angle, not in size.
+
+## A show on a theme
+
+Say a theme and Stage makes a **storyboard**: three to eight chapters, each with one 3D model in front and one clip
+behind, taken only from the stage's own library and models folder, in an order that tells the theme's story where
+Stage knows one (for "Human Evolution": ape skulls first, then the human face, then the portrait). The Full show then
+plays the chapters in order; because a model follows a model on the same layer, each chapter's model re-forms into
+the next (and models with anchors meet eye to eye).
+
+- **Plan.** `stage_theme` with `action: "plan"`, `theme: "Human Evolution"` and, if you like, `chapters` (3 to 8),
+  `chapter_bars` (8, 16, 32, 64) and `advance` (`bars`, or `energy` to move on with the music's drops). The answer
+  is the storyboard: one line per chapter (`0: 1. Gibbon skull | calm, 16 bars | Gibbon skull [model:gibbon_skull],
+  bone field [clip id]`), how many things are on the theme, and how many are **fillers**. A filler does not carry a
+  word of the theme; it is there because nothing else was. Read that line before you start: a plan that is mostly
+  fillers is not a show on the theme, and the honest thing is to tell the human which tags or models are missing.
+- **Your own storyboard.** `action: "set"` with `plan: {theme, chapters: [{items: [...ids], title?, style?, bars?,
+  tags?}]}`. Ids come from `stage_library_search` (clips) and `stage_state` (3D MODELS, as `model:<name>`). It is
+  checked like any plan: an id the stage does not have, a second 3D model in a chapter, or a length that is not 8,
+  16, 32 or 64 bars is refused with the reason, and the old plan stays.
+- **Start, steer, stop** (live). `start` puts the chapters into EMPTY cells (the operator's cells are never
+  overwritten) and switches the Full show on. `skip`, `back`, `hold`, `release`, `reorder` and `stop` steer it;
+  `state` says where it is. `stop` ends the theme show only: the Full show goes on with the whole grid.
+- **Facing the camera.** A model that `start` places is put still and turned face-on or three-quarter where it has
+  anchors (`stage_anchors`), and the camera then stays near its front. A model without anchors spins as usual, and
+  the start's answer says how many there are: place anchors first if the faces matter.
+- **A video** (live). `action: "record"` with `seconds` (10 to 1800) and, if there is music, `music` (its credit
+  line with the licence). The story is fitted to the length and played once from the start; the recording stops by
+  itself and lies in the stage's recordings folder with `<name>.credits.txt` beside it: what was shown, each licence,
+  and a plain sentence when something is non-commercial (then the video is too). Pass that file on with the video.
+  Clips carry no licence in the library, so the file also says how many things have no licence that is plainly a
+  free one: check before publishing, and never publish a video whose credits say "keep private".
+- **`planner: "model"`** lets the stage's own small local model pick the theme's words. It can only pick entries of
+  a list of the library's own words, and when it picks nothing usable the rule is used and the storyboard says so.
+  You, a larger model, will usually do better by reading the library and sending `set`.
+- While a human flies a model by hand, a chapter change leaves that model on: their hands come first.
+  A recording is refused, before anything is shown, while another take runs or when the recordings drive has less
+  than 500 MB free. This tool with the live grant is the only way an AI starts a recording: the panel's Assistant
+  cannot (not with `rec`, not with `theme`), and it starts a theme show only when the operator's words ask for one.
+
+## The local model is not an agent
+
+The co-pilot's **From: Local model** (a small model served by Ollama on the same computer; `entheoloom model` sets it
+up) is not an MCP client and has no tools. Stage asks it one question, off the render thread: which of these few
+ideas fits best. The list it is given can only hold cues to PREVIEW (`cue_column`, `cue_cell`, `cue_only`, `uncue`);
+GO, launches, stops, the pilots' switches, tempo and safety controls are never on it, and a test checks that. Its
+picks are logged as `"kind": "local"` lines with the model's name and the latency. An agent that wants the same
+restraint should use the co-pilot pattern below.
+
+Measured here: from a list it picks the right move 56 times in 62; asked to change nothing it pressed GO both times;
+writing commands itself it gets a half to two thirds of the requests right, and only with a text that writes out the
+commands for the show as it is (`stage/assistant_context.py`; the numbers are in `stage/DESIGN.md`, the scripts and raw
+results in `tools/eval/` and `docs/research/local_model_eval/`). The Assistant keeps it to NEXT. If you build an agent on a
+small model, give it a list to choose from, keep GO with the human, and write the commands out with real numbers.
 
 ## The co-pilot pattern: propose in PREVIEW, the human presses GO
 
@@ -153,11 +418,14 @@ By default a stage is **preview only** for agents:
   for a moment;
 - blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
   settable by an agent;
-- show files, settings, recording, projection mapping and OSC are never on the allowlist;
+- show files, settings, recording, the mapping surfaces (`surf`: surfaces, edge blend, calibration aids, test
+  pictures), the output windows and OSC are never on the allowlist, whatever the grants;
+- calibrating a real object (`objcal`, see below) needs the mapping grant (`--allow-mapping`, `!mapping`). The grant
+  covers `objcal` and nothing else;
 - each stage has a rate limit (120 commands a minute by default).
 
-The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`, or
-`!live`, `!safety`, `!camera` after the token in a stage spec. See "What the limits cover" above for what a grant
+The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-safety`, `--allow-camera`,
+`--allow-mapping`, or `!live`, `!safety`, `!camera`, `!mapping` after the token in a stage spec. See "What the limits cover" above for what a grant
 does not protect against.
 
 The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
@@ -167,6 +435,8 @@ you switch it on in Setup. An agent cannot switch it off.
 the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto
 the model in a cell (no `clip_id` takes it off). It follows the same rules as any clip edit: in NEXT on a playing
 clip, live only with the live grant on one that is not playing.
+If the skin leaves the model dark (`stage_look` shows shapes lost in black), set `skin_floor` 0.5 and `skin_gain` up
+to 2 before trying another loop; `edges` and `glow` add lit outlines.
 
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and
