@@ -256,10 +256,12 @@ def _play(argv):
         _say("Stop it first with:  entheoloom stop")
         return 1
     os.chdir(ROOT)
-    write_run(state, port=play_option(argv, "--port", "8770"), host=play_option(argv, "--host", "127.0.0.1"))
+    default_host = "0.0.0.0" if "--headless" in argv else "127.0.0.1"
+    run_host = play_option(argv, "--host", default_host)
+    write_run(state, port=play_option(argv, "--port", "8770"), host=run_host)
     _clear_stop(state)                                    # a note left over from an earlier run is not for this one
     done = watch_for_stop(state)
-    unwrap = _note_bound_port(state, play_option(argv, "--host", "127.0.0.1"))
+    unwrap = _note_bound_port(state, run_host)
     try:
         return _run_target("stage.app", argv)
     except KeyboardInterrupt:                             # a stop that arrived before Stage was ready to catch it
@@ -274,6 +276,13 @@ def _play(argv):
 
 def cmd_play(argv):
     return _play(argv)
+
+
+def cmd_lean_pack(argv):
+    argv = list(argv)
+    if argv and argv[0] in ("-h", "--help"):
+        return _run_target("stage.bake.cli", ["pack"] + argv)
+    return _run_target("stage.bake.cli", ["pack"] + _with_library(argv))
 
 
 def _wrap(target, library=False):
@@ -679,6 +688,12 @@ COMMANDS = {
                     "  --program-size WxH     size of the picture that mapping warps onto the projector\n"
                     "  --host 0.0.0.0         let a phone or tablet on the network open the panel\n"
                     "  --port N               panel port (default 8770)\n"
+                    "  --headless             headless projector run (--host 0.0.0.0, --no-browser, --no-midi, fullscreen)\n"
+                    "  --qr-overlay           show the phone pairing QR on the projector output at start (Q hides it)\n"
+                    "  --no-qr                do not print the pairing QR in the terminal\n"
+                    "  --lean on|off|auto     Lean Mode for low-power hardware (default: auto, off unless machine is weak)\n"
+                    "  --lean-preset NAME     named Lean preset: venue11 (854x480@30fps), lean-generic, or off\n"
+                    "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
@@ -718,6 +733,23 @@ COMMANDS = {
                       "Run  entheoloom import --help  for every option."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
+    "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",
+                    "Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips.",
+                    _wrap("stage.bake.cli", True),
+                    "  entheoloom bake model NAME [--moves orbit,hero_tilt] [--skins none,slug] [--preset venue11]\n"
+                    "  entheoloom bake fly NAME [--axis 0|1|2] [--moves cruise,banked]\n"
+                    "  entheoloom bake morph SRC_A SRC_B [--mode roundtrip|ab]\n"
+                    "  entheoloom bake chapter SHOW.json [--chapter NAME]\n"
+                    "  entheoloom bake decimate IN.glb OUT.glb [--max-triangles 50000] [--max-texture 1024]\n"
+                    "  entheoloom bake status"),
+    "lean-pack": Command("Make loops", "entheoloom lean-pack --out DIR [options]",
+                         "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
+                         cmd_lean_pack,
+                         "  --clips a,b  --models m1,m2  --shows s.json  --themes t.json\n"
+                         "  --preset venue11|lean-generic|hd720  --budget-mb 2048\n"
+                         "  --max-triangles N  --max-texture N  (defaults from --preset, e.g. 50000 / 1024 for venue11)\n"
+                         "Private items are excluded; non-CC0 and non-commercial assets are flagged with credits.\n"
+                         "Other names for this command: pack."),
     "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
@@ -756,7 +788,7 @@ COMMANDS = {
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
-ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor"}
+ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor", "pack": "lean-pack"}
 
 
 def cmd_help(argv):

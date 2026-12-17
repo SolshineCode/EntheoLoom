@@ -623,7 +623,16 @@ class Hub:
             warnings.append("nothing is playing")
         if live.get("errors"):
             warnings.append(f"{len(live['errors'])} recent engine error(s)")
-        if 0 < float(live.get("fps") or 60) < 25:
+        lean = live.get("lean") if isinstance(live.get("lean"), dict) else None
+        fps_warn_floor = 25
+        if lean and lean.get("active"):
+            cap = (lean.get("budgets") or {}).get("fps_cap")
+            if isinstance(cap, (int, float)) and cap > 0:
+                fps_warn_floor = max(15, int(cap * 0.75))
+            mem = lean.get("memory")
+            if isinstance(mem, dict) and mem.get("state") in ("warn", "over"):
+                warnings.append(str(mem.get("detail") or f"memory {mem.get('state')}"))
+        if 0 < float(live.get("fps") or 60) < fps_warn_floor:
             warnings.append(f"low frame rate ({float(live['fps']):.0f} fps)")
         energy = float(sp.get("energy") or 0.0) if sp.get("on") else float(audio.get("level") or 0.0)
         out = collections.OrderedDict(
@@ -639,6 +648,8 @@ class Hub:
             autopilot=bool((live.get("autopilot") or {}).get("on")), master=_fmt(master),
             blackout=bool(sf.get("blackout")), frozen=bool(sf.get("frozen")), warnings=warnings,
             agent_may=s.rights())
+        if lean is not None:
+            out["lean"] = lean
         hf = live.get("humanfly") or {}                # hands-on flying (stage.humanfly): while a human has the controls, leave that model's camera and pose alone
         out["fly_by_hand"] = dict(on=bool(hf.get("on")), mode=hf.get("mode") or "camera", human_has_controls=bool(hf.get("active")),
                                   target=hf.get("target"), idle_s=hf.get("idle_s"))
@@ -706,6 +717,26 @@ class Hub:
             L.append(f"flying through {f.get('clip_id')}: at {f.get('at')} of its segment")
         L.append(self._fly_line(d["fly_by_hand"]))
         L.append("warnings: " + ("; ".join(d["warnings"]) if d["warnings"] else "none"))
+        lean = d.get("lean")
+        if isinstance(lean, dict) and lean.get("active"):
+            feats = lean.get("features") or {}
+            deg = [k for k, v in sorted(feats.items()) if v == "DEGRADED"]
+            off = [k for k, v in sorted(feats.items()) if v == "OFF"]
+            bud = lean.get("budgets") or {}
+            sz = bud.get("output_size")
+            sz_txt = f"{sz[0]}x{sz[1]}" if isinstance(sz, list) and len(sz) == 2 else "native"
+            L.append(f"lean: ON preset={lean.get('preset')} tier={lean.get('tier')} {sz_txt}@{bud.get('fps_cap')}fps "
+                     f"vram<={bud.get('vram_budget_mb')}MB layers<={bud.get('max_layers')}")
+            if deg:
+                L.append("lean degraded: " + ", ".join(deg))
+            if off:
+                L.append("lean off: " + ", ".join(off))
+            blk_fx = lean.get("blocked_effects") or []
+            blk_gen = lean.get("blocked_generators") or []
+            if blk_fx:
+                L.append("lean baked-only effects: " + ", ".join(blk_fx))
+            if blk_gen:
+                L.append("lean baked-only scenes: " + ", ".join(blk_gen))
         L.append(f"you may: {d['agent_may']}")
         if detail:
             live = self.live(s)
@@ -770,8 +801,14 @@ class Hub:
                  " (put one in a cell: stage_cue clip_id=..., or stage_command slot_from_library)"]
         for c in clips:
             tags_ = ",".join((c.get("tags") or []) + (c.get("user_tags") or []))
+            lean_note = ""
+            lc = c.get("lean") if isinstance(c.get("lean"), dict) else None
+            if lc is not None and lc.get("cost") and lc.get("cost") != "live-ok":
+                lean_note = f" | LEAN {lc['cost']}: {lc.get('reason', '')}"
+                if lc.get("baked_alternative"):
+                    lean_note += f" (alt: {lc['baked_alternative']})"
             lines.append(f"- {c.get('id')} | {c.get('slug') or c.get('name')} | {c.get('beats')} beats | tags {tags_ or '-'}"
-                         f" | palette {' '.join(c.get('palette') or []) or '-'} | stars {c.get('stars', 0)}")
+                         f" | palette {' '.join(c.get('palette') or []) or '-'} | stars {c.get('stars', 0)}{lean_note}")
         try:                                       # the 3D models (stage.meshes) are not library clips: listed apart
             models = [m.get("name") for m in (self._http(s, "/api/models") or {}).get("models") or [] if isinstance(m, dict)]
         except Exception:

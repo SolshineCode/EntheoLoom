@@ -1,16 +1,207 @@
-// FLY: fly the playing 3D model by hand. Its button sits on the OUTPUT monitor, the picture being flown (the middle bar
-// has no room for a fourth mode button in two rows at 1280 x 720): it shows what the keys move (FLY: CAMERA or
-// FLY: MODEL) and opens a small panel with the same controls for a finger or a mouse: two
-// pads, up / down, the speed, Stop, Put back, the camera / model switch, how long the Full show's camera waits after
-// your last move, and whether the FLY sign is drawn on the output. Keys (only while FLY is on, never while typing):
-// W A S D forward / left / back / right, Q E down / up, the arrows or J L K I look / turn, Shift fast, Z slow,
-// Space stop, R put back, C camera / model, V on / off. The engine does the moving (stage/humanfly.py, DESIGN.md
-// "Hands-on flying"): this file only says which way, and says it again twice a second while something is held (the
-// engine lets go by itself when the panel goes quiet).
-import { h, btn, makeSelect, popover } from './ui.js';
-import { cmd, sender } from './api.js';
-import { S, on } from './state.js';
+// 3D model fly controls:
+// 1. Desktop FLY popover & keyboard (flyButton, flyKey, flyPopOpen, flyOn, flyAxes, flyStatus, FLY_KEYS):
+//    drives the engine's hands-on flying (stage/humanfly.py, DESIGN.md "Hands-on flying").
+// 2. Reusable 2D touch Move and Look pads for the phone panel (createTouchPad, createFlyControl):
+//    drives the active 3D model's gen/fly, gen/lane_x, gen/lane_y, gen/look_x, gen/look_y,
+//    gen/fly_speed and gen/roll controls using coalesced `set` commands.
+import { h, btn, onDoubleTap, clamp, makeSelect, popover } from './ui.js';
+import { cmd, sender, newGesture } from './api.js';
+import { S, on, baseOf } from './state.js';
+import { padPointToAxes, findActiveModelCell } from './phone_logic.js';
 
+function sendParam(path, value, g) {
+  sender.sendCoalesced('set:' + path, { cmd: 'set', path, value, g });
+}
+
+// One 2D touch pad mapped to [-1, 1] on both axes. Double-tap resets to (0, 0).
+export function createTouchPad({ title, xLabel, yLabel, xKey, yKey, getPrefix }) {
+  const dot = h('span', { class: 'fly-dot', 'aria-hidden': 'true' });
+  const readout = h('span', { class: 'fly-val', text: '0.00, 0.00' });
+  const pad = h('div', {
+    class: 'fly-pad', role: 'slider', tabindex: 0,
+    'aria-label': title + ' pad (' + xLabel + ', ' + yLabel + ')',
+    'aria-valuemin': '-1', 'aria-valuemax': '1', 'aria-valuenow': '0.00',
+    'aria-valuetext': xLabel + ' 0.00, ' + yLabel + ' 0.00',
+    title: title + ': drag or use arrow keys to steer, double-tap or Home to center.',
+  },
+  h('span', { class: 'fly-axis-x', 'aria-hidden': 'true' }),
+  h('span', { class: 'fly-axis-y', 'aria-hidden': 'true' }),
+  dot);
+
+  let down = false;
+  let gesture = null;
+  let releasedAt = -1e9;
+  let curX = 0;
+  let curY = 0;
+
+  function placeDot(x, y) {
+    curX = clamp(Number(x) || 0, -1, 1);
+    curY = clamp(Number(y) || 0, -1, 1);
+    dot.style.left = ((curX + 1) * 50).toFixed(1) + '%';
+    dot.style.top = ((1 - curY) * 50).toFixed(1) + '%';
+    readout.textContent = curX.toFixed(2) + ', ' + curY.toFixed(2);
+    pad.setAttribute('aria-valuenow', curX.toFixed(2));
+    pad.setAttribute('aria-valuetext', xLabel + ' ' + curX.toFixed(2) + ', ' + yLabel + ' ' + curY.toFixed(2));
+  }
+
+  function emitAxes(x, y, g) {
+    const prefix = getPrefix();
+    placeDot(x, y);
+    if (!prefix) return;
+    sendParam(prefix + '/' + xKey, x, g);
+    sendParam(prefix + '/' + yKey, y, g);
+  }
+
+  function handlePointer(e) {
+    const rect = pad.getBoundingClientRect();
+    const { x, y } = padPointToAxes(e.clientX, e.clientY, rect, true);
+    emitAxes(x, y, gesture);
+  }
+
+  pad.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    down = true;
+    gesture = newGesture();
+    pad.classList.add('active');
+    try { pad.setPointerCapture(e.pointerId); } catch { /* pointer gone */ }
+    handlePointer(e);
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    e.preventDefault();
+    handlePointer(e);
+  });
+  const end = () => {
+    if (!down) return;
+    down = false;
+    releasedAt = performance.now();
+    gesture = null;
+    pad.classList.remove('active');
+  };
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, end);
+  pad.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.25 : 0.1;
+    let nx = curX, ny = curY;
+    if (e.key === 'ArrowLeft') nx = clamp(curX - step, -1, 1);
+    else if (e.key === 'ArrowRight') nx = clamp(curX + step, -1, 1);
+    else if (e.key === 'ArrowUp') ny = clamp(curY + step, -1, 1);
+    else if (e.key === 'ArrowDown') ny = clamp(curY - step, -1, 1);
+    else if (e.key === 'PageUp') ny = clamp(curY + 0.25, -1, 1);
+    else if (e.key === 'PageDown') ny = clamp(curY - 0.25, -1, 1);
+    else if (e.key === 'Home' || e.key === '0' || e.key === 'Backspace') { nx = 0; ny = 0; }
+    else return;
+    e.preventDefault();
+    emitAxes(nx, ny, newGesture());
+  });
+  onDoubleTap(pad, () => emitAxes(0, 0, newGesture()));
+
+  const wrap = h('div', { class: 'fly-pad-wrap' },
+    h('div', { class: 'fly-pad-head' }, h('b', { text: title }), readout),
+    pad);
+
+  return {
+    el: wrap,
+    paint(prefix) {
+      if (down || performance.now() - releasedAt < 400) return;
+      if (!prefix) { placeDot(0, 0); return; }
+      const x = baseOf(prefix + '/' + xKey);
+      const y = baseOf(prefix + '/' + yKey);
+      placeDot(typeof x === 'number' ? x : 0, typeof y === 'number' ? y : 0);
+    },
+  };
+}
+
+// Reusable Fly panel: Fly toggle, Center button, Move + Look 2D touch pads, Speed + Roll sliders.
+export function createFlyControl() {
+  let activeModel = null;
+  const getPrefix = () => (activeModel ? activeModel.pathPrefix : null);
+
+  const label = h('p', { class: 'fly-target dim', text: 'No 3D model clip on this deck.' });
+  const flyBtnLocal = btn('Fly: Off', () => {
+    const p = getPrefix();
+    if (!p) return;
+    const on_ = flyBtnLocal.getAttribute('aria-pressed') !== 'true';
+    sendParam(p + '/fly', on_ ? 1 : 0, newGesture());
+  }, 'toggle fly-toggle', { 'aria-pressed': 'false', 'aria-label': 'Toggle 3D fly-through mode' });
+
+  const centerBtn = btn('Center', () => {
+    const p = getPrefix();
+    if (!p) return;
+    const g = newGesture();
+    for (const k of ['lane_x', 'lane_y', 'look_x', 'look_y', 'roll']) sendParam(p + '/' + k, 0, g);
+  }, 'fly-center', { 'aria-label': 'Center fly camera' });
+
+  const movePad = createTouchPad({ title: 'Move', xLabel: 'lane left/right', yLabel: 'lane up/down', xKey: 'lane_x', yKey: 'lane_y', getPrefix });
+  const lookPad = createTouchPad({ title: 'Look', xLabel: 'yaw', yLabel: 'pitch', xKey: 'look_x', yKey: 'look_y', getPrefix });
+
+  function miniSlider(name, key, lo, hi, step, def) {
+    const val = h('span', { class: 'cval', text: def.toFixed(2) });
+    const inp = h('input', { type: 'range', min: lo, max: hi, step, value: def, 'aria-label': 'Fly ' + name });
+    let down = false, g = null, relAt = -1e9;
+    inp.addEventListener('pointerdown', () => { down = true; g = newGesture(); });
+    for (const ev of ['pointerup', 'pointercancel']) inp.addEventListener(ev, () => { down = false; relAt = performance.now(); g = null; });
+    inp.addEventListener('input', () => {
+      const v = Number(inp.value);
+      val.textContent = v.toFixed(2);
+      const p = getPrefix();
+      if (p) sendParam(p + '/' + key, v, g || newGesture());
+    });
+    const el = h('label', { class: 'fly-slider' },
+      h('span', { class: 'fly-slider-head' }, h('span', { class: 'clabel', text: name }), val),
+      inp);
+    return {
+      el,
+      paint(prefix) {
+        if (down || performance.now() - relAt < 400) return;
+        const v = prefix ? baseOf(prefix + '/' + key) : undefined;
+        const n = typeof v === 'number' ? v : def;
+        inp.value = String(n);
+        val.textContent = n.toFixed(2);
+      },
+    };
+  }
+
+  const speedSlider = miniSlider('Speed', 'fly_speed', -8, 8, 0.05, 1.0);
+  const roll = miniSlider('Roll', 'roll', -1, 1, 0.01, 0.0);
+
+  const controls = h('div', { class: 'fly-body' },
+    h('div', { class: 'fly-bar' }, flyBtnLocal, centerBtn),
+    h('div', { class: 'fly-pads' }, movePad.el, lookPad.el),
+    h('div', { class: 'fly-sliders' }, speedSlider.el, roll.el));
+
+  const root = h('div', { class: 'fly-box', 'data-ui': 'phone.fly' }, label, controls);
+
+  function paintPhoneFly() {
+    activeModel = findActiveModelCell(S.comp, S.live, S.sel.cell);
+    const has = !!activeModel;
+    controls.hidden = !has;
+    label.textContent = has
+      ? '3D model: ' + activeModel.name + ' (L' + (activeModel.layer + 1) + ' · C' + (activeModel.column + 1) + ')'
+      : 'No 3D model clip on this deck. Place a .glb model in a cell to fly.';
+    if (!has) return;
+    const p = activeModel.pathPrefix;
+    const flyOnLocal = (baseOf(p + '/fly') || 0) >= 0.5;
+    flyBtnLocal.setAttribute('aria-pressed', String(flyOnLocal));
+    flyBtnLocal.classList.toggle('on', flyOnLocal);
+    flyBtnLocal.textContent = flyOnLocal ? 'Fly: On' : 'Fly: Off';
+    movePad.paint(p);
+    lookPad.paint(p);
+    speedSlider.paint(p);
+    roll.paint(p);
+  }
+
+  return { el: root, paint: paintPhoneFly };
+}
+
+// ---------------------------------------------------------------- FLY: hands-on flying (desktop popover + keys)
+// Its button sits on the OUTPUT monitor, the picture being flown (the middle bar has no room for a fourth mode button
+// in two rows at 1280 x 720): it shows what the keys move (FLY: CAMERA or FLY: MODEL) and opens a small panel with the
+// same controls for a finger or a mouse: two pads, up / down, the speed, Stop, Put back, the camera / model switch,
+// how long the Full show's camera waits after your last move, and whether the FLY sign is drawn on the output. Keys
+// (only while FLY is on, never while typing): W A S D forward / left / back / right, Q E down / up, the arrows or
+// J L K I look / turn, Shift fast, Z slow, Space stop, R put back, C camera / model, V on / off. The engine does the
+// moving (stage/humanfly.py, DESIGN.md "Hands-on flying"): this file only says which way, and says it again twice a
+// second while something is held (the engine lets go by itself when the panel goes quiet).
 export const FLY_KEYS = { w: ['z', 1], s: ['z', -1], a: ['x', -1], d: ['x', 1], q: ['y', -1], e: ['y', 1],
   arrowleft: ['lx', -1], arrowright: ['lx', 1], arrowup: ['ly', 1], arrowdown: ['ly', -1], j: ['lx', -1], l: ['lx', 1], i: ['ly', 1], k: ['ly', -1] };
 const AXES = ['x', 'y', 'z', 'lx', 'ly'];

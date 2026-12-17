@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import audio as audio_mod
 from . import overlay as overlay_mod
+from . import pairing as pairing_mod
 from . import cpu_speed
 from . import safety as safety_mod
 from . import awake
@@ -75,11 +76,21 @@ def parse_args(argv=None):
     ap.add_argument("--flash-limit", choices=("on", "off"), default=None,
                     help="the output flash limiter for this run (default: the saved setting, which starts off)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
+    ap.add_argument("--headless", action="store_true",
+                    help="headless projector run: bind LAN 0.0.0.0, no browser, no MIDI, fullscreen on projector")
+    ap.add_argument("--qr-overlay", action="store_true",
+                    help="show the phone pairing QR overlay on the projector output at start (Q or phone hides it)")
+    ap.add_argument("--no-qr", action="store_true", help="do not print the pairing QR code in the terminal")
     ap.add_argument("--no-vsync", action="store_true")
     ap.add_argument("--hidden", action="store_true", help="no visible window (tests)")
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--lean", choices=("on", "off", "auto"), default=None,
+                    help="Lean Mode for low-power hardware (default: auto, stays off unless the machine is weak)")
+    ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
+                    help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
+    ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
                     help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
@@ -97,6 +108,13 @@ def parse_args(argv=None):
     args = ap.parse_args(argv)
     raw = sys.argv[1:] if argv is None else list(argv)
     args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
+    args.vram_given = any(a == "--vram" or a.startswith("--vram=") for a in raw)
+    host_given = any(a == "--host" or a.startswith("--host=") for a in raw)
+    if args.headless:
+        if not host_given:
+            args.host = "0.0.0.0"
+        args.no_browser = True
+        args.no_midi = True
     return args
 
 
@@ -239,6 +257,15 @@ def _on_a_display(infos, x, y, w):
     return any(ix <= px < ix + iw and iy <= py < iy + ih for _name, iw, ih, ix, iy in infos)
 
 
+def pick_headless_monitor(infos):
+    """For --headless without --monitor: choose the external projector (index 1) when 2+ displays exist, else 0."""
+    if len(infos) >= 2:
+        return 1
+    if len(infos) == 1:
+        return 0
+    return None
+
+
 def plan_window(args, remembered, infos):
     """Where the output window opens. `remembered` holds the settings' `window` {x, y, w, h} and `monitor` {index, name, w, h};
     `infos` are the displays now, (name, width, height, x, y) each. The command line wins over what was remembered
@@ -269,6 +296,8 @@ def plan_window(args, remembered, infos):
             mon = i
         else:
             note = f"remembered display {rm['name']!r} is not connected: opening windowed on the primary display"
+    if mon is None and not hidden and getattr(args, "headless", False) and not getattr(args, "windowed", False):
+        mon = pick_headless_monitor(infos)
     pos = at
     if pos is None and mon is None and rw and note is None and _on_a_display(infos, rw["x"], rw["y"], size[0]):
         pos = (rw["x"], rw["y"])
@@ -395,6 +424,11 @@ class GlfwWindow:
         self._rec_fn = fn
         self._install_keys()
 
+    def on_qr_key(self, fn):
+        """Q in the output window toggles the pairing QR overlay."""
+        self._qr_fn = fn
+        self._install_keys()
+
     def on_key_commands(self, submit, deck_info=None):
         """The other keys of the output window (see stage.keys): each becomes the engine command the panel would send,
         passed to submit(cmd). deck_info() -> (current deck, number of decks) for the column and deck keys. They work
@@ -451,10 +485,14 @@ class GlfwWindow:
         fly = getattr(self, "_fly", None)
         if fly is not None:
             taken = fly.event(k, action, mods, g)
-            if taken is not None:                            # a fly key: not GO, not resync
+            if taken is not None:                            # a fly key: not GO, not resync, not QR overlay
                 for cmd in taken:
                     self._fly_fn(cmd)
                 return
+        qr_fn = getattr(self, "_qr_fn", None)
+        if qr_fn is not None and k == getattr(g, "KEY_Q", None) and action == g.PRESS and not mods & (g.MOD_CONTROL | g.MOD_ALT | g.MOD_SUPER):
+            qr_fn()
+            return
         submit = getattr(self, "_cmd_fn", None)
         if submit is not None:
             for cmd in key_commands(k, action, mods, g, getattr(self, "_deck_info", None)):
@@ -478,6 +516,7 @@ class GlfwPipeline:
         self.recorder = None
         self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
         self._painter = None                 # the help overlay's painter, made at first use
+        self._qr_painter = None              # the pairing QR overlay's painter, made at first use
 
     def capture(self, drawn):
         """Right after the screen render, before the preview (which may reuse the output's buffers): hand the
@@ -559,6 +598,12 @@ class GlfwPipeline:
             self._painter = overlay_mod.OverlayPainter(self.ctx)
         self._painter.draw(fw, fh, tuple(lines), lambda: overlay_mod.help_image(lines))
 
+    def draw_qr(self, fw, fh, key, make_image):
+        """The phone pairing QR over the picture. Drawn after recorder and monitor capture: never recorded."""
+        if self._qr_painter is None:
+            self._qr_painter = overlay_mod.OverlayPainter(self.ctx)
+        self._qr_painter.draw(fw, fh, key, make_image)
+
     def attach_mapping(self, store, program_size, log=_say, display=None):
         """Projection mapping (stage.mapping): from now on render() goes through the mapped output stage, which draws
         exactly as before while the window's output has no surfaces and no edge blend."""
@@ -592,6 +637,8 @@ class GlfwPipeline:
         self.comp.render(plan, None, dt=dt)
 
     def render_preview(self, plan):
+        if self.preview_fbo is None:
+            return
         self.comp.render_preview(plan, self.preview_fbo)
 
     def monitor_jpeg(self, name):
@@ -614,7 +661,8 @@ class GlfwPipeline:
                     part.release()
             except Exception as ex:
                 _say(f"[stage] closing renderer: {_one_line(ex)}")
-        for fn in (self.release_hold, self._painter.release if self._painter is not None else None):
+        for fn in (self.release_hold, self._painter.release if self._painter is not None else None,
+                   self._qr_painter.release if self._qr_painter is not None else None):
             try:
                 if fn is not None:
                     fn()
@@ -712,13 +760,16 @@ class GlfwBackend:
         from .sources import SourceCache
         ctx = window.ctx
         loader = LoopLoader()
-        cache = comp = None
+        cache = comp = preview_tex = preview_fbo = None
+        lean_gate = getattr(args, "_lean_gate", None)
+        preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
-            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx)   # clips and live sources, one cache
+            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx, lean=lean_gate)   # clips and live sources, one cache
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
-                              flash_limit=bool(getattr(args, "flash_limit_start", False)))
-            preview_tex = ctx.texture(PREVIEW_SIZE, 4)
-            preview_fbo = ctx.framebuffer([preview_tex])
+                              flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
+            if preview_on:
+                preview_tex = ctx.texture(PREVIEW_SIZE, 4)
+                preview_fbo = ctx.framebuffer([preview_tex])
         except BaseException:
             for fn in (comp.release if comp else None, cache.release if cache else None):
                 if fn:
@@ -802,11 +853,31 @@ def make_assistant(engine, library, local_model=None):
         return None
 
 
-def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None, assistant=None):
+def format_pairing_banner(server, show_qr=True, stream=None):
+    """Lines printed at startup for the control panel (and phone link + terminal QR when LAN-bound)."""
+    host = getattr(server, "host", "127.0.0.1")
+    lan_host = getattr(server, "lan_host", None)
+    phone_url = getattr(server, "phone_url", server.url)
+    lines = [f"[stage] control panel: {server.url}"]
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        if lan_host:
+            lines.append(f"[stage] phone panel: {phone_url}")
+            if show_qr:
+                try:
+                    lines.append(pairing_mod.terminal_qr(phone_url, stream=stream))
+                except ValueError:
+                    pass
+        else:
+            lines.append("[stage] note: no LAN address found yet (connect Wi-Fi or a phone hotspot, then reload).")
+    return lines
+
+
+def start_server(engine, library, panel_dir, host, port, token=None, on_imported=None, assistant=None,
+                 pairing=None, on_token_rotated=None):
     """Start the panel server. A port that cannot be had (in use, or refused by Windows) falls back to any free port
     and says so; any other failure raises."""
     srv = StageServer(engine, library, panel_dir, host=host, port=port, token=token, warn=_say, on_imported=on_imported,
-                      assistant=assistant)
+                      assistant=assistant, pairing=pairing, on_token_rotated=on_token_rotated)
     try:
         srv.start()
     except OSError as ex:
@@ -814,7 +885,7 @@ def start_server(engine, library, panel_dir, host, port, token=None, on_imported
             raise
         _say(f"[stage] port {port} is not available ({_reason(ex)}): using another free port instead")
         srv = StageServer(engine, library, panel_dir, host=host, port=0, token=token, warn=_say, on_imported=on_imported,
-                          assistant=assistant)
+                          assistant=assistant, pairing=pairing, on_token_rotated=on_token_rotated)
         srv.start()
         _say(f"[stage] the panel is on port {srv.port} instead of {port}")
     return srv
@@ -842,6 +913,15 @@ def run(args, backend):
         if "nvidia" not in window.renderer.lower() and "geforce" not in window.renderer.lower():
             _say("[stage] note: not running on the NVIDIA card. In Windows Settings > Display > Graphics, set python.exe "
                  "to High performance.")
+        lean_sel, lean_gate, lean_gl_audit, lean_mem = _resolve_lean(args, window, early)
+        lean_prof = lean_sel.profile
+        args._lean_gate = lean_gate
+        args._lean_profile = lean_prof
+        args._lean_mem = lean_mem
+        if lean_prof.active:
+            _say(f"[stage] lean mode: preset={lean_prof.name} tier={lean_sel.tier} ({lean_sel.reason})")
+            if not getattr(args, "vram_given", False) or args.vram > lean_prof.vram_budget_mb:
+                args.vram = lean_prof.vram_budget_mb
         warn = Once(log=_say)
         step = "library"
         library = Library(library_root)
@@ -854,13 +934,19 @@ def run(args, backend):
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
         elif not args.no_audio:
-            source = audio_input = AudioInput(analyzer, choice=early.get("audio_input"), log=_say)
+            audio_choice = early.get("audio_input")
+            if lean_prof.active and isinstance(audio_choice, dict) and audio_choice.get("kind") == "input":
+                audio_choice = dict(name="none", kind="none")      # Lean Mode never opens a microphone
+            source = audio_input = AudioInput(analyzer, choice=audio_choice, log=_say)
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
             # the second input (for `sidechain` drivers) is off unless one was chosen: while it is "none" no capture
             # is opened, no thread runs and the engine is not given its analyzer, so it costs nothing per frame
+            sc_choice = early.get("sidechain_input") or dict(name="none", kind="none")
+            if lean_prof.active and isinstance(sc_choice, dict) and sc_choice.get("kind") == "input":
+                sc_choice = dict(name="none", kind="none")
             sidechain_analyzer = audio_mod.Analyzer(tempo=False)
-            sidechain_input = AudioInput(sidechain_analyzer, choice=early.get("sidechain_input") or dict(name="none", kind="none"),
+            sidechain_input = AudioInput(sidechain_analyzer, choice=sc_choice,
                                          devices=audio_input.devices, log=_say)
             stack.append(("sidechain", sidechain_input.stop, True))
             if sidechain_input.state()["kind"] != "none":
@@ -868,6 +954,13 @@ def run(args, backend):
         step = "engine"
         engine = Engine(library_root, Path(args.state), analyzer=analyzer, library=library)
         stack.append(("engine", engine.close, True))
+        attach_lean = getattr(engine, "attach_lean", None)
+        if attach_lean is not None:
+            _quiet(lambda: attach_lean(lean_sel, gate=lean_gate, gl_audit=lean_gl_audit, memory_watchdog=lean_mem),
+                   warn, "lean")
+            if (not getattr(args, "hidden", False) and getattr(engine, "settings", None) is not None
+                    and (lean_prof.active or getattr(args, "lean", None) is not None)):
+                _quiet(lambda: engine.settings.update(lean=lean_sel.to_setting()), warn, "lean setting")
         log = make_session_log(engine, args)                        # who changed what (stage.obs); the engine closes it
         if log is not None and log.status()["on"]:
             _say(f"[stage] note: the session log is on, in {log.folder} (Setup > Session log switches it off)")
@@ -875,7 +968,7 @@ def run(args, backend):
         from .senses import Senses
         from .sources.camera import CameraSource
         attach_senses = getattr(engine, "attach_senses", None)
-        if attach_senses is not None:
+        if attach_senses is not None and lean_prof.senses_enabled:
             senses = Senses(early.get("senses"), state_dir=args.state)
             stack.append(("senses", senses.close, True))
             if hasattr(analyzer, "feed"):
@@ -883,13 +976,36 @@ def run(args, backend):
             CameraSource.room = senses.room
             stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
             _quiet(lambda: attach_senses(senses), warn, "senses")
+        def _select_audio(inp, c):
+            dev, kind = c["device"], c.get("kind")
+            if lean_prof.active:
+                if kind == "input":
+                    raise ValueError("microphones are disabled in Lean Mode")
+                if kind is None:
+                    resolve = getattr(inp, "resolve", None)
+                    if callable(resolve):
+                        resolved = resolve(dev, None)
+                        if resolved.get("kind") == "input":
+                            try:
+                                lb = resolve(dev, "loopback")
+                            except ValueError:
+                                raise ValueError("microphones are disabled in Lean Mode") from None
+                            return inp.select(lb["name"], lb["kind"])
+                        return inp.select(resolved["name"], resolved["kind"])
+                    if isinstance(dev, str) and dev.strip().lower() not in ("loopback", "none"):
+                        return inp.select(dev, "loopback")
+            return inp.select(dev, kind)
+
         if audio_input is not None:                                # the sound input picker: panel command, route and packet
-            engine.audio_input_command = lambda c: audio_input.select(c["device"], c.get("kind"))
+            engine.audio_input_command = lambda c: _select_audio(audio_input, c)
             engine.audio_input_state = audio_input.state
-            engine.audio_devices_fn = audio_input.devices
+            engine.audio_devices_fn = (
+                (lambda: [d for d in audio_input.devices() if d.get("kind") != "input"])
+                if lean_prof.active else audio_input.devices
+            )
         if sidechain_input is not None:
             def sidechain_select(c):                               # runs on the render thread, like every command
-                choice = sidechain_input.select(c["device"], c.get("kind"))
+                choice = _select_audio(sidechain_input, c)
                 engine.sidechain_analyzer = sidechain_analyzer if choice["kind"] != "none" else None
                 return choice
             engine.sidechain_input_command = sidechain_select
@@ -897,7 +1013,8 @@ def run(args, backend):
             engine.sidechain_analyzer = sidechain_analyzer if sidechain_input.state()["kind"] != "none" else None
         remember = RememberWindow(window, engine, args)
         stack.append(("window place", remember.save, False))        # before the window goes (it is read from the window)
-        midi = start_midi(engine, Path(args.state), enabled=not getattr(args, "no_midi", False), warn=warn)
+        midi = start_midi(engine, Path(args.state),
+                          enabled=(not getattr(args, "no_midi", False)) and lean_prof.midi_enabled, warn=warn)
         if midi is not None:
             stack.append(("midi", midi.close, True))
 
@@ -938,7 +1055,10 @@ def run(args, backend):
         store = getattr(engine, "mapping", None)
         if attach is not None and store is not None:
             rem = getattr(window, "remembered", None)
-            psize = program_size(args, early.get("program_size"))
+            if lean_prof.active and lean_prof.output_size and not getattr(args, "program_size_given", False):
+                psize = tuple(lean_prof.output_size)
+            else:
+                psize = program_size(args, early.get("program_size"))
             _quiet(lambda: attach(store, psize, log=lambda m: warn("mapping", RuntimeError(m)), display=rem[0] if rem else None),
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
@@ -948,7 +1068,7 @@ def run(args, backend):
             engine.on_paths_changed = pipeline.forget_failed
         step = "recorder"
         by_key = labelled(engine, "keyboard") if hasattr(engine, "submit") else None   # a key on an output window
-        make_recorder = getattr(backend, "make_recorder", None)
+        make_recorder = getattr(backend, "make_recorder", None) if lean_prof.recorder_enabled else None
         recorder = _quiet(lambda: make_recorder(window, pipeline, args, source), warn, "recorder") if make_recorder else None
         if recorder is not None:                                   # a recorder that cannot start never stops the show
             stack.append(("recorder", lambda: recorder.close(budget=REC_CLOSE), False))      # GL: on this thread
@@ -965,7 +1085,7 @@ def run(args, backend):
         fly_keys = getattr(window, "on_fly_keys", None)             # V: fly the 3D model by hand (stage.humanfly)
         if fly_keys is not None and hasattr(engine, "submit") and hasattr(engine, "humanfly"):
             fly_keys(by_key, lambda: engine.humanfly.on)
-        make_extras = getattr(backend, "make_extras", None)          # a second and third projector (the outputs setting)
+        make_extras = getattr(backend, "make_extras", None) if lean_prof.extra_outputs_enabled else None          # a second and third projector (the outputs setting)
         if make_extras is not None and hasattr(engine, "submit"):
             step = "output windows"
             rec_key = (lambda: by_key({"cmd": "rec", "op": "toggle"})) if recorder is not None else None
@@ -986,18 +1106,37 @@ def run(args, backend):
             if forget is not None:
                 forget()
 
-        assistant = make_assistant(engine, library, local_model=getattr(args, "local_model", None))
+        assistant = make_assistant(engine, library, local_model=getattr(args, "local_model", None)) if lean_prof.assistant_enabled else None
         if assistant is not None:
             stack.append(("assistant", assistant.close, True))       # closed after the server (the stack unwinds last first)
-        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported, assistant=assistant)
+        pairing_state = pairing_mod.PairingState(overlay=bool(getattr(args, "qr_overlay", False)))
+        on_qr = getattr(window, "on_qr_key", None)
+        if on_qr is not None:
+            on_qr(pairing_state.toggle_overlay)
+        show_qr = not getattr(args, "no_qr", False)
+
+        def on_rotated(srv):
+            link = srv.phone_url if srv.lan_host else srv.url
+            _say(f"[stage] panel token rotated: {link}")
+            if srv.lan_host and show_qr:
+                try:
+                    _say(pairing_mod.terminal_qr(srv.phone_url))
+                except ValueError:
+                    pass
+
+        server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
+                              assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
-        _say(f"[stage] control panel: {server.url}")
+        for line in format_pairing_banner(server, show_qr=show_qr):
+            _say(line)
         if not (args.no_browser or args.hidden):
-            _quiet(lambda: webbrowser.open(server.url), warn, "open browser")
+            srv_host = getattr(server, "host", "127.0.0.1")
+            open_url = getattr(server, "local_url", server.url) if srv_host in ("0.0.0.0", "") else server.url
+            _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
             stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
         step = "running"
-        _loop(args, window, engine, pipeline, warn, guard, remember)
+        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
     except KeyboardInterrupt:
         _say("[stage] stopping (Ctrl+C)")
     except StartupError as ex:
@@ -1049,6 +1188,42 @@ class RememberWindow:
                 pass
 
 
+def _resolve_lean(args, window, early):
+    """Resolve Lean Mode selection, capability gate, OpenGL 4.3 audit, and memory watchdog (never flashes a window)."""
+    from .lean import bench as _lb
+    from .lean import budgets as _lbud
+    from .lean import gate as _lg
+    from .lean import gl_audit as _la
+    from .lean import profile as _lp
+
+    saved = early.get("lean") if early is not None else None
+    mode = getattr(args, "lean", None)
+    preset = getattr(args, "lean_preset", None)
+    fps_cap = getattr(args, "fps_cap", None)
+    ctx = getattr(window, "ctx", None)
+    probe = None
+    eff_mode = mode if mode is not None else (saved.get("mode", "auto") if isinstance(saved, dict) else "auto")
+    if eff_mode != "off":
+        if ctx is not None:
+            probe = _lb.probe_hardware(ctx=ctx, max_seconds=0.15)
+        else:
+            rend = str(getattr(window, "renderer", "") or "")
+            soft = _lb.is_software_renderer(rend)
+            weak = _lb.is_weak_integrated_renderer(rend)
+            probe = _lb.HardwareProbe(
+                renderer=rend, vendor="", gl_version="", version_code=430 if not soft else 0,
+                software_gl=soft, usable_gpu=not soft, ram_mb=_lb.system_memory_mb(),
+                logical_cores=max(1, int(os.cpu_count() or 1)),
+                gpu_score=0.10 if soft else (0.20 if weak else 1.0),
+                cpu_score=1.0, bench_ms=0.0,
+            )
+    sel = _lp.select_profile(mode=mode, preset=preset, probe=probe, saved=saved, fps_cap=fps_cap)
+    gate = _lg.CapabilityGate(sel.profile, probe=probe)
+    gl_rep = _la.audit_gl_context(ctx, profile=sel.profile) if ctx is not None else None
+    mem = _lbud.MemoryWatchdog(sel.profile.process_memory_mb, log=_say) if sel.profile.process_memory_mb > 0 else None
+    return sel, gate, gl_rep, mem
+
+
 def make_guard(engine, pipeline, args):
     """The frame loop's safety net (fallback clip, clip issues, health, watchdog). The watchdog only runs on a real
     display with vsync: a hidden or unpaced run has no frame-time worth warning about."""
@@ -1057,7 +1232,14 @@ def make_guard(engine, pipeline, args):
     probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
                                  models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
-    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync), cpu=cpu_speed.CpuSpeed().value)
+    lean_prof = getattr(args, "_lean_profile", None)
+    p95_lim = None
+    if lean_prof is not None and getattr(lean_prof, "fps_cap", None):
+        from .lean.budgets import p95_limit_for_fps
+        p95_lim = p95_limit_for_fps(lean_prof.fps_cap)
+    health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync),
+                               cpu=cpu_speed.CpuSpeed().value,
+                               p95_limit_ms=p95_lim, memory_watchdog=getattr(args, "_lean_mem", None))
     return safety_mod.Guard(engine, pipeline, health, probe)
 
 
@@ -1095,12 +1277,18 @@ class FrameLog:
         self.acc, self.n, self.t0 = {}, 0, now
 
 
-def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
+def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
+    lean_prof = getattr(args, "_lean_profile", None)
+    preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
+    fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
     frames, prev = 0, time.perf_counter()
-    pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
+    if fps_cap:
+        pace = 1.0 / float(fps_cap)
+    else:
+        pace = 1.0 / 60.0 if (args.hidden or args.no_vsync) else 0.0
     while not window.should_close():
         now = time.perf_counter()
         raw = max(now - prev, 0.0)
@@ -1168,10 +1356,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 if capture is not None:                     # after the screen render, before the preview
                     _quiet(lambda: capture(True), warn, "recording")
                 mark("record")
-            try:
-                pipeline.render_preview(plan)
-            except Exception as ex:
-                warn("draw preview", ex)
+            if preview_on:
+                try:
+                    pipeline.render_preview(plan)
+                except Exception as ex:
+                    warn("draw preview", ex)
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
@@ -1182,6 +1371,11 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None):
                 if hfly is not None and hfly.on and hfly.on_output:
                     sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")
                     _quiet(lambda: draw_help(fw, fh, (sign,)), warn, "fly sign")
+            draw_qr = getattr(pipeline, "draw_qr", None)
+            if visible and draw_qr is not None and pairing is not None and pairing.overlay and server is not None:
+                qr_key = (pairing.token_version, server.display_host, server.port)
+                _quiet(lambda: draw_qr(fw, fh, qr_key, lambda: pairing_mod.qr_image(
+                    server.phone_url, label=pairing_mod.overlay_label(server.display_host, server.port))), warn, "qr overlay")
             if shared:
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:

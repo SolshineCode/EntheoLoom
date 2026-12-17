@@ -494,7 +494,7 @@ def fly_fov(v):
     return math.radians(lo + (hi - lo) * min(max(float(v), 0.0), 1.0))
 
 
-def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0):
+def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0, max_triangles=None):
     """How the segment is repeated: Plan(length of one repeat, repeats drawn, fog distance along the way, copies round the
     way, the first repeat's number k0 (0 or less), notes on what the triangle budget cut).
 
@@ -502,17 +502,18 @@ def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0):
     is how far along the way (either direction) the fog has taken everything; the repeats cover it: ahead of the camera
     out to `far`, and behind it as far as rays can go backward (`theta` is the largest angle between the view and the
     way: past 90 degrees, rays go back; `lateral` is how far from the camera the model reaches across). copies x
-    repeats x triangles stays within DRAW_TRIANGLES: copies give way first, so at least three repeats are drawn where the
+    repeats x triangles stays within `max_triangles` (default DRAW_TRIANGLES): copies give way first, so at least three repeats are drawn where the
     model allows; with fewer than three none is spent behind the camera."""
     length = max(float(extent), 1.0e-3) * (1.0 + min(max(float(gap), 0.0), 1.0))
     half = max(float(extent), 1.0e-3) / 2.0
     tris = max(int(tris), 1)
-    budget = max(DRAW_TRIANGLES // tris, 1)                       # repeats x copies that fit
+    tri_cap = max(int(max_triangles if max_triangles is not None else DRAW_TRIANGLES), 1)
+    budget = max(tri_cap // tris, 1)                              # repeats x copies that fit
     want = int(max(round(copies), 1))
     cop = min(want, max(budget // 3, 1))
     notes = []
     if cop < want:
-        notes.append(f"fly: copies cut from {want} to {cop} (the model's triangles use up the {DRAW_TRIANGLES:,} budget)")
+        notes.append(f"fly: copies cut from {want} to {cop} (the model's triangles use up the {tri_cap:,} budget)")
     n_max = max(min(budget // cop, FLY_MAX_REPEATS), 1)
     over = n_max < 2                                              # too heavy even for two: draw two anyway (a blink otherwise)
     if over:
@@ -546,7 +547,7 @@ def fly_plan(extent, gap, fog, tris, copies, theta=math.pi / 2.0, lateral=0.0):
         far = min(far, shorter)
     n = nb + na
     if over:
-        notes.append(f"fly: over the triangle budget: the model is too heavy for {DRAW_TRIANGLES:,}, two repeats are drawn anyway")
+        notes.append(f"fly: over the triangle budget: the model is too heavy for {tri_cap:,}, two repeats are drawn anyway")
     elif n_max < 3:
         notes.append(f"fly: only {n_max} repeats of the model fit the triangle budget")
     return Plan(length, n, far, cop, -nb, tuple(notes))
@@ -641,8 +642,15 @@ def fly_view(axis, centre, half, lane_x, lane_y, look_x, look_y, roll, reach=1.0
 
 
 class Models:
-    def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None):
+    def __init__(self, ctx, created, models_dir=None, clock=time.monotonic, sample_glsl=None,
+                 max_triangles=None, decimate_models=False, single_pass=False,
+                 draw_triangles=None, corridor_enabled=True):
         self.ctx, self.created, self.models_dir, self._clock = ctx, created, models_dir, clock
+        self.max_triangles = int(max_triangles) if max_triangles is not None else None
+        self.decimate_models = bool(decimate_models)
+        self.single_pass = bool(single_pass)
+        self.draw_triangles = max(int(draw_triangles), 1) if draw_triangles is not None else None
+        self.corridor_enabled = bool(corridor_enabled)
         self._sample = sample_glsl if isinstance(sample_glsl, str) and "stage_sample" in sample_glsl else FALLBACK_SAMPLE
         self._cams = {}                          # (clip id, cell) -> the close-flight camera's glide and ground memory
         self._aprog = None                       # the see-through shells
@@ -720,7 +728,10 @@ class Models:
     def _submit(self, e, path):
         if self._pool is None:
             self._pool = ThreadPoolExecutor(1, thread_name_prefix="stage-models")
-        e["fut"] = self._pool.submit(_mesh.load_glb, path)
+        if self.max_triangles is not None:
+            e["fut"] = self._pool.submit(_mesh.load_glb, path, max_triangles=self.max_triangles, decimate=self.decimate_models)
+        else:
+            e["fut"] = self._pool.submit(_mesh.load_glb, path)
 
     def anchors(self, cid):
         """The anchors of a model (stage.anchors.load's dict) or None: none placed, not read yet, or not valid. The
@@ -889,6 +900,8 @@ class Models:
         """(corridor, state) for flying along model axis `coord`: the open corridor from meshes.find_corridor (found in the
         background the first time it is flown, never while an orbit model is drawn), state "ready", "pending" (the box is
         used meanwhile), "none" (nothing is clear) or "failed" (too slow, or it broke)."""
+        if not self.corridor_enabled:
+            return None, "none"
         fut = e["corr"].get(coord)
         if fut is None:
             if self._cpool is None:
@@ -1107,7 +1120,8 @@ class Models:
             mv = pv[0].astype(np.float32).T.tobytes()
             proj = pv[1].astype(np.float32).T.tobytes()
             dist = float(-pv[0][2, 3])
-            copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+            tri_cap = self.draw_triangles if self.draw_triangles is not None else DRAW_TRIANGLES
+            copies = int(min(max(round(vals.get("copies", 1)), 1), max(tri_cap // tris, 1)))
             instances = copies
         else:
             tilt = vals.get("tilt", 0.0) * TILT_MAX + wobble_angle
@@ -1120,7 +1134,8 @@ class Models:
                 view = anchored_view(view, *xform)
             mv = view.T.tobytes()
             proj = perspective(size[0] / float(size[1]), near=near).T.tobytes()
-            copies = int(min(max(round(vals.get("copies", 1)), 1), max(DRAW_TRIANGLES // tris, 1)))
+            tri_cap = self.draw_triangles if self.draw_triangles is not None else DRAW_TRIANGLES
+            copies = int(min(max(round(vals.get("copies", 1)), 1), max(tri_cap // tris, 1)))
             instances = copies
             self._last_view = view
         if not flying:
@@ -1155,8 +1170,8 @@ class Models:
             e["vao"].render(moderngl.TRIANGLES, vertices=e["n"], instances=instances)
         finally:
             ctx.disable(moderngl.DEPTH_TEST)
-        aura = None if flying else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, info, dist) if vals.get("glow", 0.0) > 0.0 else None
+        aura = None if (flying or self.single_pass) else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through or single-pass Lean
+        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, info, dist) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, info, dist)
 
     def _draw_morph(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):
@@ -1187,7 +1202,7 @@ class Models:
             morph = dict(morph, al=al[0])
         self.notes.pop((cid, cell), None)
         surf, geo, aura = self.morphs.render(fa, fb, morph, vals, view, size, skin if vals.get("skin", 0.0) > 0.0 else None)
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, None)
 
     def _draw_percept(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):
@@ -1219,7 +1234,7 @@ class Models:
         self.notes.pop((cid, cell), None)
         u = _morphs.uniforms(vals, morph, size_val)
         surf, geo, aura = self.percepts.render(morph, vals, views[0], size, size_val, u)
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, None)
 
     def _draw_scene(self, cid, sc, vals, turn, wobble_angle, size, beat, skin, cell):
@@ -1282,10 +1297,10 @@ class Models:
         finally:
             ctx.disable(moderngl.DEPTH_TEST)
             self._uni(prog, "m_fade", 0.0)                          # a plain model after this is whole
-        aura = self._scene_aura(members, mvs, vals, proj, beat, total, size)
-        if vals.get("scene_glow", 0.0) > 0.0 and len(members) >= 2:
+        aura = None if self.single_pass else self._scene_aura(members, mvs, vals, proj, beat, total, size)
+        if not self.single_pass and vals.get("scene_glow", 0.0) > 0.0 and len(members) >= 2:
             aura = self._scene_seam(members, mvs, vals, proj, beat, size, aura)
-        bloom = self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None
+        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, None) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, None)
 
     def _bind_skin(self, prog, vals, skin):
@@ -1309,7 +1324,8 @@ class Models:
         if not (xray or echo):
             return None
         tex, fbo = self._aura_target(size)
-        shells = min((1 if xray else 0) + (_sh.MODEL_SHELLS if echo else 0), max(DRAW_TRIANGLES // max(total, 1), 1))
+        tri_cap = self.draw_triangles if self.draw_triangles is not None else DRAW_TRIANGLES
+        shells = min((1 if xray else 0) + (_sh.MODEL_SHELLS if echo else 0), max(tri_cap // max(total, 1), 1))
         self._shape(self._aprog, vals, mvs[0], proj, beat, 1, 0 if xray else 1)
         fbo.use()
         fbo.clear(0.0, 0.0, 0.0, 0.0)
@@ -1432,7 +1448,7 @@ class Models:
         cross = [ext[i] for i in range(3) if i != coord]
         lateral = float(math.hypot(cross[0], cross[1]))
         plan = fly_plan(ext[coord], vals.get("gap", 0.0), vals.get("fog", 0.5), tris, max(round(vals.get("copies", 1)), 1),
-                        min(steer + delta, math.pi), lateral)
+                        min(steer + delta, math.pi), lateral, max_triangles=self.draw_triangles)
         notes += plan.notes
         if notes:
             self.notes[(cid, cell)] = tuple(notes)

@@ -302,9 +302,10 @@ def fakes(monkeypatch, tmp_path):
         ports = []
 
         def __init__(self, engine, library, panel, host="127.0.0.1", port=8770, token=None, warn=print, on_imported=None,
-                     assistant=None):
+                     assistant=None, pairing=None, on_token_rotated=None):
             self.host, self.port, self.url = host, port, f"http://{host}:{port}/?k=t"
             self.on_imported, self.assistant = on_imported, assistant
+            self.pairing, self.on_token_rotated = pairing, on_token_rotated
             FakeServer.last = self
 
         def start(self):

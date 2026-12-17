@@ -287,9 +287,12 @@ class Health:
     EVERY = 0.5
     MIN_SAMPLES = 20
 
-    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True, cpu=None):
+    def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True, cpu=None,
+                 p95_limit_ms=None, memory_watchdog=None):
         self._now, self._log, self._watch = now, log, bool(watchdog)
         self._cpu = cpu                              # a function: the processor's speed as a share of nominal, or None
+        self._p95_limit = float(p95_limit_ms) if p95_limit_ms is not None and float(p95_limit_ms) > 0 else self.P95_LIMIT_MS
+        self._mem_dog = memory_watchdog
         self._ms = []
         self._cap = max(int(window), 2)
         self._late = 0
@@ -343,6 +346,11 @@ class Health:
                        budget_mb=round(num(cache.get("budget")) / mb, 1)),
             flash_limit=dict(engaged=bool(fl.get("engaged", False)), engaged_s=round(num(fl.get("engaged_s")), 2)),
             uptime_s=round(max(0.0, t - self._t0), 1), live_sources=live)
+        if self._mem_dog is not None:
+            try:
+                self._built["memory"] = self._mem_dog.sample()
+            except Exception:
+                pass
         models = comp.get("models") if isinstance(comp.get("models"), dict) else {}
         flying = [dict(clip_id=str(f.get("clip_id")), at=round(num(f.get("at")), 4))
                   for f in (models.get("flying") or []) if isinstance(f, dict)][:8]
@@ -369,13 +377,13 @@ class Health:
     def _dog(self, t, p95, speed=None):
         if not self._watch or len(self._ms) < self.MIN_SAMPLES:
             return
-        if p95 > self.P95_LIMIT_MS:
+        if p95 > self._p95_limit:
             if self._over is None:
                 self._over = t
             elif t - self._over >= self.WATCH_S and not self._fired:
                 self._fired = True
                 try:
-                    head = f"[stage] frame time p95 is {p95:.0f} ms, above 20 ms for {t - self._over:.0f} s: "
+                    head = f"[stage] frame time p95 is {p95:.0f} ms, above {self._p95_limit:.0f} ms for {t - self._over:.0f} s: "
                     if speed is not None and speed < HELD_BACK:
                         self._log(head + f"the processor is running at {100 * speed:.0f}% of its speed, so the computer is "
                                   "holding it back, which slows every part of the picture (heat: give it air, raise it off "

@@ -115,6 +115,13 @@ def _senses(v):
     return clean(v)
 
 
+def _lean(v):
+    if v is None:
+        return None
+    from .lean.profile import clean_setting
+    return clean_setting(v)
+
+
 def _switch(name):
     def check(v):
         if v is None:
@@ -126,7 +133,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
-             outputs=_outputs, program_size=_program_size, osc=_osc)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
 
 
 class Settings:

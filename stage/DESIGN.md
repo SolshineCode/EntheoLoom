@@ -3287,3 +3287,22 @@ chapters in order as 3D morphs, the hold giving way, record, the session log), `
 Assistant, the mock, `stage_theme` and its grants), `test_stage_theme_panel.py` (the sheet in a browser),
 `test_stage_recorder.py` (a take of a fixed length and its credits file), `test_stage_localmodel.py` (`pick_one`),
 `test_stage_themeshow.py::test_the_benchmark_s_rule_numbers_are_what_the_design_says` (the "rules alone" column).
+
+
+### Lean Mode (profiles, headless phone panel, offline baking & Lean Pack)
+
+Lean Mode runs Stage on constrained/weak-iGPU hardware with a headless projector output and smartphone control panel
+over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
+
+- `stage/lean/` (`profile.py`, `bench.py`, `budgets.py`, `gate.py`, `gl_audit.py`): presets (`off`, `venue11`,
+  `lean-generic`), startup hardware probe, canonical pure-NumPy mesh decimation & resource budgets, `MemoryWatchdog`,
+  `CapabilityGate` (`live-ok` / `baked-only` / `unavailable`, `ON` / `DEGRADED` / `OFF`), and OpenGL 4.3 fallbacks
+  (preserving the output flash limiter untouched). See [`docs/LEAN_CORE.md`](../docs/LEAN_CORE.md).
+- `stage/pairing.py`, `stage/panel/phone*.js`, `stage/panel/fly.js`: headless flags (`--headless`, `--qr-overlay`),
+  pure-Python QR pairing, LAN URL & token rotation (`/api/pairing*`), and mobile-first phone panel displaying the
+  `lean` block and capability gate from `/api/live` and `/api/lean`. See [`docs/LEAN_PHONE.md`](../docs/LEAN_PHONE.md).
+- `stage/bake/` (`recipe.py`, `runner.py`, `queue.py`, `library_entry.py`, `decimate.py`, `pack.py`, `cli.py`):
+  offline scene baking through `stage.render.Compositor` + `loopkit.encode.LoopWriter`, restart-safe budgeted queue,
+  `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
+  `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
+- Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).

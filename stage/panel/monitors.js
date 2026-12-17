@@ -8,6 +8,14 @@ import { flyButton } from './fly.js';
 
 const boxes = {};
 let goBtn, goSub, cancelBtn;
+let monitorsEnabled = true;
+const monitorStarters = [];
+
+// Low-overhead phone mode disables continuous 4 Hz monitor JPEG fetches by default.
+export function setMonitorsEnabled(on) {
+  monitorsEnabled = !!on;
+  if (monitorsEnabled) for (const fn of monitorStarters) fn();
+}
 
 // GO names no unit: the engine uses its launch_unit setting (which the Launch on selector sets), so a clip's or a column's own
 // launch step is honoured.
@@ -28,7 +36,7 @@ function monitor(name, title, cls) {
   const swap = (next) => { const old = url; url = next; if (next) img.src = next; else img.removeAttribute('src'); if (old) URL.revokeObjectURL(old); };
   const loop = async () => {
     timer = null;
-    if (busy) return;
+    if (busy || !monitorsEnabled) return;
     if (document.hidden) return;                      // resumes from the visibilitychange handler below
     busy = true;
     let delay = 250;
@@ -43,10 +51,12 @@ function monitor(name, title, cls) {
       if (!ok && url) swap(null);
     }
     busy = false;
-    timer = setTimeout(loop, delay);
+    if (monitorsEnabled) timer = setTimeout(loop, delay);
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && timer === null && !busy) loop(); });
-  loop();
+  const resume = () => { if (monitorsEnabled && !document.hidden && timer === null && !busy) loop(); };
+  monitorStarters.push(resume);
+  document.addEventListener('visibilitychange', resume);
+  if (monitorsEnabled) loop();
   boxes[name] = { text, box, warn, warnText, warnFix, sig: '' };
   return h('div', { class: 'mon' }, box);
 }

@@ -177,6 +177,7 @@ COMMANDS = {
     "tl_undo": _e("timeline", "undo the last timeline edit"), "tl_redo": _e("timeline", "redo the last timeline edit"),
     "tl_rec": _e("timeline", "arm recording", "on", allow=False, why="the assistant does not record arrangements"),
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
+    "bake": _e("files", "offline scene baking and Lean Pack bundling", "op", allow=False, why="the assistant does not start offline bakes or pack builds"),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
@@ -1375,6 +1376,27 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         adj = live.get("adjust")
         if isinstance(adj, dict):
             lines.append(f"ADJUST pending changes in NEXT: {adj.get('pending', 0)}" + (f", target {adj['target']}" if "target" in adj else ""))
+        lean = _as_dict(live.get("lean"))
+        if lean.get("active") is True:
+            bud = _as_dict(lean.get("budgets"))
+            feats = _as_dict(lean.get("features"))
+            deg = [k for k, v in sorted(feats.items()) if v == "DEGRADED"]
+            off = [k for k, v in sorted(feats.items()) if v == "OFF"]
+            blk_fx = [str(x) for x in (lean.get("blocked_effects") or ()) if isinstance(x, str)]
+            blk_gen = [str(x) for x in (lean.get("blocked_generators") or ()) if isinstance(x, str)]
+            lines.append(
+                f"LEAN ON preset={lean.get('preset', '?')} tier={lean.get('tier', '?')} fps<={bud.get('fps_cap', '?')} "
+                f"vram<={bud.get('vram_budget_mb', '?')}MB layers<={bud.get('max_layers', '?')} "
+                f"(only offer live-ok items; use baked loops for blocked ones)"
+            )
+            if deg:
+                lines.append("LEAN DEGRADED: " + ", ".join(deg))
+            if off:
+                lines.append("LEAN OFF: " + ", ".join(off))
+            if blk_fx:
+                lines.append("LEAN baked-only effects: " + ", ".join(blk_fx))
+            if blk_gen:
+                lines.append("LEAN baked-only scenes: " + ", ".join(blk_gen))
         layers = comp.get("layers") if isinstance(comp.get("layers"), list) else []
         decks = comp.get("decks") if isinstance(comp.get("decks"), list) else []
         lines.append(f"SHOW {len(layers)} layers, {len(decks)} decks, current deck {comp.get('deck', 0)}")

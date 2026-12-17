@@ -1,10 +1,19 @@
 // HTTP access to the Stage server and the command sender (batching, rate limit, timeouts, no late replays).
+import { isSafeToRetry } from './phone_logic.js';
 
 const meta = document.querySelector('meta[name="stage-token"]');
-export const TOKEN = meta ? meta.content : '';
+export let TOKEN = meta ? meta.content : '';
 // Every /api/* request and every POST carries this header; the cookie only serves the page, /static, /thumb and /monitor.
 // X-Stage-Client says these requests come from the panel's pages: the session log labels them "human, via panel" (stage/obs.py).
 const HEADERS = { 'X-Token': TOKEN, 'X-Stage-Client': 'panel' };
+
+// Update the in-memory API token after a successful POST /api/pairing/rotate.
+export function setToken(next) {
+  if (typeof next !== 'string' || !next) return;
+  TOKEN = next;
+  HEADERS['X-Token'] = next;
+  if (meta) meta.content = next;
+}
 
 export const API_TIMEOUT_MS = 2500;
 export const BULK_TIMEOUT_MS = 8000;       // thumbnails, monitor frames, structure, meta
@@ -131,7 +140,7 @@ class Sender {
     const lost = [], stale = [];
     this.q = this.q.filter((e) => {
       if (now - e.at <= MAX_AGE_MS) return true;
-      (PERFORMANCE.has(e.cmd.cmd) || !RETRY_OK.has(e.cmd.cmd) ? lost : stale).push(e.cmd);
+      (PERFORMANCE.has(e.cmd.cmd) || !isSafeToRetry(e.cmd) ? lost : stale).push(e.cmd);
       return false;
     });
     this._dropped(lost, stale);
@@ -157,7 +166,7 @@ class Sender {
         const now = performance.now();
         const lost = [], stale = [], keep = [];
         for (const e of batch) {
-          if (PERFORMANCE.has(e.cmd.cmd) || !RETRY_OK.has(e.cmd.cmd)) lost.push(e.cmd);
+          if (PERFORMANCE.has(e.cmd.cmd) || !isSafeToRetry(e.cmd)) lost.push(e.cmd);
           else if (now - e.at > MAX_AGE_MS) stale.push(e.cmd);
           else if (e.key !== null && this.q.some((x) => x.key === e.key)) continue;   // a newer value exists
           else keep.push(e);

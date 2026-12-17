@@ -1,5 +1,6 @@
 // Shared state, the polling loop and small lookups over the structure.
 import { getJson, sender, cmd, HttpError, BULK_TIMEOUT_MS, adjustMode } from './api.js';
+import { computePollDelay, isConnectionStale, PHONE_DEFAULT_HZ } from './phone_logic.js';
 
 export const S = {
   meta: null, comp: null, rev: -1, live: null, values: {},
@@ -12,7 +13,8 @@ export const S = {
   cellClip: null,                 // the copied cell: {snap, full, name}
   fxClip: null,                   // the copied effect: {fx, label}
   edit: null,                     // a name being edited in place: {kind: 'layer' | 'deck', id, text, fresh}
-  conn: { ok: true, fails: 0, denied: false },      // denied: the server answers 403 (it was restarted, this page's token is dead)
+  conn: { ok: true, fails: 0, denied: false, stale: false, lastOkAt: 0, retryMs: 0 },      // denied: the server answers 403 (it was restarted, this page's token is dead)
+  telemetry: { phoneMode: false, rateHz: PHONE_DEFAULT_HZ },
   localErrors: [], shows: [],
 };
 
@@ -220,6 +222,27 @@ export const isFxLayer = (l) => !!(S.comp && S.comp.layers[l] && S.comp.layers[l
 let polling = false;
 let structBusy = false;
 let parked = false;
+let pollTimer = null;
+let tickInFlight = false;
+let tickQueued = false;
+
+function scheduleNow() {
+  if (!polling) return;
+  parked = false;
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+  if (tickInFlight) { tickQueued = true; return; }
+  tick();
+}
+
+export function setTelemetryConfig({ phoneMode, rateHz } = {}) {
+  if (typeof phoneMode === 'boolean') S.telemetry.phoneMode = phoneMode;
+  if (typeof rateHz === 'number' && Number.isFinite(rateHz)) S.telemetry.rateHz = Math.min(15, Math.max(1, Math.round(rateHz)));
+  if (polling && (pollTimer !== null || tickInFlight)) scheduleNow();
+}
+
+export function retryNow() {
+  scheduleNow();
+}
 
 function adoptStructure(r) {
   if (r.unchanged) return;
@@ -248,10 +271,13 @@ function adoptSelection(live) {
 }
 
 async function tick() {
-  if (!polling) return;
-  if (document.hidden) { parked = true; return; }      // nothing is fetched while the tab is hidden
+  if (!polling || tickInFlight) return;
+  pollTimer = null;
+  if (document.hidden && !S.telemetry.phoneMode) { parked = true; return; }      // desktop parks while hidden; phone drops to a low rate
+  tickInFlight = true;
+  tickQueued = false;
   const t0 = performance.now();
-  let delay = 1000 / 15;
+  let delay = computePollDelay({ phoneMode: S.telemetry.phoneMode, rateHz: S.telemetry.rateHz, hidden: document.hidden, fails: 0, denied: false });
   try {
     // The first round: meta, live and the structure are asked for together (they used to follow each other, three round trips
     // before the first picture), and each gets the long timeout, because a busy machine answers slowly at the start.
@@ -270,19 +296,34 @@ async function tick() {
     S.valuesNext = (live.values_next && typeof live.values_next === 'object') ? live.values_next : S.values;
     S.pending = live.adjust && Number.isFinite(live.adjust.pending) ? live.adjust.pending : 0;
     if (live.revision !== S.rev) await loadStructure();
-    if (!S.conn.ok || S.conn.fails) { S.conn = { ok: true, fails: 0, denied: false }; emit('conn'); }
+    const now = performance.now();
+    const wasBad = !S.conn.ok || S.conn.fails > 0 || S.conn.stale || S.conn.denied;
+    S.conn = { ok: true, fails: 0, denied: false, stale: false, lastOkAt: now, retryMs: 0 };
+    if (wasBad) emit('conn');
     adoptSelection(live);
     emit('live', live);
     delay = Math.max(0, delay - (performance.now() - t0));
   } catch (err) {
     S.conn.fails += 1;
     const denied = err instanceof HttpError && err.status === 403;
-    if ((S.conn.ok && S.conn.fails >= 2) || denied !== S.conn.denied) { S.conn.ok = S.conn.ok && S.conn.fails < 2 && !denied; S.conn.denied = denied; emit('conn'); }
-    delay = Math.min(3000, 100 * 2 ** Math.min(S.conn.fails, 5));
-    if (denied) delay = 3000;
+    delay = computePollDelay({ phoneMode: S.telemetry.phoneMode, rateHz: S.telemetry.rateHz, hidden: document.hidden, fails: S.conn.fails, denied });
+    S.conn.retryMs = delay;
+    const nextOk = S.conn.ok && S.conn.fails < 2 && !denied;
+    const nextStale = isConnectionStale({ ok: nextOk, fails: S.conn.fails, lastOkAt: S.conn.lastOkAt, now: performance.now(), intervalMs: delay });
+    if (nextOk !== S.conn.ok || denied !== S.conn.denied || nextStale !== S.conn.stale || S.telemetry.phoneMode) {
+      S.conn.ok = nextOk;
+      S.conn.denied = denied;
+      S.conn.stale = nextStale;
+      emit('conn');
+    }
+  } finally {
+    tickInFlight = false;
   }
   if (!polling) return;
-  if (document.hidden) parked = true; else setTimeout(tick, delay);
+  if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+  if (document.hidden && !S.telemetry.phoneMode) { parked = true; tickQueued = false; }
+  else if (tickQueued) { tickQueued = false; pollTimer = setTimeout(tick, 0); }
+  else pollTimer = setTimeout(tick, delay);
 }
 
 export function startPolling() {
@@ -292,7 +333,9 @@ export function startPolling() {
     if (!ok && info instanceof HttpError) pushError('request', String(info.message));
   };
   sender.onNotice = pushNotice;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && parked) { parked = false; tick(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && (parked || S.telemetry.phoneMode)) scheduleNow();
+  });
   tick();
 }
 

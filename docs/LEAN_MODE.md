@@ -1,0 +1,176 @@
+# Lean Mode
+
+Lean Mode adapts EntheoLoom Stage to run live projection shows on tiny, low-power laptops and tablets with weak integrated graphics (or no discrete GPU). The projector machine runs **headless** — fullscreen directly to the projector with no local browser or preview — while you run the show from a **smartphone browser** over Wi-Fi or a phone hotspot. Features that fit the hardware run live (capped to tight resolution, frame-rate, VRAM, triangle, and RAM budgets); heavier visual scenes and effects are offered as **pre-baked looping video clips** built offline on a faster machine and transferred in a verified **Lean Pack**.
+
+When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), Stage behaves identically to standard mode.
+
+> [!IMPORTANT]
+> **Honesty & target status:** Automated tests verify profile selection, budgets, mesh decimation, capability gating, OpenGL 4.3 fallbacks (on fake GL contexts), QR encoding/decoding, LAN pairing & token rotation, phone UI logic, offline bake recipes/queues, and Lean Pack bundling/verification without a GPU.
+> **Nothing in Lean Mode has been tested on the physical target device yet.** Real-world frame rates, Intel HD Graphics 4200 Windows 10 driver behaviour, Core i5-4310Y thermal throttling, 4 GB shared-RAM headroom, Mini-HDMI fullscreen output, real GPU bake rendering, real phone hotspot/Firewall traversal, and mobile touch ergonomics are all **UNTESTED ON THE TARGET**.
+
+---
+
+## Deep-Dive Guides
+
+- **Core profile, budgets, capability gate & OpenGL 4.3 audit:** [`docs/LEAN_CORE.md`](LEAN_CORE.md)
+- **Headless launch, QR pairing, token security & phone control surface:** [`docs/LEAN_PHONE.md`](LEAN_PHONE.md)
+- **Offline baking, `.glb` mesh decimation & Lean Pack bundler:** [`docs/LEAN_BAKE.md`](LEAN_BAKE.md)
+
+---
+
+## Step-by-Step Setup: Dell Venue 11 Pro 7130
+
+Target hardware: Dell Venue 11 Pro 7130 (Windows 10 Pro, Intel Core i5-4310Y 2c/4t, Intel HD Graphics 4200 with OpenGL 4.3, 4 GB RAM shared with iGPU, 128 GB SSD, Mini-HDMI to a 480p/720p projector, phone browser over LAN/hotspot).
+
+> **UNTESTED ON THE TARGET:** Every hardware step below is based on the tested software contracts and has not yet been field-tested on a physical Dell Venue 11 Pro 7130. Rehearse end-to-end before a live room.
+
+### 1. Bake heavy scenes on a faster workstation (optional, recommended)
+
+On a machine with a discrete GPU and HAP-capable `ffmpeg`, bake heavy 3D models, fly-through worlds, morph pairs, or show chapters into `854x480` @ `30 fps` (`venue11` preset; HAP aligns to `852x480`):
+
+```powershell
+# Bake 3D model camera-move x skin variants
+entheoloom bake model temple --moves orbit,hero_tilt,low_sweep --skins none,neon-skin --preset venue11
+
+# Bake a 3D fly-through world
+entheoloom bake fly city_street --axis 0 --moves cruise,banked --preset venue11
+
+# Bake a seamless roundtrip morph between two clips or models
+entheoloom bake morph clip-a clip-b --mode roundtrip --preset venue11
+
+# Bake chapters from a saved show or themed-show JSON
+entheoloom bake chapter stage_state/shows/main_set.json --preset venue11
+```
+
+If baking is interrupted, re-running the same command resumes from `<library>/.stage/bake_queue.json` and skips finished items.
+
+### 2. Build and verify a Lean Pack
+
+Package your chosen baked clips, skins, decimated `.glb` models (auto-decimated to `50,000` triangles and `1024 px` textures for `venue11`), shows, and credits sidecars into a portable folder within a disk budget. Anything marked private is excluded automatically:
+
+```powershell
+entheoloom pack --out dist/venue11_pack `
+  --shows stage_state/shows/main_set.json `
+  --models temple,city_street `
+  --preset venue11 --budget-mb 2048
+
+entheoloom bake verify-pack dist/venue11_pack
+```
+
+(`entheoloom pack` and `entheoloom lean-pack` are identical commands.)
+
+### 3. Copy the pack to the Venue 11 and verify checksums
+
+Copy `dist/venue11_pack` over USB to the Venue 11 Pro, then verify every file's SHA-256 checksum on the target machine:
+
+```powershell
+entheoloom bake verify-pack venue11_pack
+```
+
+### 4. Connect the Venue 11 to your phone's hotspot (no venue Wi-Fi needed)
+
+> **UNTESTED ON THE TARGET**
+
+1. On your control phone, turn on **Personal Hotspot / Mobile Hotspot** with WPA2 or WPA3 security. Mobile data can stay off (EntheoLoom runs fully offline).
+2. On the Venue 11 Pro (Windows 10), join the phone's hotspot and check **Connect automatically**.
+3. Open **Windows Settings -> Network & Internet -> Wi-Fi -> [Your Hotspot]** and set the network profile to **Private** so Windows Firewall allows inbound connections on port `8770`. When prompted by Windows Defender Firewall, allow `python.exe` on **Private networks** only.
+
+### 5. Plug in the projector and launch Stage headless in Lean Mode
+
+Connect the Mini-HDMI cable to the projector, verify Windows sees it as display `1` (optional: `entheoloom devices`), then launch:
+
+```powershell
+entheoloom --lean on --lean-preset venue11 --headless --qr-overlay --library venue11_pack/library
+```
+
+What this single command does:
+- Activates the `venue11` Lean profile (`854x480`, `30 fps` cap, `224 MB` VRAM cache cap, `RGBA8` working targets, preview/monitor/MIDI/assistant/senses/recorder/extras off, microphone and webcam strictly blocked, output flash limiter preserved).
+- Applies `--headless`: binds `--host 0.0.0.0`, disables local browser launch (`--no-browser`), disables MIDI (`--no-midi`), and opens fullscreen on the external projector (or sole display).
+- Prints the unencrypted-LAN security warning, the LAN phone URL, and a terminal QR code, and draws the pairing QR overlay on the projector output (`--qr-overlay`).
+
+### 6. Pair your phone and run the show
+
+1. Point your phone's camera at the QR code on the projector (or terminal).
+2. The link (`http://<lan-ip>:8770/?phone=1&k=<token>`) sets an `HttpOnly` cookie and immediately strips `k` from the browser address bar while opening the mobile-first phone panel (`/?phone=1`).
+3. Tap **Status, Telemetry & Pairing -> Projector QR** (or press `Q` on the Venue 11 keyboard) to hide the QR overlay from the audience.
+4. Confirm the blue **LEAN · venue11 · 854x480 · 30 fps** banner and its **Capability Gate** summary appear at the top of the phone panel.
+5. Perform using **BLACKOUT / RESTORE**, **FREEZE / UNFREEZE**, **Master**, **GO / NOW / CANCEL**, **Scene** columns, color-tinted **Clip** chips, **Transitions**, and the collapsed **Fly-through**, **Theme & Show**, and **Tempo & Sound** sections.
+
+### 7. Disconnect recovery & token rotation
+
+- If your phone locks or drops off Wi-Fi, Stage keeps rendering uninterrupted on the projector (verified in automated disconnect tests; real Wi-Fi/hotspot behaviour is **UNTESTED ON THE TARGET**).
+- Unlocking the phone shows the sticky **Stale / Reconnecting** banner and automatically resyncs with exponential backoff (or tap **Retry now**).
+- If someone else sees a pairing link or QR, open **Status, Telemetry & Pairing -> Rotate token** to invalidate every other device immediately while keeping your phone connected.
+
+---
+
+## Commands Reference
+
+### Live playback (`entheoloom` / `entheoloom play` / `python -m stage`)
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--lean on\|off\|auto` | `auto` | Enable/disable Lean Mode (`auto` stays off unless hardware is weak, low-RAM, or software GL). |
+| `--lean-preset venue11\|lean-generic\|off` | auto | Select a named Lean profile (`venue11`: `854x480 @ 30 fps`, `224 MB` cache; `lean-generic`: `960x540` @ `0.85` scale, `256 MB` cache). |
+| `--fps-cap N` | preset (`30` in Lean) | Hard frame-rate cap (`15`–`60`, e.g. `24` or `30`). |
+| `--host 0.0.0.0` | `127.0.0.1` | Bind the panel to LAN interfaces so a phone can connect. |
+| `--no-browser` | off | Do not launch a local browser window. |
+| `--headless` | off | Projector-only shorthand: `--host 0.0.0.0` (unless `--host` given), `--no-browser`, `--no-midi`, fullscreen on projector. |
+| `--qr-overlay` | off | Display the phone pairing QR overlay on the projector at startup (`Q` or phone hides it). |
+| `--no-qr` | off | Do not print the QR code in the terminal. |
+
+### Baking, decimation, and Lean Pack
+
+| Command | Purpose |
+|---|---|
+| `entheoloom bake model NAME [options]` | Bake a 3D `.glb` model across `--moves` and `--skins` into looping clips. |
+| `entheoloom bake fly NAME [options]` | Bake a 3D fly-through world (`--axis 0\|1\|2`, `--moves`, `--skins`). |
+| `entheoloom bake morph A B [options]` | Bake A-to-B morph loop (`--mode roundtrip\|ab` or `--pairs`). |
+| `entheoloom bake chapter FILE.json [options]` | Bake chapters from a themed-show or Stage show JSON. |
+| `entheoloom bake status [--json]` | Show persistent queue progress and remaining library size budget. |
+| `entheoloom bake decimate IN.glb OUT.glb` | Pure-NumPy `.glb` mesh decimation + Pillow embedded texture resize (keeping skin UVs). |
+| `entheoloom pack --out DIR [options]` | Alias for `entheoloom lean-pack`: bundle clips, decimated models, shows, and credits with manifest + SHA-256 checksums. |
+| `entheoloom bake verify-pack DIR` | Verify every file size, path safety, SHA-256 digest, and budget in a Lean Pack. |
+
+---
+
+## What Works Live, Degraded, Baked-Only, or Unavailable (`venue11`)
+
+Every feature and item below is classified by `stage.lean.gate.CapabilityGate` and exposed in `/api/live`, `/api/meta`, `/api/lean`, MCP `stage_state`, and the phone panel's Capability Gate readout.
+
+| Feature / Item | Status in `venue11` | Class | Notes |
+|---|---|---|---|
+| **Output flash limiter** | **ON** | `live-ok` | **Never weakened or disabled.** Keeps floating-point measurement targets. |
+| **Hap / baked video loops** (<= 480p, within clip VRAM cap) | **ON** | `live-ok` | Up to `3` active layers, `224 MB` texture cache cap (`RGBA8` working targets). |
+| **Output resolution & frame rate** | **DEGRADED** | `live-ok` | Capped to `854x480` at `30 fps` (or `--fps-cap 24`). |
+| **Cheap single-pass post-FX** (color/key/hue/etc.) | **DEGRADED** (`cheap-only`) | `live-ok` | Max `2` effects per owner; multi-pass & feedback effects blocked. |
+| **3D `.glb` models & skins** | **DEGRADED** (`single-pass`) | `live-ok` | Single-pass shading (aura shells & model bloom off); `<= 50,000` triangles (auto-decimated via pure NumPy), `<= 1024 px` textures, `150,000` draw-triangle cap, background corridor search off. |
+| **Basic transitions** (`cut`, `fade`, `iris`, `aperture`) | **ON** | `live-ok` | Run live normally. |
+| **Heavy transitions** (`morph`, `soup`, `dive`) | **DEGRADED** (`-> fade`) | `live-ok` | Degrade cleanly to crossfade (`fade`) live; bake with `entheoloom bake morph` when you want true morphs. |
+| **Heavy post-FX** (`glow`, `blur`, `blur_dir`, `blur_radial`, `fly_torus`, `trails`, `infinite_zoom`, `kaleido_polar`) | **OFF** | `baked-only` | Blocked live; bake into a loop or pick a `baked` library clip. |
+| **Heavy procedural 3D scenes** (`ascend_portal`, `glass_torus`, `hilbert_torus`, `twirl_tunnel`, `sacred_lotus`, `hyper_cube`, `plasma_nebula`, `fractal_temple`) | **OFF** | `baked-only` | Blocked live; capability gate links matching `baked`-tagged library loops. |
+| **Live smoke / particle effects** | **OFF** | `baked-only` | Use pre-baked particle/smoke Hap loops. |
+| **Oversized clips / un-decimatable models** (> 400k source tris or over clip VRAM cap) | **OFF** | `baked-only` | Gate reports exact reason + baked alternative; `BakeQueue` refuses over-budget bakes before rendering. |
+| **Relief / bump skins** | **OFF** (`flat-skin`) | `unavailable` | Forced flat (`relief = 0.0`) to save iGPU fillrate. |
+| **Depth selections & depth maps** | **OFF** (`-> all`) | `unavailable` | Degrades to `all` selection to save depth-map VRAM. |
+| **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
+| **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
+| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **Microphone & webcam access** | **OFF (strictly blocked)** | `unavailable` | Never probed or opened in Lean Mode; saved mic inputs are sanitized to `none` and webcam slots are rejected. |
+
+---
+
+## Measured Numbers vs. Untested on the Target
+
+| Metric | Value / Evidence | Scope |
+|---|---|---|
+| Procedural scenes on discrete GPU (existing baseline in `README.md`) | 2–5 ms/frame for 6 scenes; 12–17 ms/frame for `hyper_cube` & `fractal_temple` at `1280x720` on GTX 1650 Ti | Measured on GTX 1650 Ti (not the Venue 11 Pro) |
+| Phone live packet `lean` block size | Compact JSON summary (< 3.5 KB verified in `tests/stage/test_stage_lean_gate.py`) | Measured in unit test |
+| Phone telemetry polling rate | `4 Hz` default (`250 ms`), configurable `1–15 Hz`; drops to `>= 2000 ms` when tab is hidden (`tests/stage/test_stage_phone_logic.py`) | Measured in Node unit test |
+| Pure-Python QR encoder | ISO/IEC 18004 Versions 1–10 verified against an independent GF(256) RS + BCH decoder (`tests/stage/test_stage_phone_pairing.py`) | Verified in unit test |
+| Pure-NumPy `.glb` decimation | Reduces synthetic 800–3,200 triangle meshes cleanly to target budget while preserving UVs, unit normals, colors, and glows (`tests/stage/test_stage_lean_budgets.py`, `tests/stage/test_stage_bake_decimate.py`) | Verified on synthetic meshes; production meshes **UNTESTED ON REAL ASSETS** |
+| Real GPU baking (`StageCompositorRenderer` + HAP `ffmpeg`) | Structural fake-Compositor / fake-`Popen` tests only | **NOT RUN ON GPU** |
+| Dell Venue 11 Pro 7130 live FPS, p95 frame time, Intel HD 4200 OpenGL 4.3 driver & S3TC decode | No physical Venue 11 Pro 7130 measurements yet | **UNTESTED ON THE TARGET** |
+| Whole-process RSS under `< 1.2 GB` on 4 GB Windows 10 shared RAM | `MemoryWatchdog` logic verified with synthetic RSS callbacks | **UNTESTED ON THE TARGET** |
+| Core i5-4310Y thermal throttling under live show load | Win10/11 `CallNtPowerInformation` parser verified with synthetic payloads | **UNTESTED ON THE TARGET** |
+| Real phone camera QR scan, phone hotspot / Windows Firewall, mobile Safari/Chrome touch ergonomics | Localhost HTTP, static security, and Node logic tests only | **UNTESTED ON THE TARGET** |
