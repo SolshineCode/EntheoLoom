@@ -11,6 +11,14 @@ When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), 
 
 ---
 
+## See it in Lean Mode
+
+[![Lean Mode live demo rendered on a Dell Venue 11 Pro 7130](media/demo_lean_venue11.webp)](media/demo_lean_venue11.mp4)
+
+**[Watch with sound](media/demo_lean_venue11.mp4)** (32 s · `854x480 @ 30 fps` · rendered directly on a physical **Dell Venue 11 Pro 7130** with `Intel(R) HD Graphics 4200`, `4 GB` RAM, `venue11` preset, `RGBA8` working targets, output Flash Limiter ON, 3 simultaneous `1280x720` HAP starter loops, beat-locked `fade`/`iris`/`aperture` transitions, audio-reactive layer opacity + Lean `hue` / `rgb_split` post-FX, and an original 120 BPM soundtrack).
+
+---
+
 ## Deep-Dive Guides
 
 - **Core profile, budgets, capability gate & OpenGL 4.3 audit:** [`docs/LEAN_CORE.md`](LEAN_CORE.md)

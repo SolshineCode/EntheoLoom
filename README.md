@@ -377,6 +377,10 @@ For tiny laptops or tablets with weak integrated graphics (such as a Dell Venue 
 4 GB RAM), **Lean Mode** runs Stage headless directly to the projector while you control the show from a smartphone
 browser over Wi-Fi or a phone hotspot:
 
+[![Lean Mode live demo on Dell Venue 11 Pro 7130](docs/media/demo_lean_venue11.webp)](docs/media/demo_lean_venue11.mp4)
+
+*[Watch with sound](docs/media/demo_lean_venue11.mp4) (32 s) — rendered live on a 2013/2014 **Dell Venue 11 Pro 7130** (`Intel HD Graphics 4200`, `4 GB` RAM, `venue11` Lean Mode at `854x480 @ 30 fps`, 3 simultaneous HAP layers, Lean post-FX, audio-reactive drivers, Flash Limiter ON).*
+
 - **Profiles, budgets & capability gate (`--lean on|off|auto`, `--lean-preset venue11`, `--fps-cap 30`, `--allow-audio-input`):** caps
   resolution (`854x480`), frame rate, VRAM cache (`224 MB`), model triangles (`50,000`, auto-decimated in pure NumPy),
   and working buffer format (`RGBA8`), switches off unused subsystems and blocks microphones/webcams by default (pass
