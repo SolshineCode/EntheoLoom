@@ -1043,6 +1043,22 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _error(self, status, message, extra=None, close=False):
         self._send(status, _JSON, json.dumps({"error": message}).encode("utf-8"), extra, api=True, close=close)
+        if close:
+            self._finish_early_close()
+
+    def _finish_early_close(self, limit=65536):
+        """Half-close our write side after sending an early error response, then drain up to `limit` bytes of any
+        unread request body until EOF or a brief timeout (RFC 7230 §6.6), so closing does not reset the connection on
+        Windows before the client finishes writing or reads our answer."""
+        try:
+            self.wfile.flush()
+        except OSError:
+            pass
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+        self._drain_available(limit=limit)
 
     def _drain(self, n):
         """Read and drop up to DRAIN_MAX bytes, so a client that is still sending sees our answer, not a reset."""
@@ -1057,7 +1073,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Throw away what the client has already sent (up to `limit`) without waiting for more, so closing does not
         reset the connection before the client has read our answer."""
         old = self.connection.gettimeout()
-        self.connection.settimeout(0.05)
+        self.connection.settimeout(0.1)
         try:
             while limit > 0:
                 chunk = self.rfile.read1(min(65536, limit)) if hasattr(self.rfile, "read1") else self.rfile.read(1)
@@ -1067,7 +1083,10 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            self.connection.settimeout(old)
+            try:
+                self.connection.settimeout(old)
+            except OSError:
+                pass
 
     def _read_body(self):
         raw = self.headers.get("Content-Length")
@@ -1091,7 +1110,6 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "HEAD":
                 method = "GET"                           # answered like GET; _send leaves the body out for HEAD
             if not srv.authorised(self, query, pages=is_page and method == "GET"):
-                self._drain_available()
                 return self._error(403, "forbidden", close=True)
             if is_page:
                 if method != "GET":
