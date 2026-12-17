@@ -5,8 +5,17 @@ Lean Mode adapts EntheoLoom Stage to run live projection shows on tiny, low-powe
 When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), Stage behaves identically to standard mode.
 
 > [!IMPORTANT]
-> **Honesty & target status:** Automated tests verify profile selection, budgets, mesh decimation, capability gating, OpenGL 4.3 fallbacks (on fake GL contexts), QR encoding/decoding, LAN pairing & token rotation, phone UI logic, offline bake recipes/queues, and Lean Pack bundling/verification without a GPU.
-> **Nothing in Lean Mode has been tested on the physical target device yet.** Real-world frame rates, Intel HD Graphics 4200 Windows 10 driver behaviour, Core i5-4310Y thermal throttling, 4 GB shared-RAM headroom, Mini-HDMI fullscreen output, real GPU bake rendering, real phone hotspot/Firewall traversal, and mobile touch ergonomics are all **UNTESTED ON THE TARGET**.
+> **Honesty & target status:** Automated tests verify profile selection, budgets, mesh decimation, capability gating, OpenGL 4.3 fallbacks, QR encoding/decoding, LAN pairing & token rotation, phone UI logic, offline bake recipes/queues, and Lean Pack bundling/verification without a GPU.
+> **Partially verified on the physical target device (Dell Venue 11 Pro 7130, `i5-4210Y`, Intel HD Graphics 4200, 4 GB RAM, Win10 Pro `19045.6466`):** hardware probe & `--lean auto` selection, OpenGL 3.3/4.3 S3TC/HAP audit, a **6-minute sustained 3-layer 1280×720 HAP soak** (`30.2–30.4 FPS`, `34.0 ms` p95, `2.9–6.2%` CPU, `386–388 MB` steady Stage RSS, `1.68–1.74 GB` free RAM, `0` throttling), live WASAPI loopback alongside 3 active 720p HAP layers (`30.0 FPS`), and local `/?phone=1&k=<token>` cookie auth have all been verified on hardware.
+> **Still UNTESTED ON THE TARGET:** Mini-HDMI external projector fullscreen output, real GPU baking with HAP `ffmpeg`, real phone camera QR scan over phone hotspot / Windows Firewall traversal, and mobile Safari/Chrome touch ergonomics.
+
+---
+
+## See it in Lean Mode
+
+[![Lean Mode live demo rendered on a Dell Venue 11 Pro 7130](media/demo_lean_venue11.webp)](media/demo_lean_venue11.mp4)
+
+**[Watch with sound](media/demo_lean_venue11.mp4)** (32 s · `854x480 @ 30 fps` · rendered directly on a physical **Dell Venue 11 Pro 7130** with `Intel(R) HD Graphics 4200`, `4 GB` RAM, `venue11` preset, `RGBA8` working targets, output Flash Limiter ON, 3 simultaneous `1280x720` HAP starter loops, beat-locked `fade`/`iris`/`aperture` transitions, audio-reactive layer opacity + Lean `hue` / `rgb_split` post-FX, and an original 120 BPM soundtrack).
 
 ---
 
@@ -20,9 +29,9 @@ When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), 
 
 ## Step-by-Step Setup: Dell Venue 11 Pro 7130
 
-Target hardware: Dell Venue 11 Pro 7130 (Windows 10 Pro, Intel Core i5-4310Y 2c/4t, Intel HD Graphics 4200 with OpenGL 4.3, 4 GB RAM shared with iGPU, 128 GB SSD, Mini-HDMI to a 480p/720p projector, phone browser over LAN/hotspot).
+Target hardware: Dell Venue 11 Pro 7130 (Windows 10 Pro, Intel Core i5-4210Y / i5-4310Y 2c/4t, Intel HD Graphics 4200 with OpenGL 4.3, 4 GB RAM shared with iGPU, 128 GB SSD, Mini-HDMI to a 480p/720p projector, phone browser over LAN/hotspot).
 
-> **UNTESTED ON THE TARGET:** Every hardware step below is based on the tested software contracts and has not yet been field-tested on a physical Dell Venue 11 Pro 7130. Rehearse end-to-end before a live room.
+> **Target status:** Live 3-layer HAP playback, WASAPI loopback, OpenGL 4.3/S3TC audit, and 6-minute thermal/RAM headroom have been verified on a physical Dell Venue 11 Pro 7130 (`i5-4210Y`). Mini-HDMI projector output, phone hotspot / Firewall traversal, and touch ergonomics remain **UNTESTED ON THE TARGET** — rehearse end-to-end before a live room.
 
 ### 1. Bake heavy scenes on a faster workstation (optional, recommended)
 
@@ -113,6 +122,7 @@ What this single command does:
 | `--lean on\|off\|auto` | `auto` | Enable/disable Lean Mode (`auto` stays off unless hardware is weak, low-RAM, or software GL). |
 | `--lean-preset venue11\|lean-generic\|off` | auto | Select a named Lean profile (`venue11`: `854x480 @ 30 fps`, `224 MB` cache; `lean-generic`: `960x540` @ `0.85` scale, `256 MB` cache). |
 | `--fps-cap N` | preset (`30` in Lean) | Hard frame-rate cap (`15`–`60`, e.g. `24` or `30`). |
+| `--allow-audio-input` | off | Opt-in to allow microphone / external USB DJ mixer line-in audio inputs in Lean Mode (strictly off by default). |
 | `--host 0.0.0.0` | `127.0.0.1` | Bind the panel to LAN interfaces so a phone can connect. |
 | `--no-browser` | off | Do not launch a local browser window. |
 | `--headless` | off | Projector-only shorthand: `--host 0.0.0.0` (unless `--host` given), `--no-browser`, `--no-midi`, fullscreen on projector. |
@@ -156,7 +166,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
 | **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
-| **Microphone & webcam access** | **OFF (strictly blocked)** | `unavailable` | Never probed or opened in Lean Mode; saved mic inputs are sanitized to `none` and webcam slots are rejected. |
+| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | Webcams are never opened in Lean Mode. Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---
 
@@ -170,7 +180,8 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | Pure-Python QR encoder | ISO/IEC 18004 Versions 1–10 verified against an independent GF(256) RS + BCH decoder (`tests/stage/test_stage_phone_pairing.py`) | Verified in unit test |
 | Pure-NumPy `.glb` decimation | Reduces synthetic 800–3,200 triangle meshes cleanly to target budget while preserving UVs, unit normals, colors, and glows (`tests/stage/test_stage_lean_budgets.py`, `tests/stage/test_stage_bake_decimate.py`) | Verified on synthetic meshes; production meshes **UNTESTED ON REAL ASSETS** |
 | Real GPU baking (`StageCompositorRenderer` + HAP `ffmpeg`) | Structural fake-Compositor / fake-`Popen` tests only | **NOT RUN ON GPU** |
-| Dell Venue 11 Pro 7130 live FPS, p95 frame time, Intel HD 4200 OpenGL 4.3 driver & S3TC decode | No physical Venue 11 Pro 7130 measurements yet | **UNTESTED ON THE TARGET** |
-| Whole-process RSS under `< 1.2 GB` on 4 GB Windows 10 shared RAM | `MemoryWatchdog` logic verified with synthetic RSS callbacks | **UNTESTED ON THE TARGET** |
-| Core i5-4310Y thermal throttling under live show load | Win10/11 `CallNtPowerInformation` parser verified with synthetic payloads | **UNTESTED ON THE TARGET** |
-| Real phone camera QR scan, phone hotspot / Windows Firewall, mobile Safari/Chrome touch ergonomics | Localhost HTTP, static security, and Node logic tests only | **UNTESTED ON THE TARGET** |
+| Dell Venue 11 Pro 7130 OpenGL 4.3 / S3TC / HAP audit & hardware probe | `Intel(R) HD Graphics 4200` (`OpenGL 3.3.0 - Build 20.19.15.4835`), `0.210 ms/pass` micro-bench (`gpu_score=1.67`, `cpu_score=4.0`), all 13 GL audit checks green (`s3tc_hap=ok`, `GL_MAX_TEXTURE_SIZE=16384`, `GL_MAX_ARRAY_TEXTURE_LAYERS=2048`), `--lean auto` auto-selected `venue11` | **Verified on physical Venue 11 Pro 7130** (`i5-4210Y`, 4 GB RAM, Win10 Pro `19045.6466`) |
+| Dell Venue 11 Pro 7130 live 3-layer 720p HAP soak (6 min + 15s crossfades + Flash Limiter + 4 Hz phone poll) | `30.24–30.36 FPS` mean (`29.7–29.9` p05, `28.5` min), `34.0 ms` mean p95 frame time, `2.9%` steady / `6.2%` crossfade 4-thread CPU, `210.9 / 224 MB` VRAM cache, `0` API errors; live WASAPI loopback + 3 active 720p HAP layers verified at `30.00 FPS` (`audio_level_mean=0.804`) | **Verified on physical Venue 11 Pro 7130** (headless hidden GL window; Mini-HDMI fullscreen still **UNTESTED ON THE TARGET**) |
+| Whole-process RSS under `< 1.2 GB` on 4 GB Windows 10 shared RAM | `386–388 MB` steady Stage `python.exe` RSS (`545 MB` transient clip-preload peak, zero leak over 6 min), `1,680–1,741 MB` mean system Free RAM (`1,583 MB` min) | **Verified on physical Venue 11 Pro 7130** |
+| Haswell-Y (`i5-4210Y`) thermal throttling under 6-min 3-layer live load | `1,500 MHz` locked across 21/22 samples (`0` throttled samples via Win10 `CallNtPowerInformation`) | **Verified on physical Venue 11 Pro 7130** (with AC power + ThrottleStop `-40 mV` / `PL1=10W`) |
+| Real phone camera QR scan, phone hotspot / Windows Firewall, Mini-HDMI fullscreen, mobile Safari/Chrome touch ergonomics | Localhost `/?phone=1&k=<token>` cookie auth (`200 OK`), static security, and Node logic tests verified; field Wi-Fi/hotspot & HDMI output pending | **UNTESTED ON THE TARGET** |

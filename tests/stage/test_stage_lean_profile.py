@@ -331,3 +331,24 @@ def test_live_cpu_speed_info_runs_cleanly_on_this_machine():
     assert isinstance(info.os_name, str) and info.os_name
     d = info.as_dict()
     assert json.loads(json.dumps(d))["logical_cores"] == info.logical_cores
+
+
+def test_allow_audio_input_is_strictly_opt_in_for_lean_mode():
+    sel_default = lp.select_profile(mode="on", preset="venue11")
+    assert sel_default.profile.active is True
+    assert sel_default.profile.microphone_allowed is False
+    assert sel_default.profile.camera_allowed is False
+
+    sel_opt_in = lp.select_profile(mode="on", preset="venue11", allow_audio_input=True)
+    assert sel_opt_in.profile.active is True
+    assert sel_opt_in.profile.microphone_allowed is True
+    assert sel_opt_in.profile.camera_allowed is False  # cameras remain blocked even when audio input is opted in
+
+    # Auto mode with low-RAM/iGPU probe also respects allow_audio_input
+    probe = lb.HardwareProbe(
+        renderer="Intel(R) HD Graphics 4200", vendor="Intel", gl_version="4.3.0", version_code=430,
+        software_gl=False, usable_gpu=True, ram_mb=4016, logical_cores=4, gpu_score=1.6, cpu_score=4.0, bench_ms=0.2,
+    )
+    sel_auto = lp.select_profile(mode="auto", probe=probe, allow_audio_input=True)
+    assert sel_auto.profile.name == "venue11"
+    assert sel_auto.profile.microphone_allowed is True

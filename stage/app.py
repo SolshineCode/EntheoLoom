@@ -91,6 +91,8 @@ def parse_args(argv=None):
     ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
                     help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
     ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
+    ap.add_argument("--allow-audio-input", action="store_true",
+                    help="opt-in to allow microphone / USB mixer line-in audio inputs in Lean Mode (default: off)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
                     help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
@@ -910,14 +912,15 @@ def run(args, backend):
         window = backend.open_window(args)
         stack.append(("window", window.close, False))
         _say(f"[stage] graphics: {window.renderer}")
-        if "nvidia" not in window.renderer.lower() and "geforce" not in window.renderer.lower():
-            _say("[stage] note: not running on the NVIDIA card. In Windows Settings > Display > Graphics, set python.exe "
-                 "to High performance.")
         lean_sel, lean_gate, lean_gl_audit, lean_mem = _resolve_lean(args, window, early)
         lean_prof = lean_sel.profile
         args._lean_gate = lean_gate
         args._lean_profile = lean_prof
         args._lean_mem = lean_mem
+        if (not lean_prof.active and "nvidia" not in window.renderer.lower()
+                and "geforce" not in window.renderer.lower()):
+            _say("[stage] note: not running on the NVIDIA card. In Windows Settings > Display > Graphics, set python.exe "
+                 "to High performance.")
         if lean_prof.active:
             _say(f"[stage] lean mode: preset={lean_prof.name} tier={lean_sel.tier} ({lean_sel.reason})")
             if not getattr(args, "vram_given", False) or args.vram > lean_prof.vram_budget_mb:
@@ -935,15 +938,16 @@ def run(args, backend):
             _quiet(source.start, warn, "sound capture")
         elif not args.no_audio:
             audio_choice = early.get("audio_input")
-            if lean_prof.active and isinstance(audio_choice, dict) and audio_choice.get("kind") == "input":
-                audio_choice = dict(name="none", kind="none")      # Lean Mode never opens a microphone
+            block_mic = lean_prof.active and not lean_prof.microphone_allowed
+            if block_mic and isinstance(audio_choice, dict) and audio_choice.get("kind") == "input":
+                audio_choice = dict(name="none", kind="none")      # Lean Mode blocks mic unless --allow-audio-input
             source = audio_input = AudioInput(analyzer, choice=audio_choice, log=_say)
             stack.append(("sound", source.stop, True))
             _quiet(source.start, warn, "sound capture")
             # the second input (for `sidechain` drivers) is off unless one was chosen: while it is "none" no capture
             # is opened, no thread runs and the engine is not given its analyzer, so it costs nothing per frame
             sc_choice = early.get("sidechain_input") or dict(name="none", kind="none")
-            if lean_prof.active and isinstance(sc_choice, dict) and sc_choice.get("kind") == "input":
+            if block_mic and isinstance(sc_choice, dict) and sc_choice.get("kind") == "input":
                 sc_choice = dict(name="none", kind="none")
             sidechain_analyzer = audio_mod.Analyzer(tempo=False)
             sidechain_input = AudioInput(sidechain_analyzer, choice=sc_choice,
@@ -978,7 +982,7 @@ def run(args, backend):
             _quiet(lambda: attach_senses(senses), warn, "senses")
         def _select_audio(inp, c):
             dev, kind = c["device"], c.get("kind")
-            if lean_prof.active:
+            if lean_prof.active and not lean_prof.microphone_allowed:
                 if kind == "input":
                     raise ValueError("microphones are disabled in Lean Mode")
                 if kind is None:
@@ -1001,7 +1005,7 @@ def run(args, backend):
             engine.audio_input_state = audio_input.state
             engine.audio_devices_fn = (
                 (lambda: [d for d in audio_input.devices() if d.get("kind") != "input"])
-                if lean_prof.active else audio_input.devices
+                if (lean_prof.active and not lean_prof.microphone_allowed) else audio_input.devices
             )
         if sidechain_input is not None:
             def sidechain_select(c):                               # runs on the render thread, like every command
@@ -1217,7 +1221,14 @@ def _resolve_lean(args, window, early):
                 gpu_score=0.10 if soft else (0.20 if weak else 1.0),
                 cpu_score=1.0, bench_ms=0.0,
             )
-    sel = _lp.select_profile(mode=mode, preset=preset, probe=probe, saved=saved, fps_cap=fps_cap)
+    sel = _lp.select_profile(
+        mode=mode,
+        preset=preset,
+        probe=probe,
+        saved=saved,
+        fps_cap=fps_cap,
+        allow_audio_input=bool(getattr(args, "allow_audio_input", False)),
+    )
     gate = _lg.CapabilityGate(sel.profile, probe=probe)
     gl_rep = _la.audit_gl_context(ctx, profile=sel.profile) if ctx is not None else None
     mem = _lbud.MemoryWatchdog(sel.profile.process_memory_mb, log=_say) if sel.profile.process_memory_mb > 0 else None
@@ -1234,12 +1245,15 @@ def make_guard(engine, pipeline, args):
         if cache is not None and paths is not None else None
     lean_prof = getattr(args, "_lean_profile", None)
     p95_lim = None
+    late_lim = None
     if lean_prof is not None and getattr(lean_prof, "fps_cap", None):
-        from .lean.budgets import p95_limit_for_fps
+        from .lean.budgets import late_ms_for_fps, p95_limit_for_fps
         p95_lim = p95_limit_for_fps(lean_prof.fps_cap)
+        late_lim = late_ms_for_fps(lean_prof.fps_cap)
     health = safety_mod.Health(log=_say, watchdog=not (args.hidden or args.no_vsync),
                                cpu=cpu_speed.CpuSpeed().value,
-                               p95_limit_ms=p95_lim, memory_watchdog=getattr(args, "_lean_mem", None))
+                               p95_limit_ms=p95_lim, late_ms=late_lim,
+                               memory_watchdog=getattr(args, "_lean_mem", None))
     return safety_mod.Guard(engine, pipeline, health, probe)
 
 
