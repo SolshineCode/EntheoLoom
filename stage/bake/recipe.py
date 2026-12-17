@@ -224,6 +224,73 @@ def _clean_look(look: Optional[dict]) -> Dict[str, float]:
     return out
 
 
+def _validate_size(size: Any) -> Tuple[int, int]:
+    if not isinstance(size, (tuple, list)) or len(size) != 2:
+        raise ValueError(f"size must be (width, height), got {size!r}")
+    w, h = size
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (w, h)):
+        raise ValueError(f"size must be whole numbers, got {size!r}")
+    if w < 4 or h < 4 or w > _lk_enc.MAX_DIM or h > _lk_enc.MAX_DIM:
+        raise ValueError(f"size out of range: {w}x{h}")
+    return (w, h)
+
+
+def _validate_source_id(val: Any, name: str) -> str:
+    if not isinstance(val, str) or not val.strip():
+        raise ValueError(f"{name} is required")
+    s = val.strip()
+    if s.startswith(_meshes.PREFIX):
+        _clean_model_name(s)
+        return s
+    if "\x00" in s or "/" in s or "\\" in s or ".." in s:
+        raise ValueError(f"invalid {name} {val!r}")
+    return s
+
+
+def _validate_params(kind: str, params: Any) -> None:
+    if not isinstance(params, dict):
+        raise ValueError("params must be a dict")
+    if kind == "model":
+        _clean_model_name(params.get("model"))
+        move = params.get("camera_move")
+        if move is not None and move not in CAMERA_MOVES:
+            raise ValueError(f"unknown camera_move {move!r}, expected one of {CAMERA_MOVES}")
+        if params.get("look") is not None:
+            _clean_look(params["look"])
+        if params.get("skin") is not None:
+            _validate_source_id(params["skin"], "skin")
+    elif kind == "fly":
+        _clean_model_name(params.get("model"))
+        if "axis" in params and params["axis"] is not None:
+            axis = params["axis"]
+            if isinstance(axis, bool) or not isinstance(axis, int) or axis not in (0, 1, 2):
+                raise ValueError(f"axis must be 0 (Z), 1 (X), or 2 (Y), got {axis!r}")
+        move = params.get("fly_move")
+        if move is not None and move not in FLY_MOVES:
+            raise ValueError(f"unknown fly_move {move!r}, expected one of {FLY_MOVES}")
+        if "cycles" in params and params["cycles"] is not None:
+            cycles = params["cycles"]
+            if isinstance(cycles, bool) or not isinstance(cycles, int) or not (1 <= abs(cycles) <= 8):
+                raise ValueError(f"cycles must be a non-zero whole number between -8 and 8, got {cycles!r}")
+        if params.get("look") is not None:
+            _clean_look(params["look"])
+        if params.get("skin") is not None:
+            _validate_source_id(params["skin"], "skin")
+    elif kind == "morph":
+        _validate_source_id(params.get("source_a"), "source_a")
+        _validate_source_id(params.get("source_b"), "source_b")
+        mode = params.get("mode")
+        if mode is not None and mode not in MORPH_MODES:
+            raise ValueError(f"unknown mode {mode!r}, expected one of {MORPH_MODES}")
+    elif kind == "chapter":
+        norm_scenes = _normalize_chapter_scenes(params.get("scenes"))
+        for sc in norm_scenes:
+            for lyr in sc["layers"]:
+                _validate_source_id(lyr["clip_id"], "clip_id")
+                if lyr.get("skin") is not None:
+                    _validate_source_id(lyr["skin"], "skin")
+
+
 def _preset_defaults(preset: str, size=None, fps=None, beats=None, bpm=None, codec=None):
     if preset not in PRESETS:
         raise ValueError(f"unknown preset {preset!r}, expected one of {tuple(PRESETS)}")
@@ -271,10 +338,18 @@ class BakeRecipe:
             raise ValueError(f"unknown recipe kind {self.kind!r}, expected one of {RECIPE_KINDS}")
         if not isinstance(self.title, str) or not self.title.strip():
             raise ValueError("recipe title is required")
+        _validate_size(self.size)
+        _validate_params(self.kind, self.params)
+        if not isinstance(self.alpha, bool):
+            raise ValueError("alpha must be true or false")
         if self.origin is not None:
             _lk_sc.check_origin(self.origin)
         if not isinstance(self.private, bool):
             raise ValueError("private must be true or false")
+        if self.commercial is not None and not isinstance(self.commercial, bool):
+            raise ValueError("commercial must be true, false, or null")
+        if isinstance(self.bake_version, bool) or not isinstance(self.bake_version, int) or self.bake_version < 1:
+            raise ValueError(f"bake_version must be a positive whole number, got {self.bake_version!r}")
         if self.codec != "auto" and self.codec not in _lk_enc.CODECS:
             raise ValueError(f"unknown codec {self.codec!r}")
         frame_count(self.beats, self.bpm, self.fps)
@@ -392,29 +467,63 @@ class BakeRecipe:
     def from_dict(cls, raw: dict) -> "BakeRecipe":
         if not isinstance(raw, dict):
             raise ValueError("recipe must be a JSON object")
-        sz = raw.get("size", (854, 480))
-        if not isinstance(sz, (list, tuple)) or len(sz) != 2:
-            raise ValueError(f"bad size {sz!r}")
+        sz = _validate_size(raw.get("size", (854, 480)))
+        raw_params = raw.get("params")
+        if raw_params is None:
+            params: Dict[str, Any] = {}
+        elif isinstance(raw_params, dict):
+            params = dict(raw_params)
+        else:
+            raise ValueError("params must be a dict")
+        kind = raw.get("kind")
+        if kind in ("model", "fly") and "model" in params:
+            params["model"] = _clean_model_name(params["model"])
+        fps = raw.get("fps", 30)
+        if isinstance(fps, bool) or not isinstance(fps, int):
+            raise ValueError(f"fps must be a whole number from 1 to 240, got {fps!r}")
+        bpm = _num(raw.get("bpm", 120.0), "bpm", 20.0, 400.0)
+        alpha = raw.get("alpha", False)
+        if not isinstance(alpha, bool):
+            raise ValueError("alpha must be true or false")
+        private = raw.get("private", False)
+        if not isinstance(private, bool):
+            raise ValueError("private must be true or false")
+        commercial = raw.get("commercial")
+        if commercial is not None and not isinstance(commercial, bool):
+            raise ValueError("commercial must be true, false, or null")
+        bake_version = raw.get("bake_version", BAKE_VERSION)
+        if isinstance(bake_version, bool) or not isinstance(bake_version, int) or bake_version < 1:
+            raise ValueError(f"bake_version must be a positive whole number, got {bake_version!r}")
+        codec = raw.get("codec", "auto")
+        if not isinstance(codec, str):
+            raise ValueError(f"unknown codec {codec!r}")
+        raw_tags = raw.get("tags")
+        if raw_tags is None:
+            tags_list = ["baked"]
+        elif isinstance(raw_tags, (list, tuple)):
+            tags_list = list(raw_tags)
+        else:
+            raise ValueError("tags must be a list of strings")
         return cls(
-            kind=raw.get("kind"),
+            kind=kind,
             title=_clean_str(raw.get("title", ""), 120),
-            params=dict(raw.get("params") or {}),
-            size=(int(sz[0]), int(sz[1])),
-            fps=int(raw.get("fps", 30)),
+            params=params,
+            size=sz,
+            fps=fps,
             beats=raw.get("beats", 8),
-            bpm=float(raw.get("bpm", 120.0)),
-            codec=str(raw.get("codec", "auto")),
-            alpha=bool(raw.get("alpha", False)),
-            tags=tuple(_lk_sc.clean_tags(list(raw.get("tags") or ["baked"]))),
+            bpm=bpm,
+            codec=codec,
+            alpha=alpha,
+            tags=tuple(_lk_sc.clean_tags(tags_list)),
             credits=tuple(normalize_credits(raw.get("credits"))),
             licence=_clean_str(raw.get("licence", ""), 120),
             licence_notes=_clean_str(raw.get("licence_notes", ""), 400),
-            commercial=raw.get("commercial") if isinstance(raw.get("commercial"), bool) else None,
+            commercial=commercial,
             origin=raw.get("origin"),
-            private=bool(raw.get("private", False)),
+            private=private,
             source_live_id=raw.get("source_live_id"),
             slug_hint=raw.get("slug_hint"),
-            bake_version=int(raw.get("bake_version", BAKE_VERSION)),
+            bake_version=bake_version,
         )
 
 
