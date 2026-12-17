@@ -203,10 +203,20 @@ def _dedup_vertices(pos: np.ndarray, nrm: np.ndarray, uv: Optional[np.ndarray]):
 def _allocate_budgets(counts: List[int], total_budget: int) -> List[int]:
     """Split `total_budget` across material groups proportionally, guaranteeing at least 1 triangle per group when
     possible and summing to at most `total_budget`."""
+    if not counts:
+        return []
+    if total_budget <= 0:
+        return [0] * len(counts)
     total = sum(counts)
     if total <= total_budget:
         return list(counts)
-    alloc = [max(1, int(total_budget * c / total)) for c in counts]
+    nonzero = [i for i, c in enumerate(counts) if c > 0]
+    if len(nonzero) > total_budget:
+        alloc = [0] * len(counts)
+        for i in sorted(nonzero, key=lambda idx: (-counts[idx], idx))[:total_budget]:
+            alloc[i] = 1
+        return alloc
+    alloc = [min(c, max(1, int(total_budget * c / total))) if c > 0 else 0 for c in counts]
     # Trim excess from largest groups if rounding pushed sum above total_budget
     while sum(alloc) > total_budget:
         idx = max(range(len(alloc)), key=lambda i: alloc[i])
@@ -314,6 +324,8 @@ def decimate_glb(
     final_tris = 0
     uvs_out = False
     for mat_id, budget in zip(mat_keys, budgets):
+        if budget <= 0:
+            continue
         g = groups[mat_id]
         pos_cat = np.concatenate([p["positions"] for p in g], axis=0)
         nrm_cat = None
