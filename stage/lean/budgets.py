@@ -94,6 +94,13 @@ def p95_limit_for_fps(fps_cap: Optional[int]) -> float:
     return round((1000.0 / float(fps_cap)) * 1.2, 1)
 
 
+def late_ms_for_fps(fps_cap: Optional[int]) -> float:
+    """Appropriate Health late-frame threshold (ms) for a capped frame rate (1.5x frame period)."""
+    if fps_cap is None or fps_cap <= 0:
+        return 25.0
+    return round((1000.0 / float(fps_cap)) * 1.5, 1)
+
+
 class FramePacer:
     """Enforces a hard frame-rate cap (e.g. 24 or 30 fps) without negative sleeps or busy-waiting."""
 
@@ -324,6 +331,8 @@ def process_rss_mb() -> float:
         pass
     if sys.platform == "win32":
         try:
+            from ctypes import wintypes
+
             class _PMC(ctypes.Structure):
                 _fields_ = [
                     ("cb", ctypes.c_ulong),
@@ -337,11 +346,23 @@ def process_rss_mb() -> float:
                     ("PagefileUsage", ctypes.c_size_t),
                     ("PeakPagefileUsage", ctypes.c_size_t),
                 ]
+
             pmc = _PMC()
             pmc.cb = ctypes.sizeof(pmc)
-            h = ctypes.windll.kernel32.GetCurrentProcess()
-            if ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
-                return float(pmc.WorkingSetSize) / (1024.0 * 1024.0)
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.GetCurrentProcess.argtypes = []
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            h = k32.GetCurrentProcess()
+            for dll_name, fn_name in (("psapi", "GetProcessMemoryInfo"), ("kernel32", "K32GetProcessMemoryInfo")):
+                try:
+                    dll = ctypes.WinDLL(dll_name, use_last_error=True)
+                    fn = getattr(dll, fn_name)
+                    fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PMC), wintypes.DWORD]
+                    fn.restype = wintypes.BOOL
+                    if fn(h, ctypes.byref(pmc), pmc.cb):
+                        return float(pmc.WorkingSetSize) / (1024.0 * 1024.0)
+                except Exception:
+                    continue
         except Exception:
             pass
     return 0.0

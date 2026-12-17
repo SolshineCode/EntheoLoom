@@ -694,6 +694,7 @@ COMMANDS = {
                     "  --lean on|off|auto     Lean Mode for low-power hardware (default: auto, off unless machine is weak)\n"
                     "  --lean-preset NAME     named Lean preset: venue11 (854x480@30fps), lean-generic, or off\n"
                     "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
+                    "  --allow-audio-input    opt-in to allow mic / USB mixer line-in in Lean Mode (default: off)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
