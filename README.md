@@ -345,6 +345,7 @@ run takes about 20 minutes):
 | `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
+| `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -356,6 +357,36 @@ run takes about 20 minutes):
 folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
 runs per state folder: a second `entheoloom` says so and stops. When something does not work,
 [Troubleshooting](docs/TROUBLESHOOTING.md) starts from `doctor` and `devices`.
+
+### Unattended demo pilot
+
+`entheoloom demo-pilot --clips a,b,c --seconds 120 --out demo.mp4 [--extra-clips x,y] [--library FOLDER] [--lean off]` starts Stage
+on a free local port with a temporary state folder, lets the local model pick one clip at a time, records the output,
+stops Stage and checks the file. It needs Ollama and the co-pilot's model (`entheoloom model`); nothing leaves the computer.
+What it does about a small model's weak habits:
+
+- **Always answering "1", or not answering at all.** Each question is a short list that is shuffled every time, with
+  "do nothing" at a random place, so a fixed answer lands on a different clip. The options are clip names and the
+  model answers through Ollama's structured output (a JSON schema whose answer must be one of the menu's names), so a
+  free-text refusal cannot be an answer. `--no-constrained` asks with a numbered list instead and reads a number, a
+  number in a sentence, or the option's own text. An invalid answer is asked once more, strictly, then the tick is
+  skipped. Every tick (menu, raw answer, pick, forced or not) is written to `demo.picks.jsonl`.
+- **Clips that never get chosen.** Every clip in `--clips` must play. One that is unseen is always on the list, and when
+  the model has not picked one for two ticks (or too few ticks remain) the pilot picks it and logs it as `forced`. The
+  run exits 1 and names any clip that did not play.
+- **A layer hiding the clip.** While a required clip shows, the other layers are set to 25% opacity
+  (`--focus-opacity 0` clears them).
+- **Sound in a silent video.** The take is recorded with audio off and Stage starts with no sound capture. Should the
+  recorder still write an audio track, it is stripped at the end (the video is copied, not re-encoded).
+- **Stutter.** The model runs on the processor on a few threads at low priority and is asked once per segment. The
+  finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames.
+- **A black recording.** Before the recording starts the model is warmed, the first required clip is launched and the
+  output is looked at until it is not black; if it stays black nothing is recorded. The finished file fails with more
+  than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured. The numbers
+  are printed.
+
+Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
+`python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
 
 ## How it is built
 
