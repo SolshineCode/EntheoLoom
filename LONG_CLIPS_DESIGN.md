@@ -120,4 +120,15 @@ The Clip panel shows a long clip's length and time left, its play mode (the new 
 "Play to end" switch; the layer panel gets a "Stable layer" switch.
 
 ## Limits and things not done
-See the PR description for what was too invasive and left out (if anything), with the reason.
+- Streaming is wired into the compositor's main clip draw and 3D model skins. Depth maps, the mapping test sheet and
+  the bake runner still expect a whole clip: a long clip with a depth map, or baked into a Lean pack, is not supported.
+- Disk size: Hap at 1080p is about 1 MB a frame, so 10 minutes at 30 fps is about 18 GB. Lean venue11 marks long
+  clips over its live resolution limit (1280 px) baked-only; re-encode them smaller.
+- `--full` writes opaque clips (no transparency path) and needs the source to fit `--max-seconds`.
+- A waiting automatic change fires on the frame the clip's pass ends and then uses the layer's transition, so with a
+  fade a looping clip shows its first frames again under the fade.
+- Automatic structural edits (removing a layer or column, switching deck) are not held for a protected clip; only
+  launches, stops, GOs and slot edits of the playing cell are.
+- Seeking a Hap file relies on its packet time stamps (ffmpeg-written Hap .mov files have them).
+- The demo pilot is not on main yet, so it has no hook; it should send its launches through the engine with an
+  automatic source (as the Full show does) to get the same rule.
