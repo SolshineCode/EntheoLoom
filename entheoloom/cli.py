@@ -804,6 +804,12 @@ COMMANDS = {
                           "  --seconds N        length (default 120)  --out FILE          the MP4\n"
                           "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
                           "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json"),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
