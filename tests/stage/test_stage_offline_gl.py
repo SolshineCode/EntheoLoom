@@ -1,6 +1,6 @@
 """stage.offline on a real standalone OpenGL context (skipped when none can be made): a real Engine on the fixed-step
 clock, rendered by GLRenderer. The same show gives the same frames on a fast and a slow run, a moving picture never
-repeats a frame, and the flash limiter is on."""
+repeats a frame, and the flash limiter follows the engine's setting (off in a fresh state)."""
 import time
 
 import numpy as np
@@ -34,7 +34,7 @@ def _render(tmp_path, seconds, pause=0.0):
         eng.submit(dict(cmd="slot_from_generator", deck=0, layer=0, column=0, generator="noise"))
         eng.submit(dict(cmd="launch_cell", deck=0, layer=0, column=0, at="now"))
         off.OfflineRender(eng, slow, sink, c).advance(seconds)
-        assert r.comp.flash_limit is True
+        assert r.comp.flash_limit is False                # follows the setting: off unless the performer turned it on
     finally:
         eng.close()
         r.close()

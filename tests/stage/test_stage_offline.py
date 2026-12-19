@@ -339,12 +339,16 @@ def test_gl_renderer_loads_every_clip_completely_before_drawing():
     assert comp.renders[0][2] == {"c1": 5, "c2": 5}            # drawn only once every frame of both is in VRAM
 
 
-def test_gl_renderer_keeps_the_flash_limiter_on_every_frame_and_passes_the_fixed_step():
+def test_gl_renderer_follows_the_flash_limit_setting_every_frame_and_passes_the_fixed_step():
     cache, c = FakeCache(), off.FixedStepClock(24)
     r, comp = _gl(cache, c)
-    for _ in range(3):
-        r(plan_with("c1"), c.dt)
-    assert comp.limit == [True, True, True] and [x[1] for x in comp.renders] == [c.dt] * 3
+    r(plan_with("c1"), c.dt)                                   # nothing to follow: off, never forced on
+    state = [False, True]
+    r.flash_limit_fn = lambda: state[0]
+    r(plan_with("c1"), c.dt)
+    state[0] = True
+    r(plan_with("c1"), c.dt)
+    assert comp.limit == [False, False, True] and [x[1] for x in comp.renders] == [c.dt] * 3
 
 
 def test_gl_renderer_gives_the_3d_models_the_frame_clock():
