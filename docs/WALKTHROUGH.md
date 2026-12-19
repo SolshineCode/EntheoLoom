@@ -464,10 +464,11 @@ You can fly the 3D model that is playing with the keyboard, or with two pads on 
 - **If the panel or window goes away while a key is down** (the connection drops, you switch to another program),
   the keys are let go for you within a second and a half and the flight coasts to rest.
 - **Fast close-ups can flicker.** Flying is gentle at normal speed. Holding Shift with several keys at once on a
-  close-up can sweep bright bands across the whole picture; leave the flash limiter on (see
+  close-up can sweep bright bands across the whole picture; switch the flash limiter on (see
   [Performing safely](#20-performing-safely)).
-- **Stage now guards this for you.** While you fly, the flash limiter is on whatever its switch says (Setup shows
-  "on while you fly a 3D model by hand"), and it goes back to your switch a few seconds after your last move. Close
+- **The flash limiter follows your switches.** It is off by default and flying does not switch it on. With **Also
+  limit while an automatic performer plays** on in Setup, it is in force while you fly (Setup shows "on while you
+  fly a 3D model by hand") and goes back to your switch a few seconds after your last move. Close
   to a surface, Shift adds less and less, and with the camera pushed right into a corner it creeps.
 - **Put back remembers one model.** If another model becomes the one you fly (the scene changes, or you launch one
   on a higher layer), **Put back** forgets the first: it then puts back only what you moved on the new one. Undo
@@ -541,7 +542,7 @@ Things to know:
   have this: it is always drawn as a form.
 - **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
   waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
-  limiter as for everything else in Stage; leave it on.
+  limiter as for everything else in Stage; it is off by default, so switch it on in Setup for a fast morph.
 - **A morph does not sit on a mapped object.** A model with **Projector** on and a calibrated pose is drawn in the
   plain view while it morphs (any kind): the morph uses the clip's own camera, not the projector's. On a mapped
   object use a fade.
@@ -856,7 +857,8 @@ values it had changed.
 
 It never touches Master or BLACKOUT. Between scenes it moves a layer's opacity or an effect's mix a little, never
 below 60 % opacity, and never a strobe, invert, threshold or solarize effect. The flash limiter is
-always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+off by default, also while the Full show plays: switch it on in Setup, or switch on **Also limit while an automatic
+performer plays** to have it in force only while the Full show, the co-pilot or an AI agent plays.
 
 While the Full show plays, the co-pilot (step 18) waits. Pause or stop the Full show to get its ideas again.
 
@@ -942,8 +944,10 @@ library's own words fit the theme. It can pick nothing else, and when it picks n
 ## 20. Performing safely
 
 EntheoLoom can strobe and flash hard. The **flash limiter** holds back full-screen flashing above three flashes a
-second. It is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup: open **Setup** and switch on **Flash limiter**, or start Stage with
-`--flash-limit on`. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. It helps, but it is not a
+second. It is off by default, and nothing switches it on by itself, whoever is playing. To use it, open **Setup** and
+switch on **Flash limiter**, or start Stage with `--flash-limit on`. Optionally, switch on **Also limit while an
+automatic performer plays** (or start with `--flash-limit-auto on`): then it is in force while the Full show, the
+co-pilot, the assistant or an AI agent plays, or while you fly a 3D model by hand, and your own switch is not changed. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. It helps, but it is not a
 certified photosensitivity filter. Warn your audience as you would for any strobe.
 
 Two more safety nets:
