@@ -1945,7 +1945,7 @@ def test_a_new_show_forgets_the_old_shows_stored_level_but_stays_dark(env):
 def test_live_packet_carries_input_issues_health_and_settings_defaults(env):
     live = env.live()
     assert live["audio"]["input"] == dict(name="none", kind="none", ok=True, error=None)
-    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
+    assert live["clip_issues"] == [] and live["health"] is None and live["settings"] == dict(fallback_clip=None, launch_unit="bar", flash_limit=False, flash_limit_auto=False, senses=SENSES_DEFAULT)
     env.clip_issues = [dict(clip_id="a", name="A", reason="file missing")] * 12
     env.health = dict(fps=60.0)
     run(env)
@@ -1975,7 +1975,7 @@ def test_audio_input_command_goes_to_the_registered_switcher_and_is_remembered(e
 
 def test_settings_command_sets_and_remembers_the_fallback_clip_and_rejects_bad_input(env):
     send(env, dict(cmd="settings", fallback_clip="clip-a"))
-    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
+    assert env.fallback_clip == "clip-a" and env.live()["settings"] == dict(fallback_clip="clip-a", launch_unit="bar", flash_limit=False, flash_limit_auto=False, senses=SENSES_DEFAULT)
     env.settings.flush()
     assert json.loads((env.state_dir / "settings.json").read_text("utf-8"))["fallback_clip"] == "clip-a"
     send(env, dict(cmd="settings", fallback_clip=None))
@@ -1998,7 +1998,7 @@ def test_the_fallback_clip_is_restored_at_start_and_its_path_looked_up(tmp_path)
     lib.rescan()
     eng = se.Engine(root, state, analyzer=FakeAnalyzer(), library=lib)
     try:
-        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar", flash_limit=False, senses=SENSES_DEFAULT)
+        assert eng.fallback_clip == cid and eng.live()["settings"] == dict(fallback_clip=cid, launch_unit="bar", flash_limit=False, flash_limit_auto=False, senses=SENSES_DEFAULT)
         eng.flush()
         assert eng.clip_paths.get(cid, "").endswith(".mov") or cid in eng.clip_paths      # looked up on the worker
     finally:
@@ -2472,49 +2472,82 @@ def test_the_forced_blackout_is_the_last_word_even_when_a_pilot_raises(env, monk
     assert any("pilot broke" in e["error"] for e in env._errors)
 
 
-# ------------------------------------------------------------------ the flash limiter is in force while a pilot plays
+# ------------------------------------------------------------------ the flash limiter is opt-in: never on unless switched on
 def flash(env):
     return env.live()["flash_limit"]
 
 
-def test_flash_limit_is_in_force_while_the_full_show_plays_whatever_the_setting(env):
-    assert flash(env) == dict(on=False, setting=False, by=None) and env.flash_limit_in_force() is False
+OFF = dict(on=False, setting=False, auto=False, by=None)
+
+
+def test_flash_limit_is_off_by_default_while_the_full_show_plays(env):
+    assert flash(env) == OFF and env.flash_limit_in_force() is False
     send(env, dict(cmd="showpilot", on=True))
-    assert flash(env) == dict(on=True, setting=False, by="showpilot") and env.flash_limit_in_force() is True
-    assert env.flash_limit is False and env.settings.get("flash_limit") is not True      # the saved switch is untouched
-    assert env.live()["settings"]["flash_limit"] is False
+    assert flash(env) == dict(OFF, by="showpilot") and env.flash_limit_in_force() is False   # reported, not forced
+    assert env.flash_limit is False and env.settings.get("flash_limit") is not True
+    assert env.live()["settings"]["flash_limit"] is False and env.live()["settings"]["flash_limit_auto"] is False
+    send(env, dict(cmd="showpilot", on=False))
+    assert flash(env) == OFF
+
+
+def test_flash_limit_is_off_by_default_while_the_copilot_is_on(env):
+    send(env, dict(cmd="copilot", on=True))
+    assert flash(env) == dict(OFF, by="copilot") and env.flash_limit_in_force() is False
+    send(env, dict(cmd="copilot", on=False))
+    assert flash(env) == OFF
+
+
+def test_flash_limit_is_off_by_default_while_the_assistant_or_an_agent_sends_commands(env):
+    for source in ("assistant", "agent", "mcp"):
+        env.submit(dict(cmd="set", path="layer/0/opacity", value=0.5), source=source)
+        assert env.flash_limit_in_force() is False
+        run(env)
+        assert flash(env) == dict(OFF, by="assistant"), source
+        run(env, 2, dt=se.AGENT_FLASH_HOLD / 2 + 1)
+        assert flash(env) == OFF, source
+
+
+def test_the_auto_setting_limits_while_an_automatic_performer_plays(env):
+    send(env, dict(cmd="settings", flash_limit_auto=True))
+    assert env.settings.get("flash_limit_auto") is True and env.live()["settings"]["flash_limit_auto"] is True
+    assert flash(env) == dict(OFF, auto=True) and env.flash_limit_in_force() is False   # nobody automatic plays
+    send(env, dict(cmd="showpilot", on=True))
+    assert flash(env) == dict(on=True, setting=False, auto=True, by="showpilot") and env.flash_limit_in_force() is True
     env.showpilot.paused = True                                       # the operator took over: the pilot plays nothing
     run(env)
     assert flash(env)["on"] is False
     env.showpilot.paused = False
-    send(env, dict(cmd="showpilot", on=False))
-    assert flash(env) == dict(on=False, setting=False, by=None)
-
-
-def test_flash_limit_is_in_force_while_the_copilot_is_on(env):
-    send(env, dict(cmd="copilot", on=True))
-    assert flash(env) == dict(on=True, setting=False, by="copilot") and env.flash_limit_in_force() is True
+    send(env, dict(cmd="showpilot", on=False), dict(cmd="copilot", on=True))
+    assert flash(env) == dict(on=True, setting=False, auto=True, by="copilot")
     send(env, dict(cmd="copilot", on=False))
-    assert flash(env)["on"] is False and env.settings.get("flash_limit") is not True
-
-
-def test_flash_limit_is_in_force_while_the_assistant_or_an_agent_sends_commands(env):
-    for source in ("assistant", "agent"):
-        env.submit(dict(cmd="set", path="layer/0/opacity", value=0.5), source=source)
-        assert env.flash_limit_in_force() is True                    # from the moment it is queued
-        run(env)
-        assert flash(env) == dict(on=True, setting=False, by="assistant")
-        run(env, 2, dt=se.AGENT_FLASH_HOLD / 2 + 1)
-        assert flash(env) == dict(on=False, setting=False, by=None), source
-    send(env, dict(cmd="set", path="layer/0/opacity", value=0.6))    # the operator's own command forces nothing
+    env.submit(dict(cmd="set", path="layer/0/opacity", value=0.5), source="agent")
+    assert env.flash_limit_in_force() is True                        # from the moment it is queued
+    run(env)
+    assert flash(env) == dict(on=True, setting=False, auto=True, by="assistant")
+    run(env, 2, dt=se.AGENT_FLASH_HOLD / 2 + 1)
+    assert flash(env) == dict(OFF, auto=True)
+    send(env, dict(cmd="set", path="layer/0/opacity", value=0.6))    # the operator's own command is not automatic
     assert flash(env)["on"] is False
+    send(env, dict(cmd="settings", flash_limit_auto=False), dict(cmd="showpilot", on=True))
+    assert flash(env) == dict(OFF, by="showpilot")
 
 
-def test_the_operators_flash_limit_switch_still_works_and_is_reported_beside_the_rule(env):
+def test_the_performers_switch_alone_turns_the_limiter_on(env):
     send(env, dict(cmd="settings", flash_limit=True))
-    assert flash(env) == dict(on=True, setting=True, by=None)
-    send(env, dict(cmd="showpilot", on=True), dict(cmd="settings", flash_limit=False))
-    assert flash(env) == dict(on=True, setting=False, by="showpilot") and env.settings.get("flash_limit") is False
+    assert flash(env) == dict(on=True, setting=True, auto=False, by=None) and env.flash_limit_in_force() is True
+    send(env, dict(cmd="showpilot", on=True))
+    assert flash(env) == dict(on=True, setting=True, auto=False, by="showpilot")
+    send(env, dict(cmd="settings", flash_limit=False))
+    assert flash(env) == dict(OFF, by="showpilot") and env.settings.get("flash_limit") is False
+
+
+def test_the_auto_setting_is_checked_and_kept_between_runs(env):
+    for bad in ("yes", 1, None):
+        with pytest.raises(ValueError):
+            env._cmd_settings(0, dict(cmd="settings", flash_limit_auto=bad), 0.0)
+    assert env.settings.get("flash_limit_auto") is not True
+    send(env, dict(cmd="settings", flash_limit_auto=True))
+    assert env.settings.get("flash_limit_auto") is True and env.flash_limit_auto is True
 
 
 # ------------------------------------------------------------------ review 2026-12-10: minor findings
