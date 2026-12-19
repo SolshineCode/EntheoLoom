@@ -31,6 +31,16 @@ from OpenGL.raw.GL.VERSION.GL_1_3 import glCompressedTexSubImage3D as _raw_subim
 
 from stage.decode.hap import BLOCK_BYTES, dxt_size  # noqa: E402
 
+# Streaming (long clips, LONG_CLIPS_DESIGN.md). With `stream_mb` set, a clip whose whole texture array would take more
+# than that streams instead: its texture array is a RING of `stream_mb` worth of frames (at least MIN_RING), the loader
+# decodes forward (and round) from where the playhead is, `service()` uploads a frame only while it lies less than
+# ring - 1 frames ahead of the frame last drawn (so a frame still to be shown is never overwritten), and the
+# compositor asks the handle which ring layer holds the frame it wants (`layer_for`). A wanted frame that is neither
+# in the ring nor about to arrive (a restart, a jump, a scrub) restarts the decode there (a seek); meanwhile the
+# nearest frame in the ring is shown. Memory: the ring in VRAM plus the loader's per-job cap in RAM, never the clip.
+MIN_RING = 8
+SEEK_SLACK = 6              # a wanted frame this close after the newest one in the ring is about to arrive: no seek
+
 GL_COMPRESSED_RGB_S3TC_DXT1_EXT = 0x83F0
 GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83F3
 INTERNAL_FORMAT = {"hap": GL_COMPRESSED_RGB_S3TC_DXT1_EXT, "hap_alpha": GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
@@ -81,14 +91,28 @@ class ClipHandle:
 
     @property
     def frames_ready(self):
-        return self._e.uploaded
+        e = self._e
+        return e.frames if (e.ring and e.uploaded) else e.uploaded      # a stream: any frame may be asked for
+
+    @property
+    def streaming(self):
+        return bool(self._e.ring)
+
+    def layer_for(self, frame, peek=False):
+        """The texture array layer to sample for clip frame `frame`: the frame itself for a whole clip; for a stream the
+        ring layer that holds it (and the playhead is noted for the read-ahead). A stream frame that is not in the ring
+        gives the nearest earlier one, or None with `peek` (a blend partner that is not there is simply left out)."""
+        e = self._e
+        if not e.ring:
+            return int(frame)
+        return e.cache._layer_for(e, int(frame), peek)
 
     frames = property(lambda self: self._e.frames)
     width = property(lambda self: self._e.width)
     height = property(lambda self: self._e.height)
     format = property(lambda self: self._e.format)
     format_id = property(lambda self: FORMAT_ID[self._e.format])
-    complete = property(lambda self: self._e.uploaded >= self._e.frames)
+    complete = property(lambda self: self._e.uploaded >= self._e.frames or bool(self._e.ring and self._e.uploaded))
 
     def bind(self, unit=0):
         """Bind the array texture to texture unit `unit` (leaves that unit active, as moderngl's own use() does)."""
@@ -114,6 +138,16 @@ class _Entry:
         self.warning = None
         self.need = 0                   # bytes of VRAM the clip wants, known once its header is read
         self.last_log = float("-inf")
+        self.ring = 0                   # a stream: layers in its ring texture (0: the whole clip is resident)
+        self.cache = None
+        self.slots = {}                 # stream: frame -> ring layer
+        self.slot_frame = []            # stream: ring layer -> frame (-1 empty)
+        self.next_slot = 0              # stream: the ring layer the next upload goes to
+        self.next_idx = 0               # stream: the frame the decode delivers next
+        self.newest = -1                # stream: the last frame uploaded
+        self.want_frame = 0             # stream: the frame last drawn
+        self.seek_to = None             # stream: restart the decode here on the next service()
+        self.seeks = 0
 
 
 class ClipStatus:
@@ -131,7 +165,7 @@ class ClipStatus:
 
 class ClipCache:
     def __init__(self, ctx, loader, vram_budget_mb=1200, uploads_per_frame=None,
-                 upload_bytes_per_service=DEFAULT_UPLOAD_BYTES, clock=time.monotonic, warm_up=True):
+                 upload_bytes_per_service=DEFAULT_UPLOAD_BYTES, clock=time.monotonic, warm_up=True, stream_mb=None):
         """`upload_bytes_per_service` is the most `service()` uploads per call (it always uploads at least one
         frame, so it can overshoot by less than one frame). `uploads_per_frame`, if given, additionally caps the
         number of frames per call. `clock` returns seconds and exists so tests can drive the retry timers. With
@@ -139,6 +173,9 @@ class ClipCache:
         compressed array allocation costs about 20 ms, which would otherwise land inside a render frame."""
         self.ctx, self.loader = ctx, loader
         self.budget_bytes = int(vram_budget_mb * 2 ** 20)
+        # streaming (see MIN_RING): off unless asked for, so a whole clip behaves exactly as before
+        self.stream_bytes = None if not stream_mb else max(1, int(min(float(stream_mb), vram_budget_mb) * 2 ** 20))
+        self._streams = []              # stream entries that keep being serviced after their first frame
         self.uploads_per_frame = None if uploads_per_frame is None else max(1, int(uploads_per_frame))
         self.upload_bytes_per_service = max(1, int(upload_bytes_per_service))
         self._clock = clock
@@ -197,9 +234,10 @@ class ClipCache:
                     self._retry(e)
             return
         e = self._entries[clip_id] = _Entry(clip_id, path)
+        e.cache = self
         e.last_used = self._next_tick()
         self._work.append(e)
-        self.loader.request(clip_id, path, max_total_bytes=self.budget_bytes)
+        self.loader.request(clip_id, path, max_total_bytes=self._limit())
 
     def pin(self, clip_ids):
         """Set the clips that must not be evicted (playing, cued or pending). Replaces the previous set. When the
@@ -272,7 +310,7 @@ class ClipCache:
                 self._wrong_thread_logged = True
                 log.error("ClipCache.service() called from a thread that does not own the GL context; ignored")
             return
-        if not self._work:
+        if not self._work and not self._streams:
             return
         t0 = time.perf_counter()
         frames_left = self.uploads_per_frame if self.uploads_per_frame is not None else 1 << 30
@@ -281,10 +319,19 @@ class ClipCache:
         saved = None
         try:
             # pinned and recently wanted clips first, so what is on stage fills before background prefetch
-            for e in sorted(self._work, key=lambda x: x.clip_id not in self._pinned):
-                if e.state != "loading":
+            live = [x for x in self._streams if x.state == "ready" and x.tid is not None]
+            for e in sorted(self._work + live, key=lambda x: (x.clip_id not in self._pinned, x not in live)):
+                if e.state != "loading" and e not in live:
                     continue
                 try:
+                    if e in live:                   # a stream that plays: read ahead (pinned ones first)
+                        if frames_left > 0 and bytes_left > 0:
+                            if saved is None:
+                                saved = self._begin_gl()
+                            n = self._upload(e, frames_left, bytes_left)
+                            frames_left -= n
+                            bytes_left -= n * e.frame_bytes
+                        continue
                     st = self.loader.poll(e.clip_id)
                     if st is None:
                         self._fail(e, "loader lost the clip")
@@ -329,6 +376,7 @@ class ClipCache:
                 except Exception:  # noqa: BLE001
                     log.exception("could not restore GL state after a clip upload")
             self._work = [e for e in self._work if e.state == "loading"]
+            self._streams = [e for e in self._streams if e.state == "ready" and e.tid is not None]
             self.last_service_ms = (time.perf_counter() - t0) * 1000
 
     def release(self):
@@ -338,6 +386,7 @@ class ClipCache:
             self.loader.cancel(cid)
         self._entries.clear()
         self._work = []
+        self._streams = []
         self._bytes = 0
 
     # ------------------------------------------------------------------------------------------ internals
@@ -370,7 +419,96 @@ class ClipCache:
         e.retries += 1
         self._retries += 1
         self._work.append(e)
-        self.loader.request(e.clip_id, e.path, max_total_bytes=self.budget_bytes)
+        self.loader.request(e.clip_id, e.path, max_total_bytes=self._limit())
+
+    def _limit(self):
+        """What the loader may refuse a clip over: the budget, or nothing when big clips stream (the cache decides)."""
+        return None if self.stream_bytes else self.budget_bytes
+
+    def stream_stats(self, clip_id):
+        """A stream's state for tests and the panel: ring, resident frames, newest, wanted frame, seeks; None if the
+        clip is not a stream."""
+        e = self._entries.get(clip_id)
+        if e is None or not e.ring:
+            return None
+        return dict(ring=e.ring, resident=len(e.slots), newest=e.newest, want=e.want_frame, seeks=e.seeks,
+                    bytes=e.nbytes, frames=e.frames)
+
+    # ------------------------------------------------------------------------------------------ streams
+    def _layer_for(self, e, frame, peek):
+        n = max(e.frames, 1)
+        frame %= n
+        if not peek:
+            e.want_frame = frame
+        layer = e.slots.get(frame)
+        if layer is not None:
+            return layer
+        if peek:
+            return None
+        if not e.slots:
+            return 0
+        ahead = (frame - e.newest) % n
+        if not (0 < ahead <= SEEK_SLACK) and e.seek_to is None:
+            e.seek_to = frame                                       # not there and not about to be: decode from here
+        back = min(e.slots, key=lambda f: (frame - f) % n)          # meanwhile the nearest earlier frame in the ring
+        return e.slots[back]
+
+    def _stream_seek(self, e):
+        e.seek_to, start = None, e.seek_to
+        e.seeks += 1
+        self.loader.cancel(e.clip_id)
+        e.next_idx = start
+        e.newest = (start - 1) % max(e.frames, 1)                   # what arrives next is `start`: no second seek for it
+        self.loader.request(e.clip_id, e.path, max_total_bytes=None, start=start, wrap=True)
+
+    def _stream_allowed(self, e):
+        """How many frames may be uploaded now without overwriting one still to be shown."""
+        n = max(e.frames, 1)
+        ahead = (e.next_idx - e.want_frame) % n
+        if n - ahead <= SEEK_SLACK + 1:                             # the decode is a little behind the playhead: catch up
+            ahead = 0
+        return max(0, e.ring - 1 - ahead)
+
+    def _stream_upload(self, e, max_bytes):
+        if e.seek_to is not None:
+            self._stream_seek(e)
+        st = self.loader.poll(e.clip_id)
+        if st is None:
+            self.loader.request(e.clip_id, e.path, max_total_bytes=None, start=e.next_idx, wrap=True)
+            return 0
+        if st.state == "failed":
+            self._fail(e, st.error or "stream failed")
+            return 0
+        limit = 1 if e.uploaded == 0 else self._stream_allowed(e)
+        if limit <= 0:
+            return 0
+        frames = self.loader.take(e.clip_id, limit, max_bytes=max_bytes)
+        n = 0
+        gl.glBindTexture(gl.GL_TEXTURE_2D_ARRAY, e.tid)
+        fmt = INTERNAL_FORMAT[e.format]
+        for idx, data in frames:
+            if len(data) != e.frame_bytes or not 0 <= idx < e.frames:
+                raise ValueError(f"loader delivered an unexpected stream frame (index {idx}, {len(data)} bytes)")
+            layer = e.next_slot
+            old = e.slot_frame[layer]
+            if old >= 0:
+                e.slots.pop(old, None)
+            arr = np.frombuffer(data, np.uint8)
+            _raw_subimage3d(gl.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, e.width, e.height, 1, fmt, len(data),
+                            ctypes.c_void_p(arr.ctypes.data))
+            e.slot_frame[layer], e.slots[idx] = idx, layer
+            e.next_slot = (layer + 1) % e.ring
+            e.newest, e.next_idx = idx, (idx + 1) % max(e.frames, 1)
+            e.uploaded += 1
+            n += 1
+        err = gl.glGetError()
+        if err != _GL_NO_ERROR:
+            raise RuntimeError(f"GL error 0x{err:X} during stream upload")
+        if n and e.state == "loading":
+            e.state, e.error, e.next_retry, e.fails = "ready", None, None, 0
+            if e not in self._streams:
+                self._streams.append(e)
+        return n
 
     def _room_freed(self):
         """Something was evicted, dropped or unpinned: clips that failed for lack of room get another go now."""
@@ -386,6 +524,10 @@ class ClipCache:
             e.tid = None
         e.uploaded = 0
         e.nbytes = 0
+        if e.ring:
+            e.ring, e.slots, e.slot_frame, e.newest, e.seek_to = 0, {}, [], -1, None
+            if e in self._streams:
+                self._streams.remove(e)
 
     def _reserve(self, e, st):
         """Record the clip's size and make room for it, evicting LRU unpinned clips. False if it failed."""
@@ -393,6 +535,13 @@ class ClipCache:
         e.frame_bytes = dxt_size(e.width, e.height, e.format)
         need = e.need = e.frame_bytes * e.frames
         mb = 1 / 2 ** 20
+        if self.stream_bytes and need > self.stream_bytes and e.frames > MIN_RING:
+            ring = min(e.frames, max(MIN_RING, self.stream_bytes // max(e.frame_bytes, 1)))
+            e.ring = int(ring)
+            e.slot_frame, e.slots, e.next_slot, e.newest = [-1] * e.ring, {}, 0, -1
+            need = e.need = e.frame_bytes * e.ring
+            # the loader's job became a stream: decode from frame 0, round and round
+            self.loader.request(e.clip_id, e.path, max_total_bytes=None, start=0, wrap=True)
         if need > self.budget_bytes:
             self._fail(e, f"clip needs {need * mb:.1f} MB of VRAM, more than the whole budget "
                           f"of {self.budget_bytes * mb:.1f} MB")
@@ -457,7 +606,7 @@ class ClipCache:
             gl.glBindTexture(gl.GL_TEXTURE_2D_ARRAY, tid)
             fmt = INTERNAL_FORMAT[e.format]
             try:
-                gl.glTexStorage3D(gl.GL_TEXTURE_2D_ARRAY, 1, fmt, e.width, e.height, e.frames)
+                gl.glTexStorage3D(gl.GL_TEXTURE_2D_ARRAY, 1, fmt, e.width, e.height, e.ring or e.frames)
                 err = gl.glGetError()
             except Exception:  # noqa: BLE001  no immutable storage on this context
                 err = 1
@@ -465,8 +614,8 @@ class ClipCache:
                 for _ in range(8):
                     if gl.glGetError() == _GL_NO_ERROR:
                         break
-                _raw_teximage3d(gl.GL_TEXTURE_2D_ARRAY, 0, fmt, e.width, e.height, e.frames, 0,
-                                e.frame_bytes * e.frames, None)
+                _raw_teximage3d(gl.GL_TEXTURE_2D_ARRAY, 0, fmt, e.width, e.height, e.ring or e.frames, 0,
+                                e.frame_bytes * (e.ring or e.frames), None)
                 err = gl.glGetError()
             if err != _GL_NO_ERROR:
                 gl.glDeleteTextures(1, [tid])
@@ -493,6 +642,12 @@ class ClipCache:
     def _upload(self, e, limit, max_bytes):
         """Upload pending frames of `e`: at most `limit` frames, stopping once `max_bytes` have been taken (the
         last frame may overshoot). Returns how many were uploaded."""
+        if e.ring:
+            try:
+                return self._stream_upload(e, max_bytes)
+            except Exception as ex:  # noqa: BLE001
+                self._fail(e, f"stream upload failed: {ex}")
+                return 0
         if e.uploaded == 0:
             limit = 1                                   # a clip's first upload is one frame: drawable at once
         frames = self.loader.take(e.clip_id, limit, max_bytes=max_bytes)
