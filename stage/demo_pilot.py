@@ -1,0 +1,532 @@
+"""The unattended demo pilot: a local model picks clips for a Stage that records itself (`entheoloom demo-pilot`).
+
+A small local model is weak at following a list: asked for one numbered move it tends to say "1". So the pilot does not
+trust it with the outcome. What it does instead:
+
+  menu      a short numbered list, shuffled on every tick (seeded), with "do nothing" at a random place, so "always 1"
+            lands on a different clip each time. An unseen required clip is always on the list.
+  coverage  the plan names the required clips. Any the model has not picked for `force_after` ticks, or too few ticks
+            remain to show them all, the pilot picks itself and logs it as forced. The run reports what did not play.
+  focus     a required ("hero") clip is shown with the other layers dimmed (default 0.25, 0 clears them), so a layer
+            of mandala cannot bury it.
+  answers   a number, a number in a sentence or the option's own text are all read; an invalid answer is asked once
+            more, strictly, then the tick is skipped and logged.
+  quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
+            with no sound capture, and the model is asked once per segment, never while a clip is being changed.
+  silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
+  checked   the finished file is decoded and its repeated frames and longest freeze are measured; too many fails the run.
+
+Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
+import argparse
+import dataclasses
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+MENU_SIZE = 5                    # options on one list, "do nothing" included
+OFFER_UNSEEN = 2                 # unseen required clips offered on each list (when there are that many)
+FORCE_AFTER = 2                  # ticks without an unseen required pick before the pilot picks one itself
+FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
+MAX_REPEAT_PCT = 5.0             # a finished recording fails above this share of repeated frames ...
+MAX_FREEZE = 30                  # ... or with a freeze longer than this many frames
+SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
+BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
+CHECK_SIZE = (160, 90)
+
+
+# ------------------------------------------------------------------------------------------------ the menu
+@dataclasses.dataclass(frozen=True)
+class Option:
+    kind: str                    # "play" or "nothing"
+    clip: str = None
+
+    @property
+    def label(self):
+        return self.clip if self.kind == "play" else "do nothing"
+
+
+def build_menu(library, scene, todo, rng, size=MENU_SIZE):
+    """A shuffled short list of Options. `scene`: {layer: clip on screen}; `todo`: required clips not shown yet."""
+    on_screen = set(scene.values())
+    unseen = [c for c in todo if c not in on_screen]
+    offer = rng.sample(unseen, min(OFFER_UNSEEN, len(unseen), size - 1))
+    pool = [c for c in library if c not in on_screen and c not in offer]
+    offer += rng.sample(pool, min(len(pool), size - 1 - len(offer)))
+    menu = [Option("play", c) for c in offer] + [Option("nothing")]
+    rng.shuffle(menu)
+    return menu
+
+
+def scene_text(scene):
+    if not scene:
+        return "Nothing is showing yet."
+    return "Now showing: " + ", ".join(f"{c} on layer {l}" for l, c in sorted(scene.items())) + "."
+
+
+def prompt_for(scene, menu, strict=False):
+    lines = "\n".join(f"{i}. {o.label}" for i, o in enumerate(menu, 1))
+    if strict:
+        return (f"{scene_text(scene)}\nOptions:\n{lines}\nReply with one digit from 1 to {len(menu)} and nothing else.")
+    return (f"You choose the next clip for a live visuals show. {scene_text(scene)}\nOptions:\n{lines}\n"
+            "Answer with only the number.")
+
+
+def parse_answer(raw, menu):
+    """The 1-based place of the option the answer means, or None. Order: a bare number, an option's own text (when
+    exactly one is named), then the first number in the text."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    n = len(menu)
+    bare = re.fullmatch(r"\W*(\d+)\W*", text)
+    if bare:
+        k = int(bare.group(1))
+        return k if 1 <= k <= n else None
+    low = text.lower()
+    named = [i for i, o in enumerate(menu, 1) if o.label.lower() in low]
+    if len(named) == 1:
+        return named[0]
+    for m in re.finditer(r"(?<![\w-])(\d+)(?![\w-])", text):
+        if 1 <= int(m.group(1)) <= n:
+            return int(m.group(1))
+    return None
+
+
+def focus_cmds(layer, layers, hero, opacity):
+    """Opacity commands: the chosen layer full; the others at `opacity` for a hero clip, else full again."""
+    return [dict(cmd="set", path=f"layer/{l}/opacity", value=1.0 if (l == layer or not hero) else float(opacity))
+            for l in range(layers)]
+
+
+# ------------------------------------------------------------------------------------------------ the pilot
+@dataclasses.dataclass
+class Report:
+    required: list
+    played: list
+    forced: list
+    skipped: int = 0
+
+    @property
+    def missing(self):
+        return [c for c in self.required if c not in self.played]
+
+    @property
+    def ok(self):
+        return not self.missing
+
+
+def _fps_of(live):
+    v = live.get("fps") if isinstance(live, dict) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+class Pilot:
+    """`ask(prompt, strict=False) -> text` (the model), `post(cmds) -> bool` (Stage's /api/cmd), `live() -> dict` (Stage's
+    /api/live, optional: with it a launch counts as played only when the clip is seen playing)."""
+
+    def __init__(self, required, extras, ask, post, live=None, layers=2, rng=None, log=print, sleep=time.sleep,
+                 settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None):
+        self.required = list(required)
+        self.library = self.required + [c for c in extras if c not in self.required]
+        if len(self.library) > layers * 8:
+            raise ValueError(f"{len(self.library)} clips do not fit {layers} layers of 8 columns")
+        self.ask, self.post, self.live, self.layers = ask, post, live, int(layers)
+        self.rng, self._log, self.sleep, self.settle, self.clock = rng or random.Random(0), log, sleep, settle, clock
+        self.focus_opacity, self.force_after = focus_opacity, force_after
+        self.slot = {c: (i % self.layers, i // self.layers) for i, c in enumerate(self.library)}    # clip -> (layer, column)
+        self.ids = ids or {}
+        self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
+
+    def log(self, rec):
+        self._log(json.dumps(rec, sort_keys=True))
+
+    def todo(self):
+        return [c for c in self.required if c not in self.played]
+
+    def setup(self):
+        """Put every clip into its cell (a library id for each); returns whether Stage accepted it."""
+        cmds = [dict(cmd="slot_from_library", deck=0, layer=l, column=col, clip_id=self.ids[c])
+                for c, (l, col) in self.slot.items()]
+        return bool(self.post(cmds))
+
+    def _confirmed(self, layer, column):
+        if self.live is None:
+            return True
+        for _ in range(3):
+            self.sleep(self.settle)
+            try:
+                cell = ((self.live().get("transport") or {}).get("playing") or {}).get(str(layer), {}).get("cell")
+            except Exception:
+                cell = None
+            if cell and int(cell[1]) == column:
+                return True
+        return False
+
+    def _answer(self, menu):
+        """(pick or None, raw answers, error text). One retry with the strict prompt on an invalid answer."""
+        raws = []
+        for strict in (False, True):
+            try:
+                raw = self.ask(prompt_for(self.scene, menu, strict), strict=strict)
+            except Exception as ex:                                            # the model is not there: skip, say why
+                return None, raws, f"{type(ex).__name__}: {ex}"[:200]
+            raws.append(raw)
+            pick = parse_answer(raw, menu)
+            if pick is not None:
+                return pick, raws, ""
+        return None, raws, ""
+
+    def tick(self, number, ticks_left):
+        todo = self.todo()
+        forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
+        raws, err = [], ""
+        if forced:
+            menu = build_menu(self.library, self.scene, [todo[0]], self.rng)
+            pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
+        else:
+            menu = build_menu(self.library, self.scene, todo, self.rng)
+            pick, raws, err = self._answer(menu)
+        live = {}
+        try:
+            live = self.live() if self.live else {}
+        except Exception:
+            pass
+        rec = dict(tick=number, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
+                   forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses)
+        confirmed = None
+        if pick is None:
+            self.skipped += 1
+            self.misses += 1
+        else:
+            opt = menu[pick - 1]
+            rec["choice"] = opt.label
+            if opt.kind == "play":
+                layer, column = self.slot[opt.clip]
+                hero = opt.clip in self.required
+                cmds = [dict(cmd="launch_cell", deck=0, layer=layer, column=column)] + \
+                    focus_cmds(layer, self.layers, hero, self.focus_opacity)
+                accepted = bool(self.post(cmds))
+                confirmed = accepted and self._confirmed(layer, column)
+                if confirmed:
+                    self.scene[layer] = opt.clip
+                    if opt.clip in todo:
+                        self.played.append(opt.clip)
+                        if forced:
+                            self.forced.append(opt.clip)
+                if opt.clip in todo and confirmed:
+                    self.misses = 0
+                else:
+                    self.misses += 1
+            else:
+                self.misses += 1
+        rec["confirmed"] = confirmed
+        self.log(rec)
+        return rec
+
+    def run(self, ticks, interval):
+        start = self.clock()
+        for i in range(ticks):
+            self.tick(i + 1, ticks - i)
+            wait = start + (i + 1) * interval - self.clock()
+            self.sleep(max(0.0, wait))
+        rep = Report(self.required, list(self.played), list(self.forced), self.skipped)
+        self.log(dict(final=True, coverage=dict(required=self.required, played=rep.played, forced=rep.forced,
+                                                skipped_ticks=rep.skipped), missing=rep.missing))
+        return rep
+
+
+# ------------------------------------------------------------------------------------------------ the model
+class OllamaAsk:
+    """The local model through stage.localmodel: on the processor, a few threads, below normal priority, loopback only."""
+
+    def __init__(self, model, url="http://127.0.0.1:11434"):
+        from . import localmodel as lm
+        self.lm, self.model = lm, model
+        self.client = lm.Ollama(model, url)
+        self.plan = lm.plan(os.cpu_count(), lm.ram_free_gb(), lm.on_battery())
+
+    def __call__(self, prompt, strict=False):
+        return self.client.complete(prompt, self.plan, temperature=0.0 if strict else 0.2)
+
+
+# ------------------------------------------------------------------------------------------------ the frame check
+def repeat_stats(frames, same=SAME):
+    """{frames, repeated, pct, longest, leading_black} for an array (n, h, w) of gray frames. Frames before the first
+    one that is not black are left out. A repeat is a frame that differs from the one before by under `same`."""
+    import numpy as np
+    a = np.asarray(frames)
+    bright = a.reshape(len(a), -1).mean(axis=1)
+    lit = np.nonzero(bright >= BLACK)[0]
+    lead = int(lit[0]) if len(lit) else len(a)
+    a = a[lead:].astype(np.int16)
+    if len(a) < 2:
+        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, leading_black=lead)
+    rep = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2)) < same
+    longest = run = 0
+    for r in rep:
+        run = run + 1 if r else 0
+        longest = max(longest, run)
+    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest,
+                leading_black=lead)
+
+
+def frame_verdict(stats):
+    """"" when the recording passes, else why it does not."""
+    bad = []
+    if stats["pct"] > MAX_REPEAT_PCT:
+        bad.append(f"{stats['pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
+    if stats["longest"] > MAX_FREEZE:
+        bad.append(f"the longest freeze is {stats['longest']} frames (limit {MAX_FREEZE})")
+    return "; ".join(bad)
+
+
+def _decode(cmd):
+    return subprocess.run(cmd, capture_output=True, check=True).stdout
+
+
+def check_recording(path, ffmpeg, decode=_decode, size=CHECK_SIZE):
+    import numpy as np
+    w, h = size
+    raw = decode([ffmpeg, "-v", "error", "-i", str(path), "-vf", f"scale={w}:{h},format=gray", "-f", "rawvideo", "-"])
+    frames = np.frombuffer(raw, np.uint8)
+    frames = frames[: len(frames) // (w * h) * (w * h)].reshape(-1, h, w)
+    return repeat_stats(frames)
+
+
+# ------------------------------------------------------------------------------------------------ silent output
+def silence_cmd(ffmpeg, src, dst):
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-map", "0:v:0", "-c:v", "copy", "-an",
+            "-movflags", "+faststart", str(dst)]
+
+
+def _ffprobe(ffmpeg):
+    cand = Path(ffmpeg).with_name("ffprobe" + Path(ffmpeg).suffix)
+    return str(cand) if cand.exists() else (shutil.which("ffprobe") or "ffprobe")
+
+
+def probe_has_audio(path, ffmpeg):
+    out = subprocess.run([_ffprobe(ffmpeg), "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+    return bool(out.strip())
+
+
+def make_silent(path, ffmpeg, run=lambda cmd: subprocess.run(cmd, capture_output=True).returncode, has_audio=None):
+    """Drop any audio stream from the MP4 (video copied, not re-encoded). Returns True when it had to. Raises
+    RuntimeError, leaving the file as it was, when ffmpeg fails."""
+    path = Path(path)
+    if not (has_audio or (lambda p: probe_has_audio(p, ffmpeg)))(path):
+        return False
+    tmp = path.with_name(path.stem + ".silent.mp4")
+    if run(silence_cmd(ffmpeg, path, tmp)) != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("could not strip the audio track from the recording")
+    os.replace(tmp, path)
+    return True
+
+
+# ------------------------------------------------------------------------------------------------ talking to Stage
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class StageClient:
+    def __init__(self, base, token):
+        self.base, self.token = base.rstrip("/"), token
+
+    def _call(self, method, path, body=None, timeout=30):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers={"X-Token": self.token})
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        with _DIRECT.open(req, timeout=timeout) as r:
+            return json.loads(r.read())
+
+    def post(self, cmds):
+        return bool(self._call("POST", "/api/cmd", cmds).get("ok"))
+
+    def live(self):
+        return self._call("GET", "/api/live", timeout=10)
+
+    def library(self):
+        return self._call("GET", "/api/library")
+
+
+# ------------------------------------------------------------------------------------------------ the command
+def parse_args(argv):
+    ap = argparse.ArgumentParser(prog="entheoloom demo-pilot", description=__doc__.split("\n\n")[0])
+    csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]          # noqa: E731
+    ap.add_argument("--clips", type=csv, required=True, help="required clips, by name: every one must play")
+    ap.add_argument("--extra-clips", type=csv, default=[], help="more clips for variety (need not play)")
+    ap.add_argument("--seconds", type=float, default=120.0, help="length of the recording (default 120)")
+    ap.add_argument("--out", required=True, help="the MP4 to write")
+    ap.add_argument("--library", default=None, help="a loop library (default: this project's)")
+    ap.add_argument("--no-audio", dest="no_audio", action="store_true", default=True,
+                    help="a silent recording (the default): no sound capture, no audio track")
+    ap.add_argument("--with-audio", dest="no_audio", action="store_false", help="record the sound capture too")
+    ap.add_argument("--lean", choices=("off", "on"), default="off",
+                    help="Lean Mode turns recording off, so only 'off' can record (default off)")
+    ap.add_argument("--model", default=None, help="the local model (default: the co-pilot's)")
+    ap.add_argument("--layers", type=int, default=2, help="layers the clips are spread over (default 2)")
+    ap.add_argument("--focus-opacity", type=float, default=FOCUS_OPACITY,
+                    help="opacity of the other layers while a required clip shows (0 clears them; default 0.25)")
+    ap.add_argument("--force-after", type=int, default=FORCE_AFTER, help="ticks before the pilot picks a missing clip itself")
+    ap.add_argument("--seed", type=int, default=None, help="seed for the shuffled menus (default: from the clock)")
+    ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
+    return ap.parse_args(argv)
+
+
+def _err(text):
+    print(text, file=sys.stderr)
+
+
+def _start_stage(root, library, state, log_path):
+    cmd = [sys.executable, "-m", "entheoloom", "play", "--library", str(library), "--state", str(state), "--port", "0",
+           "--no-audio", "--no-midi", "--no-browser", "--session-log", "off", "--lean", "off", "--windowed"]
+    out = open(log_path, "w", encoding="utf-8")
+    proc = subprocess.Popen(cmd, cwd=str(root), stdout=out, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONUNBUFFERED="1"))
+    end = time.time() + 180
+    while time.time() < end:
+        m = re.search(r"control panel: (http://127\.0\.0\.1:\d+)/\?k=([\w-]+)", Path(log_path).read_text(encoding="utf-8", errors="replace"))
+        if m:
+            return proc, StageClient(m.group(1), m.group(2))
+        if proc.poll() is not None:
+            raise RuntimeError("Stage stopped while starting: " + Path(log_path).read_text(encoding="utf-8", errors="replace")[-600:])
+        time.sleep(0.5)
+    proc.kill()
+    raise RuntimeError("Stage did not report its control panel within 3 minutes")
+
+
+def _stop_stage(proc, state):
+    from entheoloom import cli
+    if proc.poll() is None:
+        try:
+            cli._ask_to_close(state, proc.pid, False)
+            proc.wait(timeout=60)
+        except Exception:
+            pass
+    if proc.poll() is None:
+        cli._end_now(proc.pid)
+
+
+def run_demo(o):
+    """The command. 0: the recording is written, every required clip played, the frame check passed. 1: a run that
+    finished with something to report. 2: it could not start (nothing was started)."""
+    from entheoloom import cli
+    if o.lean == "on":
+        _err("Lean Mode (venue11) switches local video recording off, so a recorded demo cannot run in it. "
+             "Nothing was started. Use --lean off, or record some other way.")
+        return 2
+    root = cli.ROOT
+    library = Path(o.library) if o.library else cli.default_library()
+    names = list(dict.fromkeys(o.clips + o.extra_clips))
+    missing = [c for c in names if not (library / "clips" / c).is_dir()]
+    if missing or not o.clips:
+        _err(f"Not in the library {library}: {', '.join(missing) or '(no clips named)'}. List them with: entheoloom library")
+        return 2
+    if len(names) > o.layers * 8:
+        _err(f"{len(names)} clips do not fit {o.layers} layers of 8 columns: use fewer clips or --layers")
+        return 2
+    from . import localmodel as lm
+    model = o.model or lm.DEFAULT_MODEL
+    try:
+        asker = OllamaAsk(model)
+        if not asker.plan.allowed:
+            _err(asker.plan.reason)
+            return 2
+        if not lm.has_model(lm.local_models(), model):
+            _err(f"The model {model} is not on this computer. {lm.SETUP_HINT}")
+            return 2
+    except (OSError, ValueError) as ex:
+        _err(f"Ollama is not answering on this computer ({ex}). Start it, or {lm.SETUP_HINT}")
+        return 2
+    from . import recorder as rec
+    ffmpeg = rec.find_ffmpeg()
+    if not ffmpeg:
+        _err("ffmpeg was not found on the PATH: it is needed to finish and check the recording")
+        return 2
+    out = Path(o.out).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pick_log = Path(o.log) if o.log else out.with_suffix(".picks.jsonl")
+    work = Path(tempfile.mkdtemp(prefix="entheoloom_demo_"))
+    state = work / "state"
+    proc = None
+    code = 1
+    try:
+        print(f"Starting Stage (silent, no sound capture, state in {work.name}) ...")
+        proc, client = _start_stage(root, library, state, work / "stage.log")
+        ids = {c["slug"]: c["id"] for c in client.library()["clips"]}
+        gone = [c for c in names if c not in ids]
+        if gone:
+            _err(f"Stage's library does not list: {', '.join(gone)}")
+            return 2
+        lines = open(pick_log, "w", encoding="utf-8")
+
+        def log(line):
+            lines.write(line + "\n")
+            lines.flush()
+            r = json.loads(line)
+            if r.get("tick"):
+                print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
+                      f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
+        pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
+                      rng=random.Random(o.seed if o.seed is not None else time.time_ns()), log=log,
+                      focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids)
+        if not pilot.setup():
+            _err("Stage did not accept the clips")
+            return 1
+        time.sleep(4)
+        client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=30, quality="standard")])
+        client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
+        ticks = len(pilot.library) + 1
+        report = pilot.run(ticks, o.seconds / ticks)
+        lines.close()
+        end = time.time() + 600
+        while time.time() < end:                     # the take ends by itself; wait until its MP4 is written
+            r = client.live().get("rec") or {}
+            if not r.get("active") and not r.get("saving") and list((state / "recordings").glob("stage_*.mp4")):
+                break
+            time.sleep(1.0)
+        files = sorted((state / "recordings").glob("stage_*.mp4"), key=lambda p: p.stat().st_mtime)
+        if not files:
+            _err("No recording was written")
+            return 1
+        shutil.copyfile(files[-1], out)
+    except Exception as ex:
+        _err(f"demo-pilot failed: {type(ex).__name__}: {ex}")
+        return 1
+    finally:
+        if proc is not None:
+            _stop_stage(proc, state)
+        shutil.rmtree(work, ignore_errors=True)
+    problems = []
+    if o.no_audio:
+        try:
+            if make_silent(out, ffmpeg):
+                print("The recorder wrote an audio track; it was stripped (video copied) so the file is silent.")
+        except RuntimeError as ex:
+            problems.append(str(ex))
+    stats = check_recording(out, ffmpeg)
+    print(f"Frames {stats['frames']} (leading black {stats['leading_black']}): {stats['pct']:.1f}% repeated, "
+          f"longest freeze {stats['longest']} frames")
+    why = frame_verdict(stats)
+    if why:
+        problems.append("frame check failed: " + why)
+    if report.forced:
+        print("Picked by the pilot, not the model: " + ", ".join(report.forced))
+    if report.missing:
+        problems.append("did not play: " + ", ".join(report.missing))
+    print(f"Played {len(report.played)} of {len(report.required)} required clips. Wrote {out}")
+    for p in problems:
+        _err("FAILED: " + p)
+    return 1 if problems else 0
+
+
+def main(argv=None):
+    return run_demo(parse_args(list(sys.argv[1:] if argv is None else argv)))

@@ -212,10 +212,10 @@ def frames_from(pattern, h=9, w=16):
     rng = np.random.default_rng(0)
     out, cur = [], None
     for flag in pattern:
-        if flag == "n" or cur is None:
-            cur = rng.integers(0, 255, (h, w), dtype=np.uint8)
-        elif flag == "b":
+        if flag == "b":
             cur = np.zeros((h, w), np.uint8)
+        elif flag == "n" or cur is None:
+            cur = rng.integers(0, 255, (h, w), dtype=np.uint8)
         out.append(cur.copy())
     return np.stack(out)
 

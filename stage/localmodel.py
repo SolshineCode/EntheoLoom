@@ -263,6 +263,17 @@ class Ollama:
         self.last_error = ""
         return move - 1 if type(move) is int and 1 <= move <= len(moves) else None
 
+    def complete(self, prompt, plan, temperature=0.2, num_predict=16):
+        """The model's plain text answer to a short prompt (the demo pilot parses it itself). Same limits as `choose`:
+        processor only, few threads, below normal priority. Raises when the model cannot be asked."""
+        body = dict(model=self.model, stream=False, think=False, keep_alive="2m", prompt=prompt,
+                    options=dict(num_gpu=plan.num_gpu, num_thread=plan.threads, temperature=float(temperature), num_ctx=2048,
+                                 num_predict=int(num_predict)))
+        reply = self._post(self.url + "/api/generate", body, TIMEOUT_S)
+        self._settle(reply)
+        self.last_error = ""
+        return str(reply["response"])
+
     def look(self, jpeg, plan):
         """What a vision model sees in one still of the output (never a camera picture), as {busyness,
         clear_subject}; None if it cannot say."""

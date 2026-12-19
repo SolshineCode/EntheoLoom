@@ -328,6 +328,14 @@ def cmd_looks(argv):
     return 0
 
 
+def cmd_demo_pilot(argv):
+    """Record a silent demo: a local model picks the clips, Stage records itself, the file is checked."""
+    from stage import demo_pilot as _dp
+    if "-h" in argv or "--help" in argv:
+        _dp.parse_args(["--help"])
+    return _dp.main(list(argv))
+
+
 def clip_row(slug, data):
     """One line of the library list from a clip's sidecar data."""
     w, h = data.get("width"), data.get("height")
@@ -785,6 +793,17 @@ COMMANDS = {
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
                           _wrap("stage.tools.soundcheck")),
+    "demo-pilot": Command("Play", "entheoloom demo-pilot --clips a,b,c --out FILE [--seconds N] [options]",
+                          "Record an unattended, silent demo that a local model drives.", cmd_demo_pilot,
+                          "Starts Stage on a free local port with a temporary state folder, lets the local model pick one clip\n"
+                          "at a time from a shuffled short list, records the output, stops Stage and checks the file.\n"
+                          "Every clip named in --clips must play: the pilot picks one itself (logged as forced) when the model\n"
+                          "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
+                          "It fails (exit 1) when over 5% of the frames repeat or a freeze lasts over 30 frames.\n"
+                          "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
+                          "  --seconds N        length (default 120)  --out FILE          the MP4\n"
+                          "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
+                          "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
