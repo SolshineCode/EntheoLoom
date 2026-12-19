@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from stage import demo_pilot as dp
+from stage import quality as q
 
 FPS = 30
 H, W = 9, 16
@@ -56,7 +57,7 @@ def test_more_than_one_second_of_leading_black_fails():
 def test_the_allowance_is_configurable(monkeypatch):
     a = np.concatenate([black(2 * FPS), lit(540)])
     assert "leading black" in verdict(a, expected=600)
-    monkeypatch.setattr(dp, "MAX_LEAD_BLACK_S", 3.0)
+    monkeypatch.setattr(q, "MAX_LEAD_BLACK_S", 3.0)          # the limit lives in stage.quality (the report card's)
     assert verdict(a, expected=600) == ""
 
 

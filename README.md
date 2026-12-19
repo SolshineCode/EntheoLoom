@@ -382,11 +382,22 @@ What it does about a small model's weak habits:
   finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames.
 - **A black recording.** Before the recording starts the model is warmed, the first required clip is launched and the
   output is looked at until it is not black; if it stays black nothing is recorded. The finished file fails with more
-  than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured. The numbers
-  are printed.
+  than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured.
+- **A report card.** The run ends with `entheoloom report-card demo.mp4`, which can also be run by itself on any
+  recording: repeated frames and the longest freeze, leading black (at most `--lead-in` seconds, default 1, which is
+  also left out of the other numbers), black frames in all and after the lead-in and the longest black run, frames
+  measured, and with the pick log the required clips played and a visibility score for each (its frames' colours
+  against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the limits are constants at the
+  top of `stage/quality.py`. The numbers are printed.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
+
+**Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
+background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
+BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It
+never changes the show, and the operator's own FREEZE or BLACKOUT is not a warning. Lean Mode does not start it; the
+`output_check` setting or `--output-check off` switches it off.
 
 ## How it is built
 

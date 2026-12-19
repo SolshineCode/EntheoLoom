@@ -21,8 +21,9 @@ trust it with the outcome. What it does instead:
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
   pre-roll  the model is warmed and the first required clip is launched and seen on the output (a still that is not
             black) before the recording starts; when the picture never comes up nothing is recorded.
-  checked   the finished file is decoded: repeated frames, longest freeze, leading black (at most 1 s), black frames
-            in all (at most 10%) and frames measured against the take's length (at least 80%); any fails the run.
+  checked   the finished file gets a report card (stage.quality): repeated frames and the longest freeze, leading
+            black (at most 1 s), black frames in all (at most 10%), frames measured against the take's length (at least
+            80%), required clips played and how visible each required clip was; any failed gate fails the run.
 
 Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
 import argparse
@@ -44,16 +45,8 @@ MENU_SIZE = 5                    # options on one list, "do nothing" included
 OFFER_UNSEEN = 2                 # unseen required clips offered on each list (when there are that many)
 FORCE_AFTER = 2                  # ticks without an unseen required pick before the pilot picks one itself
 FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
-MAX_REPEAT_PCT = 5.0             # a finished recording fails above this share of repeated frames ...
-MAX_FREEZE = 30                  # ... or with a freeze longer than this many frames
 MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
-SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
-BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
-MAX_LEAD_BLACK_S = 1.0           # a recording fails with more leading black than this many seconds ...
-MAX_BLACK_PCT = 10.0             # ... or more than this share of black frames in all ...
-MIN_MEASURED = 0.8               # ... or fewer frames measured (after the leading black) than this share of the take
-REC_FPS = 30                     # the frame rate the pilot records at
-CHECK_SIZE = (160, 90)
+REC_FPS = 30                     # the frame rate the pilot records at (stage.quality.REC_FPS)
 
 
 # ------------------------------------------------------------------------------------------------ the menu
@@ -171,6 +164,7 @@ class Pilot:
         self.ids = ids or {}
         self.constrained, self.descriptions = bool(constrained), dict(descriptions or {})
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
+        self._t0 = None                  # when run() began: each tick's `t` is seconds since then (the recording's time)
 
     def log(self, rec):
         self._log(json.dumps(rec, sort_keys=True))
@@ -260,7 +254,8 @@ class Pilot:
             live = self.live() if self.live else {}
         except Exception:
             pass
-        rec = dict(tick=number, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
+        t = None if self._t0 is None else round(float(self.clock() - self._t0), 2)
+        rec = dict(tick=number, t=t, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
                    forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses, constrained=held)
         confirmed = None
         if pick is None:
@@ -293,7 +288,7 @@ class Pilot:
         return rec
 
     def run(self, ticks, interval):
-        start = self.clock()
+        start = self._t0 = self.clock()
         for i in range(ticks):
             self.tick(i + 1, ticks - i)
             wait = start + (i + 1) * interval - self.clock()
@@ -322,62 +317,8 @@ class OllamaAsk:
 
 
 # ------------------------------------------------------------------------------------------------ the frame check
-def repeat_stats(frames, same=SAME):
-    """{frames, repeated, pct, longest, leading_black, black, black_pct, total} for an array (n, h, w) of gray frames.
-    `total` is every frame decoded; `black` the black ones among them; `frames` those measured, i.e. after the leading
-    black. A repeat is a frame that differs from the one before by under `same`."""
-    import numpy as np
-    a = np.asarray(frames)
-    total = len(a)
-    bright = a.reshape(total, -1).mean(axis=1) if total else np.zeros(0)
-    is_black = bright < BLACK
-    lit = np.nonzero(~is_black)[0]
-    lead = int(lit[0]) if len(lit) else total
-    blk = int(is_black.sum())
-    base = dict(leading_black=lead, black=blk, black_pct=100.0 * blk / total if total else 100.0, total=total)
-    a = a[lead:].astype(np.int16)
-    if len(a) < 2:
-        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, **base)
-    rep = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2)) < same
-    longest = run = 0
-    for r in rep:
-        run = run + 1 if r else 0
-        longest = max(longest, run)
-    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest, **base)
-
-
-def frame_verdict(stats, expected=None, fps=REC_FPS):
-    """"" when the recording passes, else why it does not. `expected`: the frames the take should have (seconds x
-    fps); without it the frames decoded are used. A wholly or mostly black take fails on every black gate."""
-    bad = []
-    if stats["pct"] > MAX_REPEAT_PCT:
-        bad.append(f"{stats['pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
-    if stats["longest"] > MAX_FREEZE:
-        bad.append(f"the longest freeze is {stats['longest']} frames (limit {MAX_FREEZE})")
-    if "total" not in stats:                      # an old-style stats dict: only the repeat limits can be judged
-        return "; ".join(bad)
-    lead, lead_max = stats["leading_black"], int(round(MAX_LEAD_BLACK_S * fps))
-    if lead > lead_max:
-        bad.append(f"{lead} frames ({lead / fps:.1f} s) of leading black (limit {MAX_LEAD_BLACK_S:g} s)")
-    if stats["black_pct"] > MAX_BLACK_PCT:
-        bad.append(f"{stats['black_pct']:.1f}% of the frames are black (limit {MAX_BLACK_PCT:g}%)")
-    want = expected if expected else stats["total"]
-    if not want or stats["frames"] < MIN_MEASURED * want:
-        bad.append(f"only {stats['frames']} of {want} expected frames measured (need {MIN_MEASURED:.0%})")
-    return "; ".join(bad)
-
-
-def _decode(cmd):
-    return subprocess.run(cmd, capture_output=True, check=True).stdout
-
-
-def check_recording(path, ffmpeg, decode=_decode, size=CHECK_SIZE):
-    import numpy as np
-    w, h = size
-    raw = decode([ffmpeg, "-v", "error", "-i", str(path), "-vf", f"scale={w}:{h},format=gray", "-f", "rawvideo", "-"])
-    frames = np.frombuffer(raw, np.uint8)
-    frames = frames[: len(frames) // (w * h) * (w * h)].reshape(-1, h, w)
-    return repeat_stats(frames)
+from .quality import (BLACK, CHECK_SIZE, MAX_BLACK_PCT, MAX_FREEZE, MAX_LEAD_BLACK_S, MAX_REPEAT_PCT,  # noqa: E402,F401
+                      MIN_MEASURED, SAME, check_recording, frame_verdict, repeat_stats)
 
 
 # ------------------------------------------------------------------------------------------------ silent output
@@ -694,18 +635,12 @@ def run_demo(o):
                 print("The recorder wrote an audio track; it was stripped (video copied) so the file is silent.")
         except RuntimeError as ex:
             problems.append(str(ex))
-    stats = check_recording(out, ffmpeg)
-    expected = int(round(o.seconds * REC_FPS))
-    print(f"Frames {stats['frames']} measured of {stats['total']} decoded ({expected} expected): "
-          f"{stats['pct']:.1f}% repeated, longest freeze {stats['longest']} frames, leading black "
-          f"{stats['leading_black']} frames ({stats['leading_black'] / REC_FPS:.1f} s), black {stats['black_pct']:.1f}%")
-    why = frame_verdict(stats, expected=expected, fps=REC_FPS)
-    if why:
-        problems.append("frame check failed: " + why)
+    from . import quality
+    card = quality.report_card(out, ffmpeg, picks=pick_log, library=library, seconds=o.seconds)    # gates and limits
+    print(card.text())
+    problems += ["report card: " + f for f in card.failures]
     if report.forced:
         print("Picked by the pilot, not the model: " + ", ".join(report.forced))
-    if report.missing:
-        problems.append("did not play: " + ", ".join(report.missing))
     print(f"Played {len(report.played)} of {len(report.required)} required clips. Wrote {out}")
     for p in problems:
         _err("FAILED: " + p)
