@@ -813,6 +813,12 @@ COMMANDS = {
                            "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
                            "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
                            "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json"),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
