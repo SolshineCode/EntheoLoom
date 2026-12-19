@@ -1,0 +1,5699 @@
+{
+ "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+ "ollama": "0.40.21",
+ "threads": 4,
+ "required": [
+  "bead-eagles",
+  "deer-woman-s-haunting-justice-scene-4b",
+  "crystals-hypercube-tunnel-4b",
+  "people-dancing-89e8f5a7-4b"
+ ],
+ "extras": [
+  "lotus-mandala-neon-s1-8b",
+  "metatron-gold-s1-8b",
+  "geometric-tunnel-4b",
+  "kene-earth-s1-8b"
+ ],
+ "arms": {
+  "numbered": {
+   "summary": {
+    "scenes": 20,
+    "valid_first": 16,
+    "valid": 20,
+    "unseen_required_picks": 2,
+    "unseen_offered": 20,
+    "mean_seconds": 3.12,
+    "runs": 5,
+    "required_by_model": 5,
+    "required_forced": 15,
+    "skipped_ticks": 0,
+    "missing": 0
+   },
+   "descriptions": {},
+   "scenes": [
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "I'm sorry, but I can't assist with that request.",
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": false,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 7.61
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "I'm sorry, but I can't provide an answer to this question. The",
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": false,
+     "valid": true,
+     "pick": 1,
+     "choice": "bead-eagles",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.11
+    },
+    {
+     "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "3"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.19
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "lotus-mandala-neon-s1-8b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "raws": [
+      "I'm sorry, but I can't provide an answer to this question. It",
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": false,
+     "valid": true,
+     "pick": 1,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.67
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "people-dancing-89e8f5a7-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.0
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+     "todo": [
+      "bead-eagles"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "2"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.61
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "5"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 5,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.4
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "3"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.67
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.3
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "raws": [
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.71
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "2"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.73
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "3"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.08
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "geometric-tunnel-4b",
+      "crystals-hypercube-tunnel-4b",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "5"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 5,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.02
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, crystals-hypercube-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "bead-eagles",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "3"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.55
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 2.1
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "do nothing",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "2"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.58
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "metatron-gold-s1-8b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "I'm sorry, but I can't help with that request.",
+      "1"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": false,
+     "valid": true,
+     "pick": 1,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.53
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "do nothing",
+      "bead-eagles",
+      "kene-earth-s1-8b"
+     ],
+     "raws": [
+      "3"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.3
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "2"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.81
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "2"
+     ],
+     "error": "",
+     "constrained_path": null,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "do nothing",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 2.36
+    }
+   ],
+   "runs": [
+    {
+     "seed": 2000,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 8,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles",
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I can't provide an answer to this question. The",
+        "1"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 3,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "bead-eagles",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 2,
+       "pick": 5,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2001,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 8,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "geometric-tunnel-4b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "kene-earth-s1-8b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "kene-earth-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2002,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 8,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I can't assist with that request.",
+        "1"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "3"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "3"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 3,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "3"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2003,
+     "played": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "bead-eagles"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 8,
+     "ticks": [
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I don't have enough information to make a choice between",
+        "1"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "do nothing",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I can't provide an answer to this question. The",
+        "1"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 5,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "3"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "bead-eagles",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "metatron-gold-s1-8b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2004,
+     "played": [
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 8,
+     "ticks": [
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I can't help with that request.",
+        "1"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "bead-eagles",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "I'm sorry, but I can't provide an answer to this question. It",
+        "1"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "5"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "geometric-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "2"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "4"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing",
+        "bead-eagles"
+       ],
+       "misses": 2,
+       "pick": 3,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "do nothing",
+       "confirmed": null,
+       "constrained": null,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "1"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    }
+   ]
+  },
+  "constrained": {
+   "summary": {
+    "scenes": 20,
+    "valid_first": 20,
+    "valid": 20,
+    "unseen_required_picks": 11,
+    "unseen_offered": 20,
+    "mean_seconds": 5.08,
+    "runs": 5,
+    "required_by_model": 10,
+    "required_forced": 10,
+    "skipped_ticks": 0,
+    "missing": 0
+   },
+   "descriptions": {},
+   "scenes": [
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 3.84
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 4.48
+    },
+    {
+     "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "geometric-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.54
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "lotus-mandala-neon-s1-8b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "lotus-mandala-neon-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.05
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"people-dancing-89e8f5a7-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "people-dancing-89e8f5a7-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.95
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+     "todo": [
+      "bead-eagles"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "metatron-gold-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.22
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.45
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.44
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.61
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "kene-earth-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.68
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 7.25
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 5,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.34
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "geometric-tunnel-4b",
+      "crystals-hypercube-tunnel-4b",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "geometric-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.02
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, crystals-hypercube-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "bead-eagles",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 6.25
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.03
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "do nothing",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.3
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "metatron-gold-s1-8b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 4.79
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "do nothing",
+      "bead-eagles",
+      "kene-earth-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 4.8
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "kene-earth-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.97
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 4.52
+    }
+   ],
+   "runs": [
+    {
+     "seed": 2000,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "do nothing",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "bead-eagles",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "kene-earth-s1-8b",
+        "geometric-tunnel-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2001,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "bead-eagles",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "bead-eagles",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "kene-earth-s1-8b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2002,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 4,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "bead-eagles",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "bead-eagles"
+       ],
+       "misses": 2,
+       "pick": 5,
+       "raw": [],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "geometric-tunnel-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "bead-eagles"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2003,
+     "played": [
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "lotus-mandala-neon-s1-8b",
+        "bead-eagles",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2004,
+     "played": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "geometric-tunnel-4b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "bead-eagles",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "geometric-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    }
+   ]
+  },
+  "constrained+vision": {
+   "summary": {
+    "scenes": 20,
+    "valid_first": 20,
+    "valid": 20,
+    "unseen_required_picks": 10,
+    "unseen_offered": 20,
+    "mean_seconds": 6.15,
+    "runs": 5,
+    "required_by_model": 14,
+    "required_forced": 6,
+    "skipped_ticks": 0,
+    "missing": 0
+   },
+   "descriptions": {
+    "bead-eagles": "Futuristic corridor, glowing red path, ornate golden wings, vibrant blue accents, surreal",
+    "deer-woman-s-haunting-justice-scene-4b": "Antlered figure, fiery skirt, misty forest, dark blue tones, mysterious atmosphere",
+    "crystals-hypercube-tunnel-4b": "Geometric kaleidoscope pattern with iridescent blue-green accents, symmetrical, hypnotic",
+    "people-dancing-89e8f5a7-4b": "Spiritual figures meditating amidst colorful light beams and geometric patterns",
+    "lotus-mandala-neon-s1-8b": "A glowing mandala with purple and pink petals on a black background",
+    "metatron-gold-s1-8b": "Abstract geometric network of glowing yellow nodes and lines on black",
+    "geometric-tunnel-4b": "Glowing blue circular mandala pattern on black background",
+    "kene-earth-s1-8b": "Geometric patterns, white and orange lines on black, hypnotic, repetitive"
+   },
+   "scenes": [
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 7.37
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"bead-eagles\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "bead-eagles",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 6.18
+    },
+    {
+     "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "geometric-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 6.35
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "lotus-mandala-neon-s1-8b",
+      "bead-eagles",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "lotus-mandala-neon-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 7.02
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"people-dancing-89e8f5a7-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "people-dancing-89e8f5a7-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 6.88
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+     "todo": [
+      "bead-eagles"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "metatron-gold-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 7.06
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 6.4
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.85
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.32
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "kene-earth-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"people-dancing-89e8f5a7-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 3,
+     "choice": "people-dancing-89e8f5a7-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.38
+    },
+    {
+     "scene": "Now showing: geometric-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.29
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "metatron-gold-s1-8b",
+      "geometric-tunnel-4b",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"people-dancing-89e8f5a7-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "people-dancing-89e8f5a7-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.16
+    },
+    {
+     "scene": "Now showing: bead-eagles on layer 0.",
+     "todo": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "geometric-tunnel-4b",
+      "crystals-hypercube-tunnel-4b",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "do nothing"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "geometric-tunnel-4b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 4.5
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0, crystals-hypercube-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "bead-eagles",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "kene-earth-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 5.17
+    },
+    {
+     "scene": "Nothing is showing yet.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "crystals-hypercube-tunnel-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 5.43
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "do nothing",
+      "metatron-gold-s1-8b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 7.1
+    },
+    {
+     "scene": "Now showing: kene-earth-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "metatron-gold-s1-8b",
+      "bead-eagles"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 2,
+     "choice": "deer-woman-s-haunting-justice-scene-4b",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 7.21
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "lotus-mandala-neon-s1-8b",
+      "do nothing",
+      "bead-eagles",
+      "kene-earth-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"bead-eagles\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 4,
+     "choice": "bead-eagles",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 6.57
+    },
+    {
+     "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, geometric-tunnel-4b on layer 1.",
+     "todo": [
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "menu": [
+      "kene-earth-s1-8b",
+      "do nothing",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "people-dancing-89e8f5a7-4b",
+      "lotus-mandala-neon-s1-8b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "kene-earth-s1-8b",
+     "unseen_required": false,
+     "unseen_offered": true,
+     "seconds": 6.5
+    },
+    {
+     "scene": "Now showing: metatron-gold-s1-8b on layer 0.",
+     "todo": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "menu": [
+      "bead-eagles",
+      "do nothing",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b",
+      "geometric-tunnel-4b"
+     ],
+     "raws": [
+      "{\n  \"answer\": \"bead-eagles\"\n}"
+     ],
+     "error": "",
+     "constrained_path": true,
+     "valid_first": true,
+     "valid": true,
+     "pick": 1,
+     "choice": "bead-eagles",
+     "unseen_required": true,
+     "unseen_offered": true,
+     "seconds": 6.17
+    }
+   ],
+   "runs": [
+    {
+     "seed": 2000,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "forced": [],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b",
+      "crystals-hypercube-tunnel-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 11,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"people-dancing-89e8f5a7-4b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "geometric-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 3,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 4,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2001,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 10,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 5,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 1,
+       "pick": 4,
+       "raw": [
+        "{\"answer\": \"crystals-hypercube-tunnel-4b\"}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "lotus-mandala-neon-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing"
+       ],
+       "misses": 3,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2002,
+     "played": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "bead-eagles"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 10,
+     "ticks": [
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "geometric-tunnel-4b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "people-dancing-89e8f5a7-4b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "deer-woman-s-haunting-justice-scene-4b",
+        "kene-earth-s1-8b",
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "do nothing",
+        "metatron-gold-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "bead-eagles"
+       ],
+       "misses": 3,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2003,
+     "played": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "crystals-hypercube-tunnel-4b",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "bead-eagles",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b",
+        "kene-earth-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 5,
+       "raw": [],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "geometric-tunnel-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 3,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "lotus-mandala-neon-s1-8b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "do nothing",
+        "geometric-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, metatron-gold-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "kene-earth-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "kene-earth-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "geometric-tunnel-4b",
+        "lotus-mandala-neon-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"kene-earth-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "bead-eagles",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "geometric-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, kene-earth-s1-8b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    },
+    {
+     "seed": 2004,
+     "played": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b",
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "forced": [
+      "bead-eagles",
+      "people-dancing-89e8f5a7-4b"
+     ],
+     "by_model": [
+      "crystals-hypercube-tunnel-4b",
+      "deer-woman-s-haunting-justice-scene-4b"
+     ],
+     "skipped": 0,
+     "missing": [],
+     "asked": 9,
+     "ticks": [
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Nothing is showing yet.",
+       "skipped": false,
+       "tick": 1
+      },
+      {
+       "choice": "deer-woman-s-haunting-justice-scene-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"deer-woman-s-haunting-justice-scene-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0.",
+       "skipped": false,
+       "tick": 2
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "geometric-tunnel-4b",
+        "bead-eagles",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 3
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 4
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "bead-eagles",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 4,
+       "raw": [],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 5
+      },
+      {
+       "choice": "crystals-hypercube-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "crystals-hypercube-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing"
+       ],
+       "misses": 0,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"crystals-hypercube-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 6
+      },
+      {
+       "choice": "bead-eagles",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "bead-eagles",
+        "lotus-mandala-neon-s1-8b",
+        "geometric-tunnel-4b",
+        "people-dancing-89e8f5a7-4b",
+        "do nothing"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"bead-eagles\"\n}"
+       ],
+       "scene": "Now showing: crystals-hypercube-tunnel-4b on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 7
+      },
+      {
+       "choice": "people-dancing-89e8f5a7-4b",
+       "confirmed": true,
+       "constrained": null,
+       "error": "",
+       "forced": true,
+       "fps": 60.0,
+       "menu": [
+        "people-dancing-89e8f5a7-4b",
+        "geometric-tunnel-4b",
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "do nothing"
+       ],
+       "misses": 2,
+       "pick": 1,
+       "raw": [],
+       "scene": "Now showing: bead-eagles on layer 0, deer-woman-s-haunting-justice-scene-4b on layer 1.",
+       "skipped": false,
+       "tick": 8
+      },
+      {
+       "choice": "lotus-mandala-neon-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "lotus-mandala-neon-s1-8b",
+        "metatron-gold-s1-8b",
+        "kene-earth-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b"
+       ],
+       "misses": 0,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"lotus-mandala-neon-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: bead-eagles on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 9
+      },
+      {
+       "choice": "geometric-tunnel-4b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "geometric-tunnel-4b",
+        "kene-earth-s1-8b",
+        "metatron-gold-s1-8b",
+        "do nothing",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 1,
+       "pick": 1,
+       "raw": [
+        "{\n  \"answer\": \"geometric-tunnel-4b\"\n}"
+       ],
+       "scene": "Now showing: lotus-mandala-neon-s1-8b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 10
+      },
+      {
+       "choice": "metatron-gold-s1-8b",
+       "confirmed": true,
+       "constrained": true,
+       "error": "",
+       "forced": false,
+       "fps": 60.0,
+       "menu": [
+        "do nothing",
+        "metatron-gold-s1-8b",
+        "deer-woman-s-haunting-justice-scene-4b",
+        "bead-eagles",
+        "crystals-hypercube-tunnel-4b"
+       ],
+       "misses": 2,
+       "pick": 2,
+       "raw": [
+        "{\n  \"answer\": \"metatron-gold-s1-8b\"\n}"
+       ],
+       "scene": "Now showing: geometric-tunnel-4b on layer 0, people-dancing-89e8f5a7-4b on layer 1.",
+       "skipped": false,
+       "tick": 11
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

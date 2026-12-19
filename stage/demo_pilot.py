@@ -9,13 +9,21 @@ trust it with the outcome. What it does instead:
             remain to show them all, the pilot picks itself and logs it as forced. The run reports what did not play.
   focus     a required ("hero") clip is shown with the other layers dimmed (default 0.25, 0 clears them), so a layer
             of mandala cannot bury it.
-  answers   a number, a number in a sentence or the option's own text are all read; an invalid answer is asked once
-            more, strictly, then the tick is skipped and logged.
+  answers   constrained (the default): the options are clip NAMES and the model answers through Ollama's structured
+            output, a JSON schema whose answer is an enum of exactly this menu's names, so it cannot answer anything
+            else; an answer outside them is rejected. An Ollama too old for a schema is asked in plain text, and then
+            (as with --no-constrained, a numbered list) a number, a number in a sentence or the option's own text are
+            all read. An invalid answer is asked once more, strictly, then the tick is skipped and logged.
+  vision    opt-in (--vision): each clip gets a few words from its thumbnail, made once by the local vision model and
+            cached beside the clip (stage.clipdesc); the menu then reads "name: description". No picture on a tick.
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
-  checked   the finished file gets a report card (stage.quality): repeated and black frames, required clips played,
-            how visible each required clip was; any failed gate fails the run.
+  pre-roll  the model is warmed and the first required clip is launched and seen on the output (a still that is not
+            black) before the recording starts; when the picture never comes up nothing is recorded.
+  checked   the finished file gets a report card (stage.quality): repeated frames and the longest freeze, leading
+            black (at most 1 s), black frames in all (at most 10%), frames measured against the take's length (at least
+            80%), required clips played and how visible each required clip was; any failed gate fails the run.
 
 Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
 import argparse
@@ -29,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +46,7 @@ OFFER_UNSEEN = 2                 # unseen required clips offered on each list (w
 FORCE_AFTER = 2                  # ticks without an unseen required pick before the pilot picks one itself
 FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
 MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
+REC_FPS = 30                     # the frame rate the pilot records at (stage.quality.REC_FPS)
 
 
 # ------------------------------------------------------------------------------------------------ the menu
@@ -75,6 +85,16 @@ def prompt_for(scene, menu, strict=False):
         return (f"{scene_text(scene)}\nOptions:\n{lines}\nReply with one digit from 1 to {len(menu)} and nothing else.")
     return (f"You choose the next clip for a live visuals show. {scene_text(scene)}\nOptions:\n{lines}\n"
             "Answer with only the number.")
+
+
+def prompt_named(scene, menu, strict=False, descriptions=None):
+    """The menu by name (the constrained path): one "- name" line per option, "- name: description" with vision."""
+    d = descriptions or {}
+    lines = "\n".join(f"- {o.label}: {d[o.clip]}" if o.kind == "play" and d.get(o.clip) else f"- {o.label}" for o in menu)
+    if strict:
+        return f"{scene_text(scene)}\nOptions:\n{lines}\nReply with the exact name of one option and nothing else."
+    return (f"You choose the next clip for a live visuals show. {scene_text(scene)}\nOptions:\n{lines}\n"
+            "Answer with the name of one option.")
 
 
 def parse_answer(raw, menu):
@@ -131,7 +151,8 @@ class Pilot:
     /api/live, optional: with it a launch counts as played only when the clip is seen playing)."""
 
     def __init__(self, required, extras, ask, post, live=None, layers=2, rng=None, log=print, sleep=time.sleep,
-                 settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None):
+                 settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None,
+                 constrained=True, descriptions=None):
         self.required = list(required)
         self.library = self.required + [c for c in extras if c not in self.required]
         if len(self.library) > layers * 8:
@@ -141,6 +162,7 @@ class Pilot:
         self.focus_opacity, self.force_after = focus_opacity, force_after
         self.slot = {c: (i % self.layers, i // self.layers) for i, c in enumerate(self.library)}    # clip -> (layer, column)
         self.ids = ids or {}
+        self.constrained, self.descriptions = bool(constrained), dict(descriptions or {})
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
         self._t0 = None                  # when run() began: each tick's `t` is seconds since then (the recording's time)
 
@@ -170,18 +192,33 @@ class Pilot:
         return False
 
     def _answer(self, menu):
-        """(pick or None, raw answers, error text). One retry with the strict prompt on an invalid answer."""
-        raws = []
+        """(pick or None, raw answers, error text, held to the menu by a schema or not). One retry with the strict
+        prompt on an invalid answer."""
+        raws, held = [], None
+        labels = [o.label for o in menu]
         for strict in (False, True):
             try:
-                raw = self.ask(prompt_for(self.scene, menu, strict), strict=strict)
+                if self.constrained:
+                    got = self.ask(prompt_named(self.scene, menu, strict, self.descriptions), strict=strict, choices=labels)
+                else:
+                    got = self.ask(prompt_for(self.scene, menu, strict), strict=strict)
             except Exception as ex:                                            # the model is not there: skip, say why
-                return None, raws, f"{type(ex).__name__}: {ex}"[:200]
+                return None, raws, f"{type(ex).__name__}: {ex}"[:200], held
+            if isinstance(got, dict):                                          # the schema path (stage.localmodel.pick)
+                held = bool(got.get("constrained"))
+                raw = str(got.get("raw", ""))
+                ans = got.get("answer")
+                if held:                                                       # exactly one of the names, or rejected
+                    pick = labels.index(ans) + 1 if isinstance(ans, str) and ans in labels else None
+                else:
+                    pick = parse_answer(raw, menu)
+            else:
+                raw, held = got, (False if self.constrained else None)
+                pick = parse_answer(raw, menu)
             raws.append(raw)
-            pick = parse_answer(raw, menu)
             if pick is not None:
-                return pick, raws, ""
-        return None, raws, ""
+                return pick, raws, "", held
+        return None, raws, "", held
 
     def warm(self):
         """One throwaway question before the recording, so the model's load (seconds) is not spent on the picture."""
@@ -194,16 +231,24 @@ class Pilot:
         """The clips a menu is made from: the required ones while nothing shows (a start worth watching), then all."""
         return self.library if self.scene else self.required
 
+    def preroll(self):
+        """Before the recording: tick 0 puts a required clip on screen. The model picks it from the required clips;
+        when it cannot, the pilot does (logged as forced). Returns the last tick record."""
+        rec = self.tick(0, ticks_left=10 ** 6)
+        if not self.scene:
+            rec = self.tick(0, ticks_left=0)              # ticks_left 0: forced
+        return rec
+
     def tick(self, number, ticks_left):
         todo = self.todo()
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
-        raws, err = [], ""
+        raws, err, held = [], "", None
         if forced:
             menu = build_menu(self._pool(), self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
             pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
         else:
             menu = build_menu(self._pool(), self.scene, todo, self.rng, allow_nothing=bool(self.scene))
-            pick, raws, err = self._answer(menu)
+            pick, raws, err, held = self._answer(menu)
         live = {}
         try:
             live = self.live() if self.live else {}
@@ -211,7 +256,7 @@ class Pilot:
             pass
         t = None if self._t0 is None else round(float(self.clock() - self._t0), 2)
         rec = dict(tick=number, t=t, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
-                   forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses)
+                   forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses, constrained=held)
         confirmed = None
         if pick is None:
             self.skipped += 1
@@ -264,13 +309,16 @@ class OllamaAsk:
         self.client = lm.Ollama(model, url)
         self.plan = lm.plan(os.cpu_count(), lm.ram_free_gb(), lm.on_battery())
 
-    def __call__(self, prompt, strict=False):
+    def __call__(self, prompt, strict=False, choices=None):
+        """Plain text, or with `choices` (names) the schema-held answer: {answer, raw, constrained}."""
+        if choices is not None:
+            return self.client.pick(prompt, choices, self.plan, temperature=0.0 if strict else 0.2)
         return self.client.complete(prompt, self.plan, temperature=0.0 if strict else 0.2)
 
 
 # ------------------------------------------------------------------------------------------------ the frame check
-from .quality import (BLACK, CHECK_SIZE, MAX_FREEZE, MAX_REPEAT_PCT, SAME, check_recording, frame_verdict,  # noqa: E402,F401
-                      repeat_stats)
+from .quality import (BLACK, CHECK_SIZE, MAX_BLACK_PCT, MAX_FREEZE, MAX_LEAD_BLACK_S, MAX_REPEAT_PCT,  # noqa: E402,F401
+                      MIN_MEASURED, SAME, check_recording, frame_verdict, repeat_stats)
 
 
 # ------------------------------------------------------------------------------------------------ silent output
@@ -326,6 +374,15 @@ class StageClient:
     def live(self):
         return self._call("GET", "/api/live", timeout=10)
 
+    def still(self):
+        """The latest small JPEG of the output (Stage's /monitor/output.jpg), or None while there is none yet."""
+        req = urllib.request.Request(self.base + "/monitor/output.jpg", headers={"X-Token": self.token})
+        try:
+            with _DIRECT.open(req, timeout=10) as r:
+                return r.read()
+        except urllib.error.HTTPError:
+            return None
+
     def library(self):
         return self._call("GET", "/api/library")
 
@@ -351,6 +408,12 @@ def parse_args(argv):
     ap.add_argument("--force-after", type=int, default=FORCE_AFTER, help="ticks before the pilot picks a missing clip itself")
     ap.add_argument("--seed", type=int, default=None, help="seed for the shuffled menus (default: from the clock)")
     ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
+    ap.add_argument("--no-constrained", dest="constrained", action="store_false", default=True,
+                    help="ask with a numbered list and read the answer as text (default: names, held by a JSON schema)")
+    ap.add_argument("--vision", action="store_true", default=False,
+                    help="describe each clip once from its thumbnail with the local vision model (cached beside the "
+                         "clip) and show the descriptions on the menu (default off)")
+    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the co-pilot's)")
     return ap.parse_args(argv)
 
 
@@ -380,6 +443,63 @@ def wait_for_fps(live, minimum=MIN_FPS, timeout=30.0, sleep=time.sleep, clock=ti
         if clock() >= end:
             return best
         sleep(1.0)
+
+
+VISIBLE_TIMEOUT = 60.0           # seconds the output may take to show the first clip before the take is given up
+
+
+def frame_brightness(jpeg):
+    """Mean brightness (0..255) of one still of the output, or None when it is not a picture."""
+    if not jpeg:
+        return None
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        return float(np.asarray(Image.open(io.BytesIO(jpeg)).convert("L"), dtype=np.float32).mean())
+    except Exception:
+        return None
+
+
+def wait_visible(still, timeout=VISIBLE_TIMEOUT, sleep=time.sleep, clock=time.monotonic):
+    """(True, brightness) once a still of the output is not black, else (False, the brightest seen or None)."""
+    end, best = clock() + timeout, None
+    while True:
+        try:
+            level = frame_brightness(still())
+        except Exception:
+            level = None
+        if level is not None:
+            if level >= BLACK:
+                return True, level
+            best = level if best is None else max(best, level)
+        if clock() >= end:
+            return False, best
+        sleep(0.5)
+
+
+def begin_take(pilot, live, post, still, seconds, audio="off", sleep=time.sleep, clock=time.monotonic,
+               visible_timeout=VISIBLE_TIMEOUT):
+    """Everything before the recording, in order: warm the model, check the frame rate, put the first required clip
+    on screen (tick 0), look at the output until it is not black, and only then start the recording. Returns "" when
+    the recording started, else why nothing was recorded."""
+    pilot.warm()
+    fps = wait_for_fps(live, sleep=sleep, clock=clock)
+    print(f"Stage renders at {fps:.0f} fps")
+    if fps < MIN_FPS:
+        return (f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close "
+                "other programs, plug the computer in, and check the graphics card is the one in use.")
+    rec = pilot.preroll()
+    if not pilot.scene:
+        return f"the first clip did not start ({rec.get('choice', '-')}): nothing was recorded"
+    ok, level = wait_visible(still, timeout=visible_timeout, sleep=sleep, clock=clock)
+    if not ok:
+        return (f"the output stayed black for {visible_timeout:.0f} s after {rec.get('choice')} was launched "
+                f"(brightness {level if level is not None else 'unknown'}): nothing was recorded")
+    print(f"First clip on screen: {rec.get('choice')} (brightness {level:.0f})")
+    post([dict(cmd="rec", op="set", audio=audio, fps=REC_FPS, quality="standard")])
+    post([dict(cmd="rec", op="start", seconds=float(seconds))])
+    return ""
 
 
 def _start_stage(root, library, state, log_path):
@@ -467,25 +587,26 @@ def run_demo(o):
             lines.write(line + "\n")
             lines.flush()
             r = json.loads(line)
-            if r.get("tick"):
+            if "tick" in r:
                 print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
                       f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
+        descs = {}
+        if o.vision:
+            descs = clip_descriptions(library, names, o.vision_model or lm.DEFAULT_MODEL, asker.plan)
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
                       rng=random.Random(o.seed if o.seed is not None else time.time_ns()), log=log,
-                      focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids)
+                      focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids,
+                      constrained=o.constrained, descriptions=descs)
         if not pilot.setup():
             _err("Stage did not accept the clips")
             return 1
         time.sleep(4)
-        pilot.warm()
-        fps = wait_for_fps(client.live)
-        print(f"Stage renders at {fps:.0f} fps")
-        if fps < MIN_FPS:
-            _err(f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close other "
-                 "programs, plug the computer in, and check the graphics card is the one in use.")
+        why = begin_take(pilot, client.live, client.post, client.still, o.seconds,
+                         audio="off" if o.no_audio else "input")      # recording starts only once the picture is up
+        if why:
+            _err("FAILED: " + why)
             return 1
-        client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=30, quality="standard")])
-        client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
         ticks = len(pilot.library) + 3          # a few spare ticks: the model gets chances before the pilot steps in
         report = pilot.run(ticks, o.seconds / ticks)
         lines.close()
@@ -515,7 +636,7 @@ def run_demo(o):
         except RuntimeError as ex:
             problems.append(str(ex))
     from . import quality
-    card = quality.report_card(out, ffmpeg, picks=pick_log, library=library)      # stage.quality: gates and limits
+    card = quality.report_card(out, ffmpeg, picks=pick_log, library=library, seconds=o.seconds)    # gates and limits
     print(card.text())
     problems += ["report card: " + f for f in card.failures]
     if report.forced:
@@ -524,6 +645,14 @@ def run_demo(o):
     for p in problems:
         _err("FAILED: " + p)
     return 1 if problems else 0
+
+
+def clip_descriptions(library, names, model, plan):
+    """{clip: description} for --vision: cached ones are read; a missing one is made once from the thumbnail."""
+    from . import clipdesc
+    from . import localmodel as lm
+    vl = lm.Ollama(model)
+    return clipdesc.descriptions(library, names, lambda jpeg: vl.describe(jpeg, plan), model)
 
 
 def main(argv=None):

@@ -6,15 +6,18 @@ the file small and measures:
   repeated frames   the share of frames that differ from the one before by under SAME (0..255 mean), and the longest
                     such run (a freeze). Black frames are counted as black, not as repeats.
   black frames      the share of frames darker than BLACK, and the longest black run.
-  lead-in           leading black frames, up to LEAD_IN_S seconds, are a lead-in and left out of every number.
+  lead-in           leading black frames, up to LEAD_IN_S seconds (1 s, the same as MAX_LEAD_BLACK_S), are a lead-in
+                    and left out of the repeat and black-run numbers; more leading black than that fails the card.
+  measured          frames after the leading black, against the frames the take should have (its length x fps).
   coverage          (with a pick log) the required clips that did not play.
   hero visibility   (with a pick log) for each required clip, a few frames from just after it was launched are compared
                     with the clip's thumbnail: a coarse colour histogram (4 levels per channel), the share that two
                     histograms have in common (1 the same colours, 0 none shared). The best segment counts. No model.
 
-Gates (each a constant below): repeats over MAX_REPEAT_PCT %, a freeze over MAX_FREEZE frames, black over MAX_BLACK_PCT %
-or a black run over MAX_BLACK_RUN frames, any required clip missing, a hero whose score is under HERO_MIN. A hero with
-no thumbnail is reported and does not fail.
+Gates (each a constant below): repeats over MAX_REPEAT_PCT %, a freeze over MAX_FREEZE frames, leading black over
+the lead-in (MAX_LEAD_BLACK_S, 1 s), black over MAX_BLACK_PCT % of all frames or over MAX_BLACK_COUNTED_PCT % after the
+lead-in, a black run over MAX_BLACK_RUN frames, fewer than MIN_MEASURED of the expected frames measured, any required
+clip missing, a hero whose score is under HERO_MIN. A hero with no thumbnail is reported and does not fail.
 
 The live watch (`OutputWatch`) is in this module too: see its docstring."""
 import argparse
@@ -34,9 +37,13 @@ BLACK = 8.0                      # mean brightness (0..255) under which a frame 
 CHECK_SIZE = (160, 90)           # frames are decoded this small
 MAX_REPEAT_PCT = 5.0             # gate: share of repeated frames
 MAX_FREEZE = 30                  # gate: longest run of repeated frames
-MAX_BLACK_PCT = 3.0              # gate: share of black frames (after the lead-in)
+MAX_LEAD_BLACK_S = 1.0           # gate: a recording fails with more leading black than this many seconds ...
+MAX_BLACK_PCT = 10.0             # ... or more than this share of black frames in all (leading black included) ...
+MIN_MEASURED = 0.8               # ... or fewer frames measured (after the leading black) than this share of the take
+MAX_BLACK_COUNTED_PCT = 3.0      # gate: share of black frames after the lead-in
 MAX_BLACK_RUN = 30               # gate: longest run of black frames (after the lead-in)
-LEAD_IN_S = 3.0                  # leading black up to this many seconds is a lead-in, not counted
+LEAD_IN_S = MAX_LEAD_BLACK_S     # leading black up to this many seconds is a lead-in, not counted
+REC_FPS = 30                     # the frame rate the demo pilot records at
 HERO_MIN = 0.35                  # gate: a required clip's visibility score (0..1) must reach this
 HERO_SETTLE_S = 1.5              # a hero's frames are taken from this long after its tick ...
 HERO_LOOK_S = 6.0                # ... over at most this long (or until the next tick)
@@ -46,32 +53,47 @@ BINS = 4                         # histogram levels per colour channel
 
 # ------------------------------------------------------------------------------------------------ the frame check
 def repeat_stats(frames, same=SAME):
-    """{frames, repeated, pct, longest, leading_black} for an array (n, h, w) of gray frames. Frames before the first
-    one that is not black are left out. A repeat is a frame that differs from the one before by under `same`."""
+    """{frames, repeated, pct, longest, leading_black, black, black_pct, total} for an array (n, h, w) of gray frames.
+    `total` is every frame decoded; `black` the black ones among them; `frames` those measured, i.e. after the leading
+    black. A repeat is a frame that differs from the one before by under `same`."""
     import numpy as np
     a = np.asarray(frames)
-    bright = a.reshape(len(a), -1).mean(axis=1)
-    lit = np.nonzero(bright >= BLACK)[0]
-    lead = int(lit[0]) if len(lit) else len(a)
+    total = len(a)
+    bright = a.reshape(total, -1).mean(axis=1) if total else np.zeros(0)
+    is_black = bright < BLACK
+    lit = np.nonzero(~is_black)[0]
+    lead = int(lit[0]) if len(lit) else total
+    blk = int(is_black.sum())
+    base = dict(leading_black=lead, black=blk, black_pct=100.0 * blk / total if total else 100.0, total=total)
     a = a[lead:].astype(np.int16)
     if len(a) < 2:
-        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, leading_black=lead)
+        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, **base)
     rep = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2)) < same
     longest = run = 0
     for r in rep:
         run = run + 1 if r else 0
         longest = max(longest, run)
-    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest,
-                leading_black=lead)
+    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest, **base)
 
 
-def frame_verdict(stats):
-    """"" when the recording passes, else why it does not."""
+def frame_verdict(stats, expected=None, fps=REC_FPS):
+    """"" when the recording passes, else why it does not. `expected`: the frames the take should have (seconds x
+    fps); without it the frames decoded are used. A wholly or mostly black take fails on every black gate."""
     bad = []
     if stats["pct"] > MAX_REPEAT_PCT:
         bad.append(f"{stats['pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
     if stats["longest"] > MAX_FREEZE:
         bad.append(f"the longest freeze is {stats['longest']} frames (limit {MAX_FREEZE})")
+    if "total" not in stats:                      # an old-style stats dict: only the repeat limits can be judged
+        return "; ".join(bad)
+    lead, lead_max = stats["leading_black"], int(round(MAX_LEAD_BLACK_S * fps))
+    if lead > lead_max:
+        bad.append(f"{lead} frames ({lead / fps:.1f} s) of leading black (limit {MAX_LEAD_BLACK_S:g} s)")
+    if stats["black_pct"] > MAX_BLACK_PCT:
+        bad.append(f"{stats['black_pct']:.1f}% of the frames are black (limit {MAX_BLACK_PCT:g}%)")
+    want = expected if expected else stats["total"]
+    if not want or stats["frames"] < MIN_MEASURED * want:
+        bad.append(f"only {stats['frames']} of {want} expected frames measured (need {MIN_MEASURED:.0%})")
     return "; ".join(bad)
 
 
@@ -97,6 +119,8 @@ class FrameStats:
         self.same, self.keep = same, set(keep)
         self.kept = {}
         self.n = self.lead = self.counted = 0
+        self.leading_black = self.black_all = 0      # every leading black frame (lead-in or not); black frames in all
+        self._leading = True
         self.repeated = self.freeze = self.longest_freeze = 0
         self.black = self.black_run = self.longest_black = 0
         self._prev, self._prev_black, self._in_lead = None, False, True
@@ -109,6 +133,13 @@ class FrameStats:
             self.kept[i] = rgb
         gray = np.asarray(rgb, np.float32).mean(axis=2) if np.ndim(rgb) == 3 else np.asarray(rgb, np.float32)
         is_black = float(gray.mean()) < BLACK
+        if is_black:
+            self.black_all += 1
+        if self._leading:
+            if is_black:
+                self.leading_black += 1
+            else:
+                self._leading = False
         if self._in_lead:
             if is_black and i < self.lead_max:
                 self.lead += 1
@@ -134,7 +165,9 @@ class FrameStats:
         pairs = max(self.counted - 1, 1)
         return dict(frames=self.n, lead_in=self.lead, counted=self.counted, repeated=self.repeated,
                     repeat_pct=100.0 * self.repeated / pairs, longest_freeze=self.longest_freeze, black=self.black,
-                    black_pct=100.0 * self.black / max(self.counted, 1), longest_black=self.longest_black)
+                    black_pct=100.0 * self.black / max(self.counted, 1), longest_black=self.longest_black,
+                    leading_black=self.leading_black, lead_max=self.lead_max, measured=self.n - self.leading_black,
+                    black_all=self.black_all, black_all_pct=100.0 * self.black_all / self.n if self.n else 100.0)
 
 
 # ------------------------------------------------------------------------------------------------ the pick log
@@ -226,6 +259,7 @@ class Card:
     picks: dict = None
     hero: dict = dataclasses.field(default_factory=dict)     # clip -> best score, or None without a thumbnail
     failures: list = dataclasses.field(default_factory=list)
+    expected: int = None                                     # frames the take should have (its length x fps), if known
 
     @property
     def passed(self):
@@ -237,7 +271,11 @@ class Card:
         lines = [f"Report card: {self.name}  ({s['frames']} frames at {self.fps:g} fps, lead-in {s['lead_in']} left out)",
                  f"  repeated frames  {s['repeat_pct']:5.1f}%  limit {MAX_REPEAT_PCT:g}%   {mark(s['repeat_pct'] <= MAX_REPEAT_PCT)}",
                  f"  longest freeze   {s['longest_freeze']:5d}   limit {MAX_FREEZE}    {mark(s['longest_freeze'] <= MAX_FREEZE)}",
-                 f"  black frames     {s['black_pct']:5.1f}%  limit {MAX_BLACK_PCT:g}%   {mark(s['black_pct'] <= MAX_BLACK_PCT)}",
+                 f"  leading black    {s['leading_black'] / self.fps:5.1f} s  limit {s['lead_max'] / self.fps:g} s   "
+                 f"{mark(s['leading_black'] <= s['lead_max'])}",
+                 f"  black in all     {s['black_all_pct']:5.1f}%  limit {MAX_BLACK_PCT:g}%  {mark(s['black_all_pct'] <= MAX_BLACK_PCT)}",
+                 f"  black frames     {s['black_pct']:5.1f}%  limit {MAX_BLACK_COUNTED_PCT:g}%   "
+                 f"{mark(s['black_pct'] <= MAX_BLACK_COUNTED_PCT)}",
                  f"  longest black    {s['longest_black']:5d}   limit {MAX_BLACK_RUN}    {mark(s['longest_black'] <= MAX_BLACK_RUN)}"]
         if self.picks is not None:
             req, miss = self.picks["required"], self.picks["missing"]
@@ -247,6 +285,9 @@ class Card:
                 parts = [f"{c} {'no thumbnail' if v is None else f'{v:.2f}'}" for c, v in self.hero.items()]
                 ok = all(v is None or v >= HERO_MIN for v in self.hero.values())
                 lines.append(f"  hero visibility  {', '.join(parts)}  (min {HERO_MIN:g})   {mark(ok)}")
+        if self.expected:
+            lines.append(f"  frames measured  {s['measured']} of {self.expected} expected  need {MIN_MEASURED:.0%}   "
+                         f"{mark(s['measured'] >= MIN_MEASURED * self.expected)}")
         lines.append("RESULT: PASS" if self.passed else "RESULT: FAIL - " + "; ".join(self.failures))
         return "\n".join(lines)
 
@@ -285,9 +326,14 @@ def decode_frames(path, ffmpeg, size=CHECK_SIZE):
         proc.wait()
 
 
-def report_card(path=None, ffmpeg=None, picks=None, library=None, lead_in_s=LEAD_IN_S, frames=None, fps=None, thumbs=None):
+def report_card(path=None, ffmpeg=None, picks=None, library=None, lead_in_s=None, frames=None, fps=None, thumbs=None,
+                seconds=None):
     """Measure a recording. A file (`path` + `ffmpeg`) or, for tests, `frames` (RGB arrays) and `fps`. `picks`: the
-    demo pilot's pick log; `thumbs` {clip: RGB array} overrides reading the thumbnails from `library`."""
+    demo pilot's pick log; `thumbs` {clip: RGB array} overrides reading the thumbnails from `library`. `lead_in_s`
+    (default MAX_LEAD_BLACK_S): leading black allowed and left out. `seconds`: the take's length, for the measured-frames
+    gate (without it the frames decoded are used)."""
+    if lead_in_s is None:
+        lead_in_s = MAX_LEAD_BLACK_S
     if frames is None:
         fps = fps or probe_fps(path, ffmpeg)
         frames = decode_frames(path, ffmpeg)
@@ -298,14 +344,23 @@ def report_card(path=None, ffmpeg=None, picks=None, library=None, lead_in_s=LEAD
     for f in frames:
         st.add(f)
     stats = st.result()
-    card = Card(Path(path).name if path is not None else "frames", float(fps), stats, pk)
+    expected = int(round(float(seconds) * float(fps))) if seconds else stats["frames"]
+    card = Card(Path(path).name if path is not None else "frames", float(fps), stats, pk, expected=expected)
     s = stats
+    if s["leading_black"] > s["lead_max"]:
+        card.failures.append(f"{s['leading_black']} frames ({s['leading_black'] / fps:.1f} s) of leading black "
+                             f"(limit {s['lead_max'] / fps:g} s)")
+    if s["black_all_pct"] > MAX_BLACK_PCT:
+        card.failures.append(f"{s['black_all_pct']:.1f}% of all the frames are black (limit {MAX_BLACK_PCT:g}%)")
+    if not expected or s["measured"] < MIN_MEASURED * expected:
+        card.failures.append(f"only {s['measured']} of {expected} expected frames measured (need {MIN_MEASURED:.0%})")
     if s["repeat_pct"] > MAX_REPEAT_PCT:
         card.failures.append(f"{s['repeat_pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
     if s["longest_freeze"] > MAX_FREEZE:
         card.failures.append(f"the longest freeze is {s['longest_freeze']} frames (limit {MAX_FREEZE})")
-    if s["black_pct"] > MAX_BLACK_PCT:
-        card.failures.append(f"{s['black_pct']:.1f}% of the frames are black (limit {MAX_BLACK_PCT:g}%)")
+    if s["black_pct"] > MAX_BLACK_COUNTED_PCT:
+        card.failures.append(f"{s['black_pct']:.1f}% of the frames after the lead-in are black "
+                             f"(limit {MAX_BLACK_COUNTED_PCT:g}%)")
     if s["longest_black"] > MAX_BLACK_RUN:
         card.failures.append(f"the longest black run is {s['longest_black']} frames (limit {MAX_BLACK_RUN})")
     if pk is not None:
@@ -341,7 +396,8 @@ def main(argv=None):
     ap.add_argument("file", help="the MP4")
     ap.add_argument("--log", default=None, help="the pick log (default: FILE's .picks.jsonl when it exists)")
     ap.add_argument("--library", default=None, help="the loop library the thumbnails are read from (default: this project's)")
-    ap.add_argument("--lead-in", type=float, default=LEAD_IN_S, help=f"leading black seconds left out (default {LEAD_IN_S:g})")
+    ap.add_argument("--lead-in", type=float, default=LEAD_IN_S,
+                    help=f"leading black seconds allowed and left out (default {LEAD_IN_S:g}; more fails the card)")
     o = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
     path = Path(o.file)
     if not path.is_file():

@@ -365,10 +365,12 @@ on a free local port with a temporary state folder, lets the local model pick on
 stops Stage and checks the file. It needs Ollama and the co-pilot's model (`entheoloom model`); nothing leaves the computer.
 What it does about a small model's weak habits:
 
-- **Always answering "1".** Each question is a short list that is shuffled every time, with "do nothing" at a random
-  place, so a fixed answer lands on a different clip. Answers are read as a number, a number in a sentence, or the
-  option's own text; an invalid answer is asked once more, strictly, then the tick is skipped. Every tick (menu, raw
-  answer, pick, forced or not) is written to `demo.picks.jsonl`.
+- **Always answering "1", or not answering at all.** Each question is a short list that is shuffled every time, with
+  "do nothing" at a random place, so a fixed answer lands on a different clip. The options are clip names and the
+  model answers through Ollama's structured output (a JSON schema whose answer must be one of the menu's names), so a
+  free-text refusal cannot be an answer. `--no-constrained` asks with a numbered list instead and reads a number, a
+  number in a sentence, or the option's own text. An invalid answer is asked once more, strictly, then the tick is
+  skipped. Every tick (menu, raw answer, pick, forced or not) is written to `demo.picks.jsonl`.
 - **Clips that never get chosen.** Every clip in `--clips` must play. One that is unseen is always on the list, and when
   the model has not picked one for two ticks (or too few ticks remain) the pilot picks it and logs it as `forced`. The
   run exits 1 and names any clip that did not play.
@@ -377,13 +379,16 @@ What it does about a small model's weak habits:
 - **Sound in a silent video.** The take is recorded with audio off and Stage starts with no sound capture. Should the
   recorder still write an audio track, it is stripped at the end (the video is copied, not re-encoded).
 - **Stutter.** The model runs on the processor on a few threads at low priority and is asked once per segment. The
-  finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames
-  (leading black is not counted); the numbers are printed.
+  finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames.
+- **A black recording.** Before the recording starts the model is warmed, the first required clip is launched and the
+  output is looked at until it is not black; if it stays black nothing is recorded. The finished file fails with more
+  than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured.
 - **A report card.** The run ends with `entheoloom report-card demo.mp4`, which can also be run by itself on any
-  recording: repeated frames and the longest freeze, black frames and the longest black run (leading black up to
-  `--lead-in` seconds, default 3, is left out), and with the pick log the required clips played and a visibility score
-  for each (its frames' colours against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the
-  limits are constants at the top of `stage/quality.py`.
+  recording: repeated frames and the longest freeze, leading black (at most `--lead-in` seconds, default 1, which is
+  also left out of the other numbers), black frames in all and after the lead-in and the longest black run, frames
+  measured, and with the pick log the required clips played and a visibility score for each (its frames' colours
+  against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the limits are constants at the
+  top of `stage/quality.py`. The numbers are printed.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.

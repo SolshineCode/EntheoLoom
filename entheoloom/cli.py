@@ -808,8 +808,9 @@ COMMANDS = {
                            "Check a recording: repeated and black frames, required clips, how visible each one was.",
                            _wrap("stage.quality"),
                            "Decodes the MP4 small and prints a short card. It fails (exit 1) when over 5% of the frames\n"
-                           "repeat, a freeze lasts over 30 frames, over 3% of the frames are black or black lasts over 30\n"
-                           "frames (leading black up to --lead-in seconds, default 3, is left out). With a demo-pilot pick log\n"
+                           "repeat, a freeze lasts over 30 frames, leading black lasts over --lead-in seconds (default 1),\n"
+                           "over 10% of all the frames or over 3% after the lead-in are black, black lasts over 30 frames,\n"
+                           "or under 80% of the frames are measured. With a demo-pilot pick log\n"
                            "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
                            "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
                            "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),

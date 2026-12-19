@@ -55,10 +55,24 @@ def test_a_black_stretch_in_the_middle_fails():
 
 
 def test_short_leading_black_is_a_lead_in_and_not_counted():
-    frames = black(int(FPS * 1.5)) + moving(300)
+    frames = black(int(FPS * 0.9)) + moving(300)
     card = q.report_card(frames=frames, fps=FPS)
     assert card.passed, card.text()
-    assert card.stats["lead_in"] == int(FPS * 1.5) and card.stats["black"] == 0
+    assert card.stats["lead_in"] == int(FPS * 0.9) and card.stats["black"] == 0
+
+
+def test_the_default_lead_in_is_the_one_second_leading_black_limit():
+    assert q.LEAD_IN_S == q.MAX_LEAD_BLACK_S == 1.0
+    card = q.report_card(frames=black(int(FPS * 1.5)) + moving(300), fps=FPS)
+    assert not card.passed and any("leading black" in f for f in card.failures)
+
+
+def test_black_over_ten_percent_of_all_frames_fails_and_too_few_measured_fails():
+    card = q.report_card(frames=moving(100) + black(30) + moving(100, seed=4), fps=FPS)      # 13% black
+    assert any("of all the frames are black" in f for f in card.failures)
+    card = q.report_card(frames=moving(300), fps=FPS, seconds=20)
+    assert any("measured" in f for f in card.failures)
+    assert q.report_card(frames=moving(300), fps=FPS, seconds=10).passed
 
 
 def test_leading_black_longer_than_the_lead_in_counts():
@@ -70,7 +84,7 @@ def test_leading_black_longer_than_the_lead_in_counts():
 
 
 def test_lead_in_is_configurable():
-    frames = black(int(FPS * 6)) + moving(300)
+    frames = black(int(FPS * 6)) + moving(1800)            # a long take: the 6 s are under 10% of all its frames
     assert q.report_card(frames=frames, fps=FPS, lead_in_s=8.0).passed
 
 

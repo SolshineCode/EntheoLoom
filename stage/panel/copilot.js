@@ -24,7 +24,7 @@ export function localText(l) {
   return 'Local model: ' + name + (l.state === 'thinking' ? ', choosing…' : ', ready.') + took;
 }
 
-let cpBtn = null, pop = null, statusEl = null, startBtn = null, srcBtns = [], everySel = null, expireSel = null, lookBox = null, lookRow = null, localEl = null;
+let cpBtn = null, pop = null, statusEl = null, startBtn = null, srcBtns = [], everySel = null, expireSel = null, lookBox = null, lookRow = null, descBox = null, descRow = null, localEl = null;
 let wantOn = null, wantAt = -1e9;
 let bar = null, barText = null, barWhy = null, takeBtn = null, skipBtn = null, nextBtn = null, barSig = '';
 
@@ -85,11 +85,13 @@ function paint() {
     everySel.set(p.every_bars || 8);
     expireSel.set(p.expire_bars || 4);
     if (document.activeElement !== lookBox) lookBox.checked = !!p.look;
+    if (document.activeElement !== descBox) descBox.checked = !!p.describe;
   }
   const lt = cur === 'local' ? localText(p && p.local) || 'Local model: switch the co-pilot on to use it.' : '';
   if (localEl.textContent !== lt) localEl.textContent = lt;
   if (localEl.hidden !== !lt) localEl.hidden = !lt;
   if (lookRow.hidden !== (cur !== 'local')) lookRow.hidden = cur !== 'local';
+  if (descRow.hidden !== (cur !== 'local')) descRow.hidden = cur !== 'local';
 }
 
 function openPop() {
@@ -107,6 +109,10 @@ function openPop() {
   lookBox.addEventListener('change', () => send({ look: lookBox.checked }));
   lookRow = h('label', { class: 'fld inline sp-ai cp-look', hidden: true, title: 'Now and then the local model is shown one small still of the OUTPUT (never a camera picture, and none while a camera is open) and says how busy it is and whether it has a clear subject. Brightness is measured, not guessed. It stays on this computer. Slower: a look takes several seconds.' },
     lookBox, h('span', { text: 'Let it look at the output' }));
+  descBox = h('input', { type: 'checkbox', 'aria-label': 'Describe the clips to the local model', checked: !!p.describe });
+  descBox.addEventListener('change', () => send({ describe: descBox.checked }));
+  descRow = h('label', { class: 'fld inline sp-ai cp-describe', hidden: true, title: 'Each clip gets a few words from its thumbnail, made once by the local vision model and kept beside the clip; the ideas the model picks from then say what their clips show. The first pick with a new clip is slower. It stays on this computer.' },
+    descBox, h('span', { text: 'Describe the clips' }));
   localEl = h('p', { class: 'dim cp-local', role: 'status', hidden: true, 'data-ui': 'midbar.copilot_local' });
   everySel = makeSelect(EVERY, p.every_bars || 8, (v) => send({ every_bars: Number(v) }));
   everySel.el.setAttribute('aria-label', 'Propose an idea');
@@ -117,7 +123,7 @@ function openPop() {
     h('p', { class: 'dim sp-intro', text: 'Proposes the next look into PREVIEW once per phrase. GO takes it; keep playing and it goes away by itself. It never touches what the audience sees, never overwrites your own cue, never master or BLACKOUT.' }),
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'Propose' }), everySel.el),
     h('div', { class: 'sp-row', role: 'group', 'aria-label': 'Who proposes' }, h('span', { class: 'clabel', text: 'From' }), ...srcBtns),
-    lookRow, localEl,
+    lookRow, descRow, localEl,
     h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'Expires' }), expireSel.el),
     h('p', { class: 'dim cp-keys', text: 'Keys: Space takes it (GO), N next idea, X skip. MIDI: learn copilot_skip / copilot_next.' }),
     statusEl);
