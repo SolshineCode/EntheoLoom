@@ -40,6 +40,10 @@ MAX_FREEZE = 30                  # ... or with a freeze longer than this many fr
 MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
 SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
 BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
+MAX_LEAD_BLACK_S = 1.0           # a recording fails with more leading black than this many seconds ...
+MAX_BLACK_PCT = 10.0             # ... or more than this share of black frames in all ...
+MIN_MEASURED = 0.8               # ... or fewer frames measured (after the leading black) than this share of the take
+REC_FPS = 30                     # the frame rate the pilot records at
 CHECK_SIZE = (160, 90)
 
 
@@ -272,32 +276,47 @@ class OllamaAsk:
 
 # ------------------------------------------------------------------------------------------------ the frame check
 def repeat_stats(frames, same=SAME):
-    """{frames, repeated, pct, longest, leading_black} for an array (n, h, w) of gray frames. Frames before the first
-    one that is not black are left out. A repeat is a frame that differs from the one before by under `same`."""
+    """{frames, repeated, pct, longest, leading_black, black, black_pct, total} for an array (n, h, w) of gray frames.
+    `total` is every frame decoded; `black` the black ones among them; `frames` those measured, i.e. after the leading
+    black. A repeat is a frame that differs from the one before by under `same`."""
     import numpy as np
     a = np.asarray(frames)
-    bright = a.reshape(len(a), -1).mean(axis=1)
-    lit = np.nonzero(bright >= BLACK)[0]
-    lead = int(lit[0]) if len(lit) else len(a)
+    total = len(a)
+    bright = a.reshape(total, -1).mean(axis=1) if total else np.zeros(0)
+    is_black = bright < BLACK
+    lit = np.nonzero(~is_black)[0]
+    lead = int(lit[0]) if len(lit) else total
+    blk = int(is_black.sum())
+    base = dict(leading_black=lead, black=blk, black_pct=100.0 * blk / total if total else 100.0, total=total)
     a = a[lead:].astype(np.int16)
     if len(a) < 2:
-        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, leading_black=lead)
+        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, **base)
     rep = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2)) < same
     longest = run = 0
     for r in rep:
         run = run + 1 if r else 0
         longest = max(longest, run)
-    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest,
-                leading_black=lead)
+    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest, **base)
 
 
-def frame_verdict(stats):
-    """"" when the recording passes, else why it does not."""
+def frame_verdict(stats, expected=None, fps=REC_FPS):
+    """"" when the recording passes, else why it does not. `expected`: the frames the take should have (seconds x
+    fps); without it the frames decoded are used. A wholly or mostly black take fails on every black gate."""
     bad = []
     if stats["pct"] > MAX_REPEAT_PCT:
         bad.append(f"{stats['pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
     if stats["longest"] > MAX_FREEZE:
         bad.append(f"the longest freeze is {stats['longest']} frames (limit {MAX_FREEZE})")
+    if "total" not in stats:                      # an old-style stats dict: only the repeat limits can be judged
+        return "; ".join(bad)
+    lead, lead_max = stats["leading_black"], int(round(MAX_LEAD_BLACK_S * fps))
+    if lead > lead_max:
+        bad.append(f"{lead} frames ({lead / fps:.1f} s) of leading black (limit {MAX_LEAD_BLACK_S:g} s)")
+    if stats["black_pct"] > MAX_BLACK_PCT:
+        bad.append(f"{stats['black_pct']:.1f}% of the frames are black (limit {MAX_BLACK_PCT:g}%)")
+    want = expected if expected else stats["total"]
+    if not want or stats["frames"] < MIN_MEASURED * want:
+        bad.append(f"only {stats['frames']} of {want} expected frames measured (need {MIN_MEASURED:.0%})")
     return "; ".join(bad)
 
 
@@ -525,7 +544,7 @@ def run_demo(o):
             _err(f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close other "
                  "programs, plug the computer in, and check the graphics card is the one in use.")
             return 1
-        client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=30, quality="standard")])
+        client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=REC_FPS, quality="standard")])
         client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
         ticks = len(pilot.library) + 3          # a few spare ticks: the model gets chances before the pilot steps in
         report = pilot.run(ticks, o.seconds / ticks)
@@ -556,9 +575,11 @@ def run_demo(o):
         except RuntimeError as ex:
             problems.append(str(ex))
     stats = check_recording(out, ffmpeg)
-    print(f"Frames {stats['frames']} (leading black {stats['leading_black']}): {stats['pct']:.1f}% repeated, "
-          f"longest freeze {stats['longest']} frames")
-    why = frame_verdict(stats)
+    expected = int(round(o.seconds * REC_FPS))
+    print(f"Frames {stats['frames']} measured of {stats['total']} decoded ({expected} expected): "
+          f"{stats['pct']:.1f}% repeated, longest freeze {stats['longest']} frames, leading black "
+          f"{stats['leading_black']} frames ({stats['leading_black'] / REC_FPS:.1f} s), black {stats['black_pct']:.1f}%")
+    why = frame_verdict(stats, expected=expected, fps=REC_FPS)
     if why:
         problems.append("frame check failed: " + why)
     if report.forced:
