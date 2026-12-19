@@ -54,14 +54,15 @@ class Option:
         return self.clip if self.kind == "play" else "do nothing"
 
 
-def build_menu(library, scene, todo, rng, size=MENU_SIZE):
-    """A shuffled short list of Options. `scene`: {layer: clip on screen}; `todo`: required clips not shown yet."""
+def build_menu(library, scene, todo, rng, size=MENU_SIZE, allow_nothing=True):
+    """A shuffled short list of Options. `scene`: {layer: clip on screen}; `todo`: required clips not shown yet.
+    `allow_nothing` False leaves "do nothing" out (the pilot does that while the screen is still empty)."""
     on_screen = set(scene.values())
     unseen = [c for c in todo if c not in on_screen]
     offer = rng.sample(unseen, min(OFFER_UNSEEN, len(unseen), size - 1))
     pool = [c for c in library if c not in on_screen and c not in offer]
     offer += rng.sample(pool, min(len(pool), size - 1 - len(offer)))
-    menu = [Option("play", c) for c in offer] + [Option("nothing")]
+    menu = [Option("play", c) for c in offer] + ([Option("nothing")] if allow_nothing else [])
     rng.shuffle(menu)
     return menu
 
@@ -190,10 +191,10 @@ class Pilot:
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
         raws, err = [], ""
         if forced:
-            menu = build_menu(self.library, self.scene, [todo[0]], self.rng)
+            menu = build_menu(self.library, self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
             pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
         else:
-            menu = build_menu(self.library, self.scene, todo, self.rng)
+            menu = build_menu(self.library, self.scene, todo, self.rng, allow_nothing=bool(self.scene))
             pick, raws, err = self._answer(menu)
         live = {}
         try:
@@ -514,7 +515,7 @@ def run_demo(o):
             return 1
         client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=30, quality="standard")])
         client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
-        ticks = len(pilot.library) + 1
+        ticks = len(pilot.library) + 3          # a few spare ticks: the model gets chances before the pilot steps in
         report = pilot.run(ticks, o.seconds / ticks)
         lines.close()
         end = time.time() + 600

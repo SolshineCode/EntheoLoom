@@ -329,3 +329,13 @@ def test_wait_for_fps_returns_when_fast_enough_and_the_best_seen_otherwise():
     t = iter(range(0, 1000, 10))
     got = dp.wait_for_fps(lambda: {"fps": 9.0}, timeout=25, sleep=lambda s: None, clock=lambda: next(t))
     assert got == 9.0
+
+
+def test_no_do_nothing_option_while_the_screen_is_empty(tmp_path):
+    assert all(o.kind == "play" for o in dp.build_menu(LIB, {}, REQ, random.Random(1), allow_nothing=False))
+    model = FakeModel(always="1")
+    p, stage, lines = make_pilot(model, tmp_path, force_after=99)
+    p.tick(1, ticks_left=99)
+    assert "do nothing" not in json.loads(lines[-1])["menu"]
+    p.tick(2, ticks_left=98)
+    assert "do nothing" in json.loads(lines[-1])["menu"]              # offered once something is on screen
