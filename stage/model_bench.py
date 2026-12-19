@@ -51,7 +51,8 @@ MODEL_NOTES = {
 }
 CANDIDATES = list(MODEL_NOTES)
 # Small enough for a 4 GB tablet, to be measured there before one becomes Lean Mode's default (see docs/research/model_bench).
-LEAN_CANDIDATES = ["hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M", "hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M"]
+# Best first, from the laptop run of 2026-12-18.
+LEAN_CANDIDATES = ["hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M", "hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M"]
 
 
 # ------------------------------------------------------------------------------------------------ scenes

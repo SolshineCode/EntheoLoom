@@ -346,6 +346,7 @@ run takes about 20 minutes):
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
+| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
