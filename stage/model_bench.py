@@ -109,6 +109,7 @@ def metrics(scenes, picks, latencies):
         first_bias=first_rate / first_chance if first_rate is not None and first_chance else None,
         required_rate=_mean([1.0 if s["menu"][p - 1] in s["required"] else 0.0 for s, p in valid]),
         required_chance=_mean([len(s["required"]) / len(s["menu"]) for s, _ in valid]),
+        position_rates=[sum(1 for _, p in valid if p == k) / len(valid) for k in range(1, 6)] if valid else None,
         latency_p50=percentile(latencies, 50), latency_p95=percentile(latencies, 95))
 
 
@@ -173,7 +174,7 @@ def loaded_gb(get, model, url=lm.OLLAMA_URL):
 
 def _empty(model, constrained, n, error):
     return dict(model=model, constrained=constrained, n=n, valid=0, valid_rate=None, first_rate=None, first_chance=None,
-                first_bias=None, required_rate=None, required_chance=None, latency_p50=None, latency_p95=None,
+                first_bias=None, position_rates=None, required_rate=None, required_chance=None, latency_p50=None, latency_p95=None,
                 peak_mem_gb=None, error=error, picks=[])
 
 

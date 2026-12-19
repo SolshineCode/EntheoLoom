@@ -71,6 +71,7 @@ def test_metrics_math():
     assert m["first_rate"] == pytest.approx(2 / 3)                       # 2 of 3 valid answers are option 1
     assert m["first_chance"] == pytest.approx((1 / 4 + 1 / 2 + 1 / 5) / 3)
     assert m["first_bias"] == pytest.approx(m["first_rate"] / m["first_chance"])
+    assert m["position_rates"] == pytest.approx([2 / 3, 1 / 3, 0, 0, 0])     # a model that always says "2" shows here
     assert m["required_rate"] == pytest.approx(2 / 3)                    # b in scene 2, a in scene 3
     assert m["required_chance"] == pytest.approx((1 / 4 + 1 / 2 + 2 / 5) / 3)
     assert m["latency_p50"] == pytest.approx(2.5) and m["latency_p95"] == pytest.approx(3.85)
@@ -142,7 +143,7 @@ def test_json_output_shape(tmp_path):
     assert d["scenes"] == 4 and d["seed"] == mb.SEED and d["threads"] == 2 and "machine" in d
     assert [(r["model"], r["constrained"]) for r in d["results"]] == [("a:1", True), ("b:2", True), ("a:1", False), ("b:2", False)]
     keys = {"model", "constrained", "n", "valid_rate", "first_rate", "first_chance", "first_bias", "required_rate",
-            "required_chance", "latency_p50", "latency_p95", "peak_mem_gb", "error", "picks"}
+            "required_chance", "position_rates", "latency_p50", "latency_p95", "peak_mem_gb", "error", "picks"}
     assert all(keys <= set(r) for r in d["results"])
 
 
