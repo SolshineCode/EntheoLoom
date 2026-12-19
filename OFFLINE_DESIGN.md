@@ -73,13 +73,45 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
    `--port`, `--windowed`, `--hidden`).
 3. Opens no window, no panel and no server: there is no network listener at all.
 4. Flash limiter opt-in (`--flash-limit`), as in a live show; when it is on it steps in frame time.
-5. Silent: no audio capture is ever opened and the file has no audio stream.
+5. No sound capture is ever opened. Without `--audio` the file has no audio stream; with `--audio FILE` the only
+   sound is that file (see below).
+
+## Soundtrack: audio-driven music videos (`--audio FILE`)
+
+`stage/offline_audio.py`. The soundtrack is decoded at 48 kHz and handed to Stage's own `stage.audio.Analyzer` (the
+class the live sound input feeds) in the live input's 512-sample blocks, each when frame time passes the moment its
+last sample would have been captured. The Analyzer's clock reads that moment while it takes the block and frame time
+while the engine reads it, so each frame's features are exactly what a live show would have seen (tested against
+`LoopbackSource` fed the same samples). Options:
+
+| option | what it does |
+|---|---|
+| `--audio FILE` | the soundtrack: analysed in frame time, muxed into the MP4 (AAC, video copied) with sample 0 on frame 0 |
+| `--bpm N` | the tempo (default: the Analyzer's most confident estimate over the file; above about 160 BPM it may read half) |
+| `--downbeat S` | seconds of the first downbeat, beat 0 (default: the beat phase that fits the file's onsets best) |
+| `--loop-audio-beats N` | loop the file's first N beats to `--seconds`; 5 ms equal-power crossfades at the seams, where the old copy's own continuation fades out under the new copy's head |
+| `--cut-bars N` | a cut every N bars from the downbeat (default 4, a phrase); launches are sent a beat early with unit `bar` |
+| `--hero CLIP`, `--hero-every N` | the hero opens the take, relaunches on the downbeat, returns every N bars (a whole number of cuts; default 8) and takes the last cut |
+| `--reactive mv\|off` | the music-video preset (default with `--audio`): kick to a zoom pulse (about 9 %) and brightness (+12 %), the hat to a small zoom tick and an RGB split, the mid band to a hue shift, the low band to trails; existing effects and drivers only |
+
+The flash limiter is the same opt-in `--flash-limit` as above; nothing in the music-video path turns it on.
+The beat clock is reset one bar before the downbeat and again exactly on it, each reset placed at its exact time
+inside the frame, so the engine's beat is 0.0 on the downbeat. The other cuts are the demo pilot's picks (the local
+model, constrained to the menu); a "do nothing" still cuts, to the next required clip. Clips share one layer with a
+cut transition. Play-to-end protection for long clips is not on main yet, so the hero restarts at each return.
+
+Afterwards `stage.avsync` measures the file itself (also `python -m stage.avsync VIDEO --bpm N --downbeat S`):
+reactivity is the correlation between per-frame onset strength and per-frame visual change at lag 0, against 1000
+shuffles (it passes above the shuffles' 99th percentile and at least 0.15); sync is the median offset, in frames,
+between beat-grid onsets and the nearest start of a cut or pulse (it passes within one frame with at least half
+matched). The numbers and every frame's analysis go to `OUT.av.json`; the exact WAV that was analysed is kept as
+`OUT.soundtrack.wav`.
 
 ## Risks and limits
 
 - Offline renders as fast as the machine can (often slower than real time); a 20 s demo can take longer than 20 s.
-- Live camera / Spout sources and sound-reactive drivers are real-time inputs: offline has no sound (silent by
-  design) and does not open cameras. A plan that uses them renders them as absent.
+- Live camera / Spout sources are real-time inputs and are not opened. Sound-reactive drivers react only to a
+  soundtrack given with `--audio`; without one they read silence.
 - MIDI clock / Ableton Link are not attached offline (the temporary state has them off): the beat is internal.
 - Genuinely static content (a still clip, a paused layer) still shows as repeated frames in the check; that is the
   content, not a stutter.
