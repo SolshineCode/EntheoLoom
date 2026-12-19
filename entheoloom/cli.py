@@ -799,11 +799,27 @@ COMMANDS = {
                           "at a time from a shuffled short list, records the output, stops Stage and checks the file.\n"
                           "Every clip named in --clips must play: the pilot picks one itself (logged as forced) when the model\n"
                           "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
-                          "It fails (exit 1) when over 5% of the frames repeat or a freeze lasts over 30 frames.\n"
+                          "It ends with a report card (see report-card) and fails (exit 1) when any of its checks fails.\n"
                           "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
                           "  --seconds N        length (default 120)  --out FILE          the MP4\n"
                           "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
                           "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json"),
+    "report-card": Command("Play", "entheoloom report-card FILE [--log PICKS] [--library FOLDER] [--lead-in S]",
+                           "Check a recording: repeated and black frames, required clips, how visible each one was.",
+                           _wrap("stage.quality"),
+                           "Decodes the MP4 small and prints a short card. It fails (exit 1) when over 5% of the frames\n"
+                           "repeat, a freeze lasts over 30 frames, leading black lasts over --lead-in seconds (default 1),\n"
+                           "over 10% of all the frames or over 3% after the lead-in are black, black lasts over 30 frames,\n"
+                           "or under 80% of the frames are measured. With a demo-pilot pick log\n"
+                           "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
+                           "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
+                           "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }

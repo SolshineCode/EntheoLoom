@@ -321,10 +321,11 @@ class FakeFbo:
         pass
 
 
-def _gl(cache, clock):
+def _gl(cache, clock, flash_limit=False):
     comp = FakeComp(cache)
     return off.GLRenderer(None, (4, 2), clock, parts=dict(ctx=None, cache=cache, comp=comp, fbo=FakeFbo(), tex=None,
-                                                         loader=None, paths={"c1": "c1.mov", "c2": "c2.mov"})), comp
+                                                         loader=None, paths={"c1": "c1.mov", "c2": "c2.mov"}),
+                          flash_limit=flash_limit), comp
 
 
 def plan_with(*ids):
@@ -339,12 +340,26 @@ def test_gl_renderer_loads_every_clip_completely_before_drawing():
     assert comp.renders[0][2] == {"c1": 5, "c2": 5}            # drawn only once every frame of both is in VRAM
 
 
-def test_gl_renderer_keeps_the_flash_limiter_on_every_frame_and_passes_the_fixed_step():
+def test_gl_renderer_sets_the_opt_in_flash_limiter_every_frame_and_passes_the_fixed_step():
     cache, c = FakeCache(), off.FixedStepClock(24)
     r, comp = _gl(cache, c)
     for _ in range(3):
         r(plan_with("c1"), c.dt)
-    assert comp.limit == [True, True, True] and [x[1] for x in comp.renders] == [c.dt] * 3
+    assert comp.limit == [False, False, False] and [x[1] for x in comp.renders] == [c.dt] * 3      # opt-in: off
+    r, comp = _gl(cache, c, flash_limit=True)
+    r(plan_with("c1"), c.dt)
+    assert comp.limit == [True]
+    rule = iter([False, True])
+    r, comp = _gl(cache, c, flash_limit=lambda: next(rule))            # the engine's rule, asked every frame
+    r(plan_with("c1"), c.dt)
+    r(plan_with("c1"), c.dt)
+    assert comp.limit == [False, True]
+
+
+def test_the_flash_limit_option_is_off_unless_asked():
+    base = ["--clips", "a", "--out", "x.mp4"]
+    assert off.parse_args(base).flash_limit is False
+    assert off.parse_args(base + ["--flash-limit"]).flash_limit is True
 
 
 def test_gl_renderer_gives_the_3d_models_the_frame_clock():
@@ -490,7 +505,7 @@ def test_offline_opens_no_server_window_or_sound(tmp_path, monkeypatch):
         return s
 
     deps = dict(asker=lambda prompt, strict=False: "1", ffmpeg="ffmpeg",
-                renderer=lambda library, size, clock: PlanRenderer(clock), sink=sink,
+                renderer=lambda library, size, clock, **kw: PlanRenderer(clock), sink=sink,
                 check=lambda path, ffmpeg: dict(frames=40, repeated=0, pct=0.0, longest=0, leading_black=0),
                 finish=lambda path, ffmpeg: None)
     code = off.main(["--clips", "alpha-4b,beta-4b", "--out", str(out), "--library", str(root), "--seconds", "4",

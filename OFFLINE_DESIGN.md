@@ -52,11 +52,12 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
 - The pilot gets `sleep=OfflineRender.advance`, `clock=FixedStepClock`, `post=engine.submit` (as `/api/cmd` does) and
   `live=engine.live`. Its model calls happen inside `tick()`, between frames: no frame is rendered and the clock does
   not move while it waits, so model latency cannot become a stutter.
-- `GLRenderer`: the bake runner's set-up (standalone context, `ClipCache`, `Compositor`, flash limiter on). Before
+- `GLRenderer`: the bake runner's set-up (standalone context, `ClipCache`, `Compositor`, no preview). Before
   each frame every clip the plan draws is loaded completely (`frames_ready == frames`), waited for in wall time and
   never in frame time, so the frame index the transport chose for that time is the one drawn. A clip that fails or
-  never loads stops the render with an error instead of drawing a clamped frame. `set_flash_limit(True)` before
-  every frame. `fbo.read()` is synchronous, so the limiter's async measurements are complete one frame later on every
+  never loads stops the render with an error instead of drawing a clamped frame. Before every frame the
+  flash limiter is set from the engine's rule (`engine.flash_limit_in_force()`): it is opt-in, as in a live show, and
+  `--flash-limit` turns it on for the render. `fbo.read()` is synchronous, so the limiter's async measurements are complete one frame later on every
   machine: its lag is fixed in frames.
 - `FfmpegSink`: raw RGB frames on ffmpeg's stdin, `-an` (no audio input at all), libx264, yuv420p, faststart. Every
   rendered frame is written once; nothing is repeated or dropped to keep wall time.
@@ -71,7 +72,7 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
    the project's), and when given any live output option (`--headless`, `--monitor`, `--fullscreen`, `--host`,
    `--port`, `--windowed`, `--hidden`).
 3. Opens no window, no panel and no server: there is no network listener at all.
-4. Flash limiter always on, stepping in frame time.
+4. Flash limiter opt-in (`--flash-limit`), as in a live show; when it is on it steps in frame time.
 5. Silent: no audio capture is ever opened and the file has no audio stream.
 
 ## Risks and limits

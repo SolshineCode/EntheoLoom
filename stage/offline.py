@@ -13,7 +13,8 @@ on a slow laptop as on a fast one, and the same plan and seed give the same fram
   clips     GLRenderer (the bake runner's set-up: a standalone GL context, Stage's ClipCache and Compositor, no window)
             loads every clip a plan draws completely before drawing it, so the frame the transport chose for that
             time is the frame drawn. A clip that cannot load stops the render; nothing is drawn clamped.
-  safety    the output flash limiter is on for every frame and steps in frame time.
+  safety    the output flash limiter is opt-in, as in a live show: --flash-limit turns it on for every frame (it steps
+            in frame time); without it the engine's own rule decides, frame by frame.
   silent    frames go to ffmpeg as raw video with no audio input (-an).
 
 It is a separate command and never a switch on a running show. It refuses live output options (--headless, a
@@ -189,7 +190,7 @@ def _make_gl(library_root, size):
     tex = ctx.texture(tuple(size), 4)
     fbo = ctx.framebuffer([tex])
     comp = Compositor(ctx, cache, tuple(size), resolve_path=paths.get, models_dir=root / "models", preview_rate=None,
-                      flash_limit=True)
+                      flash_limit=False)
     return dict(ctx=ctx, cache=cache, comp=comp, fbo=fbo, tex=tex, loader=loader, paths=paths)
 
 
@@ -198,7 +199,8 @@ class GLRenderer:
 
     ready_timeout = READY_TIMEOUT
 
-    def __init__(self, library_root, size, clock, parts=None):
+    def __init__(self, library_root, size, clock, parts=None, flash_limit=False):
+        self.flash_limit = flash_limit             # a bool, or a function asked every frame (the engine's rule)
         p = parts if parts is not None else _make_gl(library_root, size)
         self.ctx, self.cache, self.comp, self.fbo = p["ctx"], p["cache"], p["comp"], p["fbo"]
         self.tex, self.loader, self.paths = p.get("tex"), p.get("loader"), dict(p["paths"])
@@ -243,7 +245,8 @@ class GLRenderer:
             self.cache.want(cid, self.paths[cid])
         self._wait_ready(ids)
         self._wait_models(plan)
-        self.comp.set_flash_limit(True)
+        on = self.flash_limit() if callable(self.flash_limit) else self.flash_limit
+        self.comp.set_flash_limit(bool(on))
         self.comp.render(plan, target=self.fbo, dt=dt)
         w, h = self.fbo.size
         rgba = np.frombuffer(self.fbo.read(components=4), np.uint8).reshape(h, w, 4)[::-1]
@@ -325,6 +328,8 @@ def parse_args(argv):
     ap.prog = "entheoloom demo-pilot --offline"
     ap.allow_abbrev = False                    # an abbreviation must never sneak a live option past the check
     ap.add_argument("--fps", type=int, default=30, help="frames a second of the file (default 30)")
+    ap.add_argument("--flash-limit", dest="flash_limit", action="store_true", default=False,
+                    help="turn the output flash limiter on for the render (opt-in, as in a live show; default off)")
     ap.add_argument("--size", default="1280x720", help="picture size WxH (default 1280x720)")
     ap.add_argument("--state", default=None,
                     help="the state folder of a live Stage to check for (default: this project's); it is never written")
@@ -435,8 +440,8 @@ def _run(o, deps):
         library = Library(library_root)
         library.rescan()
         engine = Engine(library_root, work / "state", now=clock, library=library)
-        engine.flash_limit = True                                  # this engine only; no setting is written
-        renderer = (deps.get("renderer") or GLRenderer)(library_root, size, clock)
+        engine.flash_limit = bool(o.flash_limit)                   # opt-in; this engine only, no setting is written
+        renderer = (deps.get("renderer") or GLRenderer)(library_root, size, clock, flash_limit=engine.flash_limit_in_force)
         sink = (deps.get("sink") or FfmpegSink)(ffmpeg, part, size, clock.fps)
         render = OfflineRender(engine, renderer, sink, clock, recording=False, limit=int(round(o.seconds * clock.fps)))
         import random
@@ -474,7 +479,7 @@ def _run(o, deps):
     stats = (deps.get("check") or dp.check_recording)(out, ffmpeg)
     print(f"Frames {stats['frames']} (leading black {stats['leading_black']}): {stats['pct']:.1f}% repeated, "
           f"longest freeze {stats['longest']} frames")
-    why = dp.frame_verdict(stats)
+    why = dp.frame_verdict(stats, expected=int(round(o.seconds * clock.fps)), fps=clock.fps)    # main's black gates too
     if why:
         problems.append("frame check failed: " + why)
     if report.forced:

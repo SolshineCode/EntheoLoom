@@ -777,6 +777,14 @@ class Engine(TimelineMixin, LooksMixin):
         fn = getattr(self, "monitor_jpeg_at", None)
         return fn("output") if callable(fn) else None
 
+    def _output_check(self):
+        """The background output watch (stage.quality.OutputWatch, set by the app) for the panel, or None."""
+        w = getattr(self, "output_watch", None)
+        try:
+            return w.status() if w is not None else None
+        except Exception:
+            return None
+
     def obs_status(self):
         """Any thread: the session log as the panel shows it ({available: false, on: false} without one)."""
         ob = self.obs
@@ -2079,6 +2087,8 @@ class Engine(TimelineMixin, LooksMixin):
         picker.log = self._local_log
         if picker.still is None:
             picker.still = self._local_still
+        if getattr(picker, "clip_folder", "") is None:
+            picker.clip_folder = self._local_clip_folder
         self.copilot_local = picker.ask
         if hasattr(picker, "pick_one"):
             self.theme_desk.chooser = picker.pick_one    # a theme's storyboard may ask it too: one pick from a short list at a time
@@ -2118,6 +2128,15 @@ class Engine(TimelineMixin, LooksMixin):
             return None
         return got[0]
 
+    def _local_clip_folder(self, clip_id):
+        """The folder of a library clip (where its thumbnail and description live), or None. On the model's thread."""
+        try:
+            rec = self._get_library().get(clip_id)
+            thumb = getattr(rec, "thumbnail", None) if rec is not None else None
+            return Path(thumb).parent if thumb else None
+        except Exception:
+            return None
+
     def _local_status(self):
         cp, p = self.copilot, self.local_model
         if p is None or not cp.on or cp.source != "local":
@@ -2140,6 +2159,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._local_at = t
         on = bool(cp.on and cp.source == "local")
         p.look = bool(on and cp.look)
+        p.describe = bool(on and getattr(cp, "describe", False))
         if on and not self._local_probed:
             p.probe()                                            # so the panel says at once when the model is missing
         self._local_probed = on
@@ -2752,6 +2772,7 @@ class Engine(TimelineMixin, LooksMixin):
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
+            output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
             anchors=self.anchor_desk.status(),
