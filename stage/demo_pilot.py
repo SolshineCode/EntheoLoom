@@ -186,15 +186,26 @@ class Pilot:
                 return pick, raws, ""
         return None, raws, ""
 
+    def warm(self):
+        """One throwaway question before the recording, so the model's load (seconds) is not spent on the picture."""
+        try:
+            self.ask("Answer with only the number 1.", strict=True)
+        except Exception:
+            pass
+
+    def _pool(self):
+        """The clips a menu is made from: the required ones while nothing shows (a start worth watching), then all."""
+        return self.library if self.scene else self.required
+
     def tick(self, number, ticks_left):
         todo = self.todo()
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
         raws, err = [], ""
         if forced:
-            menu = build_menu(self.library, self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
+            menu = build_menu(self._pool(), self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
             pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
         else:
-            menu = build_menu(self.library, self.scene, todo, self.rng, allow_nothing=bool(self.scene))
+            menu = build_menu(self._pool(), self.scene, todo, self.rng, allow_nothing=bool(self.scene))
             pick, raws, err = self._answer(menu)
         live = {}
         try:
@@ -507,6 +518,7 @@ def run_demo(o):
             _err("Stage did not accept the clips")
             return 1
         time.sleep(4)
+        pilot.warm()
         fps = wait_for_fps(client.live)
         print(f"Stage renders at {fps:.0f} fps")
         if fps < MIN_FPS:

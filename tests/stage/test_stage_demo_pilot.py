@@ -339,3 +339,19 @@ def test_no_do_nothing_option_while_the_screen_is_empty(tmp_path):
     assert "do nothing" not in json.loads(lines[-1])["menu"]
     p.tick(2, ticks_left=98)
     assert "do nothing" in json.loads(lines[-1])["menu"]              # offered once something is on screen
+
+
+def test_the_first_menu_holds_only_required_clips_and_warm_up_asks_once(tmp_path):
+    model = FakeModel(always="1")
+    p, stage, lines = make_pilot(model, tmp_path, force_after=99)
+    p.warm()
+    assert len(model.prompts) == 1
+    p.tick(1, ticks_left=99)
+    assert set(json.loads(lines[-1])["menu"]) <= set(REQ)
+
+
+def test_warm_up_survives_a_missing_model(tmp_path):
+    def boom(prompt, strict=False):
+        raise OSError("down")
+    p, stage, lines = make_pilot(boom, tmp_path)
+    p.warm()
