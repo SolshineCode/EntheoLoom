@@ -457,8 +457,9 @@ class LocalPicker:
     is used. It only ever sees ideas that go to PREVIEW (`menu`), and when it is asked is the co-pilot's decision."""
 
     def __init__(self, model=DEFAULT_MODEL, client=None, tags=local_models, logical=os.cpu_count, ram=ram_free_gb,
-                 battery=on_battery, clock=time.monotonic, log=None, still=None, thread=True, target_fps=60.0):
+                 battery=on_battery, clock=time.monotonic, log=None, still=None, thread=True, target_fps=60.0, clip_folder=None):
         self.model, self.look, self.log, self.still = model or DEFAULT_MODEL, False, log, still
+        self.describe, self.clip_folder = False, clip_folder     # the co-pilot's `describe`: clip id -> its folder, or None
         self.gov = Governor(target_fps)
         self._client = client or (lambda name: Ollama(name))
         self._tags, self._logical, self._ram, self._battery, self._clock, self._thread = tags, logical, ram, battery, clock, thread
@@ -644,6 +645,8 @@ class LocalPicker:
                 self._event(what="look", model=self.model, seen=seen, latency_s=round(time.perf_counter() - t0, 3))
             self._seen = seen
         state = show_text(context, self._seen)
+        if self.describe:
+            lines = self._described(options, lines, index, model, pl)
         t0 = time.perf_counter()
         i = model.choose(state, lines, REQUEST, pl)
         latency = round(max(time.perf_counter() - t0, 0.0), 3)
@@ -658,6 +661,29 @@ class LocalPicker:
                     options=[dict(n=options[j].get("n"), label=options[j].get("label"), energy=options[j].get("energy")) for j in index],
                     **({} if ok else dict(error=err)))
         return dict(pick=pick, why="") if ok else None
+
+    def _described(self, options, lines, index, model, pl):
+        """The menu lines with "(a few words)" on each idea's clips: from the cache beside the clip, else made once
+        from its thumbnail (on this, the model's thread). A line stays as it was when none can be had."""
+        from . import clipdesc
+        say = getattr(model, "describe", None)
+        folder = self.clip_folder
+        if not callable(folder):
+            return lines
+        out = []
+        for line, j in zip(lines, index):
+            words = []
+            for cid in (options[j].get("clip_ids") or [])[:2]:
+                try:
+                    where = folder(cid)
+                    text = where and (clipdesc.ensure(where, (lambda jpeg: say(jpeg, pl)) if callable(say) else None, self.model))
+                except Exception:
+                    text = None
+                if text:
+                    words.append(_one_line(text, DESC_MAX))
+            label, sep, rest = line.partition(", energy ")
+            out.append(label + (f" ({'; '.join(words)})" if words else "") + sep + rest)
+        return out
 
     def close(self):
         with self._lock:
