@@ -366,7 +366,7 @@ class StageClient:
 
 
 # ------------------------------------------------------------------------------------------------ the command
-def parse_args(argv):
+def build_parser():
     ap = argparse.ArgumentParser(prog="entheoloom demo-pilot", description=__doc__.split("\n\n")[0])
     csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]          # noqa: E731
     ap.add_argument("--clips", type=csv, required=True, help="required clips, by name: every one must play")
@@ -392,7 +392,14 @@ def parse_args(argv):
                     help="describe each clip once from its thumbnail with the local vision model (cached beside the "
                          "clip) and show the descriptions on the menu (default off)")
     ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the co-pilot's)")
-    return ap.parse_args(argv)
+    ap.add_argument("--offline", action="store_true",
+                    help="render offline instead of recording a live Stage: every frame on a fixed clock, perfectly "
+                         "smooth on any machine, slower than real time (see stage/offline.py; never used live)")
+    return ap
+
+
+def parse_args(argv):
+    return build_parser().parse_args(argv)
 
 
 def _err(text):
@@ -581,4 +588,8 @@ def clip_descriptions(library, names, model, plan):
 
 
 def main(argv=None):
-    return run_demo(parse_args(list(sys.argv[1:] if argv is None else argv)))
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--offline" in argv:                          # a separate path: no Stage is started (stage.offline)
+        from . import offline
+        return offline.main([a for a in argv if a != "--offline"])
+    return run_demo(parse_args(argv))
