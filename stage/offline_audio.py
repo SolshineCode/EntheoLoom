@@ -35,9 +35,8 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             shift of at most 0.08; the low band -> trails (feedback) up to 0.29. (Trails follow the low band, not the
             high one: feedback smears motion, so tying it to the hats would damp the picture exactly when the music
             is busiest.) No strobe, no invert, no new rendering. --reactive off leaves the chain empty.
-  limiter   the output flash limiter follows the performer's setting (--flash-limit saved, the default: the
-            `flash_limit` switch saved in the state folder, which starts off) and is never forced on. --flash-limit on
-            or off decides for this render only; nothing is written.
+  limiter   the output flash limiter is opt-in, as in a live show (--flash-limit turns it on for the render); the
+            renderer asks the engine's own rule every frame. Nothing in the music-video path turns it on.
   sound     the soundtrack (16-bit, exactly frames / fps long) is muxed into the MP4 as AAC with the video copied;
             sample 0 is frame 0's moment.
 
@@ -280,14 +279,6 @@ def reactive_preset(name="mv"):
     return cmds
 
 
-def saved_flash_limit(state):
-    """The performer's saved flash limiter switch in a state folder (False when there is none). Read only."""
-    try:
-        return json.loads((Path(state) / "settings.json").read_text(encoding="utf-8")).get("flash_limit") is True
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 # ------------------------------------------------------------------------------------------------ the take
 class _PlacedTime:
     """The beat clock's time: frame time, except while a reset is posted at its exact moment inside a frame."""
@@ -300,7 +291,7 @@ class _PlacedTime:
 
 
 class MusicVideo:
-    """One audio-driven offline take. Build it, make the renderer (it may follow `engine.flash_limit_in_force`), then
+    """One audio-driven offline take. Build it, make the renderer (it follows `engine.flash_limit_in_force`), then
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
     def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False):
@@ -317,7 +308,7 @@ class MusicVideo:
         self.beat_clock = Clock(bpm=grid.bpm, now=self._beat_time, beats_per_bar=grid.beats_per_bar)
         self.engine = Engine(library_root, state_dir, analyzer=self.analyzer, clock=self.beat_clock, now=clock,
                              library=library)
-        self.engine.flash_limit = bool(flash_limit)        # this engine only: the performer's setting, never forced on
+        self.engine.flash_limit = bool(flash_limit)        # opt-in, this engine only; nothing turns it on by itself
         self.library = library
         self._post = engine_post(self.engine)
 
@@ -550,14 +541,13 @@ def main(o, deps):
     print(f"Offline render with a soundtrack: {seconds:g} s at {clock.fps:g} fps, {size[0]}x{size[1]}, "
           f"{bpm:g} BPM, downbeat {down:.3f} s, a cut every {cut_bars} bars"
           + (f", hero {hero} every {hero_every} bars" if hero else "") + f", preset {preset}, flash limiter "
-          + ("on" if o.flash_on else "off"))
+          + ("on" if o.flash_limit else "off"))
     try:
         library = Library(library_root)
         library.rescan()
-        mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_on)
-        renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock)
-        if hasattr(renderer, "flash_limit_fn"):
-            renderer.flash_limit_fn = mv.engine.flash_limit_in_force
+        mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit)
+        renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
+                                                            flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)
         rep = mv.run(renderer, sink, asker, hero, o.clips, o.extra_clips, seconds, cut_bars, hero_every, preset, log,
                      rng=random.Random(seed), force_after=o.force_after, constrained=getattr(o, "constrained", True))
@@ -602,7 +592,7 @@ def main(o, deps):
     if m.get("verdict"):
         problems.append("audio check failed: " + m["verdict"])
     side = dict(bpm=bpm, downbeat=down, fps=clock.fps, seconds=seconds, cut_bars=cut_bars, hero=hero,
-                hero_every=hero_every, preset=preset, flash_limit=bool(o.flash_on), frames=rep["frames"],
+                hero_every=hero_every, preset=preset, flash_limit=bool(o.flash_limit), frames=rep["frames"],
                 slots=[[s_.bar, s_.hero] for s_ in rep["slots"]], cuts=rep["cuts"], played=rep["played"],
                 forced=rep["forced"], missing=rep["missing"], flash_limit_frames=rep["flash_limit_frames"],
                 measure={k: v for k, v in m.items() if k != "file"}, signals=rep["signals"])

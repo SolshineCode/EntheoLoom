@@ -346,6 +346,7 @@ run takes about 20 minutes):
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
+| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -392,11 +393,10 @@ What it does about a small model's weak habits:
 
 **Music videos from a soundtrack.** `entheoloom demo-pilot --offline --audio song.wav --clips a,b,c --hero h
 --seconds 45 --out mv.mp4 [--bpm 158.15] [--downbeat 0.39] [--loop-audio-beats 19] [--cut-bars 2] [--hero-every 4]
-[--reactive mv|off] [--flash-limit saved|on|off]` renders offline with the song driving Stage's own sound analysis
+[--reactive mv|off] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
 frame by frame, so drivers and effects react as they would live, cuts on the bar grid from the song's first downbeat,
 brings the hero clip back on schedule (first and last cut included) and muxes the song into the file from frame 0.
-`--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter follows the performer's saved
-switch (off unless turned on) and is never forced. The file is then measured with `python -m stage.avsync` (reactivity
+`--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter stays opt-in (`--flash-limit`), never forced. The file is then measured with `python -m stage.avsync` (reactivity
 against a shuffled baseline, and beat sync in frames); see `OFFLINE_DESIGN.md`.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.

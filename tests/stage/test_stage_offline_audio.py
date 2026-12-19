@@ -338,7 +338,7 @@ def test_kicks_pulse_the_zoom_on_their_frame(tmp_path):
     assert max(between) < 0.5 * min(peak)
 
 
-def test_the_flash_limiter_follows_the_setting_and_is_never_forced(tmp_path):
+def test_the_flash_limiter_is_off_unless_asked_and_never_forced(tmp_path):
     res, rend, sink, ids, grid, mv = _drive(tmp_path)
     assert res["flash_limit_frames"] == 0
 
@@ -408,7 +408,7 @@ def test_offline_takes_audio_options():
                         "--reactive", "mv"])
     assert o.audio == "song.wav" and o.bpm == 158.15 and o.downbeat == 0.39 and o.loop_audio_beats == 19
     assert o.hero == "h" and o.hero_every == 4 and o.cut_bars == 2 and o.reactive == "mv"
-    assert off.parse_args(["--clips", "a", "--out", "x.mp4"]).flash_limit == "saved"
+    assert off.parse_args(["--clips", "a", "--out", "x.mp4"]).flash_limit is False        # opt-in
 
 
 def test_offline_still_refuses_sound_capture_but_not_a_soundtrack(tmp_path, capsys):
@@ -420,16 +420,6 @@ def test_hero_options_need_a_soundtrack(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(off, "live_stage", lambda state: None)
     assert off.main(["--clips", "a", "--out", str(tmp_path / "x.mp4"), "--hero", "h"]) == 2
     assert "--audio" in capsys.readouterr().err
-
-
-def test_saved_flash_limit_is_read_from_the_state_folder_and_never_written(tmp_path):
-    st = tmp_path / "state"
-    st.mkdir()
-    assert oa.saved_flash_limit(st) is False
-    (st / "settings.json").write_text(json.dumps({"flash_limit": True}))
-    before = (st / "settings.json").read_text()
-    assert oa.saved_flash_limit(st) is True
-    assert (st / "settings.json").read_text() == before
 
 
 def test_the_command_renders_muxes_and_measures_with_fakes(tmp_path, monkeypatch):
@@ -461,7 +451,7 @@ def test_the_command_renders_muxes_and_measures_with_fakes(tmp_path, monkeypatch
         return dict(reactivity=dict(r=0.5, shuffled_mean=0.0, shuffled_p99=0.1, passed=True),
                     sync=dict(onsets=10, matched=10, median_frames=0, passed=True), verdict="")
     deps = dict(asker=FakeAsk(), ffmpeg="ffmpeg", decode=lambda path, ffmpeg: click_track(6.0, 120.0, 0.5),
-                renderer=lambda library, size, clock: PlanRenderer(clock), sink=sink, mux=fake_mux,
+                renderer=lambda library, size, clock, flash_limit=None: PlanRenderer(clock), sink=sink, mux=fake_mux,
                 check=lambda path, ffmpeg: dict(frames=240, repeated=0, pct=0.0, longest=0, leading_black=0),
                 measure=fake_measure)
     code = off.main(["--clips", "a-4b,b-4b", "--out", str(out), "--library", str(root), "--seconds", "12", "--fps", "20",

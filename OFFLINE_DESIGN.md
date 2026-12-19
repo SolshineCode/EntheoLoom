@@ -52,11 +52,12 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
 - The pilot gets `sleep=OfflineRender.advance`, `clock=FixedStepClock`, `post=engine.submit` (as `/api/cmd` does) and
   `live=engine.live`. Its model calls happen inside `tick()`, between frames: no frame is rendered and the clock does
   not move while it waits, so model latency cannot become a stutter.
-- `GLRenderer`: the bake runner's set-up (standalone context, `ClipCache`, `Compositor`). Before
+- `GLRenderer`: the bake runner's set-up (standalone context, `ClipCache`, `Compositor`, no preview). Before
   each frame every clip the plan draws is loaded completely (`frames_ready == frames`), waited for in wall time and
   never in frame time, so the frame index the transport chose for that time is the one drawn. A clip that fails or
-  never loads stops the render with an error instead of drawing a clamped frame. Before every frame the flash limiter
-  is set to what the engine's `flash_limit_in_force()` says, as Stage's live loop does. `fbo.read()` is synchronous, so the limiter's async measurements are complete one frame later on every
+  never loads stops the render with an error instead of drawing a clamped frame. Before every frame the
+  flash limiter is set from the engine's rule (`engine.flash_limit_in_force()`): it is opt-in, as in a live show, and
+  `--flash-limit` turns it on for the render. `fbo.read()` is synchronous, so the limiter's async measurements are complete one frame later on every
   machine: its lag is fixed in frames.
 - `FfmpegSink`: raw RGB frames on ffmpeg's stdin, `-an` (no audio input at all), libx264, yuv420p, faststart. Every
   rendered frame is written once; nothing is repeated or dropped to keep wall time.
@@ -71,9 +72,7 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
    the project's), and when given any live output option (`--headless`, `--monitor`, `--fullscreen`, `--host`,
    `--port`, `--windowed`, `--hidden`).
 3. Opens no window, no panel and no server: there is no network listener at all.
-4. Flash limiter follows the performer's setting (`--flash-limit saved`, the default: the `flash_limit` switch saved
-   in the state folder, which starts off; or `on` / `off` for one render). It is never forced on, and it steps in
-   frame time.
+4. Flash limiter opt-in (`--flash-limit`), as in a live show; when it is on it steps in frame time.
 5. No sound capture is ever opened. Without `--audio` the file has no audio stream; with `--audio FILE` the only
    sound is that file (see below).
 
@@ -93,8 +92,9 @@ while the engine reads it, so each frame's features are exactly what a live show
 | `--loop-audio-beats N` | loop the file's first N beats to `--seconds`; 5 ms equal-power crossfades at the seams, where the old copy's own continuation fades out under the new copy's head |
 | `--cut-bars N` | a cut every N bars from the downbeat (default 4, a phrase); launches are sent a beat early with unit `bar` |
 | `--hero CLIP`, `--hero-every N` | the hero opens the take, relaunches on the downbeat, returns every N bars (a whole number of cuts; default 8) and takes the last cut |
-| `--reactive mv\|off` | the music-video preset (default with `--audio`): kick to a zoom pulse (at most about 9 %) and brightness (+12 %), the hat to a small zoom tick and an RGB split, the mid band to a hue shift, the low band to trails; existing effects and drivers only |
+| `--reactive mv\|off` | the music-video preset (default with `--audio`): kick to a zoom pulse (about 9 %) and brightness (+12 %), the hat to a small zoom tick and an RGB split, the mid band to a hue shift, the low band to trails; existing effects and drivers only |
 
+The flash limiter is the same opt-in `--flash-limit` as above; nothing in the music-video path turns it on.
 The beat clock is reset one bar before the downbeat and again exactly on it, each reset placed at its exact time
 inside the frame, so the engine's beat is 0.0 on the downbeat. The other cuts are the demo pilot's picks (the local
 model, constrained to the menu); a "do nothing" still cuts, to the next required clip. Clips share one layer with a
@@ -103,8 +103,8 @@ cut transition. Play-to-end protection for long clips is not on main yet, so the
 Afterwards `stage.avsync` measures the file itself (also `python -m stage.avsync VIDEO --bpm N --downbeat S`):
 reactivity is the correlation between per-frame onset strength and per-frame visual change at lag 0, against 1000
 shuffles (it passes above the shuffles' 99th percentile and at least 0.15); sync is the median offset, in frames,
-between beat-grid onsets and the nearest cut or pulse (it passes within one frame with at least half matched). The
-numbers and every frame's analysis go to `OUT.av.json`; the exact WAV that was analysed is kept as
+between beat-grid onsets and the nearest start of a cut or pulse (it passes within one frame with at least half
+matched). The numbers and every frame's analysis go to `OUT.av.json`; the exact WAV that was analysed is kept as
 `OUT.soundtrack.wav`.
 
 ## Risks and limits
