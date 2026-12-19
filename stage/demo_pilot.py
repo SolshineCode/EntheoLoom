@@ -14,7 +14,8 @@ trust it with the outcome. What it does instead:
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
-  checked   the finished file is decoded and its repeated frames and longest freeze are measured; too many fails the run.
+  checked   the finished file gets a report card (stage.quality): repeated and black frames, required clips played,
+            how visible each required clip was; any failed gate fails the run.
 
 Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
 import argparse
@@ -35,12 +36,7 @@ MENU_SIZE = 5                    # options on one list, "do nothing" included
 OFFER_UNSEEN = 2                 # unseen required clips offered on each list (when there are that many)
 FORCE_AFTER = 2                  # ticks without an unseen required pick before the pilot picks one itself
 FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
-MAX_REPEAT_PCT = 5.0             # a finished recording fails above this share of repeated frames ...
-MAX_FREEZE = 30                  # ... or with a freeze longer than this many frames
 MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
-SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
-BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
-CHECK_SIZE = (160, 90)
 
 
 # ------------------------------------------------------------------------------------------------ the menu
@@ -146,6 +142,7 @@ class Pilot:
         self.slot = {c: (i % self.layers, i // self.layers) for i, c in enumerate(self.library)}    # clip -> (layer, column)
         self.ids = ids or {}
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
+        self._t0 = None                  # when run() began: each tick's `t` is seconds since then (the recording's time)
 
     def log(self, rec):
         self._log(json.dumps(rec, sort_keys=True))
@@ -212,7 +209,8 @@ class Pilot:
             live = self.live() if self.live else {}
         except Exception:
             pass
-        rec = dict(tick=number, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
+        t = None if self._t0 is None else round(float(self.clock() - self._t0), 2)
+        rec = dict(tick=number, t=t, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
                    forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses)
         confirmed = None
         if pick is None:
@@ -245,7 +243,7 @@ class Pilot:
         return rec
 
     def run(self, ticks, interval):
-        start = self.clock()
+        start = self._t0 = self.clock()
         for i in range(ticks):
             self.tick(i + 1, ticks - i)
             wait = start + (i + 1) * interval - self.clock()
@@ -271,47 +269,8 @@ class OllamaAsk:
 
 
 # ------------------------------------------------------------------------------------------------ the frame check
-def repeat_stats(frames, same=SAME):
-    """{frames, repeated, pct, longest, leading_black} for an array (n, h, w) of gray frames. Frames before the first
-    one that is not black are left out. A repeat is a frame that differs from the one before by under `same`."""
-    import numpy as np
-    a = np.asarray(frames)
-    bright = a.reshape(len(a), -1).mean(axis=1)
-    lit = np.nonzero(bright >= BLACK)[0]
-    lead = int(lit[0]) if len(lit) else len(a)
-    a = a[lead:].astype(np.int16)
-    if len(a) < 2:
-        return dict(frames=len(a), repeated=0, pct=0.0, longest=0, leading_black=lead)
-    rep = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2)) < same
-    longest = run = 0
-    for r in rep:
-        run = run + 1 if r else 0
-        longest = max(longest, run)
-    return dict(frames=len(a), repeated=int(rep.sum()), pct=100.0 * float(rep.sum()) / len(rep), longest=longest,
-                leading_black=lead)
-
-
-def frame_verdict(stats):
-    """"" when the recording passes, else why it does not."""
-    bad = []
-    if stats["pct"] > MAX_REPEAT_PCT:
-        bad.append(f"{stats['pct']:.1f}% of the frames are repeats (limit {MAX_REPEAT_PCT:g}%)")
-    if stats["longest"] > MAX_FREEZE:
-        bad.append(f"the longest freeze is {stats['longest']} frames (limit {MAX_FREEZE})")
-    return "; ".join(bad)
-
-
-def _decode(cmd):
-    return subprocess.run(cmd, capture_output=True, check=True).stdout
-
-
-def check_recording(path, ffmpeg, decode=_decode, size=CHECK_SIZE):
-    import numpy as np
-    w, h = size
-    raw = decode([ffmpeg, "-v", "error", "-i", str(path), "-vf", f"scale={w}:{h},format=gray", "-f", "rawvideo", "-"])
-    frames = np.frombuffer(raw, np.uint8)
-    frames = frames[: len(frames) // (w * h) * (w * h)].reshape(-1, h, w)
-    return repeat_stats(frames)
+from .quality import (BLACK, CHECK_SIZE, MAX_FREEZE, MAX_REPEAT_PCT, SAME, check_recording, frame_verdict,  # noqa: E402,F401
+                      repeat_stats)
 
 
 # ------------------------------------------------------------------------------------------------ silent output
@@ -555,16 +514,12 @@ def run_demo(o):
                 print("The recorder wrote an audio track; it was stripped (video copied) so the file is silent.")
         except RuntimeError as ex:
             problems.append(str(ex))
-    stats = check_recording(out, ffmpeg)
-    print(f"Frames {stats['frames']} (leading black {stats['leading_black']}): {stats['pct']:.1f}% repeated, "
-          f"longest freeze {stats['longest']} frames")
-    why = frame_verdict(stats)
-    if why:
-        problems.append("frame check failed: " + why)
+    from . import quality
+    card = quality.report_card(out, ffmpeg, picks=pick_log, library=library)      # stage.quality: gates and limits
+    print(card.text())
+    problems += ["report card: " + f for f in card.failures]
     if report.forced:
         print("Picked by the pilot, not the model: " + ", ".join(report.forced))
-    if report.missing:
-        problems.append("did not play: " + ", ".join(report.missing))
     print(f"Played {len(report.played)} of {len(report.required)} required clips. Wrote {out}")
     for p in problems:
         _err("FAILED: " + p)
