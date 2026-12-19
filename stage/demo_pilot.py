@@ -14,6 +14,8 @@ trust it with the outcome. What it does instead:
             else; an answer outside them is rejected. An Ollama too old for a schema is asked in plain text, and then
             (as with --no-constrained, a numbered list) a number, a number in a sentence or the option's own text are
             all read. An invalid answer is asked once more, strictly, then the tick is skipped and logged.
+  vision    opt-in (--vision): each clip gets a few words from its thumbnail, made once by the local vision model and
+            cached beside the clip (stage.clipdesc); the menu then reads "name: description". No picture on a tick.
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
@@ -467,6 +469,10 @@ def parse_args(argv):
     ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
     ap.add_argument("--no-constrained", dest="constrained", action="store_false", default=True,
                     help="ask with a numbered list and read the answer as text (default: names, held by a JSON schema)")
+    ap.add_argument("--vision", action="store_true", default=False,
+                    help="describe each clip once from its thumbnail with the local vision model (cached beside the "
+                         "clip) and show the descriptions on the menu (default off)")
+    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the co-pilot's)")
     return ap.parse_args(argv)
 
 
@@ -643,10 +649,14 @@ def run_demo(o):
             if "tick" in r:
                 print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
                       f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
+        descs = {}
+        if o.vision:
+            descs = clip_descriptions(library, names, o.vision_model or lm.DEFAULT_MODEL, asker.plan)
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
                       rng=random.Random(o.seed if o.seed is not None else time.time_ns()), log=log,
                       focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids,
-                      constrained=o.constrained)
+                      constrained=o.constrained, descriptions=descs)
         if not pilot.setup():
             _err("Stage did not accept the clips")
             return 1
@@ -700,6 +710,14 @@ def run_demo(o):
     for p in problems:
         _err("FAILED: " + p)
     return 1 if problems else 0
+
+
+def clip_descriptions(library, names, model, plan):
+    """{clip: description} for --vision: cached ones are read; a missing one is made once from the thumbnail."""
+    from . import clipdesc
+    from . import localmodel as lm
+    vl = lm.Ollama(model)
+    return clipdesc.descriptions(library, names, lambda jpeg: vl.describe(jpeg, plan), model)
 
 
 def main(argv=None):
