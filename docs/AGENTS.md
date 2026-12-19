@@ -494,8 +494,9 @@ no MCP SDK and no MCP client.
   it. Anyone who can read the state folder can therefore drive the show, as anyone who can read the panel address can.
 - **Rights, with the same names as `entheoloom mcp`.** By default PREVIEW and NEXT only. `--allow-live` lets it press
   GO and edit LIVE, `--allow-safety` blackout and freeze, `--allow-camera` camera sources, `--allow-mapping` object
-  calibration. A model a human is flying by hand keeps the same refusals as for any agent. A person at the panel can
-  always override what ctl did. The flash limiter follows the performer's setting: ctl does not change it.
+  calibration. A model a human is flying by hand keeps the same refusals as for any agent, and ctl's launches count
+  as automatic: on a layer whose clip is protected (long clips, CLIP OPTIONS: Play to end) or on a Stable layer they
+  wait for that clip's end. A person at the panel is never held and can always override what ctl did. The flash limiter follows the performer's setting: ctl does not change it.
 - **Machine-friendly.** Quiet by default (the tool's answer only), `--json` for one JSON object per command
   (`{"ok": true, "action": ..., "result": ...}`, or `ok: false` with `exit` and `error`). Exit codes: 0 ok, 1 failed,
   2 refused, 3 Stage not running or unreachable, 4 bad arguments (checked before anything is sent).

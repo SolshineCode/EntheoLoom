@@ -266,5 +266,7 @@ line when the frame time stays above 20 ms for a few seconds.
 - **Exit 2, refused.** As for AI agents over MCP, ctl may only touch PREVIEW and NEXT unless you add `--allow-live`
   (GO, live edits), `--allow-safety` (blackout and freeze), `--allow-camera` or `--allow-mapping`. A model a human is
   flying by hand is left alone; a person at the panel can still do anything.
+- **A ctl GO or cue lands late.** On a layer playing a protected long clip (Play to end) or on a Stable layer, an
+  agent's launch, ctl's included, waits for the clip's end. Launch it from the panel to cut it short.
 - **"ctl only reaches a Stage on this computer".** It never connects to another machine and opens no listener. Run it
   on the Stage machine, for example `ssh stage-pc entheoloom ctl state`.

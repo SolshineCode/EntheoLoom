@@ -1004,6 +1004,12 @@ COMMANDS = {
                       "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "  --whole auto|never  keep a source whose ends already meet as one whole-length loop (auto)\n"
+                      "Long clips:  entheoloom import FILE --full   keeps the whole video as one silent clip (no beat loops)\n"
+                      "  --max-seconds S    refuse a longer video   --seam auto|none   a short crossfade where the ends nearly meet\n"
+                      "  --then hold|next   when the ends do not meet: after one pass, hold the last frame or go to the next clip\n"
+                      "  Long clips play to their end before the Full show, autopilot or an agent (also ctl) replaces them\n"
+                      "  (CLIP OPTIONS: Play to end); a layer can be marked Stable. A launch by hand is never held.\n"
                       "Run  entheoloom import --help  for every option."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
