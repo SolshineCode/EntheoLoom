@@ -13,12 +13,15 @@ on a slow laptop as on a fast one, and the same plan and seed give the same fram
   clips     GLRenderer (the bake runner's set-up: a standalone GL context, Stage's ClipCache and Compositor, no window)
             loads every clip a plan draws completely before drawing it, so the frame the transport chose for that
             time is the frame drawn. A clip that cannot load stops the render; nothing is drawn clamped.
-  safety    the output flash limiter is on for every frame and steps in frame time.
-  silent    frames go to ffmpeg as raw video with no audio input (-an).
+  safety    the output flash limiter follows the performer's setting (--flash-limit saved: the switch saved in the
+            state folder, off unless the performer turned it on; or on / off for this render). It is never forced on,
+            and it steps in frame time.
+  silent    frames go to ffmpeg as raw video with no audio input (-an). With --audio FILE the soundtrack drives the take
+            and is muxed in afterwards (stage.offline_audio).
 
 It is a separate command and never a switch on a running show. It refuses live output options (--headless, a
 monitor, a host or port), refuses to start while a live Stage plays in the state folder, and opens no window, no
-panel, no server and no sound capture. See OFFLINE_DESIGN.md."""
+panel, no server and no sound capture (a soundtrack is a file, never a device). See OFFLINE_DESIGN.md."""
 import math
 import os
 import shutil
@@ -189,14 +192,17 @@ def _make_gl(library_root, size):
     tex = ctx.texture(tuple(size), 4)
     fbo = ctx.framebuffer([tex])
     comp = Compositor(ctx, cache, tuple(size), resolve_path=paths.get, models_dir=root / "models", preview_rate=None,
-                      flash_limit=True)
+                      flash_limit=False)
     return dict(ctx=ctx, cache=cache, comp=comp, fbo=fbo, tex=tex, loader=loader, paths=paths)
 
 
 class GLRenderer:
-    """Stage's own compositor on a standalone context. `parts` (tests) replaces the GL set-up."""
+    """Stage's own compositor on a standalone context. `parts` (tests) replaces the GL set-up. `flash_limit_fn`: what the
+    output flash limiter follows each frame (the render sets it to the engine's flash_limit_in_force, as Stage's live
+    loop asks it); None is off. It is never forced on here."""
 
     ready_timeout = READY_TIMEOUT
+    flash_limit_fn = None
 
     def __init__(self, library_root, size, clock, parts=None):
         p = parts if parts is not None else _make_gl(library_root, size)
@@ -243,7 +249,8 @@ class GLRenderer:
             self.cache.want(cid, self.paths[cid])
         self._wait_ready(ids)
         self._wait_models(plan)
-        self.comp.set_flash_limit(True)
+        fn = self.flash_limit_fn
+        self.comp.set_flash_limit(bool(fn()) if fn is not None else False)
         self.comp.render(plan, target=self.fbo, dt=dt)
         w, h = self.fbo.size
         rgba = np.frombuffer(self.fbo.read(components=4), np.uint8).reshape(h, w, 4)[::-1]
@@ -328,6 +335,25 @@ def parse_args(argv):
     ap.add_argument("--size", default="1280x720", help="picture size WxH (default 1280x720)")
     ap.add_argument("--state", default=None,
                     help="the state folder of a live Stage to check for (default: this project's); it is never written")
+    ap.add_argument("--flash-limit", choices=("saved", "on", "off"), default="saved",
+                    help="the output flash limiter: the performer's saved switch in the state folder (default; off unless "
+                         "turned on there), or on / off for this render only")
+    g = ap.add_argument_group("soundtrack (music videos; see stage/offline_audio.py)")
+    g.add_argument("--audio", default=None, metavar="FILE",
+                   help="a soundtrack: analysed by Stage's own sound analysis in frame time, so drivers and effects react "
+                        "as they do live, and muxed into the file sample-aligned to frame 0")
+    g.add_argument("--bpm", type=float, default=None, help="tempo of the soundtrack (default: Stage's estimate from the file)")
+    g.add_argument("--downbeat", type=float, default=None, metavar="SECONDS",
+                   help="where the first downbeat (beat 0) is in the file (default: fitted to the file's onsets)")
+    g.add_argument("--loop-audio-beats", type=int, default=None, metavar="N",
+                   help="loop the file's first N beats to --seconds, with 5 ms crossfades at the seams")
+    g.add_argument("--hero", default=None, metavar="CLIP",
+                   help="a clip that opens the video, returns every --hero-every bars and closes it")
+    g.add_argument("--hero-every", type=int, default=None, metavar="BARS", help="bars between hero returns (default 8)")
+    g.add_argument("--cut-bars", type=int, default=None, metavar="BARS", help="bars between cuts (default 4, a phrase)")
+    g.add_argument("--reactive", choices=("mv", "off"), default=None,
+                   help="the audio-reactive effect preset (default mv with --audio: kick pulse, bands to colour and feedback)")
+    ap.set_defaults(seconds=None)
     return ap.parse_args(argv)
 
 
@@ -354,7 +380,14 @@ def main(argv, deps=None):
         _err("Lean Mode is a live-show mode; an offline render does not run in it. Nothing was started.")
         return 2
     if not o.no_audio:
-        _err("An offline render is always silent (no sound capture): leave out --with-audio. Nothing was started.")
+        _err("An offline render never captures sound: it is silent unless you give it a soundtrack with --audio FILE. "
+             "Leave out --with-audio. Nothing was started.")
+        return 2
+    music = [n for n, v in (("--bpm", o.bpm), ("--downbeat", o.downbeat), ("--loop-audio-beats", o.loop_audio_beats),
+                            ("--hero", o.hero), ("--hero-every", o.hero_every), ("--cut-bars", o.cut_bars),
+                            ("--reactive", o.reactive)) if v is not None]
+    if music and not o.audio:
+        _err(f"{', '.join(music)} need a soundtrack: add --audio FILE. Nothing was started.")
         return 2
     from entheoloom import cli
     state = Path(o.state) if o.state else cli.default_state()
@@ -363,7 +396,18 @@ def main(argv, deps=None):
         _err(f"A live Stage is playing (process {run.get('pid')}, state {state}). An offline render never runs beside a "
              "live show. Stop the show first (entheoloom stop). Nothing was started.")
         return 2
+    o.flash_on = (o.flash_limit == "on") or (o.flash_limit == "saved" and _saved_flash(state))
+    if o.audio:
+        from . import offline_audio
+        return offline_audio.main(o, dict(deps or {}))
+    if o.seconds is None:
+        o.seconds = 120.0
     return _run(o, dict(deps or {}))
+
+
+def _saved_flash(state):
+    from .offline_audio import saved_flash_limit
+    return saved_flash_limit(state)
 
 
 def _check_model(model):
@@ -435,8 +479,10 @@ def _run(o, deps):
         library = Library(library_root)
         library.rescan()
         engine = Engine(library_root, work / "state", now=clock, library=library)
-        engine.flash_limit = True                                  # this engine only; no setting is written
+        engine.flash_limit = bool(getattr(o, "flash_on", False))   # the performer's setting; this engine only, nothing written
         renderer = (deps.get("renderer") or GLRenderer)(library_root, size, clock)
+        if hasattr(renderer, "flash_limit_fn"):
+            renderer.flash_limit_fn = engine.flash_limit_in_force      # as Stage's live loop asks it every frame
         sink = (deps.get("sink") or FfmpegSink)(ffmpeg, part, size, clock.fps)
         render = OfflineRender(engine, renderer, sink, clock, recording=False, limit=int(round(o.seconds * clock.fps)))
         import random

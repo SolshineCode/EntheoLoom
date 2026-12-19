@@ -390,6 +390,15 @@ What it does about a small model's weak habits:
   against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the limits are constants at the
   top of `stage/quality.py`. The numbers are printed.
 
+**Music videos from a soundtrack.** `entheoloom demo-pilot --offline --audio song.wav --clips a,b,c --hero h
+--seconds 45 --out mv.mp4 [--bpm 158.15] [--downbeat 0.39] [--loop-audio-beats 19] [--cut-bars 2] [--hero-every 4]
+[--reactive mv|off] [--flash-limit saved|on|off]` renders offline with the song driving Stage's own sound analysis
+frame by frame, so drivers and effects react as they would live, cuts on the bar grid from the song's first downbeat,
+brings the hero clip back on schedule (first and last cut included) and muxes the song into the file from frame 0.
+`--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter follows the performer's saved
+switch (off unless turned on) and is never forced. The file is then measured with `python -m stage.avsync` (reactivity
+against a shuffled baseline, and beat sync in frames); see `OFFLINE_DESIGN.md`.
+
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
 
