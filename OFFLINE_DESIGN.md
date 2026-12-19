@@ -93,7 +93,7 @@ while the engine reads it, so each frame's features are exactly what a live show
 | `--loop-audio-beats N` | loop the file's first N beats to `--seconds`; 5 ms equal-power crossfades at the seams, where the old copy's own continuation fades out under the new copy's head |
 | `--cut-bars N` | a cut every N bars from the downbeat (default 4, a phrase); launches are sent a beat early with unit `bar` |
 | `--hero CLIP`, `--hero-every N` | the hero opens the take, relaunches on the downbeat, returns every N bars (a whole number of cuts; default 8) and takes the last cut |
-| `--reactive mv\|off` | the music-video preset (default with `--audio`): kick to a zoom pulse (at most about 9 %) and brightness (+12 %), the mid band to a hue shift, the high band to trails, the hat to a small RGB split; existing effects and drivers only |
+| `--reactive mv\|off` | the music-video preset (default with `--audio`): kick to a zoom pulse (at most about 9 %) and brightness (+12 %), the hat to a small zoom tick and an RGB split, the mid band to a hue shift, the low band to trails; existing effects and drivers only |
 
 The beat clock is reset one bar before the downbeat and again exactly on it, each reset placed at its exact time
 inside the frame, so the engine's beat is 0.0 on the downbeat. The other cuts are the demo pilot's picks (the local

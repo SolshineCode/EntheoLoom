@@ -4,16 +4,19 @@
 measurements (JSON). They look only at the file, never at how it was made, so they work on any recording.
 
   onset     per video frame, the audio onset strength: log-magnitude spectral flux (1024-point Hann, hop 256, half-wave
-            rectified, summed over bins), the largest value whose window centre falls between the previous frame and
-            this one. That is the sound a frame could have reacted to.
+            rectified, summed over bins), the largest value whose window ends between the previous frame and this one.
+            A causal analyser (Stage's included) can only react to a window once all of it has been heard, so that is
+            the sound a frame could have reacted to.
   change    per video frame, the mean absolute difference from the previous frame (grey, 160x90): cuts and pulses.
-  reactivity  the Pearson correlation of onset and change at lag 0, against a shuffled baseline: the same change values
+  reactivity  (reported for change, for the brightness step and for the rise of change, the attack; `reactivity`
+            itself is the one for change) the Pearson correlation of onset and change at lag 0, against a shuffled baseline: the same change values
             in 1000 random orders (seeded). It passes when r is above the baseline's 99th percentile and at least
             MIN_R. A circular-shift baseline (shifts of at least one second, which keeps each series' own rhythm) is
             reported beside it; on music with a steady beat it is expected to sit above the shuffled one.
   sync      onsets on the beat grid: onset peaks within one frame of the frame a beat falls on (beats from --downbeat at
-            --bpm). For each, the nearest peak of change within SYNC_WINDOW frames; the median of (visual frame - beat
-            frame). It passes when at least half the grid onsets are matched and the median is within one frame.
+            --bpm). For each, the nearest visual event within SYNC_WINDOW frames: a peak of the rise of change (the
+            frame where a cut or a pulse starts; a pulse's decay is change too, but not a start). The median of
+            (visual frame - beat frame). It passes when at least half the grid onsets are matched and the median is within one frame.
 
 What it is not: a judge of taste. A video full of random flicker can show visual change without reacting to the music;
 the shuffled baseline is what tells the two apart."""
@@ -51,8 +54,8 @@ def onset_envelope(audio, sr, fps, n_frames):
     idx = np.arange(N_FFT)[None, :] + HOP * np.arange(n)[:, None]
     L = np.log1p(100.0 * np.abs(np.fft.rfft(x[idx] * win, axis=1)))
     flux = np.concatenate(([0.0], np.maximum(np.diff(L, axis=0), 0.0).sum(axis=1)))
-    centre = (HOP * np.arange(n) + N_FFT / 2) / sr
-    frame = np.ceil(centre * fps - 1e-9).astype(int)            # the first frame at or after the window centre
+    end = (HOP * np.arange(n) + N_FFT) / sr
+    frame = np.ceil(end * fps - 1e-9).astype(int)               # the first frame by which the whole window was heard
     ok = (frame >= 0) & (frame < n_frames)
     np.maximum.at(out, frame[ok], flux[ok])
     return out
@@ -66,6 +69,15 @@ def visual_change(frames):
     out = np.zeros(len(a))
     if len(a) > 1:
         out[1:] = np.abs(np.diff(a, axis=0)).reshape(len(a) - 1, -1).mean(axis=1)
+    return out
+
+
+def rise(series):
+    """The half-wave rectified frame-to-frame increase (0 for the first frame): where a series jumps up."""
+    s = np.asarray(series, dtype=np.float64)
+    out = np.zeros(s.size)
+    if s.size > 1:
+        out[1:] = np.maximum(np.diff(s), 0.0)
     return out
 
 
@@ -126,7 +138,7 @@ def sync(onset, change, fps, bpm, downbeat, window=SYNC_WINDOW):
     grid = beat_frames(n, fps, bpm, downbeat)
     on = peaks(onset)
     gset = sorted({g for g in grid if any(abs(p - g) <= 1 for p in on)})
-    ev = np.array(peaks(change), dtype=int)
+    ev = np.array(peaks(rise(change)), dtype=int)               # where the picture starts to move: a cut or an attack
     offs = []
     for g in gset:
         if ev.size:
@@ -187,6 +199,7 @@ def measure(path, ffmpeg, bpm, downbeat, fps=None, sr=48000, seed=0):
     m = dict(file=str(path), fps=fps, frames=int(len(frames)), bpm=float(bpm), downbeat=float(downbeat),
              reactivity=reactivity(env, change, seed=seed, fps=fps),
              reactivity_brightness=reactivity(env, db, seed=seed, fps=fps),
+             reactivity_attack=reactivity(env, rise(change), seed=seed, fps=fps),
              sync=sync(env, change, fps, bpm, downbeat))
     m["verdict"] = verdict(m)
     return m

@@ -29,9 +29,12 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             the previous copy's own continuation fades out under the next copy's head over LOOP_XFADE (5 ms, equal
             power), so the timing stays exact and nothing clicks. Without it a short file is padded with silence.
   reactive  --reactive mv (the default with --audio) adds a composition effect chain driven by Stage's own drivers:
-            kick -> zoom pulse (at most 2^0.12, about 9 %) and brightness (+12 %), decaying over half a beat; the mid
-            band -> a hue shift of at most 0.08; the high band -> trails (feedback) up to 0.34; the hat -> a small RGB
-            split. No strobe, no invert, no new rendering. --reactive off leaves the chain empty.
+            kick -> zoom pulse (2^0.12, about 9 %) and brightness (+12 %), decaying over a quarter beat; the hat -> a
+            small zoom tick (about 2 %) and an RGB split (0.2), decaying over an eighth of a beat (short tails keep
+            the picture's movement on the onsets); the mid band -> a hue
+            shift of at most 0.08; the low band -> trails (feedback) up to 0.29. (Trails follow the low band, not the
+            high one: feedback smears motion, so tying it to the hats would damp the picture exactly when the music
+            is busiest.) No strobe, no invert, no new rendering. --reactive off leaves the chain empty.
   limiter   the output flash limiter follows the performer's setting (--flash-limit saved, the default: the
             `flash_limit` switch saved in the state folder, which starts off) and is never forced on. --flash-limit on
             or off decides for this render only; nothing is written.
@@ -268,11 +271,12 @@ def reactive_preset(name="mv"):
 
     def drive(path, spec):
         cmds.append(dict(cmd="driver_add", path=path, spec=dict(spec)))
-    drive("comp/fx/0/amount", dict(kind="trigger", source="kick", mode="add", amount=0.06, decay_beats=0.5))
-    drive("comp/fx/1/brightness", dict(kind="trigger", source="kick", mode="add", amount=0.06, decay_beats=0.5))
+    drive("comp/fx/0/amount", dict(kind="trigger", source="kick", mode="add", amount=0.06, decay_beats=0.25))
+    drive("comp/fx/1/brightness", dict(kind="trigger", source="kick", mode="add", amount=0.06, decay_beats=0.25))
     drive("comp/fx/2/amount", dict(kind="audio", source="mid", mode="add", amount=0.08, attack_ms=30.0, release_ms=400.0))
-    drive("comp/fx/3/amount", dict(kind="audio", source="high", mode="add", amount=0.35, attack_ms=20.0, release_ms=300.0))
-    drive("comp/fx/4/amount", dict(kind="trigger", source="hat", mode="add", amount=0.06, decay_beats=0.25))
+    drive("comp/fx/0/amount", dict(kind="trigger", source="hat", mode="add", amount=0.015, decay_beats=0.125))
+    drive("comp/fx/3/amount", dict(kind="audio", source="low", mode="add", amount=0.3, attack_ms=40.0, release_ms=400.0))
+    drive("comp/fx/4/amount", dict(kind="trigger", source="hat", mode="add", amount=0.2, decay_beats=0.125))
     return cmds
 
 
