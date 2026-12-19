@@ -30,6 +30,7 @@ Every failure from bad input is a ValueError (a decode failure is a DecodeError,
 the command line prints one "error: ..." line and exits 1.
 """
 import argparse
+import math
 import shutil
 import sys
 from fractions import Fraction
@@ -46,6 +47,8 @@ from . import library, seam, sidecar, stills
 from .encode import LoopWriter
 
 CLOSURES = ("auto", "exact", "crossfade", "pingpong")
+WHOLE = ("auto", "never")      # loop import: keep a source whose ends already meet as one whole-length loop
+WHOLE_MAX_BEATS = 64           # longer natural loops are not beat loops (whole-clip VRAM): import them with --full
 PROGRAM = "loopkit.ingest"
 KMEANS_SEED = 0
 
@@ -147,6 +150,25 @@ def _score_text(m: dict) -> str:
     return "none" if m["score"] is None else f"{m['score']:.2f}"
 
 
+def whole_loop(analysis, fps, bpm: float):
+    """(Candidate, natural_loop record) when the whole analysed source already loops (loopkit.natural "match") and
+    is at most WHOLE_MAX_BEATS long at `bpm`, else None. The loop keeps every frame (a repeated closing frame is
+    dropped) and its beats are the nearest whole number (at least 1), so it stays on the bar at about `bpm`."""
+    from . import natural as _nat
+    if len(analysis) < 8:
+        return None
+    rate = float(fps)
+    res = _nat.check(analysis, rate)
+    if res["verdict"] != "match":
+        return None
+    length = len(analysis) - (1 if res["drop_last"] else 0)
+    beats = max(1, int(round(length / rate * bpm / 60.0)))
+    if beats > WHOLE_MAX_BEATS:
+        return None
+    return (il.Candidate(0, length, beats, res["score"], res["accel"], res["stall"], "exact"),
+            _nat.sidecar_record(res))
+
+
 # ---------------------------------------------------------------- ingest
 
 def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, beat_lengths: Sequence[int] = (4, 8, 16),
@@ -155,7 +177,8 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
            start_s: Optional[float] = None, search_s: float = 0.0, program: str = PROGRAM,
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
-           cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None) -> List[IngestedClip]:
+           cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None,
+           whole: str = "auto") -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
     frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
@@ -169,8 +192,13 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
     video, whose cut-outs are made by loopkit.cutout_video.
     `origin` (made, owned or external; None = unknown) and `credit` go in provenance, and the origin is also a tag
     (FORMAT.md, "Where a clip came from").
+    `whole` "auto" (default): when the whole source already loops (loopkit.natural verdict "match", no pinned start,
+    at most WHOLE_MAX_BEATS long) it becomes ONE loop of the whole length, its beat count rounded to a whole number
+    at `bpm`, tagged natural-loop and protected (FORMAT.md "Long clips"), instead of being cut into short windows.
     """
     who = sidecar.origin_fields(origin, credit)     # a bad origin is refused before anything is read or written
+    if whole not in WHOLE:
+        raise ValueError(f"whole must be one of {WHOLE}, got {whole!r}")
     if frame_rounding not in il.ROUNDINGS:
         raise ValueError(f"frame_rounding must be one of {il.ROUNDINGS}, got {frame_rounding!r}")
     if closure not in CLOSURES:
@@ -210,12 +238,17 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
         n = a0 + len(analysis)
     else:
         n = info.frames
-    cands = il.plan_loops(analysis, info.fps, bpm=bpm, beat_lengths=beat_lengths, max_results=max_clips,
-                          overlap_beats=overlap_beats, frame_rounding=frame_rounding,
-                          start_s=None if start_s is None else start_s - a0 / float(info.fps),
-                          search_s=search_s, closure=closure)
+    natural = whole_loop(analysis, info.fps, bpm) if (whole == "auto" and start_s is None and count is None
+                                                       and closure in ("auto", "exact")) else None
+    if natural is not None:
+        cands, frame_rounding = [natural[0]], "nearest"
+    else:
+        cands = il.plan_loops(analysis, info.fps, bpm=bpm, beat_lengths=beat_lengths, max_results=max_clips,
+                              overlap_beats=overlap_beats, frame_rounding=frame_rounding,
+                              start_s=None if start_s is None else start_s - a0 / float(info.fps),
+                              search_s=search_s, closure=closure)
     cands = [c._replace(start=c.start + a0) for c in cands]
-    if frame_rounding == "auto" and cands:              # what the plan really did, for the sidecar and the messages
+    if frame_rounding == "auto" and cands and natural is None:              # what the plan really did, for the sidecar and the messages
         frame_rounding = il.rounding_used(cands, bpm, info.fps)
     if not cands and source.suffix.lower() == ".gif" and start_s is None:
         # An animated GIF is usually a short, already-looping clip: when none of the asked lengths fits, keep ONE loop
@@ -248,7 +281,8 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
         for c in cands:
             made.append(_ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base,
                                     library_root, all_tags, src_hash, analysis, reserved, frame_rounding, start_s,
-                                    search_s, program, extra_provenance, detail_note, a0, alpha, who))
+                                    search_s, program, extra_provenance, detail_note, a0, alpha, who,
+                                    natural[1] if natural else None))
     except BaseException:
         for d in reserved:
             shutil.rmtree(d, ignore_errors=True)
@@ -258,7 +292,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
 
 def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base, library_root, tags,
                 src_hash, analysis, reserved, frame_rounding="exact", start_s=None, search_s=0.0, program=PROGRAM,
-                extra=None, note="", a0=0, alpha=False, who=None) -> IngestedClip:
+                extra=None, note="", a0=0, alpha=False, who=None, natural=None) -> IngestedClip:
     use = c.closure if closure == "auto" else closure
     L = c.frames
     ov_wish, ov = ov, il.clamp_overlap(ov, L)
@@ -298,7 +332,7 @@ def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beat
     else:
         frames_out = src(c.start, L)
 
-    slug = library.unique_slug(library_root, f"{base}-{c.beats}b")
+    slug = library.unique_slug(library_root, f"{base}-{c.beats}b" if natural is None else f"{base}-whole")
     paths = library.clip_paths(library_root, slug, _enc.codec_ext(codec))
     reserved.append(paths.dir)
     thumb = {}
@@ -333,7 +367,10 @@ def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beat
         detail += " forward then backward, end frames not repeated"
     detail += (f"; source frames {c.start}..{c.start + L - 1}; seam before {_score_text(before)} after "
                f"{_score_text(after)}")
-    if frame_rounding == "nearest":
+    if natural is not None:
+        detail += (f"; whole source kept as one loop: its ends already meet (natural loop, score {natural['score']}, "
+                   f"wrap {natural['wrap']}), {c.beats} beats at about {bpm:g} BPM")
+    elif frame_rounding == "nearest":
         x = c.beats * 60 * float(info.fps) / bpm
         detail += f"; requested bpm={bpm:g}, frame_rounding=nearest ({x:.4f} -> {L} frames, half up)"
     if start_s is not None:
@@ -355,7 +392,10 @@ def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beat
         video=paths.video_name, width=w2, height=h2, fps=info.fps, frames=L, beats=c.beats, codec=codec,
         loop_closure=recorded, seam=after, alpha="channel" if alpha else "none", alpha_premultiplied=False,
         video_sha256=sha, video_bytes=nbytes, tags=list(tags), palette=palette,
-        thumbnail=paths.thumbnail_name, provenance=prov)
+        thumbnail=paths.thumbnail_name, provenance=prov,
+        playback=None if natural is None else {"mode": "loop", "protect": True, "natural_loop": natural})
+    if natural is not None:
+        data["tags"] = sidecar.clean_tags(data["tags"] + ["natural-loop"])
     saved = sidecar.save(paths.sidecar, data)
     return IngestedClip(slug, paths.dir, saved, before, after)
 
@@ -483,6 +523,138 @@ def ingest_image(source, library_root, name: Optional[str] = None, tags: Sequenc
     return IngestedClip(slug, paths.dir, saved, none, none)
 
 
+# ---------------------------------------------------------------- long clips (--full)
+
+DEFAULT_MAX_SECONDS = 600.0      # a --full import longer than this is refused unless asked (--max-seconds)
+THEN_MODES = {"hold": "once_hold", "next": "once_next"}
+SEAMS = ("auto", "none")
+PALETTE_FRAMES = 48              # low resolution frames kept (evenly spread) for the palette of a long clip
+
+
+def _check_long_args(bpm, max_seconds, then, seam_fix):
+    bpm = _beats.finite(bpm, "bpm", positive=True)
+    max_seconds = _beats.finite(max_seconds, "max_seconds", positive=True)
+    if then not in THEN_MODES:
+        raise ValueError(f"then must be one of {', '.join(THEN_MODES)}, got {then!r}")
+    if seam_fix not in SEAMS:
+        raise ValueError(f"seam must be one of {', '.join(SEAMS)}, got {seam_fix!r}")
+    return bpm, max_seconds
+
+
+def ingest_full(source, library_root, name: Optional[str] = None, bpm: float = 120, codec: str = "auto",
+                tags: Sequence[str] = (), ffmpeg: Optional[str] = None, max_seconds: float = DEFAULT_MAX_SECONDS,
+                then: str = "hold", seam_fix: str = "auto", program: str = PROGRAM,
+                extra_provenance: Optional[dict] = None, origin: Optional[str] = None,
+                credit: Optional[str] = None) -> IngestedClip:
+    """Keep a whole video as ONE long clip (FORMAT.md "Long clips"): no beat windows, silent, same codec and size
+    rule as a loop import (Hap when possible, centre-cropped to the codec's multiple).
+
+    Two streaming passes, so memory does not grow with the length: a low resolution pass runs the natural-loop
+    check (loopkit.natural) and keeps PALETTE_FRAMES frames for the palette; the full resolution pass encodes.
+    match: the whole clip loops as it is (a duplicated closing frame is dropped). close: with seam_fix "auto" the
+    last `crossfade_frames` frames blend into the first ones and the clip starts just after them, so the seam is
+    seamless and only the very end changes (seam_fix "none" plays it once instead). different: it plays once, then
+    holds the last frame (`then` "hold") or goes on to the next clip ("next"). Longer than `max_seconds`: ValueError
+    before anything is written. A failure leaves the library as it was."""
+    from . import natural as _nat
+    who = sidecar.origin_fields(origin, credit)
+    bpm, max_seconds = _check_long_args(bpm, max_seconds, then, seam_fix)
+    finfo = _enc.find_ffmpeg([ffmpeg] if ffmpeg else None)
+    if not finfo.path:
+        raise RuntimeError("no working ffmpeg found")
+    ff = finfo.path
+    source = Path(source)
+    if stills.has_image_extension(source) and stills.still_info(source, ff) is not None:
+        raise ValueError(f"{source.name} is a still image: --full keeps whole videos (import the image without --full)")
+    info = im.probe(source, ff)
+    rate = float(info.fps)
+    limit = int(math.floor(max_seconds * rate + 1e-9))
+    if info.frames is not None and info.frames > limit:
+        raise ValueError(f"{source.name} lasts {info.frames / rate:.1f} s, longer than the {max_seconds:g} s limit "
+                         f"for a long clip (use --max-seconds to allow more)")
+    # pass 1: low resolution, streamed: natural-loop check, palette frames, the true frame count
+    chk = _nat.NaturalLoop()
+    every = max(1, (info.frames or PALETTE_FRAMES) // PALETTE_FRAMES)
+    pal_frames = []
+    for i, f in enumerate(im.iter_frames(source, ff, size=im.analysis_size(info.width, info.height), info=info)):
+        if i >= limit:
+            raise ValueError(f"{source.name} is longer than the {max_seconds:g} s limit for a long clip "
+                             f"(use --max-seconds to allow more)")
+        chk.add(f)
+        if i % every == 0 and len(pal_frames) < PALETTE_FRAMES:
+            pal_frames.append(f)
+    if chk.n < 3:
+        raise ValueError(f"{source.name} has {chk.n} frame(s); a long clip needs at least 3")
+    n = chk.n
+    nat = chk.result(rate)
+    verdict = nat["verdict"]
+    ov = nat["crossfade_frames"] if (verdict == "close" and seam_fix == "auto") else 0
+    if verdict == "match":
+        mode, closure_use, first, L = "loop", "exact", 0, n - (1 if nat["drop_last"] else 0)
+    elif ov:
+        mode, closure_use, first, L = "loop", "crossfade", ov, n - ov
+    else:
+        mode, closure_use, first, L = THEN_MODES[then], "none", 0, n
+    codec = choose_codec(codec if codec != "hap_alpha" else "hap", finfo.hap, info.width, info.height)
+    w2, h2 = fit_size(codec, info.width, info.height)
+    x0, y0 = (info.width - w2) // 2, (info.height - h2) // 2
+    cropped = (w2, h2) != (info.width, info.height)
+
+    def src(start, count):
+        got = 0
+        for f in im.iter_frames(source, ff, start=start, count=count, info=info):
+            got += 1
+            yield f[y0:y0 + h2, x0:x0 + w2] if cropped else f
+        if got != count:
+            raise im.DecodeError(f"decoded {got} of {count} frames from the source")
+
+    frames_out = il.stream_crossfade(src, n, first, L, ov) if ov else src(first, L)
+    base = name if name else source.stem
+    slug = library.unique_slug(library_root, base)
+    paths = library.clip_paths(library_root, slug, _enc.codec_ext(codec))
+    thumb = {}
+    try:
+        def tee():
+            for i, f in enumerate(frames_out):
+                wr.write(f)
+                if i == L // 4:
+                    thumb["frame"] = np.array(f)
+                yield f
+
+        with LoopWriter(ff, paths.video, (w2, h2), info.fps, codec, L) as wr:
+            after = seam.seam_metrics(tee())
+        im.write_thumbnail(thumb["frame"], ff, paths.thumbnail, width=320)
+        palette = dominant_palette(np.stack(pal_frames))
+        sha, nbytes = sidecar.fingerprint(paths.video)
+        detail = (f"long clip, whole video ({n} source frames, {n / rate:.2f} s); natural loop {verdict} "
+                  f"(score {nat['score']}, wrap {nat['wrap']})")
+        if verdict == "match" and nat["drop_last"]:
+            detail += "; repeated closing frame dropped"
+        if ov:
+            detail += f"; end crossfade {ov} frames (source frames 0..{ov - 1} blended into the end, cosine ramp, linear light)"
+        detail += f"; play {mode}; seam after {_score_text(after)}; no audio"
+        if cropped:
+            detail += f"; cropped {info.width}x{info.height}->{w2}x{h2}"
+        prov = {"program": program, "source_hash": sidecar.fingerprint(source)[0], "source_name": source.name,
+                "closure_detail": detail[:500], **who}
+        if extra_provenance:
+            prov["extra"] = extra_provenance
+        beats = round(L / rate * bpm / 60.0, 4) or 0.0001
+        all_tags = sidecar.with_origin_tag(["ingest", "long"] + (["natural-loop"] if verdict == "match" else [])
+                                           + [t for t in tags], who.get("origin"))
+        data = sidecar.new_sidecar(
+            video=paths.video_name, width=w2, height=h2, fps=info.fps, frames=L, beats=beats, codec=codec,
+            loop_closure=closure_use, seam=after, video_sha256=sha, video_bytes=nbytes, tags=all_tags,
+            palette=palette, thumbnail=paths.thumbnail_name, provenance=prov, kind="long",
+            playback={"mode": mode, "protect": True, "natural_loop": _nat.sidecar_record(nat)})
+        saved = sidecar.save(paths.sidecar, data)
+    except BaseException:
+        shutil.rmtree(paths.dir, ignore_errors=True)
+        raise
+    before = {"metric": seam.METRIC, "score": nat["score"], "accel": nat["accel"], "stall": nat["stall"]}
+    return IngestedClip(slug, paths.dir, saved, before, after)
+
+
 # ---------------------------------------------------------------- command line
 
 def _parse_point(text):
@@ -525,13 +697,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          "external (from somewhere else); left out it is unknown")
     ap.add_argument("--credit", default=None, metavar="TEXT",
                     help=f"credit or source, for example an artist name or a URL (at most {sidecar.MAX_CREDIT} characters)")
+    ap.add_argument("--full", action="store_true",
+                    help="keep the whole video as one long clip (no beat loops), silent; see FORMAT.md 'Long clips'")
+    ap.add_argument("--max-seconds", type=float, default=DEFAULT_MAX_SECONDS,
+                    help="with --full: refuse a video longer than this (default %(default)g s)")
+    ap.add_argument("--then", choices=tuple(THEN_MODES), default="hold",
+                    help="with --full, when the ends do not meet: after playing once, hold the last frame or go to "
+                         "the next clip")
+    ap.add_argument("--seam", choices=SEAMS, default="auto",
+                    help="with --full, when the ends nearly meet: auto makes a short crossfade at the very end, none "
+                         "plays it once instead")
+    ap.add_argument("--whole", choices=WHOLE, default="auto",
+                    help="loop import: auto keeps a source whose ends already meet as one whole-length loop instead "
+                         "of cutting it into short loops; never always cuts")
     a = ap.parse_args(argv)
+    if a.full:
+        try:
+            c = ingest_full(a.source, a.library, name=a.name, bpm=a.bpm, codec=a.codec, tags=a.tag,
+                            max_seconds=a.max_seconds, then=a.then, seam_fix=a.seam, origin=a.origin, credit=a.credit)
+        except Exception as e:
+            print(error_line(e), file=sys.stderr)
+            return 1
+        d = c.sidecar
+        nat = d["playback"]["natural_loop"] or {}
+        print(f"{c.slug} long frames={d['frames']} duration={d['duration_s']:g}s fps={_fps_text(_beats.fps_fraction(d['fps']))} "
+              f"play={d['playback']['mode']} natural_loop={nat.get('verdict')} seam_score={nat.get('score')} "
+              f"wrap={nat.get('wrap')} closure={d['loop_closure']}")
+        return 0
     try:
         clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, beat_lengths=a.beats, closure=a.closure,
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
                        cutout_points=[_parse_point(t) for t in a.cutout_at] or None, origin=a.origin,
-                       credit=a.credit)
+                       credit=a.credit, whole=a.whole)
     except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
         print(error_line(e), file=sys.stderr)
         return 1
