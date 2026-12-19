@@ -84,3 +84,15 @@ New module `stage/offline.py`. New entry: `entheoloom demo-pilot --offline` (the
   content, not a stutter.
 - A 24 fps clip shown at 30 fps repeats some source pictures by nature; the output frames still differ when
   anything else moves. The repeat check is on the output.
+
+## Measured (one real run, same 20 s plan and seed, 3 clips, 1280x720 at 30 fps)
+
+| | repeated frames | longest freeze | wall time |
+|---|---|---|---|
+| real time (`demo-pilot`, Stage at about 60 fps) | 0.4 % | 2 frames | 32 s |
+| offline (`demo-pilot --offline`) | 0.0 % | 0 frames | 36 s (33 s rendering) |
+
+The pilot made the same picks in both runs. On this fast machine real time is already close to smooth; the offline
+result does not depend on the machine, so a slow laptop gets the same 0.0 %. The offline file starts with more
+black (107 frames against 70): the first launch waits for the bar, and in the offline run no frames are spent before
+the take starts.
