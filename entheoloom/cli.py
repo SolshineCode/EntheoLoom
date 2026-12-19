@@ -696,6 +696,7 @@ COMMANDS = {
                     "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
+                    "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
