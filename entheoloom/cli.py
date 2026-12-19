@@ -27,6 +27,7 @@ from . import __version__
 ROOT = Path(__file__).resolve().parents[1]
 RUN_FILE = "entheoloom.run.json"
 STOP_FILE = "entheoloom.stop"
+TOKEN_FILE = "entheoloom.token"               # the panel token of the running show, for `entheoloom ctl` on this machine
 TEST_FOLDERS = ("stage", "loopkit", "studio", "entheoloom")
 
 
@@ -119,10 +120,20 @@ def _note_bound_port(state, host):
         return lambda: None
 
     def start_server(*a, **k):
+        rotated = k.get("on_token_rotated")
+
+        def on_rotated(srv):                              # a new token (phone pairing reset): ctl must use the new one
+            write_token(state, getattr(srv, "token", ""))
+            if rotated is not None:
+                rotated(srv)
+        if "on_token_rotated" in k:
+            k["on_token_rotated"] = on_rotated
         srv = real(*a, **k)
         try:
             old = read_run(state) or {}
             write_run(state, port=srv.port, host=host, started=old.get("started"))
+            if getattr(srv, "token", None):
+                write_token(state, srv.token)
         except Exception:                                 # noqa: BLE001  the note is a convenience: never stop the show for it
             pass
         return srv
@@ -131,10 +142,30 @@ def _note_bound_port(state, host):
 
 
 def clear_run(state):
+    for name in (RUN_FILE, TOKEN_FILE):
+        try:
+            (Path(state) / name).unlink()
+        except OSError:
+            pass
+
+
+def write_token(state, token):
+    """Leave the panel token where `entheoloom ctl` on this computer finds it (removed again when the show ends).
+    Anyone who can read the state folder can then control the show, as anyone who can read the terminal could."""
+    path = Path(state) / TOKEN_FILE
     try:
-        (Path(state) / RUN_FILE).unlink()
+        path.write_text(str(token), encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(path, 0o600)
     except OSError:
         pass
+
+
+def read_token(state):
+    try:
+        return (Path(state) / TOKEN_FILE).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
 
 
 def _task_image(pid):
@@ -280,9 +311,46 @@ def cmd_play(argv):
 
 def cmd_lean_pack(argv):
     argv = list(argv)
+    if argv and argv[0] == "verify":                      # entheoloom lean-pack verify DIR  (as: bake verify-pack DIR)
+        return _run_target("stage.bake.cli", ["verify-pack"] + argv[1:])
     if argv and argv[0] in ("-h", "--help"):
         return _run_target("stage.bake.cli", ["pack"] + argv)
     return _run_target("stage.bake.cli", ["pack"] + _with_library(argv))
+
+
+def cmd_ctl(argv):
+    """`entheoloom ctl ...`: the running Stage's controls from a terminal, with the MCP server's tools and rules."""
+    from . import ctl as _ctl
+    return _ctl.main(argv, default_state(), say=_say, err=_err)
+
+
+def cmd_recordings(argv):
+    """`entheoloom recordings`: the recorder's files in the state folder, newest first (as the panel lists them)."""
+    from stage.recorder import list_recordings
+    folder = Path(play_option(argv, "--state", str(default_state()))) / "recordings"
+    try:
+        n = max(1, int(play_option(argv, "--last", "20")))
+    except ValueError:
+        _err("--last takes a whole number")
+        return 2
+    rows = list_recordings(folder, n)
+    if "--json" in argv:
+        _say(json.dumps(dict(folder=str(folder), recordings=rows), indent=2, default=str))
+        return 0
+    if not rows:
+        _say(f"No recordings in {folder} yet. Record from the panel's REC button, or:  entheoloom demo-pilot")
+        return 0
+    _say(f"{len(rows)} recording{'s' if len(rows) != 1 else ''} in {folder} (newest first)")
+    for r in rows:
+        secs = f"  {r['secs']:.0f} s" if isinstance(r.get("secs"), (int, float)) else ""
+        _say(f"  {r['name']}  {r['mb']:7.1f} MB{secs}")
+    return 0
+
+
+def cmd_lean(argv):
+    """`entheoloom lean status|check`: Lean Mode's budgets and gate verdicts for the library or a pack (read-only)."""
+    from . import lean_tools as _lt
+    return _lt.main(argv, default_library(), default_state(), say=_say, err=_err)
 
 
 def _wrap(target, library=False):
@@ -351,7 +419,43 @@ def cmd_model(argv):
     """Fetch the co-pilot's local model through Ollama (or check it with --check)."""
     from . import model_setup as _ms
     from stage import localmodel as _lm
+    if "--list" in argv:
+        return _ms.list_candidates(_say, as_json="--json" in argv)
+    if _has_option(argv, "--use"):
+        return use_model(play_option(argv, "--use", ""), Path(play_option(argv, "--state", str(default_state()))))
+    if _has_option(argv, "--pick"):
+        name = play_option(argv, "--pick", "")
+        info = _ms.resolve(name)
+        if info is None:
+            _err(f"{name!r} is not one of the documented candidates. See them with:  entheoloom model --list")
+            _err("(Any other Ollama model:  entheoloom model --model NAME)")
+            return 2
+        return _ms.setup(model=info["model"], check="--check" in argv, force="--force" in argv, info=info)
     return _ms.setup(model=play_option(argv, "--model", _lm.DEFAULT_MODEL), check="--check" in argv, force="--force" in argv)
+
+
+def use_model(name, state):
+    """`entheoloom model --use NAME|default`: the local model the co-pilot and the demo pilot ask when none is named
+    (the `local_model` setting in the state folder). Downloads nothing."""
+    from . import model_setup as _ms
+    from stage import localmodel as _lm
+    from stage.settings import Settings
+    s = Settings(Path(state) / "settings.json", log=lambda m: None)
+    if name.strip().lower() in ("default", ""):
+        s.update(local_model=None)
+        _say(f"The co-pilot and the demo pilot ask the default model: {_lm.DEFAULT_MODEL}")
+        return 0
+    info = _ms.resolve(name)
+    model = info["model"] if info else name.strip()
+    try:
+        s.update(local_model=model)
+    except ValueError as ex:
+        _err(f"Not a model name: {ex}")
+        return 2
+    _say(f"The co-pilot and the demo pilot now ask {model} when no model is named (from the next start).")
+    _say("Fetch it if it is not here yet:  entheoloom model " + (f"--pick {info['short']}" if info else f"--model {model}"))
+    _say("Back to the default:  entheoloom model --use default")
+    return 0
 
 
 def cmd_starter(argv):
@@ -686,6 +790,138 @@ class Command(NamedTuple):
     detail: Optional[str] = None
 
 
+# ---------------------------------------------------------------- the options of the programs a command wraps
+# command -> [(label, module, subcommand)]: whose argparse parser holds the command's options (a "subcommand" that
+# starts with "--" is passed to main as its argument list instead, e.g. demo-pilot's --offline path). `help COMMAND` lists
+# them from the parser itself, so a new option can never be missing from the help.
+TARGETS = {
+    "play": [("", "stage.app", None)],
+    "mcp": [("", "stage.mcp_server", None)],
+    "make": [("", "studio.export", None)],
+    "import": [("", "loopkit.ingest", None)],
+    "from-recording": [("", "loopkit.from_recording", None)],
+    "bake": [("", "stage.bake.cli", None)],
+    "lean-pack": [("", "stage.bake.cli", "pack"), ("verify", "stage.bake.cli", "verify-pack")],
+    "cutout": [("", "loopkit.cutout_video", None)],
+    "depth": [("", "loopkit.depth", None)],
+    "preview": [("looks", "studio.sheet", None), ("effects", "stage.render.sheet", None)],
+    "bench": [("", "studio.bench", None)],
+    "drums": [("", "stage.tools.drumeval", None)],
+    "soundcheck": [("", "stage.tools.soundcheck", None)],
+    "demo-pilot": [("", "stage.demo_pilot", None), ("--offline", "stage.demo_pilot", "--offline")],
+    "report-card": [("", "stage.quality", None)],
+    "model-bench": [("", "stage.model_bench", None)],
+}
+
+
+def command_target(name):
+    return TARGETS.get(name)
+
+
+class _Parser(Exception):
+    def __init__(self, parser):
+        super().__init__("parser")
+        self.parser = parser
+
+
+def _capture_parser(module, argv=()):
+    """The argparse parser `module.main(argv)` builds, caught as it starts to parse (nothing after that runs), or None."""
+    import argparse
+    try:
+        mod = importlib.import_module(module)
+    except Exception:                                                        # noqa: BLE001  an optional package is missing
+        return None
+
+    def grab(self, *a, **k):
+        raise _Parser(self)
+    saved = argparse.ArgumentParser.parse_args, argparse.ArgumentParser.parse_known_args
+    old_argv = sys.argv
+    argparse.ArgumentParser.parse_args = argparse.ArgumentParser.parse_known_args = grab
+    sys.argv = [module]
+    try:
+        if module == "stage.render.sheet":
+            mod.main()
+        else:
+            mod.main(list(argv))
+    except _Parser as p:
+        return p.parser
+    except BaseException:                                                    # noqa: BLE001
+        return None
+    finally:
+        argparse.ArgumentParser.parse_args, argparse.ArgumentParser.parse_known_args = saved
+        sys.argv = old_argv
+    return None
+
+
+def _flags(parser):
+    import argparse
+    out = []
+    for act in parser._actions:
+        if act.help == argparse.SUPPRESS or isinstance(act, (argparse._HelpAction, argparse._SubParsersAction)):
+            continue
+        out += [s for s in act.option_strings if s.startswith("--")]
+    return out
+
+
+def _subparsers(parser):
+    import argparse
+    for act in parser._actions:
+        if isinstance(act, argparse._SubParsersAction):
+            return dict(act.choices)
+    return {}
+
+
+def parser_options(name):
+    """{label: [--option, ...]} for a command whose options come from argparse parsers ({} when none can be read)."""
+    out = {}
+    for label, module, sub in TARGETS.get(name, ()):
+        argv = [sub] if sub and sub.startswith("--") else []
+        sub = None if argv else sub
+        p = _capture_parser(module, argv)
+        if p is None:
+            continue
+        subs = _subparsers(p)
+        if sub is not None:
+            if sub in subs:
+                out[label] = _flags(subs[sub])
+            continue
+        top = _flags(p)
+        if top or not subs:
+            out[label] = top
+        for sname, sp in subs.items():
+            out[(label + " " + sname).strip()] = _flags(sp)
+    seen = set()
+    for label in list(out):                                                  # an option says once where it is first listed
+        out[label] = [f for f in out[label] if not (label.startswith("--") and f in seen)]
+        seen |= set(out[label])
+    return out
+
+
+def _wrapped(text, width=100, indent="    "):
+    lines, line = [], indent
+    for word in text.split():
+        if len(line) + len(word) + 2 > width and line.strip():
+            lines.append(line.rstrip())
+            line = indent
+        line += word + "  "
+    if line.strip():
+        lines.append(line.rstrip())
+    return lines
+
+
+def option_lines(name):
+    opts = parser_options(name)
+    if not opts:
+        return []
+    out = ["Every option (read from the program itself):"]
+    for label, flags in opts.items():
+        if not flags:
+            continue
+        out.append(f"  {label}:" if label else "  options:")
+        out += _wrapped(" ".join(flags))
+    return out if len(out) > 1 else []
+
+
 COMMANDS = {
     "play": Command("Perform", "entheoloom [play] [options]", "Start the live program (the default when no command is given).", cmd_play,
                     "Opens the output and prints the address of the control panel. Options, all optional:\n"
@@ -702,11 +938,22 @@ COMMANDS = {
                     "  --lean on|off|auto     Lean Mode for low-power hardware (default: auto, off unless machine is weak)\n"
                     "  --lean-preset NAME     named Lean preset: venue11 (854x480@30fps), lean-generic, or off\n"
                     "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
+                    "                         Lean Mode turns off recording, MIDI, the co-pilot's local model, senses,\n"
+                    "                         cameras, microphones and extra outputs (see: entheoloom lean status)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
+                    "  --local-model NAME     the co-pilot's local model (default: entheoloom model --use, else the default)\n"
+                    "  --anchor-agent on|off  let the claude command line place morph anchors unasked (default off)\n"
+                    "  --session-log on|off   the session log in <state>/sessions/   --session-thumbs  its small pictures\n"
+                    "  --output-check on|off  warn when the output looks frozen or black (on, except in Lean Mode)\n"
+                    "  --record-seconds N     record N seconds from the start, write the MP4, then exit (not in Lean Mode)\n"
+                    "  --size WxH  --vram MB  window size; graphics memory for clips (default 1200)\n"
+                    "  --no-vsync             do not wait for the screen (demo-pilot starts Stage this way)\n"
+                    "Tests only: --hidden (no window), --frames N (run N frames and exit).\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
-                    "T tap tempo, H key list. Other names for this command: start, stage."),
+                    "T tap tempo, H key list. Other names for this command: start, stage.\n"
+                    "Drive a running show from a terminal (or over SSH): entheoloom ctl."),
     "mcp": Command("Perform", "entheoloom mcp --stage NAME=URL#TOKEN [...]",
                    "Let AI agents see and play Stage over MCP (Model Context Protocol).", _wrap("stage.mcp_server"),
                    "Runs an MCP server (stdio by default) for one or more running Stages. Options:\n"
@@ -723,8 +970,27 @@ COMMANDS = {
                    "The limits bind what goes through this server: an agent with shell or file access on this computer\n"
                    "could reach the panel directly.\n"
                    "Needs the MCP SDK (pip install mcp). See docs/AGENTS.md."),
-    "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
-    "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
+    "ctl": Command("Perform", "entheoloom ctl list|help ACTION|state|watch|ACTION [--ARG VALUE ...] [--json]",
+                   "Control the running live program from a terminal, also over SSH.", cmd_ctl,
+                   "Every MCP tool as a command, with the same arguments and refusals (entheoloom ctl list).\n"
+                   "It talks to the Stage on this computer only (127.0.0.1) and opens no listener: use SSH from elsewhere.\n"
+                   "  entheoloom ctl list                 every action      entheoloom ctl help cue   its arguments\n"
+                   "  entheoloom ctl state                the scene as JSON  entheoloom ctl watch [--every 2] [--count N]\n"
+                   "  entheoloom ctl cue --column 2       entheoloom ctl set --path layer/0/opacity --value 0.5\n"
+                   "By default only PREVIEW and NEXT, as for agents over MCP. More only when asked:\n"
+                   "  --allow-live     GO and live edits            --allow-safety   blackout and freeze\n"
+                   "  --allow-camera   camera sources               --allow-mapping  object calibration\n"
+                   "  --token TOKEN    the panel token (default: ENTHEOLOOM_TOKEN, else the one entheoloom play left in\n"
+                   "                   the state folder)          --state FOLDER   --stage http://127.0.0.1:PORT\n"
+                   "  --json           one JSON answer per command\n"
+                   "Exit codes: 0 ok, 1 failed, 2 refused, 3 not running or unreachable, 4 bad arguments.\n"
+                   "The flash limiter follows the performer's setting; ctl does not change it."),
+    "recordings": Command("Record and check", "entheoloom recordings [--last N] [--state FOLDER] [--json]",
+                          "List the recordings the recorder made, newest first.", cmd_recordings,
+                          "The MP4s in <state>/recordings/ (the panel's REC button and --record-seconds write there),\n"
+                          "with size and length. Check one with:  entheoloom report-card FILE"),
+    "status": Command("Perform", "entheoloom status [--json] [--state FOLDER]", "Say whether the live program is running.", cmd_status),
+    "stop": Command("Perform", "entheoloom stop [--force] [--state FOLDER]", "Close the running live program.", cmd_stop,
                     "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),
     "looks": Command("Make loops", "entheoloom looks [--long] [--json]", "List the Loop Studio looks and colour palettes.", cmd_looks),
     "make": Command("Make loops", "entheoloom make LOOK [options]", "Render seamless loops of a look into the library.", _wrap("studio.export", True),
@@ -738,10 +1004,16 @@ COMMANDS = {
                       "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "  --whole auto|never  keep a source whose ends already meet as one whole-length loop (auto)\n"
+                      "Long clips:  entheoloom import FILE --full   keeps the whole video as one silent clip (no beat loops)\n"
+                      "  --max-seconds S    refuse a longer video   --seam auto|none   a short crossfade where the ends nearly meet\n"
+                      "  --then hold|next   when the ends do not meet: after one pass, hold the last frame or go to the next clip\n"
+                      "  Long clips play to their end before the Full show, autopilot or an agent (also ctl) replaces them\n"
+                      "  (CLIP OPTIONS: Play to end); a layer can be marked Stable. A launch by hand is never held.\n"
                       "Run  entheoloom import --help  for every option."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
-    "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",
+    "bake": Command("Lean Mode", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",
                     "Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips.",
                     _wrap("stage.bake.cli", True),
                     "  entheoloom bake model NAME [--moves orbit,hero_tilt] [--skins none,slug] [--preset venue11]\n"
@@ -749,22 +1021,37 @@ COMMANDS = {
                     "  entheoloom bake morph SRC_A SRC_B [--mode roundtrip|ab]\n"
                     "  entheoloom bake chapter SHOW.json [--chapter NAME]\n"
                     "  entheoloom bake decimate IN.glb OUT.glb [--max-triangles 50000] [--max-texture 1024]\n"
-                    "  entheoloom bake status"),
-    "lean-pack": Command("Make loops", "entheoloom lean-pack --out DIR [options]",
+                    "  entheoloom bake pack --out DIR [...]     (the same as: entheoloom lean-pack)\n"
+                    "  entheoloom bake verify-pack DIR          (the same as: entheoloom lean-pack verify DIR)\n"
+                    "  entheoloom bake status\n"
+                    "Common: --preset venue11|lean-generic|hd720  --size WxH  --fps N  --beats N  --bpm N  --codec NAME\n"
+                    "  --licence ID  --credit TEXT  --origin made|owned|external  --private  --enqueue-only  --json"),
+    "lean-pack": Command("Lean Mode", "entheoloom lean-pack --out DIR [options] | verify DIR",
                          "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
                          cmd_lean_pack,
                          "  --clips a,b  --models m1,m2  --shows s.json  --themes t.json\n"
                          "  --preset venue11|lean-generic|hd720  --budget-mb 2048\n"
                          "  --max-triangles N  --max-texture N  (defaults from --preset, e.g. 50000 / 1024 for venue11)\n"
                          "Private items are excluded; non-CC0 and non-commercial assets are flagged with credits.\n"
+                         "  entheoloom lean-pack verify DIR     check a pack's manifest and SHA-256 checksums\n"
+                         "Copy the pack to the Lean machine and play it with:  entheoloom --library DIR\\library --lean on\n"
                          "Other names for this command: pack."),
+    "lean": Command("Lean Mode", "entheoloom lean status|check [--preset NAME] [--library FOLDER | --pack DIR] [--json]",
+                    "Show what Lean Mode allows for the library or a pack: budgets, features, clips.", cmd_lean,
+                    "Read-only: the same profile and capability gate Stage uses, without starting it.\n"
+                    "  status   the saved Lean setting, the preset's budgets, features ON / DEGRADED / OFF and why, and\n"
+                    "           each clip and 3D model: live-ok, baked-only or unavailable, with the reason\n"
+                    "  check    the same as pass or fail: exit 1 when something needs baking or the pack does not verify\n"
+                    "  --preset venue11|lean-generic   (default: the saved preset, else venue11)\n"
+                    "  --library FOLDER   --pack DIR (a lean-pack folder; it is also verified)   --state FOLDER   --json"),
     "cutout": Command("Make loops", "entheoloom cutout CLIP [--at X,Y]", "Cut the subject out of a library clip (needs torch and a GPU).",
                       _wrap("loopkit.cutout_video", True)),
     "depth": Command("Make loops", "entheoloom depth CLIP | --all", "Write depth maps for clips (needs torch and a GPU).", _wrap("loopkit.depth", True)),
-    "library": Command("Make loops", "entheoloom library [--check] [--json]", "List the loops in the library.", cmd_library,
+    "library": Command("Make loops", "entheoloom library [--check] [--json] [--library FOLDER]", "List the loops in the library.", cmd_library,
                        "  --set-origin SLUG made|owned|external [--credit TEXT]\n"
                        "      record where a clip came from (only made and owned clips go into public starter packs)"),
-    "model": Command("Play", "entheoloom model [--check] [--model NAME] [--force]", "Fetch the co-pilot's local model (optional, about 1.3 GB).",
+    "model": Command("Set up and check", "entheoloom model [--check] [--model NAME] [--force] [--list] [--pick NAME] [--use NAME]",
+                     "Fetch the co-pilot's local model (optional, about 1.3 GB).",
                      cmd_model,
                      "A small model that runs on this computer and picks among the co-pilot's ideas (CO-PILOT > From: Local model).\n"
                      "Optional: everything else works without it. Needs Ollama (https://ollama.com/download), which this command\n"
@@ -772,18 +1059,24 @@ COMMANDS = {
                      "Run again, it downloads nothing.\n"
                      "  --check           say whether the model is here, download nothing\n"
                      "  --model NAME      another Ollama model (then start with: entheoloom --local-model NAME)\n"
-                     "  --force           download even when disk or memory looks too small"),
-    "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force]", "Download the free starter loops into the library.",
+                     "  --force           download even when disk or memory looks too small\n"
+                     "  --list            the documented candidates: size, licence and the model-bench verdict (--json too)\n"
+                     "  --pick NAME       fetch a candidate by name, e.g. --pick LFM2-700M (0.47 GB, for Lean machines)\n"
+                     "  --use NAME        make it the co-pilot's and demo-pilot's model from the next start\n"
+                     "                    (the local_model setting in --state FOLDER); --use default goes back\n"
+                     "The default model does not change."),
+    "starter": Command("Make loops", "entheoloom starter [--list] [--only a,b] [--force] [--library FOLDER] [--url URL]", "Download the free starter loops into the library.",
                        cmd_starter,
                        "About 1 GB of ready-made loops (Loop Studio looks, show recordings and video loops), CC BY-SA 4.0.\n"
                        "Clips already in the library are skipped, so running it again only fetches what is missing.\n"
                        "  --list            show what is in the pack without downloading\n"
                        "  --only a,b        just these clips\n"
-                       "  --force           download again over clips you already have"),
+                       "  --force           download again over clips you already have\n"
+                       "  --url URL         another pack's manifest (default: the project's release)"),
     "preview": Command("Make loops", "entheoloom preview looks|effects [...]", "Render contact sheets of looks or of every effect.", cmd_preview,
                        "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
                        "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
-    "doctor": Command("Set up and check", "entheoloom doctor [--json]", "Check that this machine has everything EntheoLoom needs.", cmd_doctor),
+    "doctor": Command("Set up and check", "entheoloom doctor [--library FOLDER] [--json]", "Check that this machine has everything EntheoLoom needs.", cmd_doctor),
     "devices": Command("Set up and check", "entheoloom devices [--json]", "List displays, sound devices and MIDI ports.", cmd_devices),
     "test": Command("Set up and check", "entheoloom test [pytest options]", "Run the test suite (about 20 minutes in full).", cmd_test,
                     "With no folder named it runs every suite. Examples:\n"
@@ -793,20 +1086,50 @@ COMMANDS = {
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
                           _wrap("stage.tools.soundcheck")),
-    "demo-pilot": Command("Play", "entheoloom demo-pilot --clips a,b,c --out FILE [--seconds N] [options]",
+    "demo-pilot": Command("Record and check", "entheoloom demo-pilot --clips a,b,c --out FILE [--seconds N] [--offline] [options]",
                           "Record an unattended, silent demo that a local model drives.", cmd_demo_pilot,
                           "Starts Stage on a free local port with a temporary state folder, lets the local model pick one clip\n"
                           "at a time from a shuffled short list, records the output, stops Stage and checks the file.\n"
                           "Every clip named in --clips must play: the pilot picks one itself (logged as forced) when the model\n"
                           "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
-                          "It fails (exit 1) when over 5% of the frames repeat or a freeze lasts over 30 frames.\n"
+                          "It ends with a report card (see report-card) and fails (exit 1) when any of its checks fails.\n"
                           "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
                           "  --seconds N        length (default 120)  --out FILE          the MP4\n"
                           "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
-                          "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
+                          "  --force-after N    ticks before the pilot plays a missing required clip itself\n"
+                          "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)\n"
+                          "The model (default: entheoloom model --use, else the default) answers with a clip name held to\n"
+                          "the list by a JSON schema; --no-constrained asks for a number in plain text instead.\n"
+                          "  --vision           describe each clip once from its thumbnail (cached beside it) for the menu\n"
+                          "  --vision-model NAME  the model that reads the pictures (default: the default model)\n"
+                          "Needs Ollama and the model (entheoloom model). Stage is started with --no-vsync so the take stays\n"
+                          "smooth when its window is behind others; it still needs 30 fps here or it stops.\n"
+                          "  --offline          render frame by frame on a fixed clock instead: smooth on any machine, slower\n"
+                          "                     than real time, silent, no window, panel or sound; refused while a live Stage\n"
+                          "                     plays (--state FOLDER), with --lean on or --with-audio. Extra: --fps 30 --size 1280x720"),
+    "report-card": Command("Record and check", "entheoloom report-card FILE [--log PICKS] [--library FOLDER] [--lead-in S]",
+                           "Check a recording: repeated and black frames, required clips, how visible each one was.",
+                           _wrap("stage.quality"),
+                           "Decodes the MP4 small and prints a short card. It fails (exit 1) when over 5% of the frames\n"
+                           "repeat, a freeze lasts over 30 frames, over 3% of the frames are black or black lasts over 30\n"
+                           "frames (leading black up to --lead-in seconds, default 3, is left out). With a demo-pilot pick log\n"
+                           "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
+                           "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
+                           "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --model NAME       one model (repeatable); names as in: entheoloom model --list\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json\n"
+                           "Needs Ollama and the models. Results of the laptop run: docs/research/model_bench/README.md."),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
+GROUPS = ("Perform", "Make loops", "Lean Mode", "Record and check", "Set up and check", "Sound tools")
+# Commands that read their own options by hand, and the helpers that read more of them (the help test reads both).
+HELPERS = {"library": (set_origin,), "model": (use_model,)}
 ALIASES = {"start": "play", "stage": "play", "run": "play", "ingest": "import", "export": "make", "list": "library", "check": "doctor", "pack": "lean-pack"}
 
 
@@ -822,6 +1145,11 @@ def cmd_help(argv):
         if c.detail:
             _say("")
             _say(c.detail)
+        more = option_lines(name)
+        if more:
+            _say("")
+            for line in more:
+                _say(line)
         return 0
     _say(f"EntheoLoom {__version__}: a live visual instrument for projection at music events.")
     _say("")
@@ -829,10 +1157,8 @@ def cmd_help(argv):
     _say("  entheoloom COMMAND ...      one of the commands below")
     _say("  entheoloom help COMMAND     details of one command")
     width = max(len(n) for n in COMMANDS)
-    groups = []
-    for c in COMMANDS.values():
-        if c.group not in groups:
-            groups.append(c.group)
+    groups = list(GROUPS) + [c.group for c in COMMANDS.values() if c.group not in GROUPS]
+    groups = list(dict.fromkeys(groups))
     for g in groups:
         _say("")
         _say(g)
@@ -863,3 +1189,16 @@ def main(argv=None):
         _err("Run:  entheoloom help")
         return 2
     return c.run(argv[1:])
+
+
+def _late_helpers():
+    from . import lean_tools as _lt
+    HELPERS["lean"] = (_lt.report, _lt.main, _lt._preset_name)
+    from . import ctl as _ctl
+    HELPERS["ctl"] = (_ctl.main, _ctl.split_globals, _ctl.connect, _ctl.cmd_watch)
+
+
+try:
+    _late_helpers()
+except Exception:                                                            # noqa: BLE001  the help test reads them
+    pass

@@ -131,6 +131,14 @@ What this single command does:
 | `entheoloom bake decimate IN.glb OUT.glb` | Pure-NumPy `.glb` mesh decimation + Pillow embedded texture resize (keeping skin UVs). |
 | `entheoloom pack --out DIR [options]` | Alias for `entheoloom lean-pack`: bundle clips, decimated models, shows, and credits with manifest + SHA-256 checksums. |
 | `entheoloom bake verify-pack DIR` | Verify every file size, path safety, SHA-256 digest, and budget in a Lean Pack. |
+| `entheoloom lean-pack verify DIR` | The same check as `bake verify-pack DIR`. |
+| `entheoloom lean status [--preset NAME] [--library DIR] [--json]` | Read-only: the saved Lean setting, the preset's budgets, features ON / DEGRADED / OFF with reasons, and each clip and 3D model as live-ok, baked-only or unavailable. |
+| `entheoloom lean check [--preset NAME] [--library DIR \| --pack DIR] [--json]` | The same verdicts as pass or fail (exit 1 when something needs baking, or the pack does not verify). Run it on the pack before you travel. |
+
+Lean Mode switches off local recording, MIDI, the co-pilot's local model, senses, cameras, microphones and extra
+outputs (`entheoloom lean status` lists them with the reasons), so record demos on a normal machine. The small local
+models measured for a later Lean default are listed by `entheoloom model --list` (the recommended candidate is
+LFM2-700M, to be confirmed on the tablet); the Lean presets themselves are unchanged.
 
 ---
 

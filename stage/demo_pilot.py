@@ -14,13 +14,16 @@ trust it with the outcome. What it does instead:
             else; an answer outside them is rejected. An Ollama too old for a schema is asked in plain text, and then
             (as with --no-constrained, a numbered list) a number, a number in a sentence or the option's own text are
             all read. An invalid answer is asked once more, strictly, then the tick is skipped and logged.
+  vision    opt-in (--vision): each clip gets a few words from its thumbnail, made once by the local vision model and
+            cached beside the clip (stage.clipdesc); the menu then reads "name: description". No picture on a tick.
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
   pre-roll  the model is warmed and the first required clip is launched and seen on the output (a still that is not
             black) before the recording starts; when the picture never comes up nothing is recorded.
   checked   the finished file is decoded: repeated frames, longest freeze, leading black (at most 1 s), black frames
-            in all (at most 10%) and frames measured against the take's length (at least 80%); any fails the run.
+            in all (at most 10%) and frames measured against the take's length (at least 80%); then it gets a report
+            card (stage.quality): required clips played and how visible each one was. Any failed gate fails the run.
 
 Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
 import argparse
@@ -42,8 +45,6 @@ MENU_SIZE = 5                    # options on one list, "do nothing" included
 OFFER_UNSEEN = 2                 # unseen required clips offered on each list (when there are that many)
 FORCE_AFTER = 2                  # ticks without an unseen required pick before the pilot picks one itself
 FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
-MAX_REPEAT_PCT = 5.0             # a finished recording fails above this share of repeated frames ...
-MAX_FREEZE = 30                  # ... or with a freeze longer than this many frames
 MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
 SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
 BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
@@ -169,6 +170,7 @@ class Pilot:
         self.ids = ids or {}
         self.constrained, self.descriptions = bool(constrained), dict(descriptions or {})
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
+        self._t0 = None                  # when run() began: each tick's `t` is seconds since then (the recording's time)
 
     def log(self, rec):
         self._log(json.dumps(rec, sort_keys=True))
@@ -258,7 +260,8 @@ class Pilot:
             live = self.live() if self.live else {}
         except Exception:
             pass
-        rec = dict(tick=number, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
+        t = None if self._t0 is None else round(float(self.clock() - self._t0), 2)
+        rec = dict(tick=number, t=t, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
                    forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses, constrained=held)
         confirmed = None
         if pick is None:
@@ -291,7 +294,7 @@ class Pilot:
         return rec
 
     def run(self, ticks, interval):
-        start = self.clock()
+        start = self._t0 = self.clock()
         for i in range(ticks):
             self.tick(i + 1, ticks - i)
             wait = start + (i + 1) * interval - self.clock()
@@ -320,6 +323,8 @@ class OllamaAsk:
 
 
 # ------------------------------------------------------------------------------------------------ the frame check
+from .quality import MAX_FREEZE, MAX_REPEAT_PCT  # noqa: E402  (one repeat limit for the pilot and the report card)
+
 def repeat_stats(frames, same=SAME):
     """{frames, repeated, pct, longest, leading_black, black, black_pct, total} for an array (n, h, w) of gray frames.
     `total` is every frame decoded; `black` the black ones among them; `frames` those measured, i.e. after the leading
@@ -376,6 +381,8 @@ def check_recording(path, ffmpeg, decode=_decode, size=CHECK_SIZE):
     frames = np.frombuffer(raw, np.uint8)
     frames = frames[: len(frames) // (w * h) * (w * h)].reshape(-1, h, w)
     return repeat_stats(frames)
+
+
 
 
 # ------------------------------------------------------------------------------------------------ silent output
@@ -445,7 +452,7 @@ class StageClient:
 
 
 # ------------------------------------------------------------------------------------------------ the command
-def parse_args(argv):
+def build_parser():
     ap = argparse.ArgumentParser(prog="entheoloom demo-pilot", description=__doc__.split("\n\n")[0])
     csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]          # noqa: E731
     ap.add_argument("--clips", type=csv, required=True, help="required clips, by name: every one must play")
@@ -458,7 +465,8 @@ def parse_args(argv):
     ap.add_argument("--with-audio", dest="no_audio", action="store_false", help="record the sound capture too")
     ap.add_argument("--lean", choices=("off", "on"), default="off",
                     help="Lean Mode turns recording off, so only 'off' can record (default off)")
-    ap.add_argument("--model", default=None, help="the local model (default: the co-pilot's)")
+    ap.add_argument("--model", default=None, help="the local model (default: the co-pilot's, which `entheoloom model --use "
+                                                   "NAME` sets, else the default; see: entheoloom model --list)")
     ap.add_argument("--layers", type=int, default=2, help="layers the clips are spread over (default 2)")
     ap.add_argument("--focus-opacity", type=float, default=FOCUS_OPACITY,
                     help="opacity of the other layers while a required clip shows (0 clears them; default 0.25)")
@@ -467,7 +475,24 @@ def parse_args(argv):
     ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
     ap.add_argument("--no-constrained", dest="constrained", action="store_false", default=True,
                     help="ask with a numbered list and read the answer as text (default: names, held by a JSON schema)")
-    return ap.parse_args(argv)
+    ap.add_argument("--vision", action="store_true", default=False,
+                    help="describe each clip once from its thumbnail with the local vision model (cached beside the "
+                         "clip) and show the descriptions on the menu (default off)")
+    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the default model, LFM3-VL-2B, which reads pictures)")
+    ap.add_argument("--offline", action="store_true",
+                    help="render offline instead of recording a live Stage: every frame on a fixed clock, perfectly "
+                         "smooth on any machine, slower than real time (see stage/offline.py; never used live)")
+    return ap
+
+
+def parse_args(argv):
+    return build_parser().parse_args(argv)
+
+
+def pilot_model(o, state_dir=None):
+    """--model, else the co-pilot's model (the local_model setting of this project's state folder), else the default."""
+    from . import localmodel as lm
+    return o.model or lm.chosen_model(state_dir)
 
 
 def _err(text):
@@ -602,7 +627,7 @@ def run_demo(o):
         _err(f"{len(names)} clips do not fit {o.layers} layers of 8 columns: use fewer clips or --layers")
         return 2
     from . import localmodel as lm
-    model = o.model or lm.DEFAULT_MODEL
+    model = pilot_model(o)
     try:
         asker = OllamaAsk(model)
         if not asker.plan.allowed:
@@ -643,10 +668,14 @@ def run_demo(o):
             if "tick" in r:
                 print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
                       f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
+        descs = {}
+        if o.vision:
+            descs = clip_descriptions(library, names, o.vision_model or lm.DEFAULT_MODEL, asker.plan)
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
                       rng=random.Random(o.seed if o.seed is not None else time.time_ns()), log=log,
                       focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids,
-                      constrained=o.constrained)
+                      constrained=o.constrained, descriptions=descs)
         if not pilot.setup():
             _err("Stage did not accept the clips")
             return 1
@@ -692,15 +721,29 @@ def run_demo(o):
     why = frame_verdict(stats, expected=expected, fps=REC_FPS)
     if why:
         problems.append("frame check failed: " + why)
+    from . import quality
+    card = quality.report_card(out, ffmpeg, picks=pick_log, library=library)      # stage.quality: gates and limits
+    print(card.text())
+    problems += ["report card: " + f for f in card.failures]
     if report.forced:
         print("Picked by the pilot, not the model: " + ", ".join(report.forced))
-    if report.missing:
-        problems.append("did not play: " + ", ".join(report.missing))
     print(f"Played {len(report.played)} of {len(report.required)} required clips. Wrote {out}")
     for p in problems:
         _err("FAILED: " + p)
     return 1 if problems else 0
 
 
+def clip_descriptions(library, names, model, plan):
+    """{clip: description} for --vision: cached ones are read; a missing one is made once from the thumbnail."""
+    from . import clipdesc
+    from . import localmodel as lm
+    vl = lm.Ollama(model)
+    return clipdesc.descriptions(library, names, lambda jpeg: vl.describe(jpeg, plan), model)
+
+
 def main(argv=None):
-    return run_demo(parse_args(list(sys.argv[1:] if argv is None else argv)))
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--offline" in argv:                          # a separate path: no Stage is started (stage.offline)
+        from . import offline
+        return offline.main([a for a in argv if a != "--offline"])
+    return run_demo(parse_args(argv))

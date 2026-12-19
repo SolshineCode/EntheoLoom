@@ -92,7 +92,8 @@ def parse_args(argv=None):
                     help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
     ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
-                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the local_model setting, which "
+                         "`entheoloom model --use NAME` sets, else the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
                     help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
                          "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
@@ -104,6 +105,10 @@ def parse_args(argv=None):
                          "Setup sheet's switch was left, on at first")
     ap.add_argument("--session-thumbs", action="store_true",
                     help="keep a small picture of the output in the session log every 10 seconds (off by default)")
+    ap.add_argument("--output-check", choices=("on", "off"), default=None,
+                    help="look at the output every 10 seconds and warn (panel, console, session log) when it is frozen "
+                         "or black; never changes the show. Default: on, except in Lean Mode; the `output_check` "
+                         "setting can switch it off")
     ap.add_argument("--record-seconds", type=float, default=None, metavar="N",
                     help="record the output for N seconds from the start, write the MP4, then exit (no one at the panel needed)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
@@ -766,7 +771,10 @@ class GlfwBackend:
         lean_gate = getattr(args, "_lean_gate", None)
         preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
-            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx, lean=lean_gate)   # clips and live sources, one cache
+            from .lean.budgets import stream_ring_mb
+            # clips and live sources, one cache; a clip too big to hold whole (a long clip) streams through a ring
+            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram, stream_mb=stream_ring_mb(args.vram)),
+                                ctx, lean=lean_gate)
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
                               flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
             if preview_on:
@@ -904,6 +912,7 @@ def run(args, backend):
     code = 0
     try:
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
+        apply_local_model_setting(args, early)
         try:
             backend.settings = early
         except AttributeError:
@@ -1048,6 +1057,9 @@ def run(args, backend):
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        watch = make_output_watch(engine, args, lean_prof)          # frozen or black output: a warning, never a change
+        if watch is not None:
+            stack.append(("output watch", watch.close, True))
         _attach_local_model(engine, args, warn)
         _attach_anchor_agent(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
@@ -1445,6 +1457,15 @@ def _attach_anchor_agent(engine, args, warn):
         warn("anchor agent", ex)
 
 
+def apply_local_model_setting(args, settings):
+    """No --local-model given: the `local_model` setting (`entheoloom model --use NAME`) names the co-pilot's model."""
+    if getattr(args, "local_model", None) is None:
+        try:
+            args.local_model = settings.get("local_model")
+        except Exception:
+            pass
+
+
 def _attach_local_model(engine, args, warn):
     """The co-pilot's local model (stage.localmodel). Nothing is asked, loaded or downloaded until the operator chooses
     "From: Local model" in the co-pilot; a problem here never stops the show."""
@@ -1505,6 +1526,38 @@ def make_session_log(engine, args):
         return log
     except Exception as ex:
         _say(f"[stage] the session log could not start: {_one_line(ex)}")
+        return None
+
+
+def make_output_watch(engine, args, lean_prof=None):
+    """The background look at the output (stage.quality.OutputWatch), as `engine.output_watch`. Off in Lean Mode (no
+    monitor pictures there), when the `output_check` setting is false, or with --output-check off (this run only; the
+    command line wins over the setting). None when it is off or this renderer makes no monitor pictures."""
+    if lean_prof is not None and (getattr(lean_prof, "active", False) or not getattr(lean_prof, "monitor_enabled", True)):
+        return None
+    saved = getattr(engine, "settings", None)
+    on = saved is None or saved.get("output_check") is not False
+    if getattr(args, "output_check", None) in ("on", "off"):
+        on = args.output_check == "on"
+    grab = getattr(engine, "monitor_jpeg_at", None)
+    if not on or not callable(grab):
+        return None
+    try:
+        from .quality import OutputWatch
+
+        def paused():
+            st = engine.safety_state()
+            return bool(st.get("frozen") or st.get("blackout"))
+
+        def emit(kind, who=None, **f):
+            ob = getattr(engine, "obs", None)
+            if ob is not None:
+                ob.emit(kind, who, **f)
+        watch = OutputWatch(lambda: grab("output"), paused=paused, emit=emit, log=_say)
+        engine.output_watch = watch
+        return watch
+    except Exception as ex:
+        _say(f"[stage] the output watch could not start: {_one_line(ex)}")
         return None
 
 

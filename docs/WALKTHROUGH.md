@@ -49,6 +49,10 @@ US dollars or more, in which case commercial use is not licensed. That is a summ
 command again and it downloads nothing. `--check` only says whether the model is there, `--model NAME` fetches another
 Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom repository holds no model files.
 
+For a weak machine there is a smaller model: `.\entheoloom model --list` shows the measured candidates with size,
+licence and verdict, `.\entheoloom model --pick LFM2-700M` fetches the small one (0.47 GB, it says the licence first),
+and `.\entheoloom model --use LFM2-700M` makes the co-pilot ask it from the next start (`--use default` goes back).
+
 ## 2. Get some loops
 
 Stage plays loops from the `library` folder. Pick any of these:
@@ -728,6 +732,11 @@ a recording starts or stops.
 A recording of a fixed length that stops by itself, with a credits file beside it, is made from the Theme show sheet
 (section 19, "A show on a theme").
 
+From a terminal: `.\entheoloom recordings` lists them (newest first), and `.\entheoloom report-card FILE` checks one
+for repeated and black frames. An unattended, silent demo that the local model drives is
+`.\entheoloom demo-pilot --clips a,b,c --out demo.mp4` (see the README); `--offline` renders it frame by frame instead,
+smooth on any machine. Lean Mode has no recording.
+
 ## 18. Play with a co-pilot
 
 The co-pilot proposes the next look while you play. You stay in charge: it only ever puts an idea into **PREVIEW**,
@@ -1206,3 +1215,12 @@ Not expected to work outside Windows:
 
 Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
 if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.
+
+## 29. From a terminal
+
+Everything in the panel's live show can also be played from a terminal on the same computer, with the rules AI
+agents have: `.\entheoloom ctl list` shows the actions, `.\entheoloom ctl state` the scene, `.\entheoloom ctl cue
+--column 2` cues a column. GO and live edits need `--allow-live`, blackout and freeze `--allow-safety`. See
+[Control Stage from a terminal or over SSH](AGENTS.md#control-stage-from-a-terminal-or-over-ssh). For Lean Mode,
+`.\entheoloom lean status` shows what this library can play live on the `venue11` preset.
+

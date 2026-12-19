@@ -291,6 +291,10 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 
 # optional: a small AI model on this computer for the co-pilot (about 1.3 GB, needs Ollama: https://ollama.com/download)
 .\entheoloom model
+# ...or see the measured candidates, and fetch the small one for a weak machine (0.47 GB)
+.\entheoloom model --list
+.\entheoloom model --pick LFM2-700M
+.\entheoloom model --use LFM2-700M     # the co-pilot and demo-pilot then ask it (--use default goes back)
 
 # 1. render a few seamless loops into the library
 .\entheoloom make metatron --palettes gold,ultraviolet
@@ -316,6 +320,30 @@ GO now, **Backspace** cancel, **1-0** cue a column, **[** and **]** previous and
 show the key list. See
 [BLACKOUT, FREEZE and Master](docs/WALKTHROUGH.md#12-blackout-freeze-and-master).
 
+### Install notes for the optional parts
+
+- **The co-pilot's local model and the demo pilot need [Ollama](https://ollama.com/download).** EntheoLoom never
+  installs it. Install it, start it (the Ollama app, or `ollama serve`), then `.\entheoloom model` fetches the default
+  model (LFM3-VL 2B, about 1.3 GB). `.\entheoloom model --list` shows the other measured candidates with their size,
+  licence and the `model-bench` verdict; `--pick NAME` fetches one (it says the size and licence first, as the default
+  does), and `--use NAME` makes it the model the co-pilot and `demo-pilot` ask. The default model does not change.
+- **Recordings and vsync.** `demo-pilot` starts Stage with `--no-vsync`, so a take stays smooth while its window is
+  behind others. A take still needs 30 frames a second on this machine, or the pilot stops with a message.
+  `demo-pilot --offline` renders frame by frame instead: smooth on any machine, slower than real time.
+- **Offline render limits.** `--offline` is for recorded demos only: it is silent (`--with-audio` is refused), opens no
+  window, panel or sound capture, refuses to run while a live Stage plays in the same state folder, and does not run
+  in Lean Mode.
+- **Lean Mode has no recording.** `--lean on` turns local recording off (also MIDI, the co-pilot's local model,
+  senses, cameras, microphones and extra outputs), so `demo-pilot --lean on` and `--record-seconds` in Lean Mode are
+  refused. Record demos on a normal machine. `.\entheoloom lean status` shows what Lean allows for your library.
+- **A Lean target device** (a weak tablet or laptop): install as above, then copy a Lean pack to it
+  (`entheoloom lean-pack --out DIR`, checked with `entheoloom lean-pack verify DIR` and `entheoloom lean check --pack
+  DIR`) and start `entheoloom --headless --lean on --library DIR\library`. Pair a phone from the QR code Stage prints
+  (`--qr-overlay` shows it on the projector). See [docs/LEAN_MODE.md](docs/LEAN_MODE.md) and
+  [docs/LEAN_PHONE.md](docs/LEAN_PHONE.md).
+- **Control from a terminal or over SSH.** `entheoloom ctl` drives a running Stage on the same computer with the same
+  rules as AI agents over MCP. See [Control Stage from a terminal or over SSH](docs/AGENTS.md#control-stage-from-a-terminal-or-over-ssh).
+
 Run the tests (the browser tests need Chrome, Edge or Playwright's Chromium, and are skipped without one; the full
 run takes about 20 minutes):
 
@@ -333,11 +361,17 @@ run takes about 20 minutes):
 | `entheoloom status` | Say whether the live program is running. |
 | `entheoloom stop` | Close the running program cleanly. It writes the automatic backup; press Save first to keep the show under its name. `--force` ends it at once. |
 | `entheoloom mcp` | Let AI agents see and play Stage over MCP. See [docs/AGENTS.md](docs/AGENTS.md). |
+| `entheoloom ctl ACTION` | Control the running Stage from a terminal on the same computer (or over SSH): every MCP tool as a command (`ctl list`, `ctl help cue`, `ctl state`, `ctl watch`, `ctl cue --column 2`). PREVIEW and NEXT only unless `--allow-live`, `--allow-safety`, `--allow-camera`, `--allow-mapping`. `--json` for scripts. See [docs/AGENTS.md](docs/AGENTS.md#control-stage-from-a-terminal-or-over-ssh). |
+| `entheoloom recordings` | List the recorder's files in the state folder, newest first, with size and length (`--last N`, `--json`). |
+| `entheoloom lean status` / `lean check` | Read-only: the Lean preset's budgets, which features are on, degraded or off, and each clip and 3D model's verdict (live-ok, baked-only, unavailable, with the reason) for the library or a pack (`--pack DIR`, `--preset NAME`, `--json`). `check` exits 1 when something needs baking. |
+| `entheoloom lean-pack verify DIR` | Check a Lean pack's manifest and SHA-256 checksums (the same as `bake verify-pack DIR`). |
+| `entheoloom model --list` / `--pick NAME` / `--use NAME` | The documented local models with size, licence and bench verdict; fetch one (for example the small `LFM2-700M`); make it the co-pilot's and demo-pilot's model. |
+| `entheoloom report-card FILE` | Check a recording: repeated and black frames, and with a pick log the required clips and how visible each was. |
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
 | `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
-| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. `--full` keeps a whole video as one long clip (`--max-seconds`, `--then hold\|next`, `--seam auto\|none`); `--whole auto` keeps a source whose ends already meet as one loop. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom bake ...` | Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips (`model`, `fly`, `morph`, `chapter`, `decimate`, `status`, `verify-pack`). |
 | `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. |
@@ -346,6 +380,7 @@ run takes about 20 minutes):
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
+| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -353,10 +388,35 @@ run takes about 20 minutes):
 | `entheoloom drums`, `entheoloom soundcheck` | Train and score the drum detector; measure what the sound analysis hears. |
 | `entheoloom version` | Print the version and where it is installed. |
 
-`doctor`, `devices`, `library`, `looks` and `status` take `--json` for scripts. Loop commands use the `library`
+`entheoloom demo-pilot --offline` renders the same demo frame by frame instead of recording a live Stage (`--fps`,
+`--size`); `--no-constrained` and `--vision` work there too. `entheoloom model-bench --model NAME` measures one model.
+
+`doctor`, `devices`, `library`, `looks`, `status`, `recordings`, `lean`, `ctl` and `model --list` take `--json` for
+scripts. `entheoloom help COMMAND` ends with every option the command accepts, read from the program itself. Loop commands use the `library`
 folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
 runs per state folder: a second `entheoloom` says so and stops. When something does not work,
 [Troubleshooting](docs/TROUBLESHOOTING.md) starts from `doctor` and `devices`.
+
+### Where to find it: CLI or panel
+
+Set-up, checks and offline work have commands; the live show is played from the panel (or the phone panel), and
+every live control is also reachable from a terminal through `entheoloom ctl`, with the same rules as for AI agents.
+
+| What | Command line | Panel |
+|---|---|---|
+| Start, stop, status of the show | `entheoloom`, `stop`, `status` | - |
+| Cue, GO, set controls, effects, clips into cells | `entheoloom ctl cue/go/set/command` (GO and live edits need `--allow-live`) | yes |
+| BLACKOUT and FREEZE | `entheoloom ctl safety` (needs `--allow-safety`); keys B and F | yes |
+| Full show, themed show, flying by hand, morph anchors | `entheoloom ctl showpilot/theme/fly/anchors` | yes |
+| The scene, live | `entheoloom ctl state`, `ctl watch`, `ctl look` | yes |
+| Flash limiter | `entheoloom --flash-limit on` for one run; off unless switched on | Setup sheet switch |
+| Session log | `entheoloom --session-log on/off`, `--session-thumbs`; files in `<state>/sessions/` | Setup sheet |
+| Recordings | `entheoloom recordings`; `report-card FILE` | REC and its list |
+| Lean Mode | `--lean`, `--lean-preset`, `--fps-cap`; `entheoloom lean status/check`; `bake`, `lean-pack` | the Lean capability view |
+| Phone pairing | `--host 0.0.0.0` or `--headless`, `--qr-overlay`, `--no-qr` | the pairing QR and its key rotation |
+| The co-pilot's local model | `entheoloom model --list/--pick/--use`, `--local-model NAME` | CO-PILOT > From: Local model |
+| Anchors agent | `entheoloom --anchor-agent on` | Place anchors with an agent |
+| Starter loops, library | `entheoloom starter`, `library`, `import`, `make` | library: Starter, Import, Rescan |
 
 ### Unattended demo pilot
 
@@ -384,9 +444,20 @@ What it does about a small model's weak habits:
   output is looked at until it is not black; if it stays black nothing is recorded. The finished file fails with more
   than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured. The numbers
   are printed.
+- **A report card.** The run ends with `entheoloom report-card demo.mp4`, which can also be run by itself on any
+  recording: repeated frames and the longest freeze, black frames and the longest black run (leading black up to
+  `--lead-in` seconds, default 3, is left out), and with the pick log the required clips played and a visibility score
+  for each (its frames' colours against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the
+  limits are constants at the top of `stage/quality.py`.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
+
+**Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
+background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
+BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It
+never changes the show, and the operator's own FREEZE or BLACKOUT is not a warning. Lean Mode does not start it; the
+`output_check` setting or `--output-check off` switches it off.
 
 ## How it is built
 

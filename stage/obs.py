@@ -25,6 +25,7 @@ video file while a recording runs. `kind` says what the rest is:
     autopilot              a launch the clip autopilot scheduled, with its rule
     rec                    a recording started or stopped (file name, and the session time of the video's first frame)
     thumb                  a small picture of the output was saved (off unless asked for)
+    output_check           the background output watch (stage.quality) saw frozen or black output, or saw it move again
     logging                the log was switched on or off, and by whom
     error                  an engine error that belongs to no command
 

@@ -133,6 +133,9 @@ class Engine(TimelineMixin, LooksMixin):
         self._ids = itertools.count(1)
         self._own_ids = set()                      # ids of queued commands that came from the assistant (under _lock)
         self._pilot_ids = set()                    # ids of queued commands that came from the Full show (under _lock)
+        self._auto_ids = set()                     # ids from automatic drivers (Full show, AI senders): play-to-end applies
+        self._after_end = []                       # automatic slot edits waiting for a protected clip's end:
+        #                                            (layer uid, play, cid, cmd, ts)
         self._stale_pilot = set()                  # ... of those, the ones queued for a show that has since been replaced
         self._agent_t = None                       # when the assistant or an agent last sent a command (the engine's clock)
         self._operator_cmds = 0                    # commands applied or rejected that did not come from the assistant
@@ -316,6 +319,8 @@ class Engine(TimelineMixin, LooksMixin):
                     self._own_ids.add(cid)
                 if source == "showpilot":
                     self._pilot_ids.add(cid)
+                if source == "showpilot" or source in AGENT_SOURCES:
+                    self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
 
     def _resolve_library_cmd(self, c):
@@ -777,6 +782,14 @@ class Engine(TimelineMixin, LooksMixin):
         fn = getattr(self, "monitor_jpeg_at", None)
         return fn("output") if callable(fn) else None
 
+    def _output_check(self):
+        """The background output watch (stage.quality.OutputWatch, set by the app) for the panel, or None."""
+        w = getattr(self, "output_watch", None)
+        try:
+            return w.status() if w is not None else None
+        except Exception:
+            return None
+
     def obs_status(self):
         """Any thread: the session log as the panel shows it ({available: false, on: false} without one)."""
         ob = self.obs
@@ -901,6 +914,8 @@ class Engine(TimelineMixin, LooksMixin):
                 who = self._who.pop(cid, None) if self._who else None
                 ai = cid in self._ai_ids
                 self._ai_ids.discard(cid)
+                auto = cid in self._auto_ids
+                self._auto_ids.discard(cid)
                 sent = self._sent.pop(cid, None) if self._sent else None
             failed = None
             name = cmd.get("cmd") if isinstance(cmd, dict) else None
@@ -917,10 +932,11 @@ class Engine(TimelineMixin, LooksMixin):
             try:
                 if ai and self._hf_held and self._hand_has(cmd):
                     raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
-                if pilot:
-                    self._pilot_dispatch(cid, cmd, ts, name)
+                held = self._held_slot_edit(cmd) if auto else None
+                if held is not None:                     # it would remove a protected clip that plays: after its end
+                    self._after_end.append(held + (cid, cmd, ts))
                 else:
-                    self._dispatch(cid, cmd, ts)
+                    self._auto_dispatch(auto, pilot, cid, cmd, ts, name)
             except Exception as ex:                      # ValueError from the model or transport, or anything else
                 label = cmd.get("_as") if isinstance(cmd, dict) and isinstance(cmd.get("_as"), str) else name
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
@@ -935,6 +951,7 @@ class Engine(TimelineMixin, LooksMixin):
                         self._obs_cp_by = who
                     self._guard("obs", self._obs_copilot, ob, who)
             self._guard("frame", self._sync_rev, name != "set")   # a plain value change is not a structural one
+        self._guard("frame", self._release_after_end, dt)
         ticked = False
         try:
             st = self.clock.update(dt)
@@ -978,6 +995,7 @@ class Engine(TimelineMixin, LooksMixin):
             if self._plan is None:
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
+            self._guard("protect", self._protect_frame)
             self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
@@ -1821,6 +1839,64 @@ class Engine(TimelineMixin, LooksMixin):
             sp.keep = frozenset()                # a theme show: a model is held for its chapter, and the next chapter's model
             #                                      re-forms out of it (a hand that flies still keeps its layer: _flight_frame)
 
+    # ---- play to the end (LONG_CLIPS_DESIGN.md)
+    def _auto_dispatch(self, auto, pilot, cid, cmd, ts, name):
+        """Apply one command; an automatic driver's is applied with the transport's `auto` set, so its launches on a
+        protected clip or the stable layer wait for that clip's end (stage.transport)."""
+        tp = self.transport
+        was = tp.auto
+        tp.auto = bool(auto)
+        try:
+            if pilot:
+                self._pilot_dispatch(cid, cmd, ts, name)
+            else:
+                self._dispatch(cid, cmd, ts)
+        finally:
+            tp.auto = was
+
+    def _protect_frame(self):
+        """Every frame, before the Full show and the co-pilot run: the layers they must compose around (a protected
+        clip that has not ended, or a stable layer that plays), as `ShowPilot.protect`."""
+        prot = frozenset(self.transport.protected_layers())
+        self.showpilot.protect = prot
+        self.copilot.brain.protect = prot
+
+    def _held_slot_edit(self, c):
+        """(layer uid, play) when an automatic slot_set / slot_clear would remove the slot a protected clip (or the
+        stable layer's clip) is playing from, else None."""
+        if not isinstance(c, dict) or c.get("cmd") not in ("slot_set", "slot_clear"):
+            return None
+        try:
+            deck, layer, col = int(c.get("deck")), int(c.get("layer")), int(c.get("column"))
+            slot = self.comp.decks[deck].slots.get((layer, col))
+            uid = self.comp.layers[layer].uid
+        except (TypeError, ValueError, IndexError):
+            return None
+        play = self.transport._hold_for(uid) if slot is not None else None
+        if play is None or play.uid != slot.uid:
+            return None
+        return (uid, play)
+
+    def _release_after_end(self, dt):
+        """Every frame: apply the waiting automatic slot edits whose clip has ended (or ends within this frame)."""
+        if not self._after_end:
+            return
+        tp = self.transport
+        frame_beats = max(float(dt) if isinstance(dt, (int, float)) else 0.0, 0.0) * tp.bpm / 60.0 + 1e-6
+        keep = []
+        for uid, play, cid, cmd, ts in self._after_end:
+            if tp._hold_for(uid) is play:
+                index = tp._index_of().get(uid)
+                slot = tp._slot(play, index) if index is not None else None
+                if slot is not None and tp._remaining(play, slot) > frame_beats:
+                    keep.append((uid, play, cid, cmd, ts))
+                    continue
+            try:
+                self._auto_dispatch(True, False, cid, cmd, ts, cmd.get("cmd"))
+            except Exception as ex:
+                self._err(cid, cmd.get("cmd", "?"), ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}")
+        self._after_end = keep
+
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
         never make it dirty or start an autosave), and nothing it does is a hand on the timeline (see _tl_after_set)."""
@@ -1921,7 +1997,8 @@ class Engine(TimelineMixin, LooksMixin):
         for l in comp.layers:
             top, opens = _opacity_reach(l.bank)
             hidden = bool(l.bypass or (any_solo and not l.solo) or side_gain.get(l.side, 1.0) <= _sf.DARK)
-            layers.append(dict(uid=l.uid, fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)), opacity=float(l.bank.base("opacity")),
+            layers.append(dict(uid=l.uid, fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)),
+                               stable=bool(getattr(l, "stable", False)), opacity=float(l.bank.base("opacity")),
                                opacity_max=top, opens_with=opens, hidden=hidden,       # uid / key: the pilot's memory follows the control
                                effects=[dict(key=id(e), kind=e.type, enabled=bool(e.enabled), mix=float(e.bank.base("mix"))) for e in l.effects]))
         cells = []
@@ -2079,6 +2156,8 @@ class Engine(TimelineMixin, LooksMixin):
         picker.log = self._local_log
         if picker.still is None:
             picker.still = self._local_still
+        if getattr(picker, "clip_folder", "") is None:
+            picker.clip_folder = self._local_clip_folder
         self.copilot_local = picker.ask
         if hasattr(picker, "pick_one"):
             self.theme_desk.chooser = picker.pick_one    # a theme's storyboard may ask it too: one pick from a short list at a time
@@ -2118,6 +2197,15 @@ class Engine(TimelineMixin, LooksMixin):
             return None
         return got[0]
 
+    def _local_clip_folder(self, clip_id):
+        """The folder of a library clip (where its thumbnail and description live), or None. On the model's thread."""
+        try:
+            rec = self._get_library().get(clip_id)
+            thumb = getattr(rec, "thumbnail", None) if rec is not None else None
+            return Path(thumb).parent if thumb else None
+        except Exception:
+            return None
+
     def _local_status(self):
         cp, p = self.copilot, self.local_model
         if p is None or not cp.on or cp.source != "local":
@@ -2140,6 +2228,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._local_at = t
         on = bool(cp.on and cp.source == "local")
         p.look = bool(on and cp.look)
+        p.describe = bool(on and getattr(cp, "describe", False))
         if on and not self._local_probed:
             p.probe()                                            # so the panel says at once when the model is missing
         self._local_probed = on
@@ -2752,6 +2841,7 @@ class Engine(TimelineMixin, LooksMixin):
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
+            output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
             anchors=self.anchor_desk.status(),
