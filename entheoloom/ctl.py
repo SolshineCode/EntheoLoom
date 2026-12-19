@@ -153,9 +153,10 @@ def actions(hub=None):
         name = RENAME.get(tool, tool[len("stage_"):].replace("_", "-"))
         doc = " ".join((inspect.getdoc(fn) or "").split())
         params = tuple(_param(n, p) for n, p in inspect.signature(fn).parameters.items() if n not in ("stage", "ctx"))
-        first = doc.split(". ")[0].split(": ")[0].rstrip(".")
-        first = first if len(first) <= 90 else first[:87].rsplit(" ", 1)[0] + " ..."
-        out[name] = Action(name, tool, first + ".", doc, params, fn)
+        first = doc.split(". ")[0].rstrip(".") + "."
+        if len(first) > 90:
+            first = first[:86].rsplit(" ", 1)[0].rstrip(",;:") + " ..."
+        out[name] = Action(name, tool, first, doc, params, fn)
     if hub is None:
         _ACTIONS = out
     return out

@@ -478,3 +478,42 @@ thumbnail of what is on screen. With a music player MCP: when the next track sta
 a camera MCP: read the room (how many people, how much movement) and let that steer the energy of what you cue.
 
 Lights and visuals stay one instrument this way, and the human still holds GO and the safety controls on both.
+
+## Control Stage from a terminal or over SSH
+
+`entheoloom ctl` gives a coding agent (or a person, or a script) every MCP tool as a terminal command, on the computer
+Stage runs on. It calls the MCP server's own tools through the same code, so the arguments, the checks and the
+refusals are the ones described above, and it is logged in the session log as an agent ("entheoloom ctl"). It needs
+no MCP SDK and no MCP client.
+
+- **Where it reaches.** Only the Stage on this computer (`127.0.0.1`), found from the run note `entheoloom play` leaves
+  in the state folder (`--state FOLDER` for another, `--stage http://127.0.0.1:PORT` for a port). It opens no listener
+  and never connects to another machine. From elsewhere, use SSH: `ssh stage-pc entheoloom ctl state`.
+- **The token.** `entheoloom play` writes the panel token to `entheoloom.token` in the state folder while the show runs
+  (and again when the phone key is rotated) and removes it at the end. `--token TOKEN` or `ENTHEOLOOM_TOKEN` override
+  it. Anyone who can read the state folder can therefore drive the show, as anyone who can read the panel address can.
+- **Rights, with the same names as `entheoloom mcp`.** By default PREVIEW and NEXT only. `--allow-live` lets it press
+  GO and edit LIVE, `--allow-safety` blackout and freeze, `--allow-camera` camera sources, `--allow-mapping` object
+  calibration. A model a human is flying by hand keeps the same refusals as for any agent. A person at the panel can
+  always override what ctl did. The flash limiter follows the performer's setting: ctl does not change it.
+- **Machine-friendly.** Quiet by default (the tool's answer only), `--json` for one JSON object per command
+  (`{"ok": true, "action": ..., "result": ...}`, or `ok: false` with `exit` and `error`). Exit codes: 0 ok, 1 failed,
+  2 refused, 3 Stage not running or unreachable, 4 bad arguments (checked before anything is sent).
+
+```
+entheoloom ctl list                                   # every action, one line each
+entheoloom ctl help cue                               # its arguments, types and choices
+entheoloom ctl state                                  # the scene as JSON (what stage_state returns)
+entheoloom ctl watch --every 2                        # a status line every 2 seconds (--json: JSON lines)
+entheoloom ctl library-search --text tunnel --limit 5
+entheoloom ctl cue --column 2                         # into the PREVIEW
+entheoloom ctl set --path layer/0/opacity --value 0.5 # NEXT; --target live needs --allow-live
+entheoloom ctl command --commands '[{"cmd": "fx_add", "target": "layer/0", "type": "kaleidoscope"}]'
+entheoloom ctl go --unit bar --allow-live             # GO, only with the grant
+entheoloom ctl safety --action blackout_on --allow-safety
+entheoloom ctl controls --section commands --filter kaleidoscope
+```
+
+A coding agent's loop: `ctl state --json` to read the room, `ctl controls` for the paths and commands, then `ctl cue`
+and `ctl set` into PREVIEW and NEXT, and leave GO to the human unless the run was started with `--allow-live`.
+

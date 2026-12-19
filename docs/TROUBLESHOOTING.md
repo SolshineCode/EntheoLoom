@@ -155,6 +155,12 @@ It is optional. Without it the co-pilot uses its own ideas and everything else w
   yourself, or choose Claude Code or Antigravity as the tool for those.
 - **I want another model.** `.\entheoloom model --model NAME`, then start with `.\entheoloom --local-model NAME`. Only
   the default has been measured here.
+- **Which models are measured, and is there a smaller one?** `.\entheoloom model --list` shows the candidates the
+  pilot benchmark measured, with download size, licence and verdict. For a weak tablet the small **LFM2-700M**
+  (0.47 GB) is the recommended candidate, to be confirmed on the tablet: `.\entheoloom model --pick LFM2-700M` shows its
+  size and licence and fetches it, and `.\entheoloom model --use LFM2-700M` makes the co-pilot and `demo-pilot` ask it
+  from the next start (`--use default` goes back; `--local-model NAME` still wins for one run). The default is
+  unchanged. To measure on your own machine: `.\entheoloom model-bench --model NAME`.
 - **To remove it:** `ollama rm hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`.
 - **The Assistant with the tool "Local model" answers "Holding" and does nothing, or changes the wrong thing.** That
   happens for about one request in three with a model this small. Say it with the words the panel uses ("the 3D
@@ -226,3 +232,39 @@ line when the frame time stays above 20 ms for a few seconds.
   choose the best performance power mode. Nothing in the show needs changing.
 - **Recording costs time too.** Stop a recording, or pick a lower quality in its settings, if frames drop while
   recording.
+
+## Recordings and the demo pilot
+
+- **`demo-pilot` says Ollama is not answering, or the model is not here.** It needs Ollama running and the model
+  (`.\entheoloom model`, or the one `--model NAME` or `model --use` names). Nothing is recorded without it.
+- **"Stage only reaches N fps here (needs 30)".** The take would stutter, so the pilot stops before recording. Close
+  other programs, plug the laptop in, check the right graphics card is in use. Stage is already started with
+  `--no-vsync`, so a window behind others is not the cause. Or render it offline: `--offline` is smooth on any
+  machine, only slower than real time.
+- **`--offline` refuses to start.** It never runs beside a live show (stop it first: `.\entheoloom stop`), never in Lean
+  Mode, and is always silent, so `--with-audio` and live output options are refused. Nothing was started.
+- **`--lean on` is refused, or a Lean machine has no REC button.** Lean Mode switches recording off. Record on a normal
+  machine.
+- **The report card fails a take.** `.\entheoloom report-card FILE` says which check failed (repeated or black frames,
+  a required clip that did not play or was hidden). Where the takes are: `.\entheoloom recordings`.
+
+## Lean Mode: what is off, and why a clip will not play
+
+- **What does Lean switch off on this library?** `.\entheoloom lean status` lists the preset's budgets, every feature
+  ON, DEGRADED or OFF with the reason (recording, MIDI, the local model, senses, cameras and microphones are off in
+  `venue11`), and each clip and 3D model as live-ok, baked-only or unavailable. It reads only: no setting changes.
+- **Before you travel with a pack.** `.\entheoloom lean check --pack DIR` verifies the pack's checksums and gates its
+  clips; it exits 1 and names what needs baking (`entheoloom bake ...`) or re-importing at 480p.
+
+## Controlling Stage from a terminal (`entheoloom ctl`)
+
+- **Exit 3, "not running".** No live Stage is noted in the state folder. Start it with `entheoloom` (or pass `--state
+  FOLDER` if it was started with its own).
+- **Exit 4, "No panel token".** `entheoloom play` leaves the token in the state folder for ctl; a Stage started with
+  `python -m stage` does not. Pass `--token TOKEN` (the `k=` part of the panel address) or set `ENTHEOLOOM_TOKEN`.
+  After the phone key is rotated, the new token is written there too.
+- **Exit 2, refused.** As for AI agents over MCP, ctl may only touch PREVIEW and NEXT unless you add `--allow-live`
+  (GO, live edits), `--allow-safety` (blackout and freeze), `--allow-camera` or `--allow-mapping`. A model a human is
+  flying by hand is left alone; a person at the panel can still do anything.
+- **"ctl only reaches a Stage on this computer".** It never connects to another machine and opens no listener. Run it
+  on the Stage machine, for example `ssh stage-pc entheoloom ctl state`.
