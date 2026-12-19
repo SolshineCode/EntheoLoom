@@ -9,8 +9,13 @@ trust it with the outcome. What it does instead:
             remain to show them all, the pilot picks itself and logs it as forced. The run reports what did not play.
   focus     a required ("hero") clip is shown with the other layers dimmed (default 0.25, 0 clears them), so a layer
             of mandala cannot bury it.
-  answers   a number, a number in a sentence or the option's own text are all read; an invalid answer is asked once
-            more, strictly, then the tick is skipped and logged.
+  answers   constrained (the default): the options are clip NAMES and the model answers through Ollama's structured
+            output, a JSON schema whose answer is an enum of exactly this menu's names, so it cannot answer anything
+            else; an answer outside them is rejected. An Ollama too old for a schema is asked in plain text, and then
+            (as with --no-constrained, a numbered list) a number, a number in a sentence or the option's own text are
+            all read. An invalid answer is asked once more, strictly, then the tick is skipped and logged.
+  vision    opt-in (--vision): each clip gets a few words from its thumbnail, made once by the local vision model and
+            cached beside the clip (stage.clipdesc); the menu then reads "name: description". No picture on a tick.
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
@@ -81,6 +86,16 @@ def prompt_for(scene, menu, strict=False):
             "Answer with only the number.")
 
 
+def prompt_named(scene, menu, strict=False, descriptions=None):
+    """The menu by name (the constrained path): one "- name" line per option, "- name: description" with vision."""
+    d = descriptions or {}
+    lines = "\n".join(f"- {o.label}: {d[o.clip]}" if o.kind == "play" and d.get(o.clip) else f"- {o.label}" for o in menu)
+    if strict:
+        return f"{scene_text(scene)}\nOptions:\n{lines}\nReply with the exact name of one option and nothing else."
+    return (f"You choose the next clip for a live visuals show. {scene_text(scene)}\nOptions:\n{lines}\n"
+            "Answer with the name of one option.")
+
+
 def parse_answer(raw, menu):
     """The 1-based place of the option the answer means, or None. Order: a bare number, an option's own text (when
     exactly one is named), then the first number in the text."""
@@ -135,7 +150,8 @@ class Pilot:
     /api/live, optional: with it a launch counts as played only when the clip is seen playing)."""
 
     def __init__(self, required, extras, ask, post, live=None, layers=2, rng=None, log=print, sleep=time.sleep,
-                 settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None):
+                 settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None,
+                 constrained=True, descriptions=None):
         self.required = list(required)
         self.library = self.required + [c for c in extras if c not in self.required]
         if len(self.library) > layers * 8:
@@ -145,6 +161,7 @@ class Pilot:
         self.focus_opacity, self.force_after = focus_opacity, force_after
         self.slot = {c: (i % self.layers, i // self.layers) for i, c in enumerate(self.library)}    # clip -> (layer, column)
         self.ids = ids or {}
+        self.constrained, self.descriptions = bool(constrained), dict(descriptions or {})
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
 
     def log(self, rec):
@@ -173,18 +190,33 @@ class Pilot:
         return False
 
     def _answer(self, menu):
-        """(pick or None, raw answers, error text). One retry with the strict prompt on an invalid answer."""
-        raws = []
+        """(pick or None, raw answers, error text, held to the menu by a schema or not). One retry with the strict
+        prompt on an invalid answer."""
+        raws, held = [], None
+        labels = [o.label for o in menu]
         for strict in (False, True):
             try:
-                raw = self.ask(prompt_for(self.scene, menu, strict), strict=strict)
+                if self.constrained:
+                    got = self.ask(prompt_named(self.scene, menu, strict, self.descriptions), strict=strict, choices=labels)
+                else:
+                    got = self.ask(prompt_for(self.scene, menu, strict), strict=strict)
             except Exception as ex:                                            # the model is not there: skip, say why
-                return None, raws, f"{type(ex).__name__}: {ex}"[:200]
+                return None, raws, f"{type(ex).__name__}: {ex}"[:200], held
+            if isinstance(got, dict):                                          # the schema path (stage.localmodel.pick)
+                held = bool(got.get("constrained"))
+                raw = str(got.get("raw", ""))
+                ans = got.get("answer")
+                if held:                                                       # exactly one of the names, or rejected
+                    pick = labels.index(ans) + 1 if isinstance(ans, str) and ans in labels else None
+                else:
+                    pick = parse_answer(raw, menu)
+            else:
+                raw, held = got, (False if self.constrained else None)
+                pick = parse_answer(raw, menu)
             raws.append(raw)
-            pick = parse_answer(raw, menu)
             if pick is not None:
-                return pick, raws, ""
-        return None, raws, ""
+                return pick, raws, "", held
+        return None, raws, "", held
 
     def warm(self):
         """One throwaway question before the recording, so the model's load (seconds) is not spent on the picture."""
@@ -200,20 +232,20 @@ class Pilot:
     def tick(self, number, ticks_left):
         todo = self.todo()
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
-        raws, err = [], ""
+        raws, err, held = [], "", None
         if forced:
             menu = build_menu(self._pool(), self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
             pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
         else:
             menu = build_menu(self._pool(), self.scene, todo, self.rng, allow_nothing=bool(self.scene))
-            pick, raws, err = self._answer(menu)
+            pick, raws, err, held = self._answer(menu)
         live = {}
         try:
             live = self.live() if self.live else {}
         except Exception:
             pass
         rec = dict(tick=number, scene=scene_text(self.scene), menu=[o.label for o in menu], raw=raws, pick=pick,
-                   forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses)
+                   forced=forced, skipped=pick is None, error=err, fps=_fps_of(live), misses=self.misses, constrained=held)
         confirmed = None
         if pick is None:
             self.skipped += 1
@@ -266,7 +298,10 @@ class OllamaAsk:
         self.client = lm.Ollama(model, url)
         self.plan = lm.plan(os.cpu_count(), lm.ram_free_gb(), lm.on_battery())
 
-    def __call__(self, prompt, strict=False):
+    def __call__(self, prompt, strict=False, choices=None):
+        """Plain text, or with `choices` (names) the schema-held answer: {answer, raw, constrained}."""
+        if choices is not None:
+            return self.client.pick(prompt, choices, self.plan, temperature=0.0 if strict else 0.2)
         return self.client.complete(prompt, self.plan, temperature=0.0 if strict else 0.2)
 
 
@@ -392,6 +427,12 @@ def parse_args(argv):
     ap.add_argument("--force-after", type=int, default=FORCE_AFTER, help="ticks before the pilot picks a missing clip itself")
     ap.add_argument("--seed", type=int, default=None, help="seed for the shuffled menus (default: from the clock)")
     ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
+    ap.add_argument("--no-constrained", dest="constrained", action="store_false", default=True,
+                    help="ask with a numbered list and read the answer as text (default: names, held by a JSON schema)")
+    ap.add_argument("--vision", action="store_true", default=False,
+                    help="describe each clip once from its thumbnail with the local vision model (cached beside the "
+                         "clip) and show the descriptions on the menu (default off)")
+    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the co-pilot's)")
     return ap.parse_args(argv)
 
 
@@ -511,9 +552,14 @@ def run_demo(o):
             if r.get("tick"):
                 print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
                       f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
+        descs = {}
+        if o.vision:
+            descs = clip_descriptions(library, names, o.vision_model or lm.DEFAULT_MODEL, asker.plan)
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
                       rng=random.Random(o.seed if o.seed is not None else time.time_ns()), log=log,
-                      focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids)
+                      focus_opacity=o.focus_opacity, force_after=o.force_after, ids=ids,
+                      constrained=o.constrained, descriptions=descs)
         if not pilot.setup():
             _err("Stage did not accept the clips")
             return 1
@@ -569,6 +615,14 @@ def run_demo(o):
     for p in problems:
         _err("FAILED: " + p)
     return 1 if problems else 0
+
+
+def clip_descriptions(library, names, model, plan):
+    """{clip: description} for --vision: cached ones are read; a missing one is made once from the thumbnail."""
+    from . import clipdesc
+    from . import localmodel as lm
+    vl = lm.Ollama(model)
+    return clipdesc.descriptions(library, names, lambda jpeg: vl.describe(jpeg, plan), model)
 
 
 def main(argv=None):

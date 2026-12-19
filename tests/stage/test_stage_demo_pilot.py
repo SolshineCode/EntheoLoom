@@ -106,6 +106,7 @@ class FakeModel:
 
 
 def make_pilot(model, tmp_path, required=REQ, extras=EXTRA, **kw):
+    kw.setdefault("constrained", False)                  # these test the numbered, plain-text path
     stage = FakeStage()
     lines = []
     p = dp.Pilot(required=required, extras=extras, ask=model, post=stage.post, live=stage.live, layers=2,
