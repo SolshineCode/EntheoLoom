@@ -273,3 +273,14 @@ def test_the_library_index_carries_kind_and_playback_into_the_slot(tmp_path):
         assert not plain.is_long and set(plain.slot_clip()) == {"id", "name", "beats", "frames", "fps"}
         s = md.ClipSlot(film.slot_clip())
         assert s.sync == "free" and s.play == "loop" and s.protected
+
+
+def test_the_panel_shows_length_time_left_play_mode_protection_and_the_stable_switch():
+    panel = Path(__file__).resolve().parents[2] / "stage" / "panel"
+    clip = (panel / "clip_opts.js").read_text(encoding="utf-8")
+    layer = (panel / "layer_opts.js").read_text(encoding="utf-8")
+    assert "once_next: 'Play once, then next'" in clip
+    assert "'Play to end'" in clip and "send({ protect:" in clip
+    assert "left_s" in clip and "Long clip, " in clip
+    assert "'Stable layer'" in layer and "set({ stable: v })" in layer
+    assert "once_next" in md.PLAYS
