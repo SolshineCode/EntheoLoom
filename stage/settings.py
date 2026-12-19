@@ -132,7 +132,7 @@ def _switch(name):
     return check
 
 
-CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
+CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"),
              outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
 
 
