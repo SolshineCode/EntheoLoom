@@ -379,7 +379,8 @@ def build_parser():
     ap.add_argument("--with-audio", dest="no_audio", action="store_false", help="record the sound capture too")
     ap.add_argument("--lean", choices=("off", "on"), default="off",
                     help="Lean Mode turns recording off, so only 'off' can record (default off)")
-    ap.add_argument("--model", default=None, help="the local model (default: the co-pilot's)")
+    ap.add_argument("--model", default=None, help="the local model (default: the co-pilot's, which `entheoloom model --use "
+                                                   "NAME` sets, else the default; see: entheoloom model --list)")
     ap.add_argument("--layers", type=int, default=2, help="layers the clips are spread over (default 2)")
     ap.add_argument("--focus-opacity", type=float, default=FOCUS_OPACITY,
                     help="opacity of the other layers while a required clip shows (0 clears them; default 0.25)")
@@ -391,7 +392,7 @@ def build_parser():
     ap.add_argument("--vision", action="store_true", default=False,
                     help="describe each clip once from its thumbnail with the local vision model (cached beside the "
                          "clip) and show the descriptions on the menu (default off)")
-    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the co-pilot's)")
+    ap.add_argument("--vision-model", default=None, help="the vision model for --vision (default: the default model, LFM3-VL-2B, which reads pictures)")
     ap.add_argument("--offline", action="store_true",
                     help="render offline instead of recording a live Stage: every frame on a fixed clock, perfectly "
                          "smooth on any machine, slower than real time (see stage/offline.py; never used live)")
@@ -400,6 +401,12 @@ def build_parser():
 
 def parse_args(argv):
     return build_parser().parse_args(argv)
+
+
+def pilot_model(o, state_dir=None):
+    """--model, else the co-pilot's model (the local_model setting of this project's state folder), else the default."""
+    from . import localmodel as lm
+    return o.model or lm.chosen_model(state_dir)
 
 
 def _err(text):
@@ -477,7 +484,7 @@ def run_demo(o):
         _err(f"{len(names)} clips do not fit {o.layers} layers of 8 columns: use fewer clips or --layers")
         return 2
     from . import localmodel as lm
-    model = o.model or lm.DEFAULT_MODEL
+    model = pilot_model(o)
     try:
         asker = OllamaAsk(model)
         if not asker.plan.allowed:

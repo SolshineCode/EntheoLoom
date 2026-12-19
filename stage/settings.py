@@ -14,6 +14,8 @@
     session_log    true | false | null        the session log (stage.obs); null = on. Only the human's switch sets it
     session_thumbs true | false | null        small pictures of the output in the session log; null = off
     output_check   true | false | null        the background frozen / black output warning (stage.quality); null = on
+    local_model    an Ollama model name | null   the model the co-pilot's "From: Local model" and the demo pilot ask when
+                                              none is named (`entheoloom model --use NAME`); null = the default
 
 Reading is tolerant: a missing file gives the defaults, an unreadable or odd file gives the defaults and is kept
 beside the original as `settings.json.bad` (so a bad hand edit is never lost), and one bad value drops only that key.
@@ -123,6 +125,17 @@ def _lean(v):
     return clean_setting(v)
 
 
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}\Z")
+
+
+def _model(v):
+    if v is None:
+        return None
+    if not isinstance(v, str) or not _MODEL.match(v) or "//" in v:
+        raise ValueError("local_model must be an Ollama model name (letters, digits and . _ / : -) or null")
+    return v
+
+
 def _switch(name):
     def check(v):
         if v is None:
@@ -134,7 +147,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, local_model=_model)
 
 
 class Settings:

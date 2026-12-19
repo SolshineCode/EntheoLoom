@@ -139,12 +139,13 @@ def library_ids(library):
 
 
 def drive_pilot(engine, library, render, clock, ask, required, extras, seconds, rng, log, layers=2,
-                focus_opacity=dp.FOCUS_OPACITY, force_after=dp.FORCE_AFTER, settle=1.0, preroll=PREROLL):
+                focus_opacity=dp.FOCUS_OPACITY, force_after=dp.FORCE_AFTER, settle=1.0, preroll=PREROLL, constrained=True,
+                descriptions=None):
     """The demo pilot on an offline render: put the clips in place, pre-roll, warm the model, then record while the
     pilot ticks on frame time. Returns the pilot's Report."""
     pilot = dp.Pilot(required, extras, ask, engine_post(engine), live=engine.live, layers=layers, rng=rng, log=log,
                      sleep=render.advance, settle=settle, focus_opacity=focus_opacity, force_after=force_after,
-                     clock=clock, ids=library_ids(library))
+                     clock=clock, ids=library_ids(library), constrained=constrained, descriptions=dict(descriptions or {}))
     missing = [c for c in pilot.library if c not in pilot.ids]
     if missing:
         raise OfflineError("the library does not list: " + ", ".join(missing))
@@ -401,7 +402,7 @@ def _run(o, deps):
     asker = deps.get("asker")
     if asker is None:
         from . import localmodel as lm
-        asker, why = _check_model(o.model or lm.DEFAULT_MODEL)
+        asker, why = _check_model(dp.pilot_model(o))
         if asker is None:
             _err(why)
             return 2
@@ -440,9 +441,16 @@ def _run(o, deps):
         sink = (deps.get("sink") or FfmpegSink)(ffmpeg, part, size, clock.fps)
         render = OfflineRender(engine, renderer, sink, clock, recording=False, limit=int(round(o.seconds * clock.fps)))
         import random
+        descs = {}
+        if o.vision:                                   # as the real-time path: described once from the thumbnails
+            from . import localmodel as lm
+            describe = deps.get("descriptions") or (lambda: dp.clip_descriptions(
+                library_root, names, o.vision_model or lm.DEFAULT_MODEL, getattr(asker, "plan", None)))
+            descs = describe()
+            print(f"Clip descriptions: {len(descs)} of {len(names)}")
         report = drive_pilot(engine, library, render, clock, asker, o.clips, o.extra_clips, o.seconds,
                              random.Random(seed), log, layers=o.layers, focus_opacity=o.focus_opacity,
-                             force_after=o.force_after)
+                             force_after=o.force_after, constrained=o.constrained, descriptions=descs)
         lines.close()
         sink.close()
         sink = None

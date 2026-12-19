@@ -37,15 +37,76 @@ class Env(NamedTuple):
     say: Callable = print
 
 
-def setup(env=None, model=lm.DEFAULT_MODEL, check=False, force=False):
-    """0 when the model is on this computer at the end (or, with `check`, already is), else 1 with a plain message."""
+# What the local model benchmark said about each candidate (docs/research/model_bench, laptop run of 2026-12-18; the
+# tablet run is still to come). Keyed by the Ollama name in stage.model_bench.MODEL_NOTES.
+VERDICTS = {
+    "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M": "the default: 100% valid constrained, slight first-option lean (1.5x)",
+    "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M": "100% valid constrained; free text often empty",
+    "hf.co/LiquidAI/LFM2.5-2.6B-GGUF:Q4_K_M": "not recommended: picks option 1 70% of the time constrained",
+    "hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M": "Lean runner-up: 100% valid in both modes, no first-option lean",
+    "hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M": "recommended Lean candidate (constrained answers), to confirm on the tablet",
+    "hf.co/LiquidAI/LFM2.5-350M-GGUF:Q4_K_M": "fastest, but leans on one list position",
+    "gemma3:270m": "fast, but leans on one list position",
+    "qwen3.5:0.8b": "100% valid constrained; leans on option 1 in free text (2.2x)",
+}
+
+
+def short_name(model):
+    """`hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M` -> `LFM2-700M`; other names stay as they are."""
+    if model.startswith("hf.co/") and "/" in model[6:]:
+        base = model.rsplit("/", 1)[1].split(":", 1)[0]
+        return base[:-5] if base.endswith("-GGUF") else base
+    return model
+
+
+def candidates():
+    """The documented candidates, default first: [{short, model, size_gb, licence, page, verdict, default}]."""
+    from stage import model_bench as mb
+    out = []
+    for model, note in mb.MODEL_NOTES.items():
+        out.append(dict(short=short_name(model), model=model, size_gb=note["size_gb"], licence=note["licence"],
+                        page=note["page"], verdict=VERDICTS.get(model, "not measured"), default=model == lm.DEFAULT_MODEL))
+    return out
+
+
+def resolve(name):
+    """The candidate named by its short or full name (any case), or None."""
+    want = str(name or "").strip().lower()
+    for r in candidates():
+        if want in (r["short"].lower(), r["model"].lower()):
+            return r
+    return None
+
+
+def list_candidates(say=print, as_json=False):
+    rows = candidates()
+    if as_json:
+        import json
+        say(json.dumps(dict(models=rows), indent=2))
+        return 0
+    say("Local models for the co-pilot and the demo pilot (sizes are the download; verdicts from entheoloom model-bench)")
+    width = max(len(r["short"]) for r in rows)
+    for r in rows:
+        mark = " (default)" if r["default"] else ""
+        say(f"  {r['short']:<{width}}  {r['size_gb']:>4} GB  {r['licence']:<22}  {r['verdict']}{mark}")
+    say("")
+    say("Fetch one:   entheoloom model --pick LFM2-700M      (shows its size and licence first)")
+    say("Use it:      entheoloom model --use LFM2-700M       (the co-pilot and demo-pilot then ask it; --use default undoes)")
+    say("Full names, sources and the measurements: docs/research/model_bench/README.md")
+    return 0
+
+
+def setup(env=None, model=lm.DEFAULT_MODEL, check=False, force=False, info=None):
+    """0 when the model is on this computer at the end (or, with `check`, already is), else 1 with a plain message.
+    `info`: a candidate from `candidates()`, whose size, licence and page are said before anything is fetched."""
     env = env or Env()
     say = env.say
     if not isinstance(model, str) or not NAME.match(model) or "//" in model:
         say("That does not look like a model name. Examples: " + lm.DEFAULT_MODEL + "  or  qwen3:1.7b")
         return 1
     default = model == lm.DEFAULT_MODEL
-    info = lm.MODEL_INFO
+    if default:
+        info = lm.MODEL_INFO
     say("Local model for the co-pilot (optional: EntheoLoom works without it)")
     say(f"  Model:   {model}" + (f"  ({info['name']})" if default else ""))
     if default:
@@ -54,6 +115,11 @@ def setup(env=None, model=lm.DEFAULT_MODEL, check=False, force=False):
         say(f"  Licence: {info['licence']} ({info['licence_url']})")
         say(f"           In short: {info['condition']}.")
         say("           That is a summary, not the licence. Read the licence before you rely on it.")
+    elif info:
+        say(f"  Source:  Hugging Face / Ollama, {info['page']}")
+        say(f"  Size:    about {info['size_gb']} GB, downloaded once by Ollama into its own folder")
+        say(f"  Licence: {info['licence']}. Read the licence where the model is published before you rely on it.")
+        say(f"  Bench:   {info['verdict']}")
     else:
         say("  This is not the model EntheoLoom was tested with. It comes under its own licence: read it where the model is published.")
     exe = env.which("ollama")
@@ -82,7 +148,7 @@ def setup(env=None, model=lm.DEFAULT_MODEL, check=False, force=False):
         plan = lm.plan(env.logical(), env.ram_free(), env.on_battery())
     except Exception:
         plan = lm.plan(None, None, False)
-    need = info["size_gb"] if default else 2.0
+    need = lm.MODEL_INFO["size_gb"] if default else (info["size_gb"] if info else 2.0)
     try:
         free = env.disk_free() / 2 ** 30
     except Exception:
@@ -126,6 +192,7 @@ def setup(env=None, model=lm.DEFAULT_MODEL, check=False, force=False):
 
 
 def _how(say, model, default):
-    say("To use it: start EntheoLoom" + ("" if default else f" with  --local-model {model}") + ", open CO-PILOT and choose  From: Local model.")
+    say("To use it: start EntheoLoom" + ("" if default else f" with  --local-model {model}  (or once:  entheoloom model --use {short_name(model)})")
+        + ", open CO-PILOT and choose  From: Local model.")
     say("It only picks among the co-pilot's own ideas, which go to PREVIEW. It cannot press GO.")
     say("To remove it later:  ollama rm " + model)

@@ -92,7 +92,8 @@ def parse_args(argv=None):
                     help="named Lean Mode preset (venue11: 854x480@30fps, 224 MB cache; lean-generic; off)")
     ap.add_argument("--fps-cap", type=int, default=None, help="hard frame-rate cap (e.g. 24 or 30 in Lean Mode)")
     ap.add_argument("--local-model", default=None, metavar="NAME",
-                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the one `entheoloom model` fetches)")
+                    help="the Ollama model the co-pilot's \"From: Local model\" asks (default: the local_model setting, which "
+                         "`entheoloom model --use NAME` sets, else the one `entheoloom model` fetches)")
     ap.add_argument("--anchor-agent", choices=("on", "off"), default="off",
                     help="off (default): nobody places a 3D model's morph anchors unasked; a model without any morphs "
                          "in its own pose, and only the panel's Place anchors with an agent button uses the vision "
@@ -908,6 +909,7 @@ def run(args, backend):
     code = 0
     try:
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
+        apply_local_model_setting(args, early)
         try:
             backend.settings = early
         except AttributeError:
@@ -1450,6 +1452,15 @@ def _attach_anchor_agent(engine, args, warn):
             warn("anchor agent", "the claude command line was not found: no anchors are placed unasked")
     except Exception as ex:
         warn("anchor agent", ex)
+
+
+def apply_local_model_setting(args, settings):
+    """No --local-model given: the `local_model` setting (`entheoloom model --use NAME`) names the co-pilot's model."""
+    if getattr(args, "local_model", None) is None:
+        try:
+            args.local_model = settings.get("local_model")
+        except Exception:
+            pass
 
 
 def _attach_local_model(engine, args, warn):
