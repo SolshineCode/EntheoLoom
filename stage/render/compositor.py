@@ -1306,6 +1306,7 @@ class Compositor:
         s = self._set
         mo = self._motion_of(d)
         f2, fb = self._blend_frames(d, f, ready, total)
+        f, f2, fb = self._stream_layers(h, f, f2, fb)
         s("draw", "frame", float(f))
         s("draw", "frame2", float(f2))
         s("draw", "fblend", fb)
@@ -1483,7 +1484,10 @@ class Compositor:
             fid = self._format_ids.get(fmt_name, 0) if isinstance(self._format_ids, dict) else 0
         has_alpha = fmt_name == "hap_alpha" or bool(getattr(h, "has_alpha", False))
         alpha = 0 if not has_alpha else 2 if getattr(h, "premultiplied", False) else 1
-        return dict(handle=h, frame=float(int(min(max(frame, 0.0), ready - 1, max(total - 1, 0)))), fmt=fid,
+        fi = int(min(max(frame, 0.0), ready - 1, max(total - 1, 0)))
+        if getattr(h, "streaming", False):
+            fi = h.layer_for(fi)
+        return dict(handle=h, frame=float(fi), fmt=fid,
                     alpha=alpha, shift=st.get("skin_shift", 0.0))
 
     @staticmethod
@@ -1546,6 +1550,17 @@ class Compositor:
             self._pass("blend_iris", dst, texs, tg.size)
         lay["i"] = 1 - li
         return 1
+
+    @staticmethod
+    def _stream_layers(h, f, f2, fb):
+        """A streamed long clip (stage.decode.cache, `layer_for`) keeps a ring of frames: the texture layers that hold
+        frame f (and its blend partner, left out when it is not in the ring). A whole clip: unchanged."""
+        lf = getattr(h, "layer_for", None)
+        if not callable(lf) or not getattr(h, "streaming", False):
+            return f, f2, fb
+        l1 = lf(f)
+        l2 = lf(f2, peek=True) if fb > 0.0 else None
+        return (l1, l1, 0.0) if l2 is None else (l1, l2, fb)
 
     def _blend_frames(self, d, f, ready, total):
         """(second frame, its weight) for frame blending: the draw's position * frames, wrapped at the loop end, falls

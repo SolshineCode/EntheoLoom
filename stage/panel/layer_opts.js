@@ -45,6 +45,7 @@ export function layerOptions(i) {
     const parts = [];
     if (x.ignore_column) parts.push('ignores columns');
     if (x.fader_start) parts.push('fader start');
+    if (x.stable) parts.push('stable layer');
     const a = ap();
     if (a.action !== 'off') parts.push('autopilot: ' + AUTO_LABEL[a.action].toLowerCase());
     return parts.join(' · ') || 'normal';
@@ -53,6 +54,8 @@ export function layerOptions(i) {
       () => L() && L().ignore_column, (v) => set({ ignore_column: v })),
     switchBtn('Fader start', 'Fader start: raising this layer\'s opacity fader from zero starts its clip again from the beginning.',
       () => L() && L().fader_start, (v) => set({ fader_start: v })),
+    switchBtn('Stable layer', 'Stable layer: the steady base under the changing layers. The Full show, the co-pilot, the autopilot and AI helpers change its clip only when that clip ends. Long clips go here. You can always change it by hand.',
+      () => L() && L().stable, (v) => set({ stable: v })),
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Autopilot, this layer' }), action.el), more,
   ]);
 }

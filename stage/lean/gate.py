@@ -9,7 +9,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from .. import effects as _fx
 from .. import model as _md
 from .bench import HardwareProbe
-from .budgets import estimate_clip_vram_mb, max_clip_vram_mb, subsystem_policy
+from .budgets import (MIN_STREAM_SECONDS, estimate_clip_vram_mb, max_clip_vram_mb, stream_ring_mb, stream_seconds,
+                      subsystem_policy)
 from .profile import LeanProfile, Selection
 
 # Cost classes
@@ -397,6 +398,8 @@ class CapabilityGate:
         # Enforce the shared single-clip VRAM ceiling (matches budgets.max_clip_vram_mb / BakeQueue)
         single_cap_mb = max_clip_vram_mb(self.profile)
         tags = [str(t) for t in (clip.get("tags") or ()) if isinstance(t, str)]
+        if clip.get("kind") == "long":
+            return self._classify_long(clip, cid, slug, tags, w, h, single_cap_mb, library_clips)
         if est_mb > single_cap_mb:
             return CapabilityEntry(
                 cid, "clip", BAKED_ONLY, OFF,
@@ -410,6 +413,28 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(slug, tags, library_clips, exclude_id=cid),
             )
         return CapabilityEntry(cid, "clip", LIVE_OK, ON)
+
+    def _classify_long(self, clip, cid, slug, tags, w, h, single_cap_mb, library_clips) -> CapabilityEntry:
+        """A long clip streams from disk (stage.decode.cache): it is judged on its streaming window, not its whole
+        length. Live when a ring of at least MIN_STREAM_SECONDS fits the single-clip limit at its size, else baked-only."""
+        fps = clip.get("fps")
+        if isinstance(fps, (list, tuple)) and len(fps) == 2 and fps[1]:
+            fps = float(fps[0]) / float(fps[1])
+        elif isinstance(fps, dict) and fps.get("den"):
+            fps = float(fps.get("num") or 0) / float(fps["den"])
+        fps = float(fps) if isinstance(fps, (int, float)) and not isinstance(fps, bool) else 0.0
+        ring_mb = min(stream_ring_mb(self.profile.vram_budget_mb), single_cap_mb)
+        secs = stream_seconds(w, h, fps, str(clip.get("codec") or "hap"), ring_mb)
+        alt = None
+        if max(w, h) > max(self.profile.model_max_texture_px, 1280):
+            reason = f"Long clip {w}x{h} exceeds the {self.profile.name} live playback limit (re-encode at 480p Hap)"
+        elif secs < MIN_STREAM_SECONDS:
+            reason = (f"Long clip: streaming needs {MIN_STREAM_SECONDS:g} s of read-ahead but {ring_mb:.0f} MB holds only "
+                      f"{secs:.1f} s at {w}x{h} on {self.profile.name} (re-encode it smaller)")
+        else:
+            return CapabilityEntry(cid, "clip", LIVE_OK, ON, f"Long clip: streams from disk ({secs:.0f} s read-ahead)")
+        alt = _find_baked_alternative(slug, tags, library_clips, exclude_id=cid)
+        return CapabilityEntry(cid, "clip", BAKED_ONLY, OFF, reason, baked_alternative=alt)
 
     def classify_model(self, model_info: Dict[str, Any], library_clips: Sequence[Dict[str, Any]] = ()) -> CapabilityEntry:
         mid = str(model_info.get("id") or "")
