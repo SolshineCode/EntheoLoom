@@ -37,6 +37,7 @@ FORCE_AFTER = 2                  # ticks without an unseen required pick before 
 FOCUS_OPACITY = 0.25             # the other layers' opacity while a hero clip is shown
 MAX_REPEAT_PCT = 5.0             # a finished recording fails above this share of repeated frames ...
 MAX_FREEZE = 30                  # ... or with a freeze longer than this many frames
+MIN_FPS = 24.0                   # Stage must render at least this fast before a recording starts
 SAME = 0.05                      # mean absolute difference (0..255) under which two frames count as the same
 BLACK = 8.0                      # mean brightness under which a frame is black (leading black is not counted)
 CHECK_SIZE = (160, 90)
@@ -386,9 +387,32 @@ def _err(text):
     print(text, file=sys.stderr)
 
 
+def stage_command(library, state, python=None):
+    """How Stage is started. `--no-vsync` matters: with vsync a window that is behind others or not in front is held
+    to a few frames a second by the desktop (measured 4 to 18 fps against 60), and the recording then repeats frames."""
+    return [python or sys.executable, "-m", "entheoloom", "play", "--library", str(library), "--state", str(state),
+            "--port", "0", "--no-audio", "--no-midi", "--no-browser", "--session-log", "off", "--lean", "off",
+            "--windowed", "--no-vsync"]
+
+
+def wait_for_fps(live, minimum=MIN_FPS, timeout=30.0, sleep=time.sleep, clock=time.monotonic):
+    """The frame rate Stage reached (the best of a few looks) once it is at least `minimum`, else the last one seen."""
+    end, best = clock() + timeout, 0.0
+    while True:
+        try:
+            v = _fps_of(live())
+        except Exception:
+            v = None
+        best = max(best, v or 0.0)
+        if v is not None and v >= minimum:
+            return v
+        if clock() >= end:
+            return best
+        sleep(1.0)
+
+
 def _start_stage(root, library, state, log_path):
-    cmd = [sys.executable, "-m", "entheoloom", "play", "--library", str(library), "--state", str(state), "--port", "0",
-           "--no-audio", "--no-midi", "--no-browser", "--session-log", "off", "--lean", "off", "--windowed"]
+    cmd = stage_command(library, state)
     out = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(cmd, cwd=str(root), stdout=out, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONUNBUFFERED="1"))
     end = time.time() + 180
@@ -482,6 +506,12 @@ def run_demo(o):
             _err("Stage did not accept the clips")
             return 1
         time.sleep(4)
+        fps = wait_for_fps(client.live)
+        print(f"Stage renders at {fps:.0f} fps")
+        if fps < MIN_FPS:
+            _err(f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close other "
+                 "programs, plug the computer in, and check the graphics card is the one in use.")
+            return 1
         client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=30, quality="standard")])
         client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
         ticks = len(pilot.library) + 1

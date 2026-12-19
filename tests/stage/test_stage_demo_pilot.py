@@ -315,3 +315,17 @@ def test_record_seconds_flag_exists_on_stage():
 def test_demo_pilot_is_a_cli_command():
     from entheoloom import cli
     assert "demo-pilot" in cli.COMMANDS
+
+
+def test_stage_is_started_without_vsync_silent_and_on_a_free_port():
+    cmd = dp.stage_command("lib", "state", python="py")
+    assert "--no-vsync" in cmd and "--no-audio" in cmd and cmd[cmd.index("--port") + 1] == "0"
+    assert cmd[cmd.index("--lean") + 1] == "off"
+
+
+def test_wait_for_fps_returns_when_fast_enough_and_the_best_seen_otherwise():
+    seq = iter([5.0, 12.0, 61.0])
+    assert dp.wait_for_fps(lambda: {"fps": next(seq)}, sleep=lambda s: None) == 61.0
+    t = iter(range(0, 1000, 10))
+    got = dp.wait_for_fps(lambda: {"fps": 9.0}, timeout=25, sleep=lambda s: None, clock=lambda: next(t))
+    assert got == 9.0
