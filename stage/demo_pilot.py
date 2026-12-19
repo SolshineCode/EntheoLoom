@@ -372,7 +372,7 @@ class StageClient:
 
 
 # ------------------------------------------------------------------------------------------------ the command
-def parse_args(argv):
+def build_parser():
     ap = argparse.ArgumentParser(prog="entheoloom demo-pilot", description=__doc__.split("\n\n")[0])
     csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]          # noqa: E731
     ap.add_argument("--clips", type=csv, required=True, help="required clips, by name: every one must play")
@@ -392,7 +392,14 @@ def parse_args(argv):
     ap.add_argument("--force-after", type=int, default=FORCE_AFTER, help="ticks before the pilot picks a missing clip itself")
     ap.add_argument("--seed", type=int, default=None, help="seed for the shuffled menus (default: from the clock)")
     ap.add_argument("--log", default=None, help="the pick log, one JSON line per tick (default: next to --out)")
-    return ap.parse_args(argv)
+    ap.add_argument("--offline", action="store_true",
+                    help="render offline instead of recording a live Stage: every frame on a fixed clock, perfectly "
+                         "smooth on any machine, slower than real time (see stage/offline.py; never used live)")
+    return ap
+
+
+def parse_args(argv):
+    return build_parser().parse_args(argv)
 
 
 def _err(text):
@@ -572,4 +579,8 @@ def run_demo(o):
 
 
 def main(argv=None):
-    return run_demo(parse_args(list(sys.argv[1:] if argv is None else argv)))
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--offline" in argv:                          # a separate path: no Stage is started (stage.offline)
+        from . import offline
+        return offline.main([a for a in argv if a != "--offline"])
+    return run_demo(parse_args(argv))
