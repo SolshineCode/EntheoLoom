@@ -81,7 +81,14 @@ def test_black_frames_do_not_also_count_as_a_freeze():
 
 
 def test_existing_repeat_check_still_works_from_the_demo_pilot():
-    assert dp.repeat_stats is q.repeat_stats and dp.frame_verdict is q.frame_verdict and dp.check_recording is q.check_recording
+    # The demo pilot keeps its own frame check (stricter black gates, from #40); its repeat measures and limits are the
+    # report card's.
+    import numpy as np
+    frames = np.stack([np.full((9, 16), 100 + (i % 7) * 10, np.uint8) for i in range(60)])
+    a, b = dp.repeat_stats(frames), q.repeat_stats(frames)
+    assert {k: a[k] for k in b} == b
+    assert dp.MAX_REPEAT_PCT == q.MAX_REPEAT_PCT and dp.MAX_FREEZE == q.MAX_FREEZE
+    assert dp.frame_verdict(dict(pct=0.0, longest=0)) == q.frame_verdict(dict(pct=0.0, longest=0)) == ""
 
 
 # ---------------------------------------------------------------- the pick log
