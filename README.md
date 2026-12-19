@@ -379,9 +379,20 @@ What it does about a small model's weak habits:
 - **Stutter.** The model runs on the processor on a few threads at low priority and is asked once per segment. The
   finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames
   (leading black is not counted); the numbers are printed.
+- **A report card.** The run ends with `entheoloom report-card demo.mp4`, which can also be run by itself on any
+  recording: repeated frames and the longest freeze, black frames and the longest black run (leading black up to
+  `--lead-in` seconds, default 3, is left out), and with the pick log the required clips played and a visibility score
+  for each (its frames' colours against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the
+  limits are constants at the top of `stage/quality.py`.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
+
+**Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
+background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
+BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It
+never changes the show, and the operator's own FREEZE or BLACKOUT is not a warning. Lean Mode does not start it; the
+`output_check` setting or `--output-check off` switches it off.
 
 ## How it is built
 
