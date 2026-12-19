@@ -20,7 +20,9 @@ Rules (each has a test):
   the pilot steered by an AI direction (`source: "both"`), or a small model on this computer picking among the pilot's
   best few (`source: "local"`, stage.localmodel). The local model is only ever shown ideas that are cues to PREVIEW (each
   option carries `kinds`, the commands it would send), and when it is asked is decided here, never by the model. `look`
-  lets it glance at a small still of the output now and then (off unless switched on).
+  lets it glance at a small still of the output now and then (off unless switched on); `describe` adds a few words on
+  each idea's clips to its line, made once from the clip's thumbnail and cached beside it (stage.clipdesc; off unless
+  switched on).
 - Adapting: three ignored proposals in a row (skipped or expired) double the interval (up to 32 bars); one taken puts it back.
 
 The engine owns the transport: it calls `tick` once per frame with the transport's state, applies the commands it returns
@@ -33,7 +35,7 @@ from . import showpilot as _sp
 EVERY_BARS = (4, 8, 16, 32)
 EXPIRE_BARS = (2, 4, 8, 16)
 SOURCES = ("pilot", "ai", "both", "local")
-CONFIG_KEYS = ("on", "every_bars", "source", "expire_bars", "look")
+CONFIG_KEYS = ("on", "every_bars", "source", "expire_bars", "look", "describe")
 _SKIP_KEYS = ("cmd", "g", "adjust", "target")
 EMITS = frozenset(("cue_column", "cue_cell", "cue_only", "uncue"))
 ADAPT_AFTER = 3                  # ignored proposals in a row before the interval doubles
@@ -73,9 +75,9 @@ def clean_field(key, v):
         if v not in SOURCES:
             raise ValueError("copilot: source must be one of " + ", ".join(SOURCES))
         return v
-    if key == "look":
+    if key in ("look", "describe"):
         if not isinstance(v, bool):
-            raise ValueError("copilot: look must be true or false")
+            raise ValueError(f"copilot: {key} must be true or false")
         return v
     if key in ("every_bars", "expire_bars"):
         allowed = EVERY_BARS if key == "every_bars" else EXPIRE_BARS
@@ -138,6 +140,17 @@ def _names(s):
     return out
 
 
+def clip_ids_for(choice, s):
+    """The library ids of the clips in a choice's cells (for their descriptions), in its order; unknown cells left out."""
+    ids = {}
+    for row in s.get("cells") or ():
+        try:
+            ids[(int(row[0]), int(row[1]))] = row[2]
+        except (TypeError, ValueError, IndexError):
+            continue
+    return [str(ids[(int(l), int(c))]) for l, c in choice.get("cells") or () if ids.get((int(l), int(c))) is not None]
+
+
 def label_for(choice, s):
     """Short words for a choice: "Column 3: Fire, Neon" or "Fire + Waves"."""
     names = _names(s)
@@ -179,6 +192,7 @@ class CoPilot:
         self.brain = _sp.ShowPilot(seed=seed)            # never switched on: its energy model and scene choice only
         self.on, self.every_bars, self.source, self.expire_bars = False, 8, "pilot", 4
         self.look = False                                # source "local": the model may look at a still of the output
+        self.describe = False                            # source "local": its menu lines carry the clips' descriptions
         self.taken = self.skipped = self.expired = self.edited = self.nexts = 0
         self.streak = 0
         self.proposal = None
@@ -248,6 +262,7 @@ class CoPilot:
         if self.on and self._next_bar is not None:
             nxt = round(max(0.0, (self._next_bar * self._bb - self._beat) / self._bb), 2)
         return dict(on=self.on, every_bars=self.every_bars, source=self.source, expire_bars=self.expire_bars, look=self.look,
+                    describe=self.describe,
                     effective_every_bars=self.effective_every(), proposal=prop, thinking=bool(self.on and self._ai_wait),
                     next_in_bars=nxt, taken=self.taken, skipped=self.skipped, expired=self.expired, edited=self.edited,
                     nexts=self.nexts, ignored=self.skipped + self.expired, note=self.note)
@@ -381,7 +396,8 @@ class CoPilot:
             self._ai_wait = dict(bar=self._bar, options=opts, drop=drop, via="local" if local else "ai")
             self._want_ai = dict(ask="pick", via="local" if local else "ai", energy=round(self.brain.energy.energy, 3), phase=self.brain.energy.phase,
                                  options=[dict(n=i + 1, label=label_for(o, s), where=o["where"], energy=round(o["energy"], 2),
-                                               kinds=sorted({str(c.get("cmd")) for c in o["cmds"]})) for i, o in enumerate(opts)],
+                                               kinds=sorted({str(c.get("cmd")) for c in o["cmds"]}), clip_ids=clip_ids_for(o, s))
+                                          for i, o in enumerate(opts)],
                                  **{k: v for k, v in self.brain.direction_context().items() if k in ("playing_tags",)})
             self.note = "asking the local model for an idea" if local else "asking the AI for an idea"
             return []

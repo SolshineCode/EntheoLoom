@@ -4,6 +4,7 @@
 //   health.fps, frame_ms_p95     a small readout in the OUTPUT monitor's corner, amber when frames arrive late
 //   obs                          a LOG badge in the same corner while the session log is being written (stage/obs.py)
 //   clip_issues                  a warning mark on every grid cell whose clip cannot be shown, with the reason
+//   output_check                 a FROZEN? or BLACK? badge when the background output watch (stage/quality.py) sees it
 import { h } from './ui.js';
 import { S, on } from './state.js';
 
@@ -11,7 +12,7 @@ const AMBER_MS = 16.7, RED_MS = 25;          // the frame time (95th percentile)
 const FLASH_TIP = 'FLASH LIMIT: the output is holding back sudden bright flashes, to keep the show safe for people who are sensitive to flashing. '
   + 'It lets go by itself when the picture calms down. A strobe or a hard flash on the beat will look softer while this shows.';
 
-let flash, fps, mem, memFill, frozen, logb, lastIssues = '', lastGrid = null;
+let flash, fps, mem, memFill, frozen, logb, watchb, lastIssues = '', lastGrid = null;
 const LOG_ON = 'LOG: the session log is on. Stage is writing down every control change and who made it, in a text file on this computer. Nothing is sent anywhere. Setup > Session log switches it off.';
 const LOG_OFF = 'LOG OFF: the session log is switched off, so nothing is written down. Setup > Session log switches it on.';
 
@@ -24,7 +25,8 @@ export function initStatus() {
     memFill = h('i');
     mem = h('span', { class: 'membar', hidden: true, role: 'img' }, memFill);
     logb = h('span', { class: 'logbadge', hidden: true, role: 'status', 'data-ui': 'status.session_log' });
-    box.append(flash, frozen, h('div', { class: 'statrow' }, logb, mem, fps));
+    watchb = h('span', { class: 'logbadge off', hidden: true, role: 'status', 'data-ui': 'status.output_check' });
+    box.append(flash, frozen, h('div', { class: 'statrow' }, watchb, logb, mem, fps));
   }
   on('live', render);
 }
@@ -42,6 +44,17 @@ function render(live) {
     if (o) {
       const t = o.on ? 'LOG' : 'LOG OFF', tip = o.on ? LOG_ON : LOG_OFF;
       if (logb.textContent !== t) { logb.textContent = t; logb.title = tip; logb.classList.toggle('off', !o.on); }
+    }
+  }
+  if (watchb) {
+    const w = live.output_check && typeof live.output_check === 'object' ? live.output_check : null;
+    const bad = !!(w && (w.state === 'frozen' || w.state === 'black'));
+    if (watchb.hidden === bad) watchb.hidden = !bad;
+    if (bad) {
+      const t = w.state === 'black' ? 'BLACK?' : 'FROZEN?';
+      const tip = 'Output check: ' + (w.warning || t) + '. The show goes on; this is only a warning. Setup or --output-check off switches the check off.';
+      if (watchb.textContent !== t) watchb.textContent = t;
+      if (watchb.title !== tip) watchb.title = tip;
     }
   }
   if (fps) {
