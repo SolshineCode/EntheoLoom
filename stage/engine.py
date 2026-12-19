@@ -777,6 +777,14 @@ class Engine(TimelineMixin, LooksMixin):
         fn = getattr(self, "monitor_jpeg_at", None)
         return fn("output") if callable(fn) else None
 
+    def _output_check(self):
+        """The background output watch (stage.quality.OutputWatch, set by the app) for the panel, or None."""
+        w = getattr(self, "output_watch", None)
+        try:
+            return w.status() if w is not None else None
+        except Exception:
+            return None
+
     def obs_status(self):
         """Any thread: the session log as the panel shows it ({available: false, on: false} without one)."""
         ob = self.obs
@@ -2764,6 +2772,7 @@ class Engine(TimelineMixin, LooksMixin):
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
+            output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
             anchors=self.anchor_desk.status(),
