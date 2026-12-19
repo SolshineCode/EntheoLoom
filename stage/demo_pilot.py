@@ -17,7 +17,10 @@ trust it with the outcome. What it does instead:
   quiet     the model runs on the processor on a few threads below normal priority (stage.localmodel), Stage starts
             with no sound capture, and the model is asked once per segment, never while a clip is being changed.
   silent    the take is recorded with its audio off and, as a safety net, any audio stream is stripped at the end.
-  checked   the finished file is decoded and its repeated frames and longest freeze are measured; too many fails the run.
+  pre-roll  the model is warmed and the first required clip is launched and seen on the output (a still that is not
+            black) before the recording starts; when the picture never comes up nothing is recorded.
+  checked   the finished file is decoded: repeated frames, longest freeze, leading black (at most 1 s), black frames
+            in all (at most 10%) and frames measured against the take's length (at least 80%); any fails the run.
 
 Lean Mode (venue11) switches the recorder off, so a recorded demo cannot run in it: the command says so and stops."""
 import argparse
@@ -31,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -231,6 +235,14 @@ class Pilot:
         """The clips a menu is made from: the required ones while nothing shows (a start worth watching), then all."""
         return self.library if self.scene else self.required
 
+    def preroll(self):
+        """Before the recording: tick 0 puts a required clip on screen. The model picks it from the required clips;
+        when it cannot, the pilot does (logged as forced). Returns the last tick record."""
+        rec = self.tick(0, ticks_left=10 ** 6)
+        if not self.scene:
+            rec = self.tick(0, ticks_left=0)              # ticks_left 0: forced
+        return rec
+
     def tick(self, number, ticks_left):
         todo = self.todo()
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
@@ -419,6 +431,15 @@ class StageClient:
     def live(self):
         return self._call("GET", "/api/live", timeout=10)
 
+    def still(self):
+        """The latest small JPEG of the output (Stage's /monitor/output.jpg), or None while there is none yet."""
+        req = urllib.request.Request(self.base + "/monitor/output.jpg", headers={"X-Token": self.token})
+        try:
+            with _DIRECT.open(req, timeout=10) as r:
+                return r.read()
+        except urllib.error.HTTPError:
+            return None
+
     def library(self):
         return self._call("GET", "/api/library")
 
@@ -475,6 +496,63 @@ def wait_for_fps(live, minimum=MIN_FPS, timeout=30.0, sleep=time.sleep, clock=ti
         if clock() >= end:
             return best
         sleep(1.0)
+
+
+VISIBLE_TIMEOUT = 60.0           # seconds the output may take to show the first clip before the take is given up
+
+
+def frame_brightness(jpeg):
+    """Mean brightness (0..255) of one still of the output, or None when it is not a picture."""
+    if not jpeg:
+        return None
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        return float(np.asarray(Image.open(io.BytesIO(jpeg)).convert("L"), dtype=np.float32).mean())
+    except Exception:
+        return None
+
+
+def wait_visible(still, timeout=VISIBLE_TIMEOUT, sleep=time.sleep, clock=time.monotonic):
+    """(True, brightness) once a still of the output is not black, else (False, the brightest seen or None)."""
+    end, best = clock() + timeout, None
+    while True:
+        try:
+            level = frame_brightness(still())
+        except Exception:
+            level = None
+        if level is not None:
+            if level >= BLACK:
+                return True, level
+            best = level if best is None else max(best, level)
+        if clock() >= end:
+            return False, best
+        sleep(0.5)
+
+
+def begin_take(pilot, live, post, still, seconds, audio="off", sleep=time.sleep, clock=time.monotonic,
+               visible_timeout=VISIBLE_TIMEOUT):
+    """Everything before the recording, in order: warm the model, check the frame rate, put the first required clip
+    on screen (tick 0), look at the output until it is not black, and only then start the recording. Returns "" when
+    the recording started, else why nothing was recorded."""
+    pilot.warm()
+    fps = wait_for_fps(live, sleep=sleep, clock=clock)
+    print(f"Stage renders at {fps:.0f} fps")
+    if fps < MIN_FPS:
+        return (f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close "
+                "other programs, plug the computer in, and check the graphics card is the one in use.")
+    rec = pilot.preroll()
+    if not pilot.scene:
+        return f"the first clip did not start ({rec.get('choice', '-')}): nothing was recorded"
+    ok, level = wait_visible(still, timeout=visible_timeout, sleep=sleep, clock=clock)
+    if not ok:
+        return (f"the output stayed black for {visible_timeout:.0f} s after {rec.get('choice')} was launched "
+                f"(brightness {level if level is not None else 'unknown'}): nothing was recorded")
+    print(f"First clip on screen: {rec.get('choice')} (brightness {level:.0f})")
+    post([dict(cmd="rec", op="set", audio=audio, fps=REC_FPS, quality="standard")])
+    post([dict(cmd="rec", op="start", seconds=float(seconds))])
+    return ""
 
 
 def _start_stage(root, library, state, log_path):
@@ -562,7 +640,7 @@ def run_demo(o):
             lines.write(line + "\n")
             lines.flush()
             r = json.loads(line)
-            if r.get("tick"):
+            if "tick" in r:
                 print(f"  tick {r['tick']}: {r.get('choice', '-')}{' (forced)' if r['forced'] else ''}"
                       f"{' [skipped]' if r['skipped'] else ''} fps={r['fps']}")
         pilot = Pilot(o.clips, o.extra_clips, asker, client.post, client.live, layers=o.layers,
@@ -573,15 +651,11 @@ def run_demo(o):
             _err("Stage did not accept the clips")
             return 1
         time.sleep(4)
-        pilot.warm()
-        fps = wait_for_fps(client.live)
-        print(f"Stage renders at {fps:.0f} fps")
-        if fps < MIN_FPS:
-            _err(f"Stage only reaches {fps:.0f} fps here (needs {MIN_FPS:.0f}): the recording would stutter. Close other "
-                 "programs, plug the computer in, and check the graphics card is the one in use.")
+        why = begin_take(pilot, client.live, client.post, client.still, o.seconds,
+                         audio="off" if o.no_audio else "input")      # recording starts only once the picture is up
+        if why:
+            _err("FAILED: " + why)
             return 1
-        client.post([dict(cmd="rec", op="set", audio="off" if o.no_audio else "input", fps=REC_FPS, quality="standard")])
-        client.post([dict(cmd="rec", op="start", seconds=float(o.seconds))])
         ticks = len(pilot.library) + 3          # a few spare ticks: the model gets chances before the pilot steps in
         report = pilot.run(ticks, o.seconds / ticks)
         lines.close()
