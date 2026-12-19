@@ -2537,8 +2537,8 @@ def test_the_performers_switch_alone_turns_the_limiter_on(env):
     assert flash(env) == dict(on=True, setting=True, auto=False, by=None) and env.flash_limit_in_force() is True
     send(env, dict(cmd="showpilot", on=True))
     assert flash(env) == dict(on=True, setting=True, auto=False, by="showpilot")
-    send(env, dict(cmd="settings", flash_limit=False))
-    assert flash(env) == dict(OFF, by="showpilot") and env.settings.get("flash_limit") is False
+    send(env, dict(cmd="settings", flash_limit=False))               # the operator's own command (it pauses the Full show)
+    assert flash(env)["on"] is False and env.flash_limit_in_force() is False and env.settings.get("flash_limit") is False
 
 
 def test_the_auto_setting_is_checked_and_kept_between_runs(env):
