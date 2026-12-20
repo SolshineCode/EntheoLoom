@@ -349,6 +349,11 @@ def parse_args(argv):
     g.add_argument("--cut-bars", type=int, default=None, metavar="BARS", help="bars between cuts (default 4, a phrase)")
     g.add_argument("--reactive", choices=("mv", "off"), default=None,
                    help="the audio-reactive effect preset (default mv with --audio: kick pulse, bands to colour and feedback)")
+    g.add_argument("--tempo-match", dest="tempo_match", choices=("off", "auto", "half-double"), default=None,
+                   help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
+                        "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
+                        "clip's motion peaks to the beat grid; half-double folds at most one octave. Clips with no "
+                        "tempo reading keep their beats count (see stage/tempomatch.py)")
     ap.set_defaults(seconds=None)
     return ap.parse_args(argv)
 
@@ -381,7 +386,7 @@ def main(argv, deps=None):
         return 2
     music = [n for n, v in (("--bpm", o.bpm), ("--downbeat", o.downbeat), ("--loop-audio-beats", o.loop_audio_beats),
                             ("--hero", o.hero), ("--hero-every", o.hero_every), ("--cut-bars", o.cut_bars),
-                            ("--reactive", o.reactive)) if v is not None]
+                            ("--reactive", o.reactive), ("--tempo-match", o.tempo_match)) if v is not None]
     if music and not o.audio:
         _err(f"{', '.join(music)} need a soundtrack: add --audio FILE. Nothing was started.")
         return 2

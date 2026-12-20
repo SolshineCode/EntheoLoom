@@ -29,6 +29,7 @@ from .timeline_engine import TL_CMDS, TimelineMixin
 from .looks_engine import LOOK_CMDS, LooksMixin
 from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
+from . import tempomatch as _tmatch
 from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
@@ -49,6 +50,9 @@ MAX_QUEUE = 2000
 MAX_ERRORS = 8
 AUTOSAVE_EVERY = 5.0
 MAX_FILE_BYTES = 4 * 1024 * 1024
+AUDIO_TEMPO_CONF = 0.6                 # the audio's tempo confidence from which tempo match (auto) follows it
+AUDIO_TEMPO_TOL = 0.02                 # the reading must stay within 2 % of itself ...
+AUDIO_TEMPO_HOLD = 4.0                 # ... for this many seconds, with no tempo set by hand
 STRUCTURE_EVERY = 0.1                  # seconds: the structure text is rebuilt at most this often
 PATH_RETRY = 2.0                       # seconds between two lookups of a clip path that was not found
 PATHS_TRIED_MAX = 512                  # clip ids remembered as "asked, not found"
@@ -219,6 +223,11 @@ class Engine(TimelineMixin, LooksMixin):
         # the output flash limiter is the performer's switch and starts off (the owner's decision, 2026-12-06); the
         # app's render loop hands it to the compositor. The assistant can never change it (`settings` is refused).
         self.flash_limit = self.settings.get("flash_limit") is True
+        # tempo match (stage.tempomatch): off unless switched on. Only acts once the music's tempo is known.
+        self.tempo_match = _tmatch.parse_mode(self.settings.get("tempo_match"))
+        self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
+        self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
+        self._motion_cache = {}                    # clip id -> (read at, the sidecar's motion block or None)
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
         self.senses = None
@@ -974,6 +983,7 @@ class Engine(TimelineMixin, LooksMixin):
             sig.update(st.signals())
             self._last_signals = sig
             self._clock_state = st
+            self._guard("tempo_match", self._tempo_match_frame, st, sig)
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
@@ -1138,6 +1148,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tap_off = d if self._tap_off is None else min(self._tap_off, d)
             placed = sec + self._tap_off
         self.clock.tap(placed if self._own_clock and placed is not None else None)
+        self._tempo_src = self._tempo_src or "tap"
 
     def _cmd_resync(self, cid, c, ts):
         self.clock.resync()
@@ -1147,6 +1158,57 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _cmd_bpm(self, cid, c, ts):
         self.clock.set_bpm(_num(c.get("value"), "value"))
+        self._tempo_src = "ctl"
+
+    def set_music_tempo_known(self, how="soundtrack"):
+        """The caller (an offline render) has set the clock to the music's tempo: tempo match may act on it."""
+        self._tempo_src = how
+
+    def tempo_state(self):
+        """{mode, known, source}: tempo match's switch and whether the music's tempo is known (and how)."""
+        src = self._tempo_src
+        cs = getattr(self._clock_state, "source", None) if getattr(self, "_clock_state", None) is not None else None
+        if cs in ("midi", "link"):
+            src = cs
+        return dict(mode=self.tempo_match, known=src is not None, source=src)
+
+    def _clip_motion(self, clip_id):
+        """The `motion` block of a library clip's sidecar (loopkit.tempo), or None. Cached a few seconds."""
+        now = self._now()
+        hit = self._motion_cache.get(clip_id)
+        if hit is not None and now - hit[0] < 5.0:
+            return hit[1]
+        block = None
+        lib = self.library
+        try:
+            rec = lib.get(clip_id) if lib is not None and isinstance(clip_id, str) else None
+            if rec is not None:
+                with open(Path(rec.video).parent / f"{rec.slug}.loop.json", "r", encoding="utf-8-sig") as f:
+                    m = json.load(f).get("motion")
+                block = m if isinstance(m, dict) else None
+        except Exception:
+            block = None
+        if len(self._motion_cache) > 512:
+            self._motion_cache.clear()
+        self._motion_cache[clip_id] = (now, block)
+        return block
+
+    def _tempo_match_frame(self, st, sig):
+        """Hand tempo match to the transport; in auto, follow a steady confident audio tempo until the performer sets one."""
+        if (self.tempo_match == "auto" and self._tempo_src is None and getattr(st, "source", "internal") == "internal"):
+            t, conf = float(sig.get("tempo", 0.0) or 0.0), float(sig.get("tempo_confidence", 0.0) or 0.0)
+            now = self._now()
+            if t > 0.0 and conf >= AUDIO_TEMPO_CONF:
+                if self._audio_tempo is None or abs(t - self._audio_tempo[0]) > AUDIO_TEMPO_TOL * self._audio_tempo[0]:
+                    self._audio_tempo = (t, now)
+                elif now - self._audio_tempo[1] >= AUDIO_TEMPO_HOLD:
+                    self.clock.set_bpm(self._audio_tempo[0])
+                    self._tempo_src = "audio"
+            else:
+                self._audio_tempo = None
+        known = self.tempo_state()["known"]
+        tr = self.transport
+        tr.tempo_match, tr.tempo_known, tr.motion_of = self.tempo_match, known, self._clip_motion
 
     def _cmd_tempo_pause(self, cid, c, ts):
         """Hold the beat (synced clips, beat drivers and pending launches wait); tempo_resume carries on from there."""
@@ -2191,7 +2253,7 @@ class Engine(TimelineMixin, LooksMixin):
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses", "lean")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses", "lean", "tempo_match")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -2211,9 +2273,14 @@ class Engine(TimelineMixin, LooksMixin):
             clean["flash_limit"] = c["flash_limit"]
         if "lean" in c:
             clean["lean"] = c["lean"]
+        if "tempo_match" in c:
+            clean["tempo_match"] = _tmatch.parse_mode(c["tempo_match"])
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
+        if "tempo_match" in clean:
+            self.tempo_match = clean["tempo_match"]
+            self._audio_tempo = None
         if "senses" in clean:
             self.senses_config = clean["senses"]
             if self.senses is not None:
@@ -2769,6 +2836,7 @@ class Engine(TimelineMixin, LooksMixin):
             settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit,
                           senses=dict(self.senses_config)),
             flash_limit=self.flash_limit_state(),
+            tempo_match=self.tempo_state(),
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,

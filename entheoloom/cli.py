@@ -704,6 +704,9 @@ COMMANDS = {
                     "  --fps-cap N            hard frame-rate cap (15-60, e.g. 24 or 30 in Lean Mode)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
+                    "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
+                    "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
+                    "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
@@ -735,7 +738,9 @@ COMMANDS = {
                     "Example:  entheoloom make metatron --palettes gold,ultraviolet --seeds 1,2"),
     "import": Command("Make loops", "entheoloom import FILE [options]", "Turn a video or image into seamless loops in the library.",
                       _wrap("loopkit.ingest", True),
-                      "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut\n"
+                      "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut. Without --bpm the tempo is read from the\n"
+                      "                                 picture's own motion (the clip has no audio) and stored with the clip's\n"
+                      "                                 beat phase; a weak reading keeps 120 and a number you give always wins\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
                       "Run  entheoloom import --help  for every option."),
@@ -801,6 +806,8 @@ COMMANDS = {
                           "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
                           "It ends with a report card (see report-card) and fails (exit 1) when any of its checks fails.\n"
                           "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
+                          "  --audio SONG [--bpm N] [--tempo-match auto|half-double]   a soundtrack drives the take (see README); with\n"
+                          "                     --tempo-match every clip with a tempo is folded against the song's tempo and phase-locked\n"
                           "  --seconds N        length (default 120)  --out FILE          the MP4\n"
                           "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
                           "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
