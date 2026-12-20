@@ -1,5 +1,5 @@
 // The Setup sheet: a full-height overlay like the MIDI sheet, opened from the button under GO. Cards: the output flash limiter
-// switch (settings.flash_limit), the senses (settings.senses: voice, lyrics, room, raised hands), and the cards other modules add with addSetupCard (outputs and OSC: setup_outputs.js).
+// switch (settings.flash_limit) and its optional auto setting (settings.flash_limit_auto), the senses (settings.senses: voice, lyrics, room, raised hands), and the cards other modules add with addSetupCard (outputs and OSC: setup_outputs.js).
 import { h, btn, closePopover } from './ui.js';
 import { cmd } from './api.js';
 import { S, on } from './state.js';
@@ -41,8 +41,12 @@ function paint() {
 
 // ---------------------------------------------------------------- the flash limiter
 let flashBtn = null, flashNote = null, flashAt = -1e9, flashWant = null;
+let autoBtn = null, autoAt = -1e9, autoWant = null;
 const FLASH_TIP = 'Flash limiter: holds back full-screen flashing above three flashes a second, for people who are sensitive to flashing. '
   + 'It is off unless you switch it on here, and it stays as you leave it.';
+const AUTO_TIP = 'Also limit while an automatic performer plays: with this on, the flash limiter is in force while the Full show, '
+  + 'the co-pilot, the assistant or an AI agent plays, or while you fly a 3D model by hand. Off unless you switch it on here.';
+const AUTO_WHO = { showpilot: 'the Full show plays', copilot: 'the co-pilot plays', assistant: 'the assistant or an agent plays', humanfly: 'you fly a 3D model by hand' };
 addSetupCard({
   order: 3,
   build() {
@@ -53,11 +57,19 @@ addSetupCard({
       cmd({ cmd: 'settings', flash_limit: on_ });
       this.paint(S.live || {});
     });
+    autoBtn = h('button', { type: 'button', class: 'btn toggle setup-switch', 'aria-label': 'Flash limiter for automatic performers', 'aria-pressed': 'false', title: AUTO_TIP });
+    autoBtn.addEventListener('click', () => {
+      const on_ = autoBtn.getAttribute('aria-pressed') !== 'true';
+      autoWant = on_; autoAt = performance.now();
+      cmd({ cmd: 'settings', flash_limit_auto: on_ });
+      this.paint(S.live || {});
+    });
     return h('section', { class: 'setup-card', 'aria-label': 'Flash limiter' },
       h('h3', { text: 'Flash limiter' }),
       h('div', { class: 'setup-line' }, flashBtn, h('span', { text: 'Hold back full-screen flashing above three a second' })),
+      h('div', { class: 'setup-line' }, autoBtn, h('span', { text: 'Also limit while an automatic performer plays' })),
       flashNote = h('p', { class: 'dim flash-forced', hidden: '' }),
-      h('p', { class: 'dim', text: 'Off unless switched on. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. A strobe or a hard flash on the beat then looks softer.' }));
+      h('p', { class: 'dim', text: 'Both off unless switched on: nothing turns the limiter on by itself, whoever plays. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. A strobe or a hard flash on the beat then looks softer.' }));
   },
   paint(live) {
     if (!flashBtn) return;
@@ -67,13 +79,22 @@ addSetupCard({
     flashBtn.classList.toggle('on', v);
     flashBtn.textContent = v ? 'On' : 'Off';
     flashBtn.disabled = !known && performance.now() - flashAt > 1500;
-    const fl = live.flash_limit, forced = !!(fl && fl.by && !fl.setting);    // live.flash_limit: {on, setting, by}
-    flashNote.hidden = !forced;
-    if (forced) flashNote.textContent = fl.by === 'humanfly' ? 'Flash limiter: on while you fly a 3D model by hand. Your switch is not changed.' : 'Flash limiter: on while the ' + (fl.by === 'assistant' ? 'assistant' : 'pilot') + ' plays. Your switch is not changed.';
+    const aknown = live.settings && typeof live.settings.flash_limit_auto === 'boolean';
+    const av = performance.now() - autoAt < 1500 && autoWant !== null ? autoWant : !!(aknown && live.settings.flash_limit_auto);
+    autoBtn.setAttribute('aria-pressed', String(av));
+    autoBtn.classList.toggle('on', av);
+    autoBtn.textContent = av ? 'On' : 'Off';
+    autoBtn.disabled = !aknown && performance.now() - autoAt > 1500;
+    // live.flash_limit: {on, setting, auto, by}. The note shows only when the auto setting is what puts it in force.
+    const fl = live.flash_limit, byAuto = !!(fl && fl.on && fl.by && fl.auto && !fl.setting);
+    flashNote.hidden = !byAuto;
+    if (byAuto) flashNote.textContent = 'Flash limiter: on while ' + (AUTO_WHO[fl.by] || 'an automatic performer plays') + ' (your auto setting). Your switch is not changed.';
     if (flashBtn.disabled) flashBtn.title = 'This Stage does not report the flash limiter setting.';
     else if (flashBtn.title !== FLASH_TIP) flashBtn.title = FLASH_TIP;
+    if (autoBtn.disabled) autoBtn.title = 'This Stage does not report the automatic performer setting.';
+    else if (autoBtn.title !== AUTO_TIP) autoBtn.title = AUTO_TIP;
   },
-  closed() { flashBtn = flashNote = null; },
+  closed() { flashBtn = flashNote = autoBtn = null; },
 });
 
 // ---------------------------------------------------------------- the senses: voice, lyrics, the room through a camera

@@ -1210,8 +1210,8 @@ def test_freeze_skips_the_compositor_and_holds_the_last_picture_until_released(f
 
 
 def test_the_renderer_follows_the_flash_limiter_in_force_not_only_the_saved_switch(fakes, monkeypatch):
-    """While a pilot plays the engine says the limiter is in force although the saved switch is off: the loop hands
-    that to the pipeline (review 2026-12-10, docs finding A2)."""
+    """The loop hands the engine's flash_limit_in_force() to the pipeline, not only the saved switch (with the
+    optional auto setting on, a pilot playing puts it in force while the switch stays off; review 2026-12-10, A2)."""
     backend = FakeBackend(fakes, closes_after=8)
     seen = []
 
@@ -1232,6 +1232,25 @@ def test_the_renderer_follows_the_flash_limiter_in_force_not_only_the_saved_swit
             return self.n >= 4
     assert run_loop(fakes, monkeypatch, PilotEngine, backend) == 0
     assert seen == [False, True]
+
+
+def test_the_flash_limit_flags_are_off_by_default_and_apply_for_this_run_only(tmp_path):
+    from stage import engine as se
+    a = app.parse_args([])
+    assert a.flash_limit is None and a.flash_limit_auto is None
+    eng = se.Engine(tmp_path / "lib", tmp_path / "state")
+    try:
+        app.apply_flash_flags(eng, a)
+        assert eng.flash_limit is False and eng.flash_limit_auto is False      # nothing switched on: never in force
+        eng.showpilot.on = True
+        assert eng.flash_limit_in_force() is False
+        app.apply_flash_flags(eng, app.parse_args(["--flash-limit-auto", "on"]))
+        assert eng.flash_limit_auto is True and eng.flash_limit is False and eng.flash_limit_in_force() is True
+        assert eng.settings.get("flash_limit_auto") is not True               # this run only
+        app.apply_flash_flags(eng, app.parse_args(["--flash-limit", "on", "--flash-limit-auto", "off"]))
+        assert eng.flash_limit is True and eng.flash_limit_auto is False and eng.settings.get("flash_limit") is not True
+    finally:
+        eng.close()
 
 
 def test_a_pipeline_that_cannot_hold_just_keeps_drawing(fakes, monkeypatch):

@@ -5359,7 +5359,7 @@ def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
     page.close()
 
 
-def test_browser_setup_sheet_says_the_flash_limiter_is_on_while_a_pilot_plays(browser, fresh):
+def test_browser_setup_sheet_flash_limiter_is_not_forced_by_a_pilot_unless_the_auto_setting_is_on(browser, fresh):
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
@@ -5367,14 +5367,27 @@ def test_browser_setup_sheet_says_the_flash_limiter_is_on_while_a_pilot_plays(br
     sheet = page.locator(".setup-sheet[role=dialog]")
     sheet.wait_for()
     note = sheet.locator(".flash-forced")
-    assert note.is_hidden()
+    auto = sheet.locator('button[aria-label="Flash limiter for automatic performers"]')
+    assert note.is_hidden() and auto.get_attribute("aria-pressed") == "false"
+    assert "automatic performer" in (auto.get_attribute("title") or "")
+    mock.submit(dict(cmd="showpilot", on=True))                     # the default: a pilot playing forces nothing
+    page.wait_for_timeout(600)
+    assert note.is_hidden() and mock._flash_limit_state() == dict(on=False, setting=False, auto=False, by="showpilot")
+    mock.submit(dict(cmd="showpilot", on=False))
+    n0 = len(mock.log)
+    auto.click()                                                    # a settings command (the operator's own)
+    assert wait_for(lambda: [c for c in sent(mock, "settings", n0) if c == {"cmd": "settings", "flash_limit_auto": True}])
+    assert wait_for(lambda: mock.flash_limit_auto is True)
+    page.wait_for_selector('.setup-sheet button[aria-label="Flash limiter for automatic performers"][aria-pressed="true"]', timeout=5000)
     mock.submit(dict(cmd="showpilot", on=True))
     note.wait_for(state="visible", timeout=5000)
-    assert "on while the pilot plays" in note.inner_text()
+    assert "on while the Full show plays" in note.inner_text()
     assert sheet.locator('button[aria-label="Flash limiter"]').get_attribute("aria-pressed") == "false"   # the switch is yours
     assert mock.flash_limit is False
     mock.submit(dict(cmd="showpilot", on=False))
     note.wait_for(state="hidden", timeout=5000)
+    auto.click()
+    assert wait_for(lambda: mock.flash_limit_auto is False)
     assert not bad, bad
 
 

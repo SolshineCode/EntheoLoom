@@ -28,7 +28,9 @@ These hold for every change, human-made or AI-made:
 
 1. **The performer stays in charge.** AI proposes in PREVIEW and the human's GO makes it live, unless the human has
    chosen to hand over. Touching any control takes the controls back at once.
-2. **Nothing may harm the audience.** The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+2. **Nothing may harm the audience.** The flash limiter is off by default and never switched on by itself, whoever is playing; switch it on in Setup
+   (or `--flash-limit on`), and optionally have it limit only while the Full show, the co-pilot or an AI agent plays
+   (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
    Black means no light.
 3. **Live never waits.** The render thread never waits on a network, a model or a file. Slow minds (cloud models)
    plan ahead; fast minds (local models, shaders) react on the beat.
@@ -90,7 +92,8 @@ Make every possibility reachable by an agent as cleanly as by a hand.
 ### 1b. A fully autonomous autopilot
 
 **Built:** the Full show (see "Where it is today" and the [walkthrough](WALKTHROUGH.md#19-full-show)). The flash
-limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+limiter is off by default, also while the Full show plays; switch it on in Setup (`--flash-limit on`), or switch on
+**Also limit while an automatic performer plays** (`--flash-limit-auto on`) to have it in force only while one plays.
 
 Still ahead:
 
