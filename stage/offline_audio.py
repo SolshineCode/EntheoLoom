@@ -25,8 +25,8 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             cuts are the demo pilot's picks (stage.demo_pilot.Pilot: the local model, constrained to the menu by
             default, with the pilot's coverage rule); a pick of "do nothing" or a skipped answer still cuts, to the
             first required clip not yet shown (logged as forced). Clips go on one layer, so each launch is a clean cut.
-            --hero-continue holds the hero instead as a long clip on the stable layer above the cuts (layer 1, alpha
-            blend): launched once at its own frame rate (free, so the downbeat's resync cannot move it), protected,
+            --hero-continue holds the hero instead as a long clip on the stable layer above the cuts (layer 1; the
+            cut layer is hidden while it shows): launched once at its own frame rate (free, so the downbeat's resync cannot move it), protected,
             never relaunched. A return shows it (opacity and speed 1) on the bar; between returns it is hidden and
             paused, so each return resumes on the frame it left and across its returns it plays through to its end.
   loop      --loop-audio-beats N repeats the file's first N beats (at the grid's tempo) up to --seconds; at each seam
@@ -348,10 +348,13 @@ class MusicVideo:
         if missing:
             raise OfflineError("the library does not list: " + ", ".join(missing))
         at = [None]
+        held = bool(hero and hero_continue)            # --hero-continue: the hero is held on the stable layer
 
         def post(cmds):                                   # the pilot's launches wait for the slot's beat
             out = []
             for c in cmds:
+                if held and c.get("cmd") == "set" and c.get("path") == "layer/0/opacity":
+                    continue                              # the held hero decides when the cut layer is seen
                 if c.get("cmd") == "launch_cell" and at[0] == "now":
                     c = dict(c, unit="now")
                 elif c.get("cmd") == "launch_cell" and at[0] is not None:
@@ -366,12 +369,10 @@ class MusicVideo:
         frames_total = int(round(seconds * fps))
         pilot.setup()
         self._post([dict(cmd="layer_set", layer=0, transition=dict(kind="cut"))])     # every launch is a clean cut
-        held = bool(hero and hero_continue)
         if held:
             # --hero-continue: a long clip held on the stable layer above the cuts. Launched once, at its own frame
-            # rate (free, so the downbeat's resync cannot move it), protected, alpha blend so it covers the cuts.
-            self._post([dict(cmd="layer_set", layer=HERO_LAYER, transition=dict(kind="cut"), stable=True,
-                             blend="alpha"),
+            # rate (free, so the downbeat's resync cannot move it), protected. The cut layer is hidden while it shows.
+            self._post([dict(cmd="layer_set", layer=HERO_LAYER, transition=dict(kind="cut"), stable=True),
                         dict(cmd="slot_from_library", deck=0, layer=HERO_LAYER, column=0, clip_id=ids[hero]),
                         dict(cmd="slot_opts", deck=0, layer=HERO_LAYER, column=0, sync="free", play="loop",
                              protect=True)])
@@ -384,6 +385,7 @@ class MusicVideo:
             paused, so the next return resumes it on the frame it left."""
             v = 1.0 if on else 0.0
             self._post([dict(cmd="set", path=f"layer/{HERO_LAYER}/opacity", value=v),
+                        dict(cmd="set", path="layer/0/opacity", value=1.0 - v),    # nothing mixes into the hero
                         dict(cmd="set", path=f"clip/0/{HERO_LAYER}/0/speed", value=v)])
             hero_on[0] = on
 

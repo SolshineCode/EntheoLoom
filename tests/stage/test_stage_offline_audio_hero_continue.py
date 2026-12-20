@@ -83,7 +83,7 @@ def test_the_hero_is_held_on_a_stable_protected_layer_above_the_cuts(tmp_path):
     res, rec, ids, grid, mv, states = _drive(tmp_path)
     hero = ids["hero-19b"]
     lay = mv.engine.comp.layers[1]
-    assert lay.stable and lay.blend == "alpha"
+    assert lay.stable
     on1 = [s for s in states if s]
     assert on1 and all(s["protected"] for s in on1)
     for c in rec:                                    # the hero lives on layer 1 only; the cuts on layer 0 only
@@ -161,3 +161,18 @@ def test_the_take_opens_on_the_heros_first_frame_the_pre_roll_does_not_use_it_up
     v = visible(rec[0])
     assert v[0] == ids["hero-19b"] and v[1] == 0          # written frame 0 shows the hero's frame 0
     assert mv.start_frame > 0                             # there was a pre-roll, and the hero waited through it
+
+
+def test_while_the_hero_shows_the_cut_layer_under_it_is_hidden_so_nothing_mixes_in(tmp_path):
+    # a clip without alpha on an "alpha" layer is luma-keyed and the layer under it shows through its dark parts;
+    # the cut layer is hidden while the hero shows (and the pilot's own opacity commands cannot bring it back early)
+    res, rec, ids, grid, mv, _ = _drive(tmp_path)
+    seen = 0
+    for c in rec:
+        by = {l["layer"]: l for l in c["layers"]}
+        if 1 in by and by[1]["opacity"] > 1e-6 and by[1]["draws"]:
+            seen += 1
+            assert 0 not in by or by[0]["opacity"] <= 1e-6 or not by[0]["draws"]
+        elif 0 in by and by[0]["draws"]:
+            assert by[0]["opacity"] == pytest.approx(1.0)
+    assert seen > 0
