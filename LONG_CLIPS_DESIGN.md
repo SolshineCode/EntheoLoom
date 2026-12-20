@@ -130,5 +130,8 @@ The Clip panel shows a long clip's length and time left, its play mode (the new 
 - Automatic structural edits (removing a layer or column, switching deck) are not held for a protected clip; only
   launches, stops, GOs and slot edits of the playing cell are.
 - Seeking a Hap file relies on its packet time stamps (ffmpeg-written Hap .mov files have them).
-- The demo pilot is not on main yet, so it has no hook; it should send its launches through the engine with an
-  automatic source (as the Full show does) to get the same rule.
+- The demo pilot is an automatic driver: over HTTP it sends `X-Agent: demo-pilot`, offline it submits as source
+  `agent`, so its launches on a protected clip wait for that clip's end. It also reads `/api/live`: a layer whose
+  protected clip plays once and has not ended is left out of its menus (a required clip it must force there is sent
+  anyway and logged `held`, counted when it starts), a natural loop's layer stays on the menu (the engine holds the
+  launch for the loop's seam), and its hero focus never dims a protected layer.
