@@ -195,6 +195,7 @@ class Transport:
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
         self.tempo_match = "off"          # stage.tempomatch mode: off | auto | half-double (the engine sets it)
         self.tempo_known = False         # the music's tempo is known (tap, ctl, MIDI, Link, a soundtrack): tempo match may act
+        self.vision_of = None            # callable(clip id) -> the sidecar's `vision` block or None, used by the +vision modes
         self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
@@ -949,7 +950,13 @@ class Transport:
                 motion = self.motion_of(cid)
             except Exception:
                 motion = None
-        phi = _tm.phase_beats(motion)
+        vision = None
+        if _tm.uses_vision(mode) and self.vision_of is not None:            # opt-in: a vision anchor where motion has no peak
+            try:
+                vision = self.vision_of(cid)
+            except Exception:
+                vision = None
+        phi = _tm.phase_beats(motion, vision)
         if play.tm_j is not None and j != play.tm_j:                        # the fold changed: keep the picture where it is
             ratio = 2.0 ** (j - play.tm_j)
             play.pos = (play.pos + phi * 2.0 ** play.tm_j) * ratio - phi * 2.0 ** j

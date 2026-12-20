@@ -755,3 +755,29 @@ def test_the_upload_route_passes_origin_and_credit(web):
 
 def test_the_upload_route_refuses_a_bad_origin(web):
     assert post_video(web, query="?origin=stolen")[0] == 400
+
+
+# ------------------------------------------------------------------ vision events (opt-in, per import)
+
+def test_vision_events_is_off_unless_named():
+    assert imp.parse_vision(None) == "off" and imp.parse_vision("") == "off" and imp.parse_vision("off") == "off"
+    assert imp.parse_vision("local") == "local" and imp.parse_vision("agy") == "agy"
+    for bad in ("cloud", "LOCAL ", "-rf", "on"):
+        with pytest.raises(ValueError, match="vision"):
+            imp.parse_vision(bad)
+
+
+def test_a_job_passes_vision_events_to_the_tool_only_when_asked(mk):
+    im = mk()
+    upload(im, "a.mp4")
+    upload(im, "b.mp4", vision_events="local")
+    upload(im, "c.mp4", vision_events="agy")
+    wait_for(lambda: len(im.fakes.procs) >= 3)
+    flags = [a[a.index("--vision-events") + 1] if "--vision-events" in a else None for a in (p.args for p in im.fakes.procs)]
+    assert sorted(map(str, flags)) == ["None", "agy", "local"]
+
+
+def test_the_panel_offers_vision_events_off_by_default_and_says_agy_leaves_the_computer():
+    js = (Path(__file__).resolve().parents[2] / "stage" / "panel" / "importer.js").read_text("utf-8")
+    assert "vision_events" in js and "'off'" in js
+    assert "leave this computer" in js

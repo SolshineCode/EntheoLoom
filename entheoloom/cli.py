@@ -707,6 +707,8 @@ COMMANDS = {
                     "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
                     "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
                     "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "                         auto+vision / half-double+vision: where a clip's motion has no confident peak, lock\n"
+                    "                         to its strongest vision event instead (import it with --vision-events)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
@@ -743,7 +745,21 @@ COMMANDS = {
                       "                                 beat phase; a weak reading keeps 120 and a number you give always wins\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "  --vision-events local|agy|off  OPT-IN (default off): a vision model labels each clip's key moments and\n"
+                      "                                 ties them to the beat grid (see: entheoloom vision). local stays on this\n"
+                      "                                 computer; agy SENDS THE CLIP'S FRAMES to Gemini, so name it only on footage\n"
+                      "                                 you own. A failure never fails the import\n"
                       "Run  entheoloom import --help  for every option."),
+    "vision": Command("Make loops", "entheoloom vision CLIP_OR_FOLDER [...] [--backend local|agy] [--write]",
+                      "Label a clip's key moments with a vision model and tie them to its beat grid.",
+                      _wrap("loopkit.vision"),
+                      "  --backend local|agy   local (default): the local Ollama vision model, nothing leaves this computer.\n"
+                      "                        agy: Gemini through the Antigravity CLI. It SENDS THE CLIP'S FRAMES to an external\n"
+                      "                        service, so it runs only when you name it, per run. Slow to start: allow minutes\n"
+                      "  --write               store the result in the clip's additive `vision` field (otherwise it is only shown)\n"
+                      "  --bpm N  --model NAME the beat grid's tempo (default: the clip's own) and the model to ask\n"
+                      "Then play with  --tempo-match auto+vision  to lock a clip's key moment to the music's beat when its\n"
+                      "motion has no confident peak. See docs/vision_events.md."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
     "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",

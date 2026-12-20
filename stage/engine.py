@@ -1174,8 +1174,15 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _clip_motion(self, clip_id):
         """The `motion` block of a library clip's sidecar (loopkit.tempo), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "motion")
+
+    def _clip_vision(self, clip_id):
+        """The `vision` block of a library clip's sidecar (loopkit.vision), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "vision")
+
+    def _clip_field(self, clip_id, key):
         now = self._now()
-        hit = self._motion_cache.get(clip_id)
+        hit = self._motion_cache.get((clip_id, key))
         if hit is not None and now - hit[0] < 5.0:
             return hit[1]
         block = None
@@ -1184,18 +1191,18 @@ class Engine(TimelineMixin, LooksMixin):
             rec = lib.get(clip_id) if lib is not None and isinstance(clip_id, str) else None
             if rec is not None:
                 with open(Path(rec.video).parent / f"{rec.slug}.loop.json", "r", encoding="utf-8-sig") as f:
-                    m = json.load(f).get("motion")
+                    m = json.load(f).get(key)
                 block = m if isinstance(m, dict) else None
         except Exception:
             block = None
         if len(self._motion_cache) > 512:
             self._motion_cache.clear()
-        self._motion_cache[clip_id] = (now, block)
+        self._motion_cache[(clip_id, key)] = (now, block)
         return block
 
     def _tempo_match_frame(self, st, sig):
         """Hand tempo match to the transport; in auto, follow a steady confident audio tempo until the performer sets one."""
-        if (self.tempo_match == "auto" and self._tempo_src is None and getattr(st, "source", "internal") == "internal"):
+        if (_tmatch.base_mode(self.tempo_match) == "auto" and self._tempo_src is None and getattr(st, "source", "internal") == "internal"):
             t, conf = float(sig.get("tempo", 0.0) or 0.0), float(sig.get("tempo_confidence", 0.0) or 0.0)
             now = self._now()
             if t > 0.0 and conf >= AUDIO_TEMPO_CONF:
@@ -1208,7 +1215,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._audio_tempo = None
         known = self.tempo_state()["known"]
         tr = self.transport
-        tr.tempo_match, tr.tempo_known, tr.motion_of = self.tempo_match, known, self._clip_motion
+        tr.tempo_match, tr.tempo_known, tr.motion_of, tr.vision_of = self.tempo_match, known, self._clip_motion, self._clip_vision
 
     def _cmd_tempo_pause(self, cid, c, ts):
         """Hold the beat (synced clips, beat drivers and pending launches wait); tempo_resume carries on from there."""

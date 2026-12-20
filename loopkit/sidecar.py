@@ -37,7 +37,7 @@ RANGES = ("full", "limited")
 MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128, 32, 24, 8, 64, 32, 512
 FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
           "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
-          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "thumbnail", "provenance")
+          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "vision", "thumbnail", "provenance")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _SHA = re.compile(r"[0-9a-fA-F]{64}")
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -233,6 +233,98 @@ def _motion(v: Any, frames: int) -> Optional[dict]:
     return out
 
 
+VISION_BACKENDS = ("local", "agy")
+VISION_STATUSES = ("ok", "failed", "skipped")
+VISION_KINDS = ("impact", "reveal", "transition", "peak", "loop-seam", "calm")
+MAX_VISION_EVENTS = 64
+
+
+def _vstr(v: Any, key: str, most: int) -> str:
+    x = v.get(key, "")
+    if not isinstance(x, str) or len(x) > most:
+        raise ValueError(f"vision.{key}: must be text of at most {most} characters, got {x!r:.60}")
+    return x
+
+
+def _vision_event(e: Any, frames: int, where: str, beat: bool) -> dict:
+    if not isinstance(e, dict):
+        raise ValueError(f"vision.{where}: must be objects")
+    f = e.get("frame")
+    if not (isinstance(f, int) and not isinstance(f, bool) and 0 <= f < frames):
+        raise ValueError(f"vision.{where}.frame: must be a frame number inside the clip, got {f!r}")
+    t = e.get("t")
+    if not (_num(t) and t >= 0):
+        raise ValueError(f"vision.{where}.t: must be a time in seconds, got {t!r}")
+    if e.get("kind") not in VISION_KINDS:
+        raise ValueError(f"vision.{where}.kind: must be one of {VISION_KINDS}, got {e.get('kind')!r}")
+    s = e.get("strength")
+    if not (_num(s) and 0.0 <= s <= 1.0):
+        raise ValueError(f"vision.{where}.strength: must be from 0 to 1, got {s!r}")
+    out = {"t": t, "frame": f, "label": _vstr(e, "label", 80), "kind": e["kind"], "strength": s,
+           "refined": bool(e.get("refined", False))}
+    tm_ = e.get("t_model")
+    if tm_ is not None:
+        if not (_num(tm_) and tm_ >= 0):
+            raise ValueError(f"vision.{where}.t_model: must be a time in seconds, got {tm_!r}")
+        out["t_model"] = tm_
+    if beat:
+        for k in ("beat_pos", "offset_beats", "offset_ms"):
+            if not _num(e.get(k)):
+                raise ValueError(f"vision.{where}.{k}: must be a number, got {e.get(k)!r}")
+            out[k] = e[k]
+        sn = e.get("snap")
+        if not (isinstance(sn, int) and not isinstance(sn, bool)):
+            raise ValueError(f"vision.{where}.snap: must be a whole number, got {sn!r}")
+        out["snap"] = sn
+    return out
+
+
+def _vision(v: Any, frames: int) -> Optional[dict]:
+    """The additive `vision` field (loopkit.vision.vision_block): a vision model's labelled key events of the clip, their
+    positions on the clip's beat grid and the anchor event a player may lock the music's beat to. None when absent."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"vision: must be an object or null, got {type(v).__name__}")
+    if v.get("backend") not in VISION_BACKENDS:
+        raise ValueError(f"vision.backend: must be one of {VISION_BACKENDS}, got {v.get('backend')!r}")
+    if v.get("status") not in VISION_STATUSES:
+        raise ValueError(f"vision.status: must be one of {VISION_STATUSES}, got {v.get('status')!r}")
+    out: dict = {"status": v["status"], "backend": v["backend"], "method": _vstr(v, "method", 32) or "vision-v1",
+                 "model": _vstr(v, "model", 120), "title": _vstr(v, "title", 120), "description": _vstr(v, "description", 400),
+                 "note": _vstr(v, "note", 240)}
+    tags = v.get("tags", [])
+    if not (isinstance(tags, list) and len(tags) <= MAX_TAGS and all(isinstance(t, str) and len(t) <= 64 for t in tags)):
+        raise ValueError(f"vision.tags: must be up to {MAX_TAGS} short words")
+    out["tags"] = list(tags)
+    for k, where, beat in (("events", "events", False), ("beat_events", "beat_events", True)):
+        lst = v.get(k, [])
+        if not (isinstance(lst, list) and len(lst) <= MAX_VISION_EVENTS):
+            raise ValueError(f"vision.{k}: must be a list of up to {MAX_VISION_EVENTS} events")
+        out[k] = [_vision_event(e, frames, where, beat) for e in lst]
+    bpm, lat = v.get("bpm"), v.get("latency_s", 0.0)
+    if bpm is not None and not (_num(bpm) and 0 < bpm <= MAX_BEATS):
+        raise ValueError(f"vision.bpm: must be a positive number or null, got {bpm!r}")
+    if not (_num(lat) and lat >= 0):
+        raise ValueError(f"vision.latency_s: must be a number of seconds, got {lat!r}")
+    out["bpm"], out["latency_s"] = bpm, lat
+    a = v.get("anchor")
+    if a is None:
+        out["anchor"] = None
+    else:
+        base = _vision_event(dict(a, strength=a.get("strength")) if isinstance(a, dict) else a, frames, "anchor", False)
+        ph, cf, bp = a.get("phase_beats"), a.get("confidence"), a.get("beat_pos")
+        if not (_num(ph) and 0.0 <= ph < 1.0):
+            raise ValueError(f"vision.anchor.phase_beats: must be from 0 up to 1, got {ph!r}")
+        if not (_num(cf) and 0.0 <= cf <= 1.0):
+            raise ValueError(f"vision.anchor.confidence: must be from 0 to 1, got {cf!r}")
+        if not _num(bp):
+            raise ValueError(f"vision.anchor.beat_pos: must be a number, got {bp!r}")
+        base.pop("refined", None)
+        out["anchor"] = dict(base, beat_pos=bp, phase_beats=ph, confidence=cf)
+    return out
+
+
 def _prov(v: Any) -> dict:
     v = v if isinstance(v, dict) else {}
     out: dict = {k: (v[k] if isinstance(v.get(k), str) and len(v[k]) <= MAX_STR else None) for k in _PROV_STR}
@@ -313,7 +405,7 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
                 loop_closure: str = "exact", alpha: str = "none", alpha_premultiplied: bool = False,
                 seam: Optional[dict] = None, downbeat_frame: int = 0, color: Optional[dict] = None,
                 video_sha256: Optional[str] = None, video_bytes: Optional[int] = None, tags: Optional[list] = None,
-                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None,
+                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None, vision: Optional[dict] = None,
                 provenance: Optional[dict] = None, thumbnail: Optional[str] = None,
                 id: Optional[str] = None) -> dict:
     """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated."""
@@ -325,7 +417,7 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
                      "alpha_premultiplied": alpha_premultiplied, "color": color, "codec": codec,
                      "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
                      "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
-                     **({"motion": motion} if motion else {}), "thumbnail": thumbnail, "provenance": prov})
+                     **({"motion": motion} if motion else {}), **({"vision": vision} if vision else {}), "thumbnail": thumbnail, "provenance": prov})
 
 
 def _validate(raw: Any) -> dict:
@@ -385,6 +477,9 @@ def _validate(raw: Any) -> dict:
     motion = _motion(raw.get("motion"), out["frames"])
     if motion is not None:
         out["motion"] = motion
+    vision = _vision(raw.get("vision"), out["frames"])
+    if vision is not None:
+        out["vision"] = vision
     th = raw.get("thumbnail")
     out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
     out["provenance"] = _prov(raw.get("provenance"))

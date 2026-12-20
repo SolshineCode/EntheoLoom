@@ -117,6 +117,15 @@ def parse_origin(text):
     return text
 
 
+def parse_vision(text):
+    """The vision-events choice of an import: off (the default), local or agy (loopkit.vision). ValueError for anything else."""
+    if text is None or str(text) == "":
+        return "off"
+    if text not in ("off", "local", "agy"):
+        raise ValueError("vision events must be one of off, local, agy")
+    return text
+
+
 def clean_credit(text):
     """A credit or source line (artist or URL): one line, at most 200 characters (loopkit.sidecar.clean_credit)."""
     return _sc.clean_credit(text if isinstance(text, str) else "")
@@ -131,10 +140,10 @@ def parse_closure(text):
 
 
 class _Job:
-    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit=""):
+    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off"):
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
-        self.origin, self.credit = origin, credit
+        self.origin, self.credit, self.vision = origin, credit, vision
         self.bpm_given = True            # False: none was typed, so ingest reads the tempo from the picture
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
@@ -188,13 +197,14 @@ class Importer:
                 pass
 
     # ------------------------------------------------------------------ jobs
-    def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None):
+    def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
+              vision_events=None):
         """Register an upload in progress and return its job id. Raises QueueFull and ValueError."""
         filename = clean_filename(filename)
         if extension_of(filename) is None:
             raise ValueError("unsupported file type")
         clean = (clean_name(name, filename), clean_tag_list(tags), parse_beats(beats), parse_bpm(bpm), parse_closure(closure),
-                 parse_origin(origin), clean_credit(credit))
+                 parse_origin(origin), clean_credit(credit), parse_vision(vision_events))
         with self._cond:
             waiting = sum(1 for j in self._jobs.values() if j.state in ("uploading", "queued"))
             if waiting >= self.max_waiting:
@@ -226,9 +236,10 @@ class Importer:
                 job.error = error
                 self._finish(job, "failed")
 
-    def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None):
+    def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
+            vision_events=None):
         """Queue a file that is already on disk. Returns the job id."""
-        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit)
+        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events)
         self.queue(jid, path)
         return jid
 
@@ -324,6 +335,8 @@ class Importer:
             argv += ["--bpm", repr(job.bpm)]
         if job.origin:
             argv.append(f"--origin={job.origin}")
+        if job.vision != "off":                      # opt-in per import (agy sends the frames to an external service)
+            argv += ["--vision-events", job.vision]
         if job.credit:
             argv.append(f"--credit={job.credit}")    # glued to its option: a credit starting with '-' stays a value
         return argv

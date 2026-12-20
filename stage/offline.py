@@ -46,6 +46,11 @@ class OfflineError(RuntimeError):
     pass
 
 
+def _tm_modes():
+    from .tempomatch import MODES            # off, auto, half-double and the +vision forms
+    return MODES
+
+
 def _err(text):
     print(text, file=sys.stderr)
 
@@ -349,7 +354,7 @@ def parse_args(argv):
     g.add_argument("--cut-bars", type=int, default=None, metavar="BARS", help="bars between cuts (default 4, a phrase)")
     g.add_argument("--reactive", choices=("mv", "off"), default=None,
                    help="the audio-reactive effect preset (default mv with --audio: kick pulse, bands to colour and feedback)")
-    g.add_argument("--tempo-match", dest="tempo_match", choices=("off", "auto", "half-double"), default=None,
+    g.add_argument("--tempo-match", dest="tempo_match", choices=_tm_modes(), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
                         "clip's motion peaks to the beat grid; half-double folds at most one octave. Clips with no "
