@@ -57,8 +57,31 @@ Readers reject only a higher `version` than they know.
 | `palette` | up to 8 strings like `#ff2a6d` | authoritative | |
 | `cue_points` | list of `{"name", "beat"}` | authoritative | beat is from 0 up to (not including) `beats`; sorted by beat |
 | `control_maps` | map of name to bare file name | authoritative | files live in the clip folder; a map must not name the clip's own video or sidecar; `depth` is defined below |
+| `motion` | object, optional | measured | what was read from the picture (no audio): `source`, `method`, `bpm`, `raw_bpm`, `beats`, `confidence`, `phase_offset_beats`, `phase_strength`, `peak_frames`; see "Motion tempo" below. Older readers and files without it are unaffected |
 | `thumbnail` | bare file name or null | authoritative | |
 | `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it), `origin` (optional: `made`, `owned` or `external`, see "Where a clip came from"), `credit` (optional text up to 200 characters) |
+
+### Motion tempo
+
+`motion` is written by `python -m loopkit.ingest` (and `python -m loopkit.tempo FILE --write`) and is additive: a
+file without it is complete, a reader that does not know it keeps it as it is, and `beats`, `bpm` and `frames` are
+never derived from it. It records the tempo of the *picture's own motion*, read from the clip's frames (a clip has
+no audio): the periodicity of frame-difference energy, whole picture and 3 x 3 regions, by autocorrelation.
+
+| Key | Meaning |
+|---|---|
+| `source` | who chose the clip's tempo: `estimated` (this reading), `supplied` (the user's `--bpm`, the reading is only recorded) or `default` (the reading was too weak to act on, 120 BPM was kept) |
+| `method` | the reader, `autocorr-v1` |
+| `bpm` | the reading, folded by powers of two into 80 to 165 (a pulse every other beat reads as half time); null when nothing was read |
+| `raw_bpm` | the reading before folding |
+| `beats` | the loop's length in beats at `bpm` (whole for a loop) |
+| `confidence` | 0 to 1; 0.4 and up is believed (ingest then uses `bpm`) |
+| `phase_offset_beats` | 0 up to 1: where, inside a beat, the first motion peak falls after frame 0 |
+| `phase_strength` | 0 to 1: how sharply the motion peaks on that beat grid |
+| `peak_frames` | up to 64 frame numbers where the motion peaks, one per beat; a player starts the clip so one of them lands on a music beat |
+
+A reading is a measurement of the picture, not a fact about it: smooth motion with no beat-like events gives a low
+confidence, and the usual miss is half or double time.
 
 ### The seam object
 
@@ -203,6 +226,17 @@ Without a HAP encoder the clip is made the old way, opaque. `provenance.closure_
   ],
   "control_maps": {
     "energy": "kaleido-beads.energy.json"
+  },
+  "motion": {
+    "source": "estimated",
+    "method": "autocorr-v1",
+    "bpm": 120.0,
+    "raw_bpm": 240.0,
+    "beats": 8.0,
+    "confidence": 0.82,
+    "phase_offset_beats": 0.25,
+    "phase_strength": 0.7,
+    "peak_frames": [3, 18, 33, 48, 63, 78, 93, 108]
   },
   "thumbnail": "kaleido-beads.jpg",
   "provenance": {

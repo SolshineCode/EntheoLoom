@@ -133,6 +133,15 @@ def test_names_tags_beats_bpm_and_closure_are_cleaned_and_clamped():
 
 # ------------------------------------------------------------------ jobs
 
+def test_an_upload_without_a_tempo_leaves_it_to_be_read_from_the_picture(mk):
+    """No bpm typed: ingest estimates it (loopkit.tempo); a typed one is passed on and wins."""
+    im = mk()
+    im.fakes.script.append(dict(lines=["a-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0"]))
+    jid, _ = upload(im, "Plain.mp4")
+    wait_for(lambda: state(im, jid)["state"] == "done")
+    assert "--bpm" not in im.fakes.procs[0].args
+
+
 def test_a_job_runs_the_ingest_tool_with_safe_arguments(mk):
     im = mk()
     im.fakes.script.append(dict(lines=["neon-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0",

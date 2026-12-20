@@ -89,7 +89,7 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: 120, closure: 'auto', origin: lastOrigin(), credit: '' }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '' }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
@@ -97,7 +97,7 @@ function openSheet(files) {
       if (!it.name.trim()) return fail(err, 'Every file needs a name.');
       if (it.still) continue;                                   // a still image is one clip: no lengths, tempo or closure to check
       if (!it.lengths.size) return fail(err, 'Pick at least one loop length for ' + it.file.name + '.');
-      if (!(it.bpm >= 20 && it.bpm <= 300)) return fail(err, 'The tempo must be between 20 and 300.');
+      if (it.bpm !== null && !(it.bpm >= 20 && it.bpm <= 300)) return fail(err, 'The tempo must be between 20 and 300, or left empty to read it from the picture.');
     }
     for (const it of items) {
       const q = new URLSearchParams();
@@ -108,7 +108,7 @@ function openSheet(files) {
       if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
       else {
         q.set('beats', [...it.lengths].sort((a, b) => a - b).join(','));
-        q.set('bpm', String(it.bpm));
+        if (it.bpm !== null) q.set('bpm', String(it.bpm));   // left empty: the server reads the tempo from the picture's motion
         q.set('closure', it.closure);
       }
       uploads.push({ id: ++upN, file: it.file, q: q.toString(), state: 'waiting', pct: 0, xhr: null, error: null });
@@ -154,8 +154,8 @@ function itemRow(it) {
     });
     return t;
   }));
-  const bpm = h('input', { type: 'number', class: 'num', min: 20, max: 300, step: 1, 'aria-label': 'Tempo to cut at', value: it.bpm });
-  bpm.addEventListener('input', () => { it.bpm = Number(bpm.value); });
+  const bpm = h('input', { type: 'number', class: 'num', min: 20, max: 300, step: 1, 'aria-label': 'Tempo to cut at', placeholder: 'auto', title: 'Empty: the tempo is read from the clip\'s own motion. A number you type is used as it is.' });
+  bpm.addEventListener('input', () => { it.bpm = bpm.value.trim() === '' ? null : Number(bpm.value); });
   const closure = h('select', { class: 'sel', 'aria-label': 'Loop closure' }, CLOSURES.map(([v, l]) => h('option', { value: v, text: l })));
   closure.addEventListener('change', () => { it.closure = closure.value; });
   const origin = h('select', { class: 'sel', 'aria-label': 'Where is this from?' },
@@ -178,7 +178,7 @@ function itemRow(it) {
   return h('div', { class: 'imp-item' }, ...head,
     h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Loop lengths' }), lengths),
     h('div', { class: 'two' },
-      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tempo to cut at (BPM)' }), bpm),
+      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tempo to cut at (BPM, empty = read from the picture)' }), bpm),
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Closing the loop' }), closure)));
 }
 
