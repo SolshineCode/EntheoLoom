@@ -191,7 +191,7 @@ def set_origin(data: dict, origin: str, credit: Optional[str] = None) -> dict:
     return validate(out)
 
 
-MOTION_SOURCES = ("estimated", "supplied", "default")
+MOTION_SOURCES = ("estimated", "supplied", "default", "measured")
 MAX_PEAKS = 64
 
 

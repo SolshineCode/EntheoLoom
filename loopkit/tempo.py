@@ -355,7 +355,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                   f"(raw {est['raw_bpm'] or 0:.1f}) beats {est['loop_beats']} conf {est['confidence']:.2f} -> {kind}")
             if a.write and est["bpm"] is not None:
                 d = _sc.load(f)
-                d["motion"] = motion_block(est, "estimated")
+                d["motion"] = motion_block(est, "measured")
                 _sc.save(f, d)
     except Exception as e:
         print(f"error: {' '.join(str(e).split())}", file=sys.stderr)

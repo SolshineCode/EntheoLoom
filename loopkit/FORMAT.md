@@ -70,7 +70,7 @@ no audio): the periodicity of frame-difference energy, whole picture and 3 x 3 r
 
 | Key | Meaning |
 |---|---|
-| `source` | who chose the clip's tempo: `estimated` (this reading), `supplied` (the user's `--bpm`, the reading is only recorded) or `default` (the reading was too weak to act on, 120 BPM was kept) |
+| `source` | who chose the clip's tempo: `estimated` (this reading), `supplied` (the user's `--bpm`, the reading is only recorded), `default` (the reading was too weak to act on, 120 BPM was kept) or `measured` (read later from a clip that already had its tempo: `python -m loopkit.tempo FILE --write`; the clip's tempo is not changed) |
 | `method` | the reader, `autocorr-v1` |
 | `bpm` | the reading, folded by powers of two into 80 to 165 (a pulse every other beat reads as half time); null when nothing was read |
 | `raw_bpm` | the reading before folding |

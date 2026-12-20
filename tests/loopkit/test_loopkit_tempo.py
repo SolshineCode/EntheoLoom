@@ -132,3 +132,36 @@ def test_a_frame_cadence_artifact_is_not_read_as_a_tempo():
 
 def test_cadence_is_absent_from_a_real_pulse():
     assert tp.cadence_frames(tp.motion_energy(pulse_clip(240, 30, 120)), 30) is None
+
+
+def test_octave_error_classes():
+    assert tp.octave_error(120.5, 120) == "exact"
+    assert tp.octave_error(60, 120) == "octave" and tp.octave_error(240, 120) == "octave"
+    assert tp.octave_error(80, 120) == "octave"          # 2/3: a dotted reading
+    assert tp.octave_error(100, 120) == "wrong"
+
+
+def test_cli_reads_a_library_and_writes_motion_only_when_asked(tmp_path, capsys):
+    """A clip already in a library is read from its video; --write adds `motion` (source measured) and changes nothing else."""
+    import json
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_loopkit_ingest import FFMPEG, write_source
+    from loopkit import ingest as ing
+    if FFMPEG is None:
+        pytest.skip("no ffmpeg")
+    g = pulse_clip(288, 24, 90, size=(96, 160))
+    rgb = np.repeat(g[..., None], 3, axis=3).astype(np.uint8)
+    src = write_source(tmp_path / "p.mp4", rgb, fps=24)
+    lib = tmp_path / "lib"
+    ing.ingest(src, lib, name="p", bpm=120, beat_lengths=(4,), codec="h264_intra", max_clips=1)
+    side = next((lib / "clips" / "p-4b").glob("*.loop.json"))
+    before = json.loads(side.read_text(encoding="utf-8"))
+    assert tp.main([str(lib)]) == 0
+    assert "p-4b" in capsys.readouterr().out
+    assert "motion" not in json.loads(side.read_text(encoding="utf-8"))
+    assert tp.main([str(lib), "--write"]) == 0
+    after = json.loads(side.read_text(encoding="utf-8"))
+    assert after["motion"]["source"] == "measured"
+    for k in ("beats", "bpm", "frames", "id", "video_sha256"):
+        assert after[k] == before[k]
+    assert tp.main([str(tmp_path / "nothing")]) == 1
