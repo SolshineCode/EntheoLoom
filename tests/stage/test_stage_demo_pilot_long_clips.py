@@ -1,7 +1,8 @@
 """The demo pilot and long clips: it is an automatic driver, so a protected clip plays to its end before the pilot may
 replace it (LONG_CLIPS_DESIGN.md, "Play-to-end protection"). It composes around a protected layer that plays a clip
 once, may still pick a natural loop's layer (the engine holds that launch for the loop's seam), never dims a
-protected layer, and its commands reach Stage marked automatic: over HTTP with `X-Agent`, offline as source "agent"."""
+protected layer, and its commands reach Stage marked automatic (source "demopilot": over HTTP with
+`X-Stage-Client: demo-pilot`, offline directly). It is not an AI agent to the flash limiter: that stays opt-in."""
 import io
 import json
 import math
@@ -156,7 +157,7 @@ def test_a_hero_pick_does_not_dim_the_protected_film():
 
 
 # ---------------------------------------------------------------- marked automatic on the way in
-def test_the_http_client_marks_its_commands_as_an_agents(monkeypatch):
+def test_the_http_client_marks_its_commands_as_the_demo_pilots(monkeypatch):
     seen = {}
 
     class Resp(io.BytesIO):
@@ -172,8 +173,16 @@ def test_the_http_client_marks_its_commands_as_an_agents(monkeypatch):
 
     monkeypatch.setattr(dp._DIRECT, "open", fake_open)
     assert dp.StageClient("http://127.0.0.1:1", "tok").post([dict(cmd="launch_cell", deck=0, layer=0, column=0)])
-    assert seen.get("x-agent")
-    assert "demo-pilot" in seen.get("x-agent-info", "")
+    assert seen.get("x-stage-client") == "demo-pilot"
+    assert "x-agent" not in seen                  # not an AI agent: that would force the flash limiter on
+
+
+def test_the_server_maps_the_demo_pilot_header_to_its_source():
+    from stage import server as ss
+
+    class H:
+        headers = {"X-Stage-Client": "demo-pilot"}
+    assert ss.StageServer.sender(H())[0] == "demopilot"
 
 
 class FakeNow:
@@ -233,5 +242,14 @@ def test_engine_post_submits_as_an_automatic_source():
         def submit(self, c, source=None, who=None):
             got.append((source, who))
     off.engine_post(E())([dict(cmd="set", path="x", value=1)])
-    assert got[0][0] in se.AGENT_SOURCES
+    assert got[0][0] == "demopilot" and got[0][0] in se.AUTO_SOURCES
+    assert got[0][0] not in se.AGENT_SOURCES
     assert got[0][1].get("via") == "offline"
+
+
+def test_the_demo_pilots_commands_never_force_the_flash_limiter(eng):
+    eng.submit(dict(cmd="slot_set", deck=0, layer=0, column=0, clip=dict(id="c1", name="L", beats=4, frames=48, fps=24)))
+    off.engine_post(eng)([dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now")])
+    _run(eng, 0.5)
+    st = eng.flash_limit_state()
+    assert st["on"] is False and st["by"] is None

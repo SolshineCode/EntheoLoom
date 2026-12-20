@@ -530,6 +530,8 @@ class StageServer:
             return "agent", agent_info(h.headers.get("X-Agent-Info"))
         if h.headers.get("X-Stage-Client") == "panel":
             return "panel", None
+        if h.headers.get("X-Stage-Client") == "demo-pilot":   # an automatic driver (play to the end), not an AI agent
+            return "demopilot", dict(via="http")
         return None, dict(via="http")
 
     def _submit(self, c, source, who):

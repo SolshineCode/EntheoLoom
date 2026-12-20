@@ -127,7 +127,7 @@ def engine_post(engine):
     def post(cmds):
         for c in cmds:
             try:
-                engine.submit(c, source="agent", who=dict(via="offline"))   # automatic: protected clips play to their end
+                engine.submit(c, source="demopilot", who=dict(via="offline"))   # automatic: protected clips play to their end
             except TypeError:
                 engine.submit(c)
         return True
