@@ -161,3 +161,14 @@ def test_half_double_mode_only_folds_by_one_octave():
     t = make("half-double", motion=None, c=clip_(beats=8.0, frames=192))      # 60 BPM clip
     r = dict((round(b_, 2), p) for b_, p in run(t, 4, bpm=480))               # 480 vs 60: three octaves, one allowed
     assert r[4.0] == pytest.approx(4.0 / 16.0, abs=0.01)                      # j = +1: the loop is 16 clock beats
+
+
+def test_the_stored_tempo_wins_over_a_motion_reading_that_disagrees():
+    """The sidecar's beats/frames/fps (user or ingest) decide the clip's tempo; motion.bpm is never used for the fold,
+    and a low-confidence block does not even move the phase."""
+    weak = dict(MOTION, bpm=200.0, confidence=0.2, phase_offset_beats=0.5)
+    a = run(make("auto", motion=weak, c=clip_(beats=19.0, frames=173)), 6, bpm=80)
+    b = run(make("auto", motion=None, c=clip_(beats=19.0, frames=173)), 6, bpm=80)
+    assert a == b
+    # 19 beats in 173 frames at 24 fps is 158.15 BPM; 80 BPM music folds it to one clip beat per half music beat
+    assert tm.fold_exponent(80 / (19 * 60 * 24 / 173), "auto") == -1
