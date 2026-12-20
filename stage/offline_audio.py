@@ -25,6 +25,10 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             cuts are the demo pilot's picks (stage.demo_pilot.Pilot: the local model, constrained to the menu by
             default, with the pilot's coverage rule); a pick of "do nothing" or a skipped answer still cuts, to the
             first required clip not yet shown (logged as forced). Clips go on one layer, so each launch is a clean cut.
+            --hero-continue holds the hero instead as a long clip on the stable layer above the cuts (layer 1, alpha
+            blend): launched once at its own frame rate (free, so the downbeat's resync cannot move it), protected,
+            never relaunched. A return shows it (opacity and speed 1) on the bar; between returns it is hidden and
+            paused, so each return resumes on the frame it left and across its returns it plays through to its end.
   loop      --loop-audio-beats N repeats the file's first N beats (at the grid's tempo) up to --seconds; at each seam
             the previous copy's own continuation fades out under the next copy's head over LOOP_XFADE (5 ms, equal
             power), so the timing stays exact and nothing clicks. Without it a short file is padded with silence.
@@ -280,6 +284,9 @@ def reactive_preset(name="mv"):
 
 
 # ------------------------------------------------------------------------------------------------ the take
+HERO_LAYER = 1                   # --hero-continue: the stable layer the held hero plays on, above the cuts on layer 0
+
+
 class _PlacedTime:
     """The beat clock's time: frame time, except while a reset is posted at its exact moment inside a frame."""
 
@@ -326,7 +333,7 @@ class MusicVideo:
             self._beat_time.at = None
 
     def run(self, renderer, sink, ask, hero, clips, extras, seconds, cut_bars=4, hero_every=None, preset="mv",
-            log=print, rng=None, force_after=dp.FORCE_AFTER, constrained=True):
+            log=print, rng=None, force_after=dp.FORCE_AFTER, constrained=True, hero_continue=False):
         import random
         clock, grid, eng = self.clock, self.grid, self.engine
         fps, bpb = clock.fps, grid.beats_per_bar
@@ -359,11 +366,37 @@ class MusicVideo:
         frames_total = int(round(seconds * fps))
         pilot.setup()
         self._post([dict(cmd="layer_set", layer=0, transition=dict(kind="cut"))])     # every launch is a clean cut
-        if hero:
+        held = bool(hero and hero_continue)
+        if held:
+            # --hero-continue: a long clip held on the stable layer above the cuts. Launched once, at its own frame
+            # rate (free, so the downbeat's resync cannot move it), protected, alpha blend so it covers the cuts.
+            self._post([dict(cmd="layer_set", layer=HERO_LAYER, transition=dict(kind="cut"), stable=True,
+                             blend="alpha"),
+                        dict(cmd="slot_from_library", deck=0, layer=HERO_LAYER, column=0, clip_id=ids[hero]),
+                        dict(cmd="slot_opts", deck=0, layer=HERO_LAYER, column=0, sync="free", play="loop",
+                             protect=True)])
+        elif hero:
             self._post([dict(cmd="slot_from_library", deck=0, layer=0, column=hero_col, clip_id=ids[hero])])
         self._post(reactive_preset(preset))
 
+        def show_hero(on):
+            """--hero-continue: a return shows the held hero and lets it run on; between returns it is hidden and
+            paused, so the next return resumes it on the frame it left."""
+            v = 1.0 if on else 0.0
+            self._post([dict(cmd="set", path=f"layer/{HERO_LAYER}/opacity", value=v),
+                        dict(cmd="set", path=f"clip/0/{HERO_LAYER}/0/speed", value=v)])
+            hero_on[0] = on
+
+        hero_on = [False]
+
         def launch_hero(beat=None):
+            if held:
+                if beat is None and not hero_on[1:]:
+                    self._post([dict(cmd="launch_cell", deck=0, layer=HERO_LAYER, column=0, unit="now")])
+                    hero_on.append(True)                  # launched: never again
+                if beat is None:
+                    show_hero(True)
+                return                                    # a return on the bar: show_hero at the bar's time
             c = dict(cmd="launch_cell", deck=0, layer=0, column=hero_col)
             c["unit"] = "now" if beat is None else "bar"
             self._post([c])
@@ -385,7 +418,7 @@ class MusicVideo:
         def downbeat():
             self._reset_at(self.start + grid.downbeat)    # beat 0.0 exactly on the downbeat
             col = hero_col if hero else (pilot.slot[state["opening"]][1] if state["opening"] in pilot.slot else None)
-            if col is not None:
+            if col is not None and not held:              # a held hero runs on through the downbeat
                 self._post([dict(cmd="launch_cell", deck=0, layer=0, column=col, unit="now")])
             log(json.dumps(dict(tick=0, bar=0, choice=state["opening"], hero=bool(hero), scheduled=True)))
 
@@ -416,6 +449,8 @@ class MusicVideo:
                    (self.start + grid.downbeat, 2, downbeat)]
         for i, s in enumerate(slots[1:], 1):
             actions.append((self.start + grid.time_of(s.bar * bpb - 1), 3, (lambda i=i, s=s: cut(i, s))))
+            if held:                                      # on the bar itself: the hero shows (and runs) or hides (paused)
+                actions.append((self.start + grid.time_of(s.bar * bpb), 4, (lambda on=s.hero: show_hero(on))))
         actions.sort(key=lambda a: (a[0], a[1]))
         pilot.warm()
 
@@ -434,7 +469,8 @@ class MusicVideo:
                 sig = eng._last_signals
                 signals.append({k: round(float(sig.get(k, 0.0)), 6) for k in KEEP} | {"beat": round(float(plan.get("beat", 0.0)), 6)})
                 flash += on
-                drawn = tuple(d.get("clip_id") for layer in plan.get("layers") or () for d in layer.get("draws") or ())
+                drawn = tuple(d.get("clip_id") for layer in plan.get("layers") or () for d in layer.get("draws") or ()
+                              if float(layer.get("opacity", 1.0)) > 1e-6)
                 if prev is not None and drawn != prev:
                     state["cuts"].append(written)
                 prev = drawn
@@ -550,7 +586,8 @@ def main(o, deps):
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)
         rep = mv.run(renderer, sink, asker, hero, o.clips, o.extra_clips, seconds, cut_bars, hero_every, preset, log,
-                     rng=random.Random(seed), force_after=o.force_after, constrained=getattr(o, "constrained", True))
+                     rng=random.Random(seed), force_after=o.force_after, constrained=getattr(o, "constrained", True),
+                     hero_continue=bool(getattr(o, "hero_continue", False)))
         lines.close()
         sink.close()
         sink = None
