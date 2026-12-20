@@ -106,3 +106,10 @@ def test_repeated_frame_rate_uses_the_documented_rule():
     g[6:] += 5                                  # steps at 3 and 6: 2 changed pairs of 9
     assert ta.repeated_rate(g) == pytest.approx(7 / 9)
     assert ta.REPEAT_MAD == 0.05
+
+
+def test_known_cut_times_are_left_out_even_when_small():
+    g = pulses(600, 15)
+    g[300:] += 6                                   # a small step at 5.0 s that size alone would not call a cut
+    with_cut = ta.measure_frames(g, FPS, BPM, 0.0, known_cuts=[5.0])
+    assert with_cut["cuts"] >= 1

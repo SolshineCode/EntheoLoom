@@ -160,7 +160,13 @@ def phase_for(det0, bpm: float, fps: float):
     z = (wgt * np.exp(-2j * math.pi * np.arange(n) / period)).sum()
     tot = float(wgt.sum())
     strength = float(abs(z) / tot) if tot > 0 else 0.0
-    f0 = (-math.atan2(z.imag, z.real) / (2.0 * math.pi) * period) % period
+    # where the motion peaks: the beat-folded energy profile's highest frame (its centre of mass would trail the onset of
+    # a flash that decays). Energy i is the change from frame i to i+1, so the new picture shows on frame i + 1.
+    bins = np.minimum((np.arange(n) % period).astype(int), max(int(math.ceil(period)) - 1, 0))
+    prof = np.bincount(bins, weights=wgt, minlength=int(math.ceil(period)))
+    cnt = np.bincount(bins, minlength=len(prof))
+    prof = np.where(cnt > 0, prof / np.maximum(cnt, 1), 0.0)
+    f0 = (float(np.argmax(prof)) + 1.0) % period
     peaks = [int(round(f0 + k * period)) for k in range(int(math.ceil(n / period)) + 1)]
     return [p for p in peaks if 0 <= p < n], float((f0 / period) % 1.0), float(np.clip(strength * 2.0, 0.0, 1.0))
 

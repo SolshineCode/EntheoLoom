@@ -65,14 +65,16 @@ def _local_peaks(e, k=3.0, rel=0.1):
     return [i for i in range(len(e)) if e[i] > thr and (i == 0 or e[i] > e[i - 1]) and (i == len(e) - 1 or e[i] >= e[i + 1])]
 
 
-def find_peaks(gray, fps):
-    """(peak times in s, cut times in s) of a clip's motion."""
+def find_peaks(gray, fps, known_cuts=()):
+    """(peak times in s, cut times in s) of a clip's motion. `known_cuts` (seconds, for example the bar lines a cut
+    schedule used) are always left out, with their guard frames, on top of the cuts found by size."""
     e = pair_energy(gray)
     first = _local_peaks(e, rel=0.0)
     if not first:
         return [], []
     typical = float(np.median(e[first]))
     cuts = [i for i in first if e[i] > CUT_RATIO * typical and e[i] > CUT_MIN]
+    cuts += [int(round(t * fps)) - 1 for t in known_cuts if 0 <= int(round(t * fps)) - 1 < len(e)]
     keep = np.ones(len(e), bool)
     for c in cuts:
         keep[max(0, c - CUT_GUARD):c + CUT_GUARD + 1] = False
@@ -87,9 +89,9 @@ def find_peaks(gray, fps):
     return times, [(c + 1) / fps for c in cuts]
 
 
-def motion_peaks(gray, fps):
+def motion_peaks(gray, fps, known_cuts=()):
     """Times (s) of the motion peaks, cuts left out."""
-    return find_peaks(gray, fps)[0]
+    return find_peaks(gray, fps, known_cuts)[0]
 
 
 def measure_times(peaks, bpm, downbeat, subdivide=1, cuts=0):
@@ -111,9 +113,9 @@ def measure_times(peaks, bpm, downbeat, subdivide=1, cuts=0):
     return out
 
 
-def measure_frames(gray, fps, bpm, downbeat, subdivide=1):
+def measure_frames(gray, fps, bpm, downbeat, subdivide=1, known_cuts=()):
     """The measurement of frames (n, h, w) at `fps` against a beat grid."""
-    times, cuts = find_peaks(gray, fps)
+    times, cuts = find_peaks(gray, fps, known_cuts)
     r = measure_times(times, bpm, downbeat, subdivide, cuts=len(cuts))
     r["frames"], r["fps"], r["repeated_rate"] = len(gray), float(fps), repeated_rate(gray)
     return r
@@ -137,9 +139,16 @@ def _decode(path, ffmpeg):
     return avsync.decode_gray(path, ffmpeg, CHECK_SIZE), float(fps)
 
 
-def measure_file(path, ffmpeg, bpm, downbeat, subdivide=1, skip_s=0.0):
+def measure_file(path, ffmpeg, bpm, downbeat, subdivide=1, skip_s=0.0, cut_bars=0):
     gray, fps = _decode(path, ffmpeg)
-    return measure_frames(gray[int(round(skip_s * fps)):], fps, bpm, float(downbeat) - skip_s, subdivide)
+    n0 = int(round(skip_s * fps))
+    cuts = []
+    if cut_bars:
+        step, t = 4 * 60.0 / bpm * cut_bars, float(downbeat)
+        while t < len(gray) / fps:
+            cuts.append(t - n0 / fps)
+            t += step
+    return measure_frames(gray[n0:], fps, bpm, float(downbeat) - n0 / fps, subdivide, [c for c in cuts if c >= 0])
 
 
 def main(argv=None):
@@ -151,6 +160,8 @@ def main(argv=None):
     ap.add_argument("--downbeat", type=float, default=0.0, metavar="SECONDS", help="where a beat falls in the video's time")
     ap.add_argument("--subdivide", type=int, default=1, help="grid lines a beat (2: beats and half beats)")
     ap.add_argument("--skip", type=float, default=0.0, metavar="SECONDS", help="leave out this much of the start")
+    ap.add_argument("--cut-bars", type=int, default=0, metavar="N",
+                    help="the video was cut every N bars from the downbeat (4 beats a bar): leave those moments out")
     ap.add_argument("--compare", metavar="AFTER", help="a second video, measured the same way, shown beside the first")
     ap.add_argument("--json", metavar="OUT", help="also write the numbers here")
     a = ap.parse_args(argv)
@@ -160,9 +171,9 @@ def main(argv=None):
         print("ffmpeg was not found on the PATH", file=sys.stderr)
         return 2
     try:
-        res = dict(video=measure_file(a.video, ff, a.bpm, a.downbeat, a.subdivide, a.skip))
+        res = dict(video=measure_file(a.video, ff, a.bpm, a.downbeat, a.subdivide, a.skip, a.cut_bars))
         if a.compare:
-            res["compare"] = measure_file(a.compare, ff, a.bpm, a.downbeat, a.subdivide, a.skip)
+            res["compare"] = measure_file(a.compare, ff, a.bpm, a.downbeat, a.subdivide, a.skip, a.cut_bars)
             res["change"] = compare(res["video"], res["compare"])
     except (OSError, ValueError, RuntimeError) as ex:
         print(f"error: {ex}", file=sys.stderr)
