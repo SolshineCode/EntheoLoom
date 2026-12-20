@@ -26,6 +26,12 @@ once_clear, once_hold), launch units with clip and column overrides, transitions
 `transition` / `comp_transition` signals for drivers, in / out points and rate, trigger styles (normal, toggle, gate),
 ignore_column and fader_start, and the deterministic autopilot (off unless `autopilot_on`).
 
+Long clips and play-to-end protection (LONG_CLIPS_DESIGN.md): while `auto` is set (the engine sets it around the
+commands of automatic drivers: the Full show, the clip autopilot, AI senders), a launch, stop or GO on a layer whose
+playing clip is protected (slot.protected) or on a `stable` layer that plays anything waits for the end of that clip's
+current pass (its out point or last frame), re-predicted every frame. A hand launch is never held, and replaces a
+waiting automatic one. once_next plays once and then launches the next filled cell of its row.
+
 What this module is not: it draws nothing and decodes nothing.
 """
 import collections
@@ -65,7 +71,8 @@ def _index(v, n, what):
     return v
 
 
-ONCE = ("once_clear", "once_hold")
+ONCE = ("once_clear", "once_hold", "once_next")
+END = "end"                      # the unit of a launch an automatic driver made wait for a protected clip's end
 TRIGGER_OPS = ("down", "up")
 
 
@@ -214,6 +221,8 @@ class Transport:
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
         self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
+        self.auto = False                # the command being applied comes from an automatic driver (see the module doc)
+        self.held_log = collections.deque(maxlen=64)   # automatic changes made to wait for a clip's end: {layer, beats_left}
 
     # ---------------------------------------------------------------- lookups
     def _uid(self, layer):
@@ -368,6 +377,13 @@ class Transport:
         if at is not None:
             unit = "now"                                                  # a clock jump fires it at once instead of moving it
         tr = _md.clean_transition(transition) if transition is not None else None
+        if self.auto:                                                     # protected clips play to their end first
+            cells = dict(cells)
+            for uid in list(cells):
+                if self._hold_for(uid) is not None:
+                    self._hold_until_end(uid, cells.pop(uid), target, tr)
+            if not cells:
+                return
         entry = next((p for p in self._pending if abs(p["target"] - target) < 1e-9 and p["unit"] == unit
                       and p["transition"] == tr and p.get("go") == go), None)
         if entry is None:
@@ -382,6 +398,83 @@ class Transport:
                         p["cells"].pop(uid, None)
         entry["cells"].update(cells)
         self._pending = [p for p in self._pending if p["cells"]]
+
+    # ---------------------------------------------------------------- play to the end
+    def _hold_for(self, uid):
+        """The play an automatic change of layer `uid` must wait for (its clip is protected, or the layer is stable and
+        plays something), or None. A once clip that has played its loop is free."""
+        st = self._layers.get(uid)
+        play = st.cur if st is not None else None
+        if play is None or play.done:
+            return None
+        index = self._index_of().get(uid)
+        if index is None:
+            return None
+        slot = self._slot(play, index)
+        if slot is None:
+            return None
+        if getattr(slot, "protected", False) or getattr(self.comp.layers[index], "stable", False):
+            return play
+        return None
+
+    def _remaining(self, play, slot):
+        """Clock beats until `play` ends its current pass (inf when it does not move)."""
+        length, speed = self._loop_len(slot), abs(play.speed)
+        if length <= 0.0 or speed <= 1e-9:
+            return math.inf
+        mode = play_mode(slot)
+        x = abs(play.pos)
+        if mode in ONCE:
+            if play.done:
+                return 0.0
+            left = max(length - x, 0.0)
+        else:
+            left = length - (x - math.floor(x / length) * length)
+        left /= speed
+        if slot.sync == "free":
+            left *= self.bpm / 60.0                                       # seconds -> beats at the current tempo
+        return left
+
+    def _hold_until_end(self, uid, cell, target, tr):
+        """Park an automatic change of layer `uid` until its playing clip ends (and not before `target`)."""
+        play = self._hold_for(uid)
+        for p in self._pending:                                           # one waiting change per layer, the latest
+            p["cells"].pop(uid, None)
+        self._pending = [p for p in self._pending if p["cells"]]
+        index = self._index_of()[uid]
+        left = self._remaining(play, self._slot(play, index))
+        end = max(target, self.beat + left) if math.isfinite(left) else BEAT_MAX
+        self._pending.append(dict(target=end, unit=END, cells={uid: cell}, transition=tr, column=None, go=None,
+                                  not_before=target, wait=play))
+        self.held_log.append({"layer": index, "beats_left": round(end - self.beat, 3) if end < BEAT_MAX else None})
+
+    def _retarget_held(self, base):
+        """Every frame, before launches fire: a waiting automatic change fires on the frame its clip's pass ends,
+        predicted from the playhead as last drawn (at clock beat `base`), so a tempo or speed change never makes it
+        early."""
+        index_of = None
+        for p in self._pending:
+            if p["unit"] != END:
+                continue
+            uid = next(iter(p["cells"]), None)
+            st = self._layers.get(uid)
+            play = st.cur if st is not None else None
+            if play is not p["wait"] or play is None or play.done:
+                p["target"] = max(p["not_before"], base)                  # the clip it waited for is over
+                continue
+            index_of = index_of if index_of is not None else self._index_of()
+            slot = self._slot(play, index_of[uid]) if uid in index_of else None
+            left = self._remaining(play, slot) if slot is not None else 0.0
+            p["target"] = max(p["not_before"], base + left) if math.isfinite(left) else BEAT_MAX
+
+    def protected_layers(self):
+        """Layer indexes an automatic driver must leave alone now: a protected clip that has not ended, or a stable
+        layer that plays anything."""
+        out = []
+        for uid, i in self._index_of().items():
+            if self._hold_for(uid) is not None:
+                out.append(i)
+        return sorted(out)
 
     def go(self, unit=None, transition=None):
         """Launch what is cued on the next boundary of `unit` ("now" = this frame). With no unit each cued cell waits
@@ -521,9 +614,13 @@ class Transport:
                         play.start += shift
             self._drop_auto()                                               # autopilot launches are planned again on the new grid
             for p in self._pending + self._commits:
-                p["target"] = self._target(p["unit"])
+                if p["unit"] == END:
+                    p["not_before"] = beat                                  # now it only waits for its clip's end
+                else:
+                    p["target"] = self._target(p["unit"])
 
         self._settle_auto()
+        self._retarget_held(beat if jumped else old_beat)
         index_of = self._index_of()
         for uid in [u for u in self._layers if u not in index_of]:          # the layer was removed
             del self._layers[uid]
@@ -582,7 +679,11 @@ class Transport:
             lsig = dict(sig, transition=p if p is not None else 0.0)        # this layer's own transition progress
             draws = self._layer_draws(st, layer, i, dt, dbeat, jumped, lsig)
             if self.autopilot_on:
-                self._autopilot(st, layer, i)
+                was, self.auto = self.auto, True                            # the clip autopilot is an automatic driver
+                try:
+                    self._autopilot(st, layer, i)
+                finally:
+                    self.auto = was
             lv = layer.bank.values(dt, lsig)
             opacity = lv["opacity"] * side_gain[layer.side]
             if layer.bypass or (any_solo and not layer.solo):
@@ -805,6 +906,8 @@ class Transport:
             self._apply_play(st, layer, None, None, 0.0)                    # played once: the layer clears, through its transition
             if st.tr is not None:
                 st.tr.pop("fresh", None)
+        elif cur is not None and cur.done and not cur.ap_done and any(p is cur and play_mode(s) == "once_next" for p, s, _ in plays):
+            self._advance_next(cur, layer, index)
         p = self._tr_progress(st)
         p = 1.0 if p is None else p
         kind = st.tr["kind"] if st.tr is not None else None
@@ -864,6 +967,20 @@ class Transport:
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _advance_next(self, play, layer, index):
+        """once_next: the clip has played once; launch the next filled cell of its row now (it holds its last frame
+        when it is alone in the row or not in the grid). A launch already waiting for this layer is left alone."""
+        play.ap_done = True
+        if play.deck is None or not 0 <= play.deck < len(self.comp.decks) or self._pending_cell(layer.uid)[0] is not None:
+            return
+        target = self._autopilot_target("next", play, index)
+        if target is None or target == play.column:
+            return
+        tslot = self.comp.decks[play.deck].slots.get((index, target))
+        if tslot is None:
+            return
+        self._schedule({layer.uid: _Cell(play.deck, target, tslot.uid)}, "now", None)
 
     def _morph_warm(self, play, slot, layer, index):
         """The models whose distance fields should be ready: this clip's and its chain's, and (when this layer or clip
@@ -1139,6 +1256,12 @@ class Transport:
                 playing[str(index_of[uid])] = dict(cell=[st.cur.deck, st.cur.column] if st.cur.slot is None else None,
                                                    position=round(st.cur.position, 4),
                                                    name=slot.name if slot is not None else None)
+                if slot is not None and (getattr(slot, "kind", "loop") == "long" or getattr(slot, "protected", False)):
+                    left = self._remaining(st.cur, slot)                 # beats; the panel shows seconds
+                    playing[str(index_of[uid])].update(
+                        long=getattr(slot, "kind", "loop") == "long", protected=bool(slot.protected),
+                        play=play_mode(slot), length_s=round(slot.frames / slot.fps, 3) if slot.fps else None,
+                        left_s=round(left * 60.0 / self.bpm, 3) if math.isfinite(left) else None)
         # pending: the earliest launch (what the panel counts down to); pending_all: every launch, earliest first
         pend_all = [self._pending_state(p, index_of) for p in sorted(self._pending, key=lambda q: q["target"])]
         cued, cued_stops = {}, []

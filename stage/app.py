@@ -775,7 +775,10 @@ class GlfwBackend:
         lean_gate = getattr(args, "_lean_gate", None)
         preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
-            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx, lean=lean_gate)   # clips and live sources, one cache
+            from .lean.budgets import stream_ring_mb
+            # clips and live sources, one cache; a clip too big to hold whole (a long clip) streams through a ring
+            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram, stream_mb=stream_ring_mb(args.vram)),
+                                ctx, lean=lean_gate)
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
                               flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
             if preview_on:
