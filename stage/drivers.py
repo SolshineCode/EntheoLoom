@@ -32,7 +32,10 @@ SOUND_SOURCES = ("level", "low", "mid", "high", "flux") + tuple(f"band{i}" for i
 # (room.x / room.y are where the movement is, 0.5 = the centre of the picture).
 VOICE_SOURCES = ("voice",)
 ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "room.hands")
-AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES
+# rx.*: stage.reactivity (multi-band, section-aware reactions; all 0 with reactivity 0)
+RX_SOURCES = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat",
+              "rx.roll", "rx.accent", "rx.flash", "rx.drop", "rx.build", "rx.gain")
+AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + RX_SOURCES
 TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")
 LFO_DIRECTIONS = ("one_way", "both")

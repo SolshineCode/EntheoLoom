@@ -707,6 +707,9 @@ COMMANDS = {
                     "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
                     "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
                     "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "  --reactive off|rich    install the multi-band, section-aware reactive effect chain (default off)\n"
+                    "  --reactivity 0..2      how hard it moves (default 1.0); brightness pulses stay under a fixed ceiling\n"
+                    "                         (a quarter of full brightness, at most 3 a second), which never turns on --flash-limit\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
@@ -808,6 +811,10 @@ COMMANDS = {
                           "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
                           "  --audio SONG [--bpm N] [--tempo-match auto|half-double]   a soundtrack drives the take (see README); with\n"
                           "                     --tempo-match every clip with a tempo is folded against the song's tempo and phase-locked\n"
+                          "  --reactive rich|mv|off   with --audio: the reactive chain (default rich: kick punch and warp, snare split and\n"
+                          "                     zoom blur, hat edge sparkle, mids and brightness to colour, loudness and onset density to\n"
+                          "                     trails and kaleidoscope, a beat-locked camera, restrained in breakdowns, big on drops)\n"
+                          "  --reactivity 0..2  how hard the rich chain moves (default 1.0); the flash ceiling and --flash-limit are separate\n"
                           "  --seconds N        length (default 120)  --out FILE          the MP4\n"
                           "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
                           "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),

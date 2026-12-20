@@ -22,6 +22,7 @@ export const FX_TABLE = {
   displace: ['Distort', 'Wobbles the picture with moving noise.'],
   wave: ['Distort', 'Bends the picture in waves across and up.'],
   rgb_split: ['Distort', 'Pulls red, green and blue apart for a glitchy edge.'],
+  camera: ['Distort', 'Camera: zoom, roll and shift the whole picture; edges mirror. Drive it to move on the beat.'],
   zoom: ['Distort', 'Zoom pulse: pushes the picture in or out from a point.'],
   kaleidoscope: ['Geometry', 'Mirrors a slice of the picture round a centre, like a kaleidoscope.'],
   kaleido_polar: ['Geometry', 'Rings and mirrored slices round the centre.'],
