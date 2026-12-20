@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -39,6 +40,27 @@ LOAD_NS = 500_000_000        # a reply whose load_duration is over this loaded t
 TIMEOUT_S = 60.0
 STILL_MAX = 400_000          # bytes of one still of the output (a small JPEG): bigger takes too long on a processor
 LOOKS = dict(busyness=("calm", "medium", "chaotic"), clear_subject=None)     # brightness is measured (`exposure`), not asked
+SCHEMA_SINCE = (0, 5, 0)     # the first Ollama whose `format` takes a JSON schema (older ones take only "json")
+DESC_MAX = 90                # characters of a clip's description (stage.clipdesc)
+DESCRIBE = ("This is one frame of a looping video clip for a live visuals show. Say what it shows in at most ten "
+            "plain words: the subject, the colours, the mood. No full sentence.")
+
+
+def schema_supported(version):
+    """Whether an Ollama of this version ("0.40.21") holds an answer to a JSON schema. False when it cannot be read."""
+    try:
+        parts = tuple(int(x) for x in str(version).split("-")[0].split(".")[:3])
+    except (TypeError, ValueError):
+        return False
+    return len(parts) == 3 and parts >= SCHEMA_SINCE
+
+
+def one_line(text, most):
+    """Model text made into one short line: no control characters, cut at a word where it can be."""
+    t = " ".join("".join(ch if ch.isprintable() else " " for ch in str(text)).split()).strip(" .")
+    if len(t) > most:
+        t = t[:most].rsplit(" ", 1)[0] if " " in t[:most] else t[:most]
+    return t
 
 
 @dataclass(frozen=True)
@@ -227,12 +249,73 @@ def _post(url, body, timeout):
 class Ollama:
     """A model served by Ollama on this computer. Call `choose` off the render thread: it blocks for seconds."""
 
-    def __init__(self, model, url="http://127.0.0.1:11434", post=_post, lower=lower_runners):
+    def __init__(self, model, url="http://127.0.0.1:11434", post=_post, lower=lower_runners, get=None):
         parts = urllib.parse.urlsplit(url)
         if parts.scheme != "http" or parts.hostname not in LOOPBACK:
             raise ValueError("a local model must be served on this computer (http://127.0.0.1:11434)")
         self.model, self.url, self.last_error = model, url.rstrip("/"), ""
         self._post, self._lower, self._lowered = post, lower, False
+        self._get, self._schema = get or _get, None       # None: not known yet; asked once (/api/version)
+
+    def schema_ok(self):
+        """Whether this Ollama holds answers to a JSON schema: its version is asked once. A server that cannot say
+        is tried with a schema; one that refuses it (`pick`) is then asked in plain text from then on."""
+        if self._schema is None:
+            try:
+                self._schema = schema_supported(self._get(self.url + "/api/version", 3.0).get("version"))
+            except Exception:
+                return True                                   # unknown: try; a refusal switches it off for good
+        return self._schema
+
+    def pick(self, prompt, ids, plan, temperature=0.0, num_predict=48):
+        """One of `ids` (names) for `prompt`, held to them by a JSON schema: {answer, raw, constrained}. `answer` is
+        exactly one of `ids`, or None (an answer outside them is rejected, never guessed at). On an Ollama too old for
+        a schema it is asked in plain text: then `constrained` is False, `answer` None, and the caller reads `raw`.
+        Same limits as `complete`. Raises when the model cannot be asked."""
+        ids = [str(i) for i in ids]
+        opts = dict(num_gpu=plan.num_gpu, num_thread=plan.threads, temperature=float(temperature), num_ctx=2048,
+                    num_predict=int(num_predict))
+        if self.schema_ok():
+            body = dict(model=self.model, stream=False, think=False, keep_alive="2m", prompt=prompt, options=opts,
+                        format={"type": "object", "required": ["answer"],
+                                "properties": {"answer": {"type": "string", "enum": ids}}})
+            try:
+                reply = self._post(self.url + "/api/generate", body, TIMEOUT_S)
+            except urllib.error.HTTPError as ex:
+                if ex.code != 400:
+                    raise
+                self._schema = False                          # an old server that refuses a schema: plain text from now
+            else:
+                self._settle(reply)
+                raw = str(reply.get("response", ""))
+                try:
+                    ans = json.loads(raw).get("answer")
+                except (ValueError, AttributeError):
+                    ans = None
+                ok = isinstance(ans, str) and ans in ids
+                self.last_error = "" if ok else "the answer is not one of the options"
+                return dict(answer=ans if ok else None, raw=raw, constrained=True)
+        raw = self.complete(prompt, plan, temperature=temperature, num_predict=16)
+        return dict(answer=None, raw=raw, constrained=False)
+
+    def describe(self, jpeg, plan):
+        """A few words on what one picture (a clip's thumbnail, never a camera picture) shows; None if it cannot say."""
+        if not jpeg or len(jpeg) > STILL_MAX:
+            self.last_error = "the picture is too big" if jpeg else "no picture"
+            return None
+        body = dict(model=self.model, stream=False, think=False, keep_alive="2m", prompt=DESCRIBE,
+                    images=[base64.b64encode(jpeg).decode()],
+                    options=dict(num_gpu=plan.num_gpu, num_thread=plan.threads, temperature=0.0, num_ctx=4096,
+                                 num_predict=40))
+        try:
+            reply = self._post(self.url + "/api/generate", body, TIMEOUT_S * 3)
+            self._settle(reply)
+            text = one_line(reply["response"], DESC_MAX)
+        except Exception as ex:
+            self.last_error = f"{type(ex).__name__}: {ex}"[:200]
+            return None
+        self.last_error = ""
+        return text or None
 
     def _settle(self, reply):
         """After an answer: the first one, and any that had to load the model again, came from a new process."""
@@ -262,6 +345,17 @@ class Ollama:
             return None
         self.last_error = ""
         return move - 1 if type(move) is int and 1 <= move <= len(moves) else None
+
+    def complete(self, prompt, plan, temperature=0.2, num_predict=16):
+        """The model's plain text answer to a short prompt (the demo pilot parses it itself). Same limits as `choose`:
+        processor only, few threads, below normal priority. Raises when the model cannot be asked."""
+        body = dict(model=self.model, stream=False, think=False, keep_alive="2m", prompt=prompt,
+                    options=dict(num_gpu=plan.num_gpu, num_thread=plan.threads, temperature=float(temperature), num_ctx=2048,
+                                 num_predict=int(num_predict)))
+        reply = self._post(self.url + "/api/generate", body, TIMEOUT_S)
+        self._settle(reply)
+        self.last_error = ""
+        return str(reply["response"])
 
     def look(self, jpeg, plan):
         """What a vision model sees in one still of the output (never a camera picture), as {busyness,
@@ -363,8 +457,9 @@ class LocalPicker:
     is used. It only ever sees ideas that go to PREVIEW (`menu`), and when it is asked is the co-pilot's decision."""
 
     def __init__(self, model=DEFAULT_MODEL, client=None, tags=local_models, logical=os.cpu_count, ram=ram_free_gb,
-                 battery=on_battery, clock=time.monotonic, log=None, still=None, thread=True, target_fps=60.0):
+                 battery=on_battery, clock=time.monotonic, log=None, still=None, thread=True, target_fps=60.0, clip_folder=None):
         self.model, self.look, self.log, self.still = model or DEFAULT_MODEL, False, log, still
+        self.describe, self.clip_folder = False, clip_folder     # the co-pilot's `describe`: clip id -> its folder, or None
         self.gov = Governor(target_fps)
         self._client = client or (lambda name: Ollama(name))
         self._tags, self._logical, self._ram, self._battery, self._clock, self._thread = tags, logical, ram, battery, clock, thread
@@ -550,6 +645,8 @@ class LocalPicker:
                 self._event(what="look", model=self.model, seen=seen, latency_s=round(time.perf_counter() - t0, 3))
             self._seen = seen
         state = show_text(context, self._seen)
+        if self.describe:
+            lines = self._described(options, lines, index, model, pl)
         t0 = time.perf_counter()
         i = model.choose(state, lines, REQUEST, pl)
         latency = round(max(time.perf_counter() - t0, 0.0), 3)
@@ -564,6 +661,29 @@ class LocalPicker:
                     options=[dict(n=options[j].get("n"), label=options[j].get("label"), energy=options[j].get("energy")) for j in index],
                     **({} if ok else dict(error=err)))
         return dict(pick=pick, why="") if ok else None
+
+    def _described(self, options, lines, index, model, pl):
+        """The menu lines with "(a few words)" on each idea's clips: from the cache beside the clip, else made once
+        from its thumbnail (on this, the model's thread). A line stays as it was when none can be had."""
+        from . import clipdesc
+        say = getattr(model, "describe", None)
+        folder = self.clip_folder
+        if not callable(folder):
+            return lines
+        out = []
+        for line, j in zip(lines, index):
+            words = []
+            for cid in (options[j].get("clip_ids") or [])[:2]:
+                try:
+                    where = folder(cid)
+                    text = where and (clipdesc.ensure(where, (lambda jpeg: say(jpeg, pl)) if callable(say) else None, self.model))
+                except Exception:
+                    text = None
+                if text:
+                    words.append(_one_line(text, DESC_MAX))
+            label, sep, rest = line.partition(", energy ")
+            out.append(label + (f" ({'; '.join(words)})" if words else "") + sep + rest)
+        return out
 
     def close(self):
         with self._lock:

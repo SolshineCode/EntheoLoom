@@ -328,6 +328,14 @@ def cmd_looks(argv):
     return 0
 
 
+def cmd_demo_pilot(argv):
+    """Record a silent demo: a local model picks the clips, Stage records itself, the file is checked."""
+    from stage import demo_pilot as _dp
+    if "-h" in argv or "--help" in argv:
+        _dp.parse_args(["--help"])
+    return _dp.main(list(argv))
+
+
 def clip_row(slug, data):
     """One line of the library list from a clip's sidecar data."""
     w, h = data.get("width"), data.get("height")
@@ -785,6 +793,33 @@ COMMANDS = {
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
                           _wrap("stage.tools.soundcheck")),
+    "demo-pilot": Command("Play", "entheoloom demo-pilot --clips a,b,c --out FILE [--seconds N] [options]",
+                          "Record an unattended, silent demo that a local model drives.", cmd_demo_pilot,
+                          "Starts Stage on a free local port with a temporary state folder, lets the local model pick one clip\n"
+                          "at a time from a shuffled short list, records the output, stops Stage and checks the file.\n"
+                          "Every clip named in --clips must play: the pilot picks one itself (logged as forced) when the model\n"
+                          "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
+                          "It ends with a report card (see report-card) and fails (exit 1) when any of its checks fails.\n"
+                          "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
+                          "  --seconds N        length (default 120)  --out FILE          the MP4\n"
+                          "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
+                          "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json"),
+    "report-card": Command("Play", "entheoloom report-card FILE [--log PICKS] [--library FOLDER] [--lead-in S]",
+                           "Check a recording: repeated and black frames, required clips, how visible each one was.",
+                           _wrap("stage.quality"),
+                           "Decodes the MP4 small and prints a short card. It fails (exit 1) when over 5% of the frames\n"
+                           "repeat, a freeze lasts over 30 frames, leading black lasts over --lead-in seconds (default 1),\n"
+                           "over 10% of all the frames or over 3% after the lead-in are black, black lasts over 30 frames,\n"
+                           "or under 80% of the frames are measured. With a demo-pilot pick log\n"
+                           "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
+                           "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
+                           "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }

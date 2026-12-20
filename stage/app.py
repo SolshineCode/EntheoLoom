@@ -104,6 +104,12 @@ def parse_args(argv=None):
                          "Setup sheet's switch was left, on at first")
     ap.add_argument("--session-thumbs", action="store_true",
                     help="keep a small picture of the output in the session log every 10 seconds (off by default)")
+    ap.add_argument("--output-check", choices=("on", "off"), default=None,
+                    help="look at the output every 10 seconds and warn (panel, console, session log) when it is frozen "
+                         "or black; never changes the show. Default: on, except in Lean Mode; the `output_check` "
+                         "setting can switch it off")
+    ap.add_argument("--record-seconds", type=float, default=None, metavar="N",
+                    help="record the output for N seconds from the start, write the MP4, then exit (no one at the panel needed)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
     args = ap.parse_args(argv)
     raw = sys.argv[1:] if argv is None else list(argv)
@@ -1049,6 +1055,9 @@ def run(args, backend):
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        watch = make_output_watch(engine, args, lean_prof)          # frozen or black output: a warning, never a change
+        if watch is not None:
+            stack.append(("output watch", watch.close, True))
         _attach_local_model(engine, args, warn)
         _attach_anchor_agent(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
@@ -1081,6 +1090,11 @@ def run(args, backend):
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:
                 on_key(lambda: by_key({"cmd": "rec", "op": "toggle"}))
+        if getattr(args, "record_seconds", None):
+            if recorder is None:
+                raise RuntimeError("--record-seconds needs the recorder, and it is switched off in this mode "
+                                   "(Lean Mode turns local video recording off): run with --lean off")
+            engine.submit({"cmd": "rec", "op": "start", "seconds": float(args.record_seconds)})
         keys = getattr(window, "on_key_commands", None)               # B F Space ... work with no browser connected
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
@@ -1284,6 +1298,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
+    rec_timed, rec_seen = bool(getattr(args, "record_seconds", None)), False       # --record-seconds: leave when the take is written
     lean_prof = getattr(args, "_lean_profile", None)
     preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
     fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
@@ -1409,6 +1424,12 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
         frames += 1
         if args.frames and frames >= args.frames:
             break
+        recorder = getattr(pipeline, "recorder", None)
+        if rec_timed and recorder is not None:
+            if recorder.auto_pending():
+                rec_seen = True
+            elif rec_seen:
+                break
 
 
 def _attach_anchor_agent(engine, args, warn):
@@ -1494,6 +1515,38 @@ def make_session_log(engine, args):
         return log
     except Exception as ex:
         _say(f"[stage] the session log could not start: {_one_line(ex)}")
+        return None
+
+
+def make_output_watch(engine, args, lean_prof=None):
+    """The background look at the output (stage.quality.OutputWatch), as `engine.output_watch`. Off in Lean Mode (no
+    monitor pictures there), when the `output_check` setting is false, or with --output-check off (this run only; the
+    command line wins over the setting). None when it is off or this renderer makes no monitor pictures."""
+    if lean_prof is not None and (getattr(lean_prof, "active", False) or not getattr(lean_prof, "monitor_enabled", True)):
+        return None
+    saved = getattr(engine, "settings", None)
+    on = saved is None or saved.get("output_check") is not False
+    if getattr(args, "output_check", None) in ("on", "off"):
+        on = args.output_check == "on"
+    grab = getattr(engine, "monitor_jpeg_at", None)
+    if not on or not callable(grab):
+        return None
+    try:
+        from .quality import OutputWatch
+
+        def paused():
+            st = engine.safety_state()
+            return bool(st.get("frozen") or st.get("blackout"))
+
+        def emit(kind, who=None, **f):
+            ob = getattr(engine, "obs", None)
+            if ob is not None:
+                ob.emit(kind, who, **f)
+        watch = OutputWatch(lambda: grab("output"), paused=paused, emit=emit, log=_say)
+        engine.output_watch = watch
+        return watch
+    except Exception as ex:
+        _say(f"[stage] the output watch could not start: {_one_line(ex)}")
         return None
 
 
