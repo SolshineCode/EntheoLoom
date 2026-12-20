@@ -34,12 +34,13 @@ bar line gives an accent (phrase starts are larger).
 Reactivity (0 to 2, default 1) multiplies all of it: the signals are scaled by reactivity / 2 and the preset's
 amounts are set for 2, so 1 is the intended look, 0 leaves the picture alone and 2 doubles every move.
 
-Safety. The flash limiter (stage.safety / the compositor's output limiter) is a separate, opt-in switch; this module
-never turns it on and has no say over it. Independently of it, the preset's brightness pulse is bounded by
-construction, at any reactivity: `rx.flash` is at most 1 and the preset adds FLASH_MAX_DELTA (a quarter of full
-brightness) at 1, so no frame is brightened by more than that, and the Reactor lets one flash start at most every
-1 / FLASH_MAX_HZ seconds, so full-frame flashing never exceeds FLASH_MAX_HZ (3 Hz). At the default reactivity 1 a
-flash is half of that. This does not make a strobing clip safe: the opt-in limiter exists for that."""
+Safety. Flash safety is OPT-IN ONLY: by default the chain is not capped, so a kick can punch the brightness, contrast and
+colour as hard as the preset says. The Reactor takes the engine's own flash-limiter state (`safe`, True only when the user
+has switched the output flash limiter on: `--flash-limit`, or ctl settings flash_limit). While it is on, `rx.flash` is
+bounded to SAFE_FLASH_CEILING (the preset then adds at most FLASH_MAX_DELTA, a quarter of full brightness) and a flash may
+start at most every 1 / FLASH_MAX_HZ seconds, so full-frame flashing stays at or under FLASH_MAX_HZ (3 Hz), beside the
+limiter itself. This module never turns the limiter on and neither does the reactivity setting; with safe=False (the
+default) nothing is capped."""
 import math
 from collections import deque
 
@@ -49,9 +50,11 @@ LEVEL_MIN, LEVEL_MAX, LEVEL_DEFAULT = 0.0, 2.0, 1.0
 PRESETS = ("rich", "off")
 
 # Flash safety (documented in the module text, in --help and in README "Reactivity").
-FLASH_MAX_DELTA = 0.25        # the most a frame's brightness is raised by the reactive flash, as a share of full brightness
-FLASH_MAX_HZ = 3.0            # full-frame flashes start at most this often
-FLASH_DECAY_BEATS = 0.3
+BRIGHT_AMOUNT = 0.45          # the preset's brightness share of its range (-1..1): +0.9 at rx.flash = 1
+FLASH_MAX_DELTA = 0.25        # WITH THE OPT-IN FLASH LIMITER ON: the most a frame's brightness is raised by the flash (of full)
+SAFE_FLASH_CEILING = FLASH_MAX_DELTA / (2.0 * BRIGHT_AMOUNT)
+FLASH_MAX_HZ = 3.0            # WITH THE LIMITER ON: full-frame flashes start at most this often
+FLASH_DECAY_BEATS = 0.12
 
 DECAY_BEATS = dict(kick=0.35, snare=0.2, hat=0.1)
 SECTION_GAIN = dict(breakdown=0.45, groove=1.0, drop=1.35)
@@ -109,6 +112,7 @@ class Reactor:
         self._drop_at = None
         self._rise2 = 0.0
         self._last_flash = -1.0e9
+        self._prev_bi = None
         self.section = "groove"
 
     def set_level(self, level):
@@ -161,7 +165,7 @@ class Reactor:
         return SECTION_GAIN.get(sec, 1.0)
 
     # ---------------------------------------------------------------------------- the frame
-    def step(self, sig, dt):
+    def step(self, sig, dt, safe=False):
         dt = float(dt) if isinstance(dt, (int, float)) and math.isfinite(dt) and dt > 0 else 0.0
         self.t += dt
         bpm = _num(sig, "bpm", 120.0)
@@ -241,15 +245,17 @@ class Reactor:
         bar_ph = ((beat + 1e-6) / bpb) % 1.0
 
         # ---- the flash: luminance. Capped, and never more often than FLASH_MAX_HZ.
-        trig = hits["kick"] or accent_new > 0.0
-        if trig and self.t - self._last_flash >= 1.0 / FLASH_MAX_HZ - 1e-9:
+        on_beat = self._prev_bi is not None and bi != self._prev_bi
+        self._prev_bi = bi
+        trig = hits["kick"] or accent_new > 0.0 or on_beat
+        if trig and (not safe or self.t - self._last_flash >= 1.0 / FLASH_MAX_HZ - 1e-9):
             self._last_flash = self.t
-            self._env["flash"] = max(self._env["flash"], 1.0 if accent_new >= 1.0 else 0.75)
+            self._env["flash"] = max(self._env["flash"], 1.0 if accent_new >= 1.0 else 0.7 if hits["kick"] else 0.3)
         accent = self._env["accent"]
         boost = 1.0 + 0.4 * accent
         drop = 0.0
         if self.section == "drop":
-            drop = _clamp(1.0 - max(0.0, beat_no_held(self, bi)) / (2.0 * DROP_HOLD_BEATS))
+            drop = _clamp(1.0 - max(0.0, beat_no_held(self, bi)) / 16.0)
         build = _clamp(self._rise2 / 0.12) if self.section == "build" else 0.0
         out = {
             "rx.kick": min(1.0, self._env["kick"] * amp * boost),
@@ -263,7 +269,7 @@ class Reactor:
             "rx.beat": min(1.0, (1.0 - ph) ** 3 * amp),
             "rx.roll": 0.5 + 0.5 * math.sin(2.0 * math.pi * bar_ph) * min(1.0, s * 1.5),
             "rx.accent": min(1.0, accent * amp),
-            "rx.flash": min(1.0, self._env["flash"] * min(1.0, s * self._gain)),
+            "rx.flash": min(SAFE_FLASH_CEILING if safe else 1.0, self._env["flash"] * min(1.0, s * self._gain)),
             "rx.drop": min(1.0, drop * s * 2.0),
             "rx.build": min(1.0, build * s * 2.0),
             "rx.gain": min(1.0, self._gain / 1.5) * (1.0 if s > 0 else 0.0),
@@ -293,8 +299,8 @@ def preset(name="rich"):
     def setv(t, p, v):
         cmds.append(dict(cmd="set", path=path(t, p), value=v))
 
-    def drive(t, p, source, amount=None, mode="add", lo=None, hi=None, curve="lin"):
-        spec = dict(kind="audio", source=source, mode=mode, attack_ms=0.0, release_ms=0.0, curve=curve)
+    def drive(t, p, source, amount=None, mode="add", lo=None, hi=None, curve="lin", floor=0.0):
+        spec = dict(kind="audio", source=source, mode=mode, attack_ms=0.0, release_ms=0.0, curve=curve, floor=floor)
         if mode == "range":
             spec.update(lo=lo, hi=hi)
         else:
@@ -312,29 +318,39 @@ def preset(name="rich"):
     setv("displace", "amount", 0.0)
     setv("displace", "scale", 3.0)
     setv("displace", "speed", 0.8)
-    # bass / kick: scale punch and warp depth; the clock's beat: a slow-in on every beat; the bar: roll and a phrase hit
-    drive("camera", "amount", "rx.kick", 0.18)
-    drive("camera", "amount", "rx.beat", 0.07)
-    drive("camera", "amount", "rx.accent", 0.08)
-    drive("camera", "amount", "rx.snare", -0.1)                       # snare: a brief zoom-out kick
-    drive("camera", "rotate", "rx.roll", mode="range", lo=0.485, hi=0.515)
-    drive("camera", "rotate", "rx.accent", 0.012)
-    drive("displace", "amount", "rx.kick", 0.4)
-    drive("displace", "amount", "rx.bass", 0.3)
-    # snare / clap: chromatic split and a radial blur
+    # bass / kick: a big scale punch and warp; the clock's beat: a slow-in every beat; the bar: roll and a phrase hit.
+    # (Amounts are for reactivity 2, where the signals peak at 1; the default 1 is half of that.)
+    drive("camera", "amount", "rx.kick", 0.4)                        # about 12 % scale at the default
+    drive("camera", "amount", "rx.beat", 0.3)                         # the clock's beat: a punch even where no kick is heard
+    drive("camera", "amount", "rx.accent", 0.16)
+    drive("camera", "amount", "rx.snare", -0.16)                      # snare: a brief zoom-out kick
+    drive("camera", "rotate", "rx.roll", mode="range", lo=0.47, hi=0.53)
+    drive("camera", "rotate", "rx.accent", 0.03)
+    drive("displace", "amount", "rx.kick", 0.7)
+    drive("displace", "amount", "rx.bass", 0.5)
+    # snare / clap: a hard chromatic split and a radial blur
     drive("rgb_split", "amount", "rx.snare", 1.0)
+    drive("rgb_split", "amount", "rx.snare", 1.0)
+    drive("rgb_split", "amount", "rx.kick", 0.4)
     drive("rgb_split", "angle", "rx.roll", mode="range", lo=0.0, hi=0.5)
-    drive("blur_radial", "amount", "rx.snare", 0.55)
+    drive("blur_radial", "amount", "rx.snare", 0.8)
     # hats / highs: edge sparkle
-    drive("edges", "mix", "rx.hat", 0.6)
-    # mids and the spectral centroid: hue and saturation
-    drive("color", "hue", "rx.centroid", 0.3)
-    drive("color", "saturation", "rx.mid", 0.3)
-    # loudness and onset density: feedback trails with a tunnel zoom, and the kaleidoscope's segments (open in a drop)
-    drive("trails", "amount", "rx.energy", 0.3)
-    drive("trails", "zoom", "rx.density", 0.12)
-    drive("kaleidoscope", "folds", "rx.density", mode="range", lo=0.08, hi=0.4)
-    drive("kaleidoscope", "mix", "rx.drop", 0.5)
-    # luminance: the only brightness pulse, bounded (see the module text)
-    drive("color", "brightness", "rx.flash", FLASH_MAX_DELTA / 2.0)      # brightness is an offset, -1..1: half the range
+    drive("edges", "mix", "rx.hat", 0.9)
+    # mids, the spectral centroid and the kick: hue and saturation swings
+    drive("color", "hue", "rx.centroid", 0.3, floor=0.2)
+    drive("color", "hue", "rx.accent", 0.2)
+    drive("color", "saturation", "rx.mid", 0.6, floor=0.35)
+    drive("color", "saturation", "rx.kick", 0.4)
+    drive("color", "contrast", "rx.kick", 0.5)
+    # loudness and onset density: feedback trails with a tunnel zoom; a kaleidoscope whose segment count steps every bar
+    # and that opens on each downbeat (and in a drop)
+    drive("trails", "amount", "rx.energy", 0.5, floor=0.45)
+    drive("trails", "zoom", "rx.energy", 0.3, floor=0.45)
+    drive("trails", "zoom", "rx.density", 0.15)
+    cmds.append(dict(cmd="driver_add", path=path("kaleidoscope", "folds"),
+                     spec=dict(kind="step", steps=[0.2, 0.35, 0.28, 0.5], rate_beats=4.0, glide=0.0, mode="range", lo=0.0, hi=1.0)))
+    drive("kaleidoscope", "mix", "rx.accent", 1.0)
+    drive("kaleidoscope", "mix", "rx.drop", 0.35)
+    # luminance: a flash on the beat (see the module text for what the opt-in limiter changes)
+    drive("color", "brightness", "rx.flash", BRIGHT_AMOUNT)
     return cmds

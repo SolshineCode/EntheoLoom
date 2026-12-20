@@ -424,10 +424,10 @@ with no motion peaks still hits the beat. Envelopes have a fast attack and a dec
 music as it plays (a build ramps up, a drop is big, a breakdown is restrained) and bar lines accent, phrase starts more. The
 signals are `rx.*` drivers sources (`stage/reactivity.py`). `--reactivity 0..2` (default 1.0; `{"cmd":"settings","reactivity":1.5}`
 over the control channel, saved in the settings file) scales all of it: 0 leaves the picture alone, 2 doubles every move.
-**Flash safety:** the one brightness pulse of the chain is capped at any reactivity (at most a quarter of full brightness
-added, and never more than 3 flashes a second), and strong strobing stays out of the chain (no strobe, no invert). This cap is
-separate from the output flash limiter, which stays opt-in (`--flash-limit`), is never turned on by the chain and never
-turned on by this setting; use the limiter for clips that strobe themselves. `python -m stage.reactcheck VIDEO --bpm N
+**Flash safety is opt-in only:** by default the chain is uncapped, and nothing here turns the output flash limiter on
+(`--flash-limit`, or `{"cmd":"settings","flash_limit":true}`). When the limiter IS on, the chain's brightness pulse is also
+held to a quarter of full brightness and a flash starts at most 3 times a second, beside the limiter itself. The chain
+has no strobe and no invert. `python -m stage.reactcheck VIDEO --bpm N
 --downbeat S` measures how visibly a finished video reacts to its kicks (effect size against off-beat windows, and the share of
 kicks with a visible response).
 

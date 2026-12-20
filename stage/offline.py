@@ -356,9 +356,9 @@ def parse_args(argv):
                         "kaleidoscope, beat-locked camera, restrained in breakdowns and big on drops; mv is the earlier "
                         "single kick pulse; off leaves the chain empty)")
     g.add_argument("--reactivity", type=float, default=None, metavar="0..2",
-                   help="how strongly the rich preset moves: 0 still, 1.0 the intended look (default), 2 double. Brightness "
-                        "pulses stay under a fixed ceiling (a quarter of full brightness, at most 3 a second) at any value; "
-                        "that cap is separate from, and never turns on, --flash-limit")
+                   help="how strongly the rich preset moves: 0 still, 1.0 the intended look (default), 2 double. The chain is "
+                        "uncapped by default; with the opt-in --flash-limit on, its brightness pulse is also held to a quarter "
+                        "of full brightness and at most 3 a second. Nothing here turns --flash-limit on")
     g.add_argument("--tempo-match", dest="tempo_match", choices=("off", "auto", "half-double"), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "

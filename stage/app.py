@@ -87,9 +87,9 @@ def parse_args(argv=None):
                          "roll every bar from the beat clock; restrained in a breakdown, bigger on a drop). Default: off")
     ap.add_argument("--reactivity", type=float, default=None, metavar="0..2",
                     help="how strongly the reactive chain moves, 0 (still) to 2 (double), default 1.0 or the saved setting; also "
-                         "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. Brightness pulses stay under a fixed ceiling (a quarter "
-                         "of full brightness, at most 3 a second) at any value; that cap is separate from, and never turns on, "
-                         "the opt-in --flash-limit")
+                         "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. The chain is uncapped by default; "
+                         "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
+                         "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
     ap.add_argument("--headless", action="store_true",
                     help="headless projector run: bind LAN 0.0.0.0, no browser, no MIDI, fullscreen on projector")

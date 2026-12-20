@@ -999,7 +999,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._err(0, "senses", ex)
             sig.update(st.signals())
             try:
-                sig.update(self.reactor.step(sig, dt))
+                sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
             except Exception as ex:
                 self._err(0, "reactivity", ex)
             self._last_signals = sig
