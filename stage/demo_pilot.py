@@ -430,22 +430,20 @@ class StageClient:
     def __init__(self, base, token):
         self.base, self.token = base.rstrip("/"), token
 
-    def _call(self, method, path, body=None, timeout=30, agent=False):
+    def _call(self, method, path, body=None, timeout=30, pilot=False):
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, method=method, headers={"X-Token": self.token})
-        if agent:
-            req.add_header("X-Agent", "demo-pilot")
-            req.add_header("X-Agent-Info", self.AGENT_INFO)
+        if pilot:
+            req.add_header("X-Stage-Client", "demo-pilot")
         if data is not None:
             req.add_header("Content-Type", "application/json")
         with _DIRECT.open(req, timeout=timeout) as r:
             return json.loads(r.read())
 
-    AGENT_INFO = json.dumps(dict(server="demo-pilot", tool="demo-pilot"))
-
     def post(self, cmds):
-        """Marked as an AI agent's (`X-Agent`): an automatic driver, so a protected clip plays to its end first."""
-        return bool(self._call("POST", "/api/cmd", cmds, agent=True).get("ok"))
+        """Marked as the demo pilot's (`X-Stage-Client: demo-pilot`): an automatic driver, so a protected clip plays
+        to its end first. Not an AI agent's: it does not switch the flash limiter on."""
+        return bool(self._call("POST", "/api/cmd", cmds, pilot=True).get("ok"))
 
     def live(self):
         return self._call("GET", "/api/live", timeout=10)

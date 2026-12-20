@@ -66,6 +66,9 @@ PILOT_POOL_MAX = 400                   # library clips the Full show looks at
 PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
+# automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
+# pilot is one, but not an AI agent to the flash limiter (that stays the performer's opt-in switch).
+AUTO_SOURCES = frozenset(("showpilot", "demopilot")) | AGENT_SOURCES
 AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
 
 
@@ -319,7 +322,7 @@ class Engine(TimelineMixin, LooksMixin):
                     self._own_ids.add(cid)
                 if source == "showpilot":
                     self._pilot_ids.add(cid)
-                if source == "showpilot" or source in AGENT_SOURCES:
+                if source in AUTO_SOURCES:
                     self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
 
