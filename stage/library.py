@@ -30,7 +30,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from loopkit import library as _lk_library
 from loopkit import sidecar as _lk_sidecar
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2: kind and playback_json (long clips, loopkit FORMAT.md "Long clips")
 COLORS = ("none", "red", "orange", "yellow", "green", "blue", "purple", "pink")
 ORDERS = ("recent", "name", "stars")
 MAX_STARS = 5
@@ -81,11 +81,24 @@ class ClipRecord:
     user_tags: Tuple[str, ...] = ()  # the part of `tags` that came from the user (these can be removed)
     source_name: Optional[str] = None
     root: Optional[Path] = field(default=None, compare=False, repr=False)
+    kind: str = "loop"               # "long": a whole video that plays on time (loopkit FORMAT.md "Long clips")
+    playback: Optional[dict] = field(default=None, compare=False)   # the sidecar's cleaned playback object
+
+    @property
+    def is_long(self) -> bool:
+        return self.kind == "long"
 
     def slot_clip(self) -> dict:
-        """The clip description the composition model's slot_set command takes (stage.model, "clip")."""
-        return dict(id=self.id, name=self.slug.replace("-", " ").title(), beats=float(self.beats),
-                    frames=int(self.frames), fps=self.fps[0] / self.fps[1])
+        """The clip description the composition model's slot_set command takes (stage.model, "clip"). A long clip, or
+        a clip with a playback object (a natural loop), also says how it wants to be played: kind, play, protect."""
+        out = dict(id=self.id, name=self.slug.replace("-", " ").title(), beats=float(self.beats),
+                   frames=int(self.frames), fps=self.fps[0] / self.fps[1])
+        if self.is_long:
+            out["kind"] = "long"
+        if self.is_long or self.playback:
+            pb = self.playback or _lk_sidecar.playback_of({"kind": self.kind})
+            out["play"], out["protect"] = pb["mode"], bool(pb["protect"])
+        return out
 
     def as_dict(self) -> dict:
         """JSON-safe values; paths are strings relative to the library root with forward slashes."""
@@ -106,7 +119,8 @@ class ClipRecord:
             "loop_closure": self.loop_closure, "alpha": self.alpha, "codec": self.codec,
             "tags": list(self.tags), "user_tags": list(self.user_tags), "palette": list(self.palette),
             "source": self.source, "source_name": self.source_name, "stars": self.stars, "color": self.color,
-            "missing": self.missing, "mtime": self.mtime,
+            "missing": self.missing, "mtime": self.mtime, "kind": self.kind,
+            "playback": dict(self.playback) if self.playback else None,
         }
 
 
@@ -191,7 +205,8 @@ CREATE TABLE IF NOT EXISTS clips (
     rel_video TEXT NOT NULL, rel_thumb TEXT, width INTEGER, height INTEGER, fps_num INTEGER, fps_den INTEGER,
     frames INTEGER, beats REAL, bpm REAL, duration_s REAL, loop_closure TEXT, alpha TEXT, codec TEXT,
     tags_json TEXT NOT NULL, palette_json TEXT NOT NULL, source TEXT, source_name TEXT,
-    search_text TEXT NOT NULL, sc_mtime_ns INTEGER NOT NULL, sc_size INTEGER NOT NULL, missing INTEGER NOT NULL DEFAULT 0);
+    search_text TEXT NOT NULL, sc_mtime_ns INTEGER NOT NULL, sc_size INTEGER NOT NULL, missing INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'loop', playback_json TEXT);
 CREATE INDEX IF NOT EXISTS clips_slug ON clips(slug);
 CREATE INDEX IF NOT EXISTS clips_missing ON clips(missing);
 CREATE INDEX IF NOT EXISTS clips_beats ON clips(beats);
@@ -516,8 +531,8 @@ class Library:
         con.execute(
             """INSERT INTO clips(id, slug, rel_sidecar, rel_video, rel_thumb, width, height, fps_num, fps_den, frames,
                    beats, bpm, duration_s, loop_closure, alpha, codec, tags_json, palette_json, source, source_name,
-                   search_text, sc_mtime_ns, sc_size, missing)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+                   search_text, sc_mtime_ns, sc_size, missing, kind, playback_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)
                ON CONFLICT(id) DO UPDATE SET slug=excluded.slug, rel_sidecar=excluded.rel_sidecar,
                    rel_video=excluded.rel_video, rel_thumb=excluded.rel_thumb, width=excluded.width,
                    height=excluded.height, fps_num=excluded.fps_num, fps_den=excluded.fps_den,
@@ -525,11 +540,13 @@ class Library:
                    loop_closure=excluded.loop_closure, alpha=excluded.alpha, codec=excluded.codec,
                    tags_json=excluded.tags_json, palette_json=excluded.palette_json, source=excluded.source,
                    source_name=excluded.source_name, search_text=excluded.search_text,
-                   sc_mtime_ns=excluded.sc_mtime_ns, sc_size=excluded.sc_size, missing=0""",
+                   sc_mtime_ns=excluded.sc_mtime_ns, sc_size=excluded.sc_size, missing=0, kind=excluded.kind,
+                   playback_json=excluded.playback_json""",
             (d["id"], clip.slug, clip.rel_sidecar, clip.rel_video, clip.rel_thumbnail, d["width"], d["height"],
              d["fps"]["num"], d["fps"]["den"], d["frames"], float(d["beats"]), d["bpm"], d["duration_s"],
              d["loop_closure"], d["alpha"], d["codec"], json.dumps(tags), json.dumps(d["palette"]), program,
-             source_name, text, st.st_mtime_ns, st.st_size))
+             source_name, text, st.st_mtime_ns, st.st_size, _lk_sidecar.kind_of(d),
+             json.dumps(_lk_sidecar.playback_of(d)) if "playback" in d or _lk_sidecar.kind_of(d) == "long" else None))
         rid = con.execute("SELECT rid FROM clips WHERE id=?", (d["id"],)).fetchone()[0]
         con.execute("DELETE FROM clip_tag WHERE clip_id=?", (d["id"],))
         con.executemany("INSERT OR IGNORE INTO clip_tag(clip_id, tag) VALUES(?,?)", [(d["id"], t) for t in tags])
@@ -565,7 +582,8 @@ class Library:
                 loop_closure=r["loop_closure"], alpha=r["alpha"], codec=r["codec"], tags=own + mine,
                 palette=tuple(json.loads(r["palette_json"])), source=r["source"], stars=r["u_stars"],
                 color=r["u_color"], missing=bool(r["missing"]), mtime=r["sc_mtime_ns"] / 1e9, user_tags=mine,
-                source_name=r["source_name"], root=folder))
+                source_name=r["source_name"], root=folder, kind=r["kind"] or "loop",
+                playback=json.loads(r["playback_json"]) if r["playback_json"] else None))
         return out
 
     _SELECT = ("SELECT c.*, COALESCE(u.stars, 0) AS u_stars, COALESCE(u.color, 'none') AS u_color "

@@ -173,10 +173,15 @@ class HapReader:
         self.actual_frames = None       # packets really delivered by the last complete `iter_frames`
         self.dxt_size = dxt_size(width, height, texture_format)
 
-    def iter_frames(self):
+    def iter_frames(self, start=0):
         """Yield up to `frames` DXT frames. The file is opened afresh and checked against what `open_hap` saw
         (it may have been replaced). If it holds fewer packets than `frames`, or more, `actual_frames` and `warning`
-        say so once the iteration has run to the end."""
+        say so once the iteration has run to the end. `start` > 0 (a long clip's stream, after a seek) yields
+        frames start .. frames-1 only: Hap frames are all key frames, so the demuxer seeks there and the packets
+        before `start` are skipped by their time stamps."""
+        if start:
+            yield from self._iter_from(int(start))
+            return
         import av
         try:
             container = av.open(str(self.path))
@@ -211,6 +216,45 @@ class HapReader:
             elif extra and not self.warning:
                 self.warning = (f"file has more packets than the {self.frames} frames declared, "
                                 f"only the first {self.frames} are used")
+        except av.error.FFmpegError as e:
+            raise ValueError(f"cannot read {self.path}: {e}") from None
+        finally:
+            container.close()
+
+    def _iter_from(self, start):
+        import av
+        if start >= self.frames:
+            return
+        try:
+            container = av.open(str(self.path))
+        except (av.error.FFmpegError, OSError) as e:
+            raise ValueError(f"cannot open {self.path}: {e}") from None
+        try:
+            stream = container.streams.video[0]
+            tb = stream.time_base
+            rate = float(self.fps)
+            seekable = bool(tb) and rate > 0
+            if seekable:
+                try:
+                    container.seek(int(start / rate / float(tb)), stream=stream, backward=True, any_frame=True)
+                except av.error.FFmpegError:
+                    seekable = False
+            idx = None
+            for pkt in container.demux(stream):
+                if not pkt.size:
+                    continue
+                if idx is None:                         # the first packet after the seek says where we are
+                    idx = int(round(float(pkt.pts * tb) * rate)) if (seekable and pkt.pts is not None) else 0
+                else:
+                    idx += 1
+                if idx < start:
+                    continue
+                if idx >= self.frames:
+                    break
+                fmt, data = parse_frame(bytes(pkt), self.width, self.height)
+                if fmt != self.texture_format or len(data) != self.dxt_size:
+                    raise ValueError(f"frame {idx} of {self.path} does not match the file's format")
+                yield data
         except av.error.FFmpegError as e:
             raise ValueError(f"cannot read {self.path}: {e}") from None
         finally:
