@@ -91,6 +91,26 @@ clip so **every key point lands on a beat**.
    the music's tempo and the phase lock to the music's downbeat then apply, so the key points land on the music's beats.
    `+vision` locks one anchor's phase; `+beatwarp` moves all of them. A clip without a beat map plays as plain auto.
 
+## Demo recipe: showing the sync with the clip's own motion
+
+A demo of beat warp must show the CLIP landing on the beat, so every audio-reactive effect has to be off: with the offline
+renderer's default `--reactive mv` preset (kick pulse, zoom, shake, bands to colour) the whole screen moves on every beat and
+hides whether the clip itself is in time. Render with **`--reactive off`**, which leaves the composition's effect chain empty, so
+the two videos differ only in the playback time remap:
+
+```
+python -m stage demo-pilot --offline --audio SONG.wav --bpm 122 --downbeat 0.0 --fps 60 --size 854x480 --seconds 30 \
+    --library LIB --clips CLIP --hero CLIP --hero-every 64 --cut-bars 64 --reactive off --tempo-match off            # before
+python -m stage demo-pilot ...same... --reactive off --tempo-match auto+beatwarp                                      # after
+```
+
+Before: the clip at its own speed (its sidecar's `beats` set to `tempo * duration / 60`, rate 1.0, so loops drift against the
+music). After: the clip with a whole number of beats per loop (for example 16), a beat map whose strongest point is the moment to
+sync, and `auto+beatwarp`. Pick a track whose kick falls on that beat (check the low band of the audio, not just the beat grid),
+and measure from the render's plan log: the on-screen time of the key frame in each loop against the bass onsets of the audio.
+A clip's calm tail shows up as repeated frames (the renderer fails a render above 5 %), so trim a tail that is only a still
+picture, and note that `--reactive off` makes the renderer's own audio-reactivity check fail by design.
+
 ## Editing the beat map
 
 * **Panel:** the import sheet's job list gets **Key points** when key moments were on; a clip's **Key moments... > Beat map...**
