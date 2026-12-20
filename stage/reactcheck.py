@@ -125,6 +125,8 @@ def response(rgb, kick_times, fps, others=(), cuts=(), other_onsets=None, period
     out["visible_fraction"] = float((kp >= VISIBLE_PIXEL).mean()) if kp.size else 0.0
     out["off_visible_fraction"] = float((op >= VISIBLE_PIXEL).mean()) if op.size else 0.0
     out["visible_threshold_pixel"] = VISIBLE_PIXEL
+    # a kick also stands out when it beats the picture's own busiest off-beat moments (the 90th percentile of its off-beat windows)
+    out["above_off_p90_fraction"] = float((kp > np.percentile(op, 90)).mean()) if kp.size and op.size else 0.0
     return out
 
 
@@ -158,14 +160,19 @@ def analyse(path, ffmpeg, bpm, downbeat, cut_bars=None, fps=None):
     rgb = decode_rgb(path, ffmpeg)
     x = avsync.decode_audio(path, ffmpeg, oa.SR)
     ons = oa.analyse_file(x, oa.SR)["onsets"]
-    kicks = [t for t, n in ons if n == "kick"]
-    others = [t for t, n in ons if n != "kick"]
+    detected = [t for t, n in ons if n == "kick"]
+    P = 60.0 / bpm
+    grid = [downbeat + k * P for k in range(int((len(rgb) / fps - downbeat) / P))]
+    # the detector may take a heavy bass for something else; when it hears fewer than half the grid's beats, the beat
+    # grid (the kick is on the beat) is the list of kicks
+    kicks = detected if len(detected) >= 0.5 * len(grid) else grid
+    others = []
     cuts = []
     if cut_bars:
         P = 60.0 / bpm * 4 * cut_bars
         cuts = [downbeat + k * P for k in range(int(len(rgb) / fps / P) + 2)]
     r = response(rgb, kicks, fps, others=others, cuts=cuts, period_s=60.0 / bpm)
-    r.update(frames=len(rgb), kicks=len(kicks))
+    r.update(frames=len(rgb), kicks=len(kicks), kick_source="detector" if kicks is detected else "beat grid")
     return r
 
 

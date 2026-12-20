@@ -324,14 +324,14 @@ def preset(name="rich"):
     # snare / clap: chromatic split and a radial blur
     drive("rgb_split", "amount", "rx.snare", 1.0)
     drive("rgb_split", "angle", "rx.roll", mode="range", lo=0.0, hi=0.5)
-    drive("blur_radial", "amount", "rx.snare", 0.8)
+    drive("blur_radial", "amount", "rx.snare", 0.55)
     # hats / highs: edge sparkle
     drive("edges", "mix", "rx.hat", 0.6)
     # mids and the spectral centroid: hue and saturation
     drive("color", "hue", "rx.centroid", 0.3)
     drive("color", "saturation", "rx.mid", 0.3)
     # loudness and onset density: feedback trails with a tunnel zoom, and the kaleidoscope's segments (open in a drop)
-    drive("trails", "amount", "rx.energy", 0.45)
+    drive("trails", "amount", "rx.energy", 0.3)
     drive("trails", "zoom", "rx.density", 0.12)
     drive("kaleidoscope", "folds", "rx.density", mode="range", lo=0.08, hi=0.4)
     drive("kaleidoscope", "mix", "rx.drop", 0.5)
