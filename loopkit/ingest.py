@@ -748,7 +748,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = build_parser().parse_args(argv)
     if a.full:
         try:
-            c = ingest_full(a.source, a.library, name=a.name, bpm=a.bpm, codec=a.codec, tags=a.tag,
+            c = ingest_full(a.source, a.library, name=a.name, bpm=DEFAULT_BPM if a.bpm is None else a.bpm, codec=a.codec, tags=a.tag,
                             max_seconds=a.max_seconds, then=a.then, seam_fix=a.seam, origin=a.origin, credit=a.credit)
         except Exception as e:
             print(error_line(e), file=sys.stderr)

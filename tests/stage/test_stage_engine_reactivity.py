@@ -14,7 +14,7 @@ from stage import reactivity as rx  # noqa: E402
 def test_default_is_one_and_the_limiter_stays_off(env):
     run(env)
     assert env.reactivity == 1.0 and env.reactor.level == 1.0
-    assert env.live()["settings"]["reactivity"] == 1.0
+    assert env.live()["reactivity"]["level"] == 1.0
     assert env.flash_limit is False
 
 
