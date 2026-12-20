@@ -35,7 +35,9 @@ SYNCS = ("tempo", "half", "double", "free")          # how the clip's length fol
 DIRECTIONS = ("forward", "backward", "bounce")
 # Play modes (Arena's Loop / Bounce / Random / Play Once & Clear / Play Once & Hold). "bounce" as a direction is the
 # older spelling of the bounce play mode and still works. See DESIGN.md "Clip and layer launch options".
-PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold")
+# once_next: play once, then launch the next filled cell of the row at the clip's end (a long clip's "advance").
+PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold", "once_next")
+KINDS = ("loop", "long")        # a clip's kind: a beat loop, or a long clip (a whole video, played on time)
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
 TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
@@ -136,8 +138,17 @@ def clean_clip(raw):
         num, den = _finite(fps.get("num")), _finite(fps.get("den"))
         fps = num / den if num is not None and den else None
     name = raw.get("name") if isinstance(raw.get("name"), str) and raw.get("name").strip() else raw.get("slug")
-    return dict(id=cid, name=_name(name, cid[:8]), beats=_num(raw.get("beats"), 1e-3, 4096, "clip beats"),
-                frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 0.001, 1000, "clip fps"))    # a still image is under 1
+    out = dict(id=cid, name=_name(name, cid[:8]), beats=_num(raw.get("beats"), 1e-3, 4096, "clip beats"),
+               frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 0.001, 1000, "clip fps"))    # a still image is under 1
+    # optional, from the library (loopkit FORMAT.md "Long clips"): what kind of clip and how it wants to be played.
+    # Only kept when present, so a beat loop's clip dict stays exactly what it was.
+    if raw.get("kind") == "long":
+        out["kind"] = "long"
+    if raw.get("play") in PLAYS:
+        out["play"] = raw["play"]
+    if isinstance(raw.get("protect"), bool):
+        out["protect"] = raw["protect"]
+    return out
 
 
 def clean_transition(raw):
@@ -276,11 +287,19 @@ def _clean_morph(v, slot=None):
     return out
 
 
+def _clean_protect(v, slot=None):
+    """Play to the end: null follows the clip (on for a long clip or a natural loop), true or false sets it."""
+    if v is None or isinstance(v, bool):
+        return v
+    raise ValueError("protect must be true, false or null")
+
+
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None, scene=None, morph=None)
+                 autopilot=None, skin=None, scene=None, morph=None, protect=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
-                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph)
+                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph,
+                   protect=_clean_protect)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -303,9 +322,11 @@ def clean_autopilot(v, base=None):
                 unit=_choice(v.get("unit", b["unit"]), AUTOPILOT_UNITS, "autopilot unit"))
 
 
-LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPILOT_DEFAULT))
+# stable: the steady base layer under the changing ones. Automatic drivers (the Full show, the co-pilot, the clip
+# autopilot, AI senders) never replace its clip before that clip ends; a hand always can. Long clips go there.
+LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPILOT_DEFAULT), stable=False)
 _LAYER_CLEAN = dict(ignore_column=lambda v: _bool(v, "ignore_column"), fader_start=lambda v: _bool(v, "fader_start"),
-                    autopilot=clean_autopilot)
+                    autopilot=clean_autopilot, stable=lambda v: _bool(v, "stable"))
 # Options of a grid column, per deck (Arena's column beat snap). Set with `column_set {deck, column, ...}`.
 COLUMN_OPTS = dict(launch_unit=None)
 _COLUMN_CLEAN = dict(launch_unit=_clean_unit)
@@ -383,11 +404,17 @@ class ClipSlot:
     def __init__(self, clip):
         c = clean_clip(clip)
         self.clip_id, self.name, self.beats, self.frames, self.fps = c["id"], c["name"], c["beats"], c["frames"], c["fps"]
+        self.kind = c.get("kind", "loop")
+        self._clip_play, self._clip_protect = c.get("play"), c.get("protect")
         self.bank = _bank(CLIP_PARAMS)
         self.effects = []
         self.sync, self.direction, self.actions = "tempo", "forward", []
         for k, v in SLOT_OPTS.items():
             setattr(self, k, copy.deepcopy(v))
+        if self.kind == "long":          # a whole video: it runs on time at its own frame rate, played as it asks
+            self.sync = "free"
+        if self._clip_play is not None:
+            self.play = self._clip_play
         self.motion = Motion()
         self.uid = 0             # stable identity, unique across the composition (set by Composition), kept through moves
         # a generator (clip id "gen:<name>", stage.effects.GENERATORS) has its own bank of controls: clip/.../gen/<ctl>
@@ -399,6 +426,26 @@ class ClipSlot:
         gname = _fx.gen_name(self.clip_id)
         self.gen = _bank(_fx.GEN_SPECS[gname]["params"]) if gname else None
 
+    @property
+    def protected(self):
+        """Play to the end before an automatic driver may replace it: the slot's own `protect` when set, else what
+        the clip asks (on for a long clip and a natural loop)."""
+        if self.protect is not None:
+            return self.protect
+        if self._clip_protect is not None:
+            return self._clip_protect
+        return self.kind == "long"
+
+    def clip_dict(self):
+        out = dict(id=self.clip_id, name=self.name, beats=self.beats, frames=self.frames, fps=self.fps)
+        if self.kind == "long":
+            out["kind"] = "long"
+        if self._clip_play is not None:
+            out["play"] = self._clip_play
+        if self._clip_protect is not None:
+            out["protect"] = self._clip_protect
+        return out
+
     def gen_values(self, dt, sig):
         """The generator's evaluated controls (drivers stepped), {} for a clip. For the transport's plan (draw "gen")."""
         return self.gen.values(dt, sig) if self.gen is not None else {}
@@ -407,7 +454,7 @@ class ClipSlot:
         return self.gen.peek() if self.gen is not None else {}
 
     def to_json(self):
-        out = dict(uid=self.uid, clip=dict(id=self.clip_id, name=self.name, beats=self.beats, frames=self.frames, fps=self.fps),
+        out = dict(uid=self.uid, clip=self.clip_dict(),
                    name=self.name, params=self.bank.to_json(), effects=[e.to_json() for e in self.effects],
                    sync=self.sync, direction=self.direction, actions=copy.deepcopy(self.actions),
                    motion=self.motion.to_json(), **{k: copy.deepcopy(getattr(self, k)) for k in SLOT_OPTS})
