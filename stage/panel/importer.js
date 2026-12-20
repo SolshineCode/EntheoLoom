@@ -2,6 +2,7 @@
 // The server cuts a video into loops, or makes a still image one clip; this file only sends it and shows what the server says.
 import { h, btn, plural } from './ui.js';
 import { TOKEN, getJson, postJson } from './api.js';
+import { visionPicker, external } from './vision.js';
 
 const VIDEOS = ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'];
 const IMAGES = ['.png', '.webp', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp', '.gif'];      // loopkit.stills.IMAGE_EXTS
@@ -13,8 +14,6 @@ const MAX_TAGS = 8;
 // Where the file is from (loopkit.sidecar.ORIGINS): written into the clip so public starter packs only take what may be shared.
 const ORIGINS = [['made', 'I made it'], ['owned', 'I own it or have rights'], ['external', 'From somewhere else']];
 const DEFAULT_ORIGIN = 'external';                     // the safe default: not shareable until the user says otherwise
-const VISIONS = [['off', 'Off'], ['local', 'With the local model (stays on this computer)'],
-  ['agy', 'With Gemini via agy (the frames leave this computer)']];   // vision_events: loopkit.vision; opt-in per import
 const ORIGIN_KEY = 'stage.import.origin';
 const MAX_CREDIT = 200;                                // loopkit.sidecar.MAX_CREDIT
 const lastOrigin = () => {
@@ -91,12 +90,13 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '', vision_events: 'off' }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '', vision: visionPicker() }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
     for (const it of items) {
       if (!it.name.trim()) return fail(err, 'Every file needs a name.');
+      if (!it.still && !it.vision.ready()) return fail(err, 'Tick the box to allow the frames of ' + it.file.name + ' to be sent to Gemini, or pick another choice for the key moments.');
       if (it.still) continue;                                   // a still image is one clip: no lengths, tempo or closure to check
       if (!it.lengths.size) return fail(err, 'Pick at least one loop length for ' + it.file.name + '.');
       if (it.bpm !== null && !(it.bpm >= 20 && it.bpm <= 300)) return fail(err, 'The tempo must be between 20 and 300, or left empty to read it from the picture.');
@@ -106,7 +106,10 @@ function openSheet(files) {
       q.set('name', it.name.trim());
       if (it.tags.length) q.set('tags', it.tags.join(','));
       q.set('origin', it.origin);
-      if (!it.still && it.vision_events !== 'off') q.set('vision_events', it.vision_events);   // opt-in for this import only, never remembered
+      if (!it.still && it.vision.value() !== 'off') {                 // opt-in for this import only, never remembered
+        q.set('vision_events', it.vision.value());
+        if (external(it.vision.value())) q.set('confirm_external', '1');   // only from the ticked consent box
+      }
       if (it.credit.trim()) q.set('credit', it.credit.trim().slice(0, MAX_CREDIT));
       if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
       else {
@@ -168,10 +171,6 @@ function itemRow(it) {
   const credit = h('input', { type: 'text', class: 'txt', maxlength: MAX_CREDIT, 'aria-label': 'Credit / source',
     placeholder: 'Optional: artist name or a link' });
   credit.addEventListener('input', () => { it.credit = credit.value; });
-  const vision = h('select', { class: 'sel', 'aria-label': 'Label the key moments with a vision model', title: 'Optional. A vision model watches the clip and labels its key moments (impact, reveal, peak...) so Stage can put one on the beat. Off unless you choose it, for this import only.' },
-    VISIONS.map(([v, l]) => h('option', { value: v, text: l })));
-  vision.value = it.vision_events;
-  vision.addEventListener('change', () => { it.vision_events = vision.value; });
   const head = [h('strong', { class: 'imp-file', text: it.file.name }),
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name),
     h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tags' }), tagIn, chips),
@@ -187,7 +186,7 @@ function itemRow(it) {
     h('div', { class: 'two' },
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tempo to cut at (BPM, empty = read from the picture)' }), bpm),
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Closing the loop' }), closure)),
-    h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Label key moments (optional)' }), vision));
+    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Label key moments (optional)' }), it.vision.el));
 }
 
 // ---------------------------------------------------------------- uploading, one after another

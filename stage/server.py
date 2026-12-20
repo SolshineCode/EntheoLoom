@@ -734,7 +734,7 @@ class StageServer:
 
         try:
             jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"),
-                                      one("origin"), one("credit"), one("vision_events"))
+                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"))
         except _imp.QueueFull as ex:
             raise _Reply(429, str(ex)) from None
         except ValueError as ex:
@@ -808,6 +808,60 @@ class StageServer:
         except _sj.Busy as ex:
             raise _Reply(409, str(ex)) from None
         return self._json(dict(ok=True))
+
+    # ---- vision events of clips already in the library (stage.visionjobs): the same runner the `vision` control command uses
+    def _vision(self):
+        fn = getattr(self.engine, "_vision_jobs", None)
+        if callable(fn):
+            return fn()
+        with self._lock:
+            if getattr(self, "_own_vision", None) is None:
+                from .visionjobs import VisionJobs
+                self._own_vision = VisionJobs(self.library.root)
+            return self._own_vision
+
+    def _vision_body(self, body):
+        try:
+            d = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise _bad("body is not valid JSON") from None
+        if not isinstance(d, dict) or not isinstance(d.get("clip"), str) or not d["clip"]:
+            raise _bad("expected an object with the clip's name")
+        return d
+
+    def r_vision(self, h, q, body):
+        """GET: the analysis queue and, with ?clip=NAME, what is stored for that clip (`shown`, null when nothing)."""
+        v = self._vision()
+        shown = None
+        clip = q.get("clip", [""])[0]
+        if clip:
+            try:
+                shown = v.show(clip)
+            except ValueError as ex:
+                raise _Reply(404, str(ex)[:100]) from None
+        return self._json(dict(jobs=v.jobs(), shown=shown))
+
+    def r_vision_analyse(self, h, q, body):
+        """POST {clip, backend: local | agy | both, confirm_external?}: queue an analysis (a re-analysis too). agy and both
+        send the clip's frames to an external service: refused (403) unless confirm_external is true."""
+        d = self._vision_body(body)
+        from . import visionjobs as _vj
+        try:
+            jid = self._vision().submit(d["clip"], d.get("backend", "local"), confirm_external=d.get("confirm_external"))
+        except _vj._vz.ConsentError as ex:
+            raise _Reply(403, str(ex)[:300]) from None
+        except _vj.QueueFull as ex:
+            raise _Reply(429, str(ex)) from None
+        except ValueError as ex:
+            raise _bad(str(ex)[:100]) from None
+        return self._json(dict(ok=True, job=jid))
+
+    def r_vision_clear(self, h, q, body):
+        d = self._vision_body(body)
+        try:
+            return self._json(dict(ok=True, cleared=self._vision().clear(d["clip"])))
+        except ValueError as ex:
+            raise _bad(str(ex)[:100]) from None
 
     def r_status(self, h, q, body):
         with self._lock:
@@ -1221,7 +1275,8 @@ class StageServer:
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
                 "/api/library/user": ("POST", self.r_user), "/api/library/import": ("POST", self.r_import),
-                "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
+                "/api/library/vision": ("GET", self.r_vision), "/api/library/vision/analyse": ("POST", self.r_vision_analyse),
+                "/api/library/vision/clear": ("POST", self.r_vision_clear), "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
                 "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start)}
 
 

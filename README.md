@@ -417,12 +417,13 @@ double time; see `stage/tempomatch.py`.
 
 **Vision events (opt-in: a vision model finds the key moments of a clip).** Some clips have no beat-like motion at all (a
 slow unfolding, a drifting tunnel), so the motion reading above has nothing to lock to. `entheoloom import FILE
---vision-events local` (or `entheoloom vision CLIP --write` for a clip already in the library, or the "Label key moments"
-choice in the panel's import sheet) has a vision model look at timestamped contact sheets of the clip, label it (title, tags)
+--vision-events local|agy|both` (or `entheoloom vision CLIP --write` for a clip already in the library, the "Label key moments"
+choice in the panel's import sheet, a clip's "Key moments..." menu, or the `vision` control command, which agents use) has a vision model look at timestamped contact sheets of the clip, label it (title, tags)
 and name its key moments (impact, reveal, transition, peak, loop seam, calm) with a strength. Cheap frame-difference
 candidates are computed first so the model ranks and labels them instead of guessing times. `local` is the local Ollama
 vision model (nothing leaves this computer, bounded by timeouts); `agy` asks Gemini through the Antigravity CLI and SENDS THE
-CLIP'S FRAMES to an external service, so it runs only when you name it for that run. It is off by default, and a failure of
+CLIP'S FRAMES to an external service, so it runs only when you name it for that run (a ticked consent box in the panel,
+`--confirm-external` / `confirm_external` for scripts and agents); `both` runs the two and stores them side by side. It is off by default, and a failure of
 either never fails the import (the sidecar's additive `vision` field records `status: failed` and why). Each event is put on
 the clip's beat grid (`beat_pos`, the nearest beat and the residual in milliseconds) and the strongest becomes the `anchor`.
 `--tempo-match auto+vision` (or `half-double+vision`) locks the music's beat to that anchor when the clip's motion has no

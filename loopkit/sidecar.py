@@ -279,7 +279,7 @@ def _vision_event(e: Any, frames: int, where: str, beat: bool) -> dict:
     return out
 
 
-def _vision(v: Any, frames: int) -> Optional[dict]:
+def _vision(v: Any, frames: int, nested: bool = False) -> Optional[dict]:
     """The additive `vision` field (loopkit.vision.vision_block): a vision model's labelled key events of the clip, their
     positions on the clip's beat grid and the anchor event a player may lock the music's beat to. None when absent."""
     if v is None:
@@ -308,6 +308,21 @@ def _vision(v: Any, frames: int) -> Optional[dict]:
     if not (_num(lat) and lat >= 0):
         raise ValueError(f"vision.latency_s: must be a number of seconds, got {lat!r}")
     out["bpm"], out["latency_s"] = bpm, lat
+    if not nested:
+        o = v.get("other")
+        out["other"] = None if o is None else _vision(o, frames, True)
+        if out["other"] is None:
+            del out["other"]
+        g = v.get("agreement")
+        if g is not None:
+            if not (isinstance(g, dict) and all(isinstance(g.get(k), int) and not isinstance(g.get(k), bool) and g[k] >= 0
+                                                for k in ("compared", "within_0_25s", "within_0_5s"))
+                    and (g.get("median_dt_s") is None or (_num(g["median_dt_s"]) and g["median_dt_s"] >= 0))
+                    and isinstance(g.get("same_anchor"), bool)):
+                raise ValueError("vision.agreement: must be {compared, within_0_25s, within_0_5s, median_dt_s, same_anchor}")
+            out["agreement"] = {k: g[k] for k in ("compared", "within_0_25s", "within_0_5s", "median_dt_s", "same_anchor")}
+    elif v.get("other") is not None or v.get("agreement") is not None:
+        raise ValueError("vision.other: cannot hold another result")
     a = v.get("anchor")
     if a is None:
         out["anchor"] = None

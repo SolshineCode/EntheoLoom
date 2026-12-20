@@ -567,13 +567,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cutout-at", action="append", default=[], metavar="X,Y",
                     help="with --cutout: where the subject is, as fractions of width and height from the top left "
                          "(repeat for several subjects); without it the model chooses")
-    ap.add_argument("--vision-events", choices=_vision.BACKENDS, default="off", metavar="local|agy|off",
+    ap.add_argument("--vision-events", choices=_vision.BACKENDS, default="off", metavar="local|agy|both|off",
                     help="OPT-IN, off by default: a vision model labels each new clip's key moments (impact, reveal, "
                          "transition, peak...) and ties them to the clip's beat grid, stored in the sidecar's additive "
                          "`vision` field (tempo match can lock to the strongest one: --tempo-match auto+vision). local: the "
                          "local Ollama vision model, nothing leaves this computer. agy: Gemini through the Antigravity CLI, "
-                         "which SENDS THE CLIP'S FRAMES TO AN EXTERNAL SERVICE and only runs when you name it. A failure "
-                         "never fails the import: it is recorded in the sidecar")
+                         "which SENDS THE CLIP'S FRAMES TO AN EXTERNAL SERVICE and only runs when you name it. both: run local and agy "
+                         "and record the two results side by side (includes agy). A failure never fails the import: it is "
+                         "recorded in the sidecar")
+    ap.add_argument("--confirm-external", action="store_true",
+                    help="say that the clip's frames may leave this computer (--vision-events agy or both). Needed when no person "
+                         "is at the terminal, for example a script, the panel's importer or an AI agent")
     ap.add_argument("--origin", choices=sidecar.ORIGINS, default=None,
                     help="where the source is from: made (you made it), owned (you own it or have the rights) or "
                          "external (from somewhere else); left out it is unknown")
@@ -585,6 +589,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     a = build_parser().parse_args(argv)
     try:
+        _vision.check_consent(a.vision_events, a.confirm_external, interactive=sys.stdin.isatty())
+    except _vision.ConsentError as e:
+        print(error_line(e), file=sys.stderr)
+        return 2
+    try:
         clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, read_motion=True, beat_lengths=a.beats, closure=a.closure,
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
@@ -593,7 +602,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
         print(error_line(e), file=sys.stderr)
         return 1
-    if a.vision_events == "agy":
+    if _vision.sends_frames_out(a.vision_events):
         print(_vision.AGY_NOTICE, file=sys.stderr)
     for c in clips:
         d = c.sidecar

@@ -46,7 +46,7 @@ from typing import Callable, Optional, Sequence
 import numpy as np
 
 METHOD = "vision-v1"
-BACKENDS = ("off", "local", "agy")
+BACKENDS = ("off", "local", "agy", "both")
 KINDS = ("impact", "reveal", "transition", "peak", "loop-seam", "calm")
 HINTS = ("transition", "peak", "rise", "calm", "loop-seam")
 STATUSES = ("ok", "failed", "skipped")
@@ -66,6 +66,23 @@ ANCHOR_TRUST = 0.5                   # confidence from which tempo match may loc
 ANALYSIS_WIDTH = 384                 # sheet frames come from one decode at this width; candidates use a 96 px copy
 LOCAL_CALL_TIMEOUT, LOCAL_BUDGET = 90.0, 300.0
 AGY_TIMEOUT, AGY_IDLE = 900, 600
+
+
+class ConsentError(ValueError):
+    """agy or both was asked for without saying the clip's frames may leave this computer."""
+
+
+def sends_frames_out(backend: str) -> bool:
+    """Whether the backend sends the clip's frames to an external service (agy, and both, which includes it)."""
+    return backend in ("agy", "both")
+
+
+def check_consent(backend: str, confirmed: bool, interactive: bool = False) -> None:
+    """ConsentError unless the backend keeps the frames on this computer, or `confirmed` is true (the panel's consent box,
+    an agent's confirm_external, the CLI's --confirm-external), or a person is at a terminal and named it themselves."""
+    if sends_frames_out(backend) and not (confirmed or interactive):
+        raise ConsentError(f"the {backend} backend sends the clip's frames to an external service (Google's Gemini). "
+                           "Say so explicitly for this run: confirm_external true (control command, HTTP API) or --confirm-external (command line)")
 
 
 class VisionError(RuntimeError):
@@ -626,27 +643,77 @@ def analyze_video(video, backend, bpm, ffmpeg, downbeat_frame: int = 0, circular
     return analyze_frames(rgb, gray, fps, backend, bpm, downbeat_frame, circular, workdir)
 
 
+def agreement(a: dict, b: dict) -> Optional[dict]:
+    """How two ok blocks (two backends on one clip) compare, ignoring loop seams: for each event of `a`, the distance in
+    time to the nearest event of `b`. {compared, within_0_25s, within_0_5s, median_dt_s, same_anchor}; None unless both are ok
+    and have events. Both backends are shown the same motion candidates, so this is not two independent observers."""
+    if not (isinstance(a, dict) and isinstance(b, dict) and a.get("status") == "ok" and b.get("status") == "ok"):
+        return None
+    ta = [e["t"] for e in a["events"] if e["kind"] != "loop-seam"]
+    tb = [e["t"] for e in b["events"] if e["kind"] != "loop-seam"]
+    if not ta or not tb:
+        return None
+    d = sorted(min(abs(x - y) for y in tb) for x in ta)
+    aa, ba = a.get("anchor"), b.get("anchor")
+    same = bool(aa and ba and abs(aa["t"] - ba["t"]) <= 0.25)
+    return dict(compared=len(d), within_0_25s=sum(1 for x in d if x <= 0.25), within_0_5s=sum(1 for x in d if x <= 0.5),
+                median_dt_s=round(d[len(d) // 2], 4), same_anchor=same)
+
+
 def annotate_clip(sidecar_path, backend_name: str, ffmpeg: Optional[str] = None, model: Optional[str] = None,
-                  write: bool = True, bpm: Optional[float] = None, backend=None, workdir=None) -> dict:
+                  write: bool = True, bpm: Optional[float] = None, backend=None, workdir=None, progress=None) -> dict:
     """Analyse one library clip and (write) store the block in its sidecar's `vision` field. Returns the block. Never
-    raises for a backend or decoding failure (the block says status failed); a missing sidecar is the caller's error."""
+    raises for a backend or decoding failure (the block says status failed); a missing sidecar is the caller's error.
+    backend_name `both` runs local, then agy, and stores agy's result (local's when agy failed) with the other beside it
+    as `other` and how they compare as `agreement`. `progress(text)` is told what is happening (for a status display)."""
     from . import encode as _enc
     from . import sidecar as _sc
+    say = progress or (lambda _t: None)
     sp = Path(sidecar_path)
     data = _sc.load(sp)
-    try:
-        be = backend or make_backend(backend_name, model)
-        ff = ffmpeg or _enc.find_ffmpeg().path
-        if not ff:
-            raise VisionError("no working ffmpeg found")
-        blk = analyze_video(sp.with_name(data["video"]), be, bpm or data["bpm"], ff, data["downbeat_frame"],
-                            data["loop_closure"] != "none" and data["frames"] > 1, workdir)
-    except Exception as ex:
-        blk = failed_block(backend_name, model or "", f"{type(ex).__name__}: {ex}")
+    names = ["local", "agy"] if backend_name == "both" else [backend_name]
+    blocks = {}
+    for nm in names:
+        try:
+            say("reading the clip's frames")
+            be = backend if (backend is not None and len(names) == 1) else make_backend(nm, model if len(names) == 1 else None)
+            ff = ffmpeg or _enc.find_ffmpeg().path
+            if not ff:
+                raise VisionError("no working ffmpeg found")
+            say("asking the local model" if nm == "local" else "asking Gemini through agy (this takes a minute or two)")
+            blocks[nm] = analyze_video(sp.with_name(data["video"]), be, bpm or data["bpm"], ff, data["downbeat_frame"],
+                                       data["loop_closure"] != "none" and data["frames"] > 1, workdir)
+        except Exception as ex:
+            blocks[nm] = failed_block(nm, model or "", f"{type(ex).__name__}: {ex}")
+    if backend_name == "both":
+        first = blocks["agy"] if blocks["agy"]["status"] == "ok" else blocks["local"]
+        second = blocks["local"] if first is blocks["agy"] else blocks["agy"]
+        blk = dict(first, other=dict(second), agreement=agreement(first, second))
+    else:
+        blk = blocks[backend_name]
     if write:
+        say("saving")
         data["vision"] = blk
         _sc.save(sp, data)
     return blk
+
+
+def show_clip(sidecar_path) -> Optional[dict]:
+    """The stored `vision` block of a clip's sidecar, or None."""
+    from . import sidecar as _sc
+    return _sc.load(Path(sidecar_path)).get("vision")
+
+
+def clear_clip(sidecar_path) -> bool:
+    """Remove the `vision` field from a clip's sidecar. True if there was one."""
+    from . import sidecar as _sc
+    sp = Path(sidecar_path)
+    data = _sc.load(sp)
+    if "vision" not in data:
+        return False
+    del data["vision"]
+    _sc.save(sp, data)
+    return True
 
 
 # ---------------------------------------------------------------- command line
@@ -671,25 +738,50 @@ def summary_line(slug: str, blk: dict) -> str:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m loopkit.vision",
-                                 description="Label a library clip's key moments with a vision model and tie them to its beat grid.")
+                                 description="Label a library clip's key moments with a vision model and tie them to its beat grid. "
+                                             "Analyse (and re-analyse) with --write, look at what is stored with --show, remove it with --clear.")
     ap.add_argument("paths", nargs="+", help="a .loop.json, a clip folder, a library's clips folder or a library")
-    ap.add_argument("--backend", choices=("local", "agy"), default="local",
+    ap.add_argument("--backend", choices=("local", "agy", "both"), default="local",
                     help="local: the local Ollama vision model (default). agy: Gemini via the Antigravity CLI; this SENDS the clip's "
-                         "frames to an external service and runs only when you name it")
+                         "frames to an external service. both: run both and record the two results side by side with how they agree "
+                         "(includes agy). agy and both need --confirm-external unless you are at a terminal")
+    ap.add_argument("--confirm-external", action="store_true",
+                    help="say that the clip's frames may leave this computer (agy, both). Required when no person is at the terminal, "
+                         "for example a script or an AI agent")
     ap.add_argument("--model", default=None, help="the model name (local: an Ollama model; agy: an agy model id)")
     ap.add_argument("--bpm", type=float, default=None, help="the tempo of the beat grid (default: the clip's own)")
     ap.add_argument("--write", action="store_true", help="store the result in each sidecar's additive `vision` field")
+    ap.add_argument("--show", action="store_true", help="print what is stored in each clip's `vision` field; asks no model")
+    ap.add_argument("--clear", action="store_true", help="remove the stored `vision` field from each clip")
     a = ap.parse_args(argv)
     try:
         files = find_sidecars(a.paths)
         if not files:
             print("error: no .loop.json found", file=sys.stderr)
             return 1
-        if a.backend == "agy":
+        if a.show or a.clear:
+            for f in files:
+                slug = f.name[:-10]
+                if a.show:
+                    blk = show_clip(f)
+                    print(f"{slug}: no vision field" if blk is None else summary_line(slug, blk))
+                    if blk is not None and blk.get("other"):
+                        print("  " + summary_line(slug, blk["other"]) + f"  agreement {blk.get('agreement')}")
+                if a.clear:
+                    print(f"{slug}: " + ("vision field removed" if clear_clip(f) else "no vision field"))
+            return 0
+        try:
+            check_consent(a.backend, a.confirm_external, interactive=sys.stdin.isatty())
+        except ConsentError as ex:
+            print(f"error: {ex}", file=sys.stderr)
+            return 2
+        if sends_frames_out(a.backend):
             print(AGY_NOTICE, file=sys.stderr)
         for f in files:
             blk = annotate_clip(f, a.backend, model=a.model, write=a.write, bpm=a.bpm)
             print(summary_line(f.name[:-10], blk))
+            if blk.get("other"):
+                print("  " + summary_line(f.name[:-10], blk["other"]) + f"  agreement {blk.get('agreement')}")
     except Exception as e:
         print(f"error: {' '.join(str(e).split())}", file=sys.stderr)
         return 1

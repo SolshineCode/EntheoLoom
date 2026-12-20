@@ -9,21 +9,46 @@ It is **opt-in** and off by default. Nothing here runs unless you name a backend
 
 ## Use it
 
+Every surface offers the same four choices: **off** (the default), **local** (the local LFM vision model), **agy** (Gemini)
+and **both** (local and Gemini, recorded side by side). Anything that sends frames to Gemini (agy, both) asks for an explicit
+yes for that one run.
+
 ```
-entheoloom import clip.mp4 --vision-events local        # while importing (also: python -m loopkit.ingest ...)
-entheoloom vision library/clips/my-clip --write         # a clip already in the library (default backend: local)
-entheoloom vision library/clips/my-clip --backend agy --write
-entheoloom play --tempo-match auto+vision               # lock the key moment to the beat where motion has no peak
+# command line
+entheoloom import clip.mp4 --vision-events local                   # while importing (also: python -m loopkit.ingest ...)
+entheoloom vision library/clips/my-clip --write                    # a clip already in the library; run again to re-analyse
+entheoloom vision library/clips/my-clip --backend both --write --confirm-external
+entheoloom vision library/clips/my-clip --show                     # what is stored (asks no model)
+entheoloom vision library/clips/my-clip --clear                    # remove it
+entheoloom play --tempo-match auto+vision                          # lock the key moment to the beat where motion has no peak
 ```
 
-In the panel's import sheet each video has a "Label key moments (optional)" choice: Off (the default), the local model, or
-Gemini via agy. It applies to that import only and is never remembered. Over the control channel the lock is the setting
-`{"cmd":"settings","tempo_match":"auto+vision"}`; `entheoloom demo-pilot --offline --audio SONG --tempo-match auto+vision`
-renders with it.
+* **Panel, import sheet:** each video has a "Label key moments (optional)" choice (Off, Local, Gemini, Both). Gemini and Both
+  show a consent line (the frames are sent to Google, this one time) and a box that must be ticked. It applies to that import
+  only and is never remembered (nothing is stored in the browser).
+* **Panel, library:** a clip's menu has "Key moments...": choose a backend (same consent box), Analyse (also re-analyses),
+  Show, Clear. Analysis runs in the background (Gemini takes 40-100 s a clip); a status line under the search bar polls the
+  queue every 2 s and the panel stays usable.
+* **Agents, over the control channel** (`POST /api/cmd`, so over ssh with the token as for every command):
+  `{"cmd":"vision","op":"analyse","clip":"my-clip","backend":"local"}`, ops `analyse`, `show`, `clear`, `status`. Progress and the
+  shown result are in the live packet's `vision` (`jobs`, `shown`). For `agy` or `both` the command must carry
+  `"confirm_external": true` (exactly true) or it is refused: an agent that has not been told the frames leave the computer cannot
+  start it by accident. Local needs nothing.
+* **HTTP:** `GET /api/library/vision` (queue; `?clip=NAME` adds the stored result as `shown`), `POST /api/library/vision/analyse`
+  `{clip, backend, confirm_external?}` (403 without it for agy and both, 429 when too many wait), `POST /api/library/vision/clear`.
+  The import route takes `vision_events=local|agy|both` and `confirm_external=1`; the importer refuses agy and both without it.
+* `{"cmd":"settings","tempo_match":"auto+vision"}` and `entheoloom demo-pilot --offline --audio SONG --tempo-match auto+vision`
+  use the stored events.
+
+### Both backends side by side
+
+`both` runs local, then agy. The `vision` field holds agy's result (local's if agy failed) and the other one under `other`,
+plus `agreement`: how many of the primary's events have an event of the other within 0.25 s / 0.5 s, the median distance and
+whether both picked the same anchor. The two see the same motion candidates, so agreement is not two independent observers.
 
 ## The two backends
 
-| | `local` (default when you turn it on) | `agy` |
+| | `local` (default when you turn it on) | `agy` (`both` runs the two) |
 |---|---|---|
 | Model | the local Ollama vision model of Stage's pilot (`hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M`) | Gemini through the Antigravity CLI |
 | Where the frames go | nowhere: Ollama on this computer, loopback only | **to an external service** (Google), as contact sheets |
@@ -31,8 +56,8 @@ renders with it.
 | Bounds | 90 s per call, 300 s per clip; what was answered by then is kept; asked on the CPU (`num_gpu` 0), like the pilot | `--print-timeout` 900 s and an idle cut-off of at least 600 s (agy shows its answer as a TTY animation and is slow to start); needs `pywinpty` |
 
 **agy sends the clip's frames to an external service.** It is never automatic and has no saved setting: it runs only when
-you pass `agy` for that run (`--vision-events agy`, `--backend agy`, or the panel's choice for that import), and the command
-line prints a notice. Use it only on footage you own or may share.
+you pass `agy` or `both` for that run (`--vision-events agy`, `--backend both`, the panel's ticked box, `confirm_external`), the
+command line prints a notice, and a script or agent must say `--confirm-external` / `confirm_external` itself. Use it only on footage you own or may share.
 
 **A failure never fails an import.** No Ollama, no agy, a timeout, an answer that is not JSON: the clip is written as
 usual and its `vision` field says `status: failed` and why (`note`).

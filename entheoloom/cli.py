@@ -745,19 +745,26 @@ COMMANDS = {
                       "                                 beat phase; a weak reading keeps 120 and a number you give always wins\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
-                      "  --vision-events local|agy|off  OPT-IN (default off): a vision model labels each clip's key moments and\n"
-                      "                                 ties them to the beat grid (see: entheoloom vision). local stays on this\n"
-                      "                                 computer; agy SENDS THE CLIP'S FRAMES to Gemini, so name it only on footage\n"
-                      "                                 you own. A failure never fails the import\n"
+                      "  --vision-events local|agy|both|off  OPT-IN (default off): a vision model labels each clip's key moments\n"
+                      "                                 and ties them to the beat grid (see: entheoloom vision). local stays on this\n"
+                      "                                 computer; agy and both SEND THE CLIP'S FRAMES to Gemini, so name them only on\n"
+                      "                                 footage you own, and add --confirm-external when no person is at the terminal\n"
+                      "                                 (a script, an AI agent). A failure never fails the import\n"
                       "Run  entheoloom import --help  for every option."),
-    "vision": Command("Make loops", "entheoloom vision CLIP_OR_FOLDER [...] [--backend local|agy] [--write]",
-                      "Label a clip's key moments with a vision model and tie them to its beat grid.",
+    "vision": Command("Make loops", "entheoloom vision CLIP_OR_FOLDER [...] [--backend local|agy|both] [--write | --show | --clear]",
+                      "Label a clip's key moments with a vision model (local, Gemini or both); show or clear what is stored.",
                       _wrap("loopkit.vision"),
-                      "  --backend local|agy   local (default): the local Ollama vision model, nothing leaves this computer.\n"
-                      "                        agy: Gemini through the Antigravity CLI. It SENDS THE CLIP'S FRAMES to an external\n"
-                      "                        service, so it runs only when you name it, per run. Slow to start: allow minutes\n"
-                      "  --write               store the result in the clip's additive `vision` field (otherwise it is only shown)\n"
+                      "  --backend local|agy|both  local (default): the local Ollama vision model, nothing leaves this computer.\n"
+                      "                        agy: Gemini through the Antigravity CLI. both: run local and agy and store the two\n"
+                      "                        results side by side with how well they agree. agy and both SEND THE CLIP'S FRAMES to\n"
+                      "                        an external service, so they run only when you name them, per run, and need\n"
+                      "                        --confirm-external unless you are at a terminal (a script or AI agent must pass it).\n"
+                      "                        Slow to start: allow minutes\n"
+                      "  --write               store the result in the clip's additive `vision` field (otherwise it is only shown);\n"
+                      "                        run it again on an analysed clip to re-analyse\n"
+                      "  --show / --clear      print what is stored (asks no model) / remove it\n"
                       "  --bpm N  --model NAME the beat grid's tempo (default: the clip's own) and the model to ask\n"
+                      "Also in the panel (a clip's menu, Key moments...), the control command `vision` and POST /api/library/vision/analyse.\n"
                       "Then play with  --tempo-match auto+vision  to lock a clip's key moment to the music's beat when its\n"
                       "motion has no confident peak. See docs/vision_events.md."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",

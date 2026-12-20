@@ -117,12 +117,16 @@ def parse_origin(text):
     return text
 
 
+def _truthy(v):
+    return v is True or (isinstance(v, str) and v.strip().lower() in ("1", "true", "yes"))
+
+
 def parse_vision(text):
-    """The vision-events choice of an import: off (the default), local or agy (loopkit.vision). ValueError for anything else."""
+    """The vision-events choice of an import: off (the default), local, agy or both (loopkit.vision). ValueError for anything else."""
     if text is None or str(text) == "":
         return "off"
-    if text not in ("off", "local", "agy"):
-        raise ValueError("vision events must be one of off, local, agy")
+    if text not in ("off", "local", "agy", "both"):
+        raise ValueError("vision events must be one of off, local, agy, both")
     return text
 
 
@@ -140,10 +144,10 @@ def parse_closure(text):
 
 
 class _Job:
-    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off"):
+    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False):
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
-        self.origin, self.credit, self.vision = origin, credit, vision
+        self.origin, self.credit, self.vision, self.confirm = origin, credit, vision, confirm
         self.bpm_given = True            # False: none was typed, so ingest reads the tempo from the picture
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
@@ -198,18 +202,20 @@ class Importer:
 
     # ------------------------------------------------------------------ jobs
     def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-              vision_events=None):
+              vision_events=None, confirm_external=None):
         """Register an upload in progress and return its job id. Raises QueueFull and ValueError."""
         filename = clean_filename(filename)
         if extension_of(filename) is None:
             raise ValueError("unsupported file type")
         clean = (clean_name(name, filename), clean_tag_list(tags), parse_beats(beats), parse_bpm(bpm), parse_closure(closure),
                  parse_origin(origin), clean_credit(credit), parse_vision(vision_events))
+        if clean[-1] in ("agy", "both") and not _truthy(confirm_external):
+            raise ValueError("vision events with agy send the frames outside this computer: confirm_external is required")
         with self._cond:
             waiting = sum(1 for j in self._jobs.values() if j.state in ("uploading", "queued"))
             if waiting >= self.max_waiting:
                 raise QueueFull(f"at most {self.max_waiting} imports may wait")
-            job = _Job(next(self._ids), filename, *clean)
+            job = _Job(next(self._ids), filename, *clean, confirm=_truthy(confirm_external))
             job.bpm_given = not (bpm is None or str(bpm).strip() == "")
             self._jobs[job.id] = job
             self._trim()
@@ -237,9 +243,9 @@ class Importer:
                 self._finish(job, "failed")
 
     def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-            vision_events=None):
+            vision_events=None, confirm_external=None):
         """Queue a file that is already on disk. Returns the job id."""
-        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events)
+        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events, confirm_external)
         self.queue(jid, path)
         return jid
 
@@ -337,6 +343,8 @@ class Importer:
             argv.append(f"--origin={job.origin}")
         if job.vision != "off":                      # opt-in per import (agy sends the frames to an external service)
             argv += ["--vision-events", job.vision]
+            if job.vision in ("agy", "both"):
+                argv.append("--confirm-external")
         if job.credit:
             argv.append(f"--credit={job.credit}")    # glued to its option: a credit starting with '-' stays a value
         return argv

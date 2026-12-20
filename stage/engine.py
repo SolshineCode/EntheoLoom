@@ -227,6 +227,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.tempo_match = _tmatch.parse_mode(self.settings.get("tempo_match"))
         self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
         self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
+        self.vision = None                         # stage.visionjobs.VisionJobs, made on first use (opt-in vision events)
+        self._vision_shown = None                  # what the last `vision` op show printed, for the live packet
         self._motion_cache = {}                    # clip id -> (read at, the sidecar's motion block or None)
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
@@ -714,6 +716,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._autosave()
         except Exception:
             pass
+        if self.vision is not None:
+            self.vision.close()
         if self.local_model is not None:
             try:
                 self.local_model.close()
@@ -1199,6 +1203,48 @@ class Engine(TimelineMixin, LooksMixin):
             self._motion_cache.clear()
         self._motion_cache[(clip_id, key)] = (now, block)
         return block
+
+    def _vision_jobs(self):
+        if self.vision is None:
+            from .visionjobs import VisionJobs
+
+            def resolve(clip):
+                rec = self.library.get(clip) if self.library is not None else None
+                return rec.slug if rec is not None else clip
+            self.vision = VisionJobs(self.library_root, resolve=resolve)
+        return self.vision
+
+    def vision_state(self):
+        """For the live packet: the analysis queue (newest first, a few) and what the last `show` read."""
+        v = self.vision
+        return dict(jobs=[] if v is None else v.jobs()[:6], shown=self._vision_shown)
+
+    def _cmd_vision(self, cid, c, ts):
+        """{op: analyse | show | clear | status, clip?, backend?: local | agy | both, confirm_external?}: vision events of a library
+        clip (loopkit.vision), opt-in. analyse (re-analyse too) runs in the background: its progress is the live packet's
+        `vision.jobs`. agy and both send the clip's frames to an external service, so they are refused unless
+        confirm_external is true. show puts the stored result in `vision.shown`."""
+        op = c.get("op", "status")
+        op = "analyse" if op == "analyze" else op
+        if op not in ("analyse", "show", "clear", "status"):
+            raise ValueError("vision: op must be analyse, show, clear or status")
+        jobs = self._vision_jobs()
+        if op == "status":
+            return
+        clip = c.get("clip")
+        if not isinstance(clip, str) or not clip:
+            raise ValueError("vision: clip must name a library clip")
+        if op == "analyse":
+            jobs.submit(clip, c.get("backend", "local"), confirm_external=c.get("confirm_external"))
+        elif op == "show":
+            from .visionjobs import summary
+            s = jobs.show(clip)
+            if s is None:
+                raise ValueError(f"vision: {clip[:40]} has no vision events yet")
+            self._vision_shown = dict(s, clip=clip)
+        else:
+            jobs.clear(clip)
+            self._vision_shown = None
 
     def _tempo_match_frame(self, st, sig):
         """Hand tempo match to the transport; in auto, follow a steady confident audio tempo until the performer sets one."""
@@ -2844,6 +2890,7 @@ class Engine(TimelineMixin, LooksMixin):
                           senses=dict(self.senses_config)),
             flash_limit=self.flash_limit_state(),
             tempo_match=self.tempo_state(),
+            vision=self.vision_state(),
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
@@ -2876,6 +2923,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)

@@ -762,6 +762,7 @@ def test_the_upload_route_refuses_a_bad_origin(web):
 def test_vision_events_is_off_unless_named():
     assert imp.parse_vision(None) == "off" and imp.parse_vision("") == "off" and imp.parse_vision("off") == "off"
     assert imp.parse_vision("local") == "local" and imp.parse_vision("agy") == "agy"
+    assert imp.parse_vision("both") == "both"
     for bad in ("cloud", "LOCAL ", "-rf", "on"):
         with pytest.raises(ValueError, match="vision"):
             imp.parse_vision(bad)
@@ -771,13 +772,38 @@ def test_a_job_passes_vision_events_to_the_tool_only_when_asked(mk):
     im = mk()
     upload(im, "a.mp4")
     upload(im, "b.mp4", vision_events="local")
-    upload(im, "c.mp4", vision_events="agy")
-    wait_for(lambda: len(im.fakes.procs) >= 3)
+    upload(im, "c.mp4", vision_events="agy", confirm_external="1")
+    upload(im, "d.mp4", vision_events="both", confirm_external=True)
+    wait_for(lambda: len(im.fakes.procs) >= 4)
     flags = [a[a.index("--vision-events") + 1] if "--vision-events" in a else None for a in (p.args for p in im.fakes.procs)]
-    assert sorted(map(str, flags)) == ["None", "agy", "local"]
+    assert sorted(map(str, flags)) == ["None", "agy", "both", "local"]
+    ext = [a for a in (p.args for p in im.fakes.procs) if "--vision-events" in a and a[a.index("--vision-events") + 1] in ("agy", "both")]
+    assert len(ext) == 2 and all("--confirm-external" in a for a in ext)
+    assert not any("--confirm-external" in p.args for p in im.fakes.procs if "local" not in p.args and "--vision-events" not in p.args)
+
+
+def test_the_importer_refuses_agy_or_both_without_confirm_external(mk):
+    im = mk()
+    for v in ("agy", "both"):
+        for c in (None, "", "no", False):
+            with pytest.raises(ValueError, match="confirm_external"):
+                upload(im, "a.mp4", vision_events=v, confirm_external=c)
+    assert not im.fakes.procs
+    upload(im, "ok.mp4", vision_events="local")                         # local needs none
 
 
 def test_the_panel_offers_vision_events_off_by_default_and_says_agy_leaves_the_computer():
     js = (Path(__file__).resolve().parents[2] / "stage" / "panel" / "importer.js").read_text("utf-8")
-    assert "vision_events" in js and "'off'" in js
-    assert "leave this computer" in js
+    shared = (Path(__file__).resolve().parents[2] / "stage" / "panel" / "vision.js").read_text("utf-8")
+    assert "vision_events" in js and "visionPicker()" in js                      # the picker starts at its default, off
+    assert "initial = 'off'" in shared and "leave this computer" in shared
+
+
+def test_upload_route_passes_vision_and_the_consent_gate(web):
+    s, out = post_video(web, query="?name=a&vision_events=agy")
+    assert s == 400 and "confirm_external" in out["error"]
+    s, out = post_video(web, query="?name=a&vision_events=both&confirm_external=1")
+    assert s == 200
+    wait_for(lambda: web.fakes.procs)
+    a = web.fakes.procs[0].args
+    assert a[a.index("--vision-events") + 1] == "both" and "--confirm-external" in a

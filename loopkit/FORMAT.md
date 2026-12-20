@@ -58,7 +58,7 @@ Readers reject only a higher `version` than they know.
 | `cue_points` | list of `{"name", "beat"}` | authoritative | beat is from 0 up to (not including) `beats`; sorted by beat |
 | `control_maps` | map of name to bare file name | authoritative | files live in the clip folder; a map must not name the clip's own video or sidecar; `depth` is defined below |
 | `motion` | object, optional | measured | what was read from the picture (no audio): `source`, `method`, `bpm`, `raw_bpm`, `beats`, `confidence`, `phase_offset_beats`, `phase_strength`, `peak_frames`; see "Motion tempo" below. Older readers and files without it are unaffected |
-| `vision` | object, optional | measured | what a vision model said about the picture (opt-in, see "Vision events" below): `status`, `method`, `backend`, `model`, `title`, `description`, `tags`, `events`, `bpm`, `beat_events`, `anchor`, `latency_s`, `note`. Older readers and files without it are unaffected |
+| `vision` | object, optional | measured | what a vision model said about the picture (opt-in, see "Vision events" below): `status`, `method`, `backend`, `model`, `title`, `description`, `tags`, `events`, `bpm`, `beat_events`, `anchor`, `latency_s`, `note`, and for a `both` run `other`, `agreement`. Older readers and files without it are unaffected |
 | `thumbnail` | bare file name or null | authoritative | |
 | `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it), `origin` (optional: `made`, `owned` or `external`, see "Where a clip came from"), `credit` (optional text up to 200 characters) |
 
@@ -86,8 +86,8 @@ confidence, and the usual miss is half or double time.
 
 ### Vision events
 
-`vision` is written only when asked for: `python -m loopkit.ingest SOURCE --vision-events local|agy` or, for clips already in
-a library, `python -m loopkit.vision CLIP --backend local|agy --write`. It is additive and never changes `beats`, `bpm` or
+`vision` is written only when asked for: `python -m loopkit.ingest SOURCE --vision-events local|agy|both` or, for clips already in
+a library, `python -m loopkit.vision CLIP --backend local|agy|both --write`. It is additive and never changes `beats`, `bpm` or
 `frames`. A vision model looks at timestamped contact sheets of the clip, labels it and names its key moments; cheap
 frame-difference candidates (cuts, motion peaks, the steepest rise, the calmest point, the loop seam) are computed first so
 the model ranks and labels instead of guessing times.
@@ -100,6 +100,7 @@ the model ranks and labels instead of guessing times.
 | `events` | up to 24 key moments, in time order: `t` (seconds), `frame`, `label`, `kind` (`impact`, `reveal`, `transition`, `peak`, `loop-seam`, `calm`), `strength` (0 to 1), `refined` (true when moved to a motion candidate within a quarter second) and `t_model` (the time the model gave before refining) |
 | `bpm` | the tempo of the beat grid the events were put on (the clip's own, or the one given) |
 | `beat_events` | each event again with `beat_pos` (beats from `downbeat_frame`), `snap` (the nearest whole beat), `offset_beats` (-0.5 to 0.5) and `offset_ms` (how far the event is from that beat) |
+| `other`, `agreement` | only for a `both` run: `other` is the second backend's whole result (same fields, no further `other`) and `agreement` is `compared`, `within_0_25s`, `within_0_5s`, `median_dt_s`, `same_anchor`, how the two lists of events line up (they saw the same candidates, so not independent). The top-level result is agy's, or local's when agy failed |
 | `anchor` | the strongest non-calm event of at least 0.4: its `frame`, `t`, `label`, `kind`, `strength`, `beat_pos`, `phase_beats` (0 up to 1, where inside a beat it falls, like `motion.phase_offset_beats`) and `confidence`; null when there is none. Stage's `--tempo-match auto+vision` locks the music's beat to it when the clip's motion has no confident peak |
 | `latency_s`, `note` | seconds the analysis took, and anything worth knowing (a time budget reached, no events named) |
 

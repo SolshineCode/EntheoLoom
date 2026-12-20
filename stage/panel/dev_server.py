@@ -173,6 +173,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.import_chunk_delay = 0.0              # seconds per 32 KB chunk read, so a test can see the upload progress
         self.import_error = None                   # an HTTP status to answer the next upload with (429, 507, ...)
         self.import_steps = (0.6, 1.2)             # seconds queued, seconds running
+        self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
@@ -1485,6 +1486,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(m.tags())
             if method == "GET" and path == "/api/library/imports":
                 return self.js(dict(jobs=m.jobs_json()))
+            if method == "GET" and path == "/api/library/vision":
+                now = time.monotonic()
+                out = []
+                for j in reversed(m.vision_jobs):
+                    el = now - j["t0"]
+                    st = "queued" if el < m.vision_steps[0] else ("running" if el < sum(m.vision_steps) else "done")
+                    out.append(dict(id=j["id"], clip=j["clip"], backend=j["backend"], state=st, status="ok" if st == "done" else None,
+                                    step="asking Gemini through agy (this takes a minute or two)" if j["backend"] != "local" else "asking the local model",
+                                    events=5 if st == "done" else 0, title="", note="", seconds=round(el, 1)))
+                return self.js(dict(jobs=out, shown=None))
             if method == "POST" and path == "/api/library/import":
                 return self.do_import(m, q)
             if method == "GET" and path == "/api/library/starter":
@@ -1578,6 +1589,13 @@ class Handler(BaseHTTPRequestHandler):
                         if j["id"] == d.get("job") and j["state"] in ("uploading", "queued", "running"):
                             j["state"] = "cancelled"
                     return self.js(dict(ok=True))
+                if path == "/api/library/vision/analyse":
+                    d = json.loads(body.decode())
+                    if d.get("backend") in ("agy", "both") and d.get("confirm_external") is not True:
+                        return self.js(dict(error="the agy backend sends the clip's frames to an external service: confirm_external is required"), 403)
+                    m.vision_jobs.append(dict(id=len(m.vision_jobs) + 1, clip=d.get("clip"), backend=d.get("backend"),
+                                              confirm_external=d.get("confirm_external"), t0=time.monotonic()))
+                    return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
                     m.starter_start()
                     return self.js(dict(ok=True))
