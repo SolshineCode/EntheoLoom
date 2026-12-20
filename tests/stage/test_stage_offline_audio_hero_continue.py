@@ -32,7 +32,7 @@ class LayerRenderer:
         pass
 
 
-def _drive(tmp_path, continue_=True, seconds=SECONDS, posted=None):
+def _drive(tmp_path, continue_=True, seconds=SECONDS, posted=None, downbeat=0.5):
     lib = tmp_path / "lib"
     from tests.stage.test_stage_offline import make_clip
     for n in ("hero-19b", "a-4b", "b-4b", "c-4b"):
@@ -41,8 +41,8 @@ def _drive(tmp_path, continue_=True, seconds=SECONDS, posted=None):
     library = Library(lib)
     library.rescan()
     clock = off.FixedStepClock(FPS)
-    grid = oa.BeatGrid(120.0, 0.5)
-    mv = oa.MusicVideo(lib, tmp_path / "state", clock, click_track(seconds, first=0.5), SR, grid, library=library)
+    grid = oa.BeatGrid(120.0, downbeat)
+    mv = oa.MusicVideo(lib, tmp_path / "state", clock, click_track(seconds, first=downbeat), SR, grid, library=library)
     if posted is not None:
         real = mv.engine.submit
 
@@ -153,3 +153,11 @@ def test_the_flag_is_on_the_command_line():
     assert o.hero_continue is True
     o = off.parse_args(["--clips", "a", "--out", "x.mp4", "--offline", "--audio", "s.wav", "--hero", "h"])
     assert o.hero_continue is False
+
+
+@pytest.mark.parametrize("downbeat", [0.5, 0.8, 1.3])
+def test_the_take_opens_on_the_heros_first_frame_the_pre_roll_does_not_use_it_up(tmp_path, downbeat):
+    res, rec, ids, grid, mv, _ = _drive(tmp_path, seconds=6.0, downbeat=downbeat)
+    v = visible(rec[0])
+    assert v[0] == ids["hero-19b"] and v[1] == 0          # written frame 0 shows the hero's frame 0
+    assert mv.start_frame > 0                             # there was a pre-roll, and the hero waited through it

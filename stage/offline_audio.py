@@ -406,7 +406,9 @@ class MusicVideo:
         normal = [s for s in slots[1:] if not s.hero]
 
         def open_take():
-            if hero:
+            if held:                                      # launched on the recording's frame 0 (below): the pre-roll
+                state["opening"] = hero                   # must not use up its first frames
+            elif hero:
                 launch_hero()
                 state["opening"] = hero
             else:
@@ -443,7 +445,7 @@ class MusicVideo:
                 log(json.dumps(dict(tick=i, bar=s.bar, choice=pick, forced=True, fallback=True)))
             at[0] = None
 
-        actions = [(clock.t0, 0, open_take),
+        actions = [(clock.t0, 0, open_take)] + ([(self.start, 0, launch_hero)] if held else []) + [
                    (self.start + grid.downbeat - grid.period * bpb, 1, lambda: self._reset_at(
                        self.start + grid.downbeat - grid.period * bpb)),
                    (self.start + grid.downbeat, 2, downbeat)]
