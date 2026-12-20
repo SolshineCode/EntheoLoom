@@ -228,6 +228,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
         self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
         self.vision = None                         # stage.visionjobs.VisionJobs, made on first use (opt-in vision events)
+        self._vision_beatmap = None                # the last `vision` op beatmap result, for the live packet
         self._vision_shown = None                  # what the last `vision` op show printed, for the live packet
         self._motion_cache = {}                    # clip id -> (read at, the sidecar's motion block or None)
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
@@ -1184,6 +1185,10 @@ class Engine(TimelineMixin, LooksMixin):
         """The `vision` block of a library clip's sidecar (loopkit.vision), or None. Cached a few seconds."""
         return self._clip_field(clip_id, "vision")
 
+    def _clip_beatmap(self, clip_id):
+        """The `beatmap` block of a library clip's sidecar (loopkit.beatmap), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "beatmap")
+
     def _clip_field(self, clip_id, key):
         now = self._now()
         hit = self._motion_cache.get((clip_id, key))
@@ -1211,23 +1216,30 @@ class Engine(TimelineMixin, LooksMixin):
             def resolve(clip):
                 rec = self.library.get(clip) if self.library is not None else None
                 return rec.slug if rec is not None else clip
-            self.vision = VisionJobs(self.library_root, resolve=resolve)
+            self.vision = VisionJobs(self.library_root, resolve=resolve, on_done=self._vision_done)
         return self.vision
+
+    def _vision_done(self, job):
+        """Worker thread: an analysis finished. It may have replaced a clip's beats, so the library is read again."""
+        self._motion_cache.clear()
+        if job.get("state") == "done" and self.library is not None:
+            self.library.rescan()
+            self.refresh_paths()
 
     def vision_state(self):
         """For the live packet: the analysis queue (newest first, a few) and what the last `show` read."""
         v = self.vision
-        return dict(jobs=[] if v is None else v.jobs()[:6], shown=self._vision_shown)
+        return dict(jobs=[] if v is None else v.jobs()[:6], shown=self._vision_shown, beatmap=self._vision_beatmap)
 
     def _cmd_vision(self, cid, c, ts):
-        """{op: analyse | show | clear | status, clip?, backend?: local | agy | both, confirm_external?}: vision events of a library
+        """{op: analyse | show | clear | status | beatmap | restore_bpm, clip?, keep_bpm?, points?, confirm?, bpm?, offset?, apply?, backend?: local | agy | both, confirm_external?}: vision events of a library
         clip (loopkit.vision), opt-in. analyse (re-analyse too) runs in the background: its progress is the live packet's
         `vision.jobs`. agy and both send the clip's frames to an external service, so they are refused unless
         confirm_external is true. show puts the stored result in `vision.shown`."""
         op = c.get("op", "status")
         op = "analyse" if op == "analyze" else op
-        if op not in ("analyse", "show", "clear", "status"):
-            raise ValueError("vision: op must be analyse, show, clear or status")
+        if op not in ("analyse", "show", "clear", "status", "beatmap", "restore_bpm"):
+            raise ValueError("vision: op must be analyse, show, clear, status, beatmap or restore_bpm")
         jobs = self._vision_jobs()
         if op == "status":
             return
@@ -1235,7 +1247,19 @@ class Engine(TimelineMixin, LooksMixin):
         if not isinstance(clip, str) or not clip:
             raise ValueError("vision: clip must name a library clip")
         if op == "analyse":
-            jobs.submit(clip, c.get("backend", "local"), confirm_external=c.get("confirm_external"))
+            jobs.submit(clip, c.get("backend", "local"), confirm_external=c.get("confirm_external"), keep_bpm=c.get("keep_bpm"))
+        elif op == "beatmap":
+            edits = {k: c.get(k) for k in ("points", "confirm", "bpm", "offset") if k in c}
+            if c.get("apply") is True or "points" in edits or "confirm" in edits or "offset" in edits:
+                bm = jobs.set_beatmap(clip, **edits)                      # stored (a bpm alone only previews unless apply is true)
+            else:
+                bm = jobs.beatmap(clip, edits.get("bpm"))
+                if bm is None:
+                    raise ValueError(f"vision: {clip[:40]} has no beat map yet: analyse it first")
+            self._vision_beatmap = dict(bm, clip=clip)
+        elif op == "restore_bpm":
+            if not jobs.restore_bpm(clip):
+                raise ValueError(f"vision: {clip[:40]} still has the BPM that was entered")
         elif op == "show":
             from .visionjobs import summary
             s = jobs.show(clip)
@@ -1262,6 +1286,7 @@ class Engine(TimelineMixin, LooksMixin):
         known = self.tempo_state()["known"]
         tr = self.transport
         tr.tempo_match, tr.tempo_known, tr.motion_of, tr.vision_of = self.tempo_match, known, self._clip_motion, self._clip_vision
+        tr.beatmap_of = self._clip_beatmap
 
     def _cmd_tempo_pause(self, cid, c, ts):
         """Hold the beat (synced clips, beat drivers and pending launches wait); tempo_resume carries on from there."""

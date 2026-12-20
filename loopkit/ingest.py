@@ -159,7 +159,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
            cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None,
-           read_motion: bool = False, vision_events: str = "off") -> List[IngestedClip]:
+           read_motion: bool = False, vision_events: str = "off", keep_bpm: bool = False) -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
     frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
@@ -286,7 +286,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
         for i, c in enumerate(made):
             sp = c.dir / f"{c.slug}.loop.json"
             try:
-                _vision.annotate_clip(sp, vision_mode, ffmpeg=ff)
+                _vision.annotate_clip(sp, vision_mode, ffmpeg=ff, keep_bpm=keep_bpm)
                 made[i] = c._replace(sidecar=sidecar.load(sp))
             except Exception as ex:                  # the clip is already written: report, never fail
                 print(f"note: vision events skipped for {c.slug}: {' '.join(str(ex).split())[:160]}", file=sys.stderr)
@@ -575,6 +575,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "which SENDS THE CLIP'S FRAMES TO AN EXTERNAL SERVICE and only runs when you name it. both: run local and agy "
                          "and record the two results side by side (includes agy). A failure never fails the import: it is "
                          "recorded in the sidecar")
+    ap.add_argument("--keep-bpm", action="store_true",
+                    help="with --vision-events: keep the BPM you entered. By default the clip's key points, when they fix a tempo "
+                         "clearly, REPLACE it (the entered one is kept as bpm_entered; restore it with python -m loopkit.vision --restore-bpm)")
     ap.add_argument("--confirm-external", action="store_true",
                     help="say that the clip's frames may leave this computer (--vision-events agy or both). Needed when no person "
                          "is at the terminal, for example a script, the panel's importer or an AI agent")
@@ -598,7 +601,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
                        cutout_points=[_parse_point(t) for t in a.cutout_at] or None, origin=a.origin,
-                       credit=a.credit, vision_events=a.vision_events)
+                       credit=a.credit, vision_events=a.vision_events, keep_bpm=a.keep_bpm)
     except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
         print(error_line(e), file=sys.stderr)
         return 1
@@ -611,6 +614,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
               f"seam_before={_score_text(c.before)} seam_after={_score_text(c.after)}")
         if a.vision_events != "off" and d.get("vision"):
             print("  " + _vision.summary_line(c.slug, d["vision"]))
+            if d["vision"].get("status") == "ok":
+                print("  " + _vision.tempo_line(d))
     return 0
 
 

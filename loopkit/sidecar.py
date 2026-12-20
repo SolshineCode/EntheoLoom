@@ -37,7 +37,7 @@ RANGES = ("full", "limited")
 MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128, 32, 24, 8, 64, 32, 512
 FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
           "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
-          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "vision", "thumbnail", "provenance")
+          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "vision", "beatmap", "bpm_entered", "beats_entered", "bpm_source", "thumbnail", "provenance")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _SHA = re.compile(r"[0-9a-fA-F]{64}")
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -279,6 +279,64 @@ def _vision_event(e: Any, frames: int, where: str, beat: bool) -> dict:
     return out
 
 
+BPM_SOURCES = ("entered", "estimated", "key-points")
+_BM_NUM = ("t", "beat_pos", "snap_beat", "residual_ms", "snap_half", "snap_bar", "residual_half_ms", "residual_bar_ms")
+
+
+def _beatmap(v: Any, frames: int) -> Optional[dict]:
+    """The additive `beatmap` field (loopkit.beatmap): the clip's key points on its tempo grid, for beat-warp playback."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"beatmap: must be an object or null, got {type(v).__name__}")
+    for k in ("bpm", "offset_beats"):
+        if not _num(v.get(k)):
+            raise ValueError(f"beatmap.{k}: must be a number, got {v.get(k)!r}")
+    if not (_num(v.get("beats")) and v["beats"] > 0):
+        raise ValueError(f"beatmap.beats: must be a positive number, got {v.get('beats')!r}")
+    pts = v.get("points")
+    if not isinstance(pts, list) or len(pts) > MAX_VISION_EVENTS:
+        raise ValueError(f"beatmap.points: must be a list of up to {MAX_VISION_EVENTS} points")
+    out_pts = []
+    for p in pts:
+        if not isinstance(p, dict):
+            raise ValueError("beatmap.points: must be objects")
+        f = p.get("frame")
+        if not (isinstance(f, int) and not isinstance(f, bool) and 0 <= f < frames):
+            raise ValueError(f"beatmap.points.frame: must be a frame number inside the clip, got {f!r}")
+        q = {"frame": f}
+        for k in _BM_NUM:
+            if not _num(p.get(k)):
+                raise ValueError(f"beatmap.points.{k}: must be a number, got {p.get(k)!r}")
+            q[k] = p[k]
+        s_ = p.get("strength")
+        if not (_num(s_) and 0 <= s_ <= 1):
+            raise ValueError(f"beatmap.points.strength: must be from 0 to 1, got {s_!r}")
+        q["strength"] = s_
+        q["label"] = _vstr(p, "label", 60)
+        if p.get("kind") not in VISION_KINDS:
+            raise ValueError(f"beatmap.points.kind: must be one of {VISION_KINDS}, got {p.get('kind')!r}")
+        q["kind"] = p["kind"]
+        out_pts.append(q)
+    out = {"method": _vstr(v, "method", 32) or "beatmap-v1", "source": _vstr(v, "source", 16), "backend": _vstr(v, "backend", 16),
+           "bpm": v["bpm"], "beats": v["beats"], "offset_beats": v["offset_beats"], "confirmed": bool(v.get("confirmed", False)),
+           "points": out_pts}
+    for k in ("median_abs_residual_ms", "max_abs_residual_ms"):
+        if v.get(k) is not None:
+            if not _num(v[k]):
+                raise ValueError(f"beatmap.{k}: must be a number or null")
+            out[k] = v[k]
+    if v.get("grid_ok") is not None:
+        out["grid_ok"] = bool(v["grid_ok"])
+    t = v.get("tempo")
+    if t is not None:
+        if not isinstance(t, dict):
+            raise ValueError("beatmap.tempo: must be an object or null")
+        out["tempo"] = {"beats": t.get("beats"), "bpm": t.get("bpm"), "confidence": t.get("confidence"), "points": t.get("points"),
+                        "usable": bool(t.get("usable")), "reason": _vstr(t, "reason", 200)}
+    return out
+
+
 def _vision(v: Any, frames: int, nested: bool = False) -> Optional[dict]:
     """The additive `vision` field (loopkit.vision.vision_block): a vision model's labelled key events of the clip, their
     positions on the clip's beat grid and the anchor event a player may lock the music's beat to. None when absent."""
@@ -495,6 +553,18 @@ def _validate(raw: Any) -> dict:
     vision = _vision(raw.get("vision"), out["frames"])
     if vision is not None:
         out["vision"] = vision
+    bmap = _beatmap(raw.get("beatmap"), out["frames"])
+    if bmap is not None:
+        out["beatmap"] = bmap
+    for k in ("bpm_entered", "beats_entered"):
+        if raw.get(k) is not None:
+            if not (_num(raw[k]) and 0 < raw[k] <= MAX_BEATS * 1000):
+                raise ValueError(f"{k}: must be a positive number or null, got {raw[k]!r}")
+            out[k] = raw[k]
+    if raw.get("bpm_source") is not None:
+        if raw["bpm_source"] not in BPM_SOURCES:
+            raise ValueError(f"bpm_source: must be one of {BPM_SOURCES}, got {raw['bpm_source']!r}")
+        out["bpm_source"] = raw["bpm_source"]
     th = raw.get("thumbnail")
     out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
     out["provenance"] = _prov(raw.get("provenance"))

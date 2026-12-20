@@ -430,6 +430,8 @@ the clip's beat grid (`beat_pos`, the nearest beat and the residual in milliseco
 confident peak of its own; plain `auto` ignores it. A model's labels are a reading of a picture, not a fact: see
 `docs/vision_events.md` for what was spot-checked.
 
+**Key points set the tempo and play on the beat.** With at least 4 usable key points and a clear grid the key points REPLACE the BPM entered at upload (yours is kept as `bpm_entered`, restore it with one click or `--restore-bpm`; `--keep-bpm` / the panel's "Keep my BPM" box opts out) and the clip gets a `beatmap` (each key point on the tempo grid with its residual in ms), editable in the panel (a clip's Key moments... > Beat map...), `entheoloom vision --beatmap`, the `vision` control command and `/api/library/vision/beatmap`. `--tempo-match auto+beatwarp` then plays the clip so every key point lands on its beat (a bounded, smooth time remap), where `auto+vision` only locks one anchor. Off by default; see docs/vision_events.md.
+
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
 BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It

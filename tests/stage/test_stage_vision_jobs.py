@@ -229,3 +229,91 @@ def test_http_agy_needs_confirm_external_and_a_token(web):
     assert call(web, "POST", "/api/library/vision/analyse", b"nope")[0] == 400
     assert call(web, "POST", "/api/library/vision/analyse", json.dumps(dict(clip="zz", backend="local")).encode())[0] == 400
     jobs.close()
+
+
+# ---------------------------------------------------------------- tempo from key points: beat map ops, restore, keep_bpm
+
+def analysed_clip(root, slug="t1", beats=10):
+    sp = make_clip(root, slug, frames=192)
+    d = sc.load(sp)
+    d["fps"] = {"num": 24, "den": 1}
+    d["beats"] = beats
+    sc.save(sp, d)
+    T = 8.0 / 16
+    evs = [dict(t=round(k * T, 4), frame=int(round(k * T * 24)), label=f"e{k}", kind="impact", strength=0.9, refined=True) for k in (1, 3, 4, 7, 9, 12)]
+    blk = vz.vision_block(dict(backend="local", model="m", title="t", description="", tags=[], events=evs), 75.0, 24.0, 0)
+    d = sc.load(sp)
+    d["vision"] = vz.apply_tempo(d, blk, False, "local")
+    sc.save(sp, d)
+    return sp
+
+
+def test_jobs_beatmap_preview_edit_restore(tmp_path):
+    sp = analysed_clip(tmp_path)
+    jobs = vj.VisionJobs(tmp_path, annotate=Gate())
+    t = jobs.tempo("t1")
+    assert t["beats"] == 16 and t["bpm_source"] == "key-points" and t["beats_entered"] == 10
+    bm = jobs.beatmap("t1")
+    assert bm["bpm"] == 120.0 and bm["tempo_now"]["beats"] == 16 and len(bm["points"]) == 6
+    pre = jobs.beatmap("t1", bpm=90.0)                                   # a preview: nothing stored
+    assert pre["bpm"] == 90.0 and sc.load(sp)["beats"] == 16
+    jobs.set_beatmap("t1", points=[dict(frame=36, snap_beat=3), dict(frame=84, snap_beat=7)], confirm=True)
+    assert sc.load(sp)["beatmap"]["confirmed"] is True and len(sc.load(sp)["beatmap"]["points"]) == 2
+    assert jobs.restore_bpm("t1") is True and sc.load(sp)["beats"] == 10 and jobs.restore_bpm("t1") is False
+    assert jobs.beatmap("nope" if False else "t1")["bpm"] == 75.0
+    jobs.close()
+
+
+def test_keep_bpm_reaches_annotate(tmp_path):
+    make_clip(tmp_path)
+    seen = {}
+
+    def spy(sp, backend, **k):
+        seen.update(k)
+        return block("local")
+    jobs = vj.VisionJobs(tmp_path, annotate=spy)
+    jobs.submit("c1", "local", keep_bpm=True)
+    wait(lambda: seen)
+    assert seen["keep_bpm"] is True
+    jobs.close()
+
+
+def test_ctl_beatmap_ops_and_restore(env):
+    analysed_clip(env.library_root, "ctl-t")
+    env.vision = vj.VisionJobs(env.library_root, annotate=Gate())
+    send(env, dict(cmd="vision", op="beatmap", clip="ctl-t"))
+    run(env)
+    assert env.live()["vision"]["beatmap"]["clip"] == "ctl-t" and env.live()["vision"]["beatmap"]["bpm"] == 120.0
+    send(env, dict(cmd="vision", op="beatmap", clip="ctl-t", bpm=90))
+    run(env)
+    assert env.live()["vision"]["beatmap"]["bpm"] == 90.0 and sc.load(Path(env.library_root) / "clips/ctl-t/ctl-t.loop.json")["beats"] == 16
+    send(env, dict(cmd="vision", op="beatmap", clip="ctl-t", confirm=True))
+    run(env)
+    assert env.live()["vision"]["beatmap"]["confirmed"] is True
+    send(env, dict(cmd="vision", op="restore_bpm", clip="ctl-t"))
+    run(env)
+    assert sc.load(Path(env.library_root) / "clips/ctl-t/ctl-t.loop.json")["beats"] == 10
+    n = len(env.live()["errors"])
+    send(env, dict(cmd="vision", op="restore_bpm", clip="ctl-t"))
+    run(env)
+    assert len(env.live()["errors"]) == n + 1
+    env.vision.close()
+
+
+def test_http_beatmap_get_edit_restore_and_strip(web, monkeypatch):
+    analysed_clip(web.lib.root, "h2")
+    jobs = vj.VisionJobs(web.lib.root, annotate=Gate())
+    web.engine._vision_jobs = lambda: jobs
+    s, out = call(web, "GET", "/api/library/vision/beatmap?clip=h2")
+    assert s == 200 and out["beatmap"]["bpm"] == 120.0 and out["tempo"]["bpm_entered"] == 75.0
+    s, out = call(web, "GET", "/api/library/vision/beatmap?clip=h2&bpm=90")
+    assert out["beatmap"]["bpm"] == 90.0 and out["tempo"]["bpm"] == 120.0
+    s, out = call(web, "POST", "/api/library/vision/beatmap/edit", json.dumps(dict(clip="h2", confirm=True, points=[dict(frame=36, snap_beat=3)])).encode())
+    assert s == 200 and out["beatmap"]["confirmed"] and len(out["beatmap"]["points"]) == 1
+    assert call(web, "POST", "/api/library/vision/beatmap/edit", json.dumps(dict(clip="nope", confirm=True)).encode())[0] == 400
+    assert call(web, "POST", "/api/library/vision/restore", json.dumps(dict(clip="h2")).encode())[1]["restored"] is True
+    monkeypatch.setattr(vz, "frame_strip", lambda *a, **k: b"\xff\xd8jpeg")
+    s, data = call(web, "GET", "/api/library/vision/strip?clip=h2")
+    assert s == 200 and data[:2] == b"\xff\xd8"
+    assert call(web, "GET", "/api/library/vision/strip?clip=zz")[0] == 404
+    jobs.close()

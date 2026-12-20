@@ -114,3 +114,76 @@ def test_browser_clip_menu_analyses_with_status_polling_and_consent(browser, fre
     page.wait_for_function("document.querySelector(\"[data-ui='vision.status']\").textContent.includes('done')", timeout=8000)
     assert not bad, bad
     page.close()
+
+
+# ---------------------------------------------------------------- tempo from key points: keep-my-BPM, the beat map editor
+
+def test_static_editor_wiring():
+    v, imp = js("vision.js"), js("importer.js")
+    assert "openBeatmapEditor" in v and "/api/library/vision/beatmap/edit" in v and "/api/library/vision/restore" in v and "/api/library/vision/strip" in v
+    assert "from key points" in v and "Restore my BPM" in v and "Keep my BPM" in v and "keep_bpm" in v
+    assert "keep_bpm" in imp and "keypoints" in imp and "localStorage" not in v
+
+
+def test_browser_keep_my_bpm_is_default_off_and_sent_only_when_ticked(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    choose(page, video("k.mp4"))
+    sheet = page.locator(".imp-sheet")
+    keep = sheet.locator("input[data-ui='vision.keepbpm']")
+    assert keep.is_hidden()                                                      # off: nothing to keep
+    sheet.locator("select[aria-label='Label key moments with a vision model']").select_option("local")
+    assert keep.is_visible() and not keep.is_checked()
+    start(page)
+    assert wait_for(lambda: mock.import_log)
+    assert mock.import_log[-1]["query"]["vision_events"] == "local" and "keep_bpm" not in mock.import_log[-1]["query"]
+    choose(page, video("k2.mp4"))
+    sheet = page.locator(".imp-sheet")
+    sheet.locator("select[aria-label='Label key moments with a vision model']").select_option("local")
+    sheet.locator("input[data-ui='vision.keepbpm']").check()
+    start(page)
+    assert wait_for(lambda: len(mock.import_log) == 2)
+    assert mock.import_log[-1]["query"]["keep_bpm"] == "1"
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_beatmap_editor_resnaps_live_edits_and_saves(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_selector(".lcard")
+    page.locator(".lcard").first.locator(".lmenu").click()
+    page.locator("[data-ui='browser.keymoments']").click()
+    page.locator("[data-ui='vision.beatmap']").click()
+    sheet = page.locator(".bm-sheet")
+    sheet.wait_for()
+    bpm = sheet.locator("input[data-ui='beatmap.bpm']")
+    assert float(bpm.input_value()) == pytest.approx(140.2, abs=0.01)
+    assert "from key points" in sheet.locator("[data-ui='beatmap.source']").inner_text()
+    assert sheet.locator("polygon[data-ui='beatmap.marker']").count() == 4
+    assert sheet.locator("[data-ui='beatmap.restore']").is_visible()               # the entered BPM can be put back in one click
+    before = sheet.locator(".bm-row").first.inner_text()
+    bpm.fill("120")                                                                 # live re-snap, nothing stored
+    assert "preview" in sheet.locator("[data-ui='beatmap.source']").inner_text()
+    assert sheet.locator(".bm-row").first.inner_text() != before
+    assert not any(c[0] == "edit" for c in mock.vision_calls)
+    sheet.locator("[data-ui='beatmap.delete']").first.click()
+    assert sheet.locator("polygon[data-ui='beatmap.marker']").count() == 3
+    svg = sheet.locator("svg[data-ui='beatmap.timeline']")
+    box = svg.bounding_box()
+    svg.click(position={"x": box["width"] * 0.9, "y": 10})                          # click the strip: a key point is added
+    assert sheet.locator("polygon[data-ui='beatmap.marker']").count() == 4
+    m0 = sheet.locator("polygon[data-ui='beatmap.marker']").first.bounding_box()
+    page.mouse.move(m0["x"] + 6, m0["y"] + 15)
+    page.mouse.down()
+    page.mouse.move(m0["x"] + 46, m0["y"] + 15)                                     # drag: the point moves in time
+    page.mouse.up()
+    assert sheet.locator(".bm-row").first.inner_text() != sheet.locator(".bm-row").nth(1).inner_text()
+    sheet.locator("[data-ui='beatmap.save']").click()
+    assert wait_for(lambda: any(c[0] == "edit" for c in mock.vision_calls))
+    sent = [c for c in mock.vision_calls if c[0] == "edit"][-1][1]
+    assert sent["confirm"] is True and len(sent["points"]) == 4 and sent["bpm"] == 120
+    assert not bad, bad
+    page.close()

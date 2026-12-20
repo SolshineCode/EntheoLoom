@@ -18,6 +18,12 @@ that far into the clip. The clip is started that far in, so a peak lands on the 
 only a speed modulation (a driver on the clip's speed control) can pull the clip off its grid, and `relock` walks it
 back, at most 8 % of a frame's beats per frame, never a jump.
 
+`+beatwarp` (auto+beatwarp, half-double+beatwarp) goes further: a clip with a stored beat map (loopkit.beatmap: its key points on
+the grid of its own tempo) is played through a smooth time remap that puts EVERY key point exactly on its beat (the picture
+stretches or squashes by at most 25 % between key points, never repeats or reverses), then the usual fold and phase lock
+to the music apply. `+vision` locks one anchor's phase; `+beatwarp` moves all the key points. A clip without a beat map plays
+as plain auto / half-double.
+
 Modes: off (default: nothing changes), auto (fold by any number of octaves, up to MAX_EXP), half-double (one octave
 either way at most). Either of the last two with `+vision` (auto+vision, half-double+vision) also lets a clip with no confident motion
 peak lock its phase to its strongest vision event (loopkit.vision: the sidecar's `vision.anchor`), if it has a trusted one:
@@ -26,7 +32,7 @@ soundtrack or a locked audio reading) and only on a clip that plays forward, in 
 (sync tempo, rate 1, the whole clip): any other choice is the performer's own and is left alone."""
 import math
 
-MODES = ("off", "auto", "half-double", "auto+vision", "half-double+vision")
+MODES = ("off", "auto", "half-double", "auto+vision", "half-double+vision", "auto+beatwarp", "half-double+beatwarp")
 RATE_LO, RATE_HI = 0.7, 1.4          # the playback rates a fold aims for (one octave wide)
 HYSTERESIS = 1.1                     # a clip keeps its j until the rate is this far (a factor) outside the range
 MAX_EXP = 4                          # auto folds by at most 4 octaves (16x)
@@ -48,13 +54,18 @@ def parse_mode(text) -> str:
 
 
 def base_mode(mode: str) -> str:
-    """The mode without the `+vision` suffix: off, auto or half-double."""
+    """The mode without the `+vision` / `+beatwarp` suffix: off, auto or half-double."""
     return str(mode).split("+", 1)[0]
 
 
 def uses_vision(mode: str) -> bool:
     """Whether the mode may lock the phase to a clip's vision anchor when its motion has no confident peak."""
     return str(mode).endswith("+vision")
+
+
+def uses_beatwarp(mode: str) -> bool:
+    """Whether the mode plays a clip through its beat map's time remap (every key point on its beat), not just one anchor."""
+    return str(mode).endswith("+beatwarp")
 
 
 def _limit(mode: str) -> int:

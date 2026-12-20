@@ -643,6 +643,37 @@ def analyze_video(video, backend, bpm, ffmpeg, downbeat_frame: int = 0, circular
     return analyze_frames(rgb, gray, fps, backend, bpm, downbeat_frame, circular, workdir)
 
 
+_STRIPS: dict = {}
+
+
+def frame_strip(video, frames: int, fps: float, n: int = 12, width: int = 160, ffmpeg: Optional[str] = None) -> bytes:
+    """JPEG bytes of `n` evenly spaced frames of a clip side by side, each `width` px wide: the strip behind the key-point
+    editor. Decoded with ffmpeg once per file (cached)."""
+    from io import BytesIO
+
+    import numpy as np
+    from PIL import Image
+    video = Path(video)
+    key = (str(video), video.stat().st_mtime_ns, n, width)
+    if key in _STRIPS:
+        return _STRIPS[key]
+    from . import encode as _enc
+    from . import ingest_media as im
+    ff = ffmpeg or _enc.find_ffmpeg().path
+    rgb = im.read_analysis(video, ff, width=max(width, 64), info=im.probe(video, ff))
+    idx = [min(len(rgb) - 1, int((i + 0.5) * len(rgb) / n)) for i in range(n)]
+    ims = [Image.fromarray(np.asarray(rgb[i])).resize((width, max(1, int(width * rgb.shape[1] / rgb.shape[2]))) ) for i in idx]
+    sheet = Image.new("RGB", (width * n, ims[0].height))
+    for i, im_ in enumerate(ims):
+        sheet.paste(im_, (i * width, 0))
+    buf = BytesIO()
+    sheet.save(buf, "JPEG", quality=80)
+    if len(_STRIPS) > 16:
+        _STRIPS.clear()
+    _STRIPS[key] = buf.getvalue()
+    return _STRIPS[key]
+
+
 def agreement(a: dict, b: dict) -> Optional[dict]:
     """How two ok blocks (two backends on one clip) compare, ignoring loop seams: for each event of `a`, the distance in
     time to the nearest event of `b`. {compared, within_0_25s, within_0_5s, median_dt_s, same_anchor}; None unless both are ok
@@ -661,11 +692,15 @@ def agreement(a: dict, b: dict) -> Optional[dict]:
 
 
 def annotate_clip(sidecar_path, backend_name: str, ffmpeg: Optional[str] = None, model: Optional[str] = None,
-                  write: bool = True, bpm: Optional[float] = None, backend=None, workdir=None, progress=None) -> dict:
+                  write: bool = True, bpm: Optional[float] = None, backend=None, workdir=None, progress=None,
+                  keep_bpm: bool = False) -> dict:
     """Analyse one library clip and (write) store the block in its sidecar's `vision` field. Returns the block. Never
     raises for a backend or decoding failure (the block says status failed); a missing sidecar is the caller's error.
     backend_name `both` runs local, then agy, and stores agy's result (local's when agy failed) with the other beside it
-    as `other` and how they compare as `agreement`. `progress(text)` is told what is happening (for a status display)."""
+    as `other` and how they compare as `agreement`. `progress(text)` is told what is happening (for a status display).
+    Then the key points decide the tempo (loopkit.beatmap.derive_tempo): when they fix one clearly the clip's `beats` (so its
+    bpm) is replaced, the entered one kept as `bpm_entered` / `beats_entered`; `keep_bpm` keeps the entered tempo. Either way a
+    `beatmap` of the key points on the tempo grid is stored."""
     from . import encode as _enc
     from . import sidecar as _sc
     say = progress or (lambda _t: None)
@@ -691,11 +726,119 @@ def annotate_clip(sidecar_path, backend_name: str, ffmpeg: Optional[str] = None,
         blk = dict(first, other=dict(second), agreement=agreement(first, second))
     else:
         blk = blocks[backend_name]
+    if blk.get("status") == "ok":
+        say("reading the tempo from the key points")
+        blk = apply_tempo(data, blk, keep_bpm, backend_name)
     if write:
         say("saving")
         data["vision"] = blk
         _sc.save(sp, data)
     return blk
+
+
+def _fps(data) -> float:
+    return data["fps"]["num"] / float(data["fps"]["den"])
+
+
+def apply_tempo(data: dict, blk: dict, keep_bpm: bool = False, backend: str = "") -> dict:
+    """Let the key points of `blk` set the tempo of the sidecar dict `data` (changed in place: beats, bpm_entered,
+    beats_entered, bpm_source, beatmap) and return `blk` with its beat events and anchor on the tempo that now stands."""
+    from . import beatmap as _bm
+    from . import beats as _beats
+    fps, frames = _fps(data), data["frames"]
+    entered = data.get("beats_entered") or data["beats"]
+    d = _bm.derive_tempo(blk["events"], frames, fps, data["beats"])
+    replaced = bool(d["usable"] and not keep_bpm and d["beats"] != data["beats"])
+    if replaced:
+        if "bpm_entered" not in data:
+            data["bpm_entered"], data["beats_entered"] = data["bpm"], data["beats"]
+        data["beats"] = d["beats"]
+        data["bpm"] = round(_beats.derived_bpm(frames, d["beats"], data["fps"]), 6)
+        data["bpm_source"] = "key-points"
+        offset = d["offset_beats"]
+        d["reason"] = "the tempo was replaced by the one the key points sit on"
+    else:
+        if keep_bpm and d["usable"] and d["beats"] != data["beats"]:
+            d["reason"] = "kept the entered tempo as asked (--keep-bpm); the key points suggest " + str(d["bpm"]) + " BPM"
+        data.setdefault("bpm_source", "entered")
+        e = d.get("entered")
+        offset = e["offset_beats"] if e else 0.0
+    bpm = data["bpm"]
+    if replaced or blk.get("bpm") != round(float(bpm), 4):
+        be = beat_events(blk["events"], bpm, fps, data["downbeat_frame"])
+        blk = dict(blk, bpm=round(float(bpm), 4), beat_events=be, anchor=anchor(be))
+    data["beatmap"] = _bm.build(blk["events"], bpm, data["beats"], frames, fps, offset, "vision", backend or blk.get("backend", ""),
+                                tempo=dict(d, usable=replaced))
+    if data["beatmap"] is not None:
+        data["beatmap"]["tempo"]["reason"] = d["reason"]
+        data["beatmap"]["tempo"]["entered_beats"] = None
+    if data["beatmap"] is not None:
+        data["beatmap"]["tempo"].pop("entered_beats", None)
+    return blk
+
+
+def restore_bpm(sidecar_path) -> bool:
+    """Put back the BPM entered at upload (before the key points replaced it) and re-snap the key points to it. False when
+    the tempo was never replaced."""
+    from . import sidecar as _sc
+    sp = Path(sidecar_path)
+    data = _sc.load(sp)
+    if "bpm_entered" not in data:
+        return False
+    data["beats"] = data.pop("beats_entered")
+    data.pop("bpm_entered")
+    data["bpm_source"] = "entered"
+    data["bpm"] = round(_derived(data), 6)
+    blk = data.get("vision")
+    if isinstance(blk, dict) and blk.get("status") == "ok":
+        data["vision"] = apply_tempo(data, blk, keep_bpm=True, backend=blk.get("backend", ""))
+    else:
+        data.pop("beatmap", None)
+    _sc.save(sp, data)
+    return True
+
+
+def _derived(data) -> float:
+    from . import beats as _beats
+    return _beats.derived_bpm(data["frames"], data["beats"], data["fps"])
+
+
+def set_beatmap(sidecar_path, points=None, confirm=None, bpm=None, offset=None) -> dict:
+    """Edit a stored beat map: `points` (a list of {frame, snap_beat?, label?, kind?, strength?}) replaces its key points,
+    `confirm` sets its confirmed flag, `bpm` re-snaps the points on another tempo (and, being a person's explicit choice,
+    sets the clip's beats to the whole count nearest to it), `offset` moves the grid. Returns the map written."""
+    from . import beatmap as _bm
+    from . import beats as _beats
+    from . import sidecar as _sc
+    sp = Path(sidecar_path)
+    data = _sc.load(sp)
+    bm = data.get("beatmap")
+    if not isinstance(bm, dict):
+        blk = data.get("vision")
+        if not (isinstance(blk, dict) and blk.get("status") == "ok"):
+            raise ValueError("this clip has no key points yet: analyse it first")
+        bm = _bm.build(blk["events"], data["bpm"], data["beats"], data["frames"], _fps(data), 0.0, "vision", blk.get("backend", ""))
+        if bm is None:
+            raise ValueError("this clip has no key points to put on a beat")
+    if bpm is not None:
+        n = max(1, int(round(float(bpm) * data["frames"] / _fps(data) / 60.0)))
+        if n != data["beats"]:
+            if "bpm_entered" not in data:
+                data["bpm_entered"], data["beats_entered"] = data["bpm"], data["beats"]
+            data["beats"] = n
+            data["bpm"] = round(_beats.derived_bpm(data["frames"], n, data["fps"]), 6)
+            data["bpm_source"] = "entered" if data.get("bpm_entered") is None else "key-points"
+        bm = _bm.resnap(bm, data["bpm"], data["frames"], _fps(data), offset)
+    pts = points if points is not None else [dict(frame=p["frame"], snap_beat=p["snap_beat"], label=p["label"], kind=p["kind"],
+                                                  strength=p["strength"]) for p in bm["points"]]
+    new = _bm.compose(pts, data["bpm"], data["beats"], data["frames"], _fps(data), bm["offset_beats"] if offset is None else offset,
+                      source="edited" if (points is not None or confirm) else bm.get("source", "vision"), backend=bm.get("backend", ""),
+                      confirmed=bool(bm.get("confirmed")) if confirm is None else bool(confirm))
+    if bm.get("tempo"):
+        new["tempo"] = bm["tempo"]
+    data["beatmap"] = new
+    _sc.save(sp, data)
+    return new
 
 
 def show_clip(sidecar_path) -> Optional[dict]:
@@ -709,9 +852,10 @@ def clear_clip(sidecar_path) -> bool:
     from . import sidecar as _sc
     sp = Path(sidecar_path)
     data = _sc.load(sp)
-    if "vision" not in data:
+    if "vision" not in data and "beatmap" not in data:
         return False
-    del data["vision"]
+    data.pop("vision", None)
+    data.pop("beatmap", None)
     _sc.save(sp, data)
     return True
 
@@ -736,6 +880,56 @@ def summary_line(slug: str, blk: dict) -> str:
             f"anchor {anc}")
 
 
+def tempo_line(data: dict) -> str:
+    bm = data.get("beatmap") or {}
+    t = (bm.get("tempo") or {}).get("reason", "")
+    if data.get("bpm_source") == "key-points":
+        return (f"tempo: {data['bpm']:g} BPM ({data['beats']} beats) from the key points; entered {data['bpm_entered']:g} BPM "
+                f"({data['beats_entered']:g} beats) is kept, restore it with --restore-bpm")
+    return f"tempo: {data['bpm']:g} BPM ({data['beats']} beats) kept" + (f": {t}" if t else "")
+
+
+def _sc_load(f):
+    from . import sidecar as _sc
+    return _sc.load(Path(f))
+
+
+def _beatmap_cli(f, a) -> dict:
+    """--beatmap with edits: build the new point list from the stored map, --drop and --add; written only with --write."""
+    from . import beatmap as _bm
+    from . import sidecar as _sc
+    data = _sc.load(Path(f))
+    bm = data.get("beatmap")
+    if not isinstance(bm, dict):
+        raise ValueError("this clip has no beat map yet: analyse it first")
+    pts = [dict(frame=p["frame"], snap_beat=p["snap_beat"], label=p["label"], kind=p["kind"], strength=p["strength"]) for p in bm["points"]]
+    pts = [p for p in pts if p["frame"] not in a.drop]
+    for item in a.add:
+        fr, _, beat = item.partition(":")
+        pts.append(dict(frame=int(fr), label="key point", kind="peak", strength=0.6, **({"snap_beat": float(beat)} if beat else {})))
+    if not a.write:                                           # a preview: compute on a copy, store nothing
+        bpm = a.bpm or data["bpm"]
+        fps = data["fps"]["num"] / float(data["fps"]["den"])
+        cur = _bm.compose(pts, bpm, int(round(bpm * data["frames"] / fps / 60.0)), data["frames"], fps, bm["offset_beats"],
+                          source="edited", confirmed=a.confirm)
+        return _bm.resnap(cur, bpm, data["frames"], fps, None) if a.bpm is not None else cur
+    return set_beatmap(f, points=pts if (a.drop or a.add) else None, confirm=True if a.confirm else None, bpm=a.bpm)
+
+
+def beatmap_text(slug: str, bm) -> str:
+    if not isinstance(bm, dict):
+        return f"{slug}: no beat map"
+    lines = [f"{slug}: {bm['bpm']:g} BPM, {bm['beats']} beats, grid offset {bm['offset_beats']:g} beat, {len(bm['points'])} key points"
+             f"{', confirmed' if bm.get('confirmed') else ''}"]
+    t = bm.get("tempo")
+    if t:
+        lines.append(f"  tempo: {t.get('reason', '')}")
+    for p in bm["points"]:
+        lines.append(f"  frame {p['frame']:4d}  t {p['t']:6.3f}s  beat {p['beat_pos']:7.3f}  snap {p['snap_beat']:7.3f}  "
+                     f"residual {p['residual_ms']:+7.1f} ms  {p['kind']:10s} {p['strength']:.2f}  {p['label']}")
+    return "\n".join(lines)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m loopkit.vision",
                                  description="Label a library clip's key moments with a vision model and tie them to its beat grid. "
@@ -751,6 +945,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--model", default=None, help="the model name (local: an Ollama model; agy: an agy model id)")
     ap.add_argument("--bpm", type=float, default=None, help="the tempo of the beat grid (default: the clip's own)")
     ap.add_argument("--write", action="store_true", help="store the result in each sidecar's additive `vision` field")
+    ap.add_argument("--keep-bpm", action="store_true",
+                    help="keep the BPM entered at upload. By default the key points replace it when they fix a tempo clearly "
+                         "(the entered one is kept as bpm_entered)")
+    ap.add_argument("--restore-bpm", action="store_true", help="put back the BPM entered at upload (undo a replacement)")
+    ap.add_argument("--beatmap", action="store_true",
+                    help="show the clip's beat map (its key points on the tempo grid, with the residual of each); with --bpm N it is "
+                         "re-snapped on that tempo, with --drop FRAME / --add FRAME[:BEAT] / --confirm / --write it is edited and stored")
+    ap.add_argument("--drop", type=int, action="append", default=[], metavar="FRAME", help="with --beatmap: remove the key point at this frame")
+    ap.add_argument("--add", action="append", default=[], metavar="FRAME[:BEAT]",
+                    help="with --beatmap: add a key point at this frame, snapped to the nearest beat or to BEAT")
+    ap.add_argument("--confirm", action="store_true", help="with --beatmap --write: mark the beat map as checked by a person")
     ap.add_argument("--show", action="store_true", help="print what is stored in each clip's `vision` field; asks no model")
     ap.add_argument("--clear", action="store_true", help="remove the stored `vision` field from each clip")
     a = ap.parse_args(argv)
@@ -759,6 +964,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not files:
             print("error: no .loop.json found", file=sys.stderr)
             return 1
+        if a.restore_bpm:
+            for f in files:
+                print(f"{f.name[:-10]}: " + ("entered BPM restored" if restore_bpm(f) else "the BPM was never replaced"))
+            return 0
+        if a.beatmap:
+            for f in files:
+                edit = a.drop or a.add or a.confirm or a.bpm is not None
+                bm = _beatmap_cli(f, a) if edit else (_sc_load(f).get("beatmap"))
+                print(beatmap_text(f.name[:-10], bm))
+            return 0
         if a.show or a.clear:
             for f in files:
                 slug = f.name[:-10]
@@ -778,8 +993,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if sends_frames_out(a.backend):
             print(AGY_NOTICE, file=sys.stderr)
         for f in files:
-            blk = annotate_clip(f, a.backend, model=a.model, write=a.write, bpm=a.bpm)
+            blk = annotate_clip(f, a.backend, model=a.model, write=a.write, bpm=a.bpm, keep_bpm=a.keep_bpm)
             print(summary_line(f.name[:-10], blk))
+            if a.write and blk.get("status") == "ok":
+                print("  " + tempo_line(_sc_load(f)))
             if blk.get("other"):
                 print("  " + summary_line(f.name[:-10], blk["other"]) + f"  agreement {blk.get('agreement')}")
     except Exception as e:

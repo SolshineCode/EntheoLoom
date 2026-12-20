@@ -163,7 +163,7 @@ def test_a_job_runs_the_ingest_tool_with_safe_arguments(mk):
     j = state(im, jid)
     assert j["clips"] == ["neon-1", "neon-2"] and len(j["lines"]) == 2 and j["error"] is None
     assert j["filename"] == "Veo Clip.mp4" and j["name"] == "rf evil" and j["seconds"] >= 0
-    assert set(j) == {"id", "filename", "name", "state", "clips", "lines", "error", "seconds"}
+    assert set(j) == {"id", "filename", "name", "state", "clips", "lines", "error", "seconds", "vision", "keep_bpm"}
     assert not path.exists()                                                       # the temp file is gone
     wait_for(lambda: len(im.done) == 1)
     assert im.done[0]["state"] == "done"
@@ -807,3 +807,14 @@ def test_upload_route_passes_vision_and_the_consent_gate(web):
     wait_for(lambda: web.fakes.procs)
     a = web.fakes.procs[0].args
     assert a[a.index("--vision-events") + 1] == "both" and "--confirm-external" in a
+
+
+def test_keep_bpm_is_passed_through_only_when_asked(web):
+    post_video(web, query="?name=a&vision_events=local")
+    wait_for(lambda: web.fakes.procs)
+    assert "--keep-bpm" not in web.fakes.procs[0].args                       # the default: the key points may set the tempo
+    s, _ = post_video(web, query="?name=b&vision_events=local&keep_bpm=1")
+    assert s == 200
+    wait_for(lambda: len(web.fakes.procs) >= 2)
+    assert "--keep-bpm" in web.fakes.procs[1].args
+    assert call(web, "GET", "/api/library/imports")[1]["jobs"][0]["vision"] in ("local",)

@@ -144,10 +144,10 @@ def parse_closure(text):
 
 
 class _Job:
-    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False):
+    def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False, keep_bpm=False):
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
-        self.origin, self.credit, self.vision, self.confirm = origin, credit, vision, confirm
+        self.origin, self.credit, self.vision, self.confirm, self.keep_bpm = origin, credit, vision, confirm, keep_bpm
         self.bpm_given = True            # False: none was typed, so ingest reads the tempo from the picture
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
@@ -158,7 +158,8 @@ class _Job:
     def as_dict(self):
         end = self.t1 if self.t1 is not None else time.monotonic()
         return dict(id=self.id, filename=self.filename, name=self.name, state=self.state, clips=list(self.clips),
-                    lines=list(self.lines), error=self.error, seconds=round(end - self.t0, 1))
+                    lines=list(self.lines), error=self.error, seconds=round(end - self.t0, 1), vision=self.vision,
+                    keep_bpm=self.keep_bpm)
 
 
 class Importer:
@@ -202,7 +203,7 @@ class Importer:
 
     # ------------------------------------------------------------------ jobs
     def begin(self, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-              vision_events=None, confirm_external=None):
+              vision_events=None, confirm_external=None, keep_bpm=None):
         """Register an upload in progress and return its job id. Raises QueueFull and ValueError."""
         filename = clean_filename(filename)
         if extension_of(filename) is None:
@@ -215,7 +216,7 @@ class Importer:
             waiting = sum(1 for j in self._jobs.values() if j.state in ("uploading", "queued"))
             if waiting >= self.max_waiting:
                 raise QueueFull(f"at most {self.max_waiting} imports may wait")
-            job = _Job(next(self._ids), filename, *clean, confirm=_truthy(confirm_external))
+            job = _Job(next(self._ids), filename, *clean, confirm=_truthy(confirm_external), keep_bpm=_truthy(keep_bpm))
             job.bpm_given = not (bpm is None or str(bpm).strip() == "")
             self._jobs[job.id] = job
             self._trim()
@@ -243,9 +244,9 @@ class Importer:
                 self._finish(job, "failed")
 
     def add(self, path, filename, name=None, tags="", beats=None, bpm=None, closure=None, origin=None, credit=None,
-            vision_events=None, confirm_external=None):
+            vision_events=None, confirm_external=None, keep_bpm=None):
         """Queue a file that is already on disk. Returns the job id."""
-        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events, confirm_external)
+        jid = self.begin(filename, name, tags, beats, bpm, closure, origin, credit, vision_events, confirm_external, keep_bpm)
         self.queue(jid, path)
         return jid
 
@@ -345,6 +346,8 @@ class Importer:
             argv += ["--vision-events", job.vision]
             if job.vision in ("agy", "both"):
                 argv.append("--confirm-external")
+            if job.keep_bpm:                         # the person's "keep my BPM" box: the key points do not replace the tempo
+                argv.append("--keep-bpm")
         if job.credit:
             argv.append(f"--credit={job.credit}")    # glued to its option: a credit starting with '-' stays a value
         return argv

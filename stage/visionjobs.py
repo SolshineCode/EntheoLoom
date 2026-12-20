@@ -13,6 +13,7 @@ from pathlib import Path
 
 from loopkit import library as _lib
 from loopkit import sidecar as _sc
+from loopkit import beatmap as _bm
 from loopkit import vision as _vz
 
 MAX_WAITING = 8
@@ -70,8 +71,54 @@ class VisionJobs:
         _, sp = self._sidecar(clip)
         return _vz.clear_clip(sp)
 
+    def tempo(self, clip):
+        """The clip's tempo as it stands: bpm, beats, where it came from and the entered one if the key points replaced it."""
+        _, sp = self._sidecar(clip)
+        d = _sc.load(sp)
+        return dict(bpm=d["bpm"], beats=d["beats"], bpm_source=d.get("bpm_source", "entered"), bpm_entered=d.get("bpm_entered"),
+                    beats_entered=d.get("beats_entered"), frames=d["frames"], fps=d["fps"]["num"] / float(d["fps"]["den"]))
+
+    def beatmap(self, clip, bpm=None):
+        """The stored beat map (None when there is none) with the clip's tempo. With `bpm` the same key frames re-snapped on that
+        tempo as a preview only: nothing is stored (set_beatmap stores)."""
+        _, sp = self._sidecar(clip)
+        d = _sc.load(sp)
+        bm = d.get("beatmap")
+        if bm is None:
+            return None
+        if bpm is not None:
+            bm = _bm.resnap(bm, float(bpm), d["frames"], d["fps"]["num"] / float(d["fps"]["den"]))
+        return dict(bm, tempo_now=self.tempo(clip))
+
+    def set_beatmap(self, clip, points=None, confirm=None, bpm=None, offset=None):
+        _, sp = self._sidecar(clip)
+        bm = _vz.set_beatmap(sp, points=points, confirm=confirm, bpm=bpm, offset=offset)
+        self._changed()
+        return bm
+
+    def restore_bpm(self, clip):
+        _, sp = self._sidecar(clip)
+        ok = _vz.restore_bpm(sp)
+        if ok:
+            self._changed()
+        return ok
+
+    def _changed(self):
+        cb = self.on_done
+        if cb is not None:
+            try:
+                cb(dict(state="done"))
+            except Exception:
+                pass
+
+    def strip(self, clip, n=12, width=160):
+        """A JPEG strip of `n` frames of the clip (for the key-point editor), made with ffmpeg; cached per clip file."""
+        _, sp = self._sidecar(clip)
+        d = _sc.load(sp)
+        return _vz.frame_strip(sp.with_name(d["video"]), d["frames"], d["fps"]["num"] / float(d["fps"]["den"]), n, width)
+
     # ------------------------------------------------------------------ jobs
-    def submit(self, clip, backend, confirm_external=False, model=None):
+    def submit(self, clip, backend, confirm_external=False, model=None, keep_bpm=False):
         """Queue an analysis (or a re-analysis) and return its job id. ValueError for a bad clip or backend,
         vision.ConsentError for agy or both without confirm_external is True, QueueFull when too many wait."""
         try:
@@ -90,7 +137,7 @@ class VisionJobs:
                 raise QueueFull(f"at most {self.max_waiting} analyses may wait")
             jid = next(self._ids)
             self._jobs[jid] = dict(id=jid, clip=slug, backend=backend, state="queued", step="waiting", status=None, events=0,
-                                   title="", note="", t0=time.monotonic(), t1=None, model=model)
+                                   title="", note="", t0=time.monotonic(), t1=None, model=model, keep_bpm=bool(keep_bpm is True))
             while len(self._jobs) > KEEP_JOBS:
                 self._jobs.popitem(last=False)
             if self._worker is None:
@@ -105,7 +152,7 @@ class VisionJobs:
             out = []
             for j in reversed(self._jobs.values()):
                 end = j["t1"] if j["t1"] is not None else time.monotonic()
-                out.append({k: v for k, v in j.items() if k not in ("t0", "t1", "model")} | dict(seconds=round(end - j["t0"], 1)))
+                out.append({k: v for k, v in j.items() if k not in ("t0", "t1", "model", "keep_bpm")} | dict(seconds=round(end - j["t0"], 1)))
             return out
 
     def active(self):
@@ -134,7 +181,7 @@ class VisionJobs:
                 job["state"], job["step"] = "running", "starting"
             try:
                 _, sp = self._sidecar(job["clip"])
-                blk = self._annotate(sp, job["backend"], write=True, model=job["model"],
+                blk = self._annotate(sp, job["backend"], write=True, model=job["model"], keep_bpm=job["keep_bpm"],
                                      progress=lambda s, j=job: self._set(j, step=str(s)[:80]))
                 self._set(job, state="done", step="finished", status=blk.get("status"), events=len(blk.get("events", [])),
                           title=blk.get("title", ""), note=blk.get("note", ""), t1=time.monotonic())

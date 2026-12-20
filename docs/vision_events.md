@@ -62,6 +62,52 @@ command line prints a notice, and a script or agent must say `--confirm-external
 **A failure never fails an import.** No Ollama, no agy, a timeout, an answer that is not JSON: the clip is written as
 usual and its `vision` field says `status: failed` and why (`note`).
 
+## The key points set the tempo, and play on the beat
+
+The vision step does more than label a clip: its key points are used to **read the clip's tempo**, and Stage can then play the
+clip so **every key point lands on a beat**.
+
+1. **Tempo from the key points** (`loopkit/beatmap.py`, `derive_tempo`). A loop is a whole number of beats long, so its tempo
+   is `beats * 60 / duration` for some whole `beats`. Every count that gives 60 to 240 BPM is scored by how tightly the key
+   points sit on that grid (with the best phase offset), chance-corrected so a fine grid cannot win by fitting anything,
+   with a small penalty per doubling of the count; ties between octaves go to the tempo nearest the entered one. The
+   confidence combines the score and the margin over the best rival tempo.
+   * With at least **4 usable key points** (not calm, not the loop seam, strength 0.4 or more) and confidence of at least
+     **0.7**, the derived tempo **replaces** the BPM entered at upload: the sidecar's `beats` (so `bpm`) changes,
+     `bpm_entered` / `beats_entered` keep what the person entered, `bpm_source` is `key-points`.
+   * With fewer points or a lower confidence the entered BPM stays and `beatmap.tempo.reason` says why.
+   * `--keep-bpm` (CLI), `keep_bpm: true` (control command / HTTP) and the panel's **Keep my BPM** box always keep it.
+     `--restore-bpm`, the control op `restore_bpm`, `POST /api/library/vision/restore` and the editor's **Restore my BPM**
+     button put the entered one back. Replacing is the default because the owner asked for it; it is a loud, reversible default.
+   * A clip already in a grid keeps the beat count it was loaded with until the library is read again (a finished analysis
+     rescans it).
+2. **The beat map** (`beatmap` in the sidecar): the key points as `{frame, t, beat_pos, snap_beat, residual_ms, label, kind,
+   strength}` on the tempo grid (lines at `offset_beats + k`), plus the nearest half-beat and bar and the residual to each. It
+   also holds the consistency of the grid and, in `tempo`, the derivation's confidence and reason.
+3. **Beat warp** (`--tempo-match auto+beatwarp`, also `half-double+beatwarp`; off by default). Plays the clip through a smooth,
+   monotone time remap (Fritsch-Carlson, with a piecewise-linear fallback) with a knot at every key point: the picture's speed
+   stays within -20 % / +25 % of the declared tempo, it never stalls or runs backwards, and the loop keeps its length. A key
+   point the bound cannot reach (it would need more than +-25 %) is left out, strongest points first. The usual rate fold to
+   the music's tempo and the phase lock to the music's downbeat then apply, so the key points land on the music's beats.
+   `+vision` locks one anchor's phase; `+beatwarp` moves all of them. A clip without a beat map plays as plain auto.
+
+## Editing the beat map
+
+* **Panel:** the import sheet's job list gets **Key points** when key moments were on; a clip's **Key moments... > Beat map...**
+  opens the editor: the clip's frames as a strip, the beat grid of its tempo over it, each key point with its snapped beat and
+  residual in ms. Change the **Tempo** field and everything re-snaps live (a preview; the field says "from key points" when the
+  tempo came from them, "preview, not saved yet" when you are trying another). Drag a marker to move a point, click the strip to add
+  one, **x** deletes. **Save and confirm** stores the points (and a typed tempo, as the nearest whole beat count).
+  **Restore my BPM** puts the entered tempo back. The sheet that picks the file runs before there are any frames to look at, so
+  the editor opens on the finished clip, not inside that sheet.
+* **CLI:** `entheoloom vision CLIP --beatmap` shows it; `--bpm N` re-snaps on that tempo; `--drop FRAME`, `--add FRAME[:BEAT]`,
+  `--confirm` with `--write` edit and store it; `--restore-bpm`.
+* **Control command:** `{"cmd":"vision","op":"beatmap","clip":C}` (result in the live packet's `vision.beatmap`), with `bpm`
+  (a preview unless `"apply":true`), `points`, `confirm`, `offset` to edit; `{"op":"restore_bpm"}`; `analyse` takes `keep_bpm`.
+* **HTTP:** `GET /api/library/vision/beatmap?clip=C[&bpm=N]`, `POST /api/library/vision/beatmap/edit {clip, points?, confirm?, bpm?,
+  offset?}`, `POST /api/library/vision/restore {clip}`, `GET /api/library/vision/strip?clip=C` (the frame strip, JPEG);
+  `keep_bpm` on `/api/library/vision/analyse` and the import route.
+
 ## How it works
 
 1. **Candidates (no model).** A frame-difference series gives candidate times: hard cuts, motion peaks, the steepest rise, the
