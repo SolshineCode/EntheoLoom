@@ -370,7 +370,9 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
            "alpha_premultiplied": alpha_premultiplied, "color": color, "codec": codec,
            "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
            "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
-           **({"motion": motion} if motion else {}), "thumbnail": thumbnail, "provenance": prov}
+           "thumbnail": thumbnail, "provenance": prov}
+    if motion:
+        raw["motion"] = motion
     if kind is not None:
         raw["kind"] = kind
     if playback is not None or kind == "long":

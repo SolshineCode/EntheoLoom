@@ -138,7 +138,9 @@ def _fps_arg(fps) -> str:
 
 
 def encode_cmd(ffmpeg: str, size: Tuple[int, int], fps, out, codec: str) -> list:
-    """ffmpeg argument list: raw frames on stdin to `out`. Raises ValueError on a bad codec, size, fps or extension."""
+    """ffmpeg argument list: raw frames on stdin to `out`. Raises ValueError on a bad codec, size, fps or extension.
+
+    Library clips never carry sound: the only input is the frame pipe and `-an` keeps any audio out of the file."""
     pix, ext = _spec(codec)
     w, h = _check_size(size)
     rate = _fps_arg(fps)
@@ -146,7 +148,7 @@ def encode_cmd(ffmpeg: str, size: Tuple[int, int], fps, out, codec: str) -> list
     if not out.lower().endswith(ext):
         raise ValueError(f"codec {codec} needs a {ext} output, got {out!r}")
     head = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{w}x{h}",
-            "-framerate", rate, "-i", "-"]
+            "-framerate", rate, "-i", "-", "-an"]
     if codec == "h264_intra":
         if w % 2 or h % 2:
             raise ValueError(f"h264_intra needs even dimensions, got {w}x{h}")

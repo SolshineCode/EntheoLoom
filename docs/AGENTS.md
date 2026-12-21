@@ -280,7 +280,7 @@ One 3D model can re-form into another (not a fade). Everything is an ordinary co
   (`{"cmd": "layer_set", "layer": 2, "transition": {"kind": "nest3d", "beats": 8}}`); `morph_mode` 4, 5, 6, 7 picks them
   for a chain. They change how the model is read (inside out, a sheet of lines, two outlines of one solid, made of
   small copies). Use 8 beats or more: shorter, with every morph control up, pivot and nest come near the flash rule
-  and the output limiter may dim them.
+  and, when the performer has switched it on, the output flash limiter may dim them (it is off by default).
 - **Fluid kinds.** `smoke3d` and `mercury3d` (`morph_mode` 8 and 9), with `morph_fluid` 0..1 (how fluid) and
   `morph_chrome` 0..1 (a mirror finish in the field modes 0 to 3 and 9). Presets `morph_smoke`, `morph_mercury`.
 - **Morphs and a mapped object.** A morph (any `*3d` kind or `morph_mode`) is drawn from the clip's own camera and
@@ -428,8 +428,10 @@ The grants are set by whoever starts the MCP server: `--allow-live`, `--allow-sa
 `--allow-mapping`, or `!live`, `!safety`, `!camera`, `!mapping` after the token in a stage spec. See "What the limits cover" above for what a grant
 does not protect against.
 
-The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
-you switch it on in Setup. An agent cannot switch it off.
+The flash limiter is off by default, and nothing switches it on by itself, whoever is playing (the Full show,
+the co-pilot, the assistant and AI agents included). Switch it on in Setup or start Stage with `--flash-limit on`.
+Optionally, switch on **Also limit while an automatic performer plays** in Setup (or `--flash-limit-auto on`) to
+have it in force only while one of them plays. An agent cannot switch either setting on or off.
 
 3D models: `slot_from_model` (through `stage_command`, or `stage_cue` with `clip_id: "model:NAME"`) fills a cell;
 the model's controls are `clip/D/L/C/gen/...` (`stage_controls` lists them). `slot_skin` wraps a library loop onto

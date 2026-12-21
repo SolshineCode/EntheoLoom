@@ -59,6 +59,14 @@ DEFAULT_SIZE = "1280x720"
 REMEMBER_EVERY = 2.0                   # seconds between two looks at where the output window sits
 
 
+def apply_flash_flags(engine, args):
+    """--flash-limit and --flash-limit-auto: for this run only; the setting file is not changed. Both start off."""
+    if getattr(args, "flash_limit", None) in ("on", "off"):
+        engine.flash_limit = args.flash_limit == "on"
+    if getattr(args, "flash_limit_auto", None) in ("on", "off"):
+        engine.flash_limit_auto = args.flash_limit_auto == "on"
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="stage", description="Stage: live loop player")
     ap.add_argument("--library", default=str(ROOT / "library"), help="the loop library folder")
@@ -90,6 +98,9 @@ def parse_args(argv=None):
                          "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. The chain is uncapped by default; "
                          "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
                          "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
+    ap.add_argument("--flash-limit-auto", choices=("on", "off"), default=None,
+                    help="also limit flashes while an automatic performer plays (Full show, co-pilot, assistant or agent, "
+                         "flying a model by hand) for this run (default: the saved setting, which starts off)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
     ap.add_argument("--headless", action="store_true",
                     help="headless projector run: bind LAN 0.0.0.0, no browser, no MIDI, fullscreen on projector")
@@ -1061,8 +1072,7 @@ def run(args, backend):
             return path
 
         step = "renderer"
-        if getattr(args, "flash_limit", None) in ("on", "off"):    # this run only; the setting file is not changed
-            engine.flash_limit = args.flash_limit == "on"
+        apply_flash_flags(engine, args)
         if getattr(args, "tempo_match", None):                      # this run only; the setting file is not changed
             from .tempomatch import parse_mode
             engine.tempo_match = parse_mode(args.tempo_match)
@@ -1387,7 +1397,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             else:
                 drew = True
                 try:
-                    in_force = getattr(engine, "flash_limit_in_force", None)   # the saved switch, or a pilot playing
+                    in_force = getattr(engine, "flash_limit_in_force", None)   # the saved switch (or the auto setting and a pilot)
                     follow_limiter(in_force() if in_force is not None else getattr(engine, "flash_limit", False))
                     pipeline.render(shown, fw, fh, dt)
                 except Exception as ex:

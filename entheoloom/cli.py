@@ -707,6 +707,7 @@ COMMANDS = {
                     "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
                     "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
                     "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
                     "  --reactive off|rich    install the multi-band, section-aware reactive effect chain (default off)\n"
                     "  --reactivity 0..2      how hard it moves (default 1.0); uncapped by default. With --flash-limit on (opt-in) its\n"
                     "                         brightness pulse is also held to a quarter of full brightness, at most 3 a second\n"

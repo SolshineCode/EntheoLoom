@@ -74,7 +74,7 @@ AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...):
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
 # pilot is one, but not an AI agent to the flash limiter (that stays the performer's opt-in switch).
 AUTO_SOURCES = frozenset(("showpilot", "demopilot")) | AGENT_SOURCES
-AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
+AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which it counts as playing (flash_limit_auto)
 
 
 def slugify(name):
@@ -229,6 +229,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.launch_unit = self.settings.get("launch_unit", "bar")   # what a go / launch with no unit of its own waits for
         # the output flash limiter is the performer's switch and starts off (the owner's decision, 2026-12-06); the
         # app's render loop hands it to the compositor. The assistant can never change it (`settings` is refused).
+        # flash_limit_auto, also off by default, additionally limits while an automatic performer plays (the owner's
+        # decision, 2026-12-18: nothing ever switches the limiter on by itself).
         self.flash_limit = self.settings.get("flash_limit") is True
         # tempo match (stage.tempomatch): off unless switched on. Only acts once the music's tempo is known.
         self.tempo_match = _tmatch.parse_mode(self.settings.get("tempo_match"))
@@ -239,6 +241,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
         self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
         self._motion_cache = {}                    # clip id -> (read at, the sidecar's motion block or None)
+        self.flash_limit_auto = self.settings.get("flash_limit_auto") is True
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
         self.senses = None
@@ -643,11 +646,13 @@ class Engine(TimelineMixin, LooksMixin):
         return dict(blackout=dark, blackout_restore=round(self._black, 6) if dark else None, frozen=self._frozen)
 
     def flash_limit_state(self):
-        """{on, setting, by}: the one rule for the output flash limiter. `setting` is the performer's saved switch
-        (`flash_limit`), which nothing here changes. Whatever it says, the limiter is in force (`on`) while an automatic
-        performer plays: the Full show while it is on and not paused (`by` "showpilot"), the co-pilot while it is on
-        ("copilot"), and the assistant or an agent from its last command until AGENT_FLASH_HOLD seconds later
-        ("assistant"). `by` is None when no performer forces it. Never raises."""
+        """{on, setting, auto, by}: the one rule for the output flash limiter, which is opt-in and off by default.
+        `setting` is the performer's saved switch (`flash_limit`) and `auto` the optional "also limit while an automatic
+        performer plays" setting (`flash_limit_auto`); nothing here changes either. `by` names the automatic performer
+        playing, for display: the Full show while it is on and not paused ("showpilot"), the co-pilot while it is on
+        ("copilot"), the assistant or an agent from its last command until AGENT_FLASH_HOLD seconds later
+        ("assistant"), a hand flying a 3D model ("humanfly"), else None. The limiter is in force (`on`) when
+        setting, or when auto and by: with both off it is never in force, whoever plays. Never raises."""
         by = None
         try:
             if self.showpilot.on and not self.showpilot.paused:
@@ -659,12 +664,14 @@ class Engine(TimelineMixin, LooksMixin):
             elif self._hf_held:                            # a hand is flying a 3D model (stage.humanfly): fast close-ups
                 by = "humanfly"
         except Exception:
-            by = "showpilot"                               # the rule could not be read: the safe side
+            by = "showpilot"                               # the rule could not be read: counts as a pilot playing
         setting = self.flash_limit is True
-        return dict(on=setting or by is not None, setting=setting, by=by)
+        auto = getattr(self, "flash_limit_auto", False) is True
+        return dict(on=setting or (auto and by is not None), setting=setting, auto=auto, by=by)
 
     def flash_limit_in_force(self):
-        """What the renderer follows (the app's loop asks every frame): the saved switch, or a performer playing."""
+        """What the renderer follows (the app's loop asks every frame): the saved switch, or, with the auto setting
+        on, an automatic performer playing."""
         return self.flash_limit_state()["on"]
 
     def audio_devices(self):
@@ -2329,12 +2336,12 @@ class Engine(TimelineMixin, LooksMixin):
         p.sample(self._fps if target > 0 and self._fps > 0 else None, behind)
 
     def _cmd_settings(self, cid, c, ts):
-        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, lean?: ...}: remembered. Every
-        key is checked before any is applied."""
+        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, flash_limit?: bool,
+        flash_limit_auto?: bool, lean?: ...}: remembered. Every key is checked before any is applied."""
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses", "lean", "tempo_match", "reactivity")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match", "reactivity")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -2352,6 +2359,10 @@ class Engine(TimelineMixin, LooksMixin):
             if not isinstance(c["flash_limit"], bool):
                 raise ValueError("flash_limit must be true or false")
             clean["flash_limit"] = c["flash_limit"]
+        if "flash_limit_auto" in c:
+            if not isinstance(c["flash_limit_auto"], bool):
+                raise ValueError("flash_limit_auto must be true or false")
+            clean["flash_limit_auto"] = c["flash_limit_auto"]
         if "lean" in c:
             clean["lean"] = c["lean"]
         if "tempo_match" in c:
@@ -2367,6 +2378,8 @@ class Engine(TimelineMixin, LooksMixin):
         if "reactivity" in clean:
             self.reactivity = clean["reactivity"]
             self.reactor.set_level(self.reactivity)
+        if "flash_limit_auto" in clean:
+            self.flash_limit_auto = clean["flash_limit_auto"]
         if "senses" in clean:
             self.senses_config = clean["senses"]
             if self.senses is not None:
@@ -2920,7 +2933,7 @@ class Engine(TimelineMixin, LooksMixin):
             operator_commands=self._operator_cmds, rec=rec, bake=self._bake_live(),
             safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
             settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit,
-                          senses=dict(self.senses_config)),
+                          flash_limit_auto=self.flash_limit_auto, senses=dict(self.senses_config)),
             flash_limit=self.flash_limit_state(),
             tempo_match=self.tempo_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
