@@ -234,17 +234,31 @@ def test_the_same_commands_from_the_human_and_on_other_cells_go_through(flying):
     assert errors(env)[n:] == [] and env.comp.slot(0, 0, 0).gen.base("hue") == pytest.approx(0.2)
 
 
-def test_the_flash_limiter_is_in_force_while_the_hand_holds(flying):
+def test_flying_by_hand_does_not_turn_the_flash_limiter_on_by_itself(flying):
     env = flying
-    assert env.flash_limit_state() == dict(on=False, setting=False, by=None)
+    assert env.flash_limit_state() == dict(on=False, setting=False, auto=False, by=None)
     send(env, dict(cmd="humanfly", on=True, idle_s=2.0))
-    assert env.flash_limit_state()["on"] is False                    # switched on, nothing touched: nothing is forced
     send(env, dict(cmd="humanfly", axes=dict(x=1.0)))
     run(env, 5)
-    assert env.flash_limit_state() == dict(on=True, setting=False, by="humanfly") and env.flash_limit_in_force() is True
+    assert env.flash_limit_state() == dict(on=False, setting=False, auto=False, by="humanfly")   # reported, not forced
+    assert env.flash_limit_in_force() is False
     send(env, dict(cmd="humanfly", axes=dict(x=0.0)))
     run(env, 60 * 4)
-    assert env.flash_limit_state() == dict(on=False, setting=False, by=None)
+    assert env.flash_limit_state() == dict(on=False, setting=False, auto=False, by=None)
+
+
+def test_with_the_auto_setting_the_flash_limiter_is_in_force_while_the_hand_holds(flying):
+    env = flying
+    send(env, dict(cmd="settings", flash_limit_auto=True))
+    send(env, dict(cmd="humanfly", on=True, idle_s=2.0))
+    assert env.flash_limit_state()["on"] is False                    # switched on, nothing touched: nothing is limited
+    send(env, dict(cmd="humanfly", axes=dict(x=1.0)))
+    run(env, 5)
+    assert env.flash_limit_state() == dict(on=True, setting=False, auto=True, by="humanfly")
+    assert env.flash_limit_in_force() is True
+    send(env, dict(cmd="humanfly", axes=dict(x=0.0)))
+    run(env, 60 * 4)
+    assert env.flash_limit_state() == dict(on=False, setting=False, auto=True, by=None)
 
 
 def test_the_assistant_touches_flying_by_hand_only_when_asked():
