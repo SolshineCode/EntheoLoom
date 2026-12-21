@@ -173,6 +173,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.import_chunk_delay = 0.0              # seconds per 32 KB chunk read, so a test can see the upload progress
         self.import_error = None                   # an HTTP status to answer the next upload with (429, 507, ...)
         self.import_steps = (0.6, 1.2)             # seconds queued, seconds running
+        self.vision_calls, self.vision_bpm = [], 140.2    # beat-map editor calls the panel made; the tempo the fake key points gave
+        self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
@@ -1342,6 +1344,7 @@ class Handler(BaseHTTPRequestHandler):
             job["state"] = "cancelled"
             self.close_connection = True
             return
+        job["vision"] = q.get("vision_events", ["off"])[0]
         m.run_job(job, q)
         self.js(dict(ok=True, job=job["id"]))
 
@@ -1491,6 +1494,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(m.tags())
             if method == "GET" and path == "/api/library/imports":
                 return self.js(dict(jobs=m.jobs_json()))
+            if method == "GET" and path == "/api/library/vision/beatmap":
+                m.vision_calls.append(("beatmap", dict(q)))
+                bpm = float(q.get("bpm", ["0"])[0] or 0) or m.vision_bpm
+                pts = []
+                for f, lab, kind, st in ((14, "opens", "reveal", 0.9), (47, "flash", "impact", 0.8), (83, "turns", "transition", 0.7), (121, "peaks", "peak", 0.85)):
+                    pos = f / 24.0 * bpm / 60.0
+                    snap = round(pos)
+                    pts.append(dict(frame=f, t=round(f / 24.0, 4), beat_pos=round(pos, 4), snap_beat=float(snap), residual_ms=round((pos - snap) * 60000.0 / bpm, 2),
+                                    label=lab, kind=kind, strength=st))
+                return self.js(dict(beatmap=dict(method="beatmap-v1", source="vision", backend="agy", bpm=bpm, beats=int(round(bpm * 168 / 24 / 60)), offset_beats=0.0,
+                                                 confirmed=False, points=pts, tempo=dict(beats=19, bpm=m.vision_bpm, confidence=0.82, points=4, usable=True,
+                                                 reason="the tempo was replaced by the one the key points sit on")),
+                                    tempo=dict(bpm=m.vision_bpm, beats=19, bpm_source="key-points", bpm_entered=158.15, beats_entered=22, frames=168, fps=24.0)))
+            if method == "GET" and path == "/api/library/vision/strip":
+                return self.send(200, "image/png", png(120, 960, 96))
+            if method == "GET" and path == "/api/library/vision":
+                now = time.monotonic()
+                out = []
+                for j in reversed(m.vision_jobs):
+                    el = now - j["t0"]
+                    st = "queued" if el < m.vision_steps[0] else ("running" if el < sum(m.vision_steps) else "done")
+                    out.append(dict(id=j["id"], clip=j["clip"], backend=j["backend"], state=st, status="ok" if st == "done" else None,
+                                    step="asking Gemini through agy (this takes a minute or two)" if j["backend"] != "local" else "asking the local model",
+                                    events=5 if st == "done" else 0, title="", note="", seconds=round(el, 1)))
+                return self.js(dict(jobs=out, shown=None))
             if method == "POST" and path == "/api/library/import":
                 return self.do_import(m, q)
             if method == "GET" and path == "/api/library/starter":
@@ -1584,6 +1612,20 @@ class Handler(BaseHTTPRequestHandler):
                         if j["id"] == d.get("job") and j["state"] in ("uploading", "queued", "running"):
                             j["state"] = "cancelled"
                     return self.js(dict(ok=True))
+                if path == "/api/library/vision/beatmap/edit":
+                    d = json.loads(body.decode())
+                    m.vision_calls.append(("edit", d))
+                    return self.js(dict(ok=True, beatmap=dict(points=d.get("points", [])), tempo={}))
+                if path == "/api/library/vision/restore":
+                    m.vision_calls.append(("restore", json.loads(body.decode())))
+                    return self.js(dict(ok=True, restored=True))
+                if path == "/api/library/vision/analyse":
+                    d = json.loads(body.decode())
+                    if d.get("backend") in ("agy", "both") and d.get("confirm_external") is not True:
+                        return self.js(dict(error="the agy backend sends the clip's frames to an external service: confirm_external is required"), 403)
+                    m.vision_jobs.append(dict(id=len(m.vision_jobs) + 1, clip=d.get("clip"), backend=d.get("backend"),
+                                              confirm_external=d.get("confirm_external"), t0=time.monotonic()))
+                    return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
                     m.starter_start()
                     return self.js(dict(ok=True))

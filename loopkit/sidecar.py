@@ -37,7 +37,7 @@ RANGES = ("full", "limited")
 MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128, 32, 24, 8, 64, 32, 512
 FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
           "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
-          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "thumbnail", "provenance")
+          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "vision", "beatmap", "bpm_entered", "beats_entered", "bpm_source", "thumbnail", "provenance")
 # Optional fields added after v1 shipped (FORMAT.md "Long clips"). They are not in FIELDS: an old reader keeps them as
 # unknown keys, a new reader cleans them here and drops a bad value instead of refusing the clip.
 OPTIONAL_FIELDS = ("kind", "playback")
@@ -239,6 +239,171 @@ def _motion(v: Any, frames: int) -> Optional[dict]:
     return out
 
 
+VISION_BACKENDS = ("local", "agy")
+VISION_STATUSES = ("ok", "failed", "skipped")
+VISION_KINDS = ("impact", "reveal", "transition", "peak", "loop-seam", "calm")
+MAX_VISION_EVENTS = 64
+
+
+def _vstr(v: Any, key: str, most: int) -> str:
+    x = v.get(key, "")
+    if not isinstance(x, str) or len(x) > most:
+        raise ValueError(f"vision.{key}: must be text of at most {most} characters, got {x!r:.60}")
+    return x
+
+
+def _vision_event(e: Any, frames: int, where: str, beat: bool) -> dict:
+    if not isinstance(e, dict):
+        raise ValueError(f"vision.{where}: must be objects")
+    f = e.get("frame")
+    if not (isinstance(f, int) and not isinstance(f, bool) and 0 <= f < frames):
+        raise ValueError(f"vision.{where}.frame: must be a frame number inside the clip, got {f!r}")
+    t = e.get("t")
+    if not (_num(t) and t >= 0):
+        raise ValueError(f"vision.{where}.t: must be a time in seconds, got {t!r}")
+    if e.get("kind") not in VISION_KINDS:
+        raise ValueError(f"vision.{where}.kind: must be one of {VISION_KINDS}, got {e.get('kind')!r}")
+    s = e.get("strength")
+    if not (_num(s) and 0.0 <= s <= 1.0):
+        raise ValueError(f"vision.{where}.strength: must be from 0 to 1, got {s!r}")
+    out = {"t": t, "frame": f, "label": _vstr(e, "label", 80), "kind": e["kind"], "strength": s,
+           "refined": bool(e.get("refined", False))}
+    tm_ = e.get("t_model")
+    if tm_ is not None:
+        if not (_num(tm_) and tm_ >= 0):
+            raise ValueError(f"vision.{where}.t_model: must be a time in seconds, got {tm_!r}")
+        out["t_model"] = tm_
+    if beat:
+        for k in ("beat_pos", "offset_beats", "offset_ms"):
+            if not _num(e.get(k)):
+                raise ValueError(f"vision.{where}.{k}: must be a number, got {e.get(k)!r}")
+            out[k] = e[k]
+        sn = e.get("snap")
+        if not (isinstance(sn, int) and not isinstance(sn, bool)):
+            raise ValueError(f"vision.{where}.snap: must be a whole number, got {sn!r}")
+        out["snap"] = sn
+    return out
+
+
+BPM_SOURCES = ("entered", "estimated", "key-points")
+_BM_NUM = ("t", "beat_pos", "snap_beat", "residual_ms", "snap_half", "snap_bar", "residual_half_ms", "residual_bar_ms")
+
+
+def _beatmap(v: Any, frames: int) -> Optional[dict]:
+    """The additive `beatmap` field (loopkit.beatmap): the clip's key points on its tempo grid, for beat-warp playback."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"beatmap: must be an object or null, got {type(v).__name__}")
+    for k in ("bpm", "offset_beats"):
+        if not _num(v.get(k)):
+            raise ValueError(f"beatmap.{k}: must be a number, got {v.get(k)!r}")
+    if not (_num(v.get("beats")) and v["beats"] > 0):
+        raise ValueError(f"beatmap.beats: must be a positive number, got {v.get('beats')!r}")
+    pts = v.get("points")
+    if not isinstance(pts, list) or len(pts) > MAX_VISION_EVENTS:
+        raise ValueError(f"beatmap.points: must be a list of up to {MAX_VISION_EVENTS} points")
+    out_pts = []
+    for p in pts:
+        if not isinstance(p, dict):
+            raise ValueError("beatmap.points: must be objects")
+        f = p.get("frame")
+        if not (isinstance(f, int) and not isinstance(f, bool) and 0 <= f < frames):
+            raise ValueError(f"beatmap.points.frame: must be a frame number inside the clip, got {f!r}")
+        q = {"frame": f}
+        for k in _BM_NUM:
+            if not _num(p.get(k)):
+                raise ValueError(f"beatmap.points.{k}: must be a number, got {p.get(k)!r}")
+            q[k] = p[k]
+        s_ = p.get("strength")
+        if not (_num(s_) and 0 <= s_ <= 1):
+            raise ValueError(f"beatmap.points.strength: must be from 0 to 1, got {s_!r}")
+        q["strength"] = s_
+        q["label"] = _vstr(p, "label", 60)
+        if p.get("kind") not in VISION_KINDS:
+            raise ValueError(f"beatmap.points.kind: must be one of {VISION_KINDS}, got {p.get('kind')!r}")
+        q["kind"] = p["kind"]
+        out_pts.append(q)
+    out = {"method": _vstr(v, "method", 32) or "beatmap-v1", "source": _vstr(v, "source", 16), "backend": _vstr(v, "backend", 16),
+           "bpm": v["bpm"], "beats": v["beats"], "offset_beats": v["offset_beats"], "confirmed": bool(v.get("confirmed", False)),
+           "points": out_pts}
+    for k in ("median_abs_residual_ms", "max_abs_residual_ms"):
+        if v.get(k) is not None:
+            if not _num(v[k]):
+                raise ValueError(f"beatmap.{k}: must be a number or null")
+            out[k] = v[k]
+    if v.get("grid_ok") is not None:
+        out["grid_ok"] = bool(v["grid_ok"])
+    t = v.get("tempo")
+    if t is not None:
+        if not isinstance(t, dict):
+            raise ValueError("beatmap.tempo: must be an object or null")
+        out["tempo"] = {"beats": t.get("beats"), "bpm": t.get("bpm"), "confidence": t.get("confidence"), "points": t.get("points"),
+                        "usable": bool(t.get("usable")), "reason": _vstr(t, "reason", 200)}
+    return out
+
+
+def _vision(v: Any, frames: int, nested: bool = False) -> Optional[dict]:
+    """The additive `vision` field (loopkit.vision.vision_block): a vision model's labelled key events of the clip, their
+    positions on the clip's beat grid and the anchor event a player may lock the music's beat to. None when absent."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"vision: must be an object or null, got {type(v).__name__}")
+    if v.get("backend") not in VISION_BACKENDS:
+        raise ValueError(f"vision.backend: must be one of {VISION_BACKENDS}, got {v.get('backend')!r}")
+    if v.get("status") not in VISION_STATUSES:
+        raise ValueError(f"vision.status: must be one of {VISION_STATUSES}, got {v.get('status')!r}")
+    out: dict = {"status": v["status"], "backend": v["backend"], "method": _vstr(v, "method", 32) or "vision-v1",
+                 "model": _vstr(v, "model", 120), "title": _vstr(v, "title", 120), "description": _vstr(v, "description", 400),
+                 "note": _vstr(v, "note", 240)}
+    tags = v.get("tags", [])
+    if not (isinstance(tags, list) and len(tags) <= MAX_TAGS and all(isinstance(t, str) and len(t) <= 64 for t in tags)):
+        raise ValueError(f"vision.tags: must be up to {MAX_TAGS} short words")
+    out["tags"] = list(tags)
+    for k, where, beat in (("events", "events", False), ("beat_events", "beat_events", True)):
+        lst = v.get(k, [])
+        if not (isinstance(lst, list) and len(lst) <= MAX_VISION_EVENTS):
+            raise ValueError(f"vision.{k}: must be a list of up to {MAX_VISION_EVENTS} events")
+        out[k] = [_vision_event(e, frames, where, beat) for e in lst]
+    bpm, lat = v.get("bpm"), v.get("latency_s", 0.0)
+    if bpm is not None and not (_num(bpm) and 0 < bpm <= MAX_BEATS):
+        raise ValueError(f"vision.bpm: must be a positive number or null, got {bpm!r}")
+    if not (_num(lat) and lat >= 0):
+        raise ValueError(f"vision.latency_s: must be a number of seconds, got {lat!r}")
+    out["bpm"], out["latency_s"] = bpm, lat
+    if not nested:
+        o = v.get("other")
+        out["other"] = None if o is None else _vision(o, frames, True)
+        if out["other"] is None:
+            del out["other"]
+        g = v.get("agreement")
+        if g is not None:
+            if not (isinstance(g, dict) and all(isinstance(g.get(k), int) and not isinstance(g.get(k), bool) and g[k] >= 0
+                                                for k in ("compared", "within_0_25s", "within_0_5s"))
+                    and (g.get("median_dt_s") is None or (_num(g["median_dt_s"]) and g["median_dt_s"] >= 0))
+                    and isinstance(g.get("same_anchor"), bool)):
+                raise ValueError("vision.agreement: must be {compared, within_0_25s, within_0_5s, median_dt_s, same_anchor}")
+            out["agreement"] = {k: g[k] for k in ("compared", "within_0_25s", "within_0_5s", "median_dt_s", "same_anchor")}
+    elif v.get("other") is not None or v.get("agreement") is not None:
+        raise ValueError("vision.other: cannot hold another result")
+    a = v.get("anchor")
+    if a is None:
+        out["anchor"] = None
+    else:
+        base = _vision_event(dict(a, strength=a.get("strength")) if isinstance(a, dict) else a, frames, "anchor", False)
+        ph, cf, bp = a.get("phase_beats"), a.get("confidence"), a.get("beat_pos")
+        if not (_num(ph) and 0.0 <= ph < 1.0):
+            raise ValueError(f"vision.anchor.phase_beats: must be from 0 up to 1, got {ph!r}")
+        if not (_num(cf) and 0.0 <= cf <= 1.0):
+            raise ValueError(f"vision.anchor.confidence: must be from 0 to 1, got {cf!r}")
+        if not _num(bp):
+            raise ValueError(f"vision.anchor.beat_pos: must be a number, got {bp!r}")
+        base.pop("refined", None)
+        out["anchor"] = dict(base, beat_pos=bp, phase_beats=ph, confidence=cf)
+    return out
+
+
 def _prov(v: Any) -> dict:
     v = v if isinstance(v, dict) else {}
     out: dict = {k: (v[k] if isinstance(v.get(k), str) and len(v[k]) <= MAX_STR else None) for k in _PROV_STR}
@@ -356,7 +521,7 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
                 loop_closure: str = "exact", alpha: str = "none", alpha_premultiplied: bool = False,
                 seam: Optional[dict] = None, downbeat_frame: int = 0, color: Optional[dict] = None,
                 video_sha256: Optional[str] = None, video_bytes: Optional[int] = None, tags: Optional[list] = None,
-                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None,
+                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None, vision: Optional[dict] = None,
                 provenance: Optional[dict] = None, thumbnail: Optional[str] = None,
                 id: Optional[str] = None, kind: Optional[str] = None, playback: Optional[dict] = None) -> dict:
     """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated.
@@ -373,6 +538,8 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
            "thumbnail": thumbnail, "provenance": prov}
     if motion:
         raw["motion"] = motion
+    if vision:
+        raw["vision"] = vision
     if kind is not None:
         raw["kind"] = kind
     if playback is not None or kind == "long":
@@ -437,6 +604,21 @@ def _validate(raw: Any) -> dict:
     motion = _motion(raw.get("motion"), out["frames"])
     if motion is not None:
         out["motion"] = motion
+    vision = _vision(raw.get("vision"), out["frames"])
+    if vision is not None:
+        out["vision"] = vision
+    bmap = _beatmap(raw.get("beatmap"), out["frames"])
+    if bmap is not None:
+        out["beatmap"] = bmap
+    for k in ("bpm_entered", "beats_entered"):
+        if raw.get(k) is not None:
+            if not (_num(raw[k]) and 0 < raw[k] <= MAX_BEATS * 1000):
+                raise ValueError(f"{k}: must be a positive number or null, got {raw[k]!r}")
+            out[k] = raw[k]
+    if raw.get("bpm_source") is not None:
+        if raw["bpm_source"] not in BPM_SOURCES:
+            raise ValueError(f"bpm_source: must be one of {BPM_SOURCES}, got {raw['bpm_source']!r}")
+        out["bpm_source"] = raw["bpm_source"]
     th = raw.get("thumbnail")
     out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
     out["provenance"] = _prov(raw.get("provenance"))

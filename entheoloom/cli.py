@@ -707,6 +707,10 @@ COMMANDS = {
                     "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
                     "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
                     "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "                         auto+beatwarp / half-double+beatwarp: play a clip through its beat map so EVERY key\n"
+                    "                         point (entheoloom vision) lands on its beat, not just one anchor\n"
+                    "                         auto+vision / half-double+vision: where a clip's motion has no confident peak, lock\n"
+                    "                         to its strongest vision event instead (import it with --vision-events)\n"
                     "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
                     "  --reactive off|rich    install the multi-band, section-aware reactive effect chain (default off)\n"
                     "  --reactivity 0..2      how hard it moves (default 1.0); uncapped by default. With --flash-limit on (opt-in) its\n"
@@ -747,7 +751,35 @@ COMMANDS = {
                       "                                 beat phase; a weak reading keeps 120 and a number you give always wins\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "  --vision-events local|agy|both|off  OPT-IN (default off): a vision model labels each clip's key moments\n"
+                      "                                 and ties them to the beat grid (see: entheoloom vision). local stays on this\n"
+                      "                                 computer; agy and both SEND THE CLIP'S FRAMES to Gemini, so name them only on\n"
+                      "                                 footage you own, and add --confirm-external when no person is at the terminal\n"
+                      "                                 (a script, an AI agent). A failure never fails the import\n"
+                      "  --keep-bpm                     with --vision-events: keep the BPM you entered. By default the key points,\n"
+                      "                                 when they fix a tempo clearly, REPLACE it (yours is kept as bpm_entered)\n"
                       "Run  entheoloom import --help  for every option."),
+    "vision": Command("Make loops", "entheoloom vision CLIP_OR_FOLDER [...] [--backend local|agy|both] [--write | --show | --clear]",
+                      "Label a clip's key moments with a vision model (local, Gemini or both); show or clear what is stored.",
+                      _wrap("loopkit.vision"),
+                      "  --backend local|agy|both  local (default): the local Ollama vision model, nothing leaves this computer.\n"
+                      "                        agy: Gemini through the Antigravity CLI. both: run local and agy and store the two\n"
+                      "                        results side by side with how well they agree. agy and both SEND THE CLIP'S FRAMES to\n"
+                      "                        an external service, so they run only when you name them, per run, and need\n"
+                      "                        --confirm-external unless you are at a terminal (a script or AI agent must pass it).\n"
+                      "                        Slow to start: allow minutes\n"
+                      "  --write               store the result in the clip's additive `vision` field (otherwise it is only shown);\n"
+                      "                        run it again on an analysed clip to re-analyse\n"
+                      "  --show / --clear      print what is stored (asks no model) / remove it (the beat map too)\n"
+                      "  --keep-bpm            the key points normally set the clip's tempo when they fix one clearly (>= 4 usable points,\n"
+                      "                        confidence >= 0.7) and REPLACE the entered BPM, which is kept as bpm_entered; this keeps yours\n"
+                      "  --restore-bpm         put back the BPM entered at upload\n"
+                      "  --beatmap             show the key points on the tempo grid with each one's residual in ms; with --bpm N re-snap\n"
+                      "                        on that tempo, --drop FRAME, --add FRAME[:BEAT], --confirm, and --write to store the edit\n"
+                      "  --bpm N  --model NAME the beat grid's tempo (default: the clip's own) and the model to ask\n"
+                      "Also in the panel (a clip's menu, Key moments...), the control command `vision` and POST /api/library/vision/analyse.\n"
+                      "Then play with  --tempo-match auto+vision  to lock a clip's key moment to the music's beat when its\n"
+                      "motion has no confident peak. See docs/vision_events.md."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
     "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",

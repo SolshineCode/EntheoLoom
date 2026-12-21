@@ -46,6 +46,11 @@ class OfflineError(RuntimeError):
     pass
 
 
+def _tm_modes():
+    from .tempomatch import MODES            # off, auto, half-double and the +vision forms
+    return MODES
+
+
 def _err(text):
     print(text, file=sys.stderr)
 
@@ -359,7 +364,7 @@ def parse_args(argv):
                    help="how strongly the rich preset moves: 0 still, 1.0 the intended look (default), 2 double. The chain is "
                         "uncapped by default; with the opt-in --flash-limit on, its brightness pulse is also held to a quarter "
                         "of full brightness and at most 3 a second. Nothing here turns --flash-limit on")
-    g.add_argument("--tempo-match", dest="tempo_match", choices=("off", "auto", "half-double"), default=None,
+    g.add_argument("--tempo-match", dest="tempo_match", choices=_tm_modes(), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
                         "clip's motion peaks to the beat grid; half-double folds at most one octave. Clips with no "

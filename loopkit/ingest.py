@@ -45,6 +45,7 @@ from . import ingest_loops as il
 from . import ingest_media as im
 from . import library, seam, sidecar, stills
 from . import tempo as _tempo
+from . import vision as _vision
 from .encode import LoopWriter
 
 CLOSURES = ("auto", "exact", "crossfade", "pingpong")
@@ -180,7 +181,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
            cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None,
-           read_motion: bool = False, whole: str = "auto") -> List[IngestedClip]:
+           read_motion: bool = False, vision_events: str = "off", keep_bpm: bool = False, whole: str = "auto") -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
     frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
@@ -196,6 +197,11 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
     motion peaks, which Stage uses to lock the clip's beat to the music. With a bpm given as a number nothing is read
     unless `read_motion` is true (the CLI and the importer set it); a plain call writes no `motion`.
 
+    `vision_events` (off, local or agy; off by default) asks a vision model to label each new clip's key moments and tie
+    them to its beat grid (loopkit.vision; additive `vision` field). local is the local Ollama model; agy sends the
+    clip's frames to Gemini through the Antigravity CLI and so must be named for the run. It never fails an ingest: a
+    problem is recorded in the clip's `vision` field (status failed, with the reason).
+
     A still image is routed to ingest_image (one clip; beats is the first of beat_lengths, max_side applies).
     `cutout` (True or "force") removes the background of a still image (see apply_cutout); it is refused for a
     video, whose cut-outs are made by loopkit.cutout_video.
@@ -206,6 +212,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
     at `bpm`, tagged natural-loop and protected (FORMAT.md "Long clips"), instead of being cut into short windows.
     """
     who = sidecar.origin_fields(origin, credit)     # a bad origin is refused before anything is read or written
+    vision_mode = _vision.parse_backend(vision_events)
     if whole not in WHOLE:
         raise ValueError(f"whole must be one of {WHOLE}, got {whole!r}")
     if frame_rounding not in il.ROUNDINGS:
@@ -308,6 +315,14 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float
         for d in reserved:
             shutil.rmtree(d, ignore_errors=True)
         raise
+    if vision_mode != "off":                         # after the clips are safely written; a failure only fills in `vision`
+        for i, c in enumerate(made):
+            sp = c.dir / f"{c.slug}.loop.json"
+            try:
+                _vision.annotate_clip(sp, vision_mode, ffmpeg=ff, keep_bpm=keep_bpm)
+                made[i] = c._replace(sidecar=sidecar.load(sp))
+            except Exception as ex:                  # the clip is already written: report, never fail
+                print(f"note: vision events skipped for {c.slug}: {' '.join(str(ex).split())[:160]}", file=sys.stderr)
     return made
 
 
@@ -723,6 +738,20 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cutout-at", action="append", default=[], metavar="X,Y",
                     help="with --cutout: where the subject is, as fractions of width and height from the top left "
                          "(repeat for several subjects); without it the model chooses")
+    ap.add_argument("--vision-events", choices=_vision.BACKENDS, default="off", metavar="local|agy|both|off",
+                    help="OPT-IN, off by default: a vision model labels each new clip's key moments (impact, reveal, "
+                         "transition, peak...) and ties them to the clip's beat grid, stored in the sidecar's additive "
+                         "`vision` field (tempo match can lock to the strongest one: --tempo-match auto+vision). local: the "
+                         "local Ollama vision model, nothing leaves this computer. agy: Gemini through the Antigravity CLI, "
+                         "which SENDS THE CLIP'S FRAMES TO AN EXTERNAL SERVICE and only runs when you name it. both: run local and agy "
+                         "and record the two results side by side (includes agy). A failure never fails the import: it is "
+                         "recorded in the sidecar")
+    ap.add_argument("--keep-bpm", action="store_true",
+                    help="with --vision-events: keep the BPM you entered. By default the clip's key points, when they fix a tempo "
+                         "clearly, REPLACE it (the entered one is kept as bpm_entered; restore it with python -m loopkit.vision --restore-bpm)")
+    ap.add_argument("--confirm-external", action="store_true",
+                    help="say that the clip's frames may leave this computer (--vision-events agy or both). Needed when no person "
+                         "is at the terminal, for example a script, the panel's importer or an AI agent")
     ap.add_argument("--origin", choices=sidecar.ORIGINS, default=None,
                     help="where the source is from: made (you made it), owned (you own it or have the rights) or "
                          "external (from somewhere else); left out it is unknown")
@@ -760,19 +789,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
               f"wrap={nat.get('wrap')} closure={d['loop_closure']}")
         return 0
     try:
+        _vision.check_consent(a.vision_events, a.confirm_external, interactive=sys.stdin.isatty())
+    except _vision.ConsentError as e:
+        print(error_line(e), file=sys.stderr)
+        return 2
+    try:
         clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, read_motion=True, beat_lengths=a.beats, closure=a.closure,
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
                        cutout_points=[_parse_point(t) for t in a.cutout_at] or None, origin=a.origin,
-                       credit=a.credit, whole=a.whole)
+                       credit=a.credit, vision_events=a.vision_events, keep_bpm=a.keep_bpm, whole=a.whole)
     except Exception as e:  # one line and exit 1 whatever went wrong; expected kinds print just the message
         print(error_line(e), file=sys.stderr)
         return 1
+    if _vision.sends_frames_out(a.vision_events):
+        print(_vision.AGY_NOTICE, file=sys.stderr)
     for c in clips:
         d = c.sidecar
         fps = _beats.fps_fraction(d["fps"])
         print(f"{c.slug} beats={d['beats']} frames={d['frames']} fps={_fps_text(fps)} closure={d['loop_closure']} "
               f"seam_before={_score_text(c.before)} seam_after={_score_text(c.after)}")
+        if a.vision_events != "off" and d.get("vision"):
+            print("  " + _vision.summary_line(c.slug, d["vision"]))
+            if d["vision"].get("status") == "ok":
+                print("  " + _vision.tempo_line(d))
     return 0
 
 

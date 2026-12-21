@@ -416,6 +416,23 @@ forward loop on the clip beat; everything else, and the default, is exactly as b
 frames by the compositor, not repeated. The motion reading is a measurement of the picture and its usual miss is half or
 double time; see `stage/tempomatch.py`.
 
+**Vision events (opt-in: a vision model finds the key moments of a clip).** Some clips have no beat-like motion at all (a
+slow unfolding, a drifting tunnel), so the motion reading above has nothing to lock to. `entheoloom import FILE
+--vision-events local|agy|both` (or `entheoloom vision CLIP --write` for a clip already in the library, the "Label key moments"
+choice in the panel's import sheet, a clip's "Key moments..." menu, or the `vision` control command, which agents use) has a vision model look at timestamped contact sheets of the clip, label it (title, tags)
+and name its key moments (impact, reveal, transition, peak, loop seam, calm) with a strength. Cheap frame-difference
+candidates are computed first so the model ranks and labels them instead of guessing times. `local` is the local Ollama
+vision model (nothing leaves this computer, bounded by timeouts); `agy` asks Gemini through the Antigravity CLI and SENDS THE
+CLIP'S FRAMES to an external service, so it runs only when you name it for that run (a ticked consent box in the panel,
+`--confirm-external` / `confirm_external` for scripts and agents); `both` runs the two and stores them side by side. It is off by default, and a failure of
+either never fails the import (the sidecar's additive `vision` field records `status: failed` and why). Each event is put on
+the clip's beat grid (`beat_pos`, the nearest beat and the residual in milliseconds) and the strongest becomes the `anchor`.
+`--tempo-match auto+vision` (or `half-double+vision`) locks the music's beat to that anchor when the clip's motion has no
+confident peak of its own; plain `auto` ignores it. A model's labels are a reading of a picture, not a fact: see
+`docs/vision_events.md` for what was spot-checked.
+
+**Key points set the tempo and play on the beat.** With at least 4 usable key points and a clear grid the key points REPLACE the BPM entered at upload (yours is kept as `bpm_entered`, restore it with one click or `--restore-bpm`; `--keep-bpm` / the panel's "Keep my BPM" box opts out) and the clip gets a `beatmap` (each key point on the tempo grid with its residual in ms), editable in the panel (a clip's Key moments... > Beat map...), `entheoloom vision --beatmap`, the `vision` control command and `/api/library/vision/beatmap`. `--tempo-match auto+beatwarp` then plays the clip so every key point lands on its beat (a bounded, smooth time remap), where `auto+vision` only locks one anchor. Off by default; see docs/vision_events.md.
+
 **Reactivity (multi-band, section-aware).** The rich reactive chain (`--reactive rich`; the default of an offline
 `--audio` render, opt-in in Stage with `--reactive rich`) drives the whole picture from the band that should move it: the
 kick punches the scale and deepens a warp, the snare splits the colours, blurs radially and kicks the zoom out, hats light

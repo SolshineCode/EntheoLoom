@@ -2,6 +2,7 @@
 // The server cuts a video into loops, or makes a still image one clip; this file only sends it and shows what the server says.
 import { h, btn, plural } from './ui.js';
 import { TOKEN, getJson, postJson } from './api.js';
+import { visionPicker, external, openBeatmapEditor } from './vision.js';
 
 const VIDEOS = ['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'];
 const IMAGES = ['.png', '.webp', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp', '.gif'];      // loopkit.stills.IMAGE_EXTS
@@ -89,12 +90,13 @@ function say(text) { statusEl.textContent = text; statusEl.hidden = !text; }
 function openSheet(files) {
   closeImportSheet();
   say('');
-  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '' }));
+  const items = files.map((f) => ({ file: f, still: isStill(f), name: stripExt(f.name), tags: [], lengths: new Set(LENGTHS), bpm: null, closure: 'auto', origin: lastOrigin(), credit: '', vision: visionPicker() }));
   const rows = h('div', { class: 'imp-items' }, items.map(itemRow));
   const err = h('p', { class: 'imp-err', role: 'alert', hidden: true });
   const start = () => {
     for (const it of items) {
       if (!it.name.trim()) return fail(err, 'Every file needs a name.');
+      if (!it.still && !it.vision.ready()) return fail(err, 'Tick the box to allow the frames of ' + it.file.name + ' to be sent to Gemini, or pick another choice for the key moments.');
       if (it.still) continue;                                   // a still image is one clip: no lengths, tempo or closure to check
       if (!it.lengths.size) return fail(err, 'Pick at least one loop length for ' + it.file.name + '.');
       if (it.bpm !== null && !(it.bpm >= 20 && it.bpm <= 300)) return fail(err, 'The tempo must be between 20 and 300, or left empty to read it from the picture.');
@@ -104,6 +106,11 @@ function openSheet(files) {
       q.set('name', it.name.trim());
       if (it.tags.length) q.set('tags', it.tags.join(','));
       q.set('origin', it.origin);
+      if (!it.still && it.vision.value() !== 'off') {                 // opt-in for this import only, never remembered
+        q.set('vision_events', it.vision.value());
+        if (external(it.vision.value())) q.set('confirm_external', '1');   // only from the ticked consent box
+        if (it.vision.keepBpm()) q.set('keep_bpm', '1');                  // default: the key points set the tempo (restorable)
+      }
       if (it.credit.trim()) q.set('credit', it.credit.trim().slice(0, MAX_CREDIT));
       if (it.still) q.set('beats', String(LENGTHS[0]));     // the server makes one clip of the first length
       else {
@@ -179,7 +186,8 @@ function itemRow(it) {
     h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Loop lengths' }), lengths),
     h('div', { class: 'two' },
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Tempo to cut at (BPM, empty = read from the picture)' }), bpm),
-      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Closing the loop' }), closure)));
+      h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Closing the loop' }), closure)),
+    h('div', { class: 'fld' }, h('span', { class: 'clabel', text: 'Label key moments (optional)' }), it.vision.el));
 }
 
 // ---------------------------------------------------------------- uploading, one after another
@@ -249,7 +257,7 @@ function render() {
   if (!listBox) return;
   const sending = new Set(uploads.filter((u) => u.state === 'uploading').map((u) => u.file.name));
   const shown = jobs.filter((j) => !(j.state === 'uploading' && sending.has(j.filename))).slice(0, 12);
-  const sig = JSON.stringify([uploads.map((u) => [u.id, u.state, u.pct, u.error]), shown.map((j) => [j.id, j.state, (j.clips || []).length, j.error, (j.lines || []).slice(-1)])]);
+  const sig = JSON.stringify([uploads.map((u) => [u.id, u.state, u.pct, u.error]), shown.map((j) => [j.id, j.state, j.vision, (j.clips || []).length, j.error, (j.lines || []).slice(-1)])]);
   if (sig === lastSig) return;
   lastSig = sig;
   const rows = [];
@@ -270,6 +278,7 @@ function render() {
       h('span', { class: 'imp-state' + (j.state === 'failed' ? ' bad' : ''), text: jobText(j) }),
       j.state === 'running' && last ? h('small', { class: 'dim imp-line', text: last }) : null,
       unfinished(j) ? btn('Cancel', null, 'sq wide', { 'data-act': 'cancel-job', 'data-job': j.id, 'aria-label': 'Cancel the import of ' + (j.name || j.filename) }) : null,
+      j.state === 'done' && (j.clips || []).length && j.vision && j.vision !== 'off' ? btn('Key points', null, 'sq wide', { 'data-act': 'keypoints', 'data-slug': j.clips[0], title: 'See the key points the model found on the beat grid, the tempo they gave, and edit or confirm them' }) : null,
       j.state === 'done' && (j.clips || []).length ? btn('Put on grid', null, 'sq wide primary', { 'data-act': 'put', 'data-slug': j.clips[0] }) : null));
   }
   listBox.replaceChildren(...rows);
@@ -287,5 +296,6 @@ function onListClick(e) {
   } else if (act === 'dismiss-up') { uploads = uploads.filter((x) => x.id !== Number(b.dataset.up)); render(); }
   else if (act === 'cancel-job') postJson('/api/library/imports/cancel', { job: Number(b.dataset.job) }).then(pollNow, () => say('Connection lost. The cancel was not sent.'));
   else if (act === 'put') hooks.arm(b.dataset.slug);
+  else if (act === 'keypoints') openBeatmapEditor(b.dataset.slug, null).catch((e) => say(String(e.message || e)));
 }
 

@@ -499,3 +499,9 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .cp-bar .cpb-acts { display: flex; gap: 4px; flex: none; margin-left: auto; }
 .cp-bar .btn { min-height: 0; height: auto; padding: 1px 7px; font-size: 11px; line-height: 1.4; }
 .cp-bar .cpb-take { background: var(--blue); border-color: var(--blue); color: #06121f; font-weight: 700; }
+
+.vision-pick { display: flex; flex-direction: column; gap: 6px; }
+.vision-consent { font-size: 12px; line-height: 1.35; padding: 6px 8px; border: 1px solid #c8913a; border-radius: 6px; background: rgba(200, 145, 58, .12); }
+.vision-menu { display: flex; flex-direction: column; gap: 8px; max-width: 320px; }
+.vision-menu .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.vision-status { margin: 4px 0; }

@@ -38,6 +38,8 @@ import collections
 import math
 import random
 
+from loopkit import beatmap as _bmap
+
 from . import model as _md
 from . import morph as _morph
 from . import scene_physics as _scene
@@ -180,6 +182,8 @@ class _Play(_Cell):
         self.motion = dict(kind="none", values={}, phase=0.0)    # as last drawn
         self.rand_n, self.rand_off = 0, 0.0   # play mode random: the loop number last seen and the jump it chose
         self.done = False                # a once_* clip has played its loop
+        self.tm_warp_cache = None        # (key, Warp or None): the warp made for the last beat map seen
+        self.tm_warp = None              # tempo match +beatwarp: (key, Warp) of the clip's beat map, or None
         self.tm_j = None                 # tempo match: the clip beat is 2**tm_j music beats (stage.tempomatch), None until chosen
         self.start = None                # the beat it was launched on (autopilot bars)
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
@@ -202,6 +206,8 @@ class Transport:
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
         self.tempo_match = "off"          # stage.tempomatch mode: off | auto | half-double (the engine sets it)
         self.tempo_known = False         # the music's tempo is known (tap, ctl, MIDI, Link, a soundtrack): tempo match may act
+        self.vision_of = None            # callable(clip id) -> the sidecar's `vision` block or None, used by the +vision modes
+        self.beatmap_of = None           # callable(clip id) -> the sidecar's `beatmap` block or None, used by the +beatwarp modes
         self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
@@ -1066,7 +1072,26 @@ class Transport:
                 motion = self.motion_of(cid)
             except Exception:
                 motion = None
-        phi = _tm.phase_beats(motion)
+        vision = None
+        if _tm.uses_vision(mode) and self.vision_of is not None:            # opt-in: a vision anchor where motion has no peak
+            try:
+                vision = self.vision_of(cid)
+            except Exception:
+                vision = None
+        phi = _tm.phase_beats(motion, vision)
+        play.tm_warp = None
+        if _tm.uses_beatwarp(mode) and self.beatmap_of is not None:         # opt-in: every key point of the beat map on its beat
+            try:
+                bm = self.beatmap_of(cid)
+                if not (isinstance(bm, dict) and abs(float(bm.get("beats", 0)) - float(slot.beats)) < 1e-6):
+                    bm = None                                                   # made for another beat count: not this clip as loaded
+                key = (cid, id(bm))
+                warp = play.tm_warp_cache[1] if play.tm_warp_cache and play.tm_warp_cache[0] == key else _bmap.make_warp(bm, slot.frames)
+                play.tm_warp_cache = (key, warp)
+                if warp is not None:
+                    play.tm_warp, phi = warp, float(bm.get("offset_beats", 0.0)) % 1.0     # the grid's lines are the beats
+            except Exception:
+                play.tm_warp = None
         if play.tm_j is not None and j != play.tm_j:                        # the fold changed: keep the picture where it is
             ratio = 2.0 ** (j - play.tm_j)
             play.pos = (play.pos + phi * 2.0 ** play.tm_j) * ratio - phi * 2.0 ** j
@@ -1122,6 +1147,8 @@ class Transport:
         if tmc:
             pos += tmc[1]
         play.position = _in_window(_map_position(pos, length, slot.direction, vals["scrub"], mode, play.rand_off), slot)
+        if tmc and play.tm_warp is not None:                                # beat warp: the key points on their beats
+            play.position = min(max(play.tm_warp(play.position), 0.0), 1.0 - 1e-9)
         return vals
 
     def _advance_motion(self, play, slot, dt, dbeat, jumped, sig):

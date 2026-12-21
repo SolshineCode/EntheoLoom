@@ -67,6 +67,11 @@ def apply_flash_flags(engine, args):
         engine.flash_limit_auto = args.flash_limit_auto == "on"
 
 
+def _tm_modes():
+    from .tempomatch import MODES            # off, auto, half-double and the +vision forms
+    return MODES
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="stage", description="Stage: live loop player")
     ap.add_argument("--library", default=str(ROOT / "library"), help="the loop library folder")
@@ -83,7 +88,7 @@ def parse_args(argv=None):
     ap.add_argument("--no-midi", action="store_true", help="do not open MIDI controllers")
     ap.add_argument("--flash-limit", choices=("on", "off"), default=None,
                     help="the output flash limiter for this run (default: the saved setting, which starts off)")
-    ap.add_argument("--tempo-match", choices=("off", "auto", "half-double"), default=None,
+    ap.add_argument("--tempo-match", choices=_tm_modes(), default=None,
                     help="play clips that have a tempo reading against the music's tempo (default: the saved setting, "
                          "which starts off): auto folds each clip's tempo by powers of two into 0.7-1.4x and puts its "
                          "motion peaks on the beat; half-double folds at most one octave. Acts once the tempo is known "

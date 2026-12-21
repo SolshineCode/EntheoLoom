@@ -18,13 +18,21 @@ that far into the clip. The clip is started that far in, so a peak lands on the 
 only a speed modulation (a driver on the clip's speed control) can pull the clip off its grid, and `relock` walks it
 back, at most 8 % of a frame's beats per frame, never a jump.
 
+`+beatwarp` (auto+beatwarp, half-double+beatwarp) goes further: a clip with a stored beat map (loopkit.beatmap: its key points on
+the grid of its own tempo) is played through a smooth time remap that puts EVERY key point exactly on its beat (the picture
+stretches or squashes by at most 25 % between key points, never repeats or reverses), then the usual fold and phase lock
+to the music apply. `+vision` locks one anchor's phase; `+beatwarp` moves all the key points. A clip without a beat map plays
+as plain auto / half-double.
+
 Modes: off (default: nothing changes), auto (fold by any number of octaves, up to MAX_EXP), half-double (one octave
-either way at most). It only acts when the music's tempo is known (a tap, a ctl tempo, MIDI, Link, an offline
+either way at most). Either of the last two with `+vision` (auto+vision, half-double+vision) also lets a clip with no confident motion
+peak lock its phase to its strongest vision event (loopkit.vision: the sidecar's `vision.anchor`), if it has a trusted one:
+motion peaks first, else the vision anchor, else no phase lock. Plain auto and half-double never read `vision`. It only acts when the music's tempo is known (a tap, a ctl tempo, MIDI, Link, an offline
 soundtrack or a locked audio reading) and only on a clip that plays forward, in the loop mode, on the clip beat
 (sync tempo, rate 1, the whole clip): any other choice is the performer's own and is left alone."""
 import math
 
-MODES = ("off", "auto", "half-double")
+MODES = ("off", "auto", "half-double", "auto+vision", "half-double+vision", "auto+beatwarp", "half-double+beatwarp")
 RATE_LO, RATE_HI = 0.7, 1.4          # the playback rates a fold aims for (one octave wide)
 HYSTERESIS = 1.1                     # a clip keeps its j until the rate is this far (a factor) outside the range
 MAX_EXP = 4                          # auto folds by at most 4 octaves (16x)
@@ -45,7 +53,23 @@ def parse_mode(text) -> str:
     return t
 
 
+def base_mode(mode: str) -> str:
+    """The mode without the `+vision` / `+beatwarp` suffix: off, auto or half-double."""
+    return str(mode).split("+", 1)[0]
+
+
+def uses_vision(mode: str) -> bool:
+    """Whether the mode may lock the phase to a clip's vision anchor when its motion has no confident peak."""
+    return str(mode).endswith("+vision")
+
+
+def uses_beatwarp(mode: str) -> bool:
+    """Whether the mode plays a clip through its beat map's time remap (every key point on its beat), not just one anchor."""
+    return str(mode).endswith("+beatwarp")
+
+
 def _limit(mode: str) -> int:
+    mode = base_mode(mode)
     return 0 if mode == "off" else (1 if mode == "half-double" else MAX_EXP)
 
 
@@ -84,16 +108,43 @@ def relock(drift: float, grid: float, dbeat: float) -> float:
     return max(-lim, min(lim, -e * min(1.0, 4.0 * dbeat)))
 
 
-def phase_beats(motion) -> float:
-    """The clip beat (0..1) its first motion peak falls on, from the sidecar's `motion` block; 0 when the reading is
-    missing or too weak to trust."""
+def _motion_phase(motion):
+    """The motion block's phase (0..1), or None when it is missing or too weak to trust."""
     if not isinstance(motion, dict):
-        return 0.0
+        return None
     try:
         conf, strength = float(motion.get("confidence", 0.0)), float(motion.get("phase_strength", 0.0))
         ph = float(motion.get("phase_offset_beats", 0.0))
     except (TypeError, ValueError):
-        return 0.0
+        return None
     if conf < LOCK_CONF or strength < LOCK_STRENGTH or not math.isfinite(ph):
-        return 0.0
+        return None
     return ph % 1.0
+
+
+VISION_TRUST = 0.5                   # an anchor's confidence (loopkit.vision.ANCHOR_TRUST) from which its phase is used
+
+
+def _vision_phase(vision):
+    """The phase (0..1) of a clip's vision anchor (the sidecar's `vision` block), or None when there is no trusted one."""
+    if not isinstance(vision, dict) or vision.get("status") != "ok":
+        return None
+    a = vision.get("anchor")
+    if not isinstance(a, dict):
+        return None
+    try:
+        conf, ph = float(a.get("confidence", 0.0)), float(a.get("phase_beats"))
+    except (TypeError, ValueError):
+        return None
+    if conf < VISION_TRUST or not math.isfinite(ph) or not 0.0 <= ph < 1.0:
+        return None
+    return ph
+
+
+def phase_beats(motion, vision=None) -> float:
+    """The clip beat (0..1) a peak falls on. From the sidecar's `motion` block when its reading is confident, else from
+    the strongest event of its `vision` block (the caller passes it only in a `+vision` mode), else 0: no lock."""
+    ph = _motion_phase(motion)
+    if ph is None:
+        ph = _vision_phase(vision)
+    return 0.0 if ph is None else ph
