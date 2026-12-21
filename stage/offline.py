@@ -346,6 +346,9 @@ def parse_args(argv):
     g.add_argument("--hero", default=None, metavar="CLIP",
                    help="a clip that opens the video, returns every --hero-every bars and closes it")
     g.add_argument("--hero-every", type=int, default=None, metavar="BARS", help="bars between hero returns (default 8)")
+    g.add_argument("--hero-continue", dest="hero_continue", action="store_true", default=False,
+                   help="hold the hero on the stable layer as a long clip: launched once, never restarted; each return "
+                        "resumes it where it left off, so it plays through to its end")
     g.add_argument("--cut-bars", type=int, default=None, metavar="BARS", help="bars between cuts (default 4, a phrase)")
     g.add_argument("--reactive", choices=("mv", "off"), default=None,
                    help="the audio-reactive effect preset (default mv with --audio: kick pulse, bands to colour and feedback)")
