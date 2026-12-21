@@ -342,3 +342,30 @@ def test_queue_validates_worker_and_persisted_slugs_before_rollback_or_persisten
     q3 = bake_queue.BakeQueue(lib3, queue_path=q3_file, budget_bytes=10 * 1024 * 1024)
     assert q3.items()[0]["slug"] is None
     assert q3.items()[0]["status"] == "pending"
+
+
+# ---- the output flash limiter is opt-in for a bake: never forced on --------------------------------------------
+
+def test_the_bake_compositor_has_the_flash_limiter_off_by_default_and_on_only_when_asked(tmp_path):
+    assert runner.StageCompositorRenderer(tmp_path).compositor_kwargs()["flash_limit"] is False
+    assert runner.StageCompositorRenderer(tmp_path, flash_limit=True).compositor_kwargs()["flash_limit"] is True
+    assert runner.StageCompositorRenderer(tmp_path, flash_limit=True).compositor_kwargs()["preview_rate"] is None
+
+
+def _recording_renderer(seen):
+    class _R:
+        def __init__(self, root, **kw):
+            seen.append(kw)
+
+        def __call__(self, rec, size, fps, frames):
+            return _fake_frame_renderer(rec, size, fps, frames)
+    return _R
+
+
+def test_bake_one_builds_its_default_renderer_unlimited_unless_flash_limit_is_passed(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(runner, "StageCompositorRenderer", _recording_renderer(seen))
+    kw = dict(ffmpeg="fake-ffmpeg", has_hap=True, popen=_fake_popen_factory())
+    runner.bake_one(recipe.model_recipe("temple", camera_move="orbit", beats=2, fps=10, bpm=120.0, size=(64, 36)), tmp_path / "a", **kw)
+    runner.bake_one(recipe.model_recipe("temple", camera_move="orbit", beats=2, fps=10, bpm=120.0, size=(64, 36)), tmp_path / "b", flash_limit=True, **kw)
+    assert [bool(k.get("flash_limit", False)) for k in seen] == [False, True]
