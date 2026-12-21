@@ -3,13 +3,15 @@
 The pack is a manifest (`starter-pack.json`) plus one zip per clip, published as assets of a GitHub release. Each zip
 holds exactly one library clip folder (`<slug>/...`). Every download is checked against the SHA-256 in the manifest
 before anything is unpacked, a zip may only write inside its own clip folder, and a clip that is already in the
-library is skipped (so a second run, or a run after a failed download, only fetches what is missing).
+library is skipped (so a second run, or a run after a failed download, only fetches what is missing). Library clips
+never carry sound: a clip whose video has a sound track is refused (its MP4/MOV boxes are read, no ffmpeg needed).
 Standard library only.
 """
 import hashlib
 import json
 import re
 import shutil
+import struct
 import tempfile
 import urllib.parse
 import urllib.request
@@ -87,6 +89,52 @@ def _safe_members(z, slug):
     return names
 
 
+VIDEO_EXTS = (".mov", ".mp4", ".m4v")
+_CONTAINERS = {b"moov", b"trak", b"mdia"}            # the boxes on the way to a track's handler (hdlr)
+
+
+def _sound_in_boxes(read, start, end, depth=0) -> bool:
+    """True if a `hdlr` box with handler type `soun` lies under moov/trak/mdia in bytes start..end.
+    Anything that is not a well-formed box tree stops the walk (and finds nothing)."""
+    pos = start
+    while pos + 8 <= end and depth < 8:
+        head = read(pos, 16)
+        if len(head) < 8:
+            return False
+        size, kind = struct.unpack(">I", head[:4])[0], head[4:8]
+        hdr = 8
+        if size == 1:                                     # 64-bit size follows the type
+            if len(head) < 16:
+                return False
+            size, hdr = struct.unpack(">Q", head[8:16])[0], 16
+        elif size == 0:                                   # runs to the end of its parent
+            size = end - pos
+        if size < hdr or pos + size > end:
+            return False
+        if kind == b"hdlr" and depth >= 3:
+            payload = read(pos + hdr, 12)
+            if len(payload) == 12 and payload[8:12] == b"soun":
+                return True
+        elif kind in _CONTAINERS and _sound_in_boxes(read, pos + hdr, pos + size, depth + 1):
+            return True
+        pos += size
+    return False
+
+
+def has_sound_track_bytes(data: bytes) -> bool:
+    """True if this MP4/MOV (as bytes) has a sound track."""
+    return _sound_in_boxes(lambda p, n: data[p:p + n], 0, len(data))
+
+
+def has_sound_track(path) -> bool:
+    """True if the MP4/MOV file at `path` has a sound track. Reads only box headers (seeks over the media data)."""
+    with open(path, "rb") as f:
+        def read(p, n):
+            f.seek(p)
+            return f.read(n)
+        return _sound_in_boxes(read, 0, Path(path).stat().st_size)
+
+
 def _install_one(base_url, c, clips_dir, tmp):
     try:
         data = _get(urllib.parse.urljoin(base_url, c["file"]), c["bytes"])
@@ -105,6 +153,9 @@ def _install_one(base_url, c, clips_dir, tmp):
     src = out / c["slug"]
     if not src.is_dir() or not any(p.suffix == ".json" for p in src.iterdir()):
         raise ValueError("the zip holds no clip")
+    loud = [p.name for p in src.rglob("*") if p.suffix.lower() in VIDEO_EXTS and p.is_file() and has_sound_track(p)]
+    if loud:                                              # library clips never carry sound
+        raise ValueError(f"the clip has a sound track ({', '.join(loud)}); library clips must be silent")
     dest = clips_dir / c["slug"]
     if dest.exists():
         shutil.rmtree(dest)

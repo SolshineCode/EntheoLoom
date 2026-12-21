@@ -707,6 +707,7 @@ COMMANDS = {
                     "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
                     "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
                     "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),

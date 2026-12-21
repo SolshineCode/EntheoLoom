@@ -168,6 +168,33 @@ Without a HAP encoder the clip is made the old way, opaque. `provenance.closure_
 - On an image clip with transparency, the depth of fully transparent pixels means nothing.
 - `provenance.control_maps.depth` records the model, its version, the map size, the smoothing used and timings.
 
+## Long clips
+
+`python -m loopkit.ingest video.mp4 --library library --full` (or `entheoloom import video.mp4 --full`) keeps a
+whole video as one clip instead of cutting beat loops out of it. Two optional top-level fields describe it. They were
+added after version 1 shipped, so `version` stays 1: an older reader keeps them as unknown fields, and a sidecar
+without them (every clip made before) reads as `kind` `loop` with the default `playback` below.
+
+| Field | Type and units | Status | Notes |
+|---|---|---|---|
+| `kind` | `loop` or `long` | authoritative, optional | absent means `loop` (a beat loop); `long` is a whole video that plays at its own frame rate, not stretched to a beat length; an unknown value is dropped |
+| `playback` | object | authoritative, optional | `{"mode", "protect", "natural_loop"}`, see below; a bad part falls back to its default |
+
+- `playback.mode`: `loop` (play the whole clip again and again), `once_hold` (play it once, then hold the last
+  frame) or `once_next` (play it once, then go on to the next clip of its row). Default `loop` for a beat loop and
+  `once_hold` for a long clip.
+- `playback.protect`: true asks players to let the clip play to its end (or its out point) before an automatic
+  driver replaces it; a person can always replace it by hand. Default true for a long clip, false otherwise.
+- `playback.natural_loop`: null, or `{"verdict", "score", "accel", "stall", "wrap", "crossfade_frames"}` from
+  `loopkit/natural.py`, measured from the last frame back to the first with the seam metric above (`wrap` is the
+  plain mean luma difference, 0 to 255). `verdict` is `match` (the ends already meet: played end to end as a loop,
+  no crossfade, nothing cut), `close` (a short crossfade of `crossfade_frames` frames was made at the very end only)
+  or `different` (the ends differ: played once).
+- `beats` of a long clip is its nominal length at the tempo given on import (`frames / fps * bpm / 60`); players run
+  a long clip on time, not on beats. `loop_closure` is `exact` for a match, `crossfade` for a close one and `none`
+  otherwise, and `seam` is measured on the clip as written. The tags hold `long`, and `natural-loop` for a match.
+- The video never has an audio track. A source longer than `--max-seconds` (default 600) is refused.
+
 ## Example
 
 ```json

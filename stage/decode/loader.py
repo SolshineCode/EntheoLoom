@@ -13,7 +13,12 @@ first served, and a priority clip may exceed the global cap by its first frame s
 Frame counts: the reader's frame count is what the file declares. If the file holds fewer frames the job completes
 at the true count with a warning (status `frames_total` becomes the true count); if it holds none it fails.
 
-What it is not: it never touches the GPU and never reads a frame twice.
+Streams (long clips, LONG_CLIPS_DESIGN.md): `request(..., start=k, wrap=True)` decodes from frame k and, at the
+end, on from frame 0 again, for ever, delivering absolute frame indexes. Such a job never becomes "ready": the cache
+takes frames as its read-ahead window allows and the per-job cap parks it meanwhile, so it holds at most
+`max_pending_bytes` of decoded frames however long the clip is. A seek is a cancel and a new request.
+
+What it is not: it never touches the GPU and (outside a stream) never reads a frame twice.
 """
 import inspect
 import itertools
@@ -44,8 +49,10 @@ DEFAULT_MAX_TOTAL_PENDING_BYTES = 192 * 2 ** 20
 
 
 class _Job:
-    def __init__(self, clip_id, path, max_total_bytes=None, seq=0):
+    def __init__(self, clip_id, path, max_total_bytes=None, seq=0, start=0, wrap=False):
         self.clip_id, self.path, self.max_total_bytes, self.seq = clip_id, path, max_total_bytes, seq
+        self.start, self.wrap = max(0, int(start)), bool(wrap)   # a stream: from `start`, round and round
+        self.next_idx = self.start                             # a stream's next absolute frame index
         self.cancel = threading.Event()
         self.state, self.error = "loading", None
         self.decoded = self.total = self.width = self.height = 0
@@ -84,19 +91,20 @@ class LoopLoader:
             t.start()
 
     # ------------------------------------------------------------------------------------------ public
-    def request(self, clip_id, path, max_total_bytes=None):
+    def request(self, clip_id, path, max_total_bytes=None, start=0, wrap=False):
         """Start decoding `path` as `clip_id` and return at once. Requesting a clip that is loading or ready from
         the same path does nothing; a failed clip or a different path starts over. `max_total_bytes` is passed to
-        the opener (when it accepts it) to refuse clips whose decoded size is over that limit."""
+        the opener (when it accepts it) to refuse clips whose decoded size is over that limit. `start` and `wrap`
+        make it a stream (see the module doc); a stream request with a different start starts over (a seek)."""
         with self._lock:
             if self._closed:
                 return
             old = self._jobs.get(clip_id)
             if old is not None:
-                if old.path == path and old.state != "failed":
+                if old.path == path and old.state != "failed" and (not wrap or (old.wrap and old.start == start)):
                     return
                 self._drop(old)
-            job = self._jobs[clip_id] = _Job(clip_id, path, max_total_bytes, next(self._seq))
+            job = self._jobs[clip_id] = _Job(clip_id, path, max_total_bytes, next(self._seq), start, wrap)
             self._queue.append(job)
             self._cv.notify_all()
 
@@ -237,7 +245,7 @@ class LoopLoader:
                 job.width, job.height, job.fps = reader.width, reader.height, reader.fps
                 job.format, job.total = reader.texture_format, reader.frames
                 job.warning = getattr(reader, "warning", None)
-            job.it = reader.iter_frames()
+            job.it = self._frames(reader, job.start) if job.wrap else reader.iter_frames()
         while True:
             if job.cancel.is_set():
                 self._finish(job, None, cancelled=True)
@@ -251,6 +259,18 @@ class LoopLoader:
             with self._lock:
                 if job.cancel.is_set():
                     pass
+                elif job.wrap:                  # a stream: absolute indexes, round and round
+                    if self._has_room(job, len(job.held)):
+                        job.pending.append((job.next_idx, job.held))
+                        job.pending_bytes += len(job.held)
+                        job.decoded += 1
+                        job.next_idx = (job.next_idx + 1) % max(job.total, 1)
+                        job.held = None
+                        continue
+                    job.parked, job.running = True, False
+                    self._queue.append(job)
+                    self._cv.notify_all()
+                    return
                 elif job.decoded >= job.total:  # a reader must not deliver more than it declared
                     job.held = None
                     continue
@@ -266,6 +286,27 @@ class LoopLoader:
                     self._cv.notify_all()
                     return
             # cancelled while deciding: loop back to the top and clean up
+
+    @staticmethod
+    def _frames(reader, start):
+        """A stream's frames: from `start` to the end, then from 0 again, for ever (stops if a pass yields nothing)."""
+        first = True
+        while True:
+            n = 0
+            if first and start:
+                try:
+                    it = reader.iter_frames(start=start)
+                except TypeError:                       # a reader without start: skip frames the slow way
+                    it = (f for i, f in enumerate(reader.iter_frames()) if i >= start)
+            else:
+                it = reader.iter_frames()
+            first = False
+            for f in it:
+                n += 1
+                yield f
+            if n == 0 and not start:
+                return
+            start = 0
 
     def _finish(self, job, exc, cancelled=False):
         reader_warning = getattr(job.reader, "warning", None)

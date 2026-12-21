@@ -8,10 +8,10 @@ import { plainSlider } from './control.js';
 
 export const UNIT_LABEL = { now: 'At once', beat: 'Next beat', quarter: 'Next quarter bar', half: 'Next half bar', bar: 'Next bar',
   '2bars': 'Every 2 bars', '4bars': 'Every 4 bars', '8bars': 'Every 8 bars', phrase: 'Next phrase' };
-const PLAY_LABEL = { loop: 'Loop', bounce: 'Bounce (forth and back)', random: 'Random jumps on the beat', once_clear: 'Play once, then clear', once_hold: 'Play once, then hold' };
+const PLAY_LABEL = { loop: 'Loop', bounce: 'Bounce (forth and back)', random: 'Random jumps on the beat', once_clear: 'Play once, then clear', once_hold: 'Play once, then hold', once_next: 'Play once, then next' };
 const TRIGGER_LABEL = { normal: 'Tap to launch', toggle: 'Toggle (tap again stops it)', gate: 'Hold to play' };
 export const AUTO_LABEL = { off: 'Off', next: 'Next clip', prev: 'Previous clip', random: 'Random clip', first: 'First clip' };
-const FALL = { play_modes: ['loop', 'bounce', 'random', 'once_clear', 'once_hold'], triggers: ['normal', 'toggle', 'gate'],
+const FALL = { play_modes: ['loop', 'bounce', 'random', 'once_clear', 'once_hold', 'once_next'], triggers: ['normal', 'toggle', 'gate'],
   units: ['now', 'beat', 'quarter', 'half', 'bar', '2bars', '4bars', '8bars', 'phrase'], rate: [0.1, 8] };
 const metaList = (key) => (S.meta && Array.isArray(S.meta[key]) && S.meta[key].length ? S.meta[key] : FALL[key]);
 export const unitPairs = () => metaList('units').map((u) => [u, UNIT_LABEL[u] || u]);
@@ -55,6 +55,38 @@ export function playbackGroup(cell, s0) {
   const play = pick('Play mode', 'Play mode: loop, bounce forth and back, jump around on the beat, or play once and then clear the layer or hold the last frame.',
     metaList('play_modes').map((m) => [m, PLAY_LABEL[m] || m]), s0.play || 'loop', (v) => send({ play: v }));
   bind(play.el, () => { const x = slot(); if (x) play.set(x.play || 'loop'); });
+  // ---- play to the end (long clips, LONG_CLIPS_DESIGN.md): automatic drivers wait for the clip's end; a hand never does
+  const isLong = () => { const x = slot(); return !!(x && x.clip && x.clip.kind === 'long'); };
+  const protectDefault = () => { const x = slot(); return !!(x && x.clip && (x.clip.protect !== undefined ? x.clip.protect : x.clip.kind === 'long')); };
+  const prot = pick('Play to end', 'Play to end: the Full show, the co-pilot, the autopilot and AI helpers wait until this clip has played to its end (or its out point) before they change it. You can always change it by hand.',
+    [['', 'Auto'], ['on', 'On: plays to its end'], ['off', 'Off']], s0.protect === true ? 'on' : s0.protect === false ? 'off' : '',
+    (v) => send({ protect: v === 'on' ? true : v === 'off' ? false : null }));
+  bind(prot.el, () => {
+    const x = slot();
+    if (!x) return;
+    prot.set(x.protect === true ? 'on' : x.protect === false ? 'off' : '');
+    const auto = prot.el.querySelector('option[value=""]');
+    if (auto) auto.textContent = 'Auto (' + (protectDefault() ? 'on' : 'off') + ')';
+  });
+  const longInfo = h('p', { class: 'dim small-note long-info', 'data-ui': 'clippanel.long', hidden: true });
+  const fmtT = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const paintLong = () => {
+    if (!longInfo.isConnected && longInfo.dataset.seen) return false;
+    longInfo.dataset.seen = '1';
+    const x = slot();
+    const long = isLong();
+    longInfo.hidden = !long;
+    if (!long || !x) return true;
+    const len = x.clip.frames / (x.clip.fps || 30);
+    const p = S.live && S.live.transport && S.live.transport.playing && S.live.transport.playing[String(l)];
+    const here = !!p && Array.isArray(p.cell) && p.cell[0] === d && p.cell[1] === col;
+    const t = 'Long clip, ' + fmtT(len) + (here && p.left_s !== undefined && p.left_s !== null ? ', ' + fmtT(p.left_s) + ' left' : '') +
+      '. Plays on time, not stretched to the beat' + (here && p.protected ? '; plays to its end' : '') + '.';
+    if (longInfo.textContent !== t) longInfo.textContent = t;
+    return true;
+  };
+  bind(longInfo, paintLong);
+  liveHooks.add(paintLong);
   const trig = pick('Trigger', 'Trigger: what a tap on the cell does. Hold to play: the clip plays only while you hold the cell down, and stops when you let go.',
     metaList('triggers').map((m) => [m, TRIGGER_LABEL[m] || m]), s0.trigger || 'normal', (v) => send({ trigger: v }));
   bind(trig.el, () => { const x = slot(); if (x) trig.set(x.trigger || 'normal'); });
@@ -128,7 +160,9 @@ export function playbackGroup(cell, s0) {
   });
 
   const kids = [
+    longInfo,
     h('div', { class: 'two' }, field('Play mode', play.el), field('Trigger', trig.el)),
+    field('Play to end', prot.el),
     h('div', { class: 'two' }, field('Launch on, this clip', unit.el), field('Transition, this clip', trKind.el)),
     trBox,
     noPicture ? null : pointsStrip(cell, slot, sendG),
@@ -139,6 +173,8 @@ export function playbackGroup(cell, s0) {
     const x = slot();
     if (!x) return '';
     const parts = [PLAY_LABEL[x.play] ? PLAY_LABEL[x.play].split(' (')[0] : x.play];
+    if (x.clip && x.clip.kind === 'long') parts.unshift('long clip');
+    if (x.protect === true || (x.protect !== false && protectDefault())) parts.push('plays to its end');
     if (x.trigger && x.trigger !== 'normal') parts.push(TRIGGER_LABEL[x.trigger].split(' (')[0]);
     if (x.launch_unit) parts.push(UNIT_LABEL[x.launch_unit] || x.launch_unit);
     if (x.rate && x.rate !== 1) parts.push(rateWords(playedRate(x.rate, x.sync)));

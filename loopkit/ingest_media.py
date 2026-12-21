@@ -337,7 +337,7 @@ def write_thumbnail(frame: np.ndarray, ffmpeg: str, out, width: int = 320) -> No
     """Write one (H, W, 3) uint8 frame as a JPEG `width` px wide (even height) by piping it through ffmpeg."""
     h, w = frame.shape[:2]
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-           "-i", "-", "-frames:v", "1", "-vf", f"scale={width}:-2:flags=area", "-q:v", "3", str(out)]
+           "-i", "-", "-an", "-frames:v", "1", "-vf", f"scale={width}:-2:flags=area", "-q:v", "3", str(out)]
     r = subprocess.run(cmd, input=np.ascontiguousarray(frame, np.uint8).tobytes(), capture_output=True, timeout=60,
                        **_NOWIN)
     if r.returncode != 0 or not Path(out).is_file():

@@ -38,6 +38,12 @@ MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128,
 FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
           "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
           "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "thumbnail", "provenance")
+# Optional fields added after v1 shipped (FORMAT.md "Long clips"). They are not in FIELDS: an old reader keeps them as
+# unknown keys, a new reader cleans them here and drops a bad value instead of refusing the clip.
+OPTIONAL_FIELDS = ("kind", "playback")
+KINDS = ("loop", "long")                      # absent = "loop", the beat loop every older clip is
+PLAYBACK_MODES = ("loop", "once_hold", "once_next")
+VERDICTS = ("match", "close", "different")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _SHA = re.compile(r"[0-9a-fA-F]{64}")
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -283,6 +289,43 @@ def _seam(v: Any) -> Optional[dict]:
     return out
 
 
+def _natural(v: Any) -> Optional[dict]:
+    """The natural-loop record of a long clip (loopkit.natural), or None when it is missing or broken."""
+    if not isinstance(v, dict) or v.get("verdict") not in VERDICTS:
+        return None
+    out: dict = {"verdict": v["verdict"]}
+    for k in ("score", "accel", "wrap"):
+        x = v.get(k)
+        out[k] = x if _num(x) and x >= 0 else None
+    out["stall"] = v.get("stall") is True
+    cf = v.get("crossfade_frames", 0)
+    out["crossfade_frames"] = cf if isinstance(cf, int) and not isinstance(cf, bool) and 0 <= cf <= MAX_FRAMES else 0
+    return out
+
+
+def _playback(v: Any, kind: str) -> dict:
+    """How a clip wants to be played: mode (PLAYBACK_MODES), protect (play to the end before an automatic driver may
+    replace it) and natural_loop. Each bad part falls back to the default for the kind."""
+    v = v if isinstance(v, dict) else {}
+    long = kind == "long"
+    mode = v.get("mode")
+    prot = v.get("protect")
+    return {"mode": mode if mode in PLAYBACK_MODES else ("once_hold" if long else "loop"),
+            "protect": prot if isinstance(prot, bool) else long,
+            "natural_loop": _natural(v.get("natural_loop"))}
+
+
+def kind_of(data: dict) -> str:
+    """"long" for a whole video kept at its own length, "loop" (the default) for a beat loop."""
+    k = data.get("kind") if isinstance(data, dict) else None
+    return k if k in KINDS else "loop"
+
+
+def playback_of(data: dict) -> dict:
+    """The cleaned playback object of a sidecar dict (defaults for its kind when absent)."""
+    return _playback(data.get("playback") if isinstance(data, dict) else None, kind_of(data))
+
+
 def _color(v: Any, codec: str) -> dict:
     out = {"space": "bt709", "range": "limited" if codec == "h264_intra" else "full", "transfer": "srgb"}
     if v is None:
@@ -315,17 +358,26 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
                 video_sha256: Optional[str] = None, video_bytes: Optional[int] = None, tags: Optional[list] = None,
                 palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None,
                 provenance: Optional[dict] = None, thumbnail: Optional[str] = None,
-                id: Optional[str] = None) -> dict:
-    """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated."""
+                id: Optional[str] = None, kind: Optional[str] = None, playback: Optional[dict] = None) -> dict:
+    """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated.
+    `kind` "long" (a whole video) also writes a `playback` object (FORMAT.md "Long clips"); a beat loop writes
+    neither unless `playback` is given, so its sidecar is exactly what older versions wrote."""
     prov = dict(provenance or {})
     prov.setdefault("created", now_iso())
-    return validate({"format": FORMAT, "version": VERSION, "id": id or str(uuid.uuid4()), "video": video,
-                     "width": width, "height": height, "fps": fps, "frames": frames, "beats": beats,
-                     "downbeat_frame": downbeat_frame, "loop_closure": loop_closure, "seam": seam, "alpha": alpha,
-                     "alpha_premultiplied": alpha_premultiplied, "color": color, "codec": codec,
-                     "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
-                     "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
-                     **({"motion": motion} if motion else {}), "thumbnail": thumbnail, "provenance": prov})
+    raw = {"format": FORMAT, "version": VERSION, "id": id or str(uuid.uuid4()), "video": video,
+           "width": width, "height": height, "fps": fps, "frames": frames, "beats": beats,
+           "downbeat_frame": downbeat_frame, "loop_closure": loop_closure, "seam": seam, "alpha": alpha,
+           "alpha_premultiplied": alpha_premultiplied, "color": color, "codec": codec,
+           "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
+           "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
+           "thumbnail": thumbnail, "provenance": prov}
+    if motion:
+        raw["motion"] = motion
+    if kind is not None:
+        raw["kind"] = kind
+    if playback is not None or kind == "long":
+        raw["playback"] = playback or {}
+    return validate(raw)
 
 
 def _validate(raw: Any) -> dict:
@@ -388,8 +440,12 @@ def _validate(raw: Any) -> dict:
     th = raw.get("thumbnail")
     out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
     out["provenance"] = _prov(raw.get("provenance"))
+    if raw.get("kind") in KINDS:                    # optional (FORMAT.md "Long clips"): a bad value is dropped
+        out["kind"] = raw["kind"]
+    if "playback" in raw and (isinstance(raw["playback"], dict) or out.get("kind") == "long"):
+        out["playback"] = _playback(raw["playback"], out.get("kind", "loop"))
     for k, v in raw.items():
-        if k not in FIELDS:
+        if k not in FIELDS and k not in OPTIONAL_FIELDS:
             if not isinstance(k, str):
                 raise ValueError(f"unknown field name {k!r} must be a string")
             try:
