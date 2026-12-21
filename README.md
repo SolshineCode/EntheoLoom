@@ -338,7 +338,7 @@ run takes about 20 minutes):
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
 | `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
-| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm` (left out, the tempo is read from the picture's own motion), `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom bake ...` | Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips (`model`, `fly`, `morph`, `chapter`, `decimate`, `status`, `verify-pack`). |
 | `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. |
@@ -394,7 +394,7 @@ What it does about a small model's weak habits:
 
 **Music videos from a soundtrack.** `entheoloom demo-pilot --offline --audio song.wav --clips a,b,c --hero h
 --seconds 45 --out mv.mp4 [--bpm 158.15] [--downbeat 0.39] [--loop-audio-beats 19] [--cut-bars 2] [--hero-every 4]
-[--reactive mv|off] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
+[--reactive mv|off] [--tempo-match auto|half-double] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
 frame by frame, so drivers and effects react as they would live, cuts on the bar grid from the song's first downbeat,
 brings the hero clip back on schedule (first and last cut included) and muxes the song into the file from frame 0.
 `--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter stays opt-in (`--flash-limit`), never forced. The file is then measured with `python -m stage.avsync` (reactivity
@@ -402,6 +402,19 @@ against a shuffled baseline, and beat sync in frames); see `OFFLINE_DESIGN.md`.
 
 Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
 `python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
+
+**Tempo match (clips follow the music's tempo).** A clip has no audio, so `entheoloom import` reads its tempo from the
+picture: the periodicity of frame-difference energy, folded by powers of two (half or double time) and stored in the
+clip's `motion` field with a confidence and the frames where the motion peaks (see `loopkit/FORMAT.md`; a number you give
+with `--bpm` always wins, and `python -m loopkit.tempo CLIP --write` reads clips already in the library). With
+`--tempo-match auto` (Stage, `entheoloom demo-pilot --offline --audio`, or `{"cmd":"settings","tempo_match":"auto"}` over the
+control channel) a clip is played so its beats land on the music's beats: the ratio of music tempo to clip tempo is folded
+by powers of two into 0.7 to 1.4x playback (`half-double` folds at most one octave), the clip starts so a motion peak lands
+on the beat, and a small slew walks it back to the grid after a speed modulation, never a jump. It acts only once the
+tempo is known (tap, typed bpm, MIDI, Link, an offline soundtrack, or in `auto` a steady audio tempo) and only on a plain
+forward loop on the clip beat; everything else, and the default, is exactly as before. Slow playback is blended between
+frames by the compositor, not repeated. The motion reading is a measurement of the picture and its usual miss is half or
+double time; see `stage/tempomatch.py`.
 
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or

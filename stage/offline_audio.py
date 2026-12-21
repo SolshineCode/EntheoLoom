@@ -39,6 +39,9 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             shift of at most 0.08; the low band -> trails (feedback) up to 0.29. (Trails follow the low band, not the
             high one: feedback smears motion, so tying it to the hats would damp the picture exactly when the music
             is busiest.) No strobe, no invert, no new rendering. --reactive off leaves the chain empty.
+  tempo     --tempo-match auto|half-double (default off) folds each clip's own tempo (the sidecar's beats / fps / frames)
+            against --bpm by powers of two into 0.7 to 1.4x and starts it so a motion peak (loopkit.tempo) lands on the
+            beat grid; see stage/tempomatch.py. Off leaves every clip on its beats count, as before.
   limiter   the output flash limiter is opt-in, as in a live show (--flash-limit turns it on for the render); the
             renderer asks the engine's own rule every frame. Nothing in the music-video path turns it on.
   sound     the soundtrack (16-bit, exactly frames / fps long) is muxed into the MP4 as AAC with the video copied;
@@ -301,7 +304,8 @@ class MusicVideo:
     """One audio-driven offline take. Build it, make the renderer (it follows `engine.flash_limit_in_force`), then
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
-    def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False):
+    def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False,
+                 tempo_match="off"):
         from .engine import Engine
         self.clock, self.grid, self.sr = clock, grid, int(sr)
         lead = grid.period * grid.beats_per_bar
@@ -316,6 +320,10 @@ class MusicVideo:
         self.engine = Engine(library_root, state_dir, analyzer=self.analyzer, clock=self.beat_clock, now=clock,
                              library=library)
         self.engine.flash_limit = bool(flash_limit)        # opt-in, this engine only; nothing turns it on by itself
+        from .tempomatch import parse_mode
+        self.engine.tempo_match = parse_mode(tempo_match)  # opt-in too: the soundtrack's tempo is the clock's, so it is known
+        if self.engine.tempo_match != "off":
+            self.engine.set_music_tempo_known("soundtrack")
         self.library = library
         self._post = engine_post(self.engine)
 
@@ -585,7 +593,8 @@ def main(o, deps):
     try:
         library = Library(library_root)
         library.rescan()
-        mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit)
+        mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit,
+                        tempo_match=o.tempo_match)
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)

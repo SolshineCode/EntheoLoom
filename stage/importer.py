@@ -135,6 +135,7 @@ class _Job:
         self.id, self.filename, self.name = jid, filename, name
         self.tags, self.beats, self.bpm, self.closure = tags, beats, bpm, closure
         self.origin, self.credit = origin, credit
+        self.bpm_given = True            # False: none was typed, so ingest reads the tempo from the picture
         self.state, self.clips, self.lines, self.error = "uploading", [], [], None
         self.path = None
         self.t0, self.t1 = time.monotonic(), None
@@ -199,6 +200,7 @@ class Importer:
             if waiting >= self.max_waiting:
                 raise QueueFull(f"at most {self.max_waiting} imports may wait")
             job = _Job(next(self._ids), filename, *clean)
+            job.bpm_given = not (bpm is None or str(bpm).strip() == "")
             self._jobs[job.id] = job
             self._trim()
             return job.id
@@ -317,7 +319,9 @@ class Importer:
         argv = [self.python, "-m", "loopkit.ingest", str(job.path), "--library", str(self.library_root),
                 f"--name={job.name}"]
         argv += [f"--tag={t}" for t in job.tags]
-        argv += ["--beats", ",".join(map(str, job.beats)), "--bpm", repr(job.bpm), "--closure", job.closure]
+        argv += ["--beats", ",".join(map(str, job.beats)), "--closure", job.closure]
+        if job.bpm_given:                            # else ingest reads the tempo from the picture's own motion
+            argv += ["--bpm", repr(job.bpm)]
         if job.origin:
             argv.append(f"--origin={job.origin}")
         if job.credit:

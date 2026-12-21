@@ -41,6 +41,7 @@ import random
 from . import model as _md
 from . import morph as _morph
 from . import scene_physics as _scene
+from . import tempomatch as _tm
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -179,6 +180,7 @@ class _Play(_Cell):
         self.motion = dict(kind="none", values={}, phase=0.0)    # as last drawn
         self.rand_n, self.rand_off = 0, 0.0   # play mode random: the loop number last seen and the jump it chose
         self.done = False                # a once_* clip has played its loop
+        self.tm_j = None                 # tempo match: the clip beat is 2**tm_j music beats (stage.tempomatch), None until chosen
         self.start = None                # the beat it was launched on (autopilot bars)
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
         self.ap_done = False             # the autopilot has scheduled the next clip for this play
@@ -198,6 +200,9 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.tempo_match = "off"          # stage.tempomatch mode: off | auto | half-double (the engine sets it)
+        self.tempo_known = False         # the music's tempo is known (tap, ctl, MIDI, Link, a soundtrack): tempo match may act
+        self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
@@ -712,7 +717,7 @@ class Transport:
             start = play.start if play.start is not None else self.beat
             remaining = start + after * self.bar_len - self.beat
         else:
-            length, speed = self._loop_len(slot), abs(play.speed)
+            length, speed = self._loop_len(slot) * 2.0 ** (play.tm_j or 0), abs(play.speed)
             if length <= 0.0 or speed <= 1e-9:
                 return
             remaining = (after * length - abs(play.pos)) / speed
@@ -1032,11 +1037,48 @@ class Transport:
         """Beat-aligned places a random jump can land on: one per whole clip beat in the window (at least one)."""
         return max(1, int(round(slot.beats * _window(slot)[1])))
 
+    def _tempo_match(self, play, slot):
+        """(scale, offset, grid) when tempo match is acting on this clip, else None (and the clip plays as before).
+
+        scale: the loop is this many times longer in clock beats (2**j); offset: clock beats added to the playhead to
+        put the clip's first motion peak on the launch beat; grid: the spacing a peak may sit on. See stage.tempomatch.
+        A clip's tempo is its sidecar's (beats * 60 * fps / frames). Only a plain forward loop of the whole clip on the
+        clip beat (sync tempo, rate 1) is touched: anything the performer set by hand is theirs."""
+        mode = self.tempo_match
+        if mode == "off" or not self.tempo_known or slot.sync != "tempo" or play.sign < 0.0:
+            play.tm_j = None
+            return None
+        cid = str(getattr(slot, "clip_id", ""))
+        if (play_mode(slot) != "loop" or slot.direction != "forward" or effective_rate(slot) != 1.0
+                or _window(slot) != (0.0, 1.0) or cid.startswith(("gen:", "model:")) or slot.frames < 2):
+            play.tm_j = None
+            return None
+        try:
+            clip_bpm = float(slot.beats) * 60.0 * float(slot.fps) / float(slot.frames)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+        if not (math.isfinite(clip_bpm) and clip_bpm > 0.0 and self.bpm > 0.0):
+            return None
+        j = _tm.fold_exponent(self.bpm / clip_bpm, mode, play.tm_j)
+        motion = None
+        if self.motion_of is not None:
+            try:
+                motion = self.motion_of(cid)
+            except Exception:
+                motion = None
+        phi = _tm.phase_beats(motion)
+        if play.tm_j is not None and j != play.tm_j:                        # the fold changed: keep the picture where it is
+            ratio = 2.0 ** (j - play.tm_j)
+            play.pos = (play.pos + phi * 2.0 ** play.tm_j) * ratio - phi * 2.0 ** j
+        play.tm_j = j
+        return 2.0 ** j, phi * 2.0 ** j, min(1.0, 2.0 ** j)
+
     def _advance(self, play, slot, dt, dbeat, jumped, sig):
         vals = slot.bank.values(dt, dict(sig, clip_pos=play.position))
         free = slot.sync == "free"
         mode = play_mode(slot)
-        length = self._loop_len(slot)
+        tmc = self._tempo_match(play, slot)
+        length = self._loop_len(slot) * (tmc[0] if tmc else 1.0)
         mstep = dbeat if play.fresh is None else play.fresh                 # motion runs on beats in every sync mode
         if play.fresh is not None:                                          # the launch frame: time since the line
             step, play.fresh = (0.0 if free else play.fresh), None
@@ -1045,6 +1087,8 @@ class Transport:
         if jumped and not free and mode not in ONCE:
             play.pos = self.beat                                            # a resync: back in phase with the clock
         play.pos += step * vals["speed"] * play.sign
+        if tmc and abs(vals["speed"] - 1.0) < 1e-6 and step > 0.0:         # a peak must meet a music beat: walk back to the grid
+            play.pos += _tm.relock(play.pos - self.beat, tmc[2], step)
         play.speed = vals["speed"]
         self._advance_motion(play, slot, dt, mstep, jumped, sig)
         fired = {}                                                          # each trigger is read once a frame, so
@@ -1075,6 +1119,8 @@ class Transport:
         pos = play.pos
         if mode in ONCE and pos == 0.0 and play.sign * vals["speed"] < 0.0:
             pos = -0.0 if length <= 0.0 else -1e-12 * length                # a backward once clip starts on its last frame
+        if tmc:
+            pos += tmc[1]
         play.position = _in_window(_map_position(pos, length, slot.direction, vals["scrub"], mode, play.rand_off), slot)
         return vals
 

@@ -37,7 +37,7 @@ RANGES = ("full", "limited")
 MAX_NAME, MAX_TAGS, MAX_TAG_LEN, MAX_PALETTE, MAX_CUES, MAX_MAPS, MAX_STR = 128, 32, 24, 8, 64, 32, 512
 FIELDS = ("format", "version", "id", "video", "width", "height", "fps", "frames", "beats", "bpm", "duration_s",
           "downbeat_frame", "loop_closure", "seam", "alpha", "alpha_premultiplied", "color", "codec", "video_sha256",
-          "video_bytes", "tags", "palette", "cue_points", "control_maps", "thumbnail", "provenance")
+          "video_bytes", "tags", "palette", "cue_points", "control_maps", "motion", "thumbnail", "provenance")
 # Optional fields added after v1 shipped (FORMAT.md "Long clips"). They are not in FIELDS: an old reader keeps them as
 # unknown keys, a new reader cleans them here and drops a bad value instead of refusing the clip.
 OPTIONAL_FIELDS = ("kind", "playback")
@@ -197,6 +197,48 @@ def set_origin(data: dict, origin: str, credit: Optional[str] = None) -> dict:
     return validate(out)
 
 
+MOTION_SOURCES = ("estimated", "supplied", "default", "measured")
+MAX_PEAKS = 64
+
+
+def _motion(v: Any, frames: int) -> Optional[dict]:
+    """The additive `motion` field (loopkit.tempo.motion_block): what was read from the picture. None when absent.
+    Bad values are a ValueError (a hand-edited file should say what is wrong rather than be half read)."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"motion: must be an object or null, got {type(v).__name__}")
+    src = v.get("source")
+    if src not in MOTION_SOURCES:
+        raise ValueError(f"motion.source: must be one of {MOTION_SOURCES}, got {src!r}")
+    out: dict = {"source": src}
+    m = v.get("method")
+    if m is not None:
+        if not (isinstance(m, str) and _METRIC.fullmatch(m.replace("-", "_"))):
+            raise ValueError(f"motion.method: must be a short name, got {m!r}")
+        out["method"] = m
+    for k in ("bpm", "raw_bpm", "beats"):
+        x = v.get(k)
+        if x is not None and not (_num(x) and 0 < x <= MAX_BEATS):
+            raise ValueError(f"motion.{k}: must be a positive number or null, got {x!r}")
+        out[k] = x
+    for k in ("confidence", "phase_strength"):
+        x = v.get(k, 0.0)
+        if not (_num(x) and 0.0 <= x <= 1.0):
+            raise ValueError(f"motion.{k}: must be from 0 to 1, got {x!r}")
+        out[k] = x
+    x = v.get("phase_offset_beats", 0.0)
+    if not (_num(x) and 0.0 <= x < 1.0):
+        raise ValueError(f"motion.phase_offset_beats: must be from 0 up to 1, got {x!r}")
+    out["phase_offset_beats"] = x
+    pk = v.get("peak_frames", [])
+    if not (isinstance(pk, list) and len(pk) <= MAX_PEAKS and all(
+            isinstance(f, int) and not isinstance(f, bool) and 0 <= f < frames for f in pk)):
+        raise ValueError(f"motion.peak_frames: must be up to {MAX_PEAKS} frame numbers inside the clip")
+    out["peak_frames"] = list(pk)
+    return out
+
+
 def _prov(v: Any) -> dict:
     v = v if isinstance(v, dict) else {}
     out: dict = {k: (v[k] if isinstance(v.get(k), str) and len(v[k]) <= MAX_STR else None) for k in _PROV_STR}
@@ -314,7 +356,7 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
                 loop_closure: str = "exact", alpha: str = "none", alpha_premultiplied: bool = False,
                 seam: Optional[dict] = None, downbeat_frame: int = 0, color: Optional[dict] = None,
                 video_sha256: Optional[str] = None, video_bytes: Optional[int] = None, tags: Optional[list] = None,
-                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None,
+                palette: Optional[list] = None, cue_points: Optional[list] = None, control_maps: Optional[dict] = None, motion: Optional[dict] = None,
                 provenance: Optional[dict] = None, thumbnail: Optional[str] = None,
                 id: Optional[str] = None, kind: Optional[str] = None, playback: Optional[dict] = None) -> dict:
     """Build a sidecar dict with defaults filled in (fresh UUID4 id, created = now) and return it validated.
@@ -329,6 +371,8 @@ def new_sidecar(*, video: str, width: int, height: int, fps: Any, frames: int, b
            "video_sha256": video_sha256, "video_bytes": video_bytes, "tags": tags or [],
            "palette": palette or [], "cue_points": cue_points or [], "control_maps": control_maps or {},
            "thumbnail": thumbnail, "provenance": prov}
+    if motion:
+        raw["motion"] = motion
     if kind is not None:
         raw["kind"] = kind
     if playback is not None or kind == "long":
@@ -390,6 +434,9 @@ def _validate(raw: Any) -> dict:
     out["palette"] = _palette(raw.get("palette"))
     out["cue_points"] = _cues(raw.get("cue_points"), out["beats"])
     out["control_maps"] = _maps(raw.get("control_maps"))
+    motion = _motion(raw.get("motion"), out["frames"])
+    if motion is not None:
+        out["motion"] = motion
     th = raw.get("thumbnail")
     out["thumbnail"] = None if th is None else clean_name(th, "thumbnail")
     out["provenance"] = _prov(raw.get("provenance"))

@@ -44,6 +44,7 @@ from . import encode as _enc
 from . import ingest_loops as il
 from . import ingest_media as im
 from . import library, seam, sidecar, stills
+from . import tempo as _tempo
 from .encode import LoopWriter
 
 CLOSURES = ("auto", "exact", "crossfade", "pingpong")
@@ -51,6 +52,7 @@ WHOLE = ("auto", "never")      # loop import: keep a source whose ends already m
 WHOLE_MAX_BEATS = 64           # longer natural loops are not beat loops (whole-clip VRAM): import them with --full
 PROGRAM = "loopkit.ingest"
 KMEANS_SEED = 0
+DEFAULT_BPM = 120.0                    # the tempo kept when none is given and the picture's own reading is too weak
 
 
 class IngestedClip(NamedTuple):
@@ -171,14 +173,14 @@ def whole_loop(analysis, fps, bpm: float):
 
 # ---------------------------------------------------------------- ingest
 
-def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, beat_lengths: Sequence[int] = (4, 8, 16),
+def ingest(source, library_root, name: Optional[str] = None, bpm: Optional[float] = 120, beat_lengths: Sequence[int] = (4, 8, 16),
            closure: str = "auto", overlap_beats: float = 1, codec: str = "auto", max_clips: int = 3,
            tags: Sequence[str] = (), ffmpeg: Optional[str] = None, frame_rounding: str = "auto",
            start_s: Optional[float] = None, search_s: float = 0.0, program: str = PROGRAM,
            extra_provenance: Optional[dict] = None, detail_note: str = "",
            max_side: int = stills.DEFAULT_MAX_SIDE, cutout=False, matting=None,
            cutout_points=None, origin: Optional[str] = None, credit: Optional[str] = None,
-           whole: str = "auto") -> List[IngestedClip]:
+           read_motion: bool = False, whole: str = "auto") -> List[IngestedClip]:
     """Write up to `max_clips` loop clips from `source` into the library and return them. See the module docstring.
 
     frame_rounding "auto" (the default) uses whole-frame beat lengths when one fits; when none does (29.97, 59.94
@@ -186,6 +188,13 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
     is at most 1 % of the loop (il.NEAREST_TOLERANCE; the tempo is then off by at most about 1 %). "exact" never
     rounds. "nearest" accepts any tempo (window = round-half-up of beats * 60 * fps / bpm frames). start_s
     pins the window start (or, with search_s, the search range) instead of searching the whole clip.
+
+    bpm=None asks for the tempo to be read from the picture (loopkit.tempo: periodicity of frame-difference energy;
+    the clip has no audio). A reading with confidence of tempo.TRUST (0.4) or more is used for the windows; a weaker
+    one keeps DEFAULT_BPM. A number the caller gives always wins, and so does the beats list. Either way the sidecar
+    gets the additive `motion` block (FORMAT.md, "Motion tempo"): the reading, its confidence and the frames where the
+    motion peaks, which Stage uses to lock the clip's beat to the music. With a bpm given as a number nothing is read
+    unless `read_motion` is true (the CLI and the importer set it); a plain call writes no `motion`.
 
     A still image is routed to ingest_image (one clip; beats is the first of beat_lengths, max_side applies).
     `cutout` (True or "force") removes the background of a still image (see apply_cutout); it is refused for a
@@ -203,7 +212,8 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
         raise ValueError(f"frame_rounding must be one of {il.ROUNDINGS}, got {frame_rounding!r}")
     if closure not in CLOSURES:
         raise ValueError(f"closure must be one of {CLOSURES}, got {closure!r}")
-    bpm, overlap_beats, start_s, search_s = check_args(bpm, overlap_beats, start_s, search_s)
+    auto_tempo = bpm is None
+    bpm, overlap_beats, start_s, search_s = check_args(DEFAULT_BPM if auto_tempo else bpm, overlap_beats, start_s, search_s)
     finfo = _enc.find_ffmpeg([ffmpeg] if ffmpeg else None)
     if not finfo.path:
         raise RuntimeError("no working ffmpeg found")
@@ -238,6 +248,16 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
         n = a0 + len(analysis)
     else:
         n = info.frames
+    est, tempo_source = None, "supplied"
+    gray = None
+    if (auto_tempo or read_motion) and len(analysis) >= _tempo.MIN_FRAMES:
+        gray = _tempo.gray_small(analysis)
+        est = _tempo.analyze(gray, float(info.fps), circular=False)
+    if auto_tempo:
+        if start_s is None and est and est["bpm"] and est["confidence"] >= _tempo.TRUST:
+            bpm, tempo_source = round(float(est["bpm"]), 2), "estimated"
+        else:
+            tempo_source = "default"
     natural = whole_loop(analysis, info.fps, bpm) if (whole == "auto" and start_s is None and count is None
                                                        and closure in ("auto", "exact")) else None
     if natural is not None:
@@ -282,7 +302,8 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
             made.append(_ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base,
                                     library_root, all_tags, src_hash, analysis, reserved, frame_rounding, start_s,
                                     search_s, program, extra_provenance, detail_note, a0, alpha, who,
-                                    natural[1] if natural else None))
+                                    motion=None if gray is None else (tempo_source, est, gray),
+                                    natural=natural[1] if natural else None))
     except BaseException:
         for d in reserved:
             shutil.rmtree(d, ignore_errors=True)
@@ -292,7 +313,7 @@ def ingest(source, library_root, name: Optional[str] = None, bpm: float = 120, b
 
 def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beats, bpm, base, library_root, tags,
                 src_hash, analysis, reserved, frame_rounding="exact", start_s=None, search_s=0.0, program=PROGRAM,
-                extra=None, note="", a0=0, alpha=False, who=None, natural=None) -> IngestedClip:
+                extra=None, note="", a0=0, alpha=False, who=None, motion=None, natural=None) -> IngestedClip:
     use = c.closure if closure == "auto" else closure
     L = c.frames
     ov_wish, ov = ov, il.clamp_overlap(ov, L)
@@ -388,9 +409,17 @@ def _ingest_one(c, source, ff, info, n, w2, h2, codec, closure, ov, overlap_beat
             **(who or {})}
     if extra:
         prov["extra"] = extra
+    block = None
+    if motion is not None:                    # what the picture's own motion says, beside the tempo that was used
+        src_kind, est0, gray = motion
+        lo = c.start - a0
+        clip_bpm = c.beats * 60.0 * float(info.fps) / L
+        peaks, off, strength = _tempo.phase_of(gray[lo:lo + L], float(info.fps), clip_bpm, circular=recorded != "none")
+        block = _tempo.motion_block(dict(est0 or {}, beats=c.beats, phase_frames=peaks, phase_offset_beats=off,
+                                         phase_strength=strength), source=src_kind)
     data = sidecar.new_sidecar(
         video=paths.video_name, width=w2, height=h2, fps=info.fps, frames=L, beats=c.beats, codec=codec,
-        loop_closure=recorded, seam=after, alpha="channel" if alpha else "none", alpha_premultiplied=False,
+        loop_closure=recorded, seam=after, alpha="channel" if alpha else "none", alpha_premultiplied=False, motion=block,
         video_sha256=sha, video_bytes=nbytes, tags=list(tags), palette=palette,
         thumbnail=paths.thumbnail_name, provenance=prov,
         playback=None if natural is None else {"mode": "loop", "protect": True, "natural_loop": natural})
@@ -669,15 +698,17 @@ def error_line(e: BaseException) -> str:
     return f"error: {text}" if isinstance(e, known) else f"error: {type(e).__name__}: {text}"
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m loopkit.ingest",
                                  description="Turn a video file into seamless loop clips in a loop library.")
     ap.add_argument("source")
     ap.add_argument("--library", default="library")
     ap.add_argument("--name")
-    ap.add_argument("--bpm", type=float, default=120.0,
-                    help="tempo of the loops; when no beat length is a whole number of frames (29.97 fps video) the "
-                         "nearest frame count is used if it is within 1 %% of the exact length")
+    ap.add_argument("--bpm", type=float, default=None,
+                    help="tempo of the loops. Left out, it is estimated from the picture's own motion (the clip has no "
+                         "audio); a weak reading keeps 120. A number you give always wins. When no beat length is a "
+                         "whole number of frames (29.97 fps video) the nearest frame count is used if it is within 1 %% "
+                         "of the exact length")
     ap.add_argument("--beats", type=parse_beats, default=(4, 8, 16), help="comma-separated beat lengths")
     ap.add_argument("--closure", choices=CLOSURES, default="auto")
     ap.add_argument("--overlap-beats", type=float, default=1.0)
@@ -710,10 +741,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--whole", choices=WHOLE, default="auto",
                     help="loop import: auto keeps a source whose ends already meet as one whole-length loop instead "
                          "of cutting it into short loops; never always cuts")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    a = build_parser().parse_args(argv)
     if a.full:
         try:
-            c = ingest_full(a.source, a.library, name=a.name, bpm=a.bpm, codec=a.codec, tags=a.tag,
+            c = ingest_full(a.source, a.library, name=a.name, bpm=DEFAULT_BPM if a.bpm is None else a.bpm, codec=a.codec, tags=a.tag,
                             max_seconds=a.max_seconds, then=a.then, seam_fix=a.seam, origin=a.origin, credit=a.credit)
         except Exception as e:
             print(error_line(e), file=sys.stderr)
@@ -725,7 +760,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
               f"wrap={nat.get('wrap')} closure={d['loop_closure']}")
         return 0
     try:
-        clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, beat_lengths=a.beats, closure=a.closure,
+        clips = ingest(a.source, a.library, name=a.name, bpm=a.bpm, read_motion=True, beat_lengths=a.beats, closure=a.closure,
                        overlap_beats=a.overlap_beats, codec=a.codec, max_clips=a.max_clips, tags=a.tag,
                        max_side=a.max_side, cutout=parse_cutout(a.cutout) or bool(a.cutout_at),
                        cutout_points=[_parse_point(t) for t in a.cutout_at] or None, origin=a.origin,
