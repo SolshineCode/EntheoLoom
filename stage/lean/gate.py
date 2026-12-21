@@ -227,7 +227,7 @@ class CapabilityGate:
             put("microphone", ON, LIVE_OK)
             put("recording", ON, LIVE_OK)
             put("extra_outputs", ON, LIVE_OK)
-            put("flash_limit", ON, LIVE_OK, "Output flash limiter preserved untouched")
+            put("flash_limit", ON, LIVE_OK, "Output flash limiter left untouched (the performer's opt-in switch; Lean never turns it on)")
             return out
 
         w, h = p.output_size or (854, 480)
@@ -273,7 +273,7 @@ class CapabilityGate:
         put("extra_outputs", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,
             "" if pol["extra_outputs"] else "Extra projector windows disabled in Lean Mode (single HDMI output)")
         # Safety invariant: always preserved untouched
-        put("flash_limit", ON, LIVE_OK, "Output flash limiter preserved untouched")
+        put("flash_limit", ON, LIVE_OK, "Output flash limiter left untouched (the performer's opt-in switch; Lean never turns it on)")
         return out
 
     # ------------------------------------------------------------------ per-item classifiers

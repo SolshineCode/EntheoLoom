@@ -1,7 +1,7 @@
 """Offline bake runner: renders a BakeRecipe through Stage's existing Compositor and loopkit's LoopWriter.
 
 Does not invent a second renderer: the default render path instantiates `stage.render.Compositor` on a standalone
-OpenGL context (no window opened, output flash limiter enabled, preview disabled), warms up any required clips and
+OpenGL context (no window opened, preview disabled, output flash limiter off unless the caller opts in), warms up any required clips and
 3D models, steps the recipe's plans frame by frame into an offscreen RGBA8 target, and pipes the top-down frames into
 `loopkit.encode.LoopWriter` (preferring Hap for cheap decode on Lean targets, falling back to H.264 intra).
 
@@ -87,13 +87,19 @@ def render_via_compositor(
 class StageCompositorRenderer:
     """Offline standalone OpenGL renderer backed by Stage's own `stage.render.Compositor`.
 
-    Opens no window, no microphone, no webcam, and leaves the compositor's output flash limiter enabled.
+    Opens no window, no microphone, no webcam. The output flash limiter is opt-in, as in a live show: it is off
+    unless `flash_limit=True` is passed (the bake CLI's `--flash-limit`). A bake never forces it on.
     """
 
-    def __init__(self, library_root, *, warmup_timeout_s: float = 15.0):
+    def __init__(self, library_root, *, warmup_timeout_s: float = 15.0, flash_limit: bool = False):
+        self.flash_limit = bool(flash_limit)
         self.library_root = Path(library_root)
         self.models_dir = self.library_root / "models"
         self.warmup_timeout_s = float(warmup_timeout_s)
+
+    def compositor_kwargs(self) -> dict:
+        """Keyword arguments for the offline Compositor (no preview; the limiter follows the opt-in setting)."""
+        return dict(models_dir=self.models_dir, preview_rate=None, flash_limit=self.flash_limit)
 
     def _library_clip_index(self) -> Tuple[Dict[str, str], Dict[str, dict]]:
         paths: Dict[str, str] = {}
@@ -126,9 +132,7 @@ class StageCompositorRenderer:
             cache,
             size,
             resolve_path=lambda cid: clip_paths.get(cid),
-            models_dir=self.models_dir,
-            preview_rate=None,
-            flash_limit=True,
+            **self.compositor_kwargs(),
         )
         try:
             # Warm up required clips/skins so frame 0 renders with loaded textures
@@ -184,10 +188,12 @@ def bake_one(
     popen: Callable = subprocess.Popen,
     thumb_source: Optional[Path] = None,
     on_frame: Optional[Callable[[int, int], None]] = None,
+    flash_limit: bool = False,
 ) -> BakeResult:
     """Bake a single `BakeRecipe` into `library_root` and write its sidecar, thumbnail, and credits sidecar.
 
     Cleans up its reserved clip folder on any failure so partial outputs are never left behind.
+    `flash_limit` is the opt-in output flash limiter for the default GL renderer (off unless asked; never forced).
     """
     t0 = time.monotonic()
     lib_root = Path(library_root)
@@ -197,7 +203,7 @@ def bake_one(
     frames = rec.frames()
     want_alpha = codec == "hap_alpha"
 
-    renderer = frame_renderer if frame_renderer is not None else StageCompositorRenderer(lib_root)
+    renderer = frame_renderer if frame_renderer is not None else StageCompositorRenderer(lib_root, flash_limit=flash_limit)
     slug = _lk_lib.unique_slug(lib_root, rec.slug_base())
     paths = _lk_lib.clip_paths(lib_root, slug, _lk_enc.codec_ext(codec))
     try:

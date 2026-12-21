@@ -750,7 +750,8 @@ COMMANDS = {
                     "  entheoloom bake morph SRC_A SRC_B [--mode roundtrip|ab]\n"
                     "  entheoloom bake chapter SHOW.json [--chapter NAME]\n"
                     "  entheoloom bake decimate IN.glb OUT.glb [--max-triangles 50000] [--max-texture 1024]\n"
-                    "  entheoloom bake status"),
+                    "  entheoloom bake status\n"
+                    "  add --flash-limit to any bake to turn the output flash limiter on (off unless asked; never forced)"),
     "lean-pack": Command("Make loops", "entheoloom lean-pack --out DIR [options]",
                          "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
                          cmd_lean_pack,
