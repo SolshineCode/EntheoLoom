@@ -467,3 +467,24 @@ def test_the_command_renders_muxes_and_measures_with_fakes(tmp_path, monkeypatch
     assert side["bpm"] == 120 and side["downbeat"] == 0.5 and side["flash_limit"] is False
     assert side["slots"][0] == [0, True] and side["slots"][-1][1] is True
     assert measured == [(120.0, 0.5, 20.0)]
+
+
+def test_lookahead_schedule_reaches_the_reactor_unless_switched_off(tmp_path):
+    import numpy as np
+    from stage import offline as off
+    from stage.offline_audio import BeatGrid, MusicVideo
+    from stage import library as _lib  # noqa: F401
+    o = off.parse_args(["--offline", "--clips", "a", "--out", "o.mp4", "--audio", "x.wav", "--lookahead", "off"])
+    assert o.lookahead == "off" and off.parse_args(["--offline", "--clips", "a", "--out", "o.mp4"]).lookahead is None
+    x = np.zeros(48000 * 2, np.float32)
+    for k in range(4):                                         # a click-ish kick every half second
+        t = np.arange(4800) / 48000.0
+        x[int(k * 0.5 * 48000):][:4800] += 0.8 * np.sin(2 * np.pi * 55 * t) * np.exp(-t * 30)
+    from stage.clock import Clock  # noqa: F401
+    clock = off.FixedStepClock(60)
+    for la, want in (("auto", True), ("off", False)):
+        mv = MusicVideo(tmp_path / "lib", tmp_path / f"st_{la}", clock, x, 48000, BeatGrid(120.0, 0.0), lookahead=la)
+        try:
+            assert (mv.engine.reactor._sched is not None) is want
+        finally:
+            mv.close()
