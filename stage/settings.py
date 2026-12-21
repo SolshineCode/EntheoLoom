@@ -73,6 +73,13 @@ def _tempo_match(v):
     return parse_mode(v)
 
 
+def _reactivity(v):
+    if v is None:
+        return None
+    from .reactivity import parse_level
+    return parse_level(v)
+
+
 def _audio(v):
     if v is None:
         return None
@@ -140,7 +147,7 @@ def _switch(name):
     return check
 
 
-CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match,
+CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
              outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
 
 

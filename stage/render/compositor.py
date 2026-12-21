@@ -95,7 +95,8 @@ NEUTRAL = {                         # effect -> values -> True when the effect r
     "glow": lambda v: v["amount"] <= 0.0, "hue": lambda v: v["amount"] % 1.0 == 0.0 and v["saturation"] == 1.0,
     "levels": lambda v: v["brightness"] == 1.0 and v["contrast"] == 1.0 and v["gamma"] == 1.0,
     "kaleidoscope": lambda v: v["mix"] <= 0.0, "displace": lambda v: v["amount"] <= 0.0,
-    "zoom": lambda v: v["amount"] == 0.0, "trails": lambda v: v["amount"] <= 0.0,
+    "zoom": lambda v: v["amount"] == 0.0, "camera": lambda v: v["amount"] == 0.0 and v["rotate"] == 0.0 and v["x"] == 0.0 and v["y"] == 0.0,
+    "trails": lambda v: v["amount"] <= 0.0,
     "rgb_split": lambda v: v["amount"] <= 0.0, "edges": lambda v: v["amount"] <= 0.0,
     "pixelate": lambda v: v["size"] <= 1.0, "strobe": lambda v: v["amount"] <= 0.0 or v["on"] > 0.5,
     "invert": lambda v: v["amount"] <= 0.0, "tint": lambda v: v["amount"] <= 0.0,
@@ -357,8 +358,8 @@ class Compositor:
     def __init__(self, ctx, cache, size=(1280, 720), resolve_path=None, flash_limit=True, soft_highlights=True,
                  highlight_knee=HIGHLIGHT_KNEE, dither=True, linear_light=False, frame_blend=True,
                  filter_minified=True, preview_rate=PREVIEW_RATE, resolve_depth=None, models_dir=None, lean=None):
-        """flash_limit: the output flash limiter on the screen output. Leave it on; tests of other behaviour that
-        render unrelated pictures back to back construct the compositor with it off.
+        """flash_limit: the output flash limiter on the screen output. The product never forces it: callers pass the
+        performer's opt-in setting (off unless switched on). The default here is only for tests and benchmarks.
         soft_highlights: a hue-preserving shoulder above highlight_knee (0.5..0.95) instead of a hard clip at 1.
         dither: 1 LSB animated triangular noise before the 8-bit output (no banding in dark gradients).
         linear_light: mix (fades, transitions, layer blends, glow blur) in linear light instead of the encoded

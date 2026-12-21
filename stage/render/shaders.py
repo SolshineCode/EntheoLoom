@@ -295,6 +295,13 @@ vec4 effect(vec4 c, vec2 t) {
     vec2 ctr = vec2(u_x * aspect, u_y);
     return tex0s(from_q(ctr + (to_q(t) - ctr) / exp2(u_amount)));
 }""",
+    "camera": """
+uniform float u_amount, u_rotate, u_x, u_y;
+vec4 effect(vec4 c, vec2 t) {
+    if (u_amount == 0.0 && u_rotate == 0.0 && u_x == 0.0 && u_y == 0.0) return c;
+    vec2 q = rot(-u_rotate * TAU) * (to_q(t) - vec2(u_x * aspect, u_y)) / exp2(u_amount);
+    return SRC(mirror_uv(from_q(q)));
+}""",
     "trails": """
 uniform float u_amount, u_zoom, u_rotate, u_hue_drift;
 vec4 effect(vec4 c, vec2 t) {

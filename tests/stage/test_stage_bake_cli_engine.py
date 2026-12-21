@@ -207,3 +207,23 @@ def test_bake_cli_chapter_merges_defaults_and_overrides_for_themed_and_stage_sho
         "chapter", str(stage_show), "--library", str(lib), "--licence", "CC0-1.0", "--enqueue-only", "--json",
     ]) == 0
     assert json.loads(capsys.readouterr().out)["pending"] == 2
+
+
+@pytest.mark.parametrize("extra,expected", [([], [False]), (["--flash-limit"], [True])])
+def test_bake_cli_flash_limit_is_opt_in_and_off_by_default(tmp_path, monkeypatch, extra, expected):
+    lib = tmp_path / "library"
+    (lib / "models").mkdir(parents=True)
+    pos, tris, uvs = _make_grid_mesh(4, 4)
+    (lib / "models" / "temple.glb").write_bytes(_build_glb(pos, tris, uvs=uvs))
+    seen = []
+
+    def fake_bake_one(rec, lib_root, **kw):
+        seen.append(bool(kw.get("flash_limit", False)))
+        return runner.bake_one(rec, lib_root, frame_renderer=_fake_frame_renderer, ffmpeg="fake-ffmpeg",
+                               has_hap=True, popen=_fake_popen_factory(2048))
+
+    monkeypatch.setattr(bake_cli, "_default_bake_fn", lambda: fake_bake_one)
+    rc = bake_cli.main(["model", "temple", "--beats", "1", "--fps", "6", "--size", "64x36",
+                        "--library", str(lib), "--json", *extra])
+    assert rc == 0
+    assert seen == expected

@@ -244,7 +244,7 @@ No edits were made to `stage/engine.py`, `stage/settings.py`, `stage/render/*`, 
 
 4. **Offline Bake Runner & Restart-Safe Queue (`stage/bake/runner.py`, `stage/bake/queue.py`)**
    - `StageCompositorRenderer` drives Stage's existing `stage.render.Compositor` on a standalone OpenGL context (no
-     window, preview off, `flash_limit=True` kept intact) and encodes via `loopkit.encode.LoopWriter` (no second
+     window, preview off, flash limiter opt-in via `--flash-limit`, off by default) and encodes via `loopkit.encode.LoopWriter` (no second
      renderer invented).
    - `BakeQueue` persists per-item progress atomically to `<library>/.stage/bake_queue.json`, resets interrupted
      `"running"` items on restart, skips finished items via both queue state and library sidecar `recipe_key` lookup,

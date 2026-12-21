@@ -93,6 +93,16 @@ def parse_args(argv=None):
                          "which starts off): auto folds each clip's tempo by powers of two into 0.7-1.4x and puts its "
                          "motion peaks on the beat; half-double folds at most one octave. Acts once the tempo is known "
                          "(tap, ctl bpm, MIDI, Link, or a steady audio tempo in auto)")
+    ap.add_argument("--reactive", choices=("off", "rich"), default=None,
+                    help="rich: install the multi-band, section-aware reactive effect chain on the composition (kick: scale punch "
+                         "and warp; snare: RGB split, zoom blur, zoom-out; hats: edge glow; mids and spectral centroid: hue and "
+                         "saturation; loudness and onset density: trails, tunnel zoom, kaleidoscope; a slow-in on every beat and a "
+                         "roll every bar from the beat clock; restrained in a breakdown, bigger on a drop). Default: off")
+    ap.add_argument("--reactivity", type=float, default=None, metavar="0..2",
+                    help="how strongly the reactive chain moves, 0 (still) to 2 (double), default 1.0 or the saved setting; also "
+                         "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. The chain is uncapped by default; "
+                         "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
+                         "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
     ap.add_argument("--flash-limit-auto", choices=("on", "off"), default=None,
                     help="also limit flashes while an automatic performer plays (Full show, co-pilot, assistant or agent, "
                          "flying a model by hand) for this run (default: the saved setting, which starts off)")
@@ -1071,6 +1081,14 @@ def run(args, backend):
         if getattr(args, "tempo_match", None):                      # this run only; the setting file is not changed
             from .tempomatch import parse_mode
             engine.tempo_match = parse_mode(args.tempo_match)
+        if getattr(args, "reactivity", None) is not None:           # this run only; the setting file is not changed
+            from .reactivity import parse_level
+            engine.reactivity = parse_level(args.reactivity)
+            engine.reactor.set_level(engine.reactivity)
+        if getattr(args, "reactive", None) == "rich":
+            from .reactivity import preset as _rx_preset
+            for _c in _rx_preset("rich"):
+                engine.submit(_c, source="startup")
         args.flash_limit_start = bool(getattr(engine, "flash_limit", False))
         pipeline = backend.make_pipeline(window, args, resolve_path)
         stack.append(("renderer", pipeline.release, False))

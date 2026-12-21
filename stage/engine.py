@@ -30,6 +30,7 @@ from .looks_engine import LOOK_CMDS, LooksMixin
 from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
 from . import tempomatch as _tmatch
+from . import reactivity as _rx
 from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
@@ -233,6 +234,10 @@ class Engine(TimelineMixin, LooksMixin):
         self.flash_limit = self.settings.get("flash_limit") is True
         # tempo match (stage.tempomatch): off unless switched on. Only acts once the music's tempo is known.
         self.tempo_match = _tmatch.parse_mode(self.settings.get("tempo_match"))
+        # reactivity (stage.reactivity): 0..2, default 1. The Reactor turns the frame's sound and beat into the rx.* signals
+        # that the reactive preset's drivers read; it never touches the flash limiter.
+        self.reactivity = _rx.parse_level(self.settings.get("reactivity"))
+        self.reactor = _rx.Reactor(self.reactivity)
         self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
         self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
         self.vision = None                         # stage.visionjobs.VisionJobs, made on first use (opt-in vision events)
@@ -1005,6 +1010,10 @@ class Engine(TimelineMixin, LooksMixin):
                 sig.update(_ROOM_ZERO)
                 self._err(0, "senses", ex)
             sig.update(st.signals())
+            try:
+                sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
+            except Exception as ex:
+                self._err(0, "reactivity", ex)
             self._last_signals = sig
             self._clock_state = st
             self._guard("tempo_match", self._tempo_match_frame, st, sig)
@@ -2410,7 +2419,7 @@ class Engine(TimelineMixin, LooksMixin):
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match", "reactivity")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -2436,12 +2445,17 @@ class Engine(TimelineMixin, LooksMixin):
             clean["lean"] = c["lean"]
         if "tempo_match" in c:
             clean["tempo_match"] = _tmatch.parse_mode(c["tempo_match"])
+        if "reactivity" in c:
+            clean["reactivity"] = _rx.parse_level(c["reactivity"])
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
         if "tempo_match" in clean:
             self.tempo_match = clean["tempo_match"]
             self._audio_tempo = None
+        if "reactivity" in clean:
+            self.reactivity = clean["reactivity"]
+            self.reactor.set_level(self.reactivity)
         if "flash_limit_auto" in clean:
             self.flash_limit_auto = clean["flash_limit_auto"]
         if "senses" in clean:
@@ -3001,6 +3015,7 @@ class Engine(TimelineMixin, LooksMixin):
             flash_limit=self.flash_limit_state(),
             tempo_match=self.tempo_state(),
             vision=self.vision_state(),
+            reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,

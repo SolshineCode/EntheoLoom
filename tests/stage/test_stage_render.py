@@ -453,11 +453,11 @@ STRONG = dict(glow=dict(amount=1.0, threshold=0.2, radius=0.8), hue=dict(amount=
               fly_into=dict(travel=1.0, spin=0.3, x=0.2, mix=1.0),
               fly_torus=dict(travel=1.0, drift=0.3, relief=0.5, turn_x=0.2, mix=1.0))
 # the effects added 2026-12-06 (their own tests are in test_stage_effects.py)
-NEUTRAL.update(blur=dict(radius=0.0), blur_dir=dict(amount=0.0), blur_radial=dict(amount=0.0), posterize=dict(mix=0.0),
+NEUTRAL.update(camera=dict(), blur=dict(radius=0.0), blur_dir=dict(amount=0.0), blur_radial=dict(amount=0.0), posterize=dict(mix=0.0),
                threshold=dict(mix=0.0), solarize=dict(mix=0.0), color=dict(), wave=dict(amp_x=0.0, amp_y=0.0),
                tile=dict(count_x=1, count_y=1), infinite_zoom=dict(amount=0.0), kaleido_polar=dict(mix=0.0),
                vignette=dict(amount=0.0), duotone=dict(mix=0.0), chroma_key=dict(mix=0.0), palette=dict(mix=0.0))
-STRONG.update(blur=dict(radius=0.8), blur_dir=dict(amount=1.0, angle=0.1), blur_radial=dict(amount=1.0, x=0.2),
+STRONG.update(camera=dict(amount=0.5, rotate=0.05, x=0.1), blur=dict(radius=0.8), blur_dir=dict(amount=1.0, angle=0.1), blur_radial=dict(amount=1.0, x=0.2),
               posterize=dict(levels=2), threshold=dict(level=0.4), solarize=dict(level=0.3),
               color=dict(hue=0.3, saturation=1.8, brightness=0.2, contrast=1.6), wave=dict(amp_x=1.0, amp_y=1.0, phase=0.3),
               tile=dict(count_x=3, count_y=2, mirror=1), infinite_zoom=dict(amount=0.9, zoom=0.15, rotate=0.5, x=0.2),

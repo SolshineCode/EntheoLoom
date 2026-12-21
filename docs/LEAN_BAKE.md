@@ -25,7 +25,7 @@ show/theme files into a portable folder with a manifest and SHA-256 checksums.
   `align_size((854, 480), "hap")` aligns down to `852x480`. `h264_intra` requires even dimensions and keeps `854x480`.
   Both the requested size and actual encoded size are recorded in the sidecar.
 - **Existing renderer and safety limits:** `stage/bake/runner.py` drives `stage.render.Compositor` on a standalone
-  OpenGL context (no window, no microphone, no webcam, preview disabled) with `flash_limit=True` left enabled, and
+  OpenGL context (no window, no microphone, no webcam, preview disabled) and the output flash limiter off unless `--flash-limit` is given (opt-in, never forced), and
   pipes frames into `loopkit.encode.LoopWriter`. No second renderer is introduced.
 
 ---
