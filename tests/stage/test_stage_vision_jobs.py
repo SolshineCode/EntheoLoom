@@ -58,7 +58,7 @@ def test_job_runs_in_the_background_with_status(tmp_path):
     g = Gate()
     jobs = vj.VisionJobs(tmp_path, annotate=g)
     jid = jobs.submit("c1", "local")
-    st = wait(lambda: next((j for j in jobs.jobs() if j["id"] == jid and j["state"] == "running"), None))
+    st = wait(lambda: next((j for j in jobs.jobs() if j["id"] == jid and j["state"] == "running" and j["step"] == "asking local"), None))
     assert st["step"] == "asking local" and st["backend"] == "local" and st["clip"] == "c1"
     g.go.set()
     done = wait(lambda: next((j for j in jobs.jobs() if j["id"] == jid and j["state"] == "done"), None))
