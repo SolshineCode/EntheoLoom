@@ -118,10 +118,14 @@ def parse_answer(raw, menu):
     return None
 
 
-def focus_cmds(layer, layers, hero, opacity):
-    """Opacity commands: the chosen layer full; the others at `opacity` for a hero clip, else full again."""
+def focus_cmds(layer, layers, hero, opacity, keep=()):
+    """Opacity commands: the chosen layer full; the others at `opacity` for a hero clip, else full again. Layers in
+    `keep` (a protected clip playing to its end) are left as they are."""
     return [dict(cmd="set", path=f"layer/{l}/opacity", value=1.0 if (l == layer or not hero) else float(opacity))
-            for l in range(layers)]
+            for l in range(layers) if l == layer or l not in keep]
+
+
+ONCE_PLAYS = ("once_clear", "once_hold", "once_next")      # (stage.transport.ONCE) a clip that plays to its end once
 
 
 # ------------------------------------------------------------------------------------------------ the pilot
@@ -164,13 +168,59 @@ class Pilot:
         self.ids = ids or {}
         self.constrained, self.descriptions = bool(constrained), dict(descriptions or {})
         self.scene, self.played, self.forced, self.skipped, self.misses = {}, [], [], 0, 0
+        self.pending = {}                # layer -> clip whose launch waits for a protected clip's end (the engine holds it)
         self._t0 = None                  # when run() began: each tick's `t` is seconds since then (the recording's time)
 
     def log(self, rec):
         self._log(json.dumps(rec, sort_keys=True))
 
     def todo(self):
-        return [c for c in self.required if c not in self.played]
+        waiting = set(self.pending.values())
+        return [c for c in self.required if c not in self.played and c not in waiting]
+
+    # ---- long clips: play to the end (LONG_CLIPS_DESIGN.md). The pilot is an automatic driver.
+    def _playing(self):
+        if self.live is None:
+            return {}
+        try:
+            return (self.live().get("transport") or {}).get("playing") or {}
+        except Exception:
+            return {}
+
+    def protected(self, playing=None):
+        """{layer: {play, left_s}} of the layers whose protected clip has not ended (Stage's /api/live)."""
+        out = {}
+        for k, v in (self._playing() if playing is None else playing).items():
+            if not isinstance(v, dict) or not v.get("protected"):
+                continue
+            left = v.get("left_s")
+            if isinstance(left, (int, float)) and left <= 0:
+                continue                                  # a once clip that has played to its end is free
+            try:
+                out[int(k)] = dict(play=v.get("play"), left_s=left)
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def blocked_layers(self, prot=None):
+        """Layers the pilot leaves out of its menus: a protected clip that plays once and has not ended. A natural
+        loop (play "loop") is not blocked: a launch on it is held by the engine for the loop's seam."""
+        prot = self.protected() if prot is None else prot
+        return {l for l, v in prot.items() if v.get("play") in ONCE_PLAYS}
+
+    def _reconcile(self, playing):
+        """A waiting launch that now plays counts as shown; one that was dropped (the layer is free and plays
+        something else) is forgotten."""
+        prot = self.protected(playing)
+        for layer, clip in list(self.pending.items()):
+            cell = (playing.get(str(layer)) or {}).get("cell") if isinstance(playing.get(str(layer)), dict) else None
+            if cell and int(cell[1]) == self.slot[clip][1]:
+                del self.pending[layer]
+                self.scene[layer] = clip
+                if clip in self.required and clip not in self.played:
+                    self.played.append(clip)
+            elif layer not in prot:
+                del self.pending[layer]
 
     def setup(self):
         """Put every clip into its cell (a library id for each); returns whether Stage accepted it."""
@@ -240,14 +290,24 @@ class Pilot:
         return rec
 
     def tick(self, number, ticks_left):
+        playing = self._playing()
+        if self.pending:
+            self._reconcile(playing)
+        prot = self.protected(playing)
+        blocked = self.blocked_layers(prot)
         todo = self.todo()
         forced = bool(todo) and (self.misses >= self.force_after or ticks_left <= len(todo))
         raws, err, held = [], "", None
+        waiting = set(self.pending.values())
+        free = lambda c: self.slot[c][0] not in blocked and c not in waiting        # noqa: E731
+        pool = [c for c in self._pool() if free(c)]
         if forced:
-            menu = build_menu(self._pool(), self.scene, [todo[0]], self.rng, allow_nothing=bool(self.scene))
-            pick = next(i for i, o in enumerate(menu, 1) if o.clip == todo[0])
+            must = next((c for c in todo if free(c)), todo[0])   # on a blocked layer only when nothing else is left
+            menu = build_menu(pool if must in pool else pool + [must], self.scene, [must], self.rng,
+                              allow_nothing=bool(self.scene))
+            pick = next(i for i, o in enumerate(menu, 1) if o.clip == must)
         else:
-            menu = build_menu(self._pool(), self.scene, todo, self.rng, allow_nothing=bool(self.scene))
+            menu = build_menu(pool, self.scene, [c for c in todo if free(c)], self.rng, allow_nothing=bool(self.scene))
             pick, raws, err, held = self._answer(menu)
         live = {}
         try:
@@ -267,10 +327,20 @@ class Pilot:
             if opt.kind == "play":
                 layer, column = self.slot[opt.clip]
                 hero = opt.clip in self.required
-                cmds = [dict(cmd="launch_cell", deck=0, layer=layer, column=column)] + \
-                    focus_cmds(layer, self.layers, hero, self.focus_opacity)
-                accepted = bool(self.post(cmds))
-                confirmed = accepted and self._confirmed(layer, column)
+                launch = [dict(cmd="launch_cell", deck=0, layer=layer, column=column)]
+                if layer in prot:                 # the engine holds it for the protected clip's end: no cut, no dimming
+                    accepted = bool(self.post(launch))
+                    confirmed = accepted and layer not in blocked and self._confirmed(layer, column)
+                    if accepted and not confirmed:
+                        rec["held"] = dict(layer=layer, left_s=prot[layer].get("left_s"))
+                        self.pending[layer] = opt.clip
+                        rec["confirmed"] = None
+                        self.log(rec)
+                        return rec
+                else:
+                    accepted = bool(self.post(launch + focus_cmds(layer, self.layers, hero, self.focus_opacity,
+                                                                  keep=set(prot))))
+                    confirmed = accepted and self._confirmed(layer, column)
                 if confirmed:
                     self.scene[layer] = opt.clip
                     if opt.clip in todo:
@@ -360,16 +430,20 @@ class StageClient:
     def __init__(self, base, token):
         self.base, self.token = base.rstrip("/"), token
 
-    def _call(self, method, path, body=None, timeout=30):
+    def _call(self, method, path, body=None, timeout=30, pilot=False):
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, method=method, headers={"X-Token": self.token})
+        if pilot:
+            req.add_header("X-Stage-Client", "demo-pilot")
         if data is not None:
             req.add_header("Content-Type", "application/json")
         with _DIRECT.open(req, timeout=timeout) as r:
             return json.loads(r.read())
 
     def post(self, cmds):
-        return bool(self._call("POST", "/api/cmd", cmds).get("ok"))
+        """Marked as the demo pilot's (`X-Stage-Client: demo-pilot`): an automatic driver, so a protected clip plays
+        to its end first. Not an AI agent's: it does not switch the flash limiter on."""
+        return bool(self._call("POST", "/api/cmd", cmds, pilot=True).get("ok"))
 
     def live(self):
         return self._call("GET", "/api/live", timeout=10)

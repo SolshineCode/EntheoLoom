@@ -206,6 +206,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.launch_unit = "bar"
         self.paused = False                              # tempo_pause / tempo_resume
         self.flash_limit = False                         # settings.flash_limit
+        self.flash_limit_auto = False                    # settings.flash_limit_auto
         # the senses (stage.senses): a made-up voice in the second half of every four bars; the room reads as "no camera"
         # until a camera source is put in a cell (or a test sets mock.room_on); lyrics show two made-up lines when on
         self.senses = dict(_senses.DEFAULTS)
@@ -321,9 +322,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.queue.append((self.ids, c))
 
     def _flash_limit_state(self):
-        """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
+        """As Engine.flash_limit_state: opt-in. In force with the switch on, or with the auto setting on while a pilot plays."""
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
-        return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+        auto = bool(self.flash_limit_auto)
+        return dict(on=bool(self.flash_limit or (auto and by)), setting=bool(self.flash_limit), auto=auto, by=by)
 
     def local_status(self):
         """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
@@ -638,7 +640,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
                 raise ValueError("settings: nothing to set")
-            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses")]
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses")]
             if bad:
                 raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
             if "senses" in c:
@@ -649,6 +651,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 raise ValueError("launch_unit must be one of " + ", ".join(UNITS))
             if "flash_limit" in c and not isinstance(c["flash_limit"], bool):
                 raise ValueError("flash_limit must be true or false")
+            if "flash_limit_auto" in c and not isinstance(c["flash_limit_auto"], bool):
+                raise ValueError("flash_limit_auto must be true or false")
             if "fallback_clip" in c:
                 clip = c["fallback_clip"]
                 if clip is not None and not any(r["id"] == clip for r in self.clips):
@@ -658,6 +662,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.launch_unit = c["launch_unit"]
             if "flash_limit" in c:                         # the output flash limiter switch (off by default, kept between runs)
                 self.flash_limit = c["flash_limit"]
+            if "flash_limit_auto" in c:                    # also limit while a pilot plays (off by default, kept)
+                self.flash_limit_auto = c["flash_limit_auto"]
             if "senses" in c:
                 self.senses = new_senses
         elif name == "surf":
@@ -950,7 +956,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
-            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
+            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, flash_limit_auto=self.flash_limit_auto, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),

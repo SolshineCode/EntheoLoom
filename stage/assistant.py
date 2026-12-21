@@ -107,8 +107,8 @@ COMMANDS = {
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
     "slot_clear": _e("edit", "empty a grid cell", "deck layer column"),
-    "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot"),
-    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot"),
+    "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot protect"),
+    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
     "layer_select": _e("edit", "set the layer's own selection (key) kind", "layer kind"),
     "layer_add": _e("edit", "add a layer on top (fx_layer true makes it an effect layer)", "", "fx_layer"),
     "layer_remove": _e("edit", "remove a layer and its clips", "layer"),
@@ -718,6 +718,7 @@ FIELD_CHECKS = {
     "rate": lambda v, cmd: (_ranged(_md.RATE_MIN, _md.RATE_MAX, "rate") if cmd == "slot_opts" else _ranged(-2, 2, "rate"))(v, cmd),
     "trigger": _choice(_md.TRIGGERS, "trigger style"), "op": _choice(("down", "up"), "op"),
     "ignore_column": _bool("ignore_column"), "fader_start": _bool("fader_start"), "on": _bool("on"),
+    "stable": _bool("stable"), "protect": lambda v, cmd: None if v is None else _bool("protect")(v, cmd),
     "autopilot": lambda v, cmd: None if v is None and cmd == "slot_opts" else _wrap(_md.clean_autopilot, "autopilot")(v, cmd),
     "spec": _wrap(_dr.validate, "spec"), "generator": _choice(lambda: _fx.GENERATORS, "generator"),
 }
@@ -1217,8 +1218,8 @@ def build_manual():
     add("cueing: cue_column or cue_cell arms the preview, go launches it. launch_cell launches at once on its unit.")
     add("CLIP OPTIONS (slot_opts): play " + "|".join(_md.PLAYS) + "; launch_unit|null (no unit on a launch: clip, "
         "column_set, global); transition|null; loop_in, loop_out 0..1 or in_beats, out_beats; rate 0.1..8; trigger "
-        "normal|toggle|gate; autopilot|null. layer_set: ignore_column, fader_start, autopilot {action "
-        + "|".join(_md.AUTOPILOT_ACTIONS) + ", after 1..256, unit loops|bars}.")
+        "normal|toggle|gate; autopilot|null; protect (play to end: your launches wait for it). layer_set: ignore_column, "
+        "fader_start, stable (base layer, same wait), autopilot {action " + "|".join(_md.AUTOPILOT_ACTIONS) + ", after 1..256, unit loops|bars}.")
     add("")
     add(f"## DRIVERS (a control can have up to {_pm.MAX_DRIVERS}; {{\"cmd\":\"driver_add\",\"path\":...,\"spec\":{{...}}}})")
     add("common fields: kind (" + ", ".join(_dr.KINDS) + "), mode (" + ", ".join(_dr.MODES) + "), amount, depth, lo, hi, curve (" + ", ".join(_dr.CURVES) +

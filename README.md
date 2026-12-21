@@ -187,7 +187,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
   and a health readout. An output **flash limiter** holds back flashing above three per second. It is
-  always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup (or start with `--flash-limit on`).
+  off by default and never switched on by itself, whoever is playing: switch it on in Setup (or start with `--flash-limit on`),
+  and optionally also for automatic performers only (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It
   can never touch master brightness, blackout, the flash limiter, show files, recording or mapping.
 - **AI agents over MCP**: Claude Code, Hermes, agy or your own client can see the show and cue into PREVIEW
@@ -488,8 +489,9 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 Read these before trusting it with a room full of people.
 
-- **Flashing.** This is an instrument for strobing, flashing visuals. The flash limiter is always in force while
-  Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup. When on, it
+- **Flashing.** This is an instrument for strobing, flashing visuals. The flash limiter is off by default, also while
+  the Full show, the co-pilot or an AI agent is playing: switch it on in Setup or with `--flash-limit on`, or
+  optionally only while an automatic performer plays (`--flash-limit-auto on`). When on, it
   counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
   too, but it is a help and not a certified photosensitivity filter. Warn your audience as you would for any strobe.
   See [Performing safely](docs/WALKTHROUGH.md#20-performing-safely).

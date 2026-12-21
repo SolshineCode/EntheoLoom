@@ -827,13 +827,16 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
 - **`Engine.frame` never raises**: a malformed command (any `cmd` that is not text) is one error line and the rest of the
   batch still applies; the Full show, the co-pilot and each publishing step (structure, timeline, autosave, live packet)
   are guarded one by one, so a failure there costs a packet and an error line, never the plan.
-- **Flash limiter and automatic performers** (2026-12-10): `settings.flash_limit` is the performer's saved switch and
-  starts off. Whatever it says, the limiter is in force while the Full show is on and not paused, while the co-pilot is
-  on, and from a command with `submit(source=...)` "assistant", "agent" or "mcp" until `AGENT_FLASH_HOLD` (120 s) after
+- **Flash limiter and automatic performers** (2026-12-10, made opt-in 2026-12-18): `settings.flash_limit` is the
+  performer's saved switch and starts off. The limiter is never in force unless the performer switches it on: with
+  `flash_limit` off and the optional `settings.flash_limit_auto` ("Also limit while an automatic performer plays",
+  `--flash-limit-auto on|off`, also off by default) off, it is off whoever plays. With `flash_limit_auto` on, it is in
+  force while the Full show is on and not paused, while the co-pilot is on, while a hand flies a 3D model, and from a command with `submit(source=...)` "assistant", "agent" or "mcp" until `AGENT_FLASH_HOLD` (120 s) after
   the last one. The rule is `Engine.flash_limit_state()` and nowhere else; the app's loop follows
-  `Engine.flash_limit_in_force()`. The saved switch is never changed by it. Live packet:
-  `flash_limit: {on, setting, by}` (`by`: "showpilot" | "copilot" | "assistant" | null); Setup shows "Flash limiter: on
-  while the pilot plays" when `by` is set and `setting` is false. Commands that reach the engine over HTTP carry no
+  `Engine.flash_limit_in_force()`: `on = setting or (auto and by)`. Neither switch is changed by it. Live packet:
+  `flash_limit: {on, setting, auto, by}` (`by`, reported for display whatever the settings: "showpilot" | "copilot" |
+  "assistant" | "humanfly" | null); Setup shows "Flash limiter: on while ... plays (your auto setting)" when the auto
+  setting is what puts it in force. Commands that reach the engine over HTTP carry no
   source, so an MCP agent counts only once the server passes one.
 - **Freeze**: `{"cmd": "freeze", "op": "toggle" | "on" | "off"}`. The engine, clock, panel and preview keep running. The app
   loop copies the window's back buffer into a texture on the first frozen frame (after the compositor's render), then skips the
@@ -2619,7 +2622,7 @@ is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`,
   the Cosmic Buddha: a 4 second change with a show look: hollow 0.9 %, flat 0.0 %, pivot 1.2 %, nest 7.5 %. Every
   morph control at 1 with full-scale sound, 4 s: 0.3 %, 0.2 %, 4.9 %, 12.7 %; 2 s: 0.7 %, 0.0 %, 17.9 %, 19.1 %. Worst
   frame-to-frame step of mean brightness 0.08 (pivot, 2 s). So pivot and nest need 8 beats or more; shorter and
-  everything up they come near the rule and the limiter may dim them. What was done to get there: copies are a gentle
+  everything up they come near the rule and the limiter, when switched on, may dim them. What was done to get there: copies are a gentle
   print on the first model (not bright on dark), the enlarged ground dims to a third on the way in, lines dim while
   they move, no lines on the pivot's walls. The test boxes with every line control up reach 14 % in the flat mode
   (flat faces at a small size); the guard test allows 20 %.
@@ -2770,7 +2773,7 @@ any second (the rule allows 25 %): model turn and tilt at normal speed 0.0 %; mo
 forward, lanes or look with Shift 2.6 to 10.8 %. Two things go over it: every camera axis held at once with Shift
 until close, both aims and graze are all at their ends (over 50 %: the lens then scrapes the surface at a corner, as
 it does when the same four sliders are pushed to their ends by hand), and reversing every half second with Shift in a
-fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: leave the flash limiter on, and the first
+fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: switch the flash limiter on (it is off by default), and the first
 of the two stays a picture to avoid.
 
 ### After review (2026-12-14)
@@ -2787,9 +2790,10 @@ The first build's notes above stand except where this section says otherwise.
 - **Shift near the ends.** Round an object, Shift gives less from 0.5 and nothing from 0.9 of `close`, either aim or
   `graze` (`fast_scale`). With `close`, `graze` and an aim all at their ends the camera creeps: orbit, aim and graze
   run at a fifth of the close-up speed again (`CORNER`), under 2 degrees in the first second.
-- **The flash limiter is in force while the hand holds** (`flash_limit_state` gives `by: "humanfly"`), whatever the
-  saved switch says, as for the pilots; the Setup sheet says so. It goes back to the switch `idle_s` after the last
-  move.
+- **The flash limiter and the hand** (`flash_limit_state` gives `by: "humanfly"` while the hand holds). Since
+  2026-12-18 this only puts the limiter in force with `flash_limit_auto` on, as for the pilots; the Setup sheet then
+  says so. It goes back to the switch `idle_s` after the last move. With both switches off (the default) flying
+  never switches it on.
 - **Flash, measured again** (same scan, size and count as above; 4 s unless said). Without the limiter: model turn
   and tilt 0.0 %, model turn, tilt and size with Shift 12.0 %, camera orbit and close 2.3 %, every camera axis with
   Shift 15.5 % (9.7 % over 12 s; it was over 50 %), camera reversing every half second with Shift 9.0 %, fly-through

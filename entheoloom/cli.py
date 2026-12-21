@@ -711,6 +711,7 @@ COMMANDS = {
                     "                         point (entheoloom vision) lands on its beat, not just one anchor\n"
                     "                         auto+vision / half-double+vision: where a clip's motion has no confident peak, lock\n"
                     "                         to its strongest vision event instead (import it with --vision-events)\n"
+                    "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
