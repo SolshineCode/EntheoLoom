@@ -11,6 +11,7 @@ Subcommands:
   verify-pack <dir>         verify a Lean Pack's manifest and SHA-256 checksums
 """
 import argparse
+import functools
 import json
 import math
 import sys
@@ -149,6 +150,8 @@ def _bake_opts_parent() -> argparse.ArgumentParser:
     p.add_argument("--origin", default=None, choices=("made", "owned", "external"), help="clip origin")
     p.add_argument("--private", action="store_true", help="mark baked clip private (excluded from Lean Packs)")
     p.add_argument("--budget-gb", type=float, default=4.0, help="library size budget in GB (default 4.0)")
+    p.add_argument("--flash-limit", dest="flash_limit", action="store_true", default=False,
+                   help="turn the output flash limiter on for the bake (opt-in, as in a live show; default off)")
     p.add_argument("--enqueue-only", action="store_true", help="add items to queue without rendering yet")
     return p
 
@@ -261,7 +264,10 @@ def _run_recipes(args, recipes: Sequence[_rec.BakeRecipe]) -> int:
             print(f"[bake] {p['done'] + p['skipped']}/{p['total']} ({p['pct']:.0f}%) rendering {p['current']} ...", flush=True)
 
     try:
-        summary = q.run(bake_fn=_default_bake_fn(), on_progress=_on_prog, raise_on_budget=True)
+        bake_fn = _default_bake_fn()
+        if getattr(args, "flash_limit", False):
+            bake_fn = functools.partial(bake_fn, flash_limit=True)   # opt-in only; never forced
+        summary = q.run(bake_fn=bake_fn, on_progress=_on_prog, raise_on_budget=True)
     except _queue.BudgetExceededError as ex:
         if args.json:
             print(json.dumps({"error": str(ex), **q.progress()}, indent=2))

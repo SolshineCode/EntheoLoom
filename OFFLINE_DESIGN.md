@@ -27,7 +27,7 @@ the camera and Spout sources) change no picture in a clip-only demo.
 ### What already exists
 
 `stage.bake.runner.StageCompositorRenderer` already renders offline: a standalone moderngl context (no window), a
-`ClipCache` + `LoopLoader`, Stage's own `Compositor` with the flash limiter on and no preview, a fixed `dt = 1/fps`,
+`ClipCache` + `LoopLoader`, Stage's own `Compositor` with no preview and the flash limiter off unless `--flash-limit` asks for it (opt-in, never forced), a fixed `dt = 1/fps`,
 `fbo.read()` per frame, and frames piped to ffmpeg. It renders a fixed recipe (precomputed plans), not an engine.
 Loop Studio `make` renders looks offline the same way. The offline demo reuses that renderer set-up and replaces the
 recipe with a live `Engine` driven by a fixed-step clock.
