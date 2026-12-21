@@ -394,7 +394,7 @@ What it does about a small model's weak habits:
 
 **Music videos from a soundtrack.** `entheoloom demo-pilot --offline --audio song.wav --clips a,b,c --hero h
 --seconds 45 --out mv.mp4 [--bpm 158.15] [--downbeat 0.39] [--loop-audio-beats 19] [--cut-bars 2] [--hero-every 4]
-[--reactive mv|off] [--tempo-match auto|half-double] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
+[--reactive rich|mv|off] [--reactivity 0..2] [--tempo-match auto|half-double] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
 frame by frame, so drivers and effects react as they would live, cuts on the bar grid from the song's first downbeat,
 brings the hero clip back on schedule (first and last cut included) and muxes the song into the file from frame 0.
 `--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter stays opt-in (`--flash-limit`), never forced. The file is then measured with `python -m stage.avsync` (reactivity
@@ -415,6 +415,22 @@ tempo is known (tap, typed bpm, MIDI, Link, an offline soundtrack, or in `auto` 
 forward loop on the clip beat; everything else, and the default, is exactly as before. Slow playback is blended between
 frames by the compositor, not repeated. The motion reading is a measurement of the picture and its usual miss is half or
 double time; see `stage/tempomatch.py`.
+
+**Reactivity (multi-band, section-aware).** The rich reactive chain (`--reactive rich`; the default of an offline
+`--audio` render, opt-in in Stage with `--reactive rich`) drives the whole picture from the band that should move it: the
+kick punches the scale and deepens a warp, the snare splits the colours, blurs radially and kicks the zoom out, hats light
+edges, the mids and the spectral centroid move saturation and hue, loudness and onset density feed trails (with a tunnel
+zoom) and the kaleidoscope's segments. The beat clock adds a slow-in on every beat and a slow roll every bar, so a clip
+with no motion peaks still hits the beat. Envelopes have a fast attack and a decay counted in beats. Sections are read from the
+music as it plays (a build ramps up, a drop is big, a breakdown is restrained) and bar lines accent, phrase starts more. The
+signals are `rx.*` drivers sources (`stage/reactivity.py`). `--reactivity 0..2` (default 1.0; `{"cmd":"settings","reactivity":1.5}`
+over the control channel, saved in the settings file) scales all of it: 0 leaves the picture alone, 2 doubles every move.
+**Flash safety is opt-in only:** by default the chain is uncapped, and nothing here turns the output flash limiter on
+(`--flash-limit`, or `{"cmd":"settings","flash_limit":true}`). When the limiter IS on, the chain's brightness pulse is also
+held to a quarter of full brightness and a flash starts at most 3 times a second, beside the limiter itself. The chain
+has no strobe and no invert. `python -m stage.reactcheck VIDEO --bpm N
+--downbeat S` measures how visibly a finished video reacts to its kicks (effect size against off-beat windows, and the share of
+kicks with a visible response).
 
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or

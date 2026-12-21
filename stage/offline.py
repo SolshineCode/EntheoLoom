@@ -350,8 +350,15 @@ def parse_args(argv):
                    help="hold the hero on the stable layer as a long clip: launched once, never restarted; each return "
                         "resumes it where it left off, so it plays through to its end")
     g.add_argument("--cut-bars", type=int, default=None, metavar="BARS", help="bars between cuts (default 4, a phrase)")
-    g.add_argument("--reactive", choices=("mv", "off"), default=None,
-                   help="the audio-reactive effect preset (default mv with --audio: kick pulse, bands to colour and feedback)")
+    g.add_argument("--reactive", choices=("rich", "mv", "off"), default=None,
+                   help="the audio-reactive effect preset (default rich with --audio: kick punch and warp, snare split and "
+                        "zoom blur, hat edge glow, mids and brightness to colour, loudness and onset density to trails and "
+                        "kaleidoscope, beat-locked camera, restrained in breakdowns and big on drops; mv is the earlier "
+                        "single kick pulse; off leaves the chain empty)")
+    g.add_argument("--reactivity", type=float, default=None, metavar="0..2",
+                   help="how strongly the rich preset moves: 0 still, 1.0 the intended look (default), 2 double. The chain is "
+                        "uncapped by default; with the opt-in --flash-limit on, its brightness pulse is also held to a quarter "
+                        "of full brightness and at most 3 a second. Nothing here turns --flash-limit on")
     g.add_argument("--tempo-match", dest="tempo_match", choices=("off", "auto", "half-double"), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
@@ -389,7 +396,7 @@ def main(argv, deps=None):
         return 2
     music = [n for n, v in (("--bpm", o.bpm), ("--downbeat", o.downbeat), ("--loop-audio-beats", o.loop_audio_beats),
                             ("--hero", o.hero), ("--hero-every", o.hero_every), ("--cut-bars", o.cut_bars),
-                            ("--reactive", o.reactive), ("--tempo-match", o.tempo_match)) if v is not None]
+                            ("--reactive", o.reactive), ("--reactivity", o.reactivity), ("--tempo-match", o.tempo_match)) if v is not None]
     if music and not o.audio:
         _err(f"{', '.join(music)} need a soundtrack: add --audio FILE. Nothing was started.")
         return 2

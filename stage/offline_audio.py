@@ -32,7 +32,8 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
   loop      --loop-audio-beats N repeats the file's first N beats (at the grid's tempo) up to --seconds; at each seam
             the previous copy's own continuation fades out under the next copy's head over LOOP_XFADE (5 ms, equal
             power), so the timing stays exact and nothing clicks. Without it a short file is padded with silence.
-  reactive  --reactive mv (the default with --audio) adds a composition effect chain driven by Stage's own drivers:
+  reactive  --reactive rich (the default with --audio; stage/reactivity.py describes it, --reactivity 0..2 scales it) is a
+            multi-band, section-aware chain. --reactive mv, the earlier preset, adds a composition effect chain driven by Stage's own drivers:
             kick -> zoom pulse (2^0.12, about 9 %) and brightness (+12 %), decaying over a quarter beat; the hat -> a
             small zoom tick (about 2 %) and an RGB split (0.2), decaying over an eighth of a beat (short tails keep
             the picture's movement on the onsets); the mid band -> a hue
@@ -70,7 +71,9 @@ PHASE_TOL = 0.035                 # seconds: an onset this close to a beat count
 LEAD_MARGIN = 0.5                 # seconds of pre-roll before the lead-in reset
 BEATS_PER_BAR = 4
 ONSET_WEIGHTS = {"kick": 1.0, "snare": 0.6, "hat": 0.3}
-KEEP = ("level", "low", "mid", "high", "flux", "kick", "kick_n", "snare_n", "hat_n", "onset_n", "silence")
+KEEP = ("level", "low", "mid", "high", "flux", "kick", "snare", "hat", "kick_n", "snare_n", "hat_n", "onset_n", "silence")
+RX_KEEP = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat", "rx.roll",
+           "rx.accent", "rx.flash", "rx.drop", "rx.build", "rx.gain")
 
 
 # ------------------------------------------------------------------------------------------------ the soundtrack
@@ -268,8 +271,11 @@ def reactive_preset(name="mv"):
     drivers only."""
     if name in (None, "off"):
         return []
+    if name == "rich":
+        from . import reactivity
+        return reactivity.preset("rich")
     if name != "mv":
-        raise OfflineError(f"unknown --reactive preset {name!r} (mv or off)")
+        raise OfflineError(f"unknown --reactive preset {name!r} (rich, mv or off)")
     fx = ("zoom", "levels", "hue", "trails", "rgb_split")
     cmds = [dict(cmd="fx_add", target="comp", type=t) for t in fx]
     cmds += [dict(cmd="set", path="comp/fx/3/amount", value=0.0),          # trails and the split rest at 0
@@ -305,7 +311,7 @@ class MusicVideo:
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
     def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False,
-                 tempo_match="off"):
+                 tempo_match="off", reactivity=None):
         from .engine import Engine
         self.clock, self.grid, self.sr = clock, grid, int(sr)
         lead = grid.period * grid.beats_per_bar
@@ -324,6 +330,9 @@ class MusicVideo:
         self.engine.tempo_match = parse_mode(tempo_match)  # opt-in too: the soundtrack's tempo is the clock's, so it is known
         if self.engine.tempo_match != "off":
             self.engine.set_music_tempo_known("soundtrack")
+        from . import reactivity as _rx
+        self.engine.reactivity = _rx.parse_level(reactivity)
+        self.engine.reactor.set_level(self.engine.reactivity)
         self.library = library
         self._post = engine_post(self.engine)
 
@@ -479,7 +488,7 @@ class MusicVideo:
             pic = renderer(plan, clock.dt)
             if f >= self.start_frame:
                 sig = eng._last_signals
-                signals.append({k: round(float(sig.get(k, 0.0)), 6) for k in KEEP} | {"beat": round(float(plan.get("beat", 0.0)), 6)})
+                signals.append({k: round(float(sig.get(k, 0.0)), 6) for k in KEEP + RX_KEEP} | {"beat": round(float(plan.get("beat", 0.0)), 6)})
                 flash += on
                 drawn = tuple(d.get("clip_id") for layer in plan.get("layers") or () for d in layer.get("draws") or ()
                               if float(layer.get("opacity", 1.0)) > 1e-6)
@@ -556,7 +565,9 @@ def main(o, deps):
         cut_bars = o.cut_bars or 4
         hero_every = (o.hero_every or 8) if hero else None
         schedule(seconds, grid, cut_bars, hero_every)                  # options checked before anything starts
-        preset = o.reactive or "mv"
+        preset = o.reactive or "rich"
+        from . import reactivity as _rx
+        _rx.parse_level(getattr(o, "reactivity", None))
         reactive_preset(preset)
     except OfflineError as ex:
         _err(str(ex))
@@ -594,7 +605,7 @@ def main(o, deps):
         library = Library(library_root)
         library.rescan()
         mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit,
-                        tempo_match=o.tempo_match)
+                        tempo_match=o.tempo_match, reactivity=getattr(o, "reactivity", None))
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)

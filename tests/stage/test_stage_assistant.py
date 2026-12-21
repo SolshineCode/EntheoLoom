@@ -75,7 +75,7 @@ def test_manual_size(manual):
     # bytes by 2026-12-09 (before the Full show's `showpilot` line), so the limit is now 31 KB
     # 2026-12-13: the 3D model fly-through controls need ~1 KB more; 34 KB (the wording stays whole, it is not cut to fit)
     # 2026-12-14: the `humanfly` line (flying by hand) is 218 bytes; 35.5 KB
-    assert 3000 < len(manual.encode("utf-8")) < 35_500        # 35 KB after the 3D morphs (34.6 KB); 31 KB until the scenes and the torus flight (31.4 KB)
+    assert 3000 < len(manual.encode("utf-8")) < 36_000        # 35 KB after the 3D morphs (34.6 KB); 31 KB until the scenes and the torus flight (31.4 KB)
 
 
 def test_manual_keeps_its_full_wording(manual):
@@ -1447,7 +1447,7 @@ def test_slot_from_source_is_on_the_allowlist_and_takes_only_its_four_fields():
 def test_the_manual_lists_slot_from_source_and_says_the_id_must_be_one_of_the_live_sources():
     m = sa.build_manual()
     assert "slot_from_source" in m and "LIVE SOURCES" in m
-    assert len(m) < 35_500                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
+    assert len(m) < 36_000                     # the same limit as test_manual_size (30 KB, 31 KB after the co-pilot, 32 KB after the scenes, 34 KB after the fly-through)
 
 
 def test_a_live_source_the_engine_lists_can_be_put_in_a_cell_by_the_assistant(rig):

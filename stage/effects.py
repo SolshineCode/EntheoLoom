@@ -31,6 +31,9 @@ EFFECTS = {
     "displace": dict(label="Displace", params=(_p("amount", 0, 1, 0.2), _p("scale", 0.5, 32, 4.0), _p("speed", 0, 4, 0.5),
                                               _p("angle", 0, 1, 0.0, wrap=True))),
     "zoom": dict(label="Zoom pulse", params=(_p("amount", -1, 1, 0.0), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0))),
+    # camera: zoom (log2, as the zoom pulse), roll (turns), and a shift; edges mirror instead of going black. The reactive
+    # preset (stage.reactivity) drives it: scale punch, a slow-in every beat, a slow roll every bar.
+    "camera": dict(label="Camera", params=(_p("amount", -1, 1, 0.0), _p("rotate", -0.5, 0.5, 0.0), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0))),
     "trails": dict(label="Trails", params=(_p("amount", 0, 0.98, 0.7), _p("zoom", -0.1, 0.1, 0.0), _p("rotate", -0.1, 0.1, 0.0),
                                           _p("hue_drift", 0, 1, 0.0))),
     "rgb_split": dict(label="RGB split", params=(_p("amount", 0, 1, 0.1), _p("angle", 0, 1, 0.0, wrap=True))),

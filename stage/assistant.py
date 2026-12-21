@@ -393,7 +393,7 @@ for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
 _EFFECT_WHAT = {
     "glow": "bloom around bright areas", "hue": "rotates colours around the colour wheel", "levels": "brightness, contrast, gamma",
     "kaleidoscope": "mirrors a wedge into a turning pattern", "mirror": "mirrors the picture", "displace": "warps the picture with moving noise",
-    "zoom": "pushes in or out from a point (drive it to pulse)", "trails": "fading echoes of earlier frames", "rgb_split": "pulls red, green and blue apart",
+    "zoom": "pushes in or out from a point (drive it to pulse)", "camera": "zoom, roll and shift the whole picture (the reactive preset drives it)", "trails": "fading echoes of earlier frames", "rgb_split": "pulls red, green and blue apart",
     "edges": "draws outlines", "pixelate": "big blocks", "strobe": "blinks the picture in time", "invert": "swaps light and dark",
     "fly_tunnel": "fly through the picture as a tunnel", "fly_plane": "fly over the picture as a ground", "fly_sphere": "look around inside a sphere of the picture",
     "fly_into": "fly endlessly into the picture", "fly_torus": "fly round inside a torus of the picture", "tint": "recolour between two hues",
