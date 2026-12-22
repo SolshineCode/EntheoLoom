@@ -412,6 +412,9 @@ class TextLayers:
         box = made["box"][show].copy()
         box[:, 0] += x[show]
         box[:, 1] += y[show]
+        if kind == _tx.A_ONE:                            # each word by itself, in the middle, not where it stands in the line
+            box[:, 0] -= 0.5 * float(box[:, 0].min() + (box[:, 0] + box[:, 2]).max())
+            box[:, 1] -= y[show] + 0.5 * made["cap"]
         data = np.concatenate([box, made["uv"][show], a[show, None]], axis=1).astype(np.float32)
         p = self._gl()
         if at.vao is None:

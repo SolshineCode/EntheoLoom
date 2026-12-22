@@ -157,6 +157,13 @@ def test_words_ticker_effects_blackout_and_layer_opacity(env):
     assert shot(env, tdraw("H", size=0.5), master=0.0).max() == 0.0
 
 
+def test_one_word_at_a_time_stands_in_the_middle(env):
+    st = lambda k: dict(run=0.0, ticks=k, since=1.0)                                          # noqa: E731
+    for k in range(3):
+        a = ink(shot(env, tdraw("HOH IIIH\nHH", size=0.2, anim=tx.A_ONE, st=st(k))))
+        assert (a[0] + a[1]) / 2 == pytest.approx(W / 2, abs=2) and (a[2] + a[3]) / 2 == pytest.approx(H / 2, abs=2)
+
+
 def test_the_render_thread_never_makes_letters_and_never_waits(env):
     """A slow font: frames go on, the old text stays until the new one is ready."""
     t = env["comp"]._text

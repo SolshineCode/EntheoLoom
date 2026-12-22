@@ -258,7 +258,7 @@ def reveal(kind, lay, st, repeat, speed=1.0):
         return np.clip(n + 1.0 - lay.char, 0.0, 1.0) >= 1.0 - 1e-6, 1.0
     if kind in (A_WORDS, A_ONE) and lay.words:
         k, since = st.get("ticks", 0), st.get("since", 0.0)
-        pop = _smooth(0.35 + since * 5.0)                # it lands at once and settles within an eighth of a beat
+        pop = _smooth(0.6 + since * 5.0)                 # it lands at once and is solid within a tenth of a beat
         if kind == A_ONE:
             return np.where(lay.word == k % lay.words, np.float32(pop), np.float32(0.0)), 1.0
         if repeat:
