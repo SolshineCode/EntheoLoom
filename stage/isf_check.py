@@ -2,7 +2,8 @@
 
 `python -m stage.isf_check FOLDER` reads file names (relative to FOLDER), one a line, and answers each with one JSON line:
 {"file", "ok", "reason"?, "ms", "compile_ms", "blank"}. It has its own process and graphics context, so a shader that
-breaks the driver, never ends or takes a second to compile costs the show nothing; and because graphics drivers keep what
+breaks the driver, never ends or takes a second to compile cannot stop the show (the two still share the graphics card: a very
+slow one can cost it frames until its time is up); and because graphics drivers keep what
 they have compiled, the show's own compile afterwards is quick.
 
 `Checker` runs that process for a live show: `want(name)` moves a shader to the front, `verdict(name)` answers None until
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from . import isf as _isf
 
-TIMEOUT, START_TIMEOUT = 20.0, 60.0       # seconds without an answer before a shader counts as endless; for the process to start
+TIMEOUT, START_TIMEOUT = 10.0, 60.0       # seconds without an answer before a shader counts as endless; for the process to start
 ROOT = Path(__file__).resolve().parents[1]
 
 

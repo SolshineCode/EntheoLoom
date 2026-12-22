@@ -545,7 +545,9 @@ Read these before trusting it with a room full of people.
   same picture again; a generator that asks for one gets an empty one. An input with named choices shows numbers, and
   a colour is four sliders. Sound inputs hear the live sound; in an offline render they get the eight bands. They are
   off in Lean Mode. The time limit (30 ms a frame) is a limit against harm, not a promise of 60 fps: read the cost
-  with `entheoloom isf check`. Only tested on one NVIDIA card.
+  with `entheoloom isf check`. Try new files before
+  a show, not during one: a very slow or endless file can cost frames for up to 10 seconds while it is being tried, and the
+  first use of a shader can drop a few frames (cue it in PREVIEW first). Only tested on one NVIDIA card.
 - **Loop Studio has no screen.** It is an engine and a command line.
 - **Cut-outs** pick the wrong subject in busy scenes; point at the subject by hand.
 - A few timing-sensitive tests can fail when the machine is under heavy load and pass when run alone.

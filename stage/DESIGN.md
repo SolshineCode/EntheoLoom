@@ -3331,8 +3331,10 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   buffer has two textures, so a pass can read what it drew last time. A use that was not drawn in the previous frame
   starts afresh (time 0, empty buffers).
 - **Safety.** Live, no shader is compiled on the render thread before the trial process (`python -m stage.isf_check`) has
-  compiled and drawn it at 16x16, 128x72 and 1280x720 under 30 ms; then at most one a frame. No answer in 20 s: the
-  process is killed, the shader named, the next one tried. While live, a shader whose median over 60 frames is over 30 ms
+  compiled and drawn it at 16x16, 128x72 and 1280x720 under 30 ms; then at most one a frame. No answer in 10 s: the
+  process is killed, the shader named, the next one tried. The trial shares the graphics card with the show, so a very slow file
+  can cost frames while it is tried. The show's own compile of a passed shader is on the render thread (median 15 ms, 95 %
+  under 85 ms on a GTX 1650 Ti, over 259 files); cueing does it in the preview, before GO. While live, a shader whose median over 60 frames is over 30 ms
   is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
