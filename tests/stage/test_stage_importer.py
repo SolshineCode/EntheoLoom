@@ -818,3 +818,20 @@ def test_keep_bpm_is_passed_through_only_when_asked(web):
     wait_for(lambda: len(web.fakes.procs) >= 2)
     assert "--keep-bpm" in web.fakes.procs[1].args
     assert call(web, "GET", "/api/library/imports")[1]["jobs"][0]["vision"] in ("local",)
+
+
+def test_only_clip_lines_become_clip_names_not_indented_or_label_lines(mk):
+    im = mk()
+    im.fakes.script.append(dict(lines=[
+        "note: vision events skipped for neon-1: timed out",
+        "neon-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0",
+        "  vision neon-1: 5 key moments",
+        "  uiup-whole: 3 points",
+        "  tempo: kept your entered tempo",
+        "tempo: 120 BPM",
+        "neon-2 long frames=96 duration=4s fps=24 closure=exact",
+        "",
+        "error: something"]))
+    jid, _ = upload(im, "Clip.mp4")
+    wait_for(lambda: state(im, jid)["state"] == "done")
+    assert state(im, jid)["clips"] == ["neon-1", "neon-2"]

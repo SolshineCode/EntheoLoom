@@ -49,7 +49,9 @@ def test_keep_bpm_keeps_the_entered_tempo(tmp_path, monkeypatch):
     vz.annotate_clip(sp, "local", ffmpeg="ff", keep_bpm=True)
     d = sc.load(sp)
     assert d["beats"] == 10 and "bpm_entered" not in d and d["bpm_source"] == "entered"
-    assert d["beatmap"]["bpm"] == 75.0 and "keep" in d["beatmap"]["tempo"]["reason"].lower()
+    assert d["beatmap"]["bpm"] == 75.0 and "kept" in d["beatmap"]["tempo"]["reason"].lower()
+    reason = d["beatmap"]["tempo"]["reason"]
+    assert "--" not in reason and reason.startswith("kept your entered tempo"), reason      # UI wording, no CLI flag
 
 
 def test_few_or_unclear_points_keep_the_entered_tempo_and_say_why(tmp_path, monkeypatch):

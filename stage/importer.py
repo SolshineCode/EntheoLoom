@@ -143,6 +143,20 @@ def parse_closure(text):
     return text
 
 
+def _clip_names(lines):
+    """The clip names in the ingest tool's output. A clip line starts at column 0 with its name; indented lines (vision and
+    tempo detail) and `label: ...` lines (note:, error:, cut-out:) are not clips."""
+    out = []
+    for l in lines:
+        if not l or l[0].isspace():
+            continue
+        first = l.split()[0]
+        if first.endswith(":"):
+            continue
+        out.append(first)
+    return out
+
+
 class _Job:
     def __init__(self, jid, filename, name, tags, beats, bpm, closure, origin=None, credit="", vision="off", confirm=False, keep_bpm=False):
         self.id, self.filename, self.name = jid, filename, name
@@ -396,7 +410,7 @@ class Importer:
                 state, job.error = "failed", error
             elif code == 0:
                 state = "done"
-                job.clips = [l.split()[0] for l in job.lines if l and not l.lower().startswith("error")]
+                job.clips = _clip_names(job.lines)
             else:
                 state = "failed"
                 last = next((l for l in reversed(job.lines) if l.strip()), "")
