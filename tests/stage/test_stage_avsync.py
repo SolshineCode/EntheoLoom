@@ -93,3 +93,72 @@ def test_verdict_has_thresholds():
 def test_short_inputs_do_not_crash(bad):
     r = av.reactivity(bad, bad, seed=0)
     assert r["r"] == 0.0 and not r["passed"]
+
+
+# ---- lag-tolerant, onset-aligned response (restrained but well-timed effects pass; desynced or absent ones fail)
+FPS60 = 60
+
+
+def kick_times(seconds, rng, n=40):
+    t = np.sort(rng.uniform(0.5, seconds - 0.5, n * 3))
+    out = [t[0]]
+    for v in t[1:]:
+        if v - out[-1] > 0.35:                      # irregular, never on a grid: no aliasing between a shift and a beat
+            out.append(v)
+    return out[:n]
+
+
+def restrained_take(seconds, times, shift_frames, amount, seed):
+    rng = np.random.default_rng(seed)
+    n = int(seconds * FPS60)
+    hits = {int(round(t * FPS60)) + shift_frames for t in times}
+    return n, av.visual_change(video(n, hits, rng, amount=amount, motion=6.0))
+
+
+def test_response_passes_for_restrained_effects_even_a_frame_or_two_late():
+    rng = np.random.default_rng(11)
+    seconds = 30.0
+    times = kick_times(seconds, rng)
+    x = clicks(seconds, times)
+    for late in (0, 1, 3):                           # up to 50 ms behind the kick
+        n, change = restrained_take(seconds, times, late, amount=10.0, seed=2)
+        r = av.response(x, SR, change, FPS60)
+        assert r["passed"], r
+        assert abs(r["peak_lag_ms"]) <= 100
+
+
+def test_response_fails_when_the_render_is_shifted_250_ms_or_more():
+    rng = np.random.default_rng(11)
+    seconds = 30.0
+    times = kick_times(seconds, rng)
+    x = clicks(seconds, times)
+    for shift in (15, -15, 24):                      # 250 ms early, 250 ms late, 400 ms late
+        n, change = restrained_take(seconds, times, shift, amount=10.0, seed=2)
+        assert not av.response(x, SR, change, FPS60)["passed"]
+
+
+def test_response_fails_for_an_off_render_and_for_effects_that_ignore_the_music():
+    rng = np.random.default_rng(11)
+    seconds = 30.0
+    times = kick_times(seconds, rng)
+    x = clicks(seconds, times)
+    n = int(seconds * FPS60)
+    off = av.visual_change(video(n, set(), rng, amount=10.0, motion=6.0))
+    deaf = av.visual_change(video(n, set(rng.choice(n, len(times), replace=False).tolist()), rng, amount=10.0, motion=6.0))
+    assert not av.response(x, SR, off, FPS60)["passed"]
+    assert not av.response(x, SR, deaf, FPS60)["passed"]
+
+
+def test_response_without_any_kick_does_not_pass_or_crash():
+    r = av.response(np.zeros(SR * 5, np.float32), SR, np.zeros(300), FPS60)
+    assert not r["passed"] and r["onsets"] == 0
+
+
+def test_verdict_uses_the_response_not_the_raw_lag0_correlation():
+    m = dict(reactivity=dict(r=0.03, shuffled_p99=0.1, passed=False), response=dict(passed=True, z=6.0, peak_lag_ms=0),
+             sync=dict(median_frames=0, passed=True))
+    assert av.verdict(m) == ""
+    m["sync"] = dict(median_frames=0, matched=4, onsets=41, passed=False)       # strict peak matching misses small effects
+    assert av.verdict(m) == ""
+    m["response"] = dict(passed=False, z=0.5, peak_lag_ms=-250, onsets=40)
+    assert "response" in av.verdict(m)

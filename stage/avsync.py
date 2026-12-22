@@ -32,6 +32,10 @@ MIN_R = 0.15                      # reactivity must reach at least this correlat
 SHUFFLES = 1000                   # ... and beat the 99th percentile of this many shuffles
 SYNC_WINDOW = 3                   # frames searched either side of a beat for its visual event
 SYNC_MAX = 1                      # |median offset| allowed, in frames
+RESP_TOL_S = 0.1                  # the response may sit this far either side of a kick and still count as in time ...
+RESP_SPAN_S = 0.4                 # ... but its strongest point anywhere within this must be inside that tolerance
+RESP_MIN_Z = 4.0                  # and stand this many standard deviations over the same measure at random times
+RESP_NULL = 300
 SYNC_MIN_MATCHED = 0.5            # share of grid onsets that must have a visual event
 CHECK_SIZE = (160, 90)
 
@@ -153,15 +157,77 @@ def sync(onset, change, fps, bpm, downbeat, window=SYNC_WINDOW):
     return dict(onsets=len(gset), matched=len(offs), median_frames=med, offsets=offs, passed=ok)
 
 
+def _detrend(change, k=31):
+    """The part of the frame-to-frame change above its own rolling median: footage motion is the slowly varying floor,
+    an effect is the spike on top of it."""
+    c = np.asarray(change, dtype=np.float64)
+    if c.size < 3:
+        return np.zeros(c.size)
+    k = min(k, c.size if c.size % 2 else c.size - 1)
+    pad = np.pad(c, (k // 2, k // 2), mode="edge")
+    med = np.median(np.lib.stride_tricks.sliding_window_view(pad, k), axis=1)
+    return np.maximum(c - med, 0.0)
+
+
+def _triggered(sig, frames, lags):
+    out = np.zeros(len(lags))
+    for j, l in enumerate(lags):
+        i = frames + l
+        i = i[(i >= 0) & (i < len(sig))]
+        out[j] = sig[i].mean() if i.size else 0.0
+    return out
+
+
+def response(audio, sr, change, fps, seed=0, null=RESP_NULL):
+    """{passed, onsets, z, peak_lag_ms, stat}: does the picture answer the kicks, within RESP_TOL_S, however small it is?
+
+    The kick times come from the whole file (the band-split detector of stage.reactmetrics, in the 35-130 Hz band),
+    so the take is judged against the sound it was given, not against what a causal analyser could have heard.
+    The picture's response is its frame-to-frame change above its own rolling median (so slow footage motion drops
+    out), averaged over all kicks at each lag from -RESP_SPAN_S to +RESP_SPAN_S (averaging many kicks lets a small,
+    well-timed effect stand out of unrelated motion). It passes when that average is highest inside +-RESP_TOL_S
+    (a render shifted by 250 ms or more peaks outside it) and its peak there is RESP_MIN_Z standard deviations over
+    the same peak at the same number of random times (an off render, or effects that ignore the music, are not)."""
+    from . import reactmetrics as rm
+    fail = dict(passed=False, onsets=0, z=0.0, peak_lag_ms=None, stat=0.0)
+    sig = _detrend(change)
+    kicks = np.asarray(rm.detect_onsets(_mono(audio), sr)["kick"]["t"], dtype=np.float64)
+    fr = np.round(kicks * fps).astype(int)
+    fr = fr[(fr > 0) & (fr < len(sig))]
+    W = int(round(RESP_SPAN_S * fps))
+    tol = int(round(RESP_TOL_S * fps))
+    if fr.size < 3 or len(sig) < 4 * W + 2 or float(sig.max()) <= 0.0:
+        return dict(fail, onsets=int(fr.size))
+    lags = np.arange(-W, W + 1)
+    inside = np.abs(lags) <= tol
+    e = _triggered(sig, fr, lags)
+    stat = float(e[inside].max())
+    peak = int(lags[np.argmax(e)])
+    rng = np.random.default_rng(seed)
+    nul = np.array([_triggered(sig, rng.integers(W, len(sig) - W, fr.size), lags)[inside].max() for _ in range(null)])
+    z = (stat - float(nul.mean())) / (float(nul.std()) + 1e-9)
+    return dict(passed=bool(abs(peak) <= tol and z >= RESP_MIN_Z), onsets=int(fr.size), z=round(z, 2),
+                peak_lag_ms=round(1000.0 * peak / fps, 1), stat=round(stat, 3))
+
+
 def verdict(m):
-    """"" when both measurements pass, else why not."""
+    """"" when both measurements pass, else why not. The picture must answer the kicks in time (`response`, lag
+    tolerant, onset aligned: a restrained effect passes); the raw lag-0 correlation of all frame change with all
+    audio flux and the strict peak-of-peaks `sync` are reported but no longer decide, because they reward large trailing
+    effects and footage motion and miss small effects."""
     bad = []
-    r = m.get("reactivity") or {}
-    if not r.get("passed"):
-        bad.append(f"reactivity r={r.get('r')} does not beat the shuffled baseline (p99 {r.get('shuffled_p99')}) "
-                   f"or is under {MIN_R}")
+    if "response" in m:
+        q = m["response"] or {}
+        if not q.get("passed"):
+            bad.append(f"response to {q.get('onsets')} kicks: z={q.get('z')} (need {RESP_MIN_Z}) peaking {q.get('peak_lag_ms')} ms "
+                       f"from the kick (need within +-{int(RESP_TOL_S * 1000)} ms)")
+    else:
+        r = m.get("reactivity") or {}
+        if not r.get("passed"):
+            bad.append(f"reactivity r={r.get('r')} does not beat the shuffled baseline (p99 {r.get('shuffled_p99')}) "
+                       f"or is under {MIN_R}")
     s = m.get("sync") or {}
-    if not s.get("passed"):
+    if "response" not in m and not s.get("passed"):      # with `response` the timing is already judged, lag tolerant
         bad.append(f"sync median {s.get('median_frames')} frames ({s.get('matched')} of {s.get('onsets')} grid "
                    f"onsets matched; allowed {SYNC_MAX} frame)")
     return "; ".join(bad)
@@ -200,6 +266,7 @@ def measure(path, ffmpeg, bpm, downbeat, fps=None, sr=48000, seed=0):
              reactivity=reactivity(env, change, seed=seed, fps=fps),
              reactivity_brightness=reactivity(env, db, seed=seed, fps=fps),
              reactivity_attack=reactivity(env, rise(change), seed=seed, fps=fps),
+             response=response(audio, sr, change, fps, seed=seed),
              sync=sync(env, change, fps, bpm, downbeat))
     m["verdict"] = verdict(m)
     return m
