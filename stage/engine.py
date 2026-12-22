@@ -318,6 +318,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_scene_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
             cmd = self._resolve_morph_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_text":
+            cmd = self._resolve_text_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -528,6 +530,58 @@ class Engine(TimelineMixin, LooksMixin):
             return cmd
         except Exception:
             return c
+
+    def _resolve_text_cmd(self, c):
+        """`slot_text {deck, layer, column, text?, font?, lyrics?}`: what a text cell says -> a `slot_opts` with `text`, so NEXT,
+        undo and saving work as for any clip option. The fields that are given change, the rest stay."""
+        cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                   text={k: c[k] for k in ("text", "font", "lyrics") if k in c}, _as="slot_text")
+        for k in ("g", "target", "adjust"):
+            if k in c:
+                cmd[k] = c[k]
+        return cmd
+
+    def _cmd_text_show(self, cid, c, ts):
+        """The Text quick action: {text, font?, preset?, size?, unit?, transition?}. The text goes into a cell of the layer
+        "Text" (made on top of the others the first time; stage.model `_c_text_show`) and that cell is launched on `unit`,
+        else on the launch unit, like any clip. Always LIVE. The edit is one undo step."""
+        unit = c.get("unit")
+        if unit is not None and unit not in _UNITS:
+            raise ValueError(f"text_show: unknown launch unit {str(unit)[:20]!r}")
+        tr = _md.clean_transition(c["transition"]) if c.get("transition") is not None else None
+        d, l, col = self.comp.apply({k: v for k, v in c.items() if k in ("cmd", "text", "font", "preset", "size")})
+        go = dict(cmd="launch_cell", deck=d, layer=l, column=col, transition=tr)
+        if unit is not None:
+            go["unit"] = unit
+        self._cmd_launch_cell(cid, go, ts)
+
+    def _cmd_text_hide(self, cid, c, ts):
+        """Take the text off: every layer that is playing a text cell stops, on `unit` ("now" by default) through its transition."""
+        from .text import CLIP_ID
+        unit, n = c.get("unit", "now"), 0
+        for li, p in self.transport.state()["playing"].items():
+            cell = p.get("cell")
+            slot = self.comp.slot(cell[0], int(li), cell[1]) if cell else None
+            if slot is not None and slot.clip_id == CLIP_ID:
+                self._cmd_stop_layer(cid, dict(layer=int(li), unit=unit), ts)
+                n += 1
+        if not n:
+            raise ValueError("text_hide: no text is playing")
+
+    def _text_lyric(self):
+        """The last heard line for text cells that show lyrics ("" while the lyrics are off)."""
+        sn = self.senses
+        lines = sn.packet_lyrics().get("lines") if sn is not None and self.senses_config.get("lyrics") else None
+        self.transport.lyric_line = str(lines[-1]) if lines else ""
+
+    def list_fonts(self):
+        """Any thread but the render thread: the fonts a text can use, {fonts, bundled, default}. Never raises."""
+        try:
+            from .glyphs import BUNDLED, book
+            from .text import DEFAULT_FONT
+            return dict(fonts=book().names(), bundled=list(BUNDLED), default=DEFAULT_FONT)
+        except Exception as ex:
+            return dict(fonts=[], bundled=[], default="", error=type(ex).__name__)
 
     def _cmd_slot_morph(self, cid, c, ts):
         """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
@@ -853,6 +907,7 @@ class Engine(TimelineMixin, LooksMixin):
             if isinstance(cmd, dict):
                 clip = cmd.get("clip") if isinstance(cmd.get("clip"), dict) else None
                 f["resolved"] = dict(cmd=cmd.get("cmd"), **(dict(clip={k: clip.get(k) for k in ("id", "name", "beats") if k in clip}) if clip else {}))
+        f["cmd"] = _obs.without_text(f["cmd"])                # the words of a text layer are not written
         if failed is not None:
             f["error"] = str(failed)[:200]
         if ts is not None and t is not None:
@@ -1020,6 +1075,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self._guard("text", self._text_lyric)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
@@ -1506,6 +1562,8 @@ class Engine(TimelineMixin, LooksMixin):
         prefix = f"clip/{d}/{l}/{col}/gen"
         model = gname == "model"
         for p in GEN_SPECS[gname]["params"]:
+            if gname == "text" and p.name not in ("glow_size", "glow_r", "glow_g", "glow_b", "shadow_x", "shadow_y"):
+                continue                                  # a die roll never moves, hides or animates the words
             if model and p.name == "size":              # a 3D model stays in the frame
                 val = round(rng.uniform(0.55, 1.25), 3)
             elif model and p.name == "tilt":
@@ -3052,4 +3110,5 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a 
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

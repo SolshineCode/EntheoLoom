@@ -1115,6 +1115,11 @@ class StageServer:
             models = [dict(m, lean=gate.classify_model(m).as_dict()) for m in models]
         return self._json(dict(models=models))
 
+    def r_fonts(self, h, q, body):
+        """The fonts a text cell can use (stage.glyphs), read from the system's font folders on this HTTP thread, once."""
+        fn = getattr(self.engine, "list_fonts", None)
+        return self._json(fn() if callable(fn) else dict(fonts=[], bundled=[], default=""))
+
     def r_lean(self, h, q, body):
         """Lean Mode profile, feature states (ON/DEGRADED/OFF), and capability gate catalog."""
         fn = getattr(self.engine, "lean_catalog", None)
@@ -1243,7 +1248,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/fonts": ("GET", self.r_fonts),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 

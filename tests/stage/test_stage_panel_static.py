@@ -110,6 +110,7 @@ def contract_commands():
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
+             "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
@@ -5049,7 +5050,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.locator("#browser [role=tab]", has_text="Sources").click()
     rows = page.locator(".genlist .genrow")
     rows.first.wait_for()
-    assert rows.count() == len(gens) == 18                  # the 10 simple generators and the 8 procedural scenes
+    assert rows.count() == len(gens) == 19                  # the 10 simple generators, the 8 procedural scenes and text
     assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
     for r in rows.all():
         assert (r.get_attribute("title") or "").strip()
@@ -5093,7 +5094,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     rows = page.locator(".modellist .modelrow")
     rows.first.wait_for()
     assert rows.evaluate_all("(r) => r.map((x) => x.dataset.model)") == ["lattice", "temple"]
-    assert page.locator(".genlist .genrow").count() == 18                    # the generators are listed apart
+    assert page.locator(".genlist .genrow").count() == 19                    # the generators are listed apart
     cell_at(page, 3, 0).click()
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()

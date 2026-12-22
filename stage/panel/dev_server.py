@@ -75,7 +75,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -593,6 +593,21 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "slot_text":                       # as stage/engine.py: a slot_opts with the words, the font, the lyrics switch
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       text={k: c[k] for k in ("text", "font", "lyrics") if k in c})
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name == "text_show":                       # as stage/engine.py: the cell, then its launch
+            d, l, col = self.comp.apply({k: v for k, v in c.items() if k in ("cmd", "text", "font", "preset", "size")})
+            self.dispatch(dict(cmd="launch_cell", deck=d, layer=l, column=col, unit=c.get("unit", "now")))
+        elif name == "text_hide":
+            for l, p in self.transport.state()["playing"].items():
+                slot = self.comp.slot(p["cell"][0], int(l), p["cell"][1]) if p.get("cell") else None
+                if slot is not None and slot.clip_id == "gen:text":
+                    self.dispatch(dict(cmd="stop_layer", layer=int(l), unit="now"))
         elif name == "select":
             if "layer" in c:
                 v = c["layer"]
@@ -1475,6 +1490,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
+            if method == "GET" and path == "/api/fonts":
+                return self.js(dict(fonts=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue", "Arial"],
+                                    bundled=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue"], default="Montserrat Bold"))
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":

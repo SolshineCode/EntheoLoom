@@ -37,6 +37,7 @@ from . import assistant_context as _ctx
 from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
+from . import text as _tx
 
 # ------------------------------------------------------------------ limits
 SAY_MAX, STEP_MAX, STEPS_MAX, COMMANDS_MAX, HIGHLIGHT_MAX = 2000, 300, 12, 40, 12
@@ -103,6 +104,9 @@ COMMANDS = {
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
+    "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
+    "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
+    "text_hide": _e("transport", "take the text off", "", "unit"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -317,6 +321,7 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
+    "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
     "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
     "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
@@ -410,6 +415,7 @@ _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
     "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
     "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
@@ -808,6 +814,17 @@ def _field_check(cmd, key, v):
             return _look_target(v, cmd)
         if key == "mode":
             return _choice(_lk.MODES, "mode")(v, cmd)
+    if cmd in ("slot_text", "text_show") and key in ("text", "font", "lyrics", "preset", "size"):
+        if key in ("text", "font"):
+            try:
+                return (_tx.clean_text if key == "text" else _tx.clean_font)(v)
+            except ValueError as ex:
+                raise _Bad(str(ex)) from None
+        if key == "lyrics":
+            return _bool("lyrics")(v, cmd)
+        if key == "size":
+            return _ranged(0.02, 1, "size")(v, cmd)
+        return _choice([p["id"] for p in _fx.GEN_PRESETS["text"]], "preset")(v, cmd)
     if cmd == "slot_from_model" and key == "model":
         if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("model must be a name from the MODELS list")
@@ -1941,6 +1958,14 @@ class Assistant:
                 try:
                     scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
                                        **{cmd[len("slot_"):]: ["model:" + n for n in names] or None}))
+                except ValueError as ex:
+                    raise _Bad(str(ex)[:160]) from None
+            return
+        if cmd == "slot_text":                              # as the engine sends it on: a clip option
+            if scratch is not None:
+                try:
+                    scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
+                                       text={k: c[k] for k in ("text", "font", "lyrics") if k in c}))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return

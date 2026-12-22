@@ -213,6 +213,8 @@ class GLRenderer:
         models = getattr(self.comp, "_models", None)
         if models is not None:
             models._clock = clock                  # the 3D camera's glide follows frame time, not the wall clock
+        if getattr(self.comp, "_text", None) is not None:
+            self.comp._text.wait = True            # a text cell's letters are ready on the frame it starts
 
     def _wait_ready(self, ids):
         end = time.monotonic() + self.ready_timeout       # wall time bounds the wait; it never moves frame time

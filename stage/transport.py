@@ -44,6 +44,7 @@ from . import model as _md
 from . import morph as _morph
 from . import scene_physics as _scene
 from . import tempomatch as _tm
+from . import text as _text
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -189,6 +190,8 @@ class _Play(_Cell):
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
         self.ap_done = False             # the autopilot has scheduled the next clip for this play
         self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
+        self.text_beat = 0.0
+        self.text = None                 # a text cell's animation clock (stage.text.Anim), made on the first draw
 
 
 class _LayerState:
@@ -211,6 +214,8 @@ class Transport:
         self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
+        self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
+        self._warm_texts = (None, [])
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -698,6 +703,7 @@ class Transport:
                                selection=self._selection(layer.selection, dt, lsig),
                                effects=self._effects(layer.effects, dt, lsig), draws=draws))
         return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], layers=layers, preview=self._preview(index_of, sig),
+                    text_warm=self._text_warm(),
                     comp_fx=self._effects(getattr(self.comp, "effects", []), dt, sig),      # the composition's effect chain
                     audio=dict(level=_num(sig.get("level"), 0.0),                          # for the spectrum generator
                                bands=[_num(sig.get(f"band{i}"), 0.0) for i in range(8)]))
@@ -809,6 +815,7 @@ class Transport:
     def _restart(play, slot):
         """Back to the start of the clip as on a launch frame (the playhead runs from this frame on)."""
         play.pos, play.fresh, play.mphase = 0.0, 0.0, 0.0
+        play.text = None
         play.rand_n, play.rand_off, play.done = 0, 0.0, False
         play.start, play.ap_done = None, False
         if slot is not None:
@@ -960,6 +967,8 @@ class Transport:
                 at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
                 fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
+            if slot.clip_id == _text.CLIP_ID:
+                out[-1]["text"] = self._text_draw(play, slot, out[-1]["gen"], sig)
             chain = _morph.members(slot)
             if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
                 out[-1]["morph"] = dict(models=chain)
@@ -973,6 +982,42 @@ class Transport:
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _text_draw(self, play, slot, gen, sig):
+        """What a text cell shows this frame: its words (or the last heard line) and its animation's clock."""
+        if play.text is None:
+            play.text = _text.Anim()
+            late = self.beat - play.start if play.start is not None else 0.0
+            play.text_beat = self.beat - (late if 0.0 <= late < 1.0 else 0.0)            # the launch line, not the frame after it
+        opt = slot.text or {}
+        shown = _text.shown_text(opt, self.lyric_line)
+        dbeat = self.beat - play.text_beat
+        play.text_beat = self.beat
+        play.text.step(self.beat, dbeat if 0.0 <= dbeat < 8.0 else 0.0, gen.get("speed", 0.0),     # (a jump of the clock is no time)
+                       (int(gen.get("anim", 0)), shown))
+        return dict(text=shown, font=opt.get("font", ""), id=slot.uid, **play.text.state())
+
+    @staticmethod
+    def _text_still(slot, lyric=""):
+        """A text cell in the preview: the whole text, at rest."""
+        if slot.clip_id != _text.CLIP_ID:
+            return {}
+        opt = slot.text or {}
+        gen = slot.gen_peek()
+        run, ticks = _text.still(int(gen.get("anim", 0)))
+        return dict(text=dict(text=_text.shown_text(opt, lyric), font=opt.get("font", ""), id=slot.uid, run=run, ticks=ticks, since=1.0))
+
+    def _text_warm(self):
+        """[(text, font)] of the deck's text cells, so a launch never waits for its letters; read again when the show changes."""
+        key = (self.comp.revision, self.comp.deck)
+        if self._warm_texts[0] != key:
+            out = []
+            for (_, _), s in sorted(self.comp.decks[self.comp.deck].slots.items()):
+                if s.clip_id == _text.CLIP_ID and s.text and s.text["text"].strip() and not s.text["lyrics"]:
+                    t = s.text["text"]
+                    out.append((_text.one_line(t) if s.gen.base("anim") == _text.A_TICKER else t, s.text["font"]))
+            self._warm_texts = (key, list(dict.fromkeys(out)))
+        return self._warm_texts[1]
 
     def _advance_next(self, play, layer, index):
         """once_next: the clip has played once; launch the next filled cell of its row now (it holds its last frame
@@ -1260,7 +1305,7 @@ class Transport:
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
                     gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
-                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot))
+                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line))
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):

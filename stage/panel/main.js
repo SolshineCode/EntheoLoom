@@ -33,6 +33,7 @@ import { copilotButton, copilotKey } from './copilot.js';
 import { flyKey, flyPopOpen } from './fly.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
+import { initText } from './text_panel.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
@@ -63,6 +64,7 @@ initPlayback();                             // the Clip panel's PLAYBACK group a
 initLayerOpts();
 initOutFx();                                // the Output effects strip and its button under GO (outfx.js)
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
+initText();                                 // the Text button under GO (text_panel.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initSetup();                                // the Setup sheet and its button under GO (setup.js)
 // AUTOPILOT (per layer, layer_opts.js), FULL SHOW (the whole set, showpilot.js) and CO-PILOT (proposals in PREVIEW, copilot.js),
