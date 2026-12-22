@@ -226,3 +226,25 @@ def test_the_loader_reads_a_library_clip_without_writing(tmp_path):
     (d / "x.loop.json").write_text(json.dumps(dict(frames=1, fps=dict(num=1, den=2))))
     assert fs.clip_loader(tmp_path, "ffmpeg", dict(x="1"))("x") is None        # a still
     assert fs.clip_loader(tmp_path, "ffmpeg", dict(x="1"))("gone") is None
+
+
+def test_beat_warp_alone_knows_which_clips_have_a_map_and_prefers_them(tmp_path):
+    for n, bm in (("a", dict(points=[dict(frame=3)])), ("b", dict(points=[])), ("c", None)):
+        d = tmp_path / "clips" / n
+        d.mkdir(parents=True)
+        (d / f"{n}.loop.json").write_text(json.dumps(dict(beatmap=bm)))
+    assert oa.clips_with_beat_maps(tmp_path, ["a", "b", "c", "gone"]) == {"a"}
+
+
+def test_the_pilot_offers_only_the_preferred_clips():
+    from stage import demo_pilot as dp
+    asked = []
+
+    def ask(prompt, strict=False, choices=None):
+        asked.append(choices)
+        return dict(answer=choices[0], constrained=True)
+    p = dp.Pilot([], ["a", "b", "c"], ask, lambda cmds: True, layers=1, log=lambda s: None, ids=dict(a=1, b=2, c=3),
+                 prefer=lambda cs: [c for c in cs if c == "b"] or cs)
+    p.scene[0] = "a"
+    p.tick(1, 5)
+    assert any("b" in c for c in asked[0]) and not any(c.split()[-1] == "c" for c in asked[0])

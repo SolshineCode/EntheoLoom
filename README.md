@@ -473,6 +473,18 @@ motion is not locked to the music's tempo (most have no beat map), so `--footage
 displacement is zero and every clip stays on its beat-clock phase. `python -m stage.reactmetrics` reports `kick_locked`, whether
 the picture's motion energy peaks within 100 ms of the kicks (run it on a `--reactive off` take to judge the footage alone).
 
+*Footage on the beat (`--footage-sync on`, music videos only, off by default).* Every shot is planned so the CLIP'S OWN key moments
+land on the beats that matter: a drop first, then phrase starts, bar lines and beat 3 (`stage/footagesync.py`). The moments come
+from the clip's beat map or vision events, or, for the many clips that have neither, from its motion (peaks, flashes, motion
+coming to rest); nothing is written to the library. Between two moments the clip runs at 0.55 to 1.8 times its own speed on average
+(up to 3 times through a stretch where little moves), always forward, and its speed kicks up on the beat and eases off after it.
+A cut that would fall on a drop comes half a cut earlier so the moment is seen coming; the pilot is offered the clips that fit each
+shot, and the best one is kept for the drop. The effects then serve the footage: a hit on a planned moment keeps its size, any other
+shrinks to about a third. It replaces `--tempo-match` for the planned clips. The render prints which frame was put on which beat.
+`--tempo-match auto+beatwarp` alone only acts on clips that have a beat map; the render now names those that do not.
+Limits: a smooth clip with no event (a steady tunnel) only gets the speed accents; moments read from motion alone are less
+meaningful than ones named by a vision model; the plan trusts `--bpm` and `--downbeat`.
+
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
 BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It

@@ -314,6 +314,19 @@ def reactive_preset(name="mv"):
     return cmds
 
 
+def clips_with_beat_maps(library_root, slugs):
+    """The clips whose sidecar holds a beat map with points: the only ones `--tempo-match ...+beatwarp` can act on."""
+    out = set()
+    for slug in slugs:
+        try:
+            with open(Path(library_root) / "clips" / slug / f"{slug}.loop.json", encoding="utf-8-sig") as f:
+                if (json.load(f).get("beatmap") or {}).get("points"):
+                    out.add(slug)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ the take
 HERO_LAYER = 1                   # --hero-continue: the stable layer the held hero plays on, above the cuts on layer 0
 
@@ -365,6 +378,10 @@ class MusicVideo:
         self.engine.reactor.set_footage_pulse(DEFAULT_FOOTAGE_PULSE if footage_pulse is None else footage_pulse)
         self.library = library
         self.sync = None
+        self.mapped = None                                  # --tempo-match +beatwarp: the clips it can act on
+        from .tempomatch import uses_beatwarp
+        if uses_beatwarp(self.engine.tempo_match) and library is not None:
+            self.mapped = clips_with_beat_maps(library_root, library_ids(library))
         if footage_sync not in (None, "off"):
             from . import footagesync as _fs
             from . import lookahead as _la
@@ -445,7 +462,7 @@ class MusicVideo:
             return self._post(out)
         pilot = dp.Pilot(clips, extras, ask, post, live=None, layers=1, rng=rng, log=log, sleep=lambda s: None,
                          settle=0.0, focus_opacity=1.0, force_after=force_after, clock=clock, ids=ids,
-                         constrained=constrained, prefer=(lambda cs: prefer(cs)) if self.sync is not None else None)
+                         constrained=constrained, prefer=(lambda cs: prefer(cs)) if self.sync is not None or self.mapped is not None else None)
         hero_col = len(pilot.library)
         slots = schedule(seconds, grid, cut_bars, hero_every if hero else None)
         end_beat = grid.beat_at(seconds)
@@ -465,6 +482,8 @@ class MusicVideo:
                 keep[0] = self.sync.prefer(clips + extras, *shot_of(drop_i))[0]
 
         def prefer(cs):
+            if self.sync is None:                         # beat warp alone: a clip with a beat map before one without
+                return [c for c in cs if c in self.mapped] or cs
             i = now_i[0]
             return self.sync.prefer(cs, *shot_of(i), keep_for=keep[0] if drop_i is not None and i < drop_i else None)
 
@@ -718,6 +737,12 @@ def main(o, deps):
                         lookahead=getattr(o, "lookahead", None) or "auto",
                         kick_grid=getattr(o, "kick_grid", None) or "auto", footage_pulse=getattr(o, "footage_pulse", None),
                         footage_sync=getattr(o, "footage_sync", None) or "off", ffmpeg=ffmpeg)
+        if mv.mapped is not None and mv.sync is None:
+            bare = [c for c in names if c not in mv.mapped]
+            if bare:
+                print(f"Note: beat warp does nothing for {len(bare)} of these {len(names)} clips, they have no beat map: "
+                      f"{', '.join(bare)}. Make one with: entheoloom vision CLIP --write, or use --footage-sync on, which reads "
+                      "a clip's motion when it has no map.")
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)

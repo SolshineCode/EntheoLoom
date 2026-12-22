@@ -40,7 +40,7 @@ W_PHRASE, W_BAR, W_HALF, W_BEAT = 1.0, 0.85, 0.45, 0.15
 W_NO_KICK = 0.7
 DROP_DB, DROP_SPAN_DB, W_DROP = 4.0, 5.0, 1.2       # a step of 4 dB is a drop; 9 dB is a full one
 STEP = 64                                # samples a beat of the finished time map
-ACCENT = dict(moment=1.3, bar=0.7, kick=0.35)       # how far the speed kicks up on a beat (1.3 = +130 % for an instant)
+ACCENT = dict(moment=2.0, bar=1.2, kick=0.5)        # how far the speed kicks up on a beat (2 = three times for an instant)
 ACCENT_TAU = 0.3                         # of a beat (never under ACCENT_MIN_S): how fast it eases off
 ACCENT_MIN_S = 0.11
 FLASH_MIN = 12.0                         # grey levels
@@ -62,7 +62,7 @@ def motion_energy(gray):
     return np.concatenate(([float(np.abs(g[0] - g[-1]).mean())], d))
 
 
-def motion_moments(gray, fps, most=8):
+def motion_moments(gray, fps, most=5):
     """Moments read from the frames alone: [{frame, kind, strength, label}] in time order. Motion peaks and hard changes
     (loopkit.vision's candidates), a flash (the picture brightens and falls back) and an arrival (strong motion comes to rest)."""
     from loopkit import vision
@@ -88,7 +88,7 @@ def motion_moments(gray, fps, most=8):
     if 0 < i < n - 1 and lum[i] - float(np.median(lum)) >= FLASH_MIN and lum[i] - max(lum[0], lum[-1]) >= FLASH_MIN / 2:
         out.append(dict(frame=i, kind="impact", strength=0.95, label="flash"))
     out.sort(key=lambda m: -m["strength"])
-    gap, kept = max(3, int(round(0.25 * fps))), []
+    gap, kept = max(3, int(round(0.5 * fps))), []            # a handful of clear moments, not every ripple of the motion
     for m in out:
         if all(abs(m["frame"] - k["frame"]) >= gap for k in kept):
             kept.append(dict(m, strength=round(m["strength"] * MOTION_TRUST, 3)))
@@ -225,7 +225,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
     first = loops * n                                         # the first aimed moment is taken from this loop: room to run in before it
     keys = sorted(((m["frame"] + l * n, m) for l in range(2 * loops + 2) for m in ms), key=lambda k: k[0])
     gain = [m["strength"] ** 2 * (REPEAT if m["frame"] in used else 1.0) for _, m in keys]
-    miss = np.concatenate(([0.0], np.cumsum([MISS_COST * W_BAR * m["strength"] for _, m in keys])))
+    miss = np.concatenate(([0.0], np.cumsum([MISS_COST * W_BAR * m["strength"] ** 2 for _, m in keys])))
     kf = [k[0] for k in keys]
     W = lambda b: float(weights[b]) if 0 <= b < len(weights) else 0.0     # noqa: E731
     beats = [b for b in range(b0 + FIRST_BEATS, b1) if W(b) > 0.0]
