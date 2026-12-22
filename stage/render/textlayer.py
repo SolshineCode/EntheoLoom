@@ -256,10 +256,9 @@ class TextLayers:
         self._worker = _Worker(faces)
         self._pool = None
         self._texts = OrderedDict()
-        self._prog = self._quad = None
+        self._prog = None
         self._masks = OrderedDict()                      # size -> (texture, framebuffer)
         self._last = OrderedDict()                       # cell -> the key it last showed
-        self._warm = None
         self._budget = UPLOAD_BYTES
         self.issues = OrderedDict()                      # cell -> {font, missing}: what the panel may say
 
@@ -328,7 +327,7 @@ class TextLayers:
     def _tidy(self):
         now = time.monotonic()
         while len(self._texts) > KEEP_TEXTS or self._bytes() > KEEP_BYTES:
-            k = next((k for k, e in self._texts.items() if now - e.used > 0.5 and e.job is None), None)
+            k = next((k for k, e in self._texts.items() if now - e.used > 0.5 and (e.job is None or e.job.done())), None)
             if k is None:
                 return
             self._drop(self._texts.pop(k))

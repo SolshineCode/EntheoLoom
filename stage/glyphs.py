@@ -265,27 +265,35 @@ def _signed(cov, reach):
     return np.where(cov >= 0.5, d, -d)
 
 
+NEAR = 8                         # pixels round the outline measured at full size
+
+
 def distances(cov, reach):
-    """Signed distances in pixels out to `reach`: exact near the outline, from the half-size picture further away (there
-    only a glow or a wide outline reads them), which makes a big letter about ten times cheaper."""
-    near = 6
+    """Signed distances in pixels out to `reach`: measured at full size near the outline, and from the picture at half its
+    size (and that one's half, and so on) further away, where only a glow or a wide outline reads them. Makes a big
+    letter about twenty times cheaper than one pass over everything."""
     cov = np.asarray(cov, np.float32)
-    if reach <= 2 * near:
+    if reach <= 2 * NEAR:
         return _signed(cov, reach)
-    d = _signed(cov, near + 2)
     h, w = cov.shape
     p = np.pad(cov, ((0, h % 2), (0, w % 2)))
     half = 0.25 * (p[0::2, 0::2] + p[1::2, 0::2] + p[0::2, 1::2] + p[1::2, 1::2])
-    far = 2.0 * _signed(half, reach // 2 + 1)
+    far = 2.0 * distances(half, reach // 2 + 1)
     # bilinear, back to full size (half's pixel centres lie at 2 i + 0.5)
     yy, xx = np.clip((np.arange(h) - 0.5) / 2.0, 0, far.shape[0] - 1), np.clip((np.arange(w) - 0.5) / 2.0, 0, far.shape[1] - 1)
     y0, x0 = np.floor(yy).astype(int), np.floor(xx).astype(int)
     y1, x1 = np.minimum(y0 + 1, far.shape[0] - 1), np.minimum(x0 + 1, far.shape[1] - 1)
     fy, fx = (yy - y0).astype(np.float32)[:, None], (xx - x0).astype(np.float32)[None, :]
     rows = far[y0] * (1 - fy) + far[y1] * fy
-    up = rows[:, x0] * (1 - fx) + rows[:, x1] * fx
-    t = np.clip((np.abs(d) - (near - 2)) / 2.0, 0.0, 1.0)
-    return d * (1.0 - t) + up * t
+    out = rows[:, x0] * (1 - fx) + rows[:, x1] * fx
+    ys, xs = np.nonzero(cov.any(1))[0], np.nonzero(cov.any(0))[0]
+    if len(ys):                                           # only round the ink: the rest of the picture is far away
+        m = NEAR + 1
+        box = np.s_[max(ys[0] - m, 0):ys[-1] + m + 1, max(xs[0] - m, 0):xs[-1] + m + 1]
+        d = _signed(cov[box], NEAR)
+        t = np.clip((np.abs(d) - (NEAR - 3)) / 2.0, 0.0, 1.0)
+        out[box] = d * (1.0 - t) + out[box] * t
+    return np.clip(out, -float(reach), float(reach))
 
 
 class Face:

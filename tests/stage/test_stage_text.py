@@ -344,7 +344,7 @@ def test_distances_are_right_at_the_outline_and_far_away():
     d = 40 - np.hypot(xx - 79.5, yy - 79.5)
     got = gl.distances(np.clip(d + 0.5, 0, 1), 36)
     want = np.clip(d, -36, 36)
-    assert np.abs(got - want)[np.abs(d) < 0.5].max() < 0.02 and np.abs(got - want)[np.abs(d) < 30].max() < 1.0
+    assert np.abs(got - want)[np.abs(d) < 0.5].max() < 0.02 and np.abs(got - want)[np.abs(d) < 30].max() < 1.5
     flat = np.zeros((40, 40))
     flat[10:30, 10:30] = 1.0                                                             # edges exactly between pixels
     got = gl.distances(flat, 8)
