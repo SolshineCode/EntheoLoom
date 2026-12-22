@@ -265,3 +265,25 @@ def test_a_moment_that_fills_the_picture_outweighs_a_small_one_and_wins_the_drop
     c = dict(a=dict(id="a", frames=192, fps=24.0, moments=[mom(60, 0.6), mom(80, 0.6), mom(110, 0.6)], source="vision"),
              b=dict(id="b", frames=192, fps=24.0, moments=[mom(90, 1.0)], source="vision"))
     assert sync(c, drop=40).for_drop(["a", "b"], 32, 48) == "b"
+
+
+def test_the_drum_coming_in_is_a_drop_even_when_the_level_does_not_jump():
+    x = 0.1 * np.sin(2 * np.pi * 200 * np.arange(8000 * 32) / 8000)
+    kicks = dict(t=np.arange(32, 64) * 0.5, strength=np.ones(32))
+    assert list(fs.beat_weights(x, 8000, 120.0, 0.0, kicks)[1]) == [32]
+    assert fs.beat_weights(x, 8000, 120.0, 0.0, dict(t=np.arange(0, 64) * 0.5, strength=np.ones(64)))[1] == {}
+
+
+def test_a_still_stretch_is_hurried_through_instead_of_shown():
+    e = np.r_[np.full(60, 1.0), np.full(100, 0.01), np.full(32, 1.0)]                 # frames 60..160 stand still
+    s = fs.plan_shot("c", [mom(50, 1.0), mom(170, 1.0)], 192, 24.0, 120.0, 0, 16, weights(64), energy=e)
+    still = [b for b in np.arange(0, 16, 0.1) if 62 <= s.frame(b) % 192 < 160]
+    assert len(still) * 0.1 < 6.5                                                     # 8.2 beats at its own speed
+
+
+def test_a_lively_clip_suits_the_loud_passage_and_a_calm_one_the_quiet():
+    c = {n: dict(id=n, frames=192, fps=24.0, moments=[mom(60, 0.9), mom(110, 0.9)], source="vision", energy=np.full(192, v))
+         for n, v in (("lively", 12.0), ("calm", 0.5))}
+    s = fs.FootageSync(c.get, 120.0, weights(64), levels=np.r_[np.zeros(32), np.ones(32)])
+    assert s.prefer(["lively", "calm"], 0, 16)[0] == "calm" and s.prefer(["lively", "calm"], 40, 56)[0] == "lively"
+    assert fs.beat_levels(np.ones(8000 * 8) * 0.1, 8000, 120.0, 0.0).tolist() == [0.5] * 16

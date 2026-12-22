@@ -33,8 +33,9 @@ PROMINENT, PROMINENT_S, PROMINENT_MIN = 25.0, 0.35, 0.55     # a moment that cha
 WEAK_TRUST = 0.55                        # a moment only the small local model claims, with nothing in the motion to back it
 MOTION_TRUST = 0.7                       # a moment found by motion alone counts this much of one a vision model named
 SPEED_MIN, SPEED_MAX = 0.55, 1.8         # the picture's mean speed between two moments, against the clip's own
-CALM_SPEED_MAX = 3.0                     # through a stretch with little motion
-CALM = 0.5                               # of the clip's median motion
+CALM_SPEED_MAX, STILL_SPEED_MAX = 3.0, 6.0          # through a stretch with little motion, with next to none
+CALM, STILL = 0.5, 0.3                   # of the clip's lively motion (75th percentile)
+STALL_COST = 0.12                        # per beat in which the picture (nearly) stands still while the music plays on
 SPEED_COST = 0.55                        # per bar, per squared octave of speed change
 MISS_COST = 0.5                          # a strong moment shown off the plan costs this share of its strength
 REPEAT = 0.6                             # a moment already used in this video counts this much
@@ -42,6 +43,9 @@ FIRST_BEATS = 2                          # a moment needs this long after a cut 
 W_PHRASE, W_BAR, W_HALF, W_BEAT = 1.0, 0.85, 0.45, 0.15
 W_NO_KICK = 0.7
 DROP_DB, DROP_SPAN_DB, W_DROP = 4.0, 5.0, 1.2       # a step of 4 dB is a drop; 9 dB is a full one
+KICKS_IN, KICKS_BEFORE, KICKS_IN_SIZE = 7, 3, 0.6   # so is the drum coming in: this many of 8 beats have a kick, after this few of 8
+MATCH = 0.4                              # how much a clip's score for a shot suffers when its liveliness does not suit the passage
+LIVELY = 12.0                            # mean grey levels a frame of a very lively clip
 STEP = 64                                # samples a beat of the finished time map
 ACCENT = dict(moment=4.5, bar=1.0, kick=0.4)        # how far the speed kicks up on a beat (1 = twice, for an instant): a key moment
                                          # snaps into place on its beat and the picture floats on to the next, as an editor ramps speed
@@ -169,7 +173,26 @@ def beat_weights(samples, sr, bpm, downbeat, kicks=None, beats_per_bar=4, phrase
                 continue                                     # it does not stay: a hit, not a drop
             drops[k] = size
             w[k] = 1.0 + W_DROP * size
+    if kicks is not None:
+        on = np.array([len(kt) > 0 and float(np.min(np.abs(kt - k * per))) <= 0.06 for k in range(n)], bool)
+        for k in range(2 * bpb, n - 2 * bpb + 1, bpb):       # the drum comes in after a passage without it: a drop to the ear too
+            if on[k:k + 2 * bpb].sum() >= KICKS_IN and on[k - 2 * bpb:k].sum() <= KICKS_BEFORE and k not in drops:
+                drops[k] = KICKS_IN_SIZE
+                w[k] = 1.0 + W_DROP * KICKS_IN_SIZE
     return w, drops
+
+
+def beat_levels(samples, sr, bpm, downbeat):
+    """How loud each beat is, 0 (the quietest) to 1 (the loudest), by rank: which passages want a calm clip and which a lively one."""
+    x = np.asarray(samples, np.float32)
+    x = x.mean(axis=1) if x.ndim == 2 else x
+    per = 60.0 / float(bpm)
+    n = max(0, int(math.floor((len(x) / float(sr) - downbeat) / per)))
+    p = np.array([float(np.mean(x[int((downbeat + k * per) * sr):int((downbeat + (k + 1) * per) * sr)] ** 2)) for k in range(n)])
+    db = 10.0 * np.log10(_smooth(p, 5) + 1e-9) if n else p
+    if n == 0 or float(db.max() - db.min()) < 3.0:
+        return np.full(n, 0.5)                               # one level throughout: no passage asks for anything
+    return np.argsort(np.argsort(db)) / max(n - 1, 1)
 
 
 # ---------------------------------------------------------------------------------------------- one shot
@@ -200,9 +223,14 @@ def _speed_cost(df, dbeats, fpb, calm):
     if df <= 0 or dbeats <= 0:
         return 0.0, False
     r = df / (dbeats * fpb)
-    if not SPEED_MIN - 1e-9 <= r <= (CALM_SPEED_MAX if calm < CALM else SPEED_MAX) + 1e-9:
+    if not SPEED_MIN - 1e-9 <= r <= (STILL_SPEED_MAX if calm < STILL else CALM_SPEED_MAX if calm < CALM else SPEED_MAX) + 1e-9:
         return 0.0, False
-    return SPEED_COST * (dbeats / 4.0) * math.log2(r) ** 2 * min(1.0, max(0.25, calm)), True
+    seen = 0.0 if calm < STILL else min(1.0, max(0.25, calm))       # nobody sees the speed of a still picture
+    return SPEED_COST * (dbeats / 4.0) * math.log2(r) ** 2 * seen + _stall(dbeats, r * calm), True
+
+
+def _stall(dbeats, motion):
+    return STALL_COST * dbeats * max(0.0, 1.0 - motion / CALM)
 
 
 def _accented(knots, b0, b1, accents, tau, into=()):
@@ -236,7 +264,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
     b0, b1 = int(round(b0)), int(math.ceil(b1 - 1e-6))
     n = int(frames)
     e = np.asarray(energy if energy is not None and len(energy) == n else np.ones(n), float)
-    e = e / max(float(np.median(e)), 1e-6)
+    e = e / max(float(np.percentile(e, 75)), 1e-6)       # against its livelier frames: a clip may stand still most of the time
     ec = np.concatenate(([0.0], np.cumsum(e)))
 
     def mean_e(a, z):                                         # mean motion over unrolled frames a..z
@@ -245,7 +273,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
             return k * ec[-1] + float(np.interp(r, np.arange(n + 1), ec))
         return (upto(z) - upto(a)) / max(z - a, 1e-6)
     ms = [m for m in moments if m["strength"] >= STRENGTH_MIN / 2 and 0 <= m["frame"] < n]
-    span = (b1 - b0) * fpb * SPEED_MAX
+    span = (b1 - b0) * fpb * CALM_SPEED_MAX
     loops = int(math.ceil(span / n)) + 1
     first = loops * n                                         # the first aimed moment is taken from this loop: room to run in before it
     keys = sorted(((m["frame"] + l * n, m) for l in range(2 * loops + 2) for m in ms), key=lambda k: k[0])
@@ -274,7 +302,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
                     v0, start = val, a
             for j in range(i - 1, -1, -1):
                 g = keys[j][0]
-                if f - g > (b - b0) * fpb * CALM_SPEED_MAX:
+                if f - g > (b - b0) * fpb * STILL_SPEED_MAX:
                     break
                 for pb in beats:
                     if pb >= b or (j, pb) not in best:
@@ -289,7 +317,8 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
     end, top = None, 0.0
     for (i, b), (v, _, _) in best.items():                    # the tail runs out at the clip's own speed
         f = keys[i][0]
-        val = v - missed(f, f + (b1 - b) * fpb)
+        z = f + (b1 - b) * fpb
+        val = v - missed(f, z) - _stall(b1 - b, mean_e(f, z))
         if val > top:
             end, top = (i, b), val
     hits, knots = [], []
@@ -327,7 +356,8 @@ class FootageSync:
     """The shots of one video. `clip_of(slug)` gives {id, frames, fps, moments, source, energy}; a shot is planned when its clip is
     chosen (`add`), and `position(clip_id, beat)` answers the transport for every frame."""
 
-    def __init__(self, clip_of, bpm, weights, drops=None, kicks=(), beats_per_bar=4):
+    def __init__(self, clip_of, bpm, weights, drops=None, kicks=(), beats_per_bar=4, levels=None):
+        self.levels = levels
         self._clip_of, self._clips, self.bpm = clip_of, {}, float(bpm)
         self.weights, self.drops, self.kicks, self.bpb = weights, dict(drops or {}), frozenset(kicks), int(beats_per_bar)
         self.shots, self.used = [], {}
@@ -361,8 +391,19 @@ class FootageSync:
                 return s.position(beat)
         return None
 
+    def drop_size(self, b0, b1):
+        return max([s for b, s in self.drops.items() if b0 + FIRST_BEATS <= b < b1] or [0.0])
+
     def has_drop(self, b0, b1):
         return any(b0 + FIRST_BEATS <= b < b1 for b in self.drops)
+
+    def _suits(self, slug, b0, b1):
+        """1 when the clip is as lively as the passage is loud, down to 1 - MATCH when it is the opposite."""
+        e = (self.clip(slug) or {}).get("energy")
+        lv = None if self.levels is None else np.asarray(self.levels)[int(b0):int(math.ceil(b1))]
+        if e is None or lv is None or len(lv) == 0:
+            return 1.0
+        return 1.0 - MATCH * abs(float(np.mean(lv)) - min(1.0, float(np.mean(e)) / LIVELY))
 
     def for_drop(self, clips, b0, b1):
         """The clip whose moment ON the drop is the biggest."""
@@ -373,13 +414,14 @@ class FootageSync:
 
     def prefer(self, clips, b0, b1, keep_for=None):
         """`clips` in the order the shot should have them, those that fit it far worse than the best left out (at least one stays).
-        `keep_for`: a clip reserved for a drop later on; it goes only when nothing else is left."""
+        `keep_for`: clips reserved for drops later on; they go only when nothing else is left."""
+        keep_for = () if keep_for is None else (keep_for,) if isinstance(keep_for, str) else keep_for
         sc = {}
         for c in clips:
             p = self.plan(c, b0, b1)
-            sc[c] = p.score if p is not None and p.hits else 0.0
+            sc[c] = p.score * self._suits(c, b0, b1) if p is not None and p.hits else 0.0
         order = sorted(clips, key=lambda c: -sc[c])
-        rest = [c for c in order if c != keep_for] or order
+        rest = [c for c in order if c not in keep_for] or order
         cut = (0.9 if self.has_drop(b0, b1) else 0.4) * sc[rest[0]] if rest else 0.0
         return [c for c in rest if sc[c] >= cut and (sc[c] > 0.0 or sc[rest[0]] == 0.0)]
 

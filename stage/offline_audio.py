@@ -389,7 +389,8 @@ class MusicVideo:
             weights, drops = _fs.beat_weights(self.samples, self.sr, grid.bpm, grid.downbeat, kicks, grid.beats_per_bar)
             on = [int(round(t / grid.period)) for t in kicks["t"] if abs(t - round(t / grid.period) * grid.period) <= 0.05]
             clip_of = clip_of or _fs.clip_loader(library_root, ffmpeg, library_ids(library) if library is not None else {})
-            self.sync = _fs.FootageSync(clip_of, grid.bpm, weights, drops, on, grid.beats_per_bar)
+            self.sync = _fs.FootageSync(clip_of, grid.bpm, weights, drops, on, grid.beats_per_bar,
+                                        _fs.beat_levels(self.samples, self.sr, grid.bpm, grid.downbeat))
             self.engine.transport.footage_at = self.sync.position
         self._library_root = Path(library_root)
         self._clip_folders = {}
@@ -466,7 +467,7 @@ class MusicVideo:
         hero_col = len(pilot.library)
         slots = schedule(seconds, grid, cut_bars, hero_every if hero else None)
         end_beat = grid.beat_at(seconds)
-        now_i, keep = [0], [None]                         # the shot being picked, the clip kept for the first drop
+        now_i, keep = [0], {}                             # the shot being picked; {shot: the clip kept for its drop}
         if self.sync is not None:
             from . import footagesync as _fs
             bars = _fs.move_cuts_off_drops([s.bar for s in slots], self.sync.drops, bpb, cut_bars)
@@ -475,19 +476,20 @@ class MusicVideo:
         def shot_of(i):
             return slots[i].bar * bpb, (slots[i + 1].bar * bpb if i + 1 < len(slots) else end_beat)
 
-        drop_i = None
         if self.sync is not None:
-            drop_i = next((i for i in range(len(slots)) if i > 0 and not slots[i].hero and self.sync.has_drop(*shot_of(i))), None)
-            if drop_i is not None and len(clips + extras) > 1:
-                keep[0] = self.sync.for_drop(clips + extras, *shot_of(drop_i))
+            on = [i for i in range(1, len(slots)) if not slots[i].hero and self.sync.has_drop(*shot_of(i))]
+            for i in sorted(on, key=lambda i: -self.sync.drop_size(*shot_of(i))):        # the biggest drop chooses first
+                free = [c for c in clips + extras if c not in keep.values()]
+                if len(free) > 1:
+                    keep[i] = self.sync.for_drop(free, *shot_of(i))
 
         def prefer(cs):
             if self.sync is None:                         # beat warp alone: a clip with a beat map before one without
                 return [c for c in cs if c in self.mapped] or cs
             i = now_i[0]
-            if i == drop_i and keep[0] in cs:
-                return [keep[0]]
-            return self.sync.prefer(cs, *shot_of(i), keep_for=keep[0] if drop_i is not None and i < drop_i else None)
+            if keep.get(i) in cs:
+                return [keep[i]]
+            return self.sync.prefer(cs, *shot_of(i), keep_for=[c for j, c in keep.items() if j > i])
 
         def film(i, slug):                                # the shot's clip is known: plan it, and tell the effects its moments
             if self.sync is None or slug is None:
