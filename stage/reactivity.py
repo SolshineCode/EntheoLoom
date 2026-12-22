@@ -77,8 +77,9 @@ DECAY_MIN_S = dict(kick=0.15, snare=0.11, hat=0.06)       # a tail is never shor
 KICK_WEIGHT = (1.0, 0.45, 0.7, 0.45)                      # the bar line is the big punch, beat 3 the medium one, beats 2 and 4 small
 KICK_WEIGHT_STEADY = (1.0, 0.8, 0.9, 0.8)                 # in a steady four-on-the-floor passage (stage.kickgrid) every kick reads
 MOMENT_TOL_S = 0.06                                       # an effect this close to a footage moment belongs to it
-MOMENT_OTHER = 0.15                                       # with footage moments set, a hit away from one is this share of itself
-MOMENT_FLASH, MOMENT_NOD, MOMENT_SNARE = 0.3, 0.2, 0.3    # ... and the flash, the every-beat nod and the snare's blur step back: the footage is the event
+MOMENT_OTHER = 0.25                                       # with footage moments set, a hit away from one is this share of itself
+MOMENT_SHARES = (("rx.flash", 0.3), ("rx.beat", 0.2), ("rx.snare", 0.3), ("rx.phrase", 0.15), ("rx.drop", 0.15))
+# ... and the flash, the every-beat nod, the snare's blur and the phrase's kaleidoscope step back: the footage is the event
 SNARE_WEIGHT_BACKBEAT = 0.5                                # a backbeat snare is texture ...
 SNARE_WEIGHT_PHRASE = 1.0                                  # ... except the end of every second bar (a fill / turnaround)
 SNARE_WEIGHT_OTHER = 0.3
@@ -475,7 +476,7 @@ class Reactor:
             "rx.gain": min(1.0, self._gain / 1.5) * (1.0 if s > 0 else 0.0),
         }
         if self._moments is not None:
-            for k, share in (("rx.flash", MOMENT_FLASH), ("rx.beat", MOMENT_NOD), ("rx.snare", MOMENT_SNARE)):
+            for k, share in MOMENT_SHARES:
                 out[k] *= share
         if self._pulse_amt > 0.0:                             # only when asked for, so the signal set stays 0..1 by default
             out[PULSE_SIGNAL] = pulse

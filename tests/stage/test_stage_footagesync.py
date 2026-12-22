@@ -315,3 +315,24 @@ def test_a_required_clip_kept_for_later_is_not_offered_or_forced_early():
     assert menus and not any("big" in c for c in menus[0]) and p.played == []
     p.tick(2, 1)                                                     # the last chance: it is shown
     assert p.played == ["big"]
+
+
+def test_a_burst_named_beside_its_climax_is_moved_to_it_and_a_change_without_one_is_not():
+    g = np.full((96, 20, 32), 60.0, np.float32) + 150.0 * np.exp(-((np.arange(96) - 45) / 5.0) ** 2)[:, None, None]
+    assert [m["frame"] for m in fs.at_climax([mom(50, kind="peak")], g, 24.0)] == [45]
+    assert [m["frame"] for m in fs.at_climax([mom(50, kind="transition")], g, 24.0)] == [50]
+    assert [m["frame"] for m in fs.at_climax([mom(50, kind="reveal")], np.full((96, 20, 32), 60.0), 24.0)] == [50]
+
+
+def test_a_cut_to_the_same_looking_picture_is_avoided_and_a_bad_loop_point_is_not_crossed():
+    r = np.random.default_rng(0)
+    a, b = r.uniform(0, 255, (20, 32)), r.uniform(0, 255, (20, 32))
+    c = {n: dict(id=n, frames=192, fps=24.0, moments=[mom(60, s), mom(110, s)], source="vision", gray=np.repeat(p[None], 192, 0))
+         for n, p, s in (("x", a, 0.9), ("same", a, 0.9), ("other", b, 0.8))}
+    s = sync(c)
+    s.add("x", 0, 16)
+    assert s.prefer(["same", "other"], 16, 32)[0] == "other"
+    e = np.full(192, 5.0)
+    e[0] = 40.0
+    p = fs.plan_shot("c", [mom(30, 0.6), mom(90, 0.6), mom(150, 0.6)], 192, 24.0, 175.0, 0, 16, weights(64), energy=e)
+    assert int(p.frame(0.0) // 192) == int(p.frame(15.99) // 192)

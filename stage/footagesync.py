@@ -33,9 +33,9 @@ PROMINENT, PROMINENT_S, PROMINENT_MIN = 25.0, 0.35, 0.55     # a moment that cha
 WEAK_TRUST = 0.55                        # a moment only the small local model claims, with nothing in the motion to back it
 MOTION_TRUST = 0.7                       # a moment found by motion alone counts this much of one a vision model named
 SPEED_MIN, SPEED_MAX = 0.55, 1.8         # the picture's mean speed between two moments, against the clip's own
-CALM_SPEED_MAX, STILL_SPEED_MAX = 3.0, 6.0          # through a stretch with little motion, with next to none
+CALM_SPEED_MAX, STILL_SPEED_MAX = 3.0, 4.0          # through a stretch with little motion, with next to none
 CALM, STILL = 0.5, 0.3                   # of the clip's lively motion (75th percentile)
-STALL_COST = 0.12                        # per beat in which the picture (nearly) stands still while the music plays on
+STALL_COST = 0.25                        # per beat in which the picture (nearly) stands still while the music plays on
 SPEED_COST = 0.55                        # per bar, per squared octave of speed change
 MISS_COST = 0.5                          # a strong moment shown off the plan costs this share of its strength
 REPEAT = 0.6                             # a moment already used in this video counts this much
@@ -44,10 +44,13 @@ W_PHRASE, W_BAR, W_HALF, W_BEAT = 1.0, 0.85, 0.45, 0.15
 W_NO_KICK = 0.7
 DROP_DB, DROP_SPAN_DB, W_DROP = 4.0, 5.0, 1.2       # a step of 4 dB is a drop; 9 dB is a full one
 KICKS_IN, KICKS_BEFORE, KICKS_IN_SIZE = 7, 3, 0.6   # so is the drum coming in: this many of 8 beats have a kick, after this few of 8
+SEAM_COST, SEAM_BAD = 0.5, 10.0          # of passing the clip's loop point when it jumps by this many grey levels more than the clip moves
+JUMP = 0.5                               # how much a clip's score suffers when it would start on a picture like the one it replaces
+CLIMAX_S, CLIMAX_MIN = 0.42, 3.0         # a peak, flash or reveal is moved to its brightest instant this near, if it stands out this much
 MATCH = 0.4                              # how much a clip's score for a shot suffers when its liveliness does not suit the passage
 LIVELY = 12.0                            # mean grey levels a frame of a very lively clip
 STEP = 64                                # samples a beat of the finished time map
-ACCENT = dict(moment=4.5, bar=1.0, kick=0.4)        # how far the speed kicks up on a beat (1 = twice, for an instant): a key moment
+ACCENT = dict(moment=4.5, bar=1.5, kick=0.9)        # how far the speed kicks up on a beat (1 = twice, for an instant): a key moment
                                          # snaps into place on its beat and the picture floats on to the next, as an editor ramps speed
 ACCENT_TAU = 0.3                         # of a beat (never under ACCENT_MIN_S): how fast it eases off
 ACCENT_MIN_S = 0.11
@@ -114,6 +117,28 @@ def weigh_by_sight(moments, gray, fps):
         see = min(1.0, float(np.abs(z - a).mean()) / PROMINENT)
         out.append(dict(m, strength=round(m["strength"] * (PROMINENT_MIN + (1.0 - PROMINENT_MIN) * see), 3)))
     return out
+
+
+def at_climax(moments, gray, fps):
+    """The peaks, flashes and reveals moved to the instant the eye takes for them: where the brightest tenth of the picture is at its
+    brightest nearby. A model names a burst by a frame up to a third of a second beside its climax, which is a whole beat at 175 BPM.
+    A change with no such instant (a door opening) stays where it was named."""
+    g = np.asarray(gray, np.float32)
+    n, w = len(g), max(2, int(round(CLIMAX_S * fps)))
+    flat = g.reshape(n, -1)
+    k = max(1, flat.shape[1] // 10)
+    top = np.partition(flat, flat.shape[1] - k, axis=1)[:, -k:].mean(axis=1)
+    out = []
+    for m in moments:
+        f = m["frame"]
+        if m["kind"] != "transition" and n > 2 * w:
+            win = top[np.arange(f - w, f + w + 1) % n]           # clips loop
+            i = int(np.argmax(win))
+            if 0 < i < 2 * w and win[i] - max(win[0], win[-1]) >= CLIMAX_MIN:
+                m = dict(m, frame=(f - w + i) % n)
+        if all(abs(m["frame"] - o["frame"]) > 2 for o in out):
+            out.append(m)
+    return sorted(out, key=lambda m: m["frame"])
 
 
 def weak_reading(sidecar):
@@ -293,6 +318,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
     b0, b1 = int(round(b0)), int(math.ceil(b1 - 1e-6))
     n = int(frames)
     e = np.asarray(energy if energy is not None and len(energy) == n else np.ones(n), float)
+    seam = SEAM_COST * min(1.0, max(0.0, float(e[0]) - 1.5 * float(np.median(e))) / SEAM_BAD) if energy is not None else 0.0
     e = e / max(float(np.percentile(e, 75)), 1e-6)       # against its livelier frames: a clip may stand still most of the time
     ec = np.concatenate(([0.0], np.cumsum(e)))
 
@@ -312,8 +338,8 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
     W = lambda b: float(weights[b]) if 0 <= b < len(weights) else 0.0     # noqa: E731
     beats = [b for b in range(b0 + FIRST_BEATS, b1) if W(b) > 0.0]
 
-    def missed(a, z):                                         # moments shown strictly between a and z, off the plan
-        return miss[max(bisect.bisect_left(kf, z - 0.5), 0)] - miss[min(bisect.bisect_right(kf, a + 0.5), len(kf))] if z > a else 0.0
+    def missed(a, z):                                         # moments shown strictly between a and z, off the plan, and loop points
+        return seam * (math.floor(z / n) - math.floor(a / n)) + miss[max(bisect.bisect_left(kf, z - 0.5), 0)] - miss[min(bisect.bisect_right(kf, a + 0.5), len(kf))] if z > a else 0.0
     best = {}                                                 # (key, beat) -> (value, previous, in-point)
     for i, (f, m) in enumerate(keys):
         if f < first or f > first + n + span:
@@ -434,6 +460,18 @@ class FootageSync:
             return 1.0
         return 1.0 - MATCH * abs(float(np.mean(lv)) - min(1.0, float(np.mean(e)) / LIVELY))
 
+    def _alike(self, slug, shot, b0):
+        """0..1: how much the shot's first picture looks like the last one of the shot before it (a cut between two views of the same
+        thing reads as a glitch, not as a cut)."""
+        before = next((s for s in reversed(self.shots) if s.b0 < b0), None)
+        a = (self.clip(getattr(before, "slug", "")) or {}).get("gray") if before is not None else None
+        z = (self.clip(slug) or {}).get("gray")
+        if a is None or z is None:
+            return 0.0
+        p, q = (g[int(s.position(b0) * len(g))].astype(np.float64).ravel() for g, s in ((a, before), (z, shot)))
+        p, q = p - p.mean(), q - q.mean()
+        return float(np.clip((p @ q / (np.linalg.norm(p) * np.linalg.norm(q) + 1e-9) - 0.3) / 0.5, 0.0, 1.0))
+
     def for_drop(self, clips, b0, b1):
         """The clip whose moment ON the drop is the biggest."""
         def size(c):
@@ -448,7 +486,7 @@ class FootageSync:
         sc = {}
         for c in clips:
             p = self.plan(c, b0, b1)
-            sc[c] = p.score * self._suits(c, b0, b1) if p is not None and p.hits else 0.0
+            sc[c] = p.score * self._suits(c, b0, b1) * (1.0 - JUMP * self._alike(c, p, b0)) if p is not None and p.hits else 0.0
         order = sorted(clips, key=lambda c: -sc[c])
         rest = [c for c in order if c not in keep_for] or order
         cut = (0.9 if self.has_drop(b0, b1) else 0.4) * sc[rest[0]] if rest else 0.0
@@ -497,6 +535,7 @@ def clip_loader(library_root, ffmpeg, ids, size=(96, 54)):
             else:
                 ms = [dict(m, strength=round(m["strength"] * WEAK_TRUST, 3)) for m in ms]
         if len(g) == frames:
-            ms = weigh_by_sight(ms, g, fps)
-        return dict(id=ids[slug], frames=frames, fps=fps, moments=ms, source=src, energy=motion_energy(g) if len(g) == frames else None)
+            ms = weigh_by_sight(at_climax(ms, g, fps), g, fps)
+        return dict(id=ids[slug], frames=frames, fps=fps, moments=ms, source=src, energy=motion_energy(g) if len(g) == frames else None,
+                    gray=g if len(g) == frames else None)
     return load
