@@ -2370,8 +2370,11 @@ vec4 model_px(vec2 t, out vec3 neon) {
     }
     if (u_edge_glow > 0.0 && inside > 0.0) {                      // a soft light along the edges, on the model's side of them only
         float w = 0.0, k = mres.y / 720.0;
-        for (int i = 0; i < 6; i++) w += (1.0 - float(i) / 6.0) * edge_at(t, g, k * (3.0 + 5.0 * float(i)));
-        w = smoothstep(0.0, 1.0, w / 3.5) * u_edge_glow * (0.7 + 0.3 * cos(0.5 * TAU * mbeat));
+        for (int i = 0; i < 16; i++) {                            // steps of under two pixels: no rings to be seen
+            float q = (float(i) + 0.5) / 16.0;
+            w += (1.0 - q) * edge_at(t, g, k * 28.0 * q);
+        }
+        w = pow(clamp(w / 8.0, 0.0, 1.0), 1.5) * u_edge_glow * (0.7 + 0.3 * cos(0.5 * TAU * mbeat));
         col += edge_col * (0.75 * w);
         neon += edge_col * (0.5 * w);
         a = max(a, clamp(w, 0.0, 1.0));

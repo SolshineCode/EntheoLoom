@@ -98,6 +98,15 @@ body.view-mapping #bottom { display: none; }
 .mwarp-box { fill: rgba(140, 196, 255, .15); stroke: #8cc4ff; stroke-width: 1; stroke-dasharray: 4 3; }
 .mwarp-warn { margin: 0; font-size: 12px; color: #ff8a80; }
 .mwarp-warn[hidden] { display: none; }
+/* shapes, faces and edges of an object (mapping_shape.js) */
+.obj-line { stroke: #8cc4ff; stroke-width: 1.25; opacity: .8; }
+.obj-line.far { stroke-dasharray: 3 4; opacity: .35; }
+.obj-edge { stroke: #59ffa0; stroke-width: 2; }
+.obj-edge.on { stroke: #ffd24a; stroke-width: 3; }
+.obj-shape summary, .obj-faces summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.obj-faces[hidden], .obj-faces [hidden], .obj-match [hidden] { display: none; }
+.obj-dims { flex-wrap: wrap; }
+.obj-dims .fld { flex: 1 1 68px; min-width: 0; }
 /* curve tools (mapping_layers.js) */
 .mwarp-fine { fill: none; stroke: rgba(140, 196, 255, .5); stroke-width: 1; }
 .mwarp-pt.finept { stroke: #8cc4ff; }

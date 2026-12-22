@@ -2372,6 +2372,29 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
 
+### 3D shapes and their faces (2026-12-22)
+
+- **Shapes** (`stage/shapes.py`): `objcal` `make` writes a `.glb` of measured sides into the models folder; from then on it is a model
+  like any other. One part a face, texture coordinates 0..1 across it (upright, seen from outside); "extras" `stage_shape`,
+  `stage_radius_mm`, `stage_faces`, `stage_landmarks`. The loader does not turn such a file inside out.
+- **Faces** (`stage/faces.py`): named by the file, else split where the surface turns by more than 30 degrees (at most 64; over
+  300,000 triangles: six by direction). `GET /api/model_points` also answers `faces`, `edges`, `edge_sides` and for a shape `radius_mm`.
+  What faces show is `wraps` per output in `mapping.json` (`objcal` `face`); a draw with `mapping` 4 carries it as `wrap`. The
+  renderer reads a model's faces on its worker the first time they are needed and applies them in the vertex shader.
+- **Controls** appended to the model bank, all 0: `unlit`, `even_light`, `edge_glow`, `sweep`, `face_beat`. `face_beat` lights one face
+  every two beats and `sweep` crosses in eight; both ease. The flash limiter sees them like any picture.
+- **Edges** (`pose.solve_edges`): `[ax, ay, az, bx, by, bz, x1, y1, x2, y2]`, "this line of the model lies along that line". Only the
+  distance across counts. Points give the start when they can, else the pose the session began with. Ops `edge_add`, `edge_move`,
+  `edge_nudge`, `edge_del`.
+- **Finding it** (`stage/mapping/objmatch.py`, op `auto`, on the worker, refused while performing): what stands off the wall in the last
+  scan; ways of standing by outline; then camera and projector solved together so that each photo pixel, seen on the model, is lit by
+  its projector pixel, with the flat wall and the outline (to part of a pixel) taking part. The answer becomes ordinary points.
+- **Measuring** (`stage/rig/edges.py`): an inset rectangle lit on one face, against the face's own edges under even light.
+  `stage/rig/object_room.py` is the simulated room with an object in it, `tools/object_sim.py` runs all of it and draws pictures.
+- **Agents**: `make`, `face` and `auto` are refused over MCP with every grant; the edge ops belong to calibrating.
+- **Not done.** Lens distortion of the projector, more than one projector on one object, one viewpoint across faces, a clip of its
+  own for each face (all share the clip's skin).
+
 ### A model on its real object: object calibration (2026-12-14)
 
 **Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel

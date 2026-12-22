@@ -184,6 +184,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
   you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
   quick check tells whether something moved. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
+- **Pictures on 3D objects**: make a box, column, ball, dome, stairs or room corner from tape measurements, or use your own
+  `.glb`, and line it up with the real thing by its corners, by dragging its edges, or from a webcam scan. Each face shows its
+  own part of the picture, upright. Lights that know the shape (edge glow, a sweep, one face at a time) are off until you turn
+  them up. [How to](docs/MAPPING_AN_OBJECT.md).
 - **Live sources**: Spout senders and cameras in a grid cell.
 - **Spout output**: send Stage's picture to other programs on the same Windows PC (OBS, Resolume, MadMapper,
   TouchDesigner), straight on the graphics card. Off by default: switch it on in Setup or with `--spout-out on`. See
@@ -565,6 +569,7 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 ## Known limits
 
+- **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
 - **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
   using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB with a bent picture part). Automatic mapping with a webcam and
   `entheoloom rig` work in a simulated room and have never run on a real projector and camera.

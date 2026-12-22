@@ -217,6 +217,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
         self.mapping.attach_output(None, (1280, 800))
         self.mapping.objcal.points_of = self.model_points       # as the engine: the calibration reads a model's points
+        self.mapping.objcal.models_dir = tempfile.mkdtemp(prefix="stage-mock-models-")     # shapes made in the panel
         self.objscan = None                                     # a test sets {size, photo}: GET /api/objscan (a stripe scan to take points from)
         # automatic mapping: the engine's own job over a simulated room (no projector, no webcam); a test may set `wall_scene`
         from stage.mapping.automap import AutoMap
@@ -295,6 +296,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
     def model_points(self, model):
         """GET /api/model_points for a model the mock lists (stage.meshes.model_points' shape): every model here is a box
         with its 8 corners and 6 face centres as landmarks and a few points on each face. None for any other id."""
+        from stage import meshes
+        got = meshes.PointsCache(self.mapping.objcal.models_dir).get(model)
+        if got is not None:                                     # a shape made in the panel: the real thing
+            return got
         if model not in {x["id"] for x in self.models}:
             return None
         half = [0.6694, 0.5578, 0.4912]                    # corners at radius 1
@@ -316,7 +321,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     p[a], p[b], p[c] = s * half[a], u * half[b], v * half[c]
                     pts.append(p)
                     nrm.append([float(s) if i == a else 0.0 for i in range(3)])
-        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214)
+        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214, **self._box_about())
+
+    def _box_about(self):
+        """The faces and lines of that box."""
+        from stage import meshes, shapes
+        data = shapes.glb("box", dict(width=1338.8, height=1115.6, depth=982.4))
+        about = meshes._about(meshes.load_glb(data), meshes.glb_extras(data))
+        return {k: about[k] for k in ("faces", "edges", "edge_sides")}
 
     def submit(self, c, who=None):
         with self.lock:
@@ -1536,7 +1548,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(dict(ok=False, error="that place is not on the model"))
                 return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
-                return self.js(dict(models=[dict(x) for x in m.models]))
+                from stage import meshes
+                return self.js(dict(models=[dict(x) for x in m.models] + meshes.list_models(m.mapping.objcal.models_dir)))
             if method == "GET" and path == "/api/fonts":
                 return self.js(dict(fonts=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue", "Arial"],
                                     bundled=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue"], default="Montserrat Bold"))

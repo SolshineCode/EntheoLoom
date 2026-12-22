@@ -93,9 +93,9 @@ This extends `tools/room_scan.py` (stripes, decoding, leaves), `stage/mapping/ob
 draft pull request on mapping leaves; it does not replace them. It is developed against a simulated room with known
 geometry, noise, room light and lens distortion, so its error is known in pixels.
 
-**3. 3D shapes without a camera (planned).** Cylinder, dome, box corner or a `.glb`, placed with the existing pose fit
-(`stage/mapping/pose.py`, `objects.py`) from a few points matched by hand, drawn right for a chosen viewpoint or like a
-skin, with brightness evened out for slant and distance.
+**3. 3D shapes.** Built, tested in simulation only: box, column, ball, dome, stairs and room corner from measurements, or a `.glb`
+([how to](MAPPING_AN_OBJECT.md)); matched by points, by dragging edges, or found in a webcam scan; every face with its own part of the
+picture; brightness evened out for slant and distance. Not built: a picture drawn right for one viewpoint across several faces.
 
 **4. Warps as performance (planned).** Morphs between saved warps on the beat; slow breathing, ripples and twists that follow
 the music; wipes that follow the surfaces. Off by default, bounded, and never written into the saved calibration: they are a
@@ -124,7 +124,7 @@ that the program cannot do it.
 | Rows and columns anywhere, fine offsets that outlive a change of the big shape, pins | not described | not described | built |
 | Curves on a surface cut to a polygon | not described | not described | built |
 | Starting shapes with an amount | not described | not described | built |
-| 3D surfaces | not described | listed | planned (pose fit exists) |
+| 3D surfaces | not described | listed | built, in simulation only |
 | Camera measuring | not described | "Space Scanner auto-calibration" listed | built, in simulation only |
 | Warps that move with the music | not described | not described | planned |
 | Hand edits kept through a new scan | not described | not described | built, in simulation only |

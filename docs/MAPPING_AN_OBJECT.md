@@ -52,6 +52,49 @@ A box comes first because its shape is certain: you can measure it.
 After **Accept**, do not touch the projector or the object. One centimetre at two metres is about five pixels.
 Draw a pencil outline round the object's base so you can put it back.
 
+## Other shapes, without a tool
+
+In the Object card, open **Make a shape from measurements**: box, column, ball, dome, two walls (a room's corner) or stairs, in
+millimetres. **Make this shape** puts it into the library's 3D models and chooses it. Then press **Start** as above. A `.glb` of your
+own works the same way.
+
+## Putting it right by its edges
+
+Once Stage knows roughly where the object is (from six points, a scan, or an earlier calibration), the model's lines appear on the
+projector and on the big picture. Press **Drag edges** and pull each line onto the real edge, looking at the object: near its middle
+to move it, near an end to turn it. How far *along* the edge a line lies does not matter. Arrow keys move the chosen line by one
+pixel, Shift ten, Ctrl a tenth. Delete takes it out.
+
+This is the quick way back when an object was put down again a little beside its old place: **Start**, drag a few edges, **Accept**.
+(Simulated, with each line end placed one pixel off: the picture then lay 0.4 to 0.9 px from its place on a box, stairs and two walls.)
+
+## Letting the webcam find it (optional)
+
+1. Stand the object in place, half a metre or more in front of the wall, and make a wall scan with **Automatic...** above the picture
+   (see [Measuring a wall with a webcam](RIG.md); it warns about its changing stripes).
+2. In the Object card choose the model, press **Start**, then **Find it in the scan**. It takes up to a minute.
+3. It places ordinary points. Look at the real object, correct what is off with the arrow keys or **Drag edges**, then **Accept**.
+
+It says when nothing fits, when the measurements look wrong, and when the object could be standing another way. A box or column looks
+the same from several sides: then the side that faces the projector becomes the front. What it cannot see: the wall must be
+visible beside the object's outline. An outline with the object's own shadow behind it says nothing, so a wrong width can go unnoticed
+there. Models over 15,000 triangles are matched by hand.
+
+## What each face shows
+
+Under **What each face shows** choose a face, or all of them, then a picture, a colour or nothing; which part of the clip; how it
+fits; turned or mirrored; how bright. Pictures stand upright and keep their proportions. It is saved with the room.
+
+A clip of the model uses this when its **mapping** control is 4. The picture is the clip's skin. On a real object also set:
+
+- **Stand at the projector** on, `speed` 0, `fill` 1.
+- `unlit` 1: no drawn light and shade, the real object has its own.
+- `even_light` up, if faces turned away from the projector look too dark beside the others.
+
+Three lights know the shape, all off until you turn them up: `edge_glow` (soft light along the edges), `sweep` (a band of light
+that crosses the object in eight beats) and `face_beat` (one face at a time comes up, a new one every two beats). They rise and fall
+smoothly.
+
 ## Reading the numbers
 
 The card says how far each point lands from where you put it when the fit is made **without** that point. That is

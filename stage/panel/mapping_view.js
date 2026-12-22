@@ -12,6 +12,7 @@ import { confirmDialog } from './dialog.js';
 import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb, round, CORNER_WORDS } from './mapping_state.js';
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
 import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
+import { edgeDown } from './mapping_shape.js';
 import { autoPage, autoOpen, autoIsOpen } from './mapping_auto.js';
 import { curved, warpBody, warpOverlay, warpDown, warpKey } from './mapping_warp.js';
 import { heatOverlay } from './mapping_layers.js';
@@ -322,6 +323,8 @@ function wireStage() {
   const stage = el.stage;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || drag) return;
+    const ed = edgeDown(toMap(e), G.scale);                          // a line of the model, dragged onto the real edge
+    if (ed) { drag = Object.assign(ed, { pid: e.pointerId }); capture(e); e.preventDefault(); schedulePaint(); return; }
     if (objectTap(...toMap(e))) { e.preventDefault(); return; }      // calibrating an object: the tap places its crosshair
     const hd = e.target.closest ? e.target.closest('.mhandle') : null;
     if (!hd || hd.dataset.m === '0') {                              // a grid point of a curved surface, or a box round several

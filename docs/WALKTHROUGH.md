@@ -757,7 +757,9 @@ Some of these changes take effect at the next start, and Setup says which. The M
 the main output only. It has no control for picking another output.
 
 **An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
-you tap points on the model and walk a crosshair onto the same points of the object. Six points are the least, ten
+you tap points on the model and walk a crosshair onto the same points of the object. You can also make a box, column, dome or
+stairs from measurements, drag the model's edges onto the real ones, let a webcam scan find it, and say what each face shows.
+Six points are the least, ten
 are better. The steps, the numbers to look for and what to do when it goes wrong are in
 [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
 
