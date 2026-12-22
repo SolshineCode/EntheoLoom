@@ -56,7 +56,8 @@ its figure belongs to the National Museum of Korea.
 |---|---|---|---|---|
 | [![A glass cube bursts open as the drums come in](docs/media/new_footage_sync.webp)](docs/media/new_footage_sync.mp4) | [![A picture bending from flat to column, dome, arch and wave](docs/media/new_curved.webp)](docs/media/new_curved.mp4) | [![The picture beside simulated lamps, an LED strip and an LED panel that take its colours](docs/media/new_lights.webp)](docs/media/new_lights.mp4) | [![Titles in several styles over a moving picture](docs/media/new_text.webp)](docs/media/new_text.mp4) | [![Free ISF effects and generators on a loop](docs/media/new_isf.webp)](docs/media/new_isf.mp4) |
 
-Click a picture for the video. These are silent. The lamps are simulated from the packets Stage sent; the rest is Stage's own picture.
+Click a picture for the video. **Footage on the beat** has sound: its music is ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika
+([CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)), so that video carries the same licence. The others are silent. The lamps are simulated from the packets Stage sent; the rest is Stage's own picture.
 **[See all of it in pictures, with how to switch each one on](docs/GALLERY.md).**
 
 > **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector. The Full show
@@ -642,6 +643,9 @@ interviews are in [`docs/research/`](docs/research/).
   the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE): free to use, change
   and share, also commercially, unless you or your organisation has a yearly revenue of 10 million US dollars or
   more (then commercial use is not licensed). Read the licence itself before you rely on this summary.
+- **Videos with music in `docs/media`** are not under the code's licence. `demo_gwaneum.mp4` and `new_footage_sync.mp4` are
+  CC BY-NC-SA, like the music in them: credit it, no commercial use, same licence. See
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#music-in-the-documentation-videos).
 - **The ISF starter shaders** (`stage/isf_starter`) are MIT, by Vidvox and the authors named in each file.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

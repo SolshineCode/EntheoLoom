@@ -61,6 +61,16 @@ repository is Vidvox's). The licence text is in `stage/isf_starter/LICENSE.txt`,
 ISF, the Interactive Shader Format, is an open specification by Vidvox (https://github.com/mrRay/ISF_Spec). EntheoLoom has its
 own reader, written from the specification.
 
+## Music in the documentation videos
+
+These two videos contain other people's music. They are for non-commercial use only and carry the licence of their music, not
+the licence of the code. Leave them out of a commercial copy of this repository.
+
+| Video | Music | Licence | Changes |
+|---|---|---|---|
+| `docs/media/new_footage_sync.mp4` | ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika, from *Colossus* (Ektoplazm, 2011) | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) | 20-second excerpt, fades at both ends |
+| `docs/media/demo_gwaneum.mp4` | ["24 Ghosts III"](https://archive.org/details/nine-inch-nails-ghosts-i-iv-2008-web) by Nine Inch Nails, from *Ghosts I-IV* | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | see [DEMO_CLIPS.md](docs/DEMO_CLIPS.md) |
+
 ## Models downloaded at import time (optional features)
 
 Only fetched if you use cut-outs or depth maps. Details and exact licence quotes: `loopkit/MODELS.md`.

@@ -1,7 +1,7 @@
 # New in December 2026, in pictures
 
 What was added to Stage in December 2026, with a picture of each and how to switch it on. Click a moving picture for the
-video. The videos have no sound. All of it is off, or does nothing, until you use it.
+video. The first video has sound, the others are silent. All of it is off, or does nothing, until you use it.
 
 - [Footage on the beat](#footage-on-the-beat)
 - [Curved surfaces](#curved-surfaces)
@@ -13,6 +13,8 @@ video. The videos have no sound. All of it is off, or does nothing, until you us
 ## Footage on the beat
 
 [![A glass cube bursts open as the drums come in](media/new_footage_sync.webp)](media/new_footage_sync.mp4)
+
+**[Watch with sound](media/new_footage_sync.mp4)** (20 seconds). The drums come in after a second and a half.
 
 In a rendered music video, each clip's own big moments (a cube bursting open, doors swinging, a flash) are timed to land on
 the beat. The clip speeds up and slows down between them; the effects step back.
@@ -28,7 +30,8 @@ follow the beat, which it did not before.
 *Limits:* rendered videos only, not the live show. Moments fall on beats, but not especially on the first beat of a bar. Slow, small
 movements read softly, and the speed changes can look like surges. More in the [README](../README.md#unattended-demo-pilot).
 
-*The video was cut to "Devoid Of Gravity" by Cybernetika (CC BY-NC-SA 3.0); the music is not included here.*
+*Music: ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika, from the album* Colossus *(Ektoplazm, 2011), [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). A 20-second excerpt with fades at both ends. This video is
+shared under the same licence, for non-commercial use.*
 
 ## Curved surfaces
 
