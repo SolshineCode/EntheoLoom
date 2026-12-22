@@ -95,6 +95,14 @@ def motion_moments(gray, fps, most=5):
     return sorted(kept[:most], key=lambda m: m["frame"])
 
 
+def weak_reading(sidecar):
+    """Whether the clip's stored moments come from the small local vision model and nobody has corrected them. Its labels were right
+    for 9 of 33 events when checked by eye (docs/vision_events.md), so the clip's own motion is asked first."""
+    d = sidecar if isinstance(sidecar, dict) else {}
+    bm = d.get("beatmap") if isinstance(d.get("beatmap"), dict) else {}
+    return bm.get("source") != "edited" and not bm.get("confirmed") and (d.get("vision") or {}).get("backend") == "local"
+
+
 def stored_moments(sidecar):
     """(moments, source) of a sidecar: its beat map's points (a person may have corrected them), else its vision events, else none."""
     def clean(rows):
@@ -387,7 +395,9 @@ def clip_loader(library_root, ffmpeg, ids, size=(96, 54)):
                             "rawvideo", "-"], capture_output=True)
         g = np.frombuffer(r.stdout[:len(r.stdout) // (size[0] * size[1]) * size[0] * size[1]], np.uint8).reshape(-1, size[1], size[0])
         ms, src = stored_moments(d)
-        if not ms and len(g) == frames:
-            ms, src = motion_moments(g, fps), "motion"
+        if (not ms or weak_reading(d)) and len(g) == frames:
+            own = motion_moments(g, fps)
+            if own or not ms:
+                ms, src = own, "motion"
         return dict(id=ids[slug], frames=frames, fps=fps, moments=ms, source=src, energy=motion_energy(g) if len(g) == frames else None)
     return load

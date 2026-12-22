@@ -248,3 +248,9 @@ def test_the_pilot_offers_only_the_preferred_clips():
     p.scene[0] = "a"
     p.tick(1, 5)
     assert any("b" in c for c in asked[0]) and not any(c.split()[-1] == "c" for c in asked[0])
+
+
+def test_an_uncorrected_reading_of_the_local_model_yields_to_the_clips_motion():
+    assert fs.weak_reading(dict(vision=dict(backend="local"), beatmap=dict(source="vision")))
+    assert not fs.weak_reading(dict(vision=dict(backend="local"), beatmap=dict(source="edited")))
+    assert not fs.weak_reading(dict(vision=dict(backend="agy"))) and not fs.weak_reading({})
