@@ -142,6 +142,13 @@ body.view-mapping #bottom { display: none; }
 .auto-bad { font-size: 15px; color: #ffb3ab; }
 .auto-warn { max-width: 860px; border: 1px solid var(--orange); border-radius: 6px; background: #2a1d0c; padding: 8px 12px; }
 .auto-warn p { margin: 0 0 8px; }
+.auto-more { max-width: 860px; }
+.auto-more > summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.auto-more .auto-todo .btn { margin: 2px 0; }
+.auto-drop { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; min-height: 84px; border: 2px dashed var(--line); border-radius: 8px; cursor: pointer; text-align: center; padding: 10px; }
+.auto-drop:hover, .auto-drop:focus-visible, .auto-drop.over { border-color: var(--blue); background: var(--blue-bg); }
+.auto-photos { list-style: none; padding: 0; margin: 6px 0; }
+.auto-photos li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .auto-agree { display: flex; gap: 10px; align-items: center; min-height: 40px; font-weight: 700; cursor: pointer; }
 .auto-agree input { width: 22px; height: 22px; flex: none; }
 .auto-wait { max-width: 620px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }

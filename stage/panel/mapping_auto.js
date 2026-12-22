@@ -5,6 +5,7 @@
 import { h, btn, clamp } from './ui.js';
 import { cmd, getJson, getBlob } from './api.js';
 import { M, round } from './mapping_state.js';
+import { photoBlock, photoNote } from './mapping_photo.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const COLOURS = ['#ff40b3', '#1ad9ff', '#ffcc1a', '#59ff59', '#a666ff', '#ff7326', '#338cff', '#d9ff33', '#ff4d4d', '#33ffbf', '#ff8ce6', '#bfbfbf'];
@@ -13,7 +14,7 @@ const CHOICE_WORDS = { keep: 'Keep mine', new: 'Take the new one', both: 'New on
 const TRUST_WORDS = { good: 'Good', fair: 'Fair', poor: 'Poor' };
 const STEPS = ['Get ready', 'Scan', 'Choose', 'Done'];
 const el = {};
-const A = { open: false, data: null, rev: -1, busy: false, agreed: false, camera: null, photo: null, photoOf: '', pick: 0, drag: null, sig: '', applied: false };
+const A = { open: false, data: null, rev: -1, busy: false, agreed: false, camera: null, photo: null, photoOf: '', pics: [], picsOf: '', view: 0, pick: 0, drag: null, sig: '', applied: false };
 const send = (op, more) => cmd(Object.assign({ cmd: 'automap', op }, more || {}));
 const sv = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
 
@@ -63,6 +64,7 @@ async function fetchAuto(force) {
       if (r.running) A.applied = false;
       A.data = r; A.rev = r.rev;
       if (r.scan && r.scan !== A.photoOf && r.photo) loadPhoto(r.scan);
+      loadPics(r);
       paint();
     }
   } catch { /* the next live packet asks again */ } finally { A.busy = false; }
@@ -76,15 +78,26 @@ async function loadPhoto(scan) {
   paint();
 }
 
+// The photos from other places, one object URL each.
+async function loadPics(d) {
+  const want = (d.photos || []).map((p) => p.name).join();
+  if (want === A.picsOf) return;
+  A.picsOf = want;
+  const got = await Promise.all((d.photos || []).map((_, i) => getBlob('/api/automap/photo.jpg?i=' + (i + 1)).catch(() => null)));
+  for (const u of A.pics) if (u) URL.revokeObjectURL(u);
+  A.pics = got.map((b) => (b ? URL.createObjectURL(b) : null)); A.sig = '';
+  paint();
+}
+
 // ---------------------------------------------------------------- the pages
 function paint() {
   if (!A.open || !A.data) return;
-  const d = A.data, phase = d.running && !['set', 'cameras', 'refresh'].includes(d.running) ? 'working' : A.applied ? 'done' : d.phase === 'working' ? 'working' : d.phase;
+  const d = A.data, phase = d.running && !['set', 'cameras', 'refresh', 'photo'].includes(d.running) ? 'working' : A.applied ? 'done' : d.phase === 'working' ? 'working' : d.phase;
   const step = { idle: 0, checked: 0, failed: 0, drift: 0, working: d.running === 'scan' ? 1 : 0, review: 2, done: 3 }[phase];
   [...el.steps.children].forEach((li, i) => { li.classList.toggle('on', i === step); li.classList.toggle('past', i < step); if (i === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   if (phase === 'working') { paintWorking(d); return; }
   if (A.drag) return;
-  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.agreed]);
+  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.pics, A.view, A.agreed, photoNote()]);
   if (sig === A.sig) return;
   A.sig = sig;
   A.working = false;
@@ -108,6 +121,7 @@ function paintWorking(d) {
   el.said.textContent = (d.said || []).slice(-1)[0] || '';
 }
 
+const again = () => { A.sig = ''; paint(); };
 const para = (text, cls) => h('p', { class: cls || '', text });
 const kinds = { ok: 'OK', warn: 'Look', fail: 'Fix' };
 
@@ -138,7 +152,7 @@ function pageStart(d) {
   const starts = [btn('Check the room', go('check'), '', { title: 'About a minute. Says what to put right before a scan.' }), btn('Scan the wall', go('scan'), 'primary', { title: 'About a minute. Ends with suggestions; nothing is changed yet.' })];
   if (d.have_scan) starts.push(btn('Has anything moved?', go('drift'), '', { title: 'A few seconds. Compares the wall with the last scan.' }));
   for (const b of starts) b.disabled = !A.agreed;
-  out.push(h('div', { class: 'row-inline' }, starts));
+  out.push(h('div', { class: 'row-inline' }, starts), photoBlock(d, again));
   return out;
 }
 
@@ -160,14 +174,21 @@ function pageReview(d) {
   const chosen = d.proposals.filter((p) => p.use && p.choice !== 'keep').length;
   const list = h('div', { class: 'auto-list', role: 'list' }, d.proposals.map((p, i) => row(p, i, d)));
   const photo = h('div', { class: 'auto-photo' });
+  const seen = d.proposals[A.pick].view || 0;
+  if (A.pickSeen !== A.pick) { A.view = seen; A.pickSeen = A.pick; }          // the photo in which the chosen thing was found
+  if (A.view > (d.photos || []).length) A.view = 0;
+  if (A.view === 0 && !d.photo) A.view = 1;
   drawPhoto(photo, d);
+  const tabs = (d.photos || []).length && (d.photo || d.photos.length > 1) ? h('div', { class: 'row-inline auto-tabs', role: 'group', 'aria-label': 'Which photo' },
+    [d.photo ? [0, 'Webcam'] : null, ...d.photos.map((p, i) => [i + 1, p.title])].filter(Boolean).map(([v, t]) => btn(t, () => { A.view = v; again(); }, 'toggle' + (A.view === v ? ' on' : ''), { 'aria-pressed': String(A.view === v) }))) : null;
   return [para(d.words || 'Choose what to keep. Tap a thing in the photo to pick it, and drag the points of its outline.', 'auto-say'),
-    h('div', { class: 'auto-review' }, photo, list),
+    tabs, h('div', { class: 'auto-review' }, photo, list),
     para(d.lens, 'dim hint'),
     h('div', { class: 'row-inline' },
       btn(chosen ? 'Put ' + chosen + ' into the mapping' : 'Finish', () => send('apply'), 'primary', { title: 'The chosen ones become ordinary surfaces. One step of Undo mapping takes them back.' }),
       btn(d.preview ? 'Stop showing them' : 'Show them on the wall', () => send('preview', { on: !d.preview }), 'toggle' + (d.preview ? ' on' : ''), { 'aria-pressed': String(!!d.preview), title: 'Draw the chosen ones on the wall instead of the show, in their colours, to see whether they fit.' }),
-      btn('Throw away', () => send('discard'), '', { title: 'Forget these suggestions. The mapping stays as it is.' }))];
+      btn('Throw away', () => send('discard'), '', { title: 'Forget these suggestions. The mapping stays as it is.' })),
+    photoBlock(d, again)];
 }
 
 const pickBox = (label, words, value, fn, title) => {
@@ -200,10 +221,11 @@ function row(p, i, d) {
 }
 
 function drawPhoto(root, d) {
-  const [w, hh] = d.photo || [1280, 720], s = sv('svg', { viewBox: '0 0 ' + w + ' ' + hh, class: 'auto-svg', role: 'img', 'aria-label': 'The webcam\'s photo with the things found' });
-  if (A.photo) s.append(sv('image', { href: A.photo, width: w, height: hh }));
+  const v = A.view, pic = v ? A.pics[v - 1] : A.photo, here = d.proposals.map((p, i) => [p, i]).filter(([p]) => (p.view || 0) === v);
+  const [w, hh] = (v ? d.photos[v - 1].size : d.photo) || [1280, 720], s = sv('svg', { viewBox: '0 0 ' + w + ' ' + hh, class: 'auto-svg', role: 'img', 'aria-label': 'The webcam\'s photo with the things found' });
+  if (pic) s.append(sv('image', { href: pic, width: w, height: hh }));
   const draw = [];
-  d.proposals.forEach((p, i) => {
+  here.forEach(([p, i]) => {
     const c = COLOURS[(p.key - 1) % COLOURS.length], on = i === A.pick, pts = p.outline.map((q) => q.join(',')).join(' ');
     const g = sv('polygon', { points: pts, fill: c, 'fill-opacity': !p.use ? 0.02 : on ? 0.3 : 0.14, stroke: c, 'stroke-width': on ? 4 : 2, 'stroke-dasharray': p.use ? '' : '8 6', 'data-i': i, 'vector-effect': 'non-scaling-stroke' });
     draw.push([on ? 1 : 0, g]);
@@ -215,12 +237,12 @@ function drawPhoto(root, d) {
   draw.sort((a, b) => a[0] - b[0]).forEach((x) => s.append(x[1]));
   // small things first: a tap on a thing that lies on the wall means the thing
   s.addEventListener('click', (e) => {
-    const at = where(s, e, w, hh), hit = d.proposals.map((p, i) => [area(p.outline), i]).filter(([, i]) => within(at, d.proposals[i].outline)).sort((a, b) => a[0] - b[0])[0];
+    const at = where(s, e, w, hh), hit = here.map(([p, i]) => [area(p.outline), i]).filter(([, i]) => within(at, d.proposals[i].outline)).sort((a, b) => a[0] - b[0])[0];
     if (hit && hit[1] !== A.pick && !A.moved) { A.pick = hit[1]; A.sig = ''; paint(); }
     A.moved = false;
   });
   const p = d.proposals[A.pick];
-  p.outline.forEach((q, k) => {
+  if ((p.view || 0) === v) p.outline.forEach((q, k) => {
     const c = sv('circle', { cx: q[0], cy: q[1], r: hh / 55, class: 'auto-dot', 'data-k': k });
     c.addEventListener('pointerdown', (e) => { A.drag = { k, line: p.outline.map((v) => v.slice()), i: A.pick }; c.setPointerCapture(e.pointerId); e.preventDefault(); });
     c.addEventListener('pointermove', (e) => {

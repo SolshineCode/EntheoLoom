@@ -1503,7 +1503,14 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/api/automap/photo.jpg":
                 if m.automap.photo() is None:
                     raise Reply(404, "no scan yet")
-                return self.send(200, "image/jpeg", m.automap.photo())
+                return self.send(200, "image/jpeg", m.automap.photo(int(parse_qs(urlsplit(self.path).query).get("i", ["0"])[0])))
+            if method == "POST" and path == "/api/automap/view":        # as stage/server.py
+                data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                try:
+                    m.automap.add_photo(data)
+                except ValueError as ex:
+                    return self.send(422, "application/json", json.dumps(dict(error=str(ex))).encode())
+                return self.js(dict(ok=True))
             if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
                 if path == "/api/objscan":
                     return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))
