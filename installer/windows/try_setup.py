@@ -45,6 +45,7 @@ def clean_env():
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(drop)}
     env["PATH"] = os.pathsep.join([SYSTEM + r"\System32", SYSTEM, SYSTEM + r"\System32\Wbem", SYSTEM + r"\System32\WindowsPowerShell\v1.0"])
     env["ENTHEOLOOM_NO_DIALOGS"] = "1"
+    env["GALLIUM_DRIVER"] = "llvmpipe"                                   # Mesa: draw on the processor, not through Direct3D
     return env
 
 
@@ -169,7 +170,7 @@ def open_from_menu():
     subprocess.Popen(["cmd", "/c", "start", "", str(MENU / "EntheoLoom.lnk")], env=clean_env(), creationflags=0x08000000)
 
 
-def started(secs=180):
+def started(secs=480):
     return wait(lambda: note().get("url"), secs)
 
 

@@ -234,6 +234,7 @@ def test_narrow_windows(new, size):
     page, m, bad = new(size=size, starter_step=0.6)
     fits = "(() => { const w = document.querySelector('.wl'); return w.scrollWidth <= w.clientWidth && w.getBoundingClientRect().right <= innerWidth; })()"
     assert page.evaluate(fits)
+    assert page.evaluate("document.querySelector('.wl-slot').lastElementChild.getBoundingClientRect().bottom <= document.querySelector('.wl-foot').getBoundingClientRect().top")
     shot(page, f"narrow-{size[0]}-1")
     to_loops(page)
     has(page, "free loops")

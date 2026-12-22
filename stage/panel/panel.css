@@ -523,4 +523,4 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .wl .btn.wl-play { font-size: 20px; min-height: 64px; align-self: stretch; }
 .wl-foot { border-top: 1px solid var(--line); padding-top: 12px; }
 .wl-gap { flex: 1; }
-@media (max-width: 480px) { .wl-overlay { padding: 0; } .wl { height: 100%; border-radius: 0; border-width: 0; padding: 14px; } .wl-slot { flex: 1; } .wl-row .btn { width: 100%; } }
+@media (max-width: 480px) { .wl-overlay { padding: 0; } .wl { height: 100%; border-radius: 0; border-width: 0; padding: 14px; } .wl-slot { flex: 1 0 auto; } .wl-row .btn { width: 100%; } }
