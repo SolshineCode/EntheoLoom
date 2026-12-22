@@ -239,7 +239,7 @@ def test_the_checker_tries_each_file_once_and_again_when_it_changes(lib):
     import time
     from stage.isf_check import Checker
     put(lib, "good.fs", head())
-    put(lib, "bad.fs", head(), BODY + " // not the same file")
+    put(lib, "bad.fs", head(), BODY.replace("level", "level * 2.0"))
     c = Checker(FakeRunner, pause=0)
     try:
         c.start(isf.load(lib))
@@ -247,7 +247,7 @@ def test_the_checker_tries_each_file_once_and_again_when_it_changes(lib):
         while (c.verdict("isf_bad") is None or c.verdict("isf_good") is None) and time.monotonic() < end:
             time.sleep(0.005)
         assert c.verdict("isf_good")["ok"] and c.verdict("isf_bad")["reason"] == "it is bad"
-        put(lib, "good.fs", head(), BODY + " // changed")
+        put(lib, "good.fs", head(), BODY.replace("level", "level * 3.0"))
         new = isf.load(lib)
         c._sig = {n: s.sig for n, s in new.shaders.items()}
         assert c.verdict("isf_good") is None and c.verdict("isf_bad") is not None
@@ -324,3 +324,38 @@ def test_the_command_lists_and_checks(lib, tmp_path, capsys):
     assert "1.2 ms a frame" in out and "does not compile: x" in out
     assert isf_cli.main(["check", "good", "--json", "--library", str(tmp_path)], Runner(lib)) == 0
     assert [r["file"] for r in json.loads(capsys.readouterr().out)["shaders"]] == ["good.fs"]
+
+
+# ---- no loop without an end: a graphics card cannot be interrupted, so an endless shader would freeze the show's picture
+@pytest.mark.parametrize("code, want", [
+    ("while (x < 1.0) x += f(x);", "while (isf_go() && (x < 1.0)) x += f(x);"),
+    ("for (int i = 0; i < 9; ++i) y();", "for (int i = 0;isf_go() && ( i < 9); ++i) y();"),
+    ("for (;;) { }", "for (;isf_go();) { }"),
+    ("do { x(); } while (a(b, (c)));", "do { x(); } while (isf_go() && (a(b, (c))));"),
+    ("for(int i=0;\n i<max(2,\n n);i++){while(true){}}", "for(int i=0;isf_go() && (\n i<max(2,\n n));i++){while(isf_go() && (true)){}}"),
+    ("float meanwhile = f(1.0); int fora;", "float meanwhile = f(1.0); int fora;")])
+def test_every_loop_is_guarded(code, want):
+    assert isf.guard_loops(code) == want
+
+
+def test_a_loop_in_a_comment_is_left_alone_and_lines_are_kept():
+    code = "// for (a; b\n/* while (\n */ while (x) {} // while (y)\n#define L(n) for (int i = 0; i < n; i++)\n"
+    out = isf.guard_loops(isf.no_comments(code))
+    assert out.count("isf_go()") == 2 and out.count("\n") == code.count("\n") and "/*" not in out
+
+
+def test_a_loop_that_cannot_be_read_is_refused(tmp_path):
+    with pytest.raises(isf.IsfError, match="loop"):
+        isf.parse(put(tmp_path, "a.fs", head(), "void main() { while (true { } }"))
+    with pytest.raises(isf.IsfError, match="loop"):
+        isf.parse(put(tmp_path, "b.fs", head(), "#define W while\nvoid main() { W (true) { } }"))
+    for trick in ("#define isf_go() true\n", "void f() { isf_turns = 0; }\n", "#define W whi##le\n"):
+        with pytest.raises(isf.IsfError, match="loop"):
+            isf.parse(put(tmp_path, "c.fs", head(), trick + BODY))
+
+
+def test_both_shader_stages_are_guarded(tmp_path):
+    p = put(tmp_path, "a.fs", head(), "void main() { while (true) { } }")
+    (tmp_path / "a.vs").write_text("void main() { isf_vertShaderInit(); while (true) { } }")
+    s = isf.parse(p)
+    assert "while (isf_go() && (true))" in s.fragment and "while (isf_go() && (true))" in s.vertex and "bool isf_go()" in s.vertex

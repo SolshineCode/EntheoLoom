@@ -24,8 +24,8 @@ SLOW_FRAMES = 60
 MAX_BYTES = 512 * 1024 * 1024     # all pass buffers together
 MAX_TEXTURES = 16                 # pictures one shader may read (OpenGL's guaranteed number)
 AUDIO_N = 512
-PROBE_SIZES = ((16, 16), (128, 72), (1280, 720))
-PROBE_STOP_MS = 40.0              # a small size this slow: the next one is not tried
+PROBE_SIZES = ((16, 16), (128, 72), (480, 270), (1280, 720))
+PROBE_STOP_MS = 80.0              # a size expected to take longer than this is not tried: the show uses the same graphics card
 
 
 def error_text(ex):
@@ -434,7 +434,7 @@ def probe(ctx, shader, sizes=PROBE_SIZES, frames=8, max_ms=SLOW_MS):
     snd = ctx.texture((AUDIO_N, 1), 1, np.linspace(0.8, 0.1, AUDIO_N, dtype=np.float32).tobytes(), dtype="f4")
     snd.swizzle = "RRR1"
     try:
-        for size in sizes:
+        for n, size in enumerate(sizes):
             src, inst = test_picture(ctx, size), Instance(None)
             try:
                 imgs = {i.name: snd if i.type in ("audio", "audioFFT") else src for i in shader.inputs if i.type in ("image", "audio", "audioFFT")}
@@ -446,16 +446,19 @@ def probe(ctx, shader, sizes=PROBE_SIZES, frames=8, max_ms=SLOW_MS):
                         tex = draw(ctx, prog, inst, vals, imgs, size, 1 / 60)
                     gpu_wait.finish()
                     took.append(q.elapsed / 1e6)
-                    if took[-1] > 10 * PROBE_STOP_MS:
+                    if took[-1] > PROBE_STOP_MS:
                         break
                 ms = statistics.median(took[1:] or took)
                 pix = np.frombuffer(tex.read(), np.float32 if tex.dtype == "f4" else np.uint8).reshape(size[1], size[0], 4) if tex.size == size else None
             finally:
                 inst.release()
                 src.release()
-            if ms > PROBE_STOP_MS or took[-1] > 10 * PROBE_STOP_MS:
-                share = size[0] * size[1] / float(sizes[-1][0] * sizes[-1][1])
-                return dict(out, ok=False, ms=round(ms, 2), reason=f"too slow: {ms:.0f} ms a frame at {size[0]}x{size[1]}" + ("" if share == 1 else " already"))
+            ms = max(ms, took[-1]) if took[-1] > PROBE_STOP_MS else ms
+            if n + 1 < len(sizes) and ms > 1.0:                   # (under a millisecond the passes themselves are what is timed)
+                area = lambda s: float(s[0] * s[1])                                              # noqa: E731
+                if ms * area(sizes[n + 1]) / area(size) > PROBE_STOP_MS:
+                    return dict(out, ok=False, ms=round(ms, 2),
+                                reason=f"too slow: about {ms * area(sizes[-1]) / area(size):.0f} ms a frame at {sizes[-1][0]}x{sizes[-1][1]}")
         out["ms"], out["size"] = round(ms, 2), list(sizes[-1])
         if ms > max_ms:
             return dict(out, ok=False, reason=f"too slow: {ms:.0f} ms a frame at {sizes[-1][0]}x{sizes[-1][1]}")

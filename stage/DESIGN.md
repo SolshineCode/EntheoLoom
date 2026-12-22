@@ -3330,8 +3330,12 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   result over the source by mix times selection). A generator: its passes, then `gen_isf` places the picture. A pass
   buffer has two textures, so a pass can read what it drew last time. A use that was not drawn in the previous frame
   starts afresh (time 0, empty buffers).
+- **Loops.** `guard_loops` makes every `for` and `while` also ask `isf_go()`, which says no after 16384 turns for a pixel. A
+  graphics card cannot be interrupted: before this, killing the trial of an endless shader left the card busy and the show's
+  picture frozen for half a minute. A loop it cannot read, or a macro that hides one, is refused.
 - **Safety.** Live, no shader is compiled on the render thread before the trial process (`python -m stage.isf_check`) has
-  compiled and drawn it at 16x16, 128x72 and 1280x720 under 30 ms; then at most one a frame. No answer in 10 s: the
+  compiled and drawn it at 16x16, 128x72, 480x270 and 1280x720 under 30 ms (a size expected to take over 80 ms is not
+  tried); then at most one a frame. No answer in 10 s: the
   process is killed, the shader named, the next one tried. The trial shares the graphics card with the show, so a very slow file
   can cost frames while it is tried. The show's own compile of a passed shader is on the render thread (median 15 ms, 95 %
   under 85 ms on a GTX 1650 Ti, over 259 files); cueing does it in the preview, before GO. While live, a shader whose median over 60 frames is over 30 ms

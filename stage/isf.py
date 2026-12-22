@@ -30,6 +30,7 @@ MAX_INPUTS, MAX_PASSES, MAX_CONTROLS = 64, 32, 96
 MAX_IMAGE_BYTES, MAX_IMAGE_SIDE = 32 * 1024 * 1024, 8192
 MAX_BUFFER_SIDE = 4096                    # a pass's buffer is never larger than this a side
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff")
+LOOP_MAX = 16384                          # turns of all loops together, for one pixel (see guard_loops)
 CLOCK = "clock_speed"                     # Stage's own control on every ISF: how fast the shader's TIME runs
 NAME_MAX = 32                             # a control name MIDI can learn (stage.midi)
 
@@ -386,7 +387,9 @@ _MACROS = """#define IMG_NORM_PIXEL(s, p) texture(s, p)
 #define texture2D texture
 #define texture2DLod textureLod
 #define vv_FragNormCoord isf_FragNormCoord
-"""
+int isf_turns = 0;
+bool isf_go() { return isf_turns++ < %d; }
+""" % LOOP_MAX
 _VERT_INIT = """void isf_vertShaderInit() {
     vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     isf_FragNormCoord = p;
@@ -404,8 +407,49 @@ def _head(inputs, samplers):
     return "\n".join(lines + [f"uniform sampler2D {n};" for n in samplers]) + "\n"
 
 
+_COMMENT = re.compile(r"//(?:[^\n\\]|\\.|\\\n)*|/\*.*?\*/", re.S)
+_LOOP = re.compile(r"\b(for|while)\b(\s*)")
+
+
+def no_comments(src):
+    return _COMMENT.sub(lambda m: " " + "\n" * m[0].count("\n"), src)
+
+
+def guard_loops(src):
+    """Every loop of a shader (comments removed) also asks isf_go(), which says no after LOOP_MAX turns. A graphics card
+    cannot be interrupted: without this, one endless loop would hold it, and freeze the show, until the system resets it."""
+    out, at = [], 0
+    while True:
+        m = _LOOP.search(src, at)
+        if m is None:
+            return "".join(out) + src[at:]
+        i = m.end()
+        if src[i:i + 1] != "(":
+            raise IsfError("a loop is written in a way that cannot be read")
+        deep, semis, j = 0, [], i
+        while j < len(src):
+            c = src[j]
+            deep += (c == "(") - (c == ")")
+            if deep == 0:
+                break
+            if c == ";" and deep == 1:
+                semis.append(j)
+            j += 1
+        if deep or len(semis) != (2 if m[1] == "for" else 0):
+            raise IsfError("a loop is written in a way that cannot be read")
+        a, b = (semis[0] + 1, semis[1]) if semis else (i + 1, j)
+        cond = src[a:b]
+        out.append(src[at:a] + ("isf_go() && (" + cond + ")" if cond.strip() else "isf_go()"))
+        out.append(guard_loops(src[b:j]))
+        at = j
+
+
 def _translate(src, stage):
     """The desktop GLSL 1.2 of ISF files -> GLSL 330: same lines, so an error's line number is the file's."""
+    src = no_comments(src)
+    if re.search(r"\bisf_(go|turns)\b|##", src):
+        raise IsfError("it uses a name or a macro that would undo the limit on its loops")
+    src = guard_loops(src)
     src = re.sub(r"^[ \t]*#[ \t]*(version|extension)\b.*$", "", src, flags=re.M)
     src = re.sub(r"\b_(\w+?)_imgRect\b", r"vec4(0.0, 0.0, vec2(textureSize(\1, 0)))", src)
     src = re.sub(r"\b_(\w+?)_imgSize\b", r"vec2(textureSize(\1, 0))", src)

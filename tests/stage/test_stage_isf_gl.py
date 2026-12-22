@@ -250,6 +250,16 @@ def test_probe_reports_cost_blank_and_errors(ctx, env):
     assert got["blank"]["blank"] and not got["bad"]["ok"] and "compile" in got["bad"]["reason"]
 
 
+def test_a_loop_without_an_end_ends(ctx, env):
+    put(env, "endless", "void main() { float s = isf_FragNormCoord.x; int i = 0; while (s < 5.0) { s = fract(s * 1.7 + 0.1); if (i < 0) i++; } gl_FragColor = vec4(s); }")
+    put(env, "heavy", "void main() { float s = 0.0; for (int i = 0; i < 9000; i++) s += sin(float(i) * isf_FragNormCoord.x + TIME); gl_FragColor = vec4(s); }")
+    import time
+    t = time.monotonic()
+    got = {s.label: isf_gl.probe(ctx, s) for s in isf.scan(env["dir"])[0]}
+    assert time.monotonic() - t < 5
+    assert not got["heavy"]["ok"] and "too slow" in got["heavy"]["reason"] and "ms a frame at 1280x720" in got["heavy"]["reason"]
+
+
 def test_the_check_process_answers(env):
     from stage.isf_check import Runner
     put(env, "ok", "void main() { gl_FragColor = vec4(isf_FragNormCoord, 0.0, 1.0); }")
