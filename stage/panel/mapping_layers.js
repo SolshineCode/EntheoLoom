@@ -79,6 +79,7 @@ export const heatColour = (v) => {
   const g = [26, 204, 64], y = [255, 217, 26], r = [255, 38, 26], b = [38, 89, 255];
   return e < 0 ? mix(g, b, -e) : mix(mix(g, y, e), r, e - 1);
 };
+const heatOn = () => !!(M.live && 'heat' in M.live ? M.live.heat : M.data && M.data.aids && M.data.aids.heat);
 export function heatOverlay(kids, sv) {
   const o = out();
   if (!o || !M.data.aids.heat) return;
@@ -222,7 +223,7 @@ export function layersCard() {
   el.iSet = btn('Bend picture part', () => send('warp_input', cellsOf(el.iCols, el.iRows))(), '', { title: 'Start from the part this surface shows now and give it points you can drag.' });
   el.iReset = btn('Reset points', send('warp_reset', { layer: 'input' }), '', { title: 'Put the points back on the plain part.' });
   el.iClear = btn('Remove', send('warp_input', { clear: true }), '', { title: 'Show the plain part again.' });
-  el.map = h('div', { class: 'mwarp-input', tabindex: '0', role: 'group', 'aria-label': 'The picture, with the points of the part this surface shows' });
+  el.map = h('div', { class: 'mwarp-input', tabindex: '0', role: 'group', 'aria-label': 'Points on the small picture' });
   el.back = h('img', { class: 'mwarp-input-back', alt: '', draggable: 'false', hidden: true });         // the picture itself, as the preview shows it
   M.back = (url) => { el.back.hidden = !url; if (url) el.back.src = url; else el.back.removeAttribute('src'); };
   el.map.addEventListener('pointerdown', inputDown);
@@ -239,10 +240,12 @@ export function layersCard() {
   el.keepB = btn('Keep as B', send('warp_ab', { do: 'keep' }), '', { title: 'Remember this curve as B, then go on changing this one as A.' });
   el.swap = btn('Swap A and B', send('warp_ab', { do: 'swap' }), '', { title: 'Show the other one. Press again to go back.' });
   el.dropB = btn('Drop B', send('warp_ab', { do: 'drop' }), '', { title: 'Forget B and keep what is shown.' });
+  el.heat = btn('Stretch map', () => surf('heat', { on: !heatOn() }), 'toggle', { 'aria-pressed': 'false',
+    title: 'Colour each surface by how much it enlarges its picture: green 1 to 1, yellow twice, red four times as wide and high, blue where detail is lost. On the projector it shows on curved surfaces.' });
   el.parts = { points: el.lines, handles: el.handles, fine: el.fine, pins: el.pins, cut: el.cut, input: el.input };
   el.curvedOnly = h('div', { class: 'mbody' }, field('Drag', el.tool), el.hint, el.softRow, ...Object.values(el.parts), h('div', { class: 'clabel', text: 'Compare' }), row(el.keepB, el.swap, el.dropB),
     field('Name', el.name), row(el.save, el.copy));
-  el.card = h('section', { class: 'mcard mtools-card', 'aria-label': 'Curve tools', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve tools' }), el.curvedOnly, field('Kept', el.kept), row(el.load, el.forget, el.paste));
+  el.card = h('section', { class: 'mcard mtools-card', 'aria-label': 'Curve tools', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve tools' }), el.curvedOnly, field('Kept', el.kept), row(el.load, el.forget, el.paste), row(el.heat));
   return el.card;
 }
 
@@ -250,7 +253,8 @@ export function paintLayers() {
   if (!el.card) return;
   const s = selected(), on = curved(s), data = M.data || {}, kept = data.warps || [];
   if (L.id !== (s ? s.id : null)) { L.id = s ? s.id : null; L.pin = null; L.fine.clear(); L.draw = null; L.arm = null; L.moved.clear(); }
-  el.card.hidden = !s || (!on && !kept.length && !data.copied);
+  el.card.hidden = !s || (!on && !kept.length && !data.copied && !heatOn());       // while the map is on it can always be switched off
+  el.heat.classList.toggle('on', heatOn()); el.heat.setAttribute('aria-pressed', String(heatOn()));
   el.curvedOnly.hidden = !on;
   const names = kept.join('\n');
   if (el.names !== names) { const was = el.kept.value; el.names = names; el.kept.replaceChildren(...kept.map((n) => h('option', { value: n, text: n }))); if (kept.includes(was)) el.kept.value = was; }

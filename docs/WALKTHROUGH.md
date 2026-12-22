@@ -731,6 +731,9 @@ If the grid folds over itself, those cells turn red. The picture is still drawn,
 curve under a name for this room, **Use** gives it to the selected surface, and **Copy** and **Paste** carry one across. All of this
 can be undone, except **Forget**, which removes a kept name.
 
+**Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
+blue where detail is lost. Like the calibration aids, it shows on the projector only and is not saved.
+
 **Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
 about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
 
@@ -741,8 +744,7 @@ what you changed by hand. Tried in a simulated room only so far. More in [Measur
 
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
-surface. **Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
-blue where detail is lost. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
+surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
 show in PREVIEW or in a recording, and are not saved.
 
 **Edge blend**, for two projectors whose pictures overlap: for each edge set **Width px** (use the same width on the

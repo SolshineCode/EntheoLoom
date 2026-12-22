@@ -193,11 +193,10 @@ function aidsCard() {
   tog('Grid', 'grid', 'Draw a test grid over the whole projector picture: a border, a cross, a circle and lines, to line the projector up.', () => surf('grid', { on: !aid('grid') }));
   tog('Outlines', 'outline', 'Draw every surface\'s outline, number and name on the projector, so you can see which is which on the wall.', () => surf('outline', { on: !aid('outline') }));
   tog('Surface grid', 'surface_grid', 'Draw an 8 by 8 grid inside each surface. Needs Outlines.', () => surf('outline', { on: true, surface_grid: !aid('surface_grid') }));
-  tog('Stretch map', 'heat', 'Colour each surface by how much it enlarges its picture: green 1 to 1, yellow twice, red four times as wide and high, blue where detail is lost. On the projector it shows on curved surfaces.', () => surf('heat', { on: !aid('heat') }));
   el.pattern = [['none', 'Off', 'No test picture.'], ['black', 'Black level', 'Dark bars to set the projector\'s black level, and the lift of the edge blend.'],
     ['white', 'Find edges', 'A plain white frame, to find where the projector\'s picture really ends.']].map(([k, l, t]) =>
     btn(l, () => surf('pattern', { kind: k }), 'toggle', { 'aria-pressed': 'false', 'data-pattern': k, title: t }));
-  return card('Calibration aids', h('div', { class: 'row-inline' }, el.aid_grid, el.aid_outline, el.aid_surface_grid, el.aid_heat),
+  return card('Calibration aids', h('div', { class: 'row-inline' }, el.aid_grid, el.aid_outline, el.aid_surface_grid),
     h('div', { class: 'clabel', text: 'Test picture' }), h('div', { class: 'row-inline' }, el.pattern),
     h('p', { class: 'dim hint', text: 'Aids show on the projector only, never in the preview or a recording, and are not saved.' }));
 }
@@ -207,7 +206,7 @@ export function aid(k) {
   return d ? d[k] : k === 'pattern' ? 'none' : false;
 }
 function paintAids() {
-  for (const k of ['grid', 'outline', 'surface_grid', 'heat']) { const b = el['aid_' + k], on = !!aid(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  for (const k of ['grid', 'outline', 'surface_grid']) { const b = el['aid_' + k], on = !!aid(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   el.aid_surface_grid.disabled = !aid('outline');
   const p = aid('pattern');
   for (const b of el.pattern) { const on = b.dataset.pattern === p; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
