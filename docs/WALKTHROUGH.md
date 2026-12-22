@@ -1236,7 +1236,8 @@ strip lies on a line in the picture, a matrix on an area. *One colour* ignores t
 strength; **How much** sets it.
 
 **Smoothing** is how long a colour change takes: 0.6 seconds for lamps and 0.25 for strips when you add them. Raise it if
-the lights feel nervous. **Boost** helps when the picture is dark.
+the lights feel nervous. **Boost** helps when the picture is dark, and **Vivid** when its
+colours come out grey.
 
 **Your own fixture.** Choose *My own channels* and write its channels in order, for example
 `dimmer16, red, green, blue, white, strobe, fixed:255`. `16` is a coarse and fine pair. `fixed:255` is a value that never

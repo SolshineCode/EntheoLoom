@@ -23,7 +23,8 @@ class Sender:
     def __init__(self, make_socket=_udp, sleep=time.sleep):
         self._make, self._sleep = make_socket, sleep
         self._sock = self._key = self._cfg = None
-        self._uni = {}                                 # universe -> [sequence, last frame, times sent, when]
+        self._uni = {}                                 # universe -> [last frame, times sent, when]
+        self._seq = {}                                 # universe -> last number used; kept over a stop, so it carries on
         self.sent = self.errors = 0
         self.error = None
 
@@ -48,14 +49,15 @@ class Sender:
         self._sock, self._key, self._cfg = s, self._keyed(c), dict(c)
 
     def _put(self, uni, frame, terminated=False):
-        c, st = self._cfg, self._uni[uni]
+        c, seq = self._cfg, self._seq.get(uni, 0)
         if c["protocol"] == "sacn":
-            st[0] = (st[0] + 1) % 256
+            seq = (seq + 1) % 256
             port = _x.SACN_PORT
-            data = _x.sacn(uni, frame, st[0], bytes.fromhex(c["cid"]), priority=c["priority"], terminated=terminated)
+            data = _x.sacn(uni, frame, seq, bytes.fromhex(c["cid"]), priority=c["priority"], terminated=terminated)
         else:
-            st[0] = st[0] % 255 + 1                     # 1..255: 0 would mean "no sequence"
-            data, port = _x.artdmx(uni, frame, st[0]), _x.ARTNET_PORT
+            seq = seq % 255 + 1                         # 1..255: 0 would mean "no sequence"
+            data, port = _x.artdmx(uni, frame, seq), _x.ARTNET_PORT
+        self._seq[uni] = seq
         host = dict(unicast=c["host"], broadcast=c["broadcast"]).get(c["mode"]) or _x.multicast_address(uni)
         self._sock.sendto(data, (host, c["port"] or port))
         self.sent += 1
@@ -73,12 +75,12 @@ class Sender:
             if self._sock is None:
                 self._open(cfg)
             for u, frame in frames.items():
-                st = self._uni.setdefault(u, [0, None, 0, now])
-                if frame != st[1]:
-                    st[1], st[2] = frame, 0
-                if st[2] < REPEAT or now - st[3] >= KEEP_ALIVE:
+                st = self._uni.setdefault(u, [None, 0, now])
+                if frame != st[0]:
+                    st[0], st[1] = frame, 0
+                if st[1] < REPEAT or now - st[2] >= KEEP_ALIVE:
                     self._put(u, frame)
-                    st[2], st[3] = st[2] + 1, now
+                    st[1], st[2] = st[1] + 1, now
             self.error = None
         except (OSError, ValueError) as ex:
             self.errors += 1

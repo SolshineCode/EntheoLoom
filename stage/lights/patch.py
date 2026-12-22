@@ -11,6 +11,7 @@ A fixture is a small dict (clean_fixture makes one from untrusted input, ValueEr
     pick              picture: "average" or "dominant"
     area              [x0, y0, x1, y1] in the picture, 0..1 from the top left; for a strip, the line it lies on
     level, gain       its fader 0..1, and a boost for what it takes from the picture 0.1..8
+    vivid             0..1, how much stronger its colours are than the picture's (a lamp's average is often muddy)
     by                a driver spec (stage.drivers) moving the level, or null
     smooth_ms         how long a colour change takes (90 %)
     strobe, strobe_by the strobe channel: 0 unless it is given here
@@ -38,6 +39,7 @@ WORDS = ("dimmer", "red", "green", "blue", "white", "strobe")
 ORDERS = ("rgb", "grb", "rgbw")
 MAX_FIXTURES, MAX_CHANNELS, MAX_PIXELS, MAX_UNIVERSES = 64, 64, 2048, 16
 SMOOTH_MS, PIXEL_SMOOTH_MS = 600, 250
+VIVID = 0.3                      # for lamps; pixels show the picture as it is
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 _CID = re.compile(r"([0-9a-f]{32})?\Z")
 
@@ -131,7 +133,7 @@ def clean_fixture(d):
                pick=_pick(d.get("pick", "average"), ("average", "dominant"), "pick"),
                area=_area(d.get("area", [0, 0.5, 1, 0.5] if t == "strip" else [0, 0, 1, 1])), colour=colour.lower(),
                level=_num(d.get("level", 1.0), 0.0, 1.0, "level"), gain=_num(d.get("gain", 1.0), 0.1, 8.0, "gain"),
-               by=_driver(d.get("by"), "by"),
+               vivid=_num(d.get("vivid", 0.0 if pixels else VIVID), 0.0, 1.0, "vivid"), by=_driver(d.get("by"), "by"),
                smooth_ms=_int(d.get("smooth_ms", PIXEL_SMOOTH_MS if pixels else SMOOTH_MS), 0, 10000, "smooth_ms"),
                strobe=_num(d.get("strobe", 0.0), 0.0, 1.0, "strobe"), strobe_by=_driver(d.get("strobe_by"), "strobe_by"))
     return out

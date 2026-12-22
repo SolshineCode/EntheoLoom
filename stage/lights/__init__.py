@@ -240,10 +240,7 @@ class LightsControl:
     def _run(self):
         from .look import Look                                     # numpy only when the lights are used
         from .sender import Sender
-        tx = Sender()
-        if self._tx is not None:
-            tx.sent = self._tx.sent
-        self._tx = tx
+        tx = self._tx = self._tx or Sender()
         look, patched = Look([]), None
         last = nxt = time.perf_counter()
         while True:

@@ -1229,7 +1229,7 @@ runs the final pass into 640 x 360, averages 8 x 8 blocks in linear light into 8
 One `stage-lights` thread works everything out and sends. It runs only while the output is on or the preview was asked for in the
 last 3 s; otherwise there is no thread, no socket and no GPU object.
 
-**Order.** colour (average, strongest hue, pixels along a line or area, or a fixed colour) -> smoothing -> level and its driver ->
+**Order.** colour (average, strongest hue, pixels along a line or area, made `vivid`, or a fixed colour) -> smoothing -> level and its driver ->
 Stage master; held by a freeze; -> lights master -> limiter -> blackout. The picture is sampled before the master, so the master
 and blackout act at once and not through the smoothing. (While the output limiter holds AND the master is below full, the lights
 come out a little darker than the picture: the held picture already has the master in it.) Faders are perceptual: x ** 2.2 of the

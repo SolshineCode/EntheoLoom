@@ -142,6 +142,7 @@ function editor(f) {
       f.follow === 'colour' ? lab('Colour', field('Colour', 'The colour this fixture shows.', { type: 'color', class: 'lt-colour', value: f.colour }, (v) => edit({ colour: v }))) : [lab(strip ? 'Line' : 'Area', spot.el), known ? null : edges]),
     h('div', { class: 'lt-sliders' }, slide('Level', 'level', 0, 1, pct, 'Level: this fixture\'s own fader.'),
       f.follow === 'picture' ? slide('Boost', 'gain', 0.1, 8, (v) => v.toFixed(1) + 'x', 'Boost: makes the colours taken from a dark picture brighter.') : null,
+      f.follow === 'picture' ? slide('Vivid', 'vivid', 0, 1, pct, 'Vivid: stronger colours than the picture has. 0: as they are.') : null,
       (() => { const s = plainSlider({ label: 'Smoothing', lo: 0, hi: 5, step: 0.05, value: f.smooth_ms / 1000, format: (v) => v.toFixed(2) + ' s', onInput: (v) => { clearTimeout(L.slideT); L.slideT = setTimeout(() => edit({ smooth_ms: Math.round(v * 1000) }), 120); } }); s.input.title = 'Smoothing: how long a colour change takes. Longer is calmer.'; return s.el; })()),
     h('div', { class: 'setup-line' }, lab('Brightness moves with', moves.el),
       f.by && f.by.mode === 'scale' ? lab('How much (%)', field('How much', '0: not at all. 100: dark when the sound is silent.', { type: 'number', min: 0, max: 100, step: 1, value: Math.round(depth * 100) }, (n) => edit({ by: Object.assign({}, f.by, { depth: n / 100 }) }))) : null,

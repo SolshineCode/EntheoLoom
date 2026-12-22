@@ -132,9 +132,19 @@ def test_a_par_follows_the_colour_of_its_own_area():
 def test_dominant_picks_the_strongest_colour_not_the_muddy_mean():
     g = grid((0, 0.5, 0))
     g[:, :GRID[0] // 4] = (0.5, 0, 0)
-    mean = run(Look([fx()]), grid=g)[1][:3]
-    dom = run(Look([fx(pick="dominant")]), grid=g)[1][:3]
+    mean = run(Look([fx(vivid=0.0)]), grid=g)[1][:3]
+    dom = run(Look([fx(pick="dominant", vivid=0.0)]), grid=g)[1][:3]
     assert mean[0] > 20 and dom[0] == 0 and dom[1] > 120
+
+
+def test_vivid_makes_a_muted_colour_stronger_and_leaves_grey_and_brightness_alone():
+    muted = (0.3, 0.2, 0.2)
+    plain, vivid = (run(Look([fx(vivid=v)]), 6.0, grid=grid(muted))[1][:3] for v in (0.0, 1.0))
+    assert vivid[0] > plain[0] and vivid[1] < plain[1] and vivid[1] == vivid[2]
+    lum = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]            # noqa: E731
+    assert abs(lum(plain) - lum(vivid)) <= 2
+    assert list(run(Look([fx(vivid=1.0)]), 6.0, grid=grid((0.5, 0.5, 0.5)))[1][:3]) in ([127] * 3, [128] * 3)
+    assert fx()["vivid"] > 0 and fx(type="strip")["vivid"] == 0              # lamps by default, pixels show the picture as it is
 
 
 def test_smoothing_is_on_by_default_and_never_jumps():
@@ -168,7 +178,7 @@ def test_matrix_serpentine_reverses_every_second_row():
 
 
 def test_dimmer_and_colour_channels_multiply_back_to_the_light():
-    f = fx(type="custom", channels=["dimmer", "red", "green", "blue", "white", "strobe", "fixed:77"])
+    f = fx(type="custom", channels=["dimmer", "red", "green", "blue", "white", "strobe", "fixed:77"], vivid=0.0)
     out = run(Look([f]), 6.0, grid=grid((0.5, 0.25, 0.25)))[1]
     assert abs(out[0] - 128) <= 1 and abs(out[4] - 128) <= 1      # peak on the dimmer, the grey part on white
     assert abs(out[1] - 128) <= 1 and out[2] == out[3] == 0 and out[5] == 0 and out[6] == 77
@@ -279,6 +289,14 @@ def test_closing_sends_blackout_and_ends_the_stream():
     got = [X.parse_sacn(d) for d, _ in s.sent[1:]]
     assert [g["terminated"] for g in got] == [False] * 3 + [True] * 3 and not any(any(g["data"]) for g in got)
     assert s.closed
+
+
+def test_numbering_carries_on_after_a_stop():
+    s, tx = fake()                                                # a node that checks the order must not take the restart for old packets
+    tx.send(cfg(), {1: b"\x01" * 512}, now=0.0)
+    tx.close()
+    tx.send(cfg(), {1: b"\x01" * 512}, now=1.0)
+    assert [X.parse_artdmx(d)[1] for d, _ in s.sent] == [1, 2, 3, 4, 5]
 
 
 def test_a_universe_or_target_that_goes_away_is_blacked_out():

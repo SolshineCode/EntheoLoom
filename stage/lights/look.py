@@ -26,6 +26,7 @@ _LEVEL = Param("level", 0.0, 1.0, 1.0)
 # step the standards count) then takes RISE_S / 2, so a full flash takes at least RISE_S
 HOLD_RATE = 2.0 * _fl.DELTA_RED / _fl.RISE_S
 HUES = 12
+VIVID_MAX = 4.0                         # at vivid 1 a colour is this many times further from grey again
 
 
 def fader(v):
@@ -144,6 +145,10 @@ class _Unit:
                 c, self.hue = dominant(cells, self.hue)
             else:
                 c = cells.mean(0)
+        if self.f["vivid"] > 0.0:                                     # away from grey, as bright as before
+            grey = (c @ LUMA)[..., None]
+            c = np.maximum(grey + (c - grey) * (1.0 + VIVID_MAX * self.f["vivid"]), 0.0)
+            c = c * (grey / np.maximum((c @ LUMA)[..., None], 1e-9))
         c = c * self.f["gain"]
         return c / np.maximum(c.max(-1, keepdims=True), 1.0)          # over full: keep the hue
 
