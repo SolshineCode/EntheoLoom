@@ -36,7 +36,7 @@ the current terms before you redistribute anything.
 `stage/isf_starter/` holds 20 shader files copied unchanged from Vidvox's ISF-Files collection
 (https://github.com/Vidvox/ISF-Files, commit 395072d): MIT License, "Copyright (c) 2018" (the notice names no holder; the
 repository is Vidvox's). The licence text is in `stage/isf_starter/LICENSE.txt`, and who wrote each file in
-`stage/isf_starter/CREDITS.md`. Two of them contain the simplex noise function of Ashima Arts and Stefan Gustavson
+`stage/isf_starter/CREDITS.md`. One of them contains the simplex noise function of Ashima Arts and Stefan Gustavson
 (https://github.com/ashima/webgl-noise), also MIT; its notice is in the same licence file.
 
 ISF, the Interactive Shader Format, is an open specification by Vidvox (https://github.com/mrRay/ISF_Spec). EntheoLoom has its

@@ -101,6 +101,13 @@ def test_the_other_controls_reach_the_shader(env):
     assert gen(env, "isf_all", tint_r=0.5, f=0.5, mode=2, on=0, pt_y=0.75)[45, 80] == pytest.approx([0.25, 0, 0], abs=TOL)
 
 
+def test_a_point_with_no_range_is_given_in_pixels(env):
+    put(env, "pt", "void main() { gl_FragColor = vec4(p / RENDERSIZE, 0.0, 1.0); }", INPUTS=[dict(NAME="p", TYPE="point2D", DEFAULT=[0, 1])])
+    isf.load(env["dir"])
+    assert gen(env, "isf_pt", p_x=0.25, p_y=0.5)[45, 80] == pytest.approx([0.25, 0.5, 0], abs=TOL)
+    assert gen(env, "isf_pt")[45, 80] == pytest.approx([0, 1, 0], abs=TOL)
+
+
 def test_an_event_lasts_one_frame(env):
     put(env, "bang", "void main() { gl_FragColor = vec4(vec3(go ? 1.0 : 0.0), 1.0); }", INPUTS=[dict(NAME="go", TYPE="event")])
     isf.load(env["dir"])

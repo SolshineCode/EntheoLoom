@@ -7,6 +7,7 @@
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from . import isf as _isf
@@ -60,10 +61,12 @@ def rows(folder, files=(), runner=None):
     return sorted(out, key=lambda r: r["file"].lower())
 
 
-def _parser():
-    ap = argparse.ArgumentParser(prog="entheoloom isf", description="ISF shaders (Interactive Shader Format) as effects and generators.")
-    ap.add_argument("--library", required=True, help="the loop library folder (its isf folder holds the shaders)")
-    ap.add_argument("--json", action="store_true", help="print a list a program can read")
+def _parse(argv):
+    common = argparse.ArgumentParser(add_help=False)               # these may stand before or after the word
+    common.add_argument("--library", required=True, help="the loop library folder (its isf folder holds the shaders)")
+    common.add_argument("--json", action="store_true", help="print a list a program can read")
+    ap = argparse.ArgumentParser(prog="entheoloom isf", description="ISF shaders (Interactive Shader Format) as effects and generators.",
+                                 epilog="Every form also takes --library FOLDER and --json.")
     sub = ap.add_subparsers(dest="what")
     sub.add_parser("list", help="the shaders and the files that cannot be used")
     c = sub.add_parser("check", help="compile and draw each one, and time it")
@@ -72,11 +75,14 @@ def _parser():
     s.add_argument("--only", default="", help="names, separated by commas")
     s.add_argument("--force", action="store_true", help="also replace files that are there already")
     s.add_argument("--list", action="store_true", dest="show", help="only say what is in the set")
-    return ap
+    if any(a in ("-h", "--help") for a in argv):
+        ap.parse_args(argv)
+    o, rest = common.parse_known_args(argv)
+    return ap.parse_args(rest, o)
 
 
 def main(argv=None, runner=None):
-    o = _parser().parse_args(argv)
+    o = _parse(list(sys.argv[1:] if argv is None else argv))
     folder = Path(o.library) / _isf.FOLDER
     if o.what == "starter":
         if o.show:

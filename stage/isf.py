@@ -142,7 +142,7 @@ class Input:
     type: str                             # float bool long event color point2D image audio audioFFT
     controls: tuple = ()                  # the names of its Stage controls (none for pictures and sound)
     values: tuple = ()                    # long: the values the control's steps stand for
-    pixels: bool = False                  # an old point2D with no range: the control is 0..1, the shader gets pixels
+    pixels: bool = False                  # a point2D with no range: the control is 0..1, the shader gets pixels
     bins: int = 0                         # sound: how many samples it asked for (0: Stage's choice)
 
 
@@ -246,7 +246,7 @@ def _range(lo, hi, dflt, whole=(0.0, 1.0)):
     return lo, hi, min(max(dflt if dflt is not None else lo, lo), hi)
 
 
-def _read_input(raw, used, old):
+def _read_input(raw, used):
     """(Input, its Params) of one INPUTS entry."""
     if not isinstance(raw, dict):
         raise IsfError("an input is not a JSON object")
@@ -286,7 +286,7 @@ def _read_input(raw, used, old):
             out.append(Param(ctl("_" + ch), 0, 1, min(max(d if d is not None else 1.0, 0.0), 1.0)))
         return Input(name, typ, tuple(p.name for p in out)), tuple(out)
     los, his, ds = _nums(lo, 2), _nums(hi, 2), _nums(dflt, 2)                          # point2D
-    pixels = old and None in los + his
+    pixels = None in los + his                                # no range: the shader counts in pixels, the default is 0..1
     out = []
     for ax, a, b, d in zip("xy", los, his, ds):
         if pixels:
@@ -457,10 +457,9 @@ def parse(path, root=None, name=None):
     raw = head.get("INPUTS") or []
     if not isinstance(raw, list) or len(raw) > MAX_INPUTS:
         raise IsfError(f"INPUTS must be a list of at most {MAX_INPUTS}")
-    old = str(head.get("ISFVSN", "1")).split(".")[0] in ("", "1")
     used, inputs, params = {"mix", CLOCK}, [], []
     for r in raw:
-        i, ps = _read_input(r, used, old)
+        i, ps = _read_input(r, used)
         if any(x.name == i.name for x in inputs):
             raise IsfError(f"two inputs are called {i.name}")
         inputs.append(i)

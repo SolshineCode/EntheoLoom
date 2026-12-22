@@ -286,3 +286,41 @@ def test_a_shader_that_hangs_the_checker_is_named_and_the_next_one_is_tried():
     first = r.proc
     assert "never ends" in r.check("hang.fs")["reason"] and first.dead
     assert r.check("fine.fs")["ok"]
+
+
+# ---- the command and the starter set
+def test_the_starter_set_is_usable_credited_and_copied_once(tmp_path, capsys):
+    from stage import isf_cli
+    good, bad = isf.scan(isf_cli.STARTER)
+    assert 15 <= len(good) <= 25 and not bad and {s.kind for s in good} == {"filter", "generator"}
+    credits = (isf_cli.STARTER / "CREDITS.md").read_text(encoding="utf-8")
+    assert all(f"| {s.path.name} |" in credits for s in good)
+    lic = (isf_cli.STARTER / "LICENSE.txt").read_text(encoding="utf-8")
+    assert "MIT License" in lic and ("Ashima" in lic) == any("Ashima" in s.credit for s in good)
+    assert isf_cli.main(["--library", str(tmp_path), "starter"]) == 0
+    to = tmp_path / "isf" / "starter"
+    assert len(list(to.glob("*.fs"))) == len(good) and (to / "LICENSE.txt").is_file()
+    first = sorted(to.glob("*.fs"))[0]
+    first.write_text("mine")
+    assert isf_cli.main(["--library", str(tmp_path), "starter"]) == 0 and first.read_text() == "mine"      # never over a file that is there
+    assert "0 ISF shaders" in capsys.readouterr().out
+    assert isf_cli.main(["--library", str(tmp_path), "starter", "--only", "no such"]) == 1
+
+
+def test_the_command_lists_and_checks(lib, tmp_path, capsys):
+    from stage import isf_cli
+    put(lib, "good.fs", head())
+    put(lib, "bad.fs", head())
+    put(lib, "none.fs", "{")
+    assert isf_cli.main(["--library", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "good.fs" in out and "NOT USED: its JSON header" in out and "3 files, 2 usable, 1 not" in out
+
+    class Runner(FakeRunner):
+        def check(self, rel):
+            return dict(ok=False, reason="does not compile: x") if "bad" in rel else dict(ok=True, ms=1.25, blank=False)
+    assert isf_cli.main(["--library", str(tmp_path), "check"], Runner(lib)) == 1
+    out = capsys.readouterr().out
+    assert "1.2 ms a frame" in out and "does not compile: x" in out
+    assert isf_cli.main(["check", "good", "--json", "--library", str(tmp_path)], Runner(lib)) == 0
+    assert [r["file"] for r in json.loads(capsys.readouterr().out)["shaders"]] == ["good.fs"]

@@ -464,7 +464,7 @@ def probe(ctx, shader, sizes=PROBE_SIZES, frames=8, max_ms=SLOW_MS):
             f = np.nan_to_num(f)
             seen = f[..., :3] * np.clip(f[..., 3:], 0, 1)
             out["mean"], out["spread"] = round(float(seen.mean()), 4), round(float(seen.std()), 4)
-            out["blank"] = bool(seen.max() < 0.02)
+            out["blank"] = bool(seen.max() < 0.02 or seen.mean() < 0.0005)
         return out
     except Exception as ex:                                                          # noqa: BLE001
         return dict(out, ok=False, reason=str(ex) if isinstance(ex, _isf.IsfError) else "cannot be drawn: " + error_text(ex))
