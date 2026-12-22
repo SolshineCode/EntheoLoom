@@ -569,8 +569,7 @@ class ObjectCal:
         for k in np.argsort(near):                           # spread out, nearest first: the ones the projector can see
             if inside[k] and len(kept) < 10 and all(np.linalg.norm(q[k] - q[j]) > 6.0 for j in kept):
                 kept.append(int(k))
-        words = (f"Found it: the model agrees with the scan to {m['off']:.1f} px at {m['share']:.0%} of the places looked at. "
-                 "Check it on the real object.")
+        words = "Found it, to within a few pixels. Check it on the real object, and drag the edges that are off."
         if m["other"] is not None:
             words += " Another way of standing fits nearly as well, so look closely."
         if m["doubt"]:

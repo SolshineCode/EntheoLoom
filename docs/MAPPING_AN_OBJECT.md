@@ -75,6 +75,9 @@ This is the quick way back when an object was put down again a little beside its
 2. In the Object card choose the model, press **Start**, then **Find it in the scan**. It takes up to a minute.
 3. It places ordinary points. Look at the real object, correct what is off with the arrow keys or **Drag edges**, then **Accept**.
 
+Expect it to be a pixel or two off, more at single corners, so finish by hand. (Simulated, with noise and a bent webcam lens: typically
+0.0 to 1.5 px off on a box, stairs, two walls, a column and a dome, and up to 6 px at the worst corner of the stairs.)
+
 It says when nothing fits, when the measurements look wrong, and when the object could be standing another way. A box or column looks
 the same from several sides: then the side that faces the projector becomes the front. What it cannot see: the wall must be
 visible beside the object's outline. An outline with the object's own shadow behind it says nothing, so a wrong width can go unnoticed
