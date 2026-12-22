@@ -26,6 +26,8 @@ SPLAT = 4000                   # points on the model's surface that stand for it
 SMALL = 80                     # the outline is compared on a picture this wide
 KEEP = 7                       # ways of standing that are tried exactly
 FIELD = (0.55, 1.6)            # the camera's focal length, in photo widths: every common webcam
+DOUBT, WRONG = 0.6, 1.2        # the score (px: places, outline, and what misses) of a doubtful match, and of no match. Seen in simulation: the
+                               # right model 0.1 to 0.3, one 7 % too high 1.0, other shapes 1.3 and more
 ALIKE = 1.6                    # another way of standing within this factor of the best one's error: it could be either
 
 
@@ -420,43 +422,46 @@ def exact(tris, c, q, size, psize, begin, lens=None, rounds=14, rim=None, away=N
 
 def _same_picture(a, b, pts):
     """How far apart two poses draw the model as a whole, whichever part of it lies where (pixels): a shape that looks the same
-    after a turn gives nearly 0 for that turn."""
-    few = pts[:: max(1, len(pts) // 300)]
+    after a turn gives for that turn no more than for itself, which is how far apart the points are."""
+    k = max(2, len(pts) // 300)
+    few, rest = pts[::k], pts[np.arange(len(pts)) % k != 0]     # never the same points twice: comparing a pose with itself gives the grain
 
     def way(p, q):
-        A, B = P.project(p, few), P.project(q, pts)
+        A, B = P.project(p, few), P.project(q, rest)
         return np.percentile(np.linalg.norm(A[:, None] - B[None], axis=2).min(1), 95)
     return float(max(way(a, b), way(b, a)))
 
 
-def to_the_front(p, pts, every=15):
-    """A shape that looks the same after a turn about its upright axis (a box from two sides, a column from all) can stand either
-    way as far as a scan can tell. The answer whose front looks at the projector the most, so that "front" is the face one sees."""
+def to_the_front(p, tris, every=15):
+    """A shape that is the same after a turn about its upright axis (a box from two sides, a column from all) can stand either way as
+    far as a scan can tell. The answer whose front looks at the projector the most, so that "front" is the face one sees."""
     p = np.asarray(p, float).reshape(3, 4)
-    _, r, t = P.decompose(p)
-    way = -r.T @ t                                                # to the projector, in the model's axes
-    best = (way[2] / np.linalg.norm(way), p)
+    corners = np.unique(np.round(np.asarray(tris, float).reshape(-1, 3), 5), axis=0)
+    few = corners[:: max(1, len(corners) // 400)]
 
     def about(a):
         c, s = math.cos(a), math.sin(a)
-        return np.array([[c, 0, s, 0], [0, 1, 0, 0], [-s, 0, c, 0], [0, 0, 0, 1.0]])
-    grain = _same_picture(p, p @ np.diag([1, 1, 1, 1.0]), pts)
-    turns = [k for k in range(1, 360 // every) if _same_picture(p, p @ about(math.radians(k * every)), pts) < grain + 4.0]
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+    def same(a):
+        """Every corner lands on a corner."""
+        q = few @ about(a).T
+        return all(np.linalg.norm(corners[None] - q[k:k + 100, None], axis=2).min(1).max() < 0.004 for k in range(0, len(q), 100))
+    _, r, t = P.decompose(p)
+    way = -r.T @ t                                                # to the projector, in the model's axes
+    turns = [k for k in range(1, 360 // every) if same(math.radians(k * every))]
     if len(turns) == 360 // every - 1:                              # it is round: face the projector exactly
-        return p @ about(math.atan2(way[0], way[2]))
-    for k in turns:
-        m = about(math.radians(k * every))
-        v = m[:3, :3].T @ way
-        if v[2] / np.linalg.norm(v) > best[0] + 1e-6:
-            best = (v[2] / np.linalg.norm(v), p @ m)
-    return best[1]
+        turn = about(math.atan2(way[0], way[2]))
+    else:
+        turn = max([np.eye(3)] + [about(math.radians(k * every)) for k in turns], key=lambda m: round(float((m.T @ way)[2]), 9))
+    return p @ np.block([[turn, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]])
 
 
 def match(scan, positions, lens=None, camera_lens=None, seed=0):
     """Find the model in a scan (stage.rig.scan's dict: px, py, ok, size). `positions` the model's triangles (radius 1), `lens` this
     projector's saved lens or None, `camera_lens` the webcam's bend (stage.rig.lens.Lens) or None.
 
-    dict(p: 12 numbers, off: median px between model and scan, p90, share: of the thing's places that agree, other: None or how far
+    dict(p: 12 numbers, doubt: bool, off: median px between model and scan, p90, share: of the thing's places that agree, other: None or how far
     off (px) the next different way of standing is, mask). NoMatch says why not."""
     tris = np.asarray(positions, float).reshape(-1, 3, 3)
     tris = tris[np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1) > 1e-12]
@@ -518,8 +523,9 @@ def match(scan, positions, lens=None, camera_lens=None, seed=0):
         raise NoMatch("the model fits nothing in this scan. Is it the right model, with the right measurements?")
     found.sort(key=lambda g: g["score"])
     best = found[0]
-    if best["off"] > 6.0 or best["share"] < 0.5:
-        raise NoMatch(f"the model does not fit what the scan shows (it is {best['off']:.0f} px off). Is it the right model, with the right "
+    if best["score"] > WRONG or best["share"] < 0.5:
+        raise NoMatch("the model does not fit what the scan shows. Is it the right model, with the right "
                       "measurements, and does the webcam see all of it?")
-    other = next((g["off"] for g in found[1:] if g["score"] <= ALIKE * best["score"] + 0.05 and _same_picture(best["p"], g["p"], pts) > 12.0), None)
-    return dict(p=[float(v) for v in to_the_front(best["p"], pts).ravel()], off=best["off"], p90=best["p90"], share=best["share"], other=other, mask=mask, edge=best["edge"])
+    other = next((g["off"] for g in found[1:] if g["score"] <= ALIKE * best["score"] + 0.05 and _same_picture(best["p"], g["p"], pts) > 1.5 * _same_picture(best["p"], best["p"], pts) + 6.0), None)
+    return dict(p=[float(v) for v in to_the_front(best["p"], tris).ravel()], off=best["off"], p90=best["p90"], share=best["share"], other=other, mask=mask, edge=best["edge"],
+                doubt=best["score"] > DOUBT)

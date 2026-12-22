@@ -573,8 +573,8 @@ class ObjectCal:
                  "Check it on the real object.")
         if m["other"] is not None:
             words += " Another way of standing fits nearly as well, so look closely."
-        if m["share"] < 0.8 or m["off"] > 1.5:
-            words += " That is not a sure match."
+        if m["doubt"]:
+            words += " It does not fit well, though: are the measurements right?"
         return dict(p=m["p"], points=[[*np.round(ends[k], 5).tolist(), *np.round(q[k], 2).tolist()] for k in kept]), words
 
     def _looked(self, token, s, got, words):
