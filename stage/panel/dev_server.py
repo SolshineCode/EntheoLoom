@@ -44,6 +44,7 @@ from stage import effects as _fx  # noqa: E402
 from stage import model as _md  # noqa: E402
 from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
 from stage.mapping.multiout import OUTPUT_CMDS, OutputsControl  # noqa: E402     the engine's output windows door (pure)
+from stage.spout_out import SpoutControl  # noqa: E402     the Spout output's setting and live packet (pure Python)
 from stage import osc as _osc  # noqa: E402     OSC settings and the live packet's `osc` key (standard library only)
 from stage.pairing import PairingState  # noqa: E402     phone pairing state (standard library only)
 from stage import timeline as _tl  # noqa: E402
@@ -75,7 +76,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -223,6 +224,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.dev_settings = _DevSettings()
         self.outputs = OutputsControl(self.dev_settings, self.mapping, program_size=(1280, 720))
         self.osc_in_state, self.osc_out_state = {}, {}
+        from stage.lights import LightsControl                  # the real patch and look, but no socket is ever opened here
+        self.lights = LightsControl(self.dev_settings, network=False)
+        self.spout_out = SpoutControl(self.dev_settings)         # the engine's own; nothing is sent (a test sets .status)
         # live sources, the rows of GET /api/sources (the engine's shape: id, name, kind, size, ok, reason?)
         self.sources = [dict(id="live:spout:Generative Engine", name="Generative Engine", kind="spout", size=[1280, 720], ok=True),
                         dict(id="live:spout:Resolume Arena", name="Resolume Arena", kind="spout", size=[1920, 1080], ok=True),
@@ -741,6 +745,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.paused = name == "tempo_pause"
         elif name in OUTPUT_CMDS:
             self.outputs.command(c)
+        elif name == "lights":
+            self.lights.command(c)
+        elif name == "spout_out":
+            self.spout_out.command(c)
         elif name == "osc_settings":
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
@@ -943,6 +951,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
             pass
         return out
 
+    def lights_look(self):
+        """A made-up picture for the lights' preview: a slow drift of colours (no compositor runs here)."""
+        import numpy as np
+        from stage.lights.look import GRID
+        x, y = np.meshgrid(np.linspace(0, 1, GRID[0]), np.linspace(0, 1, GRID[1]))
+        t = time.monotonic() * 0.15
+        g = np.stack([0.5 + 0.5 * np.sin(6.283 * (0.8 * x + 0.3 * y + t + k / 3.0)) for k in range(3)], -1).astype(np.float32)
+        self.lights.push_grid(g ** 2.2)
+        dark = self.black_stored is not None
+        self.lights.frame({}, float(self.comp.bank.base("master")), dark, self.frozen, self.flash_limit)
+
     def publish_live(self):
         sig, b = self.sig, self.beat
         audio = {k: round(float(sig.get(k, 0.0)), 4) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
@@ -980,8 +999,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps(self.outputs.packet())),
-            osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
+            outputs=json.loads(json.dumps(self.outputs.packet())), spout_out=self.spout_out.packet(),
+            osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
+            lights=self.lights.packet())
         self.live.update(self.lm_live())
         if self.with_safety:
             dark = self.black_stored is not None and float(self.comp.bank.base("master")) <= _DARK
@@ -1437,6 +1457,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise Reply(404, str(ex)[:200])
             if method == "GET" and path == "/api/midi":
                 return self.js(m.midi_api())
+            if method == "GET" and path == "/api/lights":
+                return self.js(dict(m.lights.api(), interfaces=["127.0.0.1", "192.168.1.20"]))
+            if method == "GET" and path == "/api/lights/preview":
+                m.lights_look()
+                m.lights.watch()
+                return self.js(m.lights.preview())
             if method == "GET" and path == "/api/mapping":
                 rev, text = m.mapping.api()
                 raw = q.get("rev", [""])[0]
@@ -1699,6 +1725,7 @@ def serve(port=0, token="dev-token", silent=False, monitors=False, quiet=True, s
         running.clear()
         httpd.shutdown()
         httpd.server_close()
+        mock.lights.close()
         mock.mapping.flush()
         try:
             mock._map_dir.cleanup()

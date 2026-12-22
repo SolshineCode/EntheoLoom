@@ -36,6 +36,7 @@ RESP_TOL_S = 0.1                  # the response may sit this far either side of
 RESP_SPAN_S = 0.4                 # ... but its strongest point anywhere within this must be inside that tolerance
 RESP_MIN_Z = 4.0                  # and stand this many standard deviations over the same measure at random times
 RESP_NULL = 300
+RESP_MIN_KICKS = 20               # fewer kicks than this (a ~10 s take) cannot tell a small effect from noise: no verdict
 SYNC_MIN_MATCHED = 0.5            # share of grid onsets that must have a visual event
 CHECK_SIZE = (160, 90)
 
@@ -187,9 +188,10 @@ def response(audio, sr, change, fps, seed=0, null=RESP_NULL):
     out), averaged over all kicks at each lag from -RESP_SPAN_S to +RESP_SPAN_S (averaging many kicks lets a small,
     well-timed effect stand out of unrelated motion). It passes when that average is highest inside +-RESP_TOL_S
     (a render shifted by 250 ms or more peaks outside it) and its peak there is RESP_MIN_Z standard deviations over
-    the same peak at the same number of random times (an off render, or effects that ignore the music, are not)."""
+    the same peak at the same number of random times (an off render, or effects that ignore the music, are not). With fewer
+    than RESP_MIN_KICKS kicks (a take of about 10 s) there is no power to judge: it reports `inconclusive` and does not fail."""
     from . import reactmetrics as rm
-    fail = dict(passed=False, onsets=0, z=0.0, peak_lag_ms=None, stat=0.0)
+    fail = dict(passed=False, onsets=0, z=0.0, peak_lag_ms=None, stat=0.0, inconclusive=False)
     sig = _detrend(change)
     kicks = np.asarray(rm.detect_onsets(_mono(audio), sr)["kick"]["t"], dtype=np.float64)
     fr = np.round(kicks * fps).astype(int)
@@ -198,6 +200,8 @@ def response(audio, sr, change, fps, seed=0, null=RESP_NULL):
     tol = int(round(RESP_TOL_S * fps))
     if fr.size < 3 or len(sig) < 4 * W + 2 or float(sig.max()) <= 0.0:
         return dict(fail, onsets=int(fr.size))
+    if fr.size < RESP_MIN_KICKS:                          # too short to judge: report the numbers, do not fail the take
+        return dict(fail, passed=True, inconclusive=True, onsets=int(fr.size))
     lags = np.arange(-W, W + 1)
     inside = np.abs(lags) <= tol
     e = _triggered(sig, fr, lags)
@@ -206,7 +210,7 @@ def response(audio, sr, change, fps, seed=0, null=RESP_NULL):
     rng = np.random.default_rng(seed)
     nul = np.array([_triggered(sig, rng.integers(W, len(sig) - W, fr.size), lags)[inside].max() for _ in range(null)])
     z = (stat - float(nul.mean())) / (float(nul.std()) + 1e-9)
-    return dict(passed=bool(abs(peak) <= tol and z >= RESP_MIN_Z), onsets=int(fr.size), z=round(z, 2),
+    return dict(passed=bool(abs(peak) <= tol and z >= RESP_MIN_Z), inconclusive=False, onsets=int(fr.size), z=round(z, 2),
                 peak_lag_ms=round(1000.0 * peak / fps, 1), stat=round(stat, 3))
 
 

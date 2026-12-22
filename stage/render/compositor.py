@@ -801,7 +801,7 @@ class Compositor:
 
             frame_idx = float(self._frame_no[name] % 64)
 
-            def final(fbo, size=None):
+            def final(fbo, size=None, master=master):   # another master: the lights' sample (stage.render.lightsample)
                 self._set("final", "master", master)
                 self._set("final", "hold", hold)
                 self._set("final", "dither", 1.0 if self.dither else 0.0)

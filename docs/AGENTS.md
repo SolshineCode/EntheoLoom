@@ -429,7 +429,7 @@ By default a stage is **preview only** for agents:
 - blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
   settable by an agent;
 - show files, settings, recording, the mapping surfaces (`surf`: surfaces, edge blend, calibration aids, test
-  pictures), the output windows and OSC are never on the allowlist, whatever the grants;
+  pictures), the output windows, OSC and the stage lights (`lights`) are never on the allowlist, whatever the grants;
 - calibrating a real object (`objcal`, see below) needs the mapping grant (`--allow-mapping`, `!mapping`). The grant
   covers `objcal` and nothing else;
 - each stage has a rate limit (120 commands a minute by default).

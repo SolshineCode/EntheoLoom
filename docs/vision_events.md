@@ -99,9 +99,9 @@ hides whether the clip itself is in time. Render with **`--reactive off`**, whic
 the two videos differ only in the playback time remap:
 
 ```
-python -m stage demo-pilot --offline --audio SONG.wav --bpm 122 --downbeat 0.0 --fps 60 --size 854x480 --seconds 30 \
+python -m entheoloom demo-pilot --offline --audio SONG.wav --bpm 122 --downbeat 0.0 --fps 60 --size 854x480 --seconds 30 \
     --library LIB --clips CLIP --hero CLIP --hero-every 64 --cut-bars 64 --reactive off --tempo-match off            # before
-python -m stage demo-pilot ...same... --reactive off --tempo-match auto+beatwarp                                      # after
+python -m entheoloom demo-pilot ...same... --reactive off --tempo-match auto+beatwarp                                      # after
 ```
 
 Before: the clip at its own speed (its sidecar's `beats` set to `tempo * duration / 60`, rate 1.0, so loops drift against the

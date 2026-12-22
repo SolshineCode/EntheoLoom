@@ -1208,6 +1208,82 @@ Live packet `osc`:
 `received` counts messages (a bundle counts each message in it, a packet that does not decode counts once), `dropped` the
 malformed and unknown ones, `error` is text (a busy port) or null.
 
+## Lights (`stage/lights/`, built 2026-12-21)
+
+DMX fixtures over Art-Net 4 (ArtDmx) or sACN (ANSI E1.31). Own implementation, standard library and numpy: both packets are a
+fixed header before 512 bytes, so a dependency would cost more than it saves. Off by default; not attached at all in offline
+renders.
+
+| module | what |
+|---|---|
+| `protocol.py` | the two packets, built and strictly parsed |
+| `patch.py` | fixtures and settings from untrusted input, footprints, overlap and range checks, the next free channels |
+| `look.py` | colours and levels in linear light, smoothing, the light limiter, channel bytes |
+| `sender.py` | sockets, sequence numbers, keep-alive (three repeats, then every 0.9 s), blackout frames, stream termination |
+| `inlet.py` | a desk's Art-Net input to engine commands |
+| `__init__.py` | `LightsControl`: the command, the packet, undo, saving, the thread |
+| `render/lightsample.py` | the picture's 80 x 45 colour grid |
+
+**Threads.** The render thread stores references (signals, master, dark, frozen, limiter) and, at most `rate` times a second,
+runs the final pass into 640 x 360, averages 8 x 8 blocks in linear light into 80 x 45 and starts a fenced readback; it never waits.
+One `stage-lights` thread works everything out and sends. It runs only while the output is on or the preview was asked for in the
+last 3 s; otherwise there is no thread, no socket and no GPU object.
+
+**Order.** colour (average, strongest hue, pixels along a line or area, made `vivid`, or a fixed colour) -> smoothing -> level and its driver ->
+Stage master; held by a freeze; -> lights master -> limiter -> blackout. The picture is sampled before the master, so the master
+and blackout act at once and not through the smoothing. (While the output limiter holds AND the master is below full, the lights
+come out a little darker than the picture: the held picture already has the master in it.) Faders are perceptual: x ** 2.2 of the
+light. `response` `curved` undoes that for fixtures with their own dimming curve.
+
+**The light limiter** acts only while the flash limiter is in force. It uses the same counters (`flashlimit.FlashCounter`), one per
+light; a light that flashes too fast is held near its average, moving at most `HOLD_RATE`, until calm for `RELEASE_S`. Strobe
+channels are 0 meanwhile.
+
+**Where packets go.** `unicast` to one IPv4 address (names are not looked up), without the broadcast right on the socket.
+`broadcast` (Art-Net only) and `multicast` (sACN only, 239.255.hi.lo, TTL 1) must be chosen; changing the protocol goes back to
+`unicast`. Differences from the specifications, on purpose: the source port is whatever the system gives (Art-Net asks for 6454,
+which would stop another Art-Net program on this computer), there is no ArtPoll and no sACN universe discovery (nothing is sent
+that was not asked for), and no ArtSync.
+
+Command `lights`:
+
+| op | fields |
+|---|---|
+| `set` | `enabled`, `protocol` artnet / sacn, `mode`, `host`, `broadcast`, `port` (0 = the standard one), `bind`, `rate` 1..40, `response` linear / curved, `priority` 0..200, `master` 0..1 |
+| `blackout` | `on` (none: toggle); never saved |
+| `add` | `type` dimmer, rgb, rgbw, par, strip, matrix, custom; `count`; any fixture field |
+| `edit`, `remove` | `id`; for `edit` any fixture field (`stage/lights/patch.py`). `by` takes any driver but `clip` and `transition` |
+| `undo`, `redo` | the patch |
+| `input` | `enabled`, `host`, `port`, `universe`, `maps` [{`channel`, `to`}] |
+
+Refusals change nothing and go to `errors`. The assistant and agents may not send it. Setting `lights` in `settings.json`.
+`--lights on|off` for one run, not saved.
+
+Live packet `lights`: `{on, protocol, mode, host, master, blackout, fixtures, rev, sent, error, input: {enabled, listening,
+received, dropped, source, error}}`, null when not attached. `GET /api/lights`: the patch, settings and this computer's addresses;
+`GET /api/lights/preview`: per fixture `rgb` (hex, screen colours) and `dmx` (its channel values); asking keeps the preview alive.
+
+
+## Spout output
+
+`stage/spout_out.py`: Stage's own picture as a Spout sender for other programs on the same Windows PC. Off by default.
+
+- Setting `spout_out` in `settings.json`: `{enabled: false, name: "EntheoLoom Stage", picture: "program"}` (a bad value falls back
+  to its default). Command `{"cmd": "spout_out", enabled?, name?, picture?}`: checked as a whole, saved, applied at the next frame, and
+  also "try again now" after a failure. The assistant and MCP agents may not send it. `--spout-out on|off` and `--spout-name NAME` are for one run.
+- Live packet `spout_out`: `{enabled, name, picture, state: off | starting | sending | error | unavailable, sent_as, size, message}`.
+  `error` is retried by itself (2 s); `unavailable` (no library, not Windows, a card that cannot share, Lean Mode) waits for a command.
+- `picture: "program"`: the compositor's `final_output` drawn once more at the program size, or, when the mapped or several-windows path
+  ran, the program texture itself. In the direct path a window of another shape is fitted whole on black; a window smaller than
+  the program picture (same shape) makes `MappingOutput.want_program` true, so the program is drawn at its full size and scaled to the window.
+  `picture: "mapped"`: a copy of the main window's back buffer, before the key list and the QR code; its size is the window's.
+- Taken after the output stage, so master, BLACKOUT and the flash limiter are in it. FREEZE: the last picture is sent again. A minimised
+  window: the loop goes on drawing, into a target of its own.
+- GPU only: `setAutoShare(False)` rules out Spout's copy through system memory. The library is imported on its own thread. A receiver
+  that keeps the shared texture locked costs up to 67 ms a send: after three such sends the output pauses for 2 s, doubling to 30 s.
+- Feedback: `is_own_sender(name)` keeps this Stage's sender out of `list_sources`, and a cell that names it is a failed source.
+- A name already in use gets a number (`sent_as`).
+
 ## Live sources, GO and the launch unit (wired 2026-12-06)
 
 **Live sources** (`stage/sources/`, wired in `stage/app.py`). A Spout sender or a camera sits in a grid cell like a clip, with the

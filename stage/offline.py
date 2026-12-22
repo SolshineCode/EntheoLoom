@@ -370,6 +370,22 @@ def parse_args(argv):
                    help="where the rich preset's kick, snare and hat hits come from (default auto: a whole-file schedule, "
                         "placed on the frame that holds each hit, sized against its own passage; off: the live analyser's "
                         "causal counters, a block late, as a live show hears)")
+    g.add_argument("--kick-grid", dest="kick_grid", choices=("auto", "on", "off"), default=None,
+                   help="how the lookahead finds kicks (default auto: when fewer than half of the detector's kicks sit on the "
+                        "beat grid, as with a rolling bass under four-on-the-floor kicks, fit the grid to the audio, put a kick "
+                        "on every beat that has one, snap them and fill a masked kick inside a steady bar; kicks the detector "
+                        "already finds on the beat are left exactly as they were; on: always do the fit; off: never; see "
+                        "stage/kickgrid.py)")
+    g.add_argument("--footage-pulse", dest="footage_pulse", choices=("off", "subtle", "strong"), default=None,
+                   help="a speed swell of the footage on each kick (default: see stage/offline_audio.py DEFAULT_FOOTAGE_PULSE): "
+                        "+8 % (subtle) or +45 % (strong) at the kick, crossing zero half a beat later and ending at the same "
+                        "amount below normal a beat on, so the clips' phase stays on the beat grid. Off leaves the footage on "
+                        "the beat clock exactly, as before")
+    g.add_argument("--footage-sync", dest="footage_sync", choices=("off", "on"), default=None,
+                   help="plan every shot so the clip's own key moments (its beat map or vision events, else its motion) land on the "
+                        "beats that matter: drops, phrase starts, bar lines (default off). Clips that fit a shot are preferred, "
+                        "the best one is kept for the drop, and the effects follow the footage's moments. It replaces "
+                        "--tempo-match for the planned clips; see stage/footagesync.py")
     g.add_argument("--tempo-match", dest="tempo_match", choices=_tm_modes(), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
@@ -407,7 +423,7 @@ def main(argv, deps=None):
         return 2
     music = [n for n, v in (("--bpm", o.bpm), ("--downbeat", o.downbeat), ("--loop-audio-beats", o.loop_audio_beats),
                             ("--hero", o.hero), ("--hero-every", o.hero_every), ("--cut-bars", o.cut_bars),
-                            ("--reactive", o.reactive), ("--reactivity", o.reactivity), ("--lookahead", o.lookahead), ("--tempo-match", o.tempo_match)) if v is not None]
+                            ("--reactive", o.reactive), ("--reactivity", o.reactivity), ("--lookahead", o.lookahead), ("--kick-grid", o.kick_grid), ("--footage-pulse", o.footage_pulse), ("--footage-sync", o.footage_sync), ("--tempo-match", o.tempo_match)) if v is not None]
     if music and not o.audio:
         _err(f"{', '.join(music)} need a soundtrack: add --audio FILE. Nothing was started.")
         return 2
