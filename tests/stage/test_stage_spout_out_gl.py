@@ -15,12 +15,11 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 moderngl = pytest.importorskip("moderngl")
 glfw = pytest.importorskip("glfw")
-from OpenGL import GL as gl  # noqa: E402
-
 from stage import spout_out as SO  # noqa: E402
 from stage.app import GlfwPipeline  # noqa: E402
 from stage.mapping import outputs as O  # noqa: E402
 from stage.render import Compositor  # noqa: E402
+from stage.sources.glutil import drain_errors, gl  # noqa: E402
 import test_stage_render as R  # noqa: E402
 
 W, H = 320, 180
@@ -49,6 +48,7 @@ def picture(ctx, glo, size):
     """A texture's pixels, top row first (what `invert=True` hands to the other program)."""
     fbo = ctx.framebuffer([ctx.external_texture(glo, size, 4, 0, "f1")])
     try:
+        assert drain_errors() == 0, "sending left a GL error behind"
         return np.frombuffer(fbo.read(components=4), np.uint8).reshape(size[1], size[0], 4)[::-1].copy()
     finally:
         fbo.release()
@@ -98,7 +98,9 @@ class Rig:
     def window(self, size=(W, H)):
         if size[0] <= 0:
             return None
-        return np.frombuffer(self.ctx.screen.read(viewport=(0, 0) + size, components=3), np.uint8).reshape(size[1], size[0], 3)[::-1].copy()
+        data = self.ctx.screen.read(viewport=(0, 0) + size, components=3, alignment=1)
+        drain_errors()                                            # moderngl names an attachment the window does not have
+        return np.frombuffer(data, np.uint8).reshape(size[1], size[0], 3)[::-1].copy()
 
     def close(self):
         self.p.spout.close()
@@ -162,10 +164,8 @@ def test_the_flash_limiter_is_in_the_sent_picture_only_when_it_is_on(make, on):
 def test_projection_mapping_is_not_in_the_program_picture_but_in_the_mapped_one(make):
     r = make()
     plain = r.draw(PAT)[1]
-    r.store.command(dict(cmd="surf", op="add", kind="quad"))
-    s0 = r.store.output().set.surfaces[0]
-    r.store.command(dict(cmd="surf", op="set", id=s0.id, rot=20.0)) if hasattr(s0, "rot") else None
-    r.store.command(dict(cmd="surf", op="aids", grid=True))
+    r.store.command(dict(cmd="surf", op="add"))
+    r.store.command(dict(cmd="surf", op="grid", on=True))
     for _ in range(40):
         w, s = r.draw(PAT)
     assert not np.array_equal(w, plain[..., :3]), "the window shows the mapping"
