@@ -26,8 +26,8 @@ SPLAT = 4000                   # points on the model's surface that stand for it
 SMALL = 80                     # the outline is compared on a picture this wide
 KEEP = 7                       # ways of standing that are tried exactly
 FIELD = (0.55, 1.6)            # the camera's focal length, in photo widths: every common webcam
-DOUBT, WRONG = 0.6, 1.2        # the score (px: places, outline, and what misses) of a doubtful match, and of no match. Seen in simulation: the
-                               # right model 0.1 to 0.3, one 7 % too high 1.0, other shapes 1.3 and more
+DOUBT, WRONG = 1.25, 2.2       # the score (px: places, outline, and what misses) of a doubtful match, and of no match. In simulation the right
+                               # model scored 0.3 to 1.1, a box 7 % too high 1.5, other shapes 2.7 and more
 ALIKE = 1.6                    # another way of standing within this factor of the best one's error: it could be either
 
 
@@ -279,12 +279,39 @@ def _projector(X, q, psize, lens):
     return best and best[1]
 
 
-def exact(tris, c, q, size, psize, begin, lens=None, rounds=14, rim=None, away=None, skin=None, wall=None, sides=None, line=None):
+def _mesh_lines(tris):
+    """Every line of the mesh once: (its ends [m, 2, 3], the normals of the faces to its two sides [m, 2, 3]; a border's second one is
+    turned round, so that a border always counts as outline)."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    corner = np.unique(np.round(tris.reshape(-1, 3), 5), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    pair = [[0, 1], [1, 2], [2, 0]]
+    s, owner = np.sort(corner[:, pair].reshape(-1, 2), axis=1), np.repeat(np.arange(len(tris)), 3)
+    k = np.lexsort((s[:, 1], s[:, 0]))
+    start = np.nonzero(np.r_[True, (s[k][1:] != s[k][:-1]).any(1)])[0]
+    count = np.diff(np.r_[start, len(k)])
+    a = owner[k[start]]
+    b = np.where(count > 1, owner[k[np.minimum(start + 1, len(k) - 1)]], -1)
+    return tris[:, pair].reshape(-1, 2, 3)[k[start]], np.stack([n[a], np.where((b >= 0)[:, None], n[b], -n[a])], 1)
+
+
+def _outline_of(lines, eye, apart=0.006):
+    """Points along the lines where the model turns away from `eye` (model space): its outline, whatever else is inside it."""
+    ends, n = lines
+    side = (n * (eye - ends[:, :1])).sum(2) > 0
+    e = ends[side[:, 0] != side[:, 1]]
+    many = np.maximum(1, np.ceil(np.linalg.norm(e[:, 1] - e[:, 0], axis=1) / apart)).astype(int)
+    k = np.repeat(np.arange(len(e)), many + 1)
+    first = np.repeat(np.cumsum(many + 1) - (many + 1), many + 1)
+    t = ((np.arange(len(k)) - first) / many[k])[:, None]
+    return e[k, 0] + (e[k, 1] - e[k, 0]) * t
+
+
+def exact(tris, c, q, size, psize, begin, lens=None, rounds=24, rim=None, away=None, skin=None, wall=None, sides=None, line=None):
     """Camera (R, t, f) and projector P moved together until every photo place c, seen on the model, is lit by its projector
     pixel q. The outline takes part: `rim` are photo places on the thing's edge, which the model must reach; `away` a picture of how
     far each photo pixel is from the thing (0 on it and where nothing is known), where the model's surface points `skin` must not be.
     `wall`: (photo places, projector pixels) of the flat wall behind. `sides`: (places, ways out) of the thing's outline to a part of
-    a pixel, which the outline of the model, made of its mesh lines `line` (points along them), must meet: a flat face can slide
+    a pixel, which the outline of the model, made of its mesh lines `line` (`_mesh_lines`), must meet: a flat face can slide
     along itself without the scan noticing, so this alone says where on its face a picture belongs.
     dict(p, off: median px, share: of the places that agree, cam, score) or None when it cannot be."""
     import cv2
@@ -362,17 +389,21 @@ def exact(tris, c, q, size, psize, begin, lens=None, rounds=14, rim=None, away=N
             at = photo(x, skin)
             near = skin[np.linalg.norm(lost[:, None] - at[None], axis=2).argmin(1)]
 
-        edge_ = None
+        edge_, miss = None, 0.0
         if sides is not None:                                      # which spot of the model makes its outline, across from each place
             at, out_ = sides
-            u = photo(x, line)
+            rim_ = _outline_of(line, -R.T @ t)
+            u = photo(x, rim_)
             d = u[None] - at[:, None]
             along = np.abs(d[..., 0] * -out_[:, 1:] + d[..., 1] * out_[:, :1])
-            far_ = np.where(along < 1.5, d[..., 0] * out_[:, :1] + d[..., 1] * out_[:, 1:], -np.inf)
-            k = far_.argmax(1)
-            g = far_[np.arange(len(at)), k]
+            out_by = np.where(along < 1.5, d[..., 0] * out_[:, :1] + d[..., 1] * out_[:, 1:], 99.0)
+            k = np.abs(out_by).argmin(1)
+            g = out_by[np.arange(len(at)), k]
             fine = np.abs(g) < 12.0
-            edge_ = line[k[fine]], at[fine], out_[fine], np.sqrt(1.0 / np.maximum(1.0, np.abs(g[fine]) / max(1.5 * float(np.median(np.abs(g[fine]))) if fine.any() else 1.0, 0.4)))
+            edge_ = rim_[k[fine]], at[fine], out_[fine], np.sqrt(1.0 / np.maximum(1.0, np.abs(g[fine]) / max(
+                1.5 * float(np.median(np.abs(g[fine]))) if fine.any() else 1.0, 0.4, 6.0 * 0.8 ** it)))
+            # places far off count fully at first: on a dome only the line of its base says how it stands, the cap fits any way
+            miss = float(np.mean(np.minimum(np.abs(g), 6.0)))
 
         def meet(v):
             if edge_ is None:
@@ -406,8 +437,8 @@ def exact(tris, c, q, size, psize, begin, lens=None, rounds=14, rim=None, away=N
         soft = min(1.0, 3.0 * s)                                    # near the end the outline, good to half a pixel, only leans
         x, _ = P._lm(lambda v: np.concatenate([(res(v) * w[:, None]).ravel(), soft * outline(v), 0.6 * soft * meet(v), hold * (v - x0),
                                                  (on_wall(v) * far[:, None]).ravel() if wall is not None else np.zeros(0)]), x, 6)
-        now = float(np.median(r)) + float(np.abs(outline(x)).mean() if skin is not None else 0)
-        if last is not None and it > 4 and abs(last - now) < 1e-3 * max(now, 1e-2):
+        now = float(np.median(r)) + float(np.abs(outline(x)).mean() if skin is not None else 0) + miss
+        if last is not None and it > 11 and abs(last - now) < 1e-3 * max(now, 1e-2):
             break
         last = now
     r = np.linalg.norm(res(x), axis=1)
@@ -416,8 +447,8 @@ def exact(tris, c, q, size, psize, begin, lens=None, rounds=14, rim=None, away=N
     if not np.isfinite(p).all() or (P.depths(p, tris.reshape(-1, 3)) <= 0).any():
         return None
     edge = float(np.abs(outline(x)).mean()) if skin is not None else 0.0
-    return dict(p=p, off=off, p90=float(np.percentile(r, 90)), share=float((r < max(3 * off, 1.0)).sum() / len(c)), cam=cam(x), edge=edge,
-                score=float(np.mean(np.minimum(r, 6.0))) + 6.0 * float(1 - on.mean()) + 2 * edge)
+    return dict(p=p, off=off, p90=float(np.percentile(r, 90)), share=float((r < max(3 * off, 1.0)).sum() / len(c)), cam=cam(x), edge=edge, miss=miss,
+                score=float(np.mean(np.minimum(r, 6.0))) + 6.0 * float(1 - on.mean()) + 2 * edge + miss)
 
 
 def _same_picture(a, b, pts):
@@ -490,10 +521,21 @@ def match(scan, positions, lens=None, camera_lens=None, seed=0):
     # the same outline to a part of a pixel: halfway from the last place on the thing to the first on the wall, along the way out
     blur = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 2.0)
     gy, gx = np.gradient(-blur)
-    to_wall = cv2.distanceTransform((~wall).astype(np.uint8), cv2.DIST_L2, 5)
+    to_wall, which = cv2.distanceTransformWithLabels((~wall).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    wy, wx = np.nonzero(wall)
+    named = np.zeros((int(which.max()) + 1, 2))
+    named[which[wy, wx]] = np.stack([wx, wy], 1)
     last_ = mask & (cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0) & (to_wall < 5.0)
     ys, xs = np.nonzero(last_)
     sides = None
+    # only where the nearest wall lies straight out: beside a part the projector does not reach, the light ends but not the thing
+    out_way = np.stack([gx[ys, xs], gy[ys, xs]], 1)
+    out_way /= np.maximum(np.linalg.norm(out_way, axis=1, keepdims=True), 1e-9)
+    gap = named[which[ys, xs]] - np.stack([xs, ys], 1)
+    straight = (gap * out_way).sum(1) > 0.88 * np.maximum(np.linalg.norm(gap, axis=1), 1e-9)
+    deep = cv2.distanceTransform((~cv2.morphologyEx((~(scan["ok"] | mask)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8)).astype(bool)).astype(np.uint8), cv2.DIST_L2, 5)
+    straight &= deep[ys, xs] > 8.0                                # and well away from any broad unlit part
+    ys, xs = ys[straight], xs[straight]
     if len(xs) > 40:
         k = np.random.default_rng(seed + 3).choice(len(xs), min(300, len(xs)), replace=False)
         ys, xs = ys[k], xs[k]
@@ -501,12 +543,7 @@ def match(scan, positions, lens=None, camera_lens=None, seed=0):
         way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
         spot = np.stack([xs + 0.5, ys + 0.5], 1) + way * to_wall[ys, xs][:, None] / 2
         sides = (camera_lens.undo(spot) if camera_lens is not None and camera_lens.bend else spot), way
-    e = np.sort(np.unique(np.round(tris.reshape(-1, 3), 6), axis=0, return_inverse=True)[1].reshape(-1, 3)[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
-    _, first_ = np.unique(e, axis=0, return_index=True)
-    ends = tris[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2, 3)[first_]
-    ln = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
-    many = np.maximum(1, np.ceil(ln / max(ln.sum() / 6000, 0.008))).astype(int)
-    line = np.concatenate([a + (b - a) * np.linspace(0, 1, m + 1)[:, None] for (a, b), m in zip(ends, many)])
+    line = _mesh_lines(tris)
     corners = np.unique(np.round(tris.reshape(-1, 3), 5), axis=0)
     skin = np.concatenate([pts[:400], corners[:: max(1, len(corners) // 300)]])
     ys, xs = np.nonzero(core)
@@ -528,4 +565,4 @@ def match(scan, positions, lens=None, camera_lens=None, seed=0):
                       "measurements, and does the webcam see all of it?")
     other = next((g["off"] for g in found[1:] if g["score"] <= ALIKE * best["score"] + 0.05 and _same_picture(best["p"], g["p"], pts) > 1.5 * _same_picture(best["p"], best["p"], pts) + 6.0), None)
     return dict(p=[float(v) for v in to_the_front(best["p"], tris).ravel()], off=best["off"], p90=best["p90"], share=best["share"], other=other, mask=mask, edge=best["edge"],
-                doubt=best["score"] > DOUBT)
+                doubt=best["score"] > DOUBT, score=best["score"])

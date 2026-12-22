@@ -23,13 +23,14 @@ from stage.mapping import objects as OB, outputs as O, pose as P  # noqa: E402
 from stage.rig import capture, edges as E, fit, lens as LN, light as L, object_room as OR, scan as SC  # noqa: E402
 
 PROJECTOR, CAMERA = (1280, 800), (1280, 720)
+ROUND = tuple(np.arange(-4, 4.01, 0.1).tolist())           # degrees: how a round thing is turned does not show
 # the shape, how it stands (degrees), its size in the room comes from its millimetres; turns that look the same
 THINGS = {
     "box": (dict(width=420, height=280, depth=300), 32, (180,)),
     "stairs": (dict(width=480, height=330, depth=420, steps=3), 24, ()),
     "corner": (dict(left=420, right=420, height=430, angle=90), 12, ()),
-    "cylinder": (dict(width=280, height=420), 0, tuple(range(2, 360, 2))),
-    "dome": (dict(width=520, height=260), 0, tuple(range(2, 360, 2))),
+    "cylinder": (dict(width=280, height=420), 0, ROUND),
+    "dome": (dict(width=520, height=260), 0, ROUND),
 }
 
 
@@ -267,12 +268,12 @@ def sheet(rows, path, width=620):
     img.save(path, quality=92)
 
 
-def writer(path, size, rate="3000k"):
+def writer(path, size, rate="2100k"):
     from stage.recorder import find_ffmpeg
     ff = find_ffmpeg()
     ff = ff if isinstance(ff, (str, Path)) else ff[0] if isinstance(ff, tuple) else ff.path
     return subprocess.Popen([str(ff), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", "60", "-i", "-",
-                             "-c:v", "libx264", "-preset", "slow", "-b:v", rate, "-maxrate", "4500k", "-bufsize", "6000k", "-pix_fmt", "yuv420p",
+                             "-c:v", "libx264", "-preset", "slow", "-b:v", rate, "-maxrate", "3200k", "-bufsize", "6000k", "-pix_fmt", "yuv420p",
                              "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
 
 
@@ -294,7 +295,7 @@ def film(out, rooms, stage, frames, seconds=5.0, size=(960, 640)):
         for label, gen in looks:
             for f in range(n):
                 t = f / 60
-                pic = stage.draw(room, frame=(t * 30.0) % len(frames), beat=2 * t, hue=0.58, saturation=0.5, **gen)
+                pic = stage.draw(room, frame=float(f % len(frames)), beat=2 * t, hue=0.58, saturation=0.5, **gen)
                 lin = (pic.astype(np.float32) / 255) ** 2.2
                 seen = cv2.remap(lin, U[..., 0] - 0.5, U[..., 1] - 0.5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
                 img = (np.clip((seen * G[..., None] * 1.1 + 0.02) * A[..., None], 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
@@ -316,7 +317,9 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
     import av
     with av.open(str(a.clip)) as box:
-        frames = [f.reformat(width=640, height=360, format="rgb24").to_ndarray() for f in box.decode(video=0)][:240]
+        frames = [f.reformat(width=640, height=360, format="rgb24").to_ndarray() for f, _ in zip(box.decode(video=0), range(120))]
+    pairs = zip(frames, frames[1:] + frames[:1])                  # a picture between every two: the film runs at 60 a second
+    frames = [g for x, y in pairs for g in (x, ((x.astype(np.uint16) + y) // 2).astype(np.uint8))]
     folder = a.out / "models"
     rooms = [Room(k, folder) for k in a.only]
     stage = Stage(folder)
