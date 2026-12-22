@@ -256,6 +256,8 @@ class Engine(TimelineMixin, LooksMixin):
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
+        self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
         self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
         self.lean_gate = None
@@ -1369,6 +1371,10 @@ class Engine(TimelineMixin, LooksMixin):
         self.outputs.command(c)
 
     _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_add
+
+    def _cmd_spout_out(self, cid, c, ts):
+        """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
+        self.spout_out.command(c)
 
     def attach_osc(self, bridge):
         """Give the engine a stage.osc.OscBridge (or None); the engine closes it."""
@@ -3027,7 +3033,7 @@ class Engine(TimelineMixin, LooksMixin):
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
-            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(), spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
@@ -3042,7 +3048,7 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings", "spout_out",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")

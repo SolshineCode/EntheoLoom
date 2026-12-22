@@ -2,6 +2,7 @@
 import logging
 import threading
 
+from ..spout_out import is_own_sender
 from . import registry
 from .camera import list_cameras
 
@@ -12,7 +13,8 @@ _lock = threading.Lock()
 
 
 def list_spout(receiver_factory=None):
-    """`[{id, name, kind: 'spout', size, ok}]` for the senders Spout lists right now. No GL context is needed (it
+    """`[{id, name, kind: 'spout', size, ok}]` for the senders Spout lists right now, without Stage's
+    own output (stage.spout_out). No GL context is needed (it
     reads Spout's shared-memory sender list). `ok` is False for a sender whose name is not a valid id (too long for
     the model's 64 character clip id, or control characters), with `error` saying why."""
     out = []
@@ -24,7 +26,7 @@ def list_spout(receiver_factory=None):
                     receiver_factory = SpoutGL.SpoutReceiver
                 _spout["rcv"] = receiver_factory()
             rcv = _spout["rcv"]
-            names = list(rcv.getSenderList())
+            names = [n for n in rcv.getSenderList() if not is_own_sender(n)]    # Stage's own output: a loop
             infos = {}
             for n in names:
                 try:

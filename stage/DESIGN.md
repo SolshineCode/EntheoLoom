@@ -1208,6 +1208,26 @@ Live packet `osc`:
 `received` counts messages (a bundle counts each message in it, a packet that does not decode counts once), `dropped` the
 malformed and unknown ones, `error` is text (a busy port) or null.
 
+## Spout output
+
+`stage/spout_out.py`: Stage's own picture as a Spout sender for other programs on the same Windows PC. Off by default.
+
+- Setting `spout_out` in `settings.json`: `{enabled: false, name: "EntheoLoom Stage", picture: "program"}` (a bad value falls back
+  to its default). Command `{"cmd": "spout_out", enabled?, name?, picture?}`: checked as a whole, saved, applied at the next frame, and
+  also "try again now" after a failure. The assistant and MCP agents may not send it. `--spout-out on|off` and `--spout-name NAME` are for one run.
+- Live packet `spout_out`: `{enabled, name, picture, state: off | starting | sending | error | unavailable, sent_as, size, message}`.
+  `error` is retried by itself (2 s); `unavailable` (no library, not Windows, a card that cannot share, Lean Mode) waits for a command.
+- `picture: "program"`: the compositor's `final_output` drawn once more at the program size, or, when the mapped or several-windows path
+  ran, the program texture itself. In the direct path a window of another shape is fitted whole on black; a window smaller than
+  the program picture (same shape) makes `MappingOutput.want_program` true, so the program is drawn at its full size and scaled to the window.
+  `picture: "mapped"`: a copy of the main window's back buffer, before the key list and the QR code; its size is the window's.
+- Taken after the output stage, so master, BLACKOUT and the flash limiter are in it. FREEZE: the last picture is sent again. A minimised
+  window: the loop goes on drawing, into a target of its own.
+- GPU only: `setAutoShare(False)` rules out Spout's copy through system memory. The library is imported on its own thread. A receiver
+  that keeps the shared texture locked costs up to 67 ms a send: after three such sends the output pauses for 2 s, doubling to 30 s.
+- Feedback: `is_own_sender(name)` keeps this Stage's sender out of `list_sources`, and a cell that names it is a failed source.
+- A name already in use gets a number (`sent_as`).
+
 ## Live sources, GO and the launch unit (wired 2026-12-06)
 
 **Live sources** (`stage/sources/`, wired in `stage/app.py`). A Spout sender or a camera sits in a grid cell like a clip, with the

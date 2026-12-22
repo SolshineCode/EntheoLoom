@@ -715,6 +715,30 @@ you tap points on the model and walk a crosshair onto the same points of the obj
 are better. The steps, the numbers to look for and what to do when it goes wrong are in
 [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
 
+### Send the picture to another program (Spout)
+
+Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
+Open **Setup** (under the GO row), and in the **Outputs** card, under **To other programs on this computer (Spout)**,
+switch **Send over Spout** on. In the other program, add a Spout source and choose **EntheoLoom Stage**. (OBS needs its
+Spout plugin for that.) To start Stage with it on for one run: `--spout-out on`, and `--spout-name NAME` for another name.
+
+- **Name**: what the other program sees. If another program already uses it, Stage adds a number and says so.
+- **The clean picture** (the usual choice) is the picture before projection mapping, at the program size
+  (`--program-size`, 1280x720 unless you change it). If the output window has another shape, the whole picture is
+  fitted in with black at the sides. Start with a program size of the same shape as your output to avoid that.
+- **With projection mapping (output 1)** is what the main output window shows, at that window's size.
+
+BLACKOUT, FREEZE, Master and the flash limiter (when you have switched it on) act on the sent picture as they do on the
+output. The key list (H) and the pairing code are never in it. You can minimise the output window: the picture keeps going.
+The line under the switch says whether it is sending, or what is wrong. Nothing is sent over a network.
+
+Stage does not offer its own output as a live input. Do not send it round through another program back into Stage: the
+picture would feed into itself.
+
+It is off by default and not available in Lean Mode. It needs the `SpoutGL` package (in `requirements.txt`), and both
+programs must run on the same graphics card. It has been checked with a test program only, not yet with the programs
+named here.
+
 ## 17. Recording
 
 Press **REC VIDEO** in the middle bar, or Ctrl+R in the output window. Stage records the output with the sound it
@@ -1202,7 +1226,7 @@ and install again. You still need an ffmpeg with the Hap encoder on your PATH.
 
 Not expected to work outside Windows:
 
-- **Spout sources.**
+- **Spout sources and the Spout output.**
 - **Cameras**, and so the Room sense. Stage opens them through DirectShow, which only Windows has.
 - **Keeping the display awake.** Switch off sleep and the screen saver yourself before a show.
 - **Open folder** for recordings. Look in `stage_state/recordings/`.

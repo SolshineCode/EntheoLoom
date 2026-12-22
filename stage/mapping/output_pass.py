@@ -457,13 +457,14 @@ class MappingOutput(OutputView):
         self.program_fbo.clear(0.0, 0.0, 0.0, 1.0)
         self._wkey, self._weights_set = None, False
         self.extra_outputs = []                            # outputs other windows show (stage.app sets it each frame)
+        self.want_program = False                          # draw the program target even with one window and no mapping
         self.fence = None
         self.program_frames = 0                            # how many times the program target was drawn
 
     # ------------------------------------------------------------------ public
     def render(self, comp, plan, target, fw, fh, dt):
         """One frame into `target` (the window's framebuffer; an fbo in tests) of size fw x fh. Returns the path taken."""
-        if self.extra_outputs:
+        if self.extra_outputs or self.want_program:
             return self._render_shared(comp, plan, target, fw, fh, dt)
         dt = float(dt) if dt is not None else 1.0 / 60.0
         self.t += dt

@@ -13,6 +13,7 @@
     osc            {in_enabled, in_host, in_port, out_enabled, out_host, out_port, out_rate}   (stage.osc)
     session_log    true | false | null        the session log (stage.obs); null = on. Only the human's switch sets it
     session_thumbs true | false | null        small pictures of the output in the session log; null = off
+    spout_out      {enabled, name, picture}   the output as a Spout sender (stage.spout_out); off unless switched on
     output_check   true | false | null        the background frozen / black output warning (stage.quality); null = on
 
 Reading is tolerant: a missing file gives the defaults, an unreadable or odd file gives the defaults and is kept
@@ -137,6 +138,15 @@ def _lean(v):
     return clean_setting(v)
 
 
+def _spout_out(v):
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError("spout_out must be an object")
+    from .spout_out import clean_settings
+    return clean_settings(v)
+
+
 def _switch(name):
     def check(v):
         if v is None:
@@ -148,7 +158,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, spout_out=_spout_out)
 
 
 class Settings:
