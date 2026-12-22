@@ -36,6 +36,13 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             strength against the local passage, off-grid kicks weighted down) instead of the live analyser's causal counters,
             so an effect lands on the frame that holds the hit and never trails it. --lookahead off hears the song the way a
             live show would.
+  kick-grid --kick-grid auto (default) refines the lookahead's kicks for four-on-the-floor music under a rolling bass, only
+            when under half the detector's kicks sit on the grid (on forces it, off never; stage/kickgrid.py): the grid is fitted to the audio, every beat with a low thump AND a click is a kick snapped
+            exactly on the grid, a masked kick in a steady bar is filled; off-beat hits stay as detected.
+            off keeps the detector's own kicks.
+  footage   --footage-pulse off|subtle|strong: the clips' own playback speed swells on each kick (+8 % / +45 % at the kick,
+            back through 0 after half a beat, the same below normal at the end of the beat: zero net displacement, so every
+            clip stays on its beat-clock phase). It only follows kicks the schedule trusts (stage/reactivity.py rx.pulse).
   reactive  --reactive rich (the default with --audio; stage/reactivity.py describes it, --reactivity 0..2 scales it) is a
             multi-band, section-aware chain. --reactive mv, the earlier preset, adds a composition effect chain driven by Stage's own drivers:
             kick -> zoom pulse (2^0.12, about 9 %) and brightness (+12 %), decaying over a quarter beat; the hat -> a
@@ -68,6 +75,7 @@ from .clock import Clock
 from .offline import PREROLL, OfflineError, engine_post, library_ids
 
 SR = 48000
+DEFAULT_FOOTAGE_PULSE = "off"       # decided by measurement: see README "Footage pulse"
 BLOCK = 512                       # the live input's block (stage.audio._default_capture)
 LOOP_XFADE = 0.005                # seconds of crossfade at each loop seam
 ONSET_LATENCY = 0.015             # an onset is counted about this long after it happens (stage.audio's measurement)
@@ -315,7 +323,7 @@ class MusicVideo:
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
     def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False,
-                 tempo_match="off", reactivity=None, lookahead="auto"):
+                 tempo_match="off", reactivity=None, lookahead="auto", kick_grid="auto", footage_pulse=None):
         from .engine import Engine
         self.clock, self.grid, self.sr = clock, grid, int(sr)
         lead = grid.period * grid.beats_per_bar
@@ -340,9 +348,10 @@ class MusicVideo:
         self.lookahead = None
         if lookahead != "off":                              # the render sees the whole song: hits are placed on their frame
             from . import lookahead as _la
-            self.lookahead = _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat)
+            self.lookahead = _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat, kick_grid=kick_grid)
             self.engine.reactor.set_schedule(self.lookahead)
             self.engine.reactor.set_loudness(*_la.loudness(self.samples, self.sr, grid.downbeat))
+        self.engine.reactor.set_footage_pulse(DEFAULT_FOOTAGE_PULSE if footage_pulse is None else footage_pulse)
         self.library = library
         self._library_root = Path(library_root)
         self._clip_folders = {}
@@ -643,7 +652,8 @@ def main(o, deps):
         library.rescan()
         mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit,
                         tempo_match=o.tempo_match, reactivity=getattr(o, "reactivity", None),
-                        lookahead=getattr(o, "lookahead", None) or "auto")
+                        lookahead=getattr(o, "lookahead", None) or "auto",
+                        kick_grid=getattr(o, "kick_grid", None) or "auto", footage_pulse=getattr(o, "footage_pulse", None))
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)

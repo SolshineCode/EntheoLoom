@@ -462,6 +462,17 @@ footage's own motion). `python -m stage.reactcheck VIDEO --bpm N
 --downbeat S` measures how visibly a finished video reacts to its kicks (effect size against off-beat windows, and the share of
 kicks with a visible response).
 
+*Four-on-the-floor kicks and the footage's own motion.* Under a rolling bass the detector's kicks are ambiguous in time (a
+bass note rises like a kick), but a four-on-the-floor kick is not ambiguous in position: it is on the beat. `--kick-grid auto`
+(the default with the lookahead, and only when under half the detector's kicks sit on the grid; `on` forces it; `stage/kickgrid.py`) fits the beat grid to the audio, scores every beat for a low thump AND a
+click, snaps a kick exactly on each beat that has both, fills a masked kick inside a steady bar, treats a half-time pattern as
+half-time, and leaves off-beat hits as detected; `--kick-grid off` keeps the detector's kicks. The clips' own
+motion is not locked to the music's tempo (most have no beat map), so `--footage-pulse off|subtle|strong` (also a live
+`--footage-pulse` flag, this run only) swells every playing clip's speed on each trusted kick by +8 % or +45 % (a few ms of displacement for subtle, 40 to 80 ms for strong), back through
+0 half a beat later and as far below normal at the end of the beat (`rx.pulse`, a cosine over one beat), so the beat's net
+displacement is zero and every clip stays on its beat-clock phase. `python -m stage.reactmetrics` reports `kick_locked`, whether
+the picture's motion energy peaks within 100 ms of the kicks (run it on a `--reactive off` take to judge the footage alone).
+
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
 BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It

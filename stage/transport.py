@@ -1111,7 +1111,8 @@ class Transport:
             step = dt if free else dbeat
         if jumped and not free and mode not in ONCE:
             play.pos = self.beat                                            # a resync: back in phase with the clock
-        play.pos += step * vals["speed"] * play.sign
+        swell = 1.0 + _num(sig.get("rx.pulse"), 0.0)                        # the footage pulse (stage.reactivity): +-few %, net zero
+        play.pos += step * vals["speed"] * play.sign * swell
         if tmc and abs(vals["speed"] - 1.0) < 1e-6 and step > 0.0:         # a peak must meet a music beat: walk back to the grid
             play.pos += _tm.relock(play.pos - self.beat, tmc[2], step)
         play.speed = vals["speed"]

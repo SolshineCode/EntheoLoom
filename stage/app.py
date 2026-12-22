@@ -103,6 +103,9 @@ def parse_args(argv=None):
                          "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. The chain is uncapped by default; "
                          "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
                          "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
+    ap.add_argument("--footage-pulse", choices=("off", "subtle", "strong"), default=None,
+                    help="a small speed swell of every playing clip on each detected kick (subtle +8 %%, strong +45 %%), zero net "
+                         "displacement per beat so the clips stay on the beat clock's phase (default off, this run only)")
     ap.add_argument("--flash-limit-auto", choices=("on", "off"), default=None,
                     help="also limit flashes while an automatic performer plays (Full show, co-pilot, assistant or agent, "
                          "flying a model by hand) for this run (default: the saved setting, which starts off)")
@@ -1085,6 +1088,8 @@ def run(args, backend):
             from .reactivity import parse_level
             engine.reactivity = parse_level(args.reactivity)
             engine.reactor.set_level(engine.reactivity)
+        if getattr(args, "footage_pulse", None):                    # this run only; the setting file is not changed
+            engine.reactor.set_footage_pulse(args.footage_pulse)
         if getattr(args, "reactive", None) == "rich":
             from .reactivity import preset as _rx_preset
             for _c in _rx_preset("rich"):
