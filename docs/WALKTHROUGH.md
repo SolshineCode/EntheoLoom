@@ -699,7 +699,9 @@ top: **Draw earlier** and **Draw later** change the order.
 **Curved surfaces.** For a column, a dome or a bent wall, first drag the four corners onto the real thing. Then, in the
 **Curve** card, set **Surface** to **Curved: a grid**.
 
-![The Curve card and a grid being shaped](img/walkthrough_warp.jpg)
+![The Mapping view: a surface bent into an arch, its grid points, and the Curve card on the right](img/walkthrough_warp.jpg)
+
+*The Curve card, with the starting shape Arch.*
 
 1. Choose a **Shape** to start from: Column, Dome, Arch or Wave. **Amount** sets how strong it is, and below zero it bends
    the other way. Skip this if you would rather start flat.
@@ -716,7 +718,17 @@ the whole curve with it. **Smooth** bends evenly through the points, **Straight*
 If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
 **Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
 
-**Curve tools**, the card below, go further. **Drag** says what dragging on the picture changes:
+**Curve tools**, the card below, go further.
+
+[![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
+
+*[Watch the clip](media/curve_tools.mp4) (24 s, no sound). This is the picture Stage sends out, not a photo of a wall.*
+
+**Drag** says what dragging on the picture changes:
+
+![The Curve tools card with Drag set to Pins, and a surface bent by three pins](img/walkthrough_curve_tools.jpg)
+
+*Three pins on a curved surface. The four corners hold still.*
 
 | Drag | What it is for |
 |---|---|
@@ -734,10 +746,17 @@ can be undone, except **Forget**, which removes a kept name.
 **Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
 blue where detail is lost. Like the calibration aids, it shows on the projector only and is not saved.
 
+![Eight pictures: handles, soft pull, fine grid, pins, free outline, picture part, and the stretch map of a column before and after Even spacing](img/curve_tools.jpg)
+
+*What each tool does to a picture, as Stage sends it out. The last two show the stretch map of a column before and after **Even
+spacing**.*
+
 **Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
 about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
 
-![Choosing among the things a scan found](img/walkthrough_automap.jpg)
+![The Choose step: a photo of a wall with a box and a round plate, each outlined, and a list to use or leave out each one](img/walkthrough_automap.jpg)
+
+*Choosing among the things a scan found. The photo is from a **simulated** room.*
 
 Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
 what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
@@ -756,12 +775,25 @@ side** has **Span the picture**, which spreads one wide picture over two or thre
 Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
 the main output only. It has no control for picking another output.
 
-**An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
-you tap points on the model and walk a crosshair onto the same points of the object. You can also make a box, column, dome or
-stairs from measurements, drag the model's edges onto the real ones, let a webcam scan find it, and say what each face shows.
-Six points are the least, ten
-are better. The steps, the numbers to look for and what to do when it goes wrong are in
-[Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
+**An object.** The **Object** card in the MAPPING view puts pictures on the faces of a real thing: a box, a column, stairs.
+
+[![Moving preview: a loop on the faces of a box, stairs, two walls and a column, with light along their edges](media/objects_3d.webp)](media/objects_3d.mp4)
+
+*[Watch the clip](media/objects_3d.mp4) (30 s, no sound). A **simulated** projector, webcam and room.*
+
+1. **Get a model.** Open **Make a shape from measurements** and type what the tape measure says, or choose a `.glb` of your own under
+   **Model**.
+2. **Line it up.** Press **Start**. Tap points on the little model and walk a crosshair onto the same points of the real object. Six
+   points are the least, ten are better. Then **Drag edges** pulls the model's lines onto the real edges. With a webcam, **Find it in
+   the scan** can place the points for you. Press **Accept**.
+3. **Dress it.** **What each face shows** gives each face a picture, a colour or nothing.
+
+![The Mapping view with a model of stairs drawn as lines, crosshairs on its corners, three edges laid in green, and the face settings](img/walkthrough_object.jpg)
+
+*Lining up stairs. Blue lines are the model, green ones were laid by hand.*
+
+The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
+yet tried on a real projector.
 
 ### Send the picture to another program (Spout)
 

@@ -32,7 +32,14 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**The 3D objects in these clips:**
+**Projection mapping** (new, tried in simulation only, never yet on a real projector):
+
+| Curve tools | Pictures on 3D objects |
+|---|---|
+| [![A picture bent by handles, by pins, cut to a star, and with another part chosen](docs/media/curve_tools.webp)](docs/media/curve_tools.mp4) | [![A loop on the faces of a box, stairs, two walls and a column](docs/media/objects_3d.webp)](docs/media/objects_3d.mp4) |
+| [Watch](docs/media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out | [Watch](docs/media/objects_3d.mp4) (30 s, no sound): a **simulated** projector and room |
+
+**The 3D objects in the first clips:**
 
 - **Tunnels and faces:** Abraham Lincoln's life mask, made by Leonard Volk in 1860 before Lincoln ran for president
   (scan of a 1917 cast, [Smithsonian National Portrait Gallery](https://npg.si.edu/object/npg_NPG.71.24), CC0). The
@@ -570,6 +577,7 @@ weights here are a later retrain with club-style synthetic data added; that page
 ## Known limits
 
 - **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
+  Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
 - **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
   using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB with a bent picture part). Automatic mapping with a webcam and
   `entheoloom rig` work in a simulated room and have never run on a real projector and camera.
