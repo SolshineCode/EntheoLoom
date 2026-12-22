@@ -31,6 +31,11 @@ the current terms before you redistribute anything.
 - **Hap** is an open video codec by Vidvox (https://hap.video). EntheoLoom contains its own reader for Hap frames,
   written from the public specification.
 
+- **Art-Net**: Art-Net(TM) Designed by and Copyright Artistic Licence. EntheoLoom builds and reads ArtDmx packets with
+  its own code (`stage/lights/protocol.py`), written from the public Art-Net 4 specification.
+- **sACN / ANSI E1.31** (ESTA): own code as well. The packet layout was checked against the constants of ETC's open
+  sACN library (Apache-2.0); none of its code is included.
+
 ## Models downloaded at import time (optional features)
 
 Only fetched if you use cut-outs or depth maps. Details and exact licence quotes: `loopkit/MODELS.md`.

@@ -220,6 +220,33 @@ def beat_lock(e, fps, bpm, downbeat=0.0, mask=None, harmonics=(1, 2)):
     return out
 
 
+def kick_locked(e, fps, kick_t, mask=None):
+    """Does the picture's motion energy `e` peak on the kicks? The energy above its own rolling median, averaged over all the
+    kicks at lags -0.4 .. +0.4 s: {locked, z, peak_lag_ms, stat, n}. `z` is the best average within +-100 ms against the same
+    best average at as many random times (see stage.avsync.response); locked = z >= 4 and the overall peak within +-100 ms.
+    Cut frames (`mask`) are zeroed first. Used on a take with --reactive off to see what the footage alone does."""
+    from . import avsync as av
+    e = np.asarray(e, np.float64).copy()
+    if mask is not None:
+        e[np.asarray(mask)] = np.median(e)
+    sig = av._detrend(e)
+    fr = np.round(np.asarray(kick_t, np.float64) * fps).astype(int)
+    fr = fr[(fr > 0) & (fr < len(sig))]
+    W, tol = int(round(av.RESP_SPAN_S * fps)), int(round(av.RESP_TOL_S * fps))
+    if fr.size < 3 or len(sig) < 4 * W + 2 or float(sig.max()) <= 0.0:
+        return dict(locked=False, z=0.0, peak_lag_ms=None, stat=0.0, n=int(fr.size))
+    lags = np.arange(-W, W + 1)
+    inside = np.abs(lags) <= tol
+    a = av._triggered(sig, fr, lags)
+    stat = float(a[inside].max())
+    peak = int(lags[np.argmax(a)])
+    rng = np.random.default_rng(0)
+    nul = np.array([av._triggered(sig, rng.integers(W, len(sig) - W, fr.size), lags)[inside].max() for _ in range(200)])
+    z = (stat - float(nul.mean())) / (float(nul.std()) + 1e-9)
+    return dict(locked=bool(z >= av.RESP_MIN_Z and abs(peak) <= tol), z=round(z, 2), peak_lag_ms=round(1000.0 * peak / fps, 1),
+                stat=round(stat, 3), n=int(fr.size))
+
+
 def analyse(rgb, fps, audio, sr, bpm, downbeat=0.0, fx=None, fxtypes=None):
     """The full report for decoded frames (N, H, W, 3), the song's samples and the grid."""
     ons = detect_onsets(audio, sr)
@@ -231,6 +258,7 @@ def analyse(rgb, fps, audio, sr, bpm, downbeat=0.0, fx=None, fxtypes=None):
     ev = rise_events(e, fps, mask=mask)
     allo = [o["t"] for o in ons.values()]
     rep = dict(duration_s=round(dur, 2), beats=round(beats, 1), beat_lock=beat_lock(e, fps, bpm, downbeat, mask),
+               kick_locked=kick_locked(e, fps, ons["kick"]["t"], mask),
                audio_onsets={k: int(len(v["t"])) for k, v in ons.items()},
                video=dict(events=int(len(ev)), events_per_beat=round(len(ev) / max(beats, 1e-9), 2),
                           false_rate=false_rate(ev, allo), jitter=jitter(e, mask), smooth=smooth(e, mask),

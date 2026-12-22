@@ -259,6 +259,7 @@ class Engine(TimelineMixin, LooksMixin):
         from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
         self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
+        self.lights = None                                     # a stage.lights.LightsControl, attached by the app (attach_lights)
         self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
         self.lean_gate = None
         self.lean_gl_audit = None
@@ -763,6 +764,11 @@ class Engine(TimelineMixin, LooksMixin):
                 self.osc.close()
             except Exception:
                 pass
+        if self.lights is not None:                     # blackout frames to the fixtures
+            try:
+                self.lights.close()
+            except Exception:
+                pass
         if self.obs is not None:                        # the session log's last line, and its file closed
             try:
                 self.obs.close()
@@ -1048,6 +1054,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+        if self.lights is not None:
+            self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
 
@@ -1388,6 +1396,28 @@ class Engine(TimelineMixin, LooksMixin):
             return self.osc.command(c)
         from . import osc as _osc
         self.settings.update(osc=_osc.merge_settings(self.settings.get("osc"), c))
+
+    # ---- lighting fixtures over Art-Net / sACN (stage.lights)
+    def attach_lights(self, lights):
+        """Give the engine a stage.lights.LightsControl (or None); the engine closes it."""
+        old, self.lights = self.lights, lights
+        if old is not None and old is not lights:
+            old.close()
+
+    def _cmd_lights(self, cid, c, ts):
+        """The lights: output settings, the patch, their own blackout, a desk's input (stage.lights)."""
+        if self.lights is None:
+            raise ValueError("lights: not available here")
+        self.lights.command(c)
+
+    def _lights_frame(self):
+        """What the lights follow besides the picture: references only, their own thread does the work."""
+        lt = self.lights
+        sig = self._last_signals
+        if lt.active:
+            sig = dict(sig, **{k: v for k, v in self.comp.bank.peek().items() if k.startswith("macro")})
+        safe = self.safety_state()
+        lt.frame(sig, self._master_out, safe["blackout"], safe["frozen"], self.flash_limit_in_force())
 
     def _osc_packet(self):
         if self.osc is not None:
@@ -3033,7 +3063,8 @@ class Engine(TimelineMixin, LooksMixin):
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
-            outputs=self.outputs.packet(), osc=self._osc_packet(), spout_out=self.spout_out.packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
@@ -3054,6 +3085,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)

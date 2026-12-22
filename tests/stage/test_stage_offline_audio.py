@@ -488,3 +488,31 @@ def test_lookahead_schedule_reaches_the_reactor_unless_switched_off(tmp_path):
             assert (mv.engine.reactor._sched is not None) is want
         finally:
             mv.close()
+
+
+def test_footage_pulse_and_kick_grid_flags_reach_the_reactor_and_the_schedule(tmp_path):
+    import numpy as np
+    from stage import offline as off
+    from stage import reactivity as rx
+    from stage.offline_audio import BeatGrid, MusicVideo
+    base = ["--offline", "--clips", "a", "--out", "o.mp4", "--audio", "x.wav"]
+    o = off.parse_args(base + ["--footage-pulse", "strong", "--kick-grid", "off"])
+    assert o.footage_pulse == "strong" and o.kick_grid == "off"
+    d = off.parse_args(base)
+    assert d.footage_pulse is None and d.kick_grid is None
+    with pytest.raises(SystemExit):
+        off.parse_args(base + ["--footage-pulse", "loud"])
+    x = np.zeros(48000 * 2, np.float32)
+    clock = off.FixedStepClock(60)
+    for mode, amt in (("off", 0.0), ("subtle", rx.FOOTAGE_PULSE["subtle"]), ("strong", rx.FOOTAGE_PULSE["strong"])):
+        mv = MusicVideo(tmp_path / "lib", tmp_path / f"st_{mode}", clock, x, 48000, BeatGrid(120.0, 0.0), footage_pulse=mode)
+        try:
+            assert mv.engine.reactor._pulse_amt == amt
+        finally:
+            mv.close()
+    mv = MusicVideo(tmp_path / "lib", tmp_path / "st_def", clock, x, 48000, BeatGrid(120.0, 0.0))
+    try:
+        from stage.offline_audio import DEFAULT_FOOTAGE_PULSE
+        assert mv.engine.reactor._pulse_amt == rx.FOOTAGE_PULSE[DEFAULT_FOOTAGE_PULSE]
+    finally:
+        mv.close()

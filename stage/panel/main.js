@@ -35,6 +35,7 @@ import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
+import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
 import './setup_log.js';                     // the Setup sheet's Session log card

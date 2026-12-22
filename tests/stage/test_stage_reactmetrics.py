@@ -82,3 +82,20 @@ def test_beat_lock_is_high_for_motion_on_the_beat_and_near_chance_otherwise():
     b = rm.beat_lock(off, fps, bpm)
     assert a[1]["lock"] > 0.3 > b[1]["lock"] and a[1]["lock"] > 3 * a[1]["chance"]
     assert abs(a[1]["phase_s"]) < 0.02 or abs(a[1]["phase_s"] - 0.5) < 0.02
+
+
+def test_kick_locked_tells_footage_that_swells_on_kicks_from_footage_that_ignores_them():
+    rng = np.random.default_rng(4)
+    fps, n = 60.0, 60 * 40
+    kicks = np.sort(rng.uniform(0.5, 39.0, 70))
+    kicks = kicks[np.r_[True, np.diff(kicks) > 0.3]]
+    base = 5.0 + rng.normal(0, 0.6, n)
+    swell = base.copy()
+    for t in kicks:
+        i = int(round(t * fps))
+        swell[i:i + 4] += np.array([1.6, 1.2, 0.8, 0.4])[: max(0, min(4, n - i))]
+    on = rm.kick_locked(swell, fps, kicks)
+    off = rm.kick_locked(base, fps, kicks)
+    late = rm.kick_locked(np.roll(swell, 18), fps, kicks)                  # 300 ms behind the kicks
+    assert on["locked"] and on["z"] >= 4 and abs(on["peak_lag_ms"]) <= 100
+    assert not off["locked"] and not late["locked"]

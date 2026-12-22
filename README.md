@@ -162,6 +162,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **MIDI**: learn from any control, set up a controller by touching it, clock in. Nine controller profiles are
   included; none has been verified on hardware yet.
 - **OSC** in and out, off by default.
+- **Stage lights** over **Art-Net** or **sACN (E1.31)**, off by default: pars, dimmers, LED strips and matrices that
+  take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
+  no lights, and a lighting desk can drive Stage's faders. See
+  [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render.
 - **Live sources**: Spout senders and cameras in a grid cell.
@@ -308,7 +312,7 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
-`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--spout-out on`,
+`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`, `--spout-out on`,
 `--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
 numbers.
 
@@ -465,6 +469,30 @@ footage's own motion). `python -m stage.reactcheck VIDEO --bpm N
 --downbeat S` measures how visibly a finished video reacts to its kicks (effect size against off-beat windows, and the share of
 kicks with a visible response).
 
+*Four-on-the-floor kicks and the footage's own motion.* Under a rolling bass the detector's kicks are ambiguous in time (a
+bass note rises like a kick), but a four-on-the-floor kick is not ambiguous in position: it is on the beat. `--kick-grid auto`
+(the default with the lookahead, and only when under half the detector's kicks sit on the grid; `on` forces it; `stage/kickgrid.py`) fits the beat grid to the audio, scores every beat for a low thump AND a
+click, snaps a kick exactly on each beat that has both, fills a masked kick inside a steady bar, treats a half-time pattern as
+half-time, and leaves off-beat hits as detected; `--kick-grid off` keeps the detector's kicks. The clips' own
+motion is not locked to the music's tempo (most have no beat map), so `--footage-pulse off|subtle|strong` (also a live
+`--footage-pulse` flag, this run only) swells every playing clip's speed on each trusted kick by +8 % or +45 % (a few ms of displacement for subtle, 40 to 80 ms for strong), back through
+0 half a beat later and as far below normal at the end of the beat (`rx.pulse`, a cosine over one beat), so the beat's net
+displacement is zero and every clip stays on its beat-clock phase. `python -m stage.reactmetrics` reports `kick_locked`, whether
+the picture's motion energy peaks within 100 ms of the kicks (run it on a `--reactive off` take to judge the footage alone).
+
+*Footage on the beat (`--footage-sync on`, music videos only, off by default).* Every shot is planned so the CLIP'S OWN key moments
+land on the beats that matter: a drop (the level steps up, or the drum comes in) first, then phrase starts, bar lines and beat 3 (`stage/footagesync.py`). The moments come
+from the clip's beat map or vision events, or, for the many clips that have neither, from its motion (peaks, flashes, motion
+coming to rest); a burst is aimed at its brightest instant; nothing is written to the library. Between two moments the clip runs at 0.55 to 1.8 times its own speed on average
+(up to 4 times through a stretch where little moves), always forward, and its speed kicks up on the beat and eases off after it.
+A cut that would fall on a drop comes half a cut earlier so the moment is seen coming; the pilot is offered the clips that fit each
+shot, and the best one is kept for the drop. The effects then serve the footage: a hit on a planned moment keeps its size, any other
+shrinks to a quarter and the flash and kaleidoscope step back. The finished file is judged by whether its motion locks to the
+beat (printed as Footage lock, against 400 wrong beat grids) instead of by how the effects answer each kick. It replaces `--tempo-match` for the planned clips. The render prints which frame was put on which beat.
+`--tempo-match auto+beatwarp` alone only acts on clips that have a beat map; the render now names those that do not.
+Limits: a smooth clip with no event (a steady tunnel) only gets the speed accents; moments read from motion alone are less
+meaningful than ones named by a vision model; the plan trusts `--bpm` and `--downbeat`.
+
 **Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
 background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
 BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It
@@ -537,6 +565,10 @@ Read these before trusting it with a room full of people.
   the same graphics card; it is off in Lean Mode. Stage never takes its own sender as an input, but it cannot see a
   loop that goes through another program (Stage to OBS and back into Stage).
 - **No MIDI controller profile has been verified on hardware.**
+- **The lighting output has not been tried on a real light or DMX interface.** Its packets are checked byte for byte
+  against the Art-Net 4 and E1.31 layouts and by a separate receiving program on the same computer. Stage does not
+  search the network for fixtures (no ArtPoll, no sACN discovery): you type the address. If Stage is killed instead of
+  closed, no blackout is sent and most fixtures keep their last colour.
 - **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
   against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
   effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash

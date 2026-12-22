@@ -207,6 +207,7 @@ class Transport:
         self.tempo_match = "off"          # stage.tempomatch mode: off | auto | half-double (the engine sets it)
         self.tempo_known = False         # the music's tempo is known (tap, ctl, MIDI, Link, a soundtrack): tempo match may act
         self.vision_of = None            # callable(clip id) -> the sidecar's `vision` block or None, used by the +vision modes
+        self.footage_at = None           # callable(clip id, beat) -> 0..1 or None: a planned video's shots (stage.footagesync, offline only)
         self.beatmap_of = None           # callable(clip id) -> the sidecar's `beatmap` block or None, used by the +beatwarp modes
         self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
@@ -1111,7 +1112,8 @@ class Transport:
             step = dt if free else dbeat
         if jumped and not free and mode not in ONCE:
             play.pos = self.beat                                            # a resync: back in phase with the clock
-        play.pos += step * vals["speed"] * play.sign
+        swell = 1.0 + _num(sig.get("rx.pulse"), 0.0)                        # the footage pulse (stage.reactivity): +-few %, net zero
+        play.pos += step * vals["speed"] * play.sign * swell
         if tmc and abs(vals["speed"] - 1.0) < 1e-6 and step > 0.0:         # a peak must meet a music beat: walk back to the grid
             play.pos += _tm.relock(play.pos - self.beat, tmc[2], step)
         play.speed = vals["speed"]
@@ -1149,6 +1151,10 @@ class Transport:
         play.position = _in_window(_map_position(pos, length, slot.direction, vals["scrub"], mode, play.rand_off), slot)
         if tmc and play.tm_warp is not None:                                # beat warp: the key points on their beats
             play.position = min(max(play.tm_warp(play.position), 0.0), 1.0 - 1e-9)
+        if self.footage_at is not None:                                     # a planned shot: the clip follows the beat clock itself
+            planned = self.footage_at(str(getattr(slot, "clip_id", "")), self.beat)
+            if planned is not None:
+                play.position = planned
         return vals
 
     def _advance_motion(self, play, slot, dt, dbeat, jumped, sig):
