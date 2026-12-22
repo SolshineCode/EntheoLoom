@@ -759,7 +759,7 @@ def apply_tempo(data: dict, blk: dict, keep_bpm: bool = False, backend: str = ""
         d["reason"] = "the tempo was replaced by the one the key points sit on"
     else:
         if keep_bpm and d["usable"] and d["beats"] != data["beats"]:
-            d["reason"] = "kept the entered tempo as asked (--keep-bpm); the key points suggest " + str(d["bpm"]) + " BPM"
+            d["reason"] = "kept your entered tempo; the key points suggest " + str(d["bpm"]) + " BPM"
         data.setdefault("bpm_source", "entered")
         e = d.get("entered")
         offset = e["offset_beats"] if e else 0.0
