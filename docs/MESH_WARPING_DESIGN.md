@@ -57,7 +57,9 @@ drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave. Planned: 
 top of a coarse shape; soft selection; Bezier handles; free outlines with pins; bending the input side; even spacing and a
 stretch map; named warps, copy and paste, A/B.
 
-**2. Automatic mapping (required, planned next).** Guided from the panel and by command:
+**2. Automatic mapping (required).** Built, in simulation only: the check, the scan, a fitted warp for one rectangle, and the
+unattended runner that judges it by photo (`stage/rig`, [how to](RIG.md)), as commands. Planned next: the guided pages in the
+panel, several surfaces with outlines, accept / edit / reject, and re-scans that keep hand edits. The steps:
 
 1. *Check the room.* Right display at its own resolution, camera sees the whole picture, focus, exposure, darkness, stillness.
 2. *Scan.* Only after a tap on a page that warns about changing patterns, never during a show. Stripes fade in and out
@@ -106,7 +108,7 @@ that the program cannot do it.
 | Curves on a surface cut to a polygon | not described | not described | built |
 | Starting shapes with an amount | not described | not described | built |
 | 3D surfaces | not described | listed | planned (pose fit exists) |
-| Camera measuring | not described | "Space Scanner auto-calibration" listed | planned, required |
+| Camera measuring | not described | "Space Scanner auto-calibration" listed | built as commands, in simulation only |
 | Warps that move with the music | not described | not described | planned |
 | Hand edits kept through a new scan | not described | not described | planned |
 

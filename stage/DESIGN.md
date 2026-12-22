@@ -3327,3 +3327,25 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
+
+## Measuring a wall: `stage/rig` (2026-12-22)
+
+A program of its own (`python -m stage.rig`, `entheoloom rig`); Stage never imports it. The owner's guide is `docs/RIG.md`.
+`room.py` is the interface (display, camera, clock, `Stop`), with two implementations: `devices.py` (a borderless GL window, an
+OpenCV camera read on its own thread) and `sim.py` (a short-throw projector, a distorting webcam and an uneven wall whose
+exact answer is known). Everything above works on either.
+
+- **Light** (`light.py`): the only way to put a picture up is a cross-fade of at least 0.4 s, and changes begin at least 0.55 s
+  apart. Tests read this back from the simulated display's history for a whole scan and a whole check.
+- **Scan** (`scan.py`): Gray code to 16 px with inverses, then a 32 px wave in four steps, drawn through the measured
+  brightness curve so the camera sees a true sine. Output in the format of `stage.mapping.objscan`, plus `sigma`.
+- **Capture** (`capture.py`): averaged frames taken after the measured delay. Movement (block averages) or changed light on
+  the unlit surroundings throws a photo away; work resumes after 3 s of stillness. A light that stays changed for a minute
+  starts the measurement again; the last picture of a scan is compared with the first.
+- **Fit** (`fit.py`): robust least squares for the grid's points over the scanned pixels, giving an ordinary surface with a
+  `warp`. The report uses pixels the fit did not see.
+- **Night** (`night.py`, `session.py`): a supervisor restarts a crashed or hung worker; a black window under it outlives both.
+  A run is complete once `metrics.json` is there; nothing is overwritten. The best is recomputed from the runs and is called
+  unseen until a review says keep. A second dot pattern is reported but never used to choose.
+- **Real devices open only** after a typed yes or `--yes`. The only connected screen is never used as the projector unless it is named.
+  The session folder may not lie inside a git checkout.
