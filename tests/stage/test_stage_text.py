@@ -185,6 +185,7 @@ def test_text_show_makes_one_layer_on_top_as_one_undo_step():
     c = md.Composition.new(layers=2, columns=3)
     d, l, col = c.apply(dict(cmd="text_show", text="ONE", preset="text_glow"))
     assert (d, l, col) == (0, 2, 0) and c.layers[2].name == "Text" and c.layers[2].blend == "alpha"
+    assert c.layers[2].ignore_column is True                                            # scene changes leave the title on
     assert c.slot(0, 2, 0).gen.base("glow") > 0.5
     assert c.apply(dict(cmd="text_show", text="TWO")) == (0, 2, 1) and len(c.layers) == 3
     c.apply(dict(cmd="set", path="clip/0/2/0/gen/x", value=0.5))

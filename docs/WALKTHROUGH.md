@@ -1022,8 +1022,9 @@ the OUTPUT monitor.
 **The quick way.** Press **Text** under GO, type a name or a title (several lines are fine), pick a style and press
 **Put it on** (Ctrl+Enter). It comes up over everything on your launch unit, in a layer called **Text** that is made
 on top of the others the first time. Press **Text** and **Take it off** to fade it away. Each new text goes into the
-next free cell of that layer, so you can type tonight's names beforehand and launch them like clips. Ctrl+Z takes back
-the whole step.
+next free cell of that layer, so you can type tonight's names beforehand and launch them like clips. Launching a
+column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
+change under it. Ctrl+Z takes back the whole step.
 
 **As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
 box in the Clip panel. Set its layer's blend to **alpha** when dark letters or outlines must cover the picture (the

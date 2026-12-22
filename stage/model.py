@@ -1436,6 +1436,7 @@ class Composition:
         if i is None:                                    # everything is checked: from here on nothing fails
             i = self._c_layer_add({})
             self.layers[i].name, self.layers[i].blend = _text.LAYER_NAME, "alpha"
+            self.layers[i].ignore_column = True          # a column launch and the Full show leave the title alone
         mine = {col: s for (l, col), s in d.slots.items() if l == i}
         live = self._live_uids()
         same = [col for col, s in sorted(mine.items()) if s.clip_id == slot.clip_id and s.text == slot.text]

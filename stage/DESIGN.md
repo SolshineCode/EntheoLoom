@@ -3319,7 +3319,7 @@ lines). With no text it draws nothing and no font is read.
 
 - **Commands.** `slot_text` `{deck, layer, column, text?, font?, lyrics?}` becomes a `slot_opts` with a partial `text` in `submit`
   (NEXT, undo, saving as for any clip option). `text_show` `{text, font?, preset?, size?, unit?, transition?}`: the model's
-  `_c_text_show` puts the text into the layer called "Text" (made on top, blend alpha; one undo step), then the engine
+  `_c_text_show` puts the text into the layer called "Text" (made on top, blend alpha, `ignore_column` on; one undo step), then the engine
   launches the cell. `text_hide` `{unit?}` stops every layer that plays a text cell. `GET /api/fonts`:
   `{fonts, bundled, default}`.
 - **Plan.** The draw carries `text = {text, font, id, run, ticks, since}`: the animation's clock (`text.Anim`), stepped once a tick by the
