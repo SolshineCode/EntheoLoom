@@ -97,7 +97,7 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .fxs-mean { font-size: 12px; color: var(--dim); }
 /* the row under GO (Output effects, Setup) and the Output effects strip over the bottom of the grid (outfx.js) */
 .showrow { display: flex; gap: 6px; flex: none; }
-.showrow .btn { flex: 1 1 0; min-height: 36px; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.showrow .btn { flex: 1 1 auto; min-height: 36px; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.outfx-btn.lit { border-color: var(--orange); color: var(--orange); }
 .btn.outfx-btn.on { background: var(--blue-bg); border-color: var(--blue); color: #cfe6ff; }
 #grid { position: relative; }

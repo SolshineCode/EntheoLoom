@@ -1027,8 +1027,8 @@ column and the Full show leave that layer alone (its **Ignore column launches** 
 change under it. Ctrl+Z takes back the whole step.
 
 **As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
-box in the Clip panel. Set its layer's blend to **alpha** when dark letters or outlines must cover the picture (the
-quick way does this for you); on an **add** layer black is invisible.
+box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
+quick way does this for you); on an **Add** layer black is invisible.
 
 The Clip panel has the words, the font, how the lines are aligned, the colours, and:
 
