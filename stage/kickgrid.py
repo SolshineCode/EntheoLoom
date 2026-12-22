@@ -1,0 +1,137 @@
+"""Kick detection for four-on-the-floor music under a rolling bass: fit the beat grid to the audio, then decide per beat.
+
+`lookahead.schedule` finds a kick by the low band RISING against its own recent level. Under a 16th-note rolling bass the
+low band never settles, so the rise is small and most kicks are missed (or a bass note is taken for one). The kick of a
+four-on-the-floor track is not ambiguous in TIME, though: it is on the beat. So this module
+
+  fit       finds where the kick transients sit against the given grid (the nominal downbeat is rarely exact to the ms): a
+            comb over +-FIT_RANGE_S of the combined transient (rise of the 30-100 Hz band and of the 1.4-5.6 kHz click),
+  evidence  scores every grid beat 0..1: the stronger of the sub rise and the click rise at that beat, against the file's
+            own 90th percentile (so a quiet track and a loud one score alike),
+  decide    a beat has a kick when its evidence is at least PRESENT; in a bar where three of four beats have one, the fourth
+            is filled when it has at least FILL (a masked kick under the bass); a HALF-TIME pattern (every second beat strong,
+            the others weak throughout) keeps only the strong beats and fills nothing,
+  snap      kicks are placed exactly on the fitted grid (no detector jitter), strength from the evidence.
+
+Kicks the base detector found are replaced by these: one it found ON the grid that the evidence does not confirm was a bass
+note. Ones it found OFF the grid are dropped where STEADY_KICKS or more confirmed kicks fall within NEAR_BEATS of them (beside a
+steady kick an off-beat low rise is bass); anywhere else, including half-time and syncopated passages, they stay.
+
+Pure numpy; offline only (it reads the whole file)."""
+import numpy as np
+
+FIT_RANGE_S = 0.05
+FIT_STEP_S = 0.002
+PRESENT = 0.5                            # min(sub, click) evidence: a kick has a low thump AND a click; a bass note has the thump only
+FILL = 0.25
+ABS_RISE = 0.8                           # the least log rise (about 2.2x) that is a transient at all
+RUN = 4                                  # this many beats in a row at least FILL: a steady four-on-the-floor passage
+NEAR_BEATS = 2.0                         # an off-grid low hit with at least STEADY_KICKS confirmed kicks within this many beats
+STEADY_KICKS = 3                         # either side of it is bass, not a kick (a kick every other beat is not that steady)
+HALF_TIME_RATIO = 0.35
+WINDOW_S = 0.03                          # an evidence window either side of the fitted beat
+REL_BACK = tuple(range(5, 30, 3))        # the "recent minimum": 20-110 ms back at a 4 ms hop
+
+
+def _rises(env, dt):
+    le = np.log(np.asarray(env, np.float64) + 1e-6)
+    back = [max(1, int(round(k * 0.004 / dt))) for k in REL_BACK]
+    floor = np.minimum.reduce([np.concatenate((np.full(b, le[0]), le[:-b])) for b in back])
+    return np.maximum(0.0, le - floor)
+
+
+def transients(t, env):
+    """(sub rise, click rise) per analysis frame."""
+    dt = float(t[1] - t[0])
+    click = env["s3"] + env["s4"]
+    return _rises(env["kick"], dt), _rises(click, dt)
+
+
+def fit_phase(t, comb, bpm, downbeat):
+    """Seconds to add to the nominal downbeat so the grid sits on the transients (the best of +-FIT_RANGE_S)."""
+    per = 60.0 / bpm
+    dt = float(t[1] - t[0])
+    best, best_s = -1.0, 0.0
+    for s in np.arange(-FIT_RANGE_S, FIT_RANGE_S + 1e-9, FIT_STEP_S):
+        ts = np.arange(downbeat + s, t[-1], per)
+        ts = ts[ts >= t[0]]
+        i = np.clip(np.round((ts - t[0]) / dt).astype(int), 0, len(t) - 1)
+        sc = float(comb[i].mean()) if len(i) else 0.0
+        if sc > best:
+            best, best_s = sc, float(s)
+    return best_s
+
+
+def beat_evidence(t, sub, click, beats):
+    """((n,) sub, (n,) click): each beat's rise in the two bands within WINDOW_S, against the larger of the file's own 90th
+    percentile of per-beat values and an absolute floor (a track with no kicks must not be scaled up to look like it has some),
+    capped at 1.5."""
+    dt = float(t[1] - t[0])
+    w = max(1, int(round(WINDOW_S / dt)))
+    raw = []
+    for b in beats:
+        i = int(round((b - t[0]) / dt))
+        a, z = max(0, i - w), min(len(t), i + w + 1)
+        raw.append((sub[a:z].max() if z > a else 0.0, click[a:z].max() if z > a else 0.0))
+    raw = np.array(raw).reshape(-1, 2)
+    if len(raw) == 0:
+        return np.zeros(0), np.zeros(0)
+    q = np.maximum(np.percentile(raw, 90, axis=0), ABS_RISE)
+    n = np.minimum(raw / q, 1.5)
+    return n[:, 0], n[:, 1]
+
+
+def decide(ev, bpb=4):
+    """(present bool per beat, half_time bool) from the evidence (see the module text)."""
+    ev = np.asarray(ev, np.float64)
+    n = len(ev)
+    present = ev >= PRESENT
+    half = False
+    if n >= 8:
+        a, b = ev[0::2].mean(), ev[1::2].mean()
+        lo, hi = min(a, b), max(a, b)
+        half = hi > 0 and lo / hi < HALF_TIME_RATIO
+        if half:
+            keep = 0 if a >= b else 1
+            present = present & (np.arange(n) % 2 == keep)
+    if not half:
+        soft, run = ev >= FILL, 0
+        runs = np.zeros(n, bool)
+        for i in range(n + 1):
+            if i < n and soft[i]:
+                run += 1
+                continue
+            if run >= RUN:
+                runs[i - run:i] = True
+            run = 0
+        present = present | runs
+        for s in range(0, n, bpb):
+            blk = slice(s, min(n, s + bpb))
+            if present[blk].sum() == bpb - 1:
+                fill = (ev[blk] >= FILL) & ~present[blk]
+                present[blk] = present[blk] | fill
+    return present, half
+
+
+def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
+    """The kick dict for `lookahead.schedule` (t in seconds from the nominal downbeat): grid kicks from the fit, plus the base
+    detector's off-grid kicks when the material is not four-on-the-floor. `base` is that dict (t, strength, grid)."""
+    per = 60.0 / bpm
+    sub, click = transients(t, env)
+    comb = sub / max(float(np.percentile(sub, 99)), 1e-6) + click / max(float(np.percentile(click, 99)), 1e-6)
+    shift = fit_phase(t, comb, bpm, downbeat)
+    n = int((end_s - downbeat) / per)
+    beats = downbeat + shift + per * np.arange(max(n, 0))
+    sub_n, click_n = beat_evidence(t, sub, click, beats)
+    ev = np.minimum(sub_n, click_n)
+    present, half = decide(ev)
+    share = float(present.mean()) if len(present) else 0.0
+    k_t = shift + per * np.arange(len(present))[present]
+    k_s = np.clip(0.35 + 0.65 * np.minimum(ev[present], 1.2) / 1.2, 0.0, 1.0)
+    out_t, out_s, out_g = list(k_t), list(k_s), [True] * len(k_t)
+    for tt, ss, gg in zip(base["t"], base["strength"], base["grid"]):   # the base detector's off-grid hits: bass, unless nothing is kicking
+        if not gg and (len(k_t) == 0 or np.sum(np.abs(k_t - tt) <= NEAR_BEATS * per) < STEADY_KICKS):
+            out_t.append(float(tt)), out_s.append(float(ss)), out_g.append(False)
+    o = np.argsort(out_t)
+    return dict(t=np.asarray(out_t)[o], strength=np.asarray(out_s, np.float64)[o], grid=np.asarray(out_g, bool)[o],
+                fit_shift_s=shift, share=share, half_time=half, evidence=ev)

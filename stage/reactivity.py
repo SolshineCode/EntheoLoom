@@ -58,6 +58,10 @@ SIGNALS = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", 
            "rx.roll", "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
 LEVEL_MIN, LEVEL_MAX, LEVEL_DEFAULT = 0.0, 2.0, 1.0
 PRESETS = ("rich", "off")
+PULSE_SIGNAL = "rx.pulse"                                # -1..1, so not one of SIGNALS (drivers read 0..1); the transport reads it
+FOOTAGE_PULSE = dict(off=0.0, subtle=0.08, strong=0.2)   # --footage-pulse: the footage's speed swell on a kick, as a share of its speed
+PULSE_BEATS = 1.0                                        # the swell lasts one beat: cos(pi * t / beat), ahead then behind, net zero
+PULSE_MIN_PEAK = 0.3                                     # a kick smaller than this (of its passage) does not move the footage
 
 # Flash safety (documented in the module text, in --help and in README "Reactivity").
 BRIGHT_AMOUNT = 0.45          # the preset's brightness share of its range (-1..1): +0.9 at rx.flash = 1
@@ -119,6 +123,7 @@ class Reactor:
         self.t = 0.0                                     # seconds run (the flash's 3 Hz rule)
         self._loud = None
         self._kick_beat = -1e9
+        self._pulse_beat, self._pulse_k, self._pulse_amt = -1e9, 0.0, 0.0
         self._chroma, self._roll = 1.0, 1.0              # what the picture on screen can take (set_content)
         self._sched = None                               # {band: (times in s from the downbeat, strengths)}, offline only
         self._sp = {}
@@ -149,6 +154,17 @@ class Reactor:
         self._sec_prev = "groove"
         self._phr = 0.0
         self.section = "groove"
+
+    def set_footage_pulse(self, mode):
+        """`rx.pulse`: a speed swell of the footage on each kick that has enough weight: +amount at the kick, crossing zero half
+        a beat later and ending at -amount a beat on (cos over one beat, so the beat's net displacement is zero and the
+        clips' phase stays on the grid). Read by stage.transport as a multiplier on the clips' playback speed. `mode`:
+        off (default), subtle (8 %), strong (20 %). The pulse follows the same kicks as everything else, so on a whole-file
+        schedule it starts on the frame that holds the kick."""
+        key = "off" if mode in (None, False, "") else str(mode).strip().lower()
+        if key not in FOOTAGE_PULSE:
+            raise ValueError(f"footage pulse must be one of {', '.join(FOOTAGE_PULSE)}, not {mode!r}")
+        self._pulse_amt = FOOTAGE_PULSE[key]
 
     def set_schedule(self, sched):
         """Use a whole-file hit schedule instead of the analyser's kick/snare/hat counters: `{band: dict(t=seconds from
@@ -393,6 +409,13 @@ class Reactor:
         if (accent_new >= 1.0) or (self.section == "drop" and self._sec_prev != "drop"):
             self._env["phrase"] = max(self._env["phrase"], 1.0)
         self._sec_prev = self.section
+        if hits["kick"]:
+            pk = peaks.get("kick", 0.7)
+            if pk >= PULSE_MIN_PEAK:
+                self._pulse_beat, self._pulse_k = beat, _clamp(pk)
+        tau = beat - self._pulse_beat
+        pulse = (self._pulse_amt * self._pulse_k * math.cos(math.pi * tau / PULSE_BEATS)
+                 if self._pulse_amt > 0.0 and s > 0.0 and 0.0 <= tau <= PULSE_BEATS else 0.0)
         self._phr = follow(self._phr, self._env["phrase"], 0.2, 0.0)         # a ramp up over about a fifth of a beat, then the decay
         accent = self._env["accent"]
         boost = 1.0 + 0.4 * accent
@@ -418,7 +441,9 @@ class Reactor:
             "rx.build": min(1.0, build * s * 2.0),
             "rx.gain": min(1.0, self._gain / 1.5) * (1.0 if s > 0 else 0.0),
         }
-        return {k: float(_clamp(v)) for k, v in out.items()}
+        if self._pulse_amt > 0.0:                             # only when asked for, so the signal set stays 0..1 by default
+            out[PULSE_SIGNAL] = pulse
+        return {k: float(_clamp(v, -1.0, 1.0) if k == PULSE_SIGNAL else _clamp(v)) for k, v in out.items()}
 
 
 def beat_no_held(r, bi):

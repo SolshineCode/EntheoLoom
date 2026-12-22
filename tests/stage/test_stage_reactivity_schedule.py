@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from stage import reactivity as rx  # noqa: E402
@@ -164,3 +165,40 @@ def test_quiet_passages_get_a_fraction_of_the_reaction_whatever_the_analyser_say
     off = rx.Reactor(2.0)
     off.set_schedule(sched(kick=[5.0]))
     assert max(f["rx.kick"] for f in run(off, 7.0)) == a     # no loudness map: unchanged
+
+
+# ---- footage pulse: a zero-mean speed swell of the footage on each scheduled kick
+def run_pulse(mode, kick_times, seconds=4.0, bpm=BPM, ks=1.0):
+    r = rx.Reactor(2.0)
+    r.set_footage_pulse(mode)
+    r.set_schedule(sched(kick=kick_times, ks=ks))
+    return np.array([f.get("rx.pulse", 0.0) for f in run(r, seconds, bpm=bpm)])
+
+
+def test_footage_pulse_is_off_by_default_and_a_swell_of_the_chosen_size():
+    assert run_pulse("off", [1.0]).max() == 0.0 and run_pulse("off", [1.0]).min() == 0.0
+    sub, strong = run_pulse("subtle", [1.0]), run_pulse("strong", [1.0])
+    assert 0.04 <= sub.max() <= 0.1 and strong.max() > 2 * sub.max()
+
+
+def test_footage_pulse_starts_on_the_kick_frame_decays_within_a_beat_and_has_no_net_drift():
+    p = run_pulse("subtle", [2.0])                       # 120 BPM: a beat is 0.5 s = 30 frames; 2.0 s is a bar line (full weight)
+    hit = int(round(2.0 * FPS))
+    assert p[:hit - 1].max() == 0.0                       # nothing early
+    assert p[hit - 1:hit + 2].max() > 0.9 * p.max()       # the swell is biggest at the kick
+    assert p[hit + 15] == pytest.approx(0.0, abs=0.01)    # half a beat later it has crossed zero
+    assert p[hit + 29] < 0                                # and gives the speed back
+    assert abs(p[hit:hit + 30].sum()) < 0.05 * np.abs(p).sum()   # the beat's net displacement is ~0: phase stays on the grid
+
+
+def test_footage_pulse_only_follows_real_kicks_and_scales_with_their_strength():
+    weak = run_pulse("subtle", [1.0], ks=0.1)
+    assert weak.max() == 0.0                              # a kick under the floor does not move the footage
+    mid = run_pulse("subtle", [1.0], ks=0.5).max()
+    full = run_pulse("subtle", [1.0], ks=1.0).max()
+    assert 0.0 < mid < full
+
+
+def test_bad_footage_pulse_mode_is_refused():
+    with pytest.raises(ValueError):
+        rx.Reactor(1.0).set_footage_pulse("loud")

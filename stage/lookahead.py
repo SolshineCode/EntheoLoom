@@ -87,8 +87,10 @@ def _pick(t, score, min_gap_s, min_score):
     return sorted(taken)
 
 
-def schedule(x, sr, bpm, downbeat):
-    """{band: dict(t=seconds from the downbeat, strength=0..1 (already weighted), grid=bool)} for kick, snare, hat."""
+def schedule(x, sr, bpm, downbeat, kick_grid=True):
+    """{band: dict(t=seconds from the downbeat, strength=0..1 (already weighted), grid=bool)} for kick, snare, hat.
+    `kick_grid` (default on) replaces the kick list with stage.kickgrid's: kicks fitted to the beat grid, filled under a rolling
+    bass, off-beat bass dropped (see that module). Off keeps the detector's kicks as they were."""
     period = 60.0 / float(bpm)
     empty = dict(t=np.zeros(0), strength=np.zeros(0), grid=np.zeros(0, bool))
     t, env = _envs(x, sr)
@@ -132,6 +134,10 @@ def schedule(x, sr, bpm, downbeat):
             st = np.where(grid, st * np.where(back, 1.0, SNARE_FRONTBEAT), st * SNARE_OFFGRID)
         keep = st >= MIN_STRENGTH[band]
         out[band] = dict(t=tau[keep], strength=np.asarray(st[keep], np.float64), grid=grid[keep])
+    if kick_grid:
+        from . import kickgrid
+        r = kickgrid.refine(t, env, out["kick"], sr, float(bpm), float(downbeat), len(np.asarray(x)) / float(sr))
+        out["kick"] = dict(t=r["t"], strength=r["strength"], grid=r["grid"])
     return out
 
 
