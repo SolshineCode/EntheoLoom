@@ -135,7 +135,7 @@ def test_edges_are_about_one_pixel_wide_at_every_size(ctx, env, size):
     env["comp"].render(plan(layer([tdraw("I", size=size)], blend="alpha")), env["fbo"])
     row = read(env["fbo"])[H // 2, :, 0]
     soft = ((row > 0.05) & (row < 0.95)).sum()
-    assert row.max() > 0.9 and soft <= 4
+    assert row.max() > 0.8 and soft <= 4                                          # (at 0.05 the stem is 1.5 pixels wide)
 
 
 def test_accents_and_missing_letters_draw_something(env):

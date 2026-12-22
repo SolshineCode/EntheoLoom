@@ -124,6 +124,19 @@ def clusters(line):
     return out
 
 
+def _by_word(cl, choose):
+    out, run = [], []
+    for ch in cl + [" "]:
+        if not ch.isspace():
+            run.append(ch)
+            continue
+        if run:
+            out += choose(run)
+            run = []
+        out.append(ch)
+    return out[:-1]
+
+
 def one_line(text):
     """A text of several lines on one line, for the ticker."""
     return TICKER_GAP.join(x.strip() for x in text.split("\n") if x.strip())
@@ -134,7 +147,9 @@ class Layout:
     `measure(cluster) -> advance` comes from the font (stage.glyphs). Letter and line spacing, size and alignment are
     applied by `place`, so they can move with the music at no cost."""
 
-    def __init__(self, text, measure):
+    def __init__(self, text, measure, choose=None):
+        """`choose(the letters of one word)` may replace each by a key of its own (the letter and its font), which is then
+        what `measure` gets and `glyphs` holds: a word is never drawn in two fonts when one has all of it."""
         self.lines = text.split("\n")
         glyph, x, idx, line, word, char = [], [], [], [], [], []
         self.widths, self.counts = [], []
@@ -142,14 +157,17 @@ class Layout:
         for li, s in enumerate(self.lines):
             pen, inword = 0.0, False
             cl = clusters(s)
+            if choose is not None:
+                cl = _by_word(cl, choose)
             for i, ch in enumerate(cl):
-                if ch.isspace():
+                space = isinstance(ch, str) and ch.isspace()
+                if space:
                     if inword:
                         w += 1
                     inword = False
                 else:
                     inword = True
-                if not ch.isspace():
+                if not space:
                     glyph.append(ch); x.append(pen); idx.append(i); line.append(li); word.append(w); char.append(c)
                 pen += measure(ch)
                 c += 1

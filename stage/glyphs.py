@@ -27,6 +27,8 @@ BUNDLED_DIR = Path(__file__).resolve().parent / "textfonts"
 BUNDLED = OrderedDict([("Montserrat", ("Montserrat-wght.ttf", 400)), ("Montserrat Bold", ("Montserrat-wght.ttf", 700)),
                        ("Montserrat Black", ("Montserrat-wght.ttf", 900)), ("Bebas Neue", ("BebasNeue-Regular.ttf", None))])
 # asked in this order for a letter the chosen font does not have
+BOLD_FALLBACKS = ("Segoe UI Bold", "Arial Bold", "Yu Gothic Bold", "Microsoft YaHei Bold", "Malgun Gothic Bold", "Microsoft JhengHei Bold",
+                  "Nirmala UI Bold", "Leelawadee UI Bold", "Helvetica Bold", "DejaVu Sans Bold", "Noto Sans Bold")     # first, for a heavy font
 FALLBACKS = ("Segoe UI", "Segoe UI Symbol", "Arial", "Arial Unicode MS", "Yu Gothic", "MS Gothic", "Microsoft YaHei",
              "Malgun Gothic", "Microsoft JhengHei", "Nirmala UI", "Leelawadee UI", "Ebrima", "Segoe UI Emoji", "Segoe UI Historic",
              "Cambria Math", "Helvetica", "Hiragino Sans", "Apple Symbols", "DejaVu Sans", "Noto Sans", "Noto Sans CJK JP",
@@ -392,14 +394,27 @@ class Faces:
         f = self.face(name)
         return (f, False) if f is not None else (self.face(DEFAULT_FONT), True)
 
+    def _others(self, face):
+        heavy = any(w in face.name.lower() for w in ("bold", "black", "heavy", "impact", "bebas"))
+        return (DEFAULT_FONT,) + (BOLD_FALLBACKS if heavy else ()) + FALLBACKS
+
+    def word(self, face, letters):
+        """[(face, letter to draw, found)] for the letters of one word: all from one font when any font has them all."""
+        if not all(face.has(c) for c in letters):
+            for name in self._others(face):
+                f = self.face(name)
+                if f is not None and all(f.has(c) for c in letters):
+                    return [(f, c, True) for c in letters]
+        return [self.resolve(face, c) for c in letters]
+
     def resolve(self, face, cluster):
         """(face, cluster to draw, found)."""
         if face.has(cluster):
             return face, cluster, True
-        hit = self._fall.get(cluster)
+        hit = self._fall.get((face.name, cluster))
         if hit is None:
             hit = ()
-            for name in (DEFAULT_FONT,) + FALLBACKS:
+            for name in self._others(face):
                 f = self.face(name)
                 if f is not None and f.has(cluster):
                     hit = (f, cluster, True)
@@ -416,5 +431,5 @@ class Faces:
                     hit = (face, "?", False)
             if len(self._fall) > 4000:
                 self._fall.clear()
-            self._fall[cluster] = hit
+            self._fall[(face.name, cluster)] = hit
         return hit

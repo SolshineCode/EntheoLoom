@@ -140,21 +140,14 @@ class _Worker:
         face, missing_font = fs.main(font)
         if face is None:
             raise RuntimeError("the bundled font is missing")
-        seen = {}
-
-        def pick(c):
-            if c not in seen:
-                seen[c] = fs.resolve(face, c)
-            return seen[c]
-        lay = layout if layout is not None else _tx.Layout(text, lambda c: (lambda f, d, _: f.advance(d))(*pick(c)))
-        for c in lay.glyphs:
-            pick(c)
-        uniq = list(dict.fromkeys(lay.glyphs))
+        lay = layout if layout is not None else _tx.Layout(text, lambda k: face.advance(k) if isinstance(k, str) else k[0].advance(k[1]),
+                                                           lambda letters: fs.word(face, letters))
+        uniq = list(dict.fromkeys(lay.glyphs))           # (font, letter, found)
         # the atlas has a cap: a text of many different letters gets a coarser one instead of a bigger texture
         while px > TIERS[0] and len(uniq) * (1.7 * px) ** 2 > MAX_TEXELS:
             px = max(TIERS[0], int(px * 0.75))
         while True:
-            pics = {c: self._glyph(seen[c][0], seen[c][1], px) for c in uniq}
+            pics = {k: self._glyph(k[0], k[1], px) for k in uniq}
             atlas, rects = pack({c: g[0] for c, g in pics.items() if g is not None})
             if atlas.size <= 1.5 * MAX_TEXELS and max(atlas.shape) <= MAX_SIDE or px <= 16:
                 break
@@ -172,7 +165,7 @@ class _Worker:
             uv[i] = (x / aw, y / ah, (x + w) / aw, (y + h) / ah)
             keep[i] = True
         return dict(layout=lay, cap=face.cap, font=face.name, missing_font=missing_font, px=px, atlas=atlas, box=box, uv=uv, keep=keep,
-                    missing=sum(1 for c in uniq if not seen[c][2]))
+                    missing=sum(1 for k in uniq if not k[2]))
 
 
 def pack(pics):

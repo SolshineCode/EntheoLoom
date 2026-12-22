@@ -340,6 +340,17 @@ def test_a_letter_the_font_lacks_comes_from_another_or_is_a_box(tmp_path):
     assert f.resolve(face, "\U000f1234")[2] is False
 
 
+def test_a_word_is_drawn_in_one_font_when_one_has_all_of_it(tmp_path):
+    f = gl.Faces(gl.FontBook([tmp_path]))
+    face, _ = f.main("Bebas Neue")
+    assert not face.has("\u0416")
+    got = f.word(face, ["\u0416", "A"])                                                  # a Cyrillic letter Bebas lacks, and an A it has
+    assert {x[0].name for x in got} == {"Montserrat Bold"} and all(x[2] for x in got)
+    assert {x[0].name for x in f.word(face, ["A", "B"])} == {"Bebas Neue"}
+    a = tx.Layout("ab \u0416A", lambda k: 0.5, lambda w: [(c, "x") for c in w])
+    assert a.glyphs == [("a", "x"), ("b", "x"), ("\u0416", "x"), ("A", "x")] and list(a.word) == [0, 0, 1, 1]
+
+
 def test_distances_are_right_at_the_outline_and_far_away():
     yy, xx = np.mgrid[0:160, 0:160]
     d = 40 - np.hypot(xx - 79.5, yy - 79.5)
