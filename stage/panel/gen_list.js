@@ -9,12 +9,13 @@ import { makeControl } from './control.js';
 import { pretty } from './fxlist.js';
 import { textDialog } from './dialog.js';
 import { openAnchors } from './anchors.js';
+import { TEXT_ID, TEXT_TIPS, textControls, textSection } from './text_panel.js';
 
 const GEN_TIPS = {
   solid: 'One colour that fills the frame.', gradient: 'A straight blend between two colours, which can turn and slide.',
   radial: 'A round blend from a centre outward.', noise: 'Soft moving clouds of noise.', tunnel_lines: 'Lines that rush down a tunnel.',
   rings: 'Rings that grow from a centre.', grid: 'A grid of lines that can scroll.', stripes: 'Stripes or a checkerboard that move.',
-  starfield: 'Stars flying towards you.', spectrum: 'The sound as moving bars or a line.',
+  text: 'Words over the picture: a name, a title, a ticker. Nothing shows until you type.', starfield: 'Stars flying towards you.', spectrum: 'The sound as moving bars or a line.',
   ascend_portal: 'Crystalline fractal triangular-hexagonal stained-glass portal tunnel.',
   glass_torus: '3D toroidal lattice of iridescent glass spheres spiraling into symmetric vortices.',
   hilbert_torus: '3D torus interior sculpted with recursive space-filling Hilbert ribbons.',
@@ -341,9 +342,9 @@ export function genSection(target, s) {
   const hasCell = Number.isInteger(deck) && Number.isInteger(layer) && Number.isInteger(column);
 
   const actions = hasCell ? h('div', { class: 'gen-actions' },
-    btn(model ? 'Randomize look' : 'Randomize scene', () => {
+    btn(model ? 'Randomize look' : s.clip.id === TEXT_ID ? 'Randomize glow' : 'Randomize scene', () => {
       cmd({ cmd: 'slot_randomize_gen', deck, layer, column });
-    }, '', { title: model ? 'Randomize how this model turns and looks (undoable).' : 'Randomize this scene\'s parameters musically (undoable).' }),
+    }, '', { title: model ? 'Randomize how this model turns and looks (undoable).' : 'Randomize this scene\'s parameters musically (undoable). On a text: only its glow and shadow colours and place.' }),
     btn('Save preset', () => {
       textDialog({
         title: 'Save scene preset', label: 'Name', value: (def.label || name) + ' preset', ok: 'Save', maxlength: 60,
@@ -365,14 +366,16 @@ export function genSection(target, s) {
   const skin = model && hasCell ? skinRow(s, deck, layer, column) : null;
   const scene = model && hasCell ? sceneRow(s, deck, layer, column) : null;
   const morphs = model && hasCell ? morphRow(s, deck, layer, column) : null;
+  const words = s.clip.id === TEXT_ID && hasCell ? textSection(target, s, deck, layer, column) : null;
   return h('div', { class: 'genbank' },
     skin,
     scene,
     morphs,
     h('div', { class: 'sub', 'data-ui': 'clippanel.generator', text: (model ? '3D MODEL · ' + name : 'GENERATOR · ' + (def.label || name)).toUpperCase() }),
+    words,
     actions,
     presets,
-    h('div', { class: 'ctlgrid' }, def.params.map((p) => makeControl({ path: target + '/gen/' + p.name, label: (model && MODEL_LABELS[p.name]) || pretty(p.name), p, tip: model ? MODEL_TIPS[p.name] : undefined }).el)),
+    h('div', { class: 'ctlgrid' }, (words ? textControls(def.params) : def.params).map((p) => makeControl({ path: target + '/gen/' + p.name, label: (model && MODEL_LABELS[p.name]) || pretty(p.name), p, tip: model ? MODEL_TIPS[p.name] : words ? TEXT_TIPS[p.name] : undefined }).el)),
     model && hasCell ? projNote(s.clip.id, deck, layer, column) : null);
 }
 function projNote(id, d, l, c) {

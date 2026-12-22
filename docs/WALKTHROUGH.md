@@ -1042,6 +1042,42 @@ preset buttons.
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
+### Text: names, titles and tickers
+
+**The quick way.** Press **Text** under GO, type a name or a title (several lines are fine), pick a style and press
+**Put it on** (Ctrl+Enter). It comes up over everything on your launch unit, in a layer called **Text** that is made
+on top of the others the first time. Press **Text** and **Take it off** to fade it away. Each new text goes into the
+next free cell of that layer, so you can type tonight's names beforehand and launch them like clips. Launching a
+column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
+change under it. Ctrl+Z takes back the whole step.
+
+**As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
+box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
+quick way does this for you); on an **Add** layer black is invisible.
+
+The Clip panel has the words, the font, how the lines are aligned, the colours, and:
+
+- **Size**, **X**, **Y**, **Spacing** (letters), **Line** (lines), **Opacity**.
+- **Outline**, and **Fill**: at 0 the letters are open and only the outline shows. **Glow** and **Glow size**.
+  **Shadow**, how soft it is and where it falls.
+- **Animation**: none, ticker, scroll up, typewriter, words on the beat, one word at a time, gentle fade. **Speed** 1
+  puts a word on every beat; 0.5 every second beat. **Repeat** starts it again when it is done.
+
+Every slider has its **Sound** button: try the kick on Size, or a slow LFO on Glow. At first nothing moves.
+
+**Fonts.** The list shows the fonts of your computer. The ones marked with a star (Montserrat, Bebas Neue) come with
+EntheoLoom, so a show with them looks the same on another PC. If a show asks for a font that is not there, the standard
+one is used and the Clip panel says so. A letter your font does not have is taken from another font.
+
+**Heard lyrics** (off; experimental) shows the last sung line instead of the typed text. It needs **Lyrics** switched
+on in Setup ([The Senses settings](#the-senses-settings)).
+
+What you type stays on this computer. It is saved in your show file, left out of the session log, and not part of what
+the Assistant's AI service or an agent is told about the show. An agent you connected that may look at the output picture
+sees the text there while it is on, as your audience does.
+
+`entheoloom play --text "OPENING NIGHT"` starts with a title on.
+
 ## 23. Dials (macros)
 
 A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides

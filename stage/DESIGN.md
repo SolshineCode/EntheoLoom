@@ -3386,3 +3386,31 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
+
+## Text layers (2026-12-21)
+
+A text cell is the generator `text` (clip id `gen:text`, controls `effects.GENERATORS["text"]`, styles in
+`GEN_PRESETS["text"]`) plus the slot option `text`: `{text, font, lyrics}` (`stage/text.py` `clean_slot`; at most 500 characters and 12
+lines). With no text it draws nothing and no font is read.
+
+- **Commands.** `slot_text` `{deck, layer, column, text?, font?, lyrics?}` becomes a `slot_opts` with a partial `text` in `submit`
+  (NEXT, undo, saving as for any clip option). `text_show` `{text, font?, preset?, size?, unit?, transition?}`: the model's
+  `_c_text_show` puts the text into the layer called "Text" (made on top, blend alpha, `ignore_column` on; one undo step), then the engine
+  launches the cell. `text_hide` `{unit?}` stops every layer that plays a text cell. `GET /api/fonts`:
+  `{fonts, bundled, default}`.
+- **Plan.** The draw carries `text = {text, font, id, run, ticks, since}`: the animation's clock (`text.Anim`), stepped once a tick by the
+  transport, starts at the launch line. `run` is beats times speed, integrated; `ticks` counts beat lines, so words land on
+  the beat. The preview shows the whole text at rest. `plan["text_warm"]` names the deck's texts, made ready
+  before their launch.
+- **Letters** (`stage/glyphs.py`, worker thread). Pillow draws a letter, `distances` turns its coverage into signed distances (exact near
+  the outline, half size further out) kept 0.42 em around it. Font names and character maps are read from the files (`name`,
+  `cmap` 4 and 12). A letter the font lacks: the bundled font, then `FALLBACKS`, then a box. A missing font: the bundled default.
+- **Drawing** (`stage/render/textlayer.py`). Atlases of 48, then 128 or 256 texels per em as the size on screen asks (Lean: at
+  most 128), 16-bit float, uploaded at most 1 MB a frame. One instanced draw writes four masks (fill, fill with outline, glow, shadow)
+  joined with MAX; the pass `gen_text` colours them, premultiplied with alpha. Letter and line spacing, size and place are
+  applied per frame, so driving them makes no new letters. While a new text is made the cell keeps its old one. Limits: 48 texts and
+  96 MB of atlases. An offline render sets `wait`, and the letters are made on the spot.
+- **Privacy.** `obs.without_text` keeps the words out of the session log; `assistant.summarise` never reads the option; warnings name
+  the kind of failure only.
+
+Tests: `tests/stage/test_stage_text.py`, `test_stage_text_gl.py`, `test_stage_text_panel.py`.

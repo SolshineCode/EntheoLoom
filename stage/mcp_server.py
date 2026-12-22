@@ -78,7 +78,7 @@ THEME_POLL_S = 0.25            # ...looking at the stage's theme state this ofte
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
-_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source", "slot_skin", "slot_scene", "slot_morph", "slot_opts", "slot_motion",
+_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source", "slot_skin", "slot_scene", "slot_morph", "slot_text", "slot_opts", "slot_motion",
               "slot_randomize_gen", "slot_gen_preset")
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")

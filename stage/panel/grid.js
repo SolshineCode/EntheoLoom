@@ -1,4 +1,5 @@
 // The clip grid: layer strips on the left, one cell per column, a header row of column numbers.
+import { textLabel } from './text_panel.js';
 import { h, btn, bind, livePanel, popover, closePopover, justLongPressed } from './ui.js';
 import { cmd } from './api.js';
 import { S, LISTS, slotKey, select, selectLayer, withTransition, paramInfo, on, emit, isFxLayer, refuseOnNext, refuseFill } from './state.js';
@@ -29,7 +30,7 @@ export function initGrid(root) {
   const update = livePanel(root, (comp) => {
     const d = comp.decks[comp.deck];
     const parts = [comp.deck, d.columns, comp.layers.map((l) => l.uid + (l.fx_layer ? 'f' : '')).join(','), editKey()];
-    for (const [k, s] of Object.entries(d.slots)) parts.push(k + '=' + s.clip.id + '/' + s.name + '/' + s.clip.beats);
+    for (const [k, s] of Object.entries(d.slots)) parts.push(k + '=' + s.clip.id + '/' + (textLabel(s) || s.name) + '/' + s.clip.beats);
     return parts.join('|');
   }, build);
   const go = () => { if (S.comp) { update(S.comp); updateGridLive(); } };
@@ -241,7 +242,7 @@ function cell(deck, l, c, slot) {
     const menu = h('button', { type: 'button', class: 'cmenu', 'aria-label': 'Cell options', title: 'Options for this clip: copy, paste, clear, sync, direction', text: '⋮', 'data-act': 'cmenu', 'data-l': l, 'data-c': c });
     rec.head = h('i', { class: 'phead' });
     rec.pb = h('span', { class: 'pbadge', hidden: true, title: 'Counting down: this clip goes live when the countdown ends.' });
-    el.append(img, h('span', { class: 'cname', text: slot.name }), h('span', { class: 'cbeats', text: slot.clip.beats + ' beats' }), h('div', { class: 'prog' }, prog), rec.head, rec.pb, menu);
+    el.append(img, h('span', { class: 'cname', text: textLabel(slot) || slot.name }), h('span', { class: 'cbeats', text: slot.clip.beats + ' beats' }), h('div', { class: 'prog' }, prog), rec.head, rec.pb, menu);
   }
   cells.push(rec);
   return el;

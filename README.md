@@ -109,6 +109,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
   Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
+- **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
+  put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
+  any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
+  plus two that come with the program, and every number can follow the music. Nothing shows until you type something.
 - **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
@@ -574,6 +578,10 @@ Read these before trusting it with a room full of people.
   effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash
   limiter. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
   the panel.
+- **Text is laid out letter by letter.** Accents, Greek, Cyrillic, Chinese, Japanese and Korean work, but scripts that join or
+  reorder their letters (Arabic, Hebrew, Hindi, Thai marks) come out wrong, and pairs such as "AV" are not kerned. Emoji
+  are drawn in one colour. Text does not wrap or shrink by itself: break long lines yourself. Vertical text and motions
+  (pass across, orbit) are not there for text, and a timeline block cannot hold a text; launch its cell instead.
 - **Loop Studio has no screen.** It is an engine and a command line.
 - **Cut-outs** pick the wrong subject in busy scenes; point at the subject by hand.
 - A few timing-sensitive tests can fail when the machine is under heavy load and pass when run alone.

@@ -1,5 +1,19 @@
 # Third-party notices
 
+## Bundled fonts
+
+In `stage/textfonts/`, unmodified, from the Google Fonts repository. Both under the **SIL Open Font License 1.1**; the full
+licence text is beside each file.
+
+| Font | Files | Copyright |
+|---|---|---|
+| Montserrat (variable) | `Montserrat-wght.ttf`, `Montserrat-OFL.txt` | 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git) |
+| Bebas Neue | `BebasNeue-Regular.ttf`, `BebasNeue-OFL.txt` | 2010 Dharma Type |
+
+Text can also use the fonts installed on your computer; none of those are included or copied.
+
+## Packages
+
 EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
 licences below are as declared by each project when this file was written (December 2026); check the project for
 the current terms before you redistribute anything.

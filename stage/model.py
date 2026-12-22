@@ -24,6 +24,7 @@ import re
 
 from . import drivers as _dr
 from . import effects as _fx
+from . import text as _text
 from .clock import LAUNCH_UNITS
 from .params import Param, ParamBank
 
@@ -295,11 +296,11 @@ def _clean_protect(v, slot=None):
 
 
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None, scene=None, morph=None, protect=None)
+                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
                    trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph,
-                   protect=_clean_protect)
+                   protect=_clean_protect, text=_text.clean_slot)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -1404,6 +1405,59 @@ class Composition:
         self.layers.append(Layer(f"Layer {len(self.layers) + 1}", max(l.uid for l in self.layers) + 1))
         self.layers[-1].fx_layer = fx
         return len(self.layers) - 1
+
+    # text (stage.text)
+    def text_layer(self):
+        """The index of the layer the Text quick action uses: the uppermost one called "Text" that holds clips, or None."""
+        return next((i for i in range(len(self.layers) - 1, -1, -1)
+                     if self.layers[i].name == _text.LAYER_NAME and not self.layers[i].fx_layer), None)
+
+    def _c_text_show(self, c):
+        """{text, font?, preset?, size?, ...}: put a text into a cell of the "Text" layer of the deck on
+        view, making that layer (on top, blend alpha) the first time. ONE undo step. Returns (deck, layer, column).
+        A cell that already says the same is used again; else the first empty one; else the oldest that is not
+        playing. The size is chosen once so the text fits the frame, unless `size` is given."""
+        text = _text.clean_text(c.get("text"))
+        if not text.strip():
+            raise ValueError("text_show: type a text first")
+        font = _text.clean_font(c.get("font"))
+        presets = {p["id"]: p for p in _fx.GEN_PRESETS[_text.GEN]}
+        pid = c.get("preset")
+        if pid is not None and pid not in presets:
+            raise ValueError(f"text_show: unknown preset {str(pid)[:40]!r}; known: " + ", ".join(presets))
+        size = _num(c["size"], 0.02, 1.0, "size") if c.get("size") is not None else None
+        i = self.text_layer()
+        if i is None and len(self.layers) >= MAX_LAYERS:
+            raise ValueError(f"text_show: a text needs a layer of its own and there are {MAX_LAYERS} already; remove one, or put "
+                             "the generator Text into a cell")
+        d = self.decks[self.deck]
+        slot = ClipSlot(_fx.gen_clip(_text.GEN))
+        slot.text = _text.clean_slot(dict(text=text, font=font), slot)
+        if i is None:                                    # everything is checked: from here on nothing fails
+            i = self._c_layer_add({})
+            self.layers[i].name, self.layers[i].blend = _text.LAYER_NAME, "alpha"
+            self.layers[i].ignore_column = True          # a column launch and the Full show leave the title alone
+        mine = {col: s for (l, col), s in d.slots.items() if l == i}
+        live = self._live_uids()
+        same = [col for col, s in sorted(mine.items()) if s.clip_id == slot.clip_id and s.text == slot.text]
+        empty = [col for col in range(d.columns) if col not in mine]
+        old = sorted((col for col, s in mine.items() if s.clip_id == slot.clip_id and s.uid not in live), key=lambda col: mine[col].uid)
+        if not (same or empty or old):
+            raise ValueError("text_show: the Text layer has no free cell in this deck; clear one")
+        col = same[0] if same else empty[0] if empty else old[0]
+        if same:
+            slot = mine[col]                             # as it was left, with the operator's own settings
+        else:
+            slot.uid = self._alloc_slot_uid()
+        for k, v in (presets[pid]["values"] if pid is not None else {}).items():
+            slot.gen.set_base(k, v)
+        ticker = slot.gen.base("anim") == _text.A_TICKER
+        if size is not None or not same:
+            slot.gen.set_base("size", size if size is not None else 0.1 if ticker else _text.fit_size(text))
+        if ticker and not same:
+            slot.gen.set_base("y", -0.8)
+        d.slots[(i, col)] = slot
+        return self.deck, i, col
 
     def _c_layer_remove(self, c):
         i = self._layer_i(c.get("layer"))

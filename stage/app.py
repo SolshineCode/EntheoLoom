@@ -163,6 +163,8 @@ def parse_args(argv=None):
                     help="look at the output every 10 seconds and warn (panel, console, session log) when it is frozen "
                          "or black; never changes the show. Default: on, except in Lean Mode; the `output_check` "
                          "setting can switch it off")
+    ap.add_argument("--text", default=None, metavar="WORDS",
+                    help="start with this text over the picture, in a layer of its own (\\n starts a new line); off unless given")
     ap.add_argument("--record-seconds", type=float, default=None, metavar="N",
                     help="record the output for N seconds from the start, write the MP4, then exit (no one at the panel needed)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
@@ -1289,6 +1291,8 @@ def run(args, backend):
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:
                 on_key(lambda: by_key({"cmd": "rec", "op": "toggle"}))
+        if (getattr(args, "text", None) or "").strip():            # --text: a title from the start, as the Text button would
+            engine.submit({"cmd": "text_show", "text": args.text.replace("\\n", "\n"), "unit": "now"}, source="startup")
         if getattr(args, "record_seconds", None):
             if recorder is None:
                 raise RuntimeError("--record-seconds needs the recorder, and it is switched off in this mode "
