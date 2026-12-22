@@ -391,7 +391,9 @@ class MusicVideo:
             clip_of = clip_of or _fs.clip_loader(library_root, ffmpeg, library_ids(library) if library is not None else {})
             self.sync = _fs.FootageSync(clip_of, grid.bpm, weights, drops, on, grid.beats_per_bar,
                                         _fs.beat_levels(self.samples, self.sr, grid.bpm, grid.downbeat))
-            self.engine.transport.footage_at = self.sync.position
+            self._lead_in = True                          # until the downbeat the clock counts 0..4, not -4..0
+            self.engine.transport.footage_at = lambda cid, beat: self.sync.position(
+                cid, beat - grid.beats_per_bar if self._lead_in else beat)
         self._library_root = Path(library_root)
         self._clip_folders = {}
         self._post = engine_post(self.engine)
@@ -554,6 +556,7 @@ class MusicVideo:
 
         def downbeat():
             self._reset_at(self.start + grid.downbeat)    # beat 0.0 exactly on the downbeat
+            self._lead_in = False
             col = hero_col if hero else (pilot.slot[state["opening"]][1] if state["opening"] in pilot.slot else None)
             if col is not None and not held:              # a held hero runs on through the downbeat
                 self._post([dict(cmd="launch_cell", deck=0, layer=0, column=col, unit="now")])

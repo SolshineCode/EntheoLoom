@@ -172,6 +172,9 @@ def test_the_rendered_take_shows_each_moment_on_its_beat(tmp_path):
             if got:
                 assert got[0] * 48 == pytest.approx(h["frame"], abs=0.05)
     assert mv.engine.reactor._moments
+    for t, c, p, b in seen:                                          # before the downbeat (0.5 s) the first shot runs in, on the same line
+        if 0.0 <= t < 0.45:
+            assert p == pytest.approx(mv.sync.position(c, (t - 0.5) * 2.0), abs=1e-6)
 
 
 def test_off_is_the_default_and_leaves_the_transport_and_the_reactor_alone(tmp_path):
