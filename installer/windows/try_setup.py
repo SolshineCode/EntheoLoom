@@ -45,6 +45,8 @@ def clean_env():
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(drop)}
     env["PATH"] = os.pathsep.join([SYSTEM + r"\System32", SYSTEM, SYSTEM + r"\System32\Wbem", SYSTEM + r"\System32\WindowsPowerShell\v1.0"])
     env["ENTHEOLOOM_NO_DIALOGS"] = "1"
+    if (APP / "python" / MESA[0]).is_file():
+        env["PATH"] = str(APP / "python") + os.pathsep + env["PATH"]     # PyOpenGL looks for opengl32.dll on the PATH, before System32
     env["GALLIUM_DRIVER"] = "llvmpipe"                                   # Mesa: draw on the processor, not through Direct3D
     return env
 
@@ -338,13 +340,14 @@ def picture_moves(shots):
 
 def play(shots):
     print("\n--- first start, from the Start menu (software OpenGL: slow, but the real program)")
+    before = {w[0] for w in windows()}                                   # the build machine's own agent has a console open
     open_from_menu()
     url = started()
     if not check("it starts and has a panel", url, "" if url else stage_log(600)):
         return
     time.sleep(4)
-    consoles = [w[1:] for w in windows() if w[2] in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS")]
-    check("no console window is left on the screen", not consoles, consoles or [w[1] for w in windows() if w[1]])
+    consoles = [w[1:] for w in windows() if w[0] not in before and w[2] in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS")]
+    check("no console window is left on the screen", not consoles, consoles or [w[1] for w in windows() if w[1] and w[0] not in before])
     check("the picture has its window", rect_of("Stage output"), rect_of("Stage output"))
     grab(shots, "desktop-started")
     try:
