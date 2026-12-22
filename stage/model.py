@@ -378,13 +378,22 @@ class Effect:
         self.selection = Selection()
         self.enabled = True
         self.origin = None       # in a pending (NEXT) copy: the live Effect this one was copied from, so a commit can keep it
+        self._gone = None        # an ISF effect whose file is not here: what the show said about it, kept as it was
 
     def to_json(self):
+        if self._gone is not None:
+            return dict(copy.deepcopy(self._gone), enabled=self.enabled, selection=self.selection.to_json())
         return dict(type=self.type, enabled=self.enabled, params=self.bank.to_json(), selection=self.selection.to_json())
 
     @classmethod
     def from_json(cls, raw):
-        e = cls(raw.get("type") if isinstance(raw, dict) else None)       # ValueError: the caller skips it
+        typ = raw.get("type") if isinstance(raw, dict) else None
+        if _fx.is_isf(typ) and typ not in _fx.EFFECTS:                    # it draws nothing, and is saved again as it came
+            e = cls("invert")
+            e.type, e.bank = typ, _bank(())
+            e._gone = dict(type=typ, enabled=True, params=copy.deepcopy(raw.get("params")), selection=None)
+        else:
+            e = cls(typ)                                                  # ValueError: the caller skips it
         e.enabled = bool(raw.get("enabled", True))
         e.bank.load_json(raw.get("params"))
         e.selection = Selection.from_json(raw.get("selection"))
@@ -419,13 +428,15 @@ class ClipSlot:
         self.motion = Motion()
         self.uid = 0             # stable identity, unique across the composition (set by Composition), kept through moves
         # a generator (clip id "gen:<name>", stage.effects.GENERATORS) has its own bank of controls: clip/.../gen/<ctl>
-        if self.clip_id.startswith(_fx.GEN_PREFIX) and _fx.gen_name(self.clip_id) is None:
+        # (an ISF generator whose file is not here keeps its place, draws nothing and keeps its controls as they were)
+        if self.clip_id.startswith(_fx.GEN_PREFIX) and _fx.gen_name(self.clip_id) is None and not _fx.is_isf_clip(self.clip_id):
             raise ValueError(f"clip: unknown generator {self.clip_id!r}")
         # a 3D model (clip id "model:<name>", stage/meshes.py) has the bank stage.effects.MODEL at the same paths
         if self.clip_id.startswith(_fx.MODEL_PREFIX) and _fx.gen_name(self.clip_id) is None:
             raise ValueError(f"clip: a model name is lower case letters, digits, - and _: {self.clip_id!r}")
         gname = _fx.gen_name(self.clip_id)
         self.gen = _bank(_fx.GEN_SPECS[gname]["params"]) if gname else None
+        self._gen_gone = None
 
     @property
     def protected(self):
@@ -461,6 +472,8 @@ class ClipSlot:
                    motion=self.motion.to_json(), **{k: copy.deepcopy(getattr(self, k)) for k in SLOT_OPTS})
         if self.gen is not None:
             out["gen"] = self.gen.to_json()
+        elif self._gen_gone is not None:
+            out["gen"] = copy.deepcopy(self._gen_gone)
         return out
 
     @classmethod
@@ -473,6 +486,8 @@ class ClipSlot:
         s.motion = Motion.from_json(raw.get("motion"))
         if s.gen is not None:
             s.gen.load_json(raw.get("gen"))
+        elif _fx.is_isf_clip(s.clip_id) and isinstance(raw.get("gen"), dict):
+            s._gen_gone = copy.deepcopy(raw["gen"])
         s.sync = raw.get("sync") if raw.get("sync") in SYNCS else "tempo"
         s.direction = raw.get("direction") if raw.get("direction") in DIRECTIONS else "forward"
         try:

@@ -152,7 +152,8 @@ class ClipProbe:
     def reason(self, cid):
         """None when the clip is fine (or only still loading), else a short reason."""
         if isinstance(cid, str) and cid.startswith(GEN_PREFIX):
-            return None                                 # a generator is drawn by the compositor itself: nothing to lose
+            fn = getattr(self, "gen_reason", None)      # an ISF generator can fail (set by the app: stage.isf_live)
+            return fn(cid) if fn is not None else None  # any other is drawn by the compositor itself: nothing to lose
         if isinstance(cid, str) and cid.startswith(MODEL_PREFIX):
             if self.models_dir is None:
                 return None
@@ -351,6 +352,9 @@ class Health:
                 self._built["memory"] = self._mem_dog.sample()
             except Exception:
                 pass
+        isf = comp.get("isf") if isinstance(comp.get("isf"), dict) else {}
+        if isf.get("issues"):                        # ISF shaders that are left out, by name (stage.render.isf_gl)
+            self._built["isf_issues"] = isf["issues"]
         models = comp.get("models") if isinstance(comp.get("models"), dict) else {}
         flying = [dict(clip_id=str(f.get("clip_id")), at=round(num(f.get("at")), 4))
                   for f in (models.get("flying") or []) if isinstance(f, dict)][:8]

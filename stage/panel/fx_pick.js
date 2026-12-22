@@ -3,6 +3,7 @@
 import { h, btn, popover, closePopover } from './ui.js';
 import { cmd } from './api.js';
 import { S } from './state.js';
+import { isfWords } from './isf_list.js';
 
 export const FX_GROUPS = ['Colour', 'Blur', 'Distort', 'Geometry', 'Flight', 'Time', 'Keying', 'Stylise'];
 // One table: effect type -> [group, what it does in one line]. The label comes from GET /api/meta; a type this table does not
@@ -44,7 +45,9 @@ export const FX_TABLE = {
   solarize: ['Stylise', 'Bright parts fold back to dark, like an old photo trick.'],
   vignette: ['Stylise', 'Darkens the edges of the picture.'],
 };
-const fxMeaning = (type) => (FX_TABLE[type] ? FX_TABLE[type][1] : '');
+const isIsf = (type) => !!(S.meta && S.meta.effects && S.meta.effects[type] && S.meta.effects[type].isf);
+const fxGroup = (type) => (FX_TABLE[type] ? FX_TABLE[type][0] : isIsf(type) ? 'ISF shaders' : 'More');
+const fxMeaning = (type) => (FX_TABLE[type] ? FX_TABLE[type][1] : isIsf(type) ? isfWords(S.meta.effects[type]) : '');
 
 // `mix` first: every effect has it (the back end appended it last, or kept it where it was), and it is the one to reach for.
 export function mixFirst(params) {
@@ -62,7 +65,7 @@ function ownerWords(target) {
 export function openFxSheet(anchor, target) {
   const reg = (S.meta && S.meta.effects) || {};
   const types = Object.keys(reg);
-  const groups = [...FX_GROUPS, 'More'].map((g) => [g, types.filter((t) => (FX_TABLE[t] ? FX_TABLE[t][0] : 'More') === g)]).filter(([, ts]) => ts.length);
+  const groups = [...FX_GROUPS, 'ISF shaders', 'More'].map((g) => [g, types.filter((t) => fxGroup(t) === g)]).filter(([, ts]) => ts.length);
   const rows = [];
   const body = h('div', { class: 'fxs-body' }, groups.map(([g, ts]) => h('div', { class: 'fxs-group', 'data-group': g }, h('span', { class: 'clabel', text: g }),
     ts.map((t) => {

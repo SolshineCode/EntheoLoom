@@ -113,6 +113,11 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
   plus two that come with the program, and every number can follow the music. Nothing shows until you type something.
+- **ISF shaders**: put `.fs` files (the open [Interactive Shader Format](https://isf.video), of which there are
+  hundreds) in the library's `isf` folder. Filters join the effects, with Stage's wet/dry and selection; the others
+  join the generators. Their inputs become ordinary controls that can follow the music, an LFO or MIDI. Each file is
+  tried out in a process of its own first; one that does not compile or is too slow is named and left out, and the
+  show goes on. `entheoloom isf starter` adds 20 free ones by Vidvox and others (MIT).
 - **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
@@ -359,6 +364,7 @@ run takes about 20 minutes):
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
 | `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
+| `entheoloom isf` | ISF shaders: `list` what is in the library's `isf` folder and why a file cannot be used, `check [FILE ...]` to compile, draw and time each one, `starter` to add the free set (`--list`, `--only a,b`, `--force`). |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -582,6 +588,12 @@ Read these before trusting it with a room full of people.
   reorder their letters (Arabic, Hebrew, Hindi, Thai marks) come out wrong, and pairs such as "AV" are not kerned. Emoji
   are drawn in one colour. Text does not wrap or shrink by itself: break long lines yourself. Vertical text and motions
   (pass across, orbit) are not there for text, and a timeline block cannot hold a text; launch its cell instead.
+- **ISF shaders**: transitions are not supported, nor are cube maps. A filter that asks for a second picture gets the
+  same picture again; a generator that asks for one gets an empty one. An input with named choices shows numbers, and
+  a colour is four sliders. Sound inputs hear the live sound; in an offline render they get the eight bands. They are
+  off in Lean Mode. The time limit (30 ms a frame) is a limit against harm, not a promise of 60 fps: read the cost
+  with `entheoloom isf check`. The
+  first use of a shader can drop a few frames (cue it in PREVIEW first). Only tested on one NVIDIA card.
 - **Loop Studio has no screen.** It is an engine and a command line.
 - **Cut-outs** pick the wrong subject in busy scenes; point at the subject by hand.
 - A few timing-sensitive tests can fail when the machine is under heavy load and pass when run alone.
@@ -612,6 +624,7 @@ interviews are in [`docs/research/`](docs/research/).
   the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE): free to use, change
   and share, also commercially, unless you or your organisation has a yearly revenue of 10 million US dollars or
   more (then commercial use is not licensed). Read the licence itself before you rely on this summary.
+- **The ISF starter shaders** (`stage/isf_starter`) are MIT, by Vidvox and the authors named in each file.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Copyright (C) 2026 SolshineCode and contributors. See [NOTICE.md](NOTICE.md).

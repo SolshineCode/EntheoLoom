@@ -1519,6 +1519,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/api/fonts":
                 return self.js(dict(fonts=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue", "Arial"],
                                     bundled=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue"], default="Montserrat Bold"))
+            if method == "GET" and path == "/api/isf":
+                return self.js(dict(getattr(m, "isf", None) or dict(folder="isf", shaders=[], issues=[])))
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":

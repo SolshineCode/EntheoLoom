@@ -14,7 +14,7 @@ Text can also use the fonts installed on your computer; none of those are includ
 
 ## Packages
 
-EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
+Apart from the ISF starter shaders below, EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
 licences below are as declared by each project when this file was written (December 2026); check the project for
 the current terms before you redistribute anything.
 
@@ -49,6 +49,17 @@ the current terms before you redistribute anything.
   its own code (`stage/lights/protocol.py`), written from the public Art-Net 4 specification.
 - **sACN / ANSI E1.31** (ESTA): own code as well. The packet layout was checked against the constants of ETC's open
   sACN library (Apache-2.0); none of its code is included.
+
+## ISF starter shaders (bundled)
+
+`stage/isf_starter/` holds 20 shader files copied unchanged from Vidvox's ISF-Files collection
+(https://github.com/Vidvox/ISF-Files, commit 395072d): MIT License, "Copyright (c) 2018" (the notice names no holder; the
+repository is Vidvox's). The licence text is in `stage/isf_starter/LICENSE.txt`, and who wrote each file in
+`stage/isf_starter/CREDITS.md`. One of them contains the simplex noise function of Ashima Arts and Stefan Gustavson
+(https://github.com/ashima/webgl-noise), also MIT; its notice is in the same licence file.
+
+ISF, the Interactive Shader Format, is an open specification by Vidvox (https://github.com/mrRay/ISF_Spec). EntheoLoom has its
+own reader, written from the specification.
 
 ## Models downloaded at import time (optional features)
 

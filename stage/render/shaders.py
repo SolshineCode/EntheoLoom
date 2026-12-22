@@ -1714,6 +1714,46 @@ void main() {
 
 # An opaque clip (or a generator) on an alpha layer is keyed by its brightness, "black is clear". With effects on the
 # draw this runs AFTER them (the draw itself stays opaque), so the key follows the picture the effects make.
+# ISF shaders (stage.render.isf_gl) work on straight alpha in encoded values. ISF_IN hands one the picture that way;
+# ISF_MIX mixes its result back in, as EFFECT_MAIN does for the built-in effects; ISF_PLACE puts a generator's picture
+# where GEN_MAIN would have drawn it.
+ISF_IN = """
+uniform sampler2D src;
+void main() {
+    vec4 c = to_enc(texture(src, uv));
+    float a = clamp(cov(c), 0.0, 1.0);
+    frag = vec4(unpm(c, a), a);
+}
+"""
+ISF_RESULT = """
+vec4 isf_result(vec4 e, vec4 broken) {
+    if (any(isnan(e)) || any(isinf(e))) return broken;
+    float a = clamp(e.a, 0.0, 1.0);
+    return vec4(clamp(e.rgb, 0.0, 16.0) * a, a);
+}
+"""
+ISF_MIX = ISF_RESULT + """
+uniform sampler2D src;
+uniform sampler2D aux;
+uniform float u_mix;
+void main() {
+    vec4 c = to_enc(texture(src, uv));
+    frag = to_lin(mix(c, isf_result(texture(aux, uv), c), sel_mask(c, uv) * clamp(u_mix, 0.0, 1.0)));
+}
+"""
+ISF_PLACE = ISF_RESULT + """
+uniform sampler2D src;
+void main() {
+    vec2 p = to_p(uv);
+    p = zc + (p - zc) / zf;
+    vec2 q = rot(-turn * TAU) * vec2((p.x - tr.x) * aspect, p.y - tr.y) / scale;
+    if (abs(q.x) > aspect || abs(q.y) > 1.0) { frag = vec4(0.0); return; }
+    vec4 c = isf_result(texture(src, from_q(q)), vec4(0.0));
+    if (luma_alpha > 0.5) c.a = min(c.a, max(c.r, max(c.g, c.b)));
+    frag = to_lin(c) * bright;
+}
+"""
+
 LUMAKEY = """
 uniform sampler2D src;
 void main() {
@@ -2441,6 +2481,7 @@ def all_fragments(sample_glsl):
            "key": fragment(SELECTION + KEY), "lumakey": fragment(LUMAKEY), "fxlayer": fragment(SELECTION + FXLAYER),
            "final": fragment(OUTPUT + FINAL), "measure_a": fragment(MEASURE_A),
            "flash_px": fragment(OUTPUT + FLASH_PX).replace("out vec4 frag;", FLASH_PX_OUT, 1),
+           "isf_in": fragment(ISF_IN), "isf_mix": fragment(SELECTION + ISF_MIX), "gen_isf": fragment(GEN_HEAD + ISF_PLACE),
            "measure_b": fragment(MEASURE_B), "limit": fragment(OUTPUT + LIMIT)}
     for name, body in COMPOSITE.items():
         out["comp_" + name] = fragment(COMPOSITE_MAIN % body)

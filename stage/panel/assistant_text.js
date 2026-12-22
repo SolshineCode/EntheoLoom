@@ -103,6 +103,7 @@ const TABLE = {
   resync: () => 'Make this moment beat 1 of the phrase',
   nudge: (c) => 'Nudge the beat by ' + num(c.rate),
   bpm: (c) => 'Set the tempo to ' + num(c.value) + ' BPM',
+  isf_rescan: () => 'Read the ISF shader files in the library again',
   tempo_pause: () => 'Hold the beat: clips that follow the tempo and launches wait',
   tempo_resume: () => 'Carry on from the held beat',
   autopilot: (c) => (c.on === true ? 'Switch the clip autopilot on' : 'Switch the clip autopilot off'),

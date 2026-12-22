@@ -353,6 +353,7 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
+| `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
@@ -3414,3 +3415,34 @@ lines). With no text it draws nothing and no font is read.
   the kind of failure only.
 
 Tests: `tests/stage/test_stage_text.py`, `test_stage_text_gl.py`, `test_stage_text_panel.py`.
+
+## ISF shaders (2026-12-21)
+
+`<library>/isf/**/*.fs` (Interactive Shader Format v2, and v1 where it differs little). Modules: `stage.isf` (files to
+`Shader`s: header, controls, size expressions, imported pictures, GLSL 330 source; no GL), `stage.render.isf_gl` (`Isf`,
+owned by the compositor: programs, pass buffers, one `Instance` per use), `stage.isf_check` (the trial process and its
+queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
+
+- **Registry.** `isf.load(folder)` calls `effects.set_isf`, which replaces `EFFECTS`, `GENERATORS` and `GEN_SPECS` whole
+  (never in place: other threads iterate). Names are `isf_<slug>`; a generator's clip id is `gen:isf_<slug>`. Always read them
+  as `effects.EFFECTS`, never `from effects import EFFECTS` at module level. The engine loads the folder before it
+  restores a show; the command `isf_rescan` loads it again on the engine's worker.
+- **Controls.** Names are lower case and at most 32 characters (what MIDI can learn). A colour is four controls, a point two,
+  an event a switch whose rising edge is true for one frame. Stage adds `clock_speed` and, for a filter, `mix`.
+- **A missing file.** `Effect` and `ClipSlot` keep an `isf_` entry they do not know, draw nothing and save it as it was.
+- **Drawing.** Straight alpha, encoded values. A filter: `isf_in` (un-premultiply into X0), the shader's passes, `isf_mix` (its
+  result over the source by mix times selection). A generator: its passes, then `gen_isf` places the picture. A pass
+  buffer has two textures, so a pass can read what it drew last time. A use that was not drawn in the previous frame
+  starts afresh (time 0, empty buffers).
+- **Loops.** `guard_loops` makes every `for` and `while` also ask `isf_go()`, which says no after 16384 turns for a pixel. A
+  graphics card cannot be interrupted: before this, killing the trial of an endless shader left the card busy and the show's
+  picture frozen for half a minute. A loop it cannot read, or a macro that hides one, is refused.
+- **Safety.** Live, no shader is compiled on the render thread before the trial process (`python -m stage.isf_check`) has
+  compiled and drawn it at 16x16, 128x72, 480x270 and 1280x720 under 30 ms (a size expected to take over 80 ms is not
+  tried); then at most one a frame. No answer in 10 s: the
+  process is killed, the shader named, the next one tried. The trial shares the graphics card with the show, so a very slow file
+  can cost frames while it is tried. The show's own compile of a passed shader is on the render thread (median 15 ms, 95 %
+  under 85 ms on a GTX 1650 Ti, over 259 files); cueing does it in the preview, before GO. While live, a shader whose median over 60 frames is over 30 ms
+  is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
+  the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
+- **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.

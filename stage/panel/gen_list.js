@@ -10,6 +10,7 @@ import { pretty } from './fxlist.js';
 import { textDialog } from './dialog.js';
 import { openAnchors } from './anchors.js';
 import { TEXT_ID, TEXT_TIPS, textControls, textSection } from './text_panel.js';
+import { isfWords, isfBox } from './isf_list.js';
 
 const GEN_TIPS = {
   solid: 'One colour that fills the frame.', gradient: 'A straight blend between two colours, which can turn and slide.',
@@ -32,7 +33,7 @@ let list = null;
 function rows() {
   const gens = (S.meta && S.meta.generators) || {};
   return Object.entries(gens).map(([name, g]) => h('div', { class: 'genrow', role: 'button', tabindex: 0, draggable: 'true', 'data-gen': name, 'data-label': g.label || name,
-    title: (g.label || name) + ': ' + (GEN_TIPS[name] || 'A picture made live.') + ' Drag it onto a grid cell, or tap it and then tap a cell.' },
+    title: (g.label || name) + ': ' + (GEN_TIPS[name] || (g.isf ? isfWords(g) : 'A picture made live.')) + ' Drag it onto a grid cell, or tap it and then tap a cell.' },
   h('span', { class: 'gen-swatch g-' + name, 'aria-hidden': 'true' }), h('b', { text: g.label || name })));
 }
 
@@ -115,6 +116,7 @@ export function initGenerators() {
   models.list.addEventListener('keydown', (e) => { const r = mrow(e); if (r && e.key === 'Enter' && e.target === r) placeModel(r.dataset.model); });
   models.list.addEventListener('dragstart', (e) => { const r = mrow(e); if (!r) return; e.dataTransfer.setData('text/x-stage-model', r.dataset.model); e.dataTransfer.effectAllowed = 'copy'; });
   on('browsertab', (name) => { if (name === 'src') loadModels(); });
+  mbox.after(isfBox());
   on('structure', paintSkins); on('adjust', paintSkins);
   on('structure', paintScenes); on('adjust', paintScenes);
   on('structure', paintMorphs); on('adjust', paintMorphs);

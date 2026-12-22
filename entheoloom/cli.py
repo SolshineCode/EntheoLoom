@@ -825,6 +825,12 @@ COMMANDS = {
                        "  --list            show what is in the pack without downloading\n"
                        "  --only a,b        just these clips\n"
                        "  --force           download again over clips you already have"),
+    "isf": Command("Perform", "entheoloom isf [list | check [FILE ...] | starter] [--json]", "ISF shaders: list them, check them, add the free set.",
+                   _wrap("stage.isf_cli", True),
+                   "Put .fs files (Interactive Shader Format) in the library's isf folder: filters become effects, the rest generators.\n"
+                   "  list              what is there, and why a file cannot be used\n"
+                   "  check [FILE ...]  compile and draw each one, and time it (exit 1 when one fails)\n"
+                   "  starter           copy the bundled free shaders into the library (--list, --only a,b, --force)"),
     "preview": Command("Make loops", "entheoloom preview looks|effects [...]", "Render contact sheets of looks or of every effect.", cmd_preview,
                        "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
                        "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
