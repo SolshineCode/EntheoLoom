@@ -134,3 +134,15 @@ def test_auto_refines_when_most_of_the_detectors_kicks_are_off_the_grid():
     auto = la.schedule(y, SR, BPM, 0.0)["kick"]
     assert np.mean(off["grid"]) < la.KICK_GRID_CLEAR
     assert auto["grid"].sum() > off["grid"].sum()
+
+
+def test_a_drumless_intro_gets_no_added_kicks_and_the_drum_section_does():
+    intro = 5.0
+    x = track(14.0, [False] * 40)                                         # rolling bass all through
+    k = track(14.0, [True] * 40)
+    j = int(intro * SR)
+    x[j:] = k[j:]                                                         # the kick drum comes in at 5 s
+    r = run(x)
+    t = r["t"][r["grid"]]
+    assert (t < intro - 1.0).sum() == 0                                   # nothing added in the bass-only intro
+    assert (t > intro + 1.0).sum() >= 0.8 * int((14.0 - intro - 1.5) / PER)

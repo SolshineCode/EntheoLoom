@@ -12,7 +12,9 @@ four-on-the-floor track is not ambiguous in TIME, though: it is on the beat. So 
             evidence of its own strength: this module adds kicks and drops bass, it does not lose kicks that were heard); in a bar where three of four beats have one, the fourth
             is filled when it has at least FILL (a masked kick under the bass); a HALF-TIME pattern (every second beat strong,
             the others weak throughout) keeps only the strong beats and fills nothing,
-  snap      kicks are placed exactly on the fitted grid (no detector jitter), strength from the evidence (or the base detector's own,
+  context   a kick this module ADDS (the base detector did not hear it) is weighted by how clearly a kick drum plays around it
+            (median evidence over +-CTX_BEATS beats) and not added at all where none does, so a drumless intro stays quiet,
+snap      kicks are placed exactly on the fitted grid (no detector jitter), strength from the evidence (or the base detector's own,
             if larger).
 
 The base detector's kicks that sit ON the grid are replaced by these (a kick it heard counts as evidence, so none is lost, and
@@ -29,6 +31,9 @@ FILL = 0.25
 ABS_RISE = 0.8                           # the least log rise (about 2.2x) that is a transient at all
 RUN = 4                                  # this many beats in a row at least FILL: a steady four-on-the-floor passage
 HALF_TIME_RATIO = 0.35
+CTX_BEATS = 4                            # a kick drum is judged by the median evidence of this many beats either side
+CTX_FULL = 0.5                           # median evidence from which an added kick has its full strength
+CTX_MIN = 0.2                            # under this share of it nothing is added (a drumless intro)
 BASE_TOL_S = 0.05                        # a base kick within this of a fitted beat is that beat's kick
 WINDOW_S = 0.03                          # an evidence window either side of the fitted beat
 REL_BACK = tuple(range(5, 30, 3))        # the "recent minimum": 20-110 ms back at a 4 ms hop
@@ -125,6 +130,7 @@ def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     beats = downbeat + shift + per * np.arange(max(n, 0))
     sub_n, click_n = beat_evidence(t, sub, click, beats)
     ev = np.minimum(sub_n, click_n)
+    ev0 = ev.copy()                                              # the audio's own evidence, before the base detector's is merged
     bt = np.asarray(base["t"], np.float64)                      # a kick the base detector already found ON the grid stands
     bg = np.asarray(base["grid"], bool)
     bs = np.asarray(base["strength"], np.float64)
@@ -137,7 +143,14 @@ def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     present, half = decide(ev)
     share = float(present.mean()) if len(present) else 0.0
     k_t = shift + per * np.arange(len(present))[present]
-    k_s = np.clip(np.maximum(0.35 + 0.65 * np.minimum(ev[present], 1.2) / 1.2, keep[present]), 0.0, 1.0)
+    ctx = np.array([np.median(ev0[max(0, i - CTX_BEATS):i + CTX_BEATS + 1]) for i in range(len(ev0))]) if len(ev0) else ev0
+    f = np.clip(ctx / CTX_FULL, 0.0, 1.0)                        # is a kick drum playing around here at all? (a drumless intro: no)
+    new = present & (keep <= 0.0) & (f < CTX_MIN)                # a kick this module would ADD where none plays around it: not added
+    present = present & ~new
+    own = np.where(ev0 >= PRESENT, 0.35 + 0.65 * np.minimum(ev0, 1.2) / 1.2, 0.0)[present]   # strength from the audio's own evidence
+    added = keep[present] <= 0.0
+    k_s = np.where(added, np.maximum(own, 0.35) * f[present], np.maximum(own, keep[present]))   # an added kick is as strong as the
+    k_s = np.clip(k_s, 0.0, 1.0)                                                                  # drum around it is clear
     out_t, out_s, out_g = list(k_t), list(k_s), [True] * len(k_t)
     for tt, ss, gg in zip(base["t"], base["strength"], base["grid"]):   # the base detector's off-grid kicks stay, as they were
         if not gg:
