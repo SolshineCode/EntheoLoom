@@ -739,9 +739,11 @@ class GlfwPipeline:
     def _want_program(self, m, fw, fh):
         """A window smaller than the program picture: draw the program at its full size (the window shows it scaled
         down), so what is sent is not the small window's picture enlarged."""
+        if not self.spout_active:
+            return False
         from .spout_out import same_shape
         pw, ph = m.program_size
-        return self.spout_active and self.spout.picture == "program" and fw < pw and fh < ph and same_shape((fw, fh), (pw, ph))
+        return self.spout.picture == "program" and fw < pw and fh < ph and same_shape((fw, fh), (pw, ph))
 
     def send_spout(self, drawn):
         """Right after capture(): this frame's picture to the Spout output. drawn False: the output is held (freeze)."""
@@ -782,14 +784,14 @@ class GlfwPipeline:
         self._shown, self._in_program = (self.ctx.screen, (fw, fh)), False
         if m is not None:
             m.want_program = self._want_program(m, fw, fh)
-            n = m.program_frames
+            n = getattr(m, "program_frames", 0)
             if getattr(m, "extra_outputs", None):            # several windows: window 0 shows output 0
                 if fw > 0 and fh > 0:
                     m.store.attach_window(0, (fw, fh))
             else:
                 m.store.attach_output(self.mapping_display, (fw, fh))
             m.render(self.comp, plan, self.ctx.screen, fw, fh, dt)
-            self._in_program = m.program_frames != n
+            self._in_program = getattr(m, "program_frames", 0) != n
             return
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, fw, fh)

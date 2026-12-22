@@ -730,7 +730,8 @@ Spout plugin for that.) To start Stage with it on for one run: `--spout-out on`,
 
 BLACKOUT, FREEZE, Master and the flash limiter (when you have switched it on) act on the sent picture as they do on the
 output. The key list (H) and the pairing code are never in it. You can minimise the output window: the picture keeps going.
-The line under the switch says whether it is sending, or what is wrong. Nothing is sent over a network.
+The line under the switch says whether it is sending, or what is wrong. Switch it on before the show: the picture can
+hitch once, for about a tenth of a second, at that moment. After that it cost 1 to 2 ms a frame on the test laptop. Nothing is sent over a network.
 
 Stage does not offer its own output as a live input. Do not send it round through another program back into Stage: the
 picture would feed into itself.
