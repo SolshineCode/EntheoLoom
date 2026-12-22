@@ -280,7 +280,7 @@ class Pilot:
 
     def _pool(self):
         """The clips a menu is made from: the required ones while nothing shows (a start worth watching), then all."""
-        return self.library if self.scene else self.required
+        return self.library if self.scene or self.prefer is not None else self.required    # `prefer` knows what suits the start
 
     def preroll(self):
         """Before the recording: tick 0 puts a required clip on screen. The model picks it from the required clips;

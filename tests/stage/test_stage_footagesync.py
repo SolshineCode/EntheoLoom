@@ -309,6 +309,9 @@ def test_a_required_clip_kept_for_later_is_not_offered_or_forced_early():
         return dict(answer=choices[0], constrained=True)
     p = dp.Pilot(["big"], ["a", "b", "c"], ask, lambda cmds: True, layers=1, log=lambda s: None, ids=dict(a=1, b=2, c=3, big=4),
                  prefer=lambda cs: [c for c in cs if c != "big"] or cs, force_after=1)
+    p.tick(0, 7)                                                     # nothing showing yet: the kept clip is not offered either
+    assert menus and not any("big" in c for c in menus[0]) and p.played == []
+    menus.clear()
     p.scene[0] = "a"
     p.misses = 5
     p.tick(1, 6)
