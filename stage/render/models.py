@@ -1111,6 +1111,8 @@ class Models:
         if e is None:
             return None
         pv = pose_view(pp[0], pp[1], e["probe"]) if pp is not None and vals.get("fly", 0.0) < 0.5 else None
+        if pv is None:                                       # there is no real object to stay inside of
+            vals = dict(vals, inset=0.0)
         self._last_view = None                               # set below when the plain camera is used (see _draw_percept)
         dist = None
         _, surf, geo, _, fbo = self._target(size)
@@ -1179,7 +1181,7 @@ class Models:
             ctx.disable(moderngl.DEPTH_TEST)
         self._faces_rest()
         aura = None if (flying or self.single_pass) else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through or single-pass Lean
-        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, info, dist) if vals.get("glow", 0.0) > 0.0 else None)
+        bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, info, dist, None if pv is None else (size[0] / pp[1][0], size[1] / pp[1][1])) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, info, dist)
 
     def _faces_of(self, cid, e):
@@ -1563,12 +1565,13 @@ class Models:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
         return tex
 
-    def _bloom(self, vals, beat, size, surf, geo, aura, fly=None, dist=None):
+    def _bloom(self, vals, beat, size, surf, geo, aura, fly=None, dist=None, inset=None):
         """The model's light (MODEL_NEON) at half size, halved BLOOM_LEVELS times, then each level added back into
         the one above it: a tight core with a wide, soft halo. Returns the half-size picture MODEL_MAIN adds."""
         fx, chain = self._passes(), self._bloom_targets(size)
         prog, vao = fx["neon"]
-        self._uniforms(prog, vals, ("fill", "edges", "width", "rim", "hue", "saturation", "size", "iridescence", "scan"))
+        self._uniforms(prog, vals, ("fill", "edges", "width", "rim", "hue", "saturation", "size", "iridescence", "scan", "edge_glow", "inset"))
+        self._uni(prog, "inset_px", inset or (1.0, 1.0))
         self._uni(prog, "mbeat", float(beat))
         self._uni(prog, "has_aura", 1.0 if aura is not None else 0.0)
         self._uni(prog, "mres", (float(size[0]), float(size[1])))

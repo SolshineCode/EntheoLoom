@@ -226,6 +226,32 @@ def tell(label, room, stage, even, log):
     return e, seen
 
 
+GLOW = dict(beat=0.0, edge_glow=1.0, hue=0.58, saturation=0.5)
+INSETS = (0.0, 1.0, 2.0, 3.0, 4.0)
+
+
+def spill(label, room, stage, log):
+    """How much light passes the object and lands on the wall, with a full edge glow, for each inset: in linear light, because that is
+    what the eye gets. And what the inset costs: the light of an evenly lit object that is no longer there."""
+    if getattr(room, "whole", None) is None:
+        room.whole = np.zeros(PROJECTOR[::-1], bool)
+        px = room.room.lit_spots(1)[1]
+        room.whole[px[:, 1].astype(int), px[:, 0].astype(int)] = True
+    on, base, rows = room.whole, None, []
+    for inset in INSETS:
+        g = (stage.draw(room, frame=20.0, inset=inset, **GLOW).astype(float) / 255) ** 2.2
+        g = g.max(-1)
+        white = (stage.draw(room, wrap={str(k): dict(show="colour") for k in range(64)}, inset=inset).astype(float)[..., 0] / 255) ** 2.2
+        base = base or white[on].sum()
+        rows.append(dict(inset=inset, share=g[~on].sum() / g.sum(), places=int((g[~on] > 0.02).sum()), bright=float(np.percentile(g[~on][g[~on] > 0.002], 95)) if (g[~on] > 0.002).any() else 0.0,
+                         lost=1 - white[on].sum() / base))
+    words = f"{label}, light on the wall: " + "; ".join(f"inset {r['inset']:g}: {r['share']:.2%} of all light, {r['places']} px brighter than 2 %, "
+                                                        f"up to {r['bright']:.0%} (the object gets {r['lost']:.1%} less)" for r in rows)
+    print(words, flush=True)
+    log.append(words)
+    return rows
+
+
 # ---------------------------------------------------------------------------------------------- pictures
 
 def grid_card(size=(1024, 576)):
@@ -334,15 +360,18 @@ def main():
         row = [(f"{r.kind}: the object under plain white light", close_up(r, plain))]
         if r.kind in ("box", "stairs", "corner"):
             before = r.by_hand()
+            spill(f"{r.kind}, by hand", r, stage, log)
             e, _ = tell(f"{r.kind}, slipped {before:.0f} px and put right by hand from its edges, each end 1 px off", r, stage, even, log)
             r.store.command(dict(cmd="surf", op="undo"))
             r.store.command(dict(cmd="surf", op="undo"))
         said = r.match()
         log.append(f"  {said}")
         e, _ = tell(f"{r.kind}, found by itself in the scan", r, stage, even, log)
+        spill(f"{r.kind}, automatic", r, stage, log)
         row.append((f"test card, automatic match ({np.median(e):.1f} px off)", close_up(r, r.project(stage.draw(r, wrap={}, skin="grid")))))
-        row.append(("a loop on every face", close_up(r, r.project(stage.draw(r, frame=20.0)))))
-        row.append(("edge glow, sweep and one face lit", close_up(r, r.project(stage.draw(r, frame=20.0, beat=4.6, edge_glow=0.8, sweep=0.8, face_beat=0.8, hue=0.58, saturation=0.5)))))
+        row.append(("full edge glow, no inset", close_up(r, r.project(stage.draw(r, frame=20.0, inset=0.0, **GLOW)))))
+        row.append(("the same, inset 2 px (as it comes)", close_up(r, r.project(stage.draw(r, frame=20.0, **GLOW)))))
+        row.append(("sweep and one face lit", close_up(r, r.project(stage.draw(r, frame=20.0, beat=4.6, edge_glow=0.8, sweep=0.8, face_beat=0.8, hue=0.58, saturation=0.5)))))
         rows.append(row)
         sheet(rows, a.out / "objects.jpg")
     (a.out / "objects.txt").write_text("\n".join(log) + "\n", "utf-8")

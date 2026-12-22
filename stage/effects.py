@@ -451,7 +451,11 @@ MODEL = dict(label="3D model", params=(
     # slanted and further faces look as bright. Lights that know the shape: `edge_glow` a soft light along the edges, inside the
     # faces, swelling over two beats; `sweep` a band of light that crosses the model in eight beats; `face_beat` one face at a time
     # comes up, a new one every two beats, while the others stand back a little.
-    _p("unlit", 0, 1, 0.0), _p("even_light", 0, 1, 0.0), _p("edge_glow", 0, 1, 0.0), _p("sweep", 0, 1, 0.0), _p("face_beat", 0, 1, 0.0)))
+    _p("unlit", 0, 1, 0.0), _p("even_light", 0, 1, 0.0), _p("edge_glow", 0, 1, 0.0), _p("sweep", 0, 1, 0.0), _p("face_beat", 0, 1, 0.0),
+    # `inset` (only with `projector` and a calibrated pose; else it does nothing): the picture ends this many projector pixels inside
+    # the object's outline, fading in over two more, so that a calibration a pixel off does not draw a line on the wall behind. Only the
+    # outline against nothing: edges between faces, and one part of the object in front of another, are left whole.
+    _p("inset", 0, 8, 2.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 # ISF shaders (stage.isf) from the library's isf folder join the two registries under names that start with "isf_". The

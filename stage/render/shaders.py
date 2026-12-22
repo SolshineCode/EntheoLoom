@@ -2305,6 +2305,23 @@ vec4 soft_light(vec4 c) {
     return vec4(c.rgb * k, 1.0 - exp(-max(c.a, 0.0)));
 }
 uniform float u_edge_glow;
+uniform float u_inset;                        // projector pixels the picture stays inside the object's outline (0: up to it)
+uniform vec2 inset_px;                        // how many pixels of the model's pictures a projector pixel is
+const float INSET_SOFT = 2.0;                 // and it fades in over this many more
+// How much of the light stays at t: 0 at the outline (and beside the model), 1 from u_inset + INSET_SOFT inwards. The outline is
+// where the model ends against nothing; the nearest such pixel is looked for, so inner edges do not count.
+float inset_keep(vec2 t) {
+    if (u_inset <= 0.0) return 1.0;
+    float reach = u_inset + INSET_SOFT + 0.5, near = reach;
+    ivec2 c = ivec2(t * mres), r = ivec2(ceil(reach * inset_px)), top = ivec2(mres);
+    for (int y = -r.y; y <= r.y; y++) for (int x = -r.x; x <= r.x; x++) {
+        float d = length(vec2(x, y) / inset_px);
+        ivec2 q = c + ivec2(x, y);
+        if (d >= near || q.x < 0 || q.y < 0 || q.x >= top.x || q.y >= top.y) continue;       // the picture's own border is no outline
+        if (texelFetch(aux3, q, 0).w <= 0.0) near = d;
+    }
+    return smoothstep(0.0, 1.0, (near - 0.5 - u_inset) / INSET_SOFT);
+}
 float edge_at(vec2 t, vec4 g0, float wide) {
     float e = 0.0;
     vec2 px = wide / mres;
@@ -2316,6 +2333,8 @@ float edge_at(vec2 t, vec4 g0, float wide) {
         vec2 tt = t + vec2(cos(a), sin(a)) * px;
         vec4 g = texture(aux3, tt);
         bool h0 = g0.w > 0.0, h1 = g.w > 0.0;
+        // with an inset the line along the outline lies inside it, where it can still be seen
+        if (u_inset > 0.0 && h0 && h1) h1 = texture(aux3, tt + vec2(cos(a), sin(a)) * (u_inset + 0.5 * INSET_SOFT) * inset_px / mres).w > 0.0;
         if (h0 != h1) {                                           // the silhouette
             if (fly_far <= 0.0) { e = 1.0; break; }
             e = max(e, h0 ? fog_vis(t, g0.w) : fog_vis(tt, g.w));
@@ -2378,6 +2397,12 @@ vec4 model_px(vec2 t, out vec3 neon) {
         col += edge_col * (0.75 * w);
         neon += edge_col * (0.5 * w);
         a = max(a, clamp(w, 0.0, 1.0));
+    }
+    if (u_inset > 0.0) {                                          // the shells and the bloom, meant to leave the model, are not cut
+        float k = inset_keep(t);
+        col *= k;
+        neon *= k;
+        a *= k;
     }
     if (has_aura > 0.5) {                                         // many shells over each other: toward full, never past
         vec4 au = soft_light(texture(aux4, t));

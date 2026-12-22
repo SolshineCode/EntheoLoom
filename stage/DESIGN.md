@@ -2383,6 +2383,9 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
   renderer reads a model's faces on its worker the first time they are needed and applies them in the vertex shader.
 - **Controls** appended to the model bank, all 0: `unlit`, `even_light`, `edge_glow`, `sweep`, `face_beat`. `face_beat` lights one face
   every two beats and `sweep` crosses in eight; both ease. The flash limiter sees them like any picture.
+- **`inset`** (appended after them, default 2, 0 to 8 projector pixels) acts only on a draw with a pose. The look pass finds the nearest
+  pixel where the model ends against nothing and fades surface, lines and glow in from `inset` to `inset` + 2; a part of the model in front
+  of another is no outline. Shells and bloom are left alone.
 - **Edges** (`pose.solve_edges`): `[ax, ay, az, bx, by, bz, x1, y1, x2, y2]`, "this line of the model lies along that line". Only the
   distance across counts. Points give the start when they can, else the pose the session began with. Ops `edge_add`, `edge_move`,
   `edge_nudge`, `edge_del`.

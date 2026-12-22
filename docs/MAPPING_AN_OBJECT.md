@@ -94,6 +94,11 @@ A clip of the model uses this when its **mapping** control is 4. The picture is 
 - `unlit` 1: no drawn light and shade, the real object has its own.
 - `even_light` up, if faces turned away from the projector look too dark beside the others.
 
+- `inset` (2 as it comes): the picture ends this many projector pixels inside the object's outline and fades in over two more. A
+  calibration is never perfect, and without this the light that misses the object draws a line on the wall behind. Turn it up
+  if you still see one, or to 0 to light right up to the outline. Edges between faces are not touched. The bloom (`glow`) and the shells
+  (`echo`, `xray`) are meant to leave the object and still do.
+
 Three lights know the shape, all off until you turn them up: `edge_glow` (soft light along the edges), `sweep` (a band of light
 that crosses the object in eight beats) and `face_beat` (one face at a time comes up, a new one every two beats). They rise and fall
 smoothly.

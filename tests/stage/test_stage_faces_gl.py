@@ -52,7 +52,7 @@ def pose(eye=(0.55, 0.45, 0.7)):
 
 
 def shot(env, kind, wrap=None, beat=0.0, p=None, frames=1, **gen):
-    g = dict(dict(speed=0.0, fill=1.0, edges=0.0, rim=0.0, skin=1.0, mapping=4, unlit=1.0, projector=1), **gen)
+    g = dict(dict(speed=0.0, fill=1.0, edges=0.0, rim=0.0, skin=1.0, mapping=4, unlit=1.0, projector=1, inset=0.0), **gen)
     d = dict(draw(f"model:{kind}"), gen=g, wrap=wrap or {}, skin=dict(clip_id="ramp", frame=0.0))
     if p is not None:
         d["pose"] = dict(p=p.ravel().tolist(), size=[W, H], rev=1)
@@ -173,6 +173,49 @@ def test_the_lights_move_softly_and_change_nothing_while_off(env, name):
     assert flashes <= 16 and np.isfinite(pics).all()
     outside = truth(env, "box", p)[1][::4, ::4] < 0
     assert pics[:, outside].max() < 3 + base.mean(-1)[::4, ::4][outside].max(), "no light beside the object"
+
+
+def off_outline(on):
+    """Distance of every pixel inside `on` to the nearest one outside it."""
+    cv2 = pytest.importorskip("cv2")
+    return cv2.distanceTransform(on.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+
+
+@pytest.mark.parametrize("kind", ["box", "stairs", "corner"])
+def test_the_inset_pulls_in_the_outline_softly_and_leaves_inner_edges_whole(env, kind):
+    p = pose((0.2, 0.3, 0.9) if kind == "corner" else (0.55, 0.45, 0.7))
+    _, face, _ = truth(env, kind, p)
+    wrap = {str(k): dict(show="colour") for k in range(64)}
+    whole = shot(env, kind, wrap, p=p)[..., 0]
+    on = whole > 128
+    d = off_outline(on)
+    for px in (1.0, 2.0, 5.0):
+        img = shot(env, kind, wrap, p=p, inset=px)[..., 0]
+        assert img[~on].max() < 1 and img[on & (d <= px)].max() < 90 and np.abs(img - whole)[d > px + 3.0].max() < 2
+        rim = [img[on & (np.abs(d - r) < 0.5)].mean() for r in np.arange(1, px + 4)]
+        assert (np.diff(rim) > -3).all() and any(20 < v < 235 for v in rim), "it fades in"
+    inner = np.zeros_like(on)
+    for dy, dx in ((0, 1), (1, 0)):
+        inner |= (face != np.roll(face, (dy, dx), (0, 1))) & (face >= 0) & (np.roll(face, (dy, dx), (0, 1)) >= 0)
+    inner &= d > 9
+    assert inner.sum() > 50 and img[inner].min() > 250, "the edges between faces keep all their light"
+    assert np.array_equal(shot(env, kind, wrap, p=p, inset=0.0)[..., 0], whole)
+
+
+def test_with_an_inset_the_lines_and_the_glow_along_the_outline_are_still_there(env):
+    p = pose()
+    kw = dict(p=p, skin=0.0, fill=0.0, saturation=0.0)
+    on = truth(env, "box", p)[1] >= 0
+    d = off_outline(on)
+    for name in ("edges", "edge_glow"):
+        a, b = (shot(env, "box", {}, inset=i, **{name: 1.0}, **kw)[..., 0] for i in (0.0, 2.0))
+        band = on & (d < 8)
+        assert b[~on].max() < 1 and b[band].sum() > 0.4 * a[band].sum() and b[band].max() > 150, name
+
+
+def test_the_inset_does_nothing_without_a_calibrated_object(env):
+    a, b = (shot(env, "box", {}, inset=i, edges=0.7, glow=0.5) for i in (0.0, 6.0))
+    assert np.array_equal(a, b)
 
 
 def test_what_the_faces_cost(env, capsys):

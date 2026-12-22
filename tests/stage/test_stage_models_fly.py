@@ -29,9 +29,9 @@ def by():
 def test_the_fly_controls_come_last_and_start_neutral():
     names = [p.name for p in fx.MODEL["params"]]
     assert tuple(names[EARLIER:EARLIER + len(FLY) + 1]) == FLY + ("turn",)   # the facing control was appended after the fly-through ones
-    assert tuple(names[EARLIER + len(FLY) + 1:-18]) == ("scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor")   # then the 3D scene ones, close flight, the calibrated camera, exploring a fly-through
-    assert all(n.startswith("morph") for n in names[-18:-5])   # then the 3D morph ones
-    assert names[-5:] == ["unlit", "even_light", "edge_glow", "sweep", "face_beat"]   # then those of a model on its real object
+    assert tuple(names[EARLIER + len(FLY) + 1:-19]) == ("scene_bounce", "scene_kick", "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide", "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor")   # then the 3D scene ones, close flight, the calibrated camera, exploring a fly-through
+    assert all(n.startswith("morph") for n in names[-19:-6])   # then the 3D morph ones
+    assert names[-6:] == ["unlit", "even_light", "edge_glow", "sweep", "face_beat", "inset"]   # then those of a model on its real object
     b = by()
     assert b["fly"].kind == "bool" and b["fly"].default == 0
     assert b["axis"].kind == "int" and (b["axis"].lo, b["axis"].hi, b["axis"].default) == (0, 2, 0)

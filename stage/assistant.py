@@ -384,6 +384,7 @@ _MODEL_MEAN = {
     "skin_floor": "0..1 never darker than this share of its own colour (up when a loop's black parts hide the shapes)",
     "unlit": "no drawn shading (on a real object)", "even_light": "slanted faces as bright", "edge_glow": "soft light along edges",
     "sweep": "band of light crossing", "face_beat": "one face at a time lights",
+    "inset": "0..8 px pulled in from a real object's outline",
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",

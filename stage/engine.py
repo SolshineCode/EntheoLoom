@@ -1685,7 +1685,7 @@ class Engine(TimelineMixin, LooksMixin):
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
                                       "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor", "unlit", "even_light",
-                                      "edge_glow", "sweep", "face_beat") or (model and p.name.startswith("morph")):
+                                      "edge_glow", "sweep", "face_beat", "inset") or (model and p.name.startswith("morph")):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
