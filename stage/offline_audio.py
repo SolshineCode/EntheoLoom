@@ -698,6 +698,9 @@ def main(o, deps):
     r, s = m["reactivity"], m["sync"]
     print(f"Reactivity r={r['r']} (shuffled mean {r['shuffled_mean']}, p99 {r['shuffled_p99']}); "
           f"sync median {s['median_frames']} frames ({s['matched']} of {s['onsets']} beat onsets)")
+    q = m.get("response")
+    if q:
+        print(f"Kick response: {q['onsets']} kicks, z={q['z']} at {q['peak_lag_ms']} ms" + (" (too few kicks to judge, not failed)" if q.get("inconclusive") else ""))
     if m.get("verdict"):
         problems.append("audio check failed: " + m["verdict"])
     side = dict(bpm=bpm, downbeat=down, fps=clock.fps, seconds=seconds, cut_bars=cut_bars, hero=hero,
