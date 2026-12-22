@@ -262,6 +262,16 @@ models** on (it is, unless switched off) it makes slow moves on a playing model 
 - `stage_command {"cmd": "showpilot", "on": true, "flight": false}` keeps the Full show off the camera. When the
   flight stops, the clip's own values come back.
 
+## Text over the picture
+
+- `{"cmd": "text_show", "text": "OPENING NIGHT", "preset": "text_glow", "unit": "bar"}` launches a title over everything (live; the
+  layer "Text" is made on top the first time). `font` and `size` are optional; `{"cmd": "text_hide"}` takes it off.
+- `slot_from_generator` with `"generator": "text"`, then `{"cmd": "slot_text", "deck": 0, "layer": 2, "column": 0, "text": "ONE\nTWO"}`
+  prepares a text in a cell (`font` and `lyrics` too; what is left out stays). The rest are ordinary controls at
+  `clip/<deck>/<layer>/<column>/gen/<name>`.
+- The words the operator typed are not in `stage_state`: an agent sees that a cell holds a text, not what it says. They are of course
+  in the picture `stage_look` returns while the text is on.
+
 ## Morphing 3D models into each other
 
 One 3D model can re-form into another (not a fade). Everything is an ordinary command, so `stage_command`,
@@ -419,7 +429,7 @@ By default a stage is **preview only** for agents:
 - blackout and freeze are only reachable through `stage_safety`, only with `--allow-safety`; `comp/master` is never
   settable by an agent;
 - show files, settings, recording, the mapping surfaces (`surf`: surfaces, edge blend, calibration aids, test
-  pictures), the output windows and OSC are never on the allowlist, whatever the grants;
+  pictures), the output windows, OSC and the stage lights (`lights`) are never on the allowlist, whatever the grants;
 - calibrating a real object (`objcal`, see below) needs the mapping grant (`--allow-mapping`, `!mapping`). The grant
   covers `objcal` and nothing else;
 - each stage has a rate limit (120 commands a minute by default).

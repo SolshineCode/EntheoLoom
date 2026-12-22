@@ -150,6 +150,17 @@ _SCENE_PARAMS = lambda zoom=1.0, tilt=0.0, spin=0.0, twist=0.35, speed=0.6, deta
     _p("shockwave", 0.0, 1.0, shockwave),
     _p("prism", 0.0, 1.0, prism),
 )
+# Text (stage.text, stage.render.textlayer): letters from the slot option `text`; it draws nothing until something is
+# typed. `size` is the letters' height as a share of the frame height, `align` 0 left 1 centre 2 right (the lines within the
+# block, which sits centred on x, y), `spacing` between letters and `line` between lines in em, `fill` 0 leaves only the
+# outline. `anim` 0 none, 1 ticker, 2 scroll up, 3 typewriter, 4 words on the beat, 5 one word at a time, 6 fade in (and out
+# with `repeat`); `speed` is the animation's: at 1 the ticker crosses the frame in 16 beats and a word comes on every beat.
+_TEXT = (_p("size", 0.02, 1, 0.16), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0), _p("align", 0, 2, 1, kind="int"),
+         _p("spacing", -0.15, 1.5, 0.0), _p("line", 0.6, 3, 1.15), _p("opacity", 0, 1, 1.0)) + _RGB(1.0, 1.0, 1.0) + (
+    _p("fill", 0, 1, 1.0), _p("outline", 0, 1, 0.0), _p("outline_r", 0, 1, 0.0), _p("outline_g", 0, 1, 0.0), _p("outline_b", 0, 1, 0.0),
+    _p("glow", 0, 1, 0.0), _p("glow_size", 0, 1, 0.5), _p("glow_r", 0, 1, 0.2), _p("glow_g", 0, 1, 0.6), _p("glow_b", 0, 1, 1.0),
+    _p("shadow", 0, 1, 0.0), _p("shadow_soft", 0, 1, 0.4), _p("shadow_x", -1, 1, 0.3), _p("shadow_y", -1, 1, -0.4),
+    _p("anim", 0, 6, 0, kind="int"), _p("speed", -8, 8, 1.0), _p("repeat", 0, 1, 0, kind="bool"))
 GENERATORS = {
     "solid": dict(label="Solid colour", params=_RGB(1.0, 0.25, 0.55)),
     "gradient": dict(label="Linear gradient", params=(_p("angle", 0, 1, 0.0, wrap=True), _p("offset", -1, 1, 0.0),
@@ -183,11 +194,31 @@ GENERATORS = {
     "hyper_cube": dict(label="Hyper Cube", params=_SCENE_PARAMS(zoom=1.05, tilt=0.2, spin=0.12, twist=0.45, speed=0.5, detail=0.68, layers=5, color=0.56, kaleido=0, mirror=0, echo=0.22, shockwave=0.0, prism=0.28)),
     "plasma_nebula": dict(label="Plasma Nebula", params=_SCENE_PARAMS(zoom=1.0, tilt=0.0, spin=0.05, twist=0.6, speed=0.35, detail=0.75, layers=6, color=0.72, kaleido=0, mirror=0, echo=0.28, shockwave=0.0, prism=0.18)),
     "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
+    "text": dict(label="Text", params=_TEXT),
 }
 
 # Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks
 # (values of the scene controls and a few looks; they only move models when the cell has a scene).
+def _text_preset(id_, label, **values):
+    """A text style sets every look and animation control, so one style leaves nothing of the last; the size, the place and the
+    alignment stay the operator's."""
+    base = {p.name: p.default for p in _TEXT if p.name not in ("size", "x", "y", "align")}
+    return dict(id=id_, label=label, values=dict(base, **values))
+
+
 GEN_PRESETS = {
+    "text": [
+        _text_preset("text_title", "Title", shadow=0.7, shadow_soft=0.6, shadow_x=0.0, shadow_y=-0.2),
+        _text_preset("text_outline", "Outline", outline=0.35, shadow=0.5, shadow_soft=0.5),
+        _text_preset("text_hollow", "Hollow", fill=0.0, outline=0.22, outline_r=1.0, outline_g=1.0, outline_b=1.0),
+        _text_preset("text_glow", "Glow", glow=0.85, glow_size=0.7, glow_r=0.15, glow_g=0.55, glow_b=1.0),
+        _text_preset("text_ticker", "Ticker", anim=1, outline=0.25),
+        _text_preset("text_credits", "Credits", anim=2, line=1.4, shadow=0.6),
+        _text_preset("text_typewriter", "Typewriter", anim=3, shadow=0.6),
+        _text_preset("text_words", "Words on the beat", anim=4, repeat=1, shadow=0.7, shadow_soft=0.6),
+        _text_preset("text_one_word", "One word a beat", anim=5, outline=0.3),
+        _text_preset("text_fade", "Fade in", anim=6, shadow=0.6),
+    ],
     "model": [
         dict(id="scene_drift_through", label="Drift through", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.4,
                                                                           scene_phase=0.0, scene_glow=0.0)),

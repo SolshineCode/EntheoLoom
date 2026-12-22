@@ -162,3 +162,17 @@ def test_verdict_uses_the_response_not_the_raw_lag0_correlation():
     assert av.verdict(m) == ""
     m["response"] = dict(passed=False, z=0.5, peak_lag_ms=-250, onsets=40)
     assert "response" in av.verdict(m)
+
+
+def test_a_take_with_too_few_kicks_to_judge_is_inconclusive_not_failed():
+    rng = np.random.default_rng(11)
+    seconds = 8.0
+    times = kick_times(seconds, rng, n=10)                       # 10 kicks: not enough to tell a small effect from noise
+    x = clicks(seconds, times)
+    n = int(seconds * FPS60)
+    off = av.visual_change(video(n, set(), rng, amount=10.0, motion=6.0))
+    r = av.response(x, SR, off, FPS60)
+    assert r["passed"] and r["inconclusive"] and r["onsets"] < av.RESP_MIN_KICKS
+    assert av.verdict(dict(response=r)) == ""
+    full = kick_times(30.0, rng)
+    assert not av.response(clicks(30.0, full), SR, av.visual_change(video(int(30 * FPS60), set(), rng)), FPS60)["passed"]

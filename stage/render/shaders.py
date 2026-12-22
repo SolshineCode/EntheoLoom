@@ -22,6 +22,8 @@ of 1 LSB before the 8-bit output (dither), faded out at exact black and white so
 """
 import math
 
+from . import textlayer as _textlayer
+
 
 VERTEX = """
 #version 330
@@ -802,6 +804,7 @@ void main() {
 """
 
 GENERATORS = {
+    "text": "",                             # drawn from letters: textlayer.FRAGMENT, below in all_fragments
     "solid": """
 uniform float u_r, u_g, u_b;
 vec3 generate(vec2 q) { return vec3(u_r, u_g, u_b); }""",
@@ -2486,7 +2489,9 @@ def all_fragments(sample_glsl):
         main = EFFECT_MAIN_GLOW if name == "glow" else EFFECT_MAIN
         out["fx_" + name] = fragment(SELECTION + EFFECT_HEAD + body + main)
     for name, body in GENERATORS.items():
-        out["gen_" + name] = fragment(GEN_HEAD + body + GEN_MAIN)
+        if body:
+            out["gen_" + name] = fragment(GEN_HEAD + body + GEN_MAIN)
+    out["gen_text"] = fragment(GEN_HEAD + _textlayer.FRAGMENT)
     out["gen_model"] = fragment(GEN_HEAD + MODEL_MAIN)
     return out
 

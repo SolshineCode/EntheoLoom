@@ -260,7 +260,10 @@ class Engine(TimelineMixin, LooksMixin):
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
+        self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
+        self.lights = None                                     # a stage.lights.LightsControl, attached by the app (attach_lights)
         self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
         self.lean_gate = None
         self.lean_gl_audit = None
@@ -322,6 +325,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_scene_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
             cmd = self._resolve_morph_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_text":
+            cmd = self._resolve_text_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -532,6 +537,58 @@ class Engine(TimelineMixin, LooksMixin):
             return cmd
         except Exception:
             return c
+
+    def _resolve_text_cmd(self, c):
+        """`slot_text {deck, layer, column, text?, font?, lyrics?}`: what a text cell says -> a `slot_opts` with `text`, so NEXT,
+        undo and saving work as for any clip option. The fields that are given change, the rest stay."""
+        cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                   text={k: c[k] for k in ("text", "font", "lyrics") if k in c}, _as="slot_text")
+        for k in ("g", "target", "adjust"):
+            if k in c:
+                cmd[k] = c[k]
+        return cmd
+
+    def _cmd_text_show(self, cid, c, ts):
+        """The Text quick action: {text, font?, preset?, size?, unit?, transition?}. The text goes into a cell of the layer
+        "Text" (made on top of the others the first time; stage.model `_c_text_show`) and that cell is launched on `unit`,
+        else on the launch unit, like any clip. Always LIVE. The edit is one undo step."""
+        unit = c.get("unit")
+        if unit is not None and unit not in _UNITS:
+            raise ValueError(f"text_show: unknown launch unit {str(unit)[:20]!r}")
+        tr = _md.clean_transition(c["transition"]) if c.get("transition") is not None else None
+        d, l, col = self.comp.apply({k: v for k, v in c.items() if k in ("cmd", "text", "font", "preset", "size")})
+        go = dict(cmd="launch_cell", deck=d, layer=l, column=col, transition=tr)
+        if unit is not None:
+            go["unit"] = unit
+        self._cmd_launch_cell(cid, go, ts)
+
+    def _cmd_text_hide(self, cid, c, ts):
+        """Take the text off: every layer that is playing a text cell stops, on `unit` ("now" by default) through its transition."""
+        from .text import CLIP_ID
+        unit, n = c.get("unit", "now"), 0
+        for li, p in self.transport.state()["playing"].items():
+            cell = p.get("cell")
+            slot = self.comp.slot(cell[0], int(li), cell[1]) if cell else None
+            if slot is not None and slot.clip_id == CLIP_ID:
+                self._cmd_stop_layer(cid, dict(layer=int(li), unit=unit), ts)
+                n += 1
+        if not n:
+            raise ValueError("text_hide: no text is playing")
+
+    def _text_lyric(self):
+        """The last heard line for text cells that show lyrics ("" while the lyrics are off)."""
+        sn = self.senses
+        lines = sn.packet_lyrics().get("lines") if sn is not None and self.senses_config.get("lyrics") else None
+        self.transport.lyric_line = str(lines[-1]) if lines else ""
+
+    def list_fonts(self):
+        """Any thread but the render thread: the fonts a text can use, {fonts, bundled, default}. Never raises."""
+        try:
+            from .glyphs import BUNDLED, book
+            from .text import DEFAULT_FONT
+            return dict(fonts=book().names(), bundled=list(BUNDLED), default=DEFAULT_FONT)
+        except Exception as ex:
+            return dict(fonts=[], bundled=[], default="", error=type(ex).__name__)
 
     def _cmd_slot_morph(self, cid, c, ts):
         """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
@@ -778,6 +835,11 @@ class Engine(TimelineMixin, LooksMixin):
                 self.osc.close()
             except Exception:
                 pass
+        if self.lights is not None:                     # blackout frames to the fixtures
+            try:
+                self.lights.close()
+            except Exception:
+                pass
         if self.obs is not None:                        # the session log's last line, and its file closed
             try:
                 self.obs.close()
@@ -870,6 +932,7 @@ class Engine(TimelineMixin, LooksMixin):
             if isinstance(cmd, dict):
                 clip = cmd.get("clip") if isinstance(cmd.get("clip"), dict) else None
                 f["resolved"] = dict(cmd=cmd.get("cmd"), **(dict(clip={k: clip.get(k) for k in ("id", "name", "beats") if k in clip}) if clip else {}))
+        f["cmd"] = _obs.without_text(f["cmd"])                # the words of a text layer are not written
         if failed is not None:
             f["error"] = str(failed)[:200]
         if ts is not None and t is not None:
@@ -1037,6 +1100,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self._guard("text", self._text_lyric)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
@@ -1063,6 +1127,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+        if self.lights is not None:
+            self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
 
@@ -1387,6 +1453,10 @@ class Engine(TimelineMixin, LooksMixin):
 
     _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_add
 
+    def _cmd_spout_out(self, cid, c, ts):
+        """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
+        self.spout_out.command(c)
+
     def attach_osc(self, bridge):
         """Give the engine a stage.osc.OscBridge (or None); the engine closes it."""
         old, self.osc = self.osc, bridge
@@ -1399,6 +1469,28 @@ class Engine(TimelineMixin, LooksMixin):
             return self.osc.command(c)
         from . import osc as _osc
         self.settings.update(osc=_osc.merge_settings(self.settings.get("osc"), c))
+
+    # ---- lighting fixtures over Art-Net / sACN (stage.lights)
+    def attach_lights(self, lights):
+        """Give the engine a stage.lights.LightsControl (or None); the engine closes it."""
+        old, self.lights = self.lights, lights
+        if old is not None and old is not lights:
+            old.close()
+
+    def _cmd_lights(self, cid, c, ts):
+        """The lights: output settings, the patch, their own blackout, a desk's input (stage.lights)."""
+        if self.lights is None:
+            raise ValueError("lights: not available here")
+        self.lights.command(c)
+
+    def _lights_frame(self):
+        """What the lights follow besides the picture: references only, their own thread does the work."""
+        lt = self.lights
+        sig = self._last_signals
+        if lt.active:
+            sig = dict(sig, **{k: v for k, v in self.comp.bank.peek().items() if k.startswith("macro")})
+        safe = self.safety_state()
+        lt.frame(sig, self._master_out, safe["blackout"], safe["frozen"], self.flash_limit_in_force())
 
     def _osc_packet(self):
         if self.osc is not None:
@@ -1523,6 +1615,8 @@ class Engine(TimelineMixin, LooksMixin):
         prefix = f"clip/{d}/{l}/{col}/gen"
         model = gname == "model"
         for p in GEN_SPECS[gname]["params"]:
+            if gname == "text" and p.name not in ("glow_size", "glow_r", "glow_g", "glow_b", "shadow_x", "shadow_y"):
+                continue                                  # a die roll never moves, hides or animates the words
             if model and p.name == "size":              # a 3D model stays in the frame
                 val = round(rng.uniform(0.55, 1.25), 3)
             elif model and p.name == "tilt":
@@ -3045,6 +3139,7 @@ class Engine(TimelineMixin, LooksMixin):
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=self.mapping.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
+            lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
@@ -3059,15 +3154,17 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings", "spout_out",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

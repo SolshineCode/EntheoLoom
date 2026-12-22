@@ -128,6 +128,23 @@ def _last_name(m):
     return name
 
 
+def without_text(cmd):
+    """A command with the words of a text layer (slot_text, text_show, slot_opts text) replaced by their number of letters."""
+    if not isinstance(cmd, dict):
+        return cmd
+    out = dict(cmd)
+    if isinstance(out.get("text"), dict):
+        out["text"] = without_text(dict(out["text"], cmd="slot_text"))
+        out["text"].pop("cmd")
+    elif cmd.get("cmd") in ("slot_text", "text_show") and "text" in out:
+        out["text"] = f"[{len(out['text'])} letters]" if isinstance(out["text"], str) else LEFT_OUT
+    if isinstance(out.get("cmds"), list):
+        out["cmds"] = [without_text(c) for c in out["cmds"]]
+    if isinstance(out.get("commands"), list):
+        out["commands"] = [without_text(c) for c in out["commands"]]
+    return out
+
+
 def hush(v, key=None):
     """`v` with every free text replaced by LEFT_OUT: a text stays only under a key that names one of a fixed set of
     words or an address in the show (cmd, path, status, ...) and only if it is one word. Numbers and switches stay."""

@@ -17,6 +17,7 @@ Receiver interface (the subset of `SpoutGL.SpoutReceiver` this uses, so a fake c
 import logging
 import time
 
+from ..spout_out import is_own_sender
 from .base import LiveSource
 from .glutil import gl, restore_state, save_state
 
@@ -59,6 +60,12 @@ class SpoutSource(LiveSource):
 
     def _service(self):
         now = self._clock()
+        if is_own_sender(self.sender_name):          # a show file can name it: never fed back into itself
+            self._close_receiver()
+            self.frames_ready, self.connected, self.cpu_path, self.warning = 0, False, False, None
+            self.state, self.detail, self.next_retry = "failed", "Stage's own output", None
+            self.error = "this is Stage's own Spout output: showing it here would feed the picture back into itself"
+            return
         if self._rcv is None:
             if now < self._next_receiver:
                 return

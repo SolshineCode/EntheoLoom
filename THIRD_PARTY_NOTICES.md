@@ -1,5 +1,19 @@
 # Third-party notices
 
+## Bundled fonts
+
+In `stage/textfonts/`, unmodified, from the Google Fonts repository. Both under the **SIL Open Font License 1.1**; the full
+licence text is beside each file.
+
+| Font | Files | Copyright |
+|---|---|---|
+| Montserrat (variable) | `Montserrat-wght.ttf`, `Montserrat-OFL.txt` | 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git) |
+| Bebas Neue | `BebasNeue-Regular.ttf`, `BebasNeue-OFL.txt` | 2010 Dharma Type |
+
+Text can also use the fonts installed on your computer; none of those are included or copied.
+
+## Packages
+
 Apart from the ISF starter shaders below, EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
 licences below are as declared by each project when this file was written (December 2026); check the project for
 the current terms before you redistribute anything.
@@ -30,6 +44,11 @@ the current terms before you redistribute anything.
 
 - **Hap** is an open video codec by Vidvox (https://hap.video). EntheoLoom contains its own reader for Hap frames,
   written from the public specification.
+
+- **Art-Net**: Art-Net(TM) Designed by and Copyright Artistic Licence. EntheoLoom builds and reads ArtDmx packets with
+  its own code (`stage/lights/protocol.py`), written from the public Art-Net 4 specification.
+- **sACN / ANSI E1.31** (ESTA): own code as well. The packet layout was checked against the constants of ETC's open
+  sACN library (Apache-2.0); none of its code is included.
 
 ## ISF starter shaders (bundled)
 

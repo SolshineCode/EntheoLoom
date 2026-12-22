@@ -478,7 +478,7 @@ def _version_of(dist):
 REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"), ("av", "av"),
             ("snappy", "python-snappy"), ("OpenGL", "PyOpenGL"), ("soundcard", "SoundCard"))
 OPTIONAL = (("mido", "mido", "MIDI controllers"), ("rtmidi", "python-rtmidi", "MIDI controllers"),
-            ("SpoutGL", "SpoutGL", "Spout sources (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
+            ("SpoutGL", "SpoutGL", "Spout sources and output (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
             ("torch", "torch", "cut-outs and depth maps"), ("transformers", "transformers", "cut-outs and depth maps"),
             ("pytest", "pytest", "running the tests"), ("playwright", "playwright", "the panel's browser tests"))
 
@@ -716,6 +716,9 @@ COMMANDS = {
                     "  --reactivity 0..2      how hard it moves (default 1.0); uncapped by default. With --flash-limit on (opt-in) its\n"
                     "                         brightness pulse is also held to a quarter of full brightness, at most 3 a second\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
+                    "  --spout-out on|off     send the picture to other programs (OBS, Resolume, ...) over Spout, this run\n"
+                    "                         (off unless switched on)\n"
+                    "  --spout-name NAME      the name they see (default \"EntheoLoom Stage\")\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
     "mcp": Command("Perform", "entheoloom mcp --stage NAME=URL#TOKEN [...]",

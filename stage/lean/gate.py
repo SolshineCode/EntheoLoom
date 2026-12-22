@@ -227,6 +227,7 @@ class CapabilityGate:
             put("microphone", ON, LIVE_OK)
             put("recording", ON, LIVE_OK)
             put("extra_outputs", ON, LIVE_OK)
+            put("spout_output", ON, LIVE_OK)
             put("flash_limit", ON, LIVE_OK, "Output flash limiter left untouched (the performer's opt-in switch; Lean never turns it on)")
             return out
 
@@ -272,6 +273,8 @@ class CapabilityGate:
             "" if pol["recorder"] else "Local video recording disabled by default in Lean Mode")
         put("extra_outputs", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,
             "" if pol["extra_outputs"] else "Extra projector windows disabled in Lean Mode (single HDMI output)")
+        put("spout_output", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,
+            "" if pol["extra_outputs"] else "Spout output is off in Lean Mode (it draws and copies the picture once more every frame)")
         # Safety invariant: always preserved untouched
         put("flash_limit", ON, LIVE_OK, "Output flash limiter left untouched (the performer's opt-in switch; Lean never turns it on)")
         return out

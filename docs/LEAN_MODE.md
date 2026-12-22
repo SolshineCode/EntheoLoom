@@ -155,7 +155,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Depth selections & depth maps** | **OFF** (`-> all`) | `unavailable` | Degrades to `all` selection to save depth-map VRAM. |
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
-| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
 | **Microphone & webcam access** | **OFF (strictly blocked)** | `unavailable` | Never probed or opened in Lean Mode; saved mic inputs are sanitized to `none` and webcam slots are rejected. |
 
 ---

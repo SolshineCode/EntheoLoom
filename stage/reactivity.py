@@ -58,6 +58,10 @@ SIGNALS = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", 
            "rx.roll", "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
 LEVEL_MIN, LEVEL_MAX, LEVEL_DEFAULT = 0.0, 2.0, 1.0
 PRESETS = ("rich", "off")
+PULSE_SIGNAL = "rx.pulse"                                # -1..1, so not one of SIGNALS (drivers read 0..1); the transport reads it
+FOOTAGE_PULSE = dict(off=0.0, subtle=0.08, strong=0.45)   # --footage-pulse: the footage's speed swell on a kick, as a share of its speed
+PULSE_BEATS = 1.0                                        # the swell lasts one beat: cos(pi * t / beat), ahead then behind, net zero
+PULSE_MIN_PEAK = 0.3                                     # a kick smaller than this (of its passage) does not move the footage
 
 # Flash safety (documented in the module text, in --help and in README "Reactivity").
 BRIGHT_AMOUNT = 0.45          # the preset's brightness share of its range (-1..1): +0.9 at rx.flash = 1
@@ -71,6 +75,11 @@ DECAY_BEATS = dict(kick=0.35, snare=0.2, hat=0.1)
 ATTACK_S = dict(kick=0.014, snare=0.014, hat=0.01)         # the envelope rises over about this long: one to two frames at 60 fps
 DECAY_MIN_S = dict(kick=0.15, snare=0.11, hat=0.06)       # a tail is never shorter than this in seconds, whatever the tempo
 KICK_WEIGHT = (1.0, 0.45, 0.7, 0.45)                      # the bar line is the big punch, beat 3 the medium one, beats 2 and 4 small
+KICK_WEIGHT_STEADY = (1.0, 0.8, 0.9, 0.8)                 # in a steady four-on-the-floor passage (stage.kickgrid) every kick reads
+MOMENT_TOL_S = 0.06                                       # an effect this close to a footage moment belongs to it
+MOMENT_OTHER = 0.25                                       # with footage moments set, a hit away from one is this share of itself
+MOMENT_SHARES = (("rx.flash", 0.3), ("rx.beat", 0.2), ("rx.snare", 0.3), ("rx.phrase", 0.15), ("rx.drop", 0.15))
+# ... and the flash, the every-beat nod, the snare's blur and the phrase's kaleidoscope step back: the footage is the event
 SNARE_WEIGHT_BACKBEAT = 0.5                                # a backbeat snare is texture ...
 SNARE_WEIGHT_PHRASE = 1.0                                  # ... except the end of every second bar (a fill / turnaround)
 SNARE_WEIGHT_OTHER = 0.3
@@ -119,7 +128,10 @@ class Reactor:
         self.t = 0.0                                     # seconds run (the flash's 3 Hz rule)
         self._loud = None
         self._kick_beat = -1e9
+        self._pulse_beat, self._pulse_k, self._pulse_amt = -1e9, 0.0, 0.0
         self._chroma, self._roll = 1.0, 1.0              # what the picture on screen can take (set_content)
+        self._steady = []                                # times of the kicks in steady four-on-the-floor passages
+        self._moments = None                             # [(s from the downbeat, strength)]: the footage's own moments, offline only
         self._sched = None                               # {band: (times in s from the downbeat, strengths)}, offline only
         self._sp = {}
         self._hit_at = {}
@@ -150,12 +162,25 @@ class Reactor:
         self._phr = 0.0
         self.section = "groove"
 
+    def set_footage_pulse(self, mode):
+        """`rx.pulse`: a speed swell of the footage on each kick that has enough weight: +amount at the kick, crossing zero half
+        a beat later and ending at -amount a beat on (cos over one beat, so the beat's net displacement is zero and the
+        clips' phase stays on the grid). Read by stage.transport as a multiplier on the clips' playback speed. `mode`:
+        off (default), subtle (8 %), strong (45 %). The pulse follows the same kicks as everything else, so on a whole-file
+        schedule it starts on the frame that holds the kick."""
+        key = "off" if mode in (None, False, "") else str(mode).strip().lower()
+        if key not in FOOTAGE_PULSE:
+            raise ValueError(f"footage pulse must be one of {', '.join(FOOTAGE_PULSE)}, not {mode!r}")
+        self._pulse_amt = FOOTAGE_PULSE[key]
+
     def set_schedule(self, sched):
         """Use a whole-file hit schedule instead of the analyser's kick/snare/hat counters: `{band: dict(t=seconds from
         the downbeat, strength=0..1)}` for kick, snare and hat (stage.lookahead.schedule). None goes back to live hearing."""
         if sched is None:
             self._sched = None
             return
+        kick = sched.get("kick") or {}
+        self._steady = sorted(float(t) for t, f in zip(kick.get("t", ()), kick.get("steady", ())) if f)
         self._sched = {}
         for band in ("kick", "snare", "hat"):
             d = sched.get(band) or dict(t=[], strength=[])
@@ -164,6 +189,23 @@ class Reactor:
             order = sorted(range(len(ts)), key=lambda i: ts[i])
             self._sched[band] = ([ts[i] for i in order], [st[i] for i in order])
         self._sp = {}
+
+    def add_moments(self, moments):
+        """The instants at which the FOOTAGE does something (stage.footagesync: [(seconds from the downbeat, strength)]). Once any
+        are given the hits serve them: one on a moment keeps its size (at least the moment's), any other shrinks to MOMENT_OTHER,
+        and a bar line that is no moment does not flash. Offline only; without moments nothing changes."""
+        self._moments = sorted((self._moments or []) + [(float(t), float(s)) for t, s in moments])
+
+    def _near(self, times, tau, tol):
+        i = bisect.bisect_left(times, tau - tol)
+        return i if i < len(times) and times[i] <= tau + tol else None
+
+    def _moment(self, tau):
+        """The strength of the footage moment at tau, 0.0 for none, None when no moments were given."""
+        if self._moments is None:
+            return None
+        i = self._near([t for t, _ in self._moments], tau, MOMENT_TOL_S)
+        return 0.0 if i is None else self._moments[i][1]
 
     @staticmethod
     def _metrical_weight(band, beat, bpb):
@@ -297,11 +339,16 @@ class Reactor:
         # ---- hits: the whole-file schedule (offline) or the analyser's counters (live)
         hits, peaks = {}, {}
         if self._sched is not None:
-            hit_beat = beat                                  # the hit's own beat is within half a frame of this one
+            tau = beat * 60.0 / bpm
+            moment = self._moment(tau)
             for name, strength in self._scheduled_hits(beat, bpm, db if self._beat_prev_ok else None, dt).items():
                 hits[name] = strength is not None and (name != "hat" or strength >= HAT_MIN_STRENGTH)
                 if hits[name]:
                     k = _clamp(strength) * self._metrical_weight(name, beat, bpb)
+                    if name == "kick" and self._steady and self._near(self._steady, tau, MOMENT_TOL_S) is not None:
+                        k = _clamp(strength) * KICK_WEIGHT_STEADY[int(math.floor(beat + 0.5)) % int(bpb) % 4]
+                    if moment is not None:
+                        k = max(k, moment) if moment > 0.0 and name == "kick" else k if moment > 0.0 else k * MOMENT_OTHER
                     peaks[name] = (0.1 + 0.9 * k) if name != "hat" else (0.15 + 0.85 * k)
             hits["onset"] = any(hits.values())
         else:
@@ -341,6 +388,9 @@ class Reactor:
         accent_new = 0.0
         if self._bar is not None and bar != self._bar:
             accent_new = 1.0 if bar % 4 == 0 else 0.55
+            m = self._moment(beat * 60.0 / bpm)
+            if m is not None and m <= 0.0:                    # the footage does nothing here: the bar line stays quiet
+                accent_new = 0.0
             self._env["accent"] = max(self._env["accent"], accent_new)
         self._bar = bar
 
@@ -393,6 +443,13 @@ class Reactor:
         if (accent_new >= 1.0) or (self.section == "drop" and self._sec_prev != "drop"):
             self._env["phrase"] = max(self._env["phrase"], 1.0)
         self._sec_prev = self.section
+        if hits["kick"]:
+            pk = peaks.get("kick", 0.7)
+            if pk >= PULSE_MIN_PEAK:
+                self._pulse_beat, self._pulse_k = beat, _clamp(pk)
+        tau = beat - self._pulse_beat
+        pulse = (self._pulse_amt * self._pulse_k * math.cos(math.pi * tau / PULSE_BEATS)
+                 if self._pulse_amt > 0.0 and s > 0.0 and 0.0 <= tau <= PULSE_BEATS else 0.0)
         self._phr = follow(self._phr, self._env["phrase"], 0.2, 0.0)         # a ramp up over about a fifth of a beat, then the decay
         accent = self._env["accent"]
         boost = 1.0 + 0.4 * accent
@@ -418,7 +475,12 @@ class Reactor:
             "rx.build": min(1.0, build * s * 2.0),
             "rx.gain": min(1.0, self._gain / 1.5) * (1.0 if s > 0 else 0.0),
         }
-        return {k: float(_clamp(v)) for k, v in out.items()}
+        if self._moments is not None:
+            for k, share in MOMENT_SHARES:
+                out[k] *= share
+        if self._pulse_amt > 0.0:                             # only when asked for, so the signal set stays 0..1 by default
+            out[PULSE_SIGNAL] = pulse
+        return {k: float(_clamp(v, -1.0, 1.0) if k == PULSE_SIGNAL else _clamp(v)) for k, v in out.items()}
 
 
 def beat_no_held(r, bi):
