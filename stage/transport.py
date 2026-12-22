@@ -209,6 +209,7 @@ class Transport:
         self.vision_of = None            # callable(clip id) -> the sidecar's `vision` block or None, used by the +vision modes
         self.beatmap_of = None           # callable(clip id) -> the sidecar's `beatmap` block or None, used by the +beatwarp modes
         self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
+        self.wrap_for = None             # callable(model id) -> {face number: what it shows} (stage.faces), for `mapping` 4
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self._layers = {}                # layer uid -> _LayerState
@@ -966,6 +967,8 @@ class Transport:
             warm = self._morph_warm(play, slot, layer, index)
             if warm:
                 out[-1]["morph_warm"] = warm
+            if self.wrap_for is not None and out[-1]["gen"].get("mapping", 0) >= 3.5:
+                out[-1]["wrap"] = self.wrap_for(slot.clip_id)
             if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
                 pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
                 if pose is not None:                        # the draw carries the pose, as it carries a scene

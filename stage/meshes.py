@@ -46,8 +46,9 @@ _REFUSED = {"KHR_draco_mesh_compression": "Draco-compressed meshes",
 # is the picture's top-left, the first row is the top, no flip). None when no part has a usable one. `tex_on`: per
 # triangle corner 1.0 where the texture is shown and 0.0 where the part has another picture (or none), which keep their
 # flat colour; None means every corner. `notes`: why part of a texture could not be used (listed with the issues).
-Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows texture tex_on notes",
-                  defaults=(None, None, None, None, ()))
+# `parts`: per triangle, which part (primitive) of the file it came from, counted in the order they were read.
+Mesh = namedtuple("Mesh", "positions normals colors triangles uvs glows texture tex_on notes parts",
+                  defaults=(None, None, None, None, (), None))
 MAX_TEXTURE = 2048                  # longest side of a model's picture, in texels (bigger ones are scaled down)
 MAX_TEXTURE_PIXELS = 8192 * 8192          # decoding costs about 12 bytes a pixel at the peak
 CORRIDOR_GRID = 64                  # cells across each side of the section when looking for the open corridor
@@ -628,6 +629,7 @@ def _load(src, max_triangles=None):
     except (IndexError, KeyError, TypeError):
         raise ModelError("the model's scene is broken") from None
 
+    shaped = isinstance(js.get("extras"), dict) and "stage_shape" in js["extras"]
     tris, cols, vnorms, uvs, glows, total = [], [], [], [], [], 0
     tex_parts = []                                          # (image, factor, why not, corners) per part
     stack, seen = [(int(r), np.eye(4)) for r in roots], 0
@@ -721,7 +723,7 @@ def _load(src, max_triangles=None):
         texon = None
     t = pos.reshape(-1, 3, 3)
     fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    if np.einsum("ij,ij->i", fn, t[:, 0]).sum() < 0:      # a closed shape wound inside out: turn every face round
+    if not shaped and np.einsum("ij,ij->i", fn, t[:, 0]).sum() < 0:      # a closed shape wound inside out: turn every face round (Stage's own shapes are wound right, and two walls are not closed)
         fn = -fn                                          # (the winding too: the renderer lights the side it faces)
         order = np.arange(len(pos)).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
         pos, cols, own, glow = pos[order], cols[order], own[order], glow[order]
@@ -737,7 +739,7 @@ def _load(src, max_triangles=None):
     normals[good] = own[good]
     return Mesh(pos.astype(np.float32), normals.astype(np.float32), cols.astype(np.float32), total,
                 None if uv is None else uv.astype(np.float32), glow.astype(np.float32) if glow.any() else None,
-                texture, texon, tuple(tex_notes))
+                texture, texon, tuple(tex_notes), np.repeat(np.arange(len(tris), dtype=np.int32), [len(q) // 3 for q in tris]))
 
 
 # ---------------------------------------------------------------------------------------------- points to pick from
@@ -746,6 +748,16 @@ POINTS_MAX = 4000            # points served for the Mapping view's point picker
 LANDMARKS_MAX = 256
 SHARP_DEG = 60.0             # three face normals further apart than this meet at a vertex: a corner, a landmark
 EXTRA_LANDMARKS_MAX = 64     # landmarks a file may name itself ("extras": {"stage_landmarks": [[x, y, z], ...]})
+
+
+def glb_extras(src):
+    """The file's top-level "extras" (what stage.shapes writes about a shape), {} for none or an unreadable file: never raises."""
+    try:
+        data = memoryview(src) if isinstance(src, (bytes, bytearray, memoryview)) else memoryview(Path(src).read_bytes())
+        out = _chunks(data)[0].get("extras")
+        return out if isinstance(out, dict) else {}
+    except Exception:
+        return {}
 
 
 def glb_landmarks(src):
@@ -862,6 +874,19 @@ def points_stamp(pts):
     return zlib.crc32(text.encode())
 
 
+def _about(mesh, extras):
+    """What the Mapping view also wants to know of a model: its faces, the lines between them, and (for a shape) its radius in
+    millimetres and its measurements."""
+    from . import faces as _faces
+    out = dict(faces=_faces.read(mesh, extras)["faces"], edges=_faces.edges(mesh))
+    mm = extras.get("stage_radius_mm")
+    if isinstance(mm, (int, float)) and not isinstance(mm, bool) and math.isfinite(mm) and mm > 0:
+        out["radius_mm"] = float(mm)
+    if isinstance(extras.get("stage_shape"), dict):
+        out["shape"] = extras["stage_shape"]
+    return out
+
+
 class PointsCache:
     """`model_points` of the models in a folder, read once a file (again when it changes), with a `stamp` of the
     shape (a number that changes when the points do). A file that cannot be read is remembered too, so it is not
@@ -928,7 +953,9 @@ class PointsCache:
             if bad is not None and bad[0] == mtime:
                 raise ModelError(bad[1])
             try:
-                pts = model_points(load_glb(path), glb_landmarks(path))
+                mesh, extras = load_glb(path), glb_extras(path)
+                pts = model_points(mesh, glb_landmarks(path))
+                about = _about(mesh, extras)
             except Exception as ex:
                 if len(self._bad) >= 64:
                     self._bad.pop(next(iter(self._bad)))
@@ -938,7 +965,7 @@ class PointsCache:
                     raise
                 raise ModelError(f"could not read the model ({type(ex).__name__})") from ex
             self._bad.pop(clip_id, None)
-            data = dict(model=clip_id, stamp=points_stamp(pts), **pts)
+            data = dict(model=clip_id, stamp=points_stamp(pts), **pts, **about)
             if len(self._have) >= 32:
                 self._have.pop(next(iter(self._have)))
             self._have[clip_id] = (mtime, data)

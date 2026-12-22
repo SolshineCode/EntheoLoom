@@ -22,6 +22,7 @@ import moderngl
 import numpy as np
 
 from .. import anchors as _an
+from .. import faces as _faces
 from .. import meshes as _mesh
 from . import morphs as _morphs
 from . import percepts as _percepts
@@ -708,7 +709,7 @@ class Models:
                 self.created["program"] += 1
         return self._fx
 
-    def _vao(self, prog, vbo):
+    def _vao(self, prog, vbo, faces=None):
         """A vertex array over the one buffer for a program that may not read every attribute."""
         fmt, names = [], []
         for f, name in _ATTRS:
@@ -717,7 +718,8 @@ class Models:
                 names.append(name)
             else:
                 fmt.append("%dx" % (int(f[0]) * 4))
-        return self.ctx.vertex_array(prog, [(vbo, " ".join(fmt), *names)])
+        more = [(faces, "3f", "in_face")] if faces is not None and prog.get("in_face", None) is not None else []
+        return self.ctx.vertex_array(prog, [(vbo, " ".join(fmt), *names)] + more)
 
     def _mtime(self, path):
         try:
@@ -935,7 +937,8 @@ class Models:
             return None
 
     def _drop_gpu(self, e):
-        for k in ("vao", "vao_aura", "vao_seam", "vbo", "tex"):
+        e["faces"] = None
+        for k in ("vao", "vao_aura", "vao_seam", "vbo", "vbo_face", "tex"):
             if e.get(k) is not None:
                 e[k].release()
                 e[k] = None
@@ -1052,7 +1055,7 @@ class Models:
             self.notes[key] = self.notes.get(key, ()) + (text,)
 
     def draw(self, cid, vals, turn, wobble_angle, size, beat=0.0, skin=None, fly_pos=0.0, cell=None, scene=None, cruise=0.0,
-             morph=None, warm=None, pose=None, xform=None):
+             morph=None, warm=None, pose=None, xform=None, wrap=None):
         """Draw a model into the model pictures (size w x h). Returns Pics (surface, geometry, and the see-through
         shells and the bloom or None for each), or None while the model is not ready (nothing to draw yet, or it cannot
         be read: see `issues`). `beat` is the clip's own beat count (for the ripple and the shells). `skin` is None or
@@ -1071,6 +1074,9 @@ class Models:
         A fly-through and a scene do not use it, and a pose the model cannot be drawn with falls back to the plain
         draw: each says so in `notes` (listed with the issues). A morph does not use it either (it is drawn from
         the clip's own camera: DESIGN.md "After review").
+
+        `wrap` (see stage.faces: face number -> what it shows) is used with `mapping` 4. A model's faces are read on the worker the
+        first time they are needed; until then it is drawn without them (the box mapping).
 
         `xform` (a 4 x 4 matrix, the anchors' middle, how far to centre it: see `anchored_view`) draws the model moved
         into the frame an anchor-aligned change shares (`_draw_percept`; the plain camera only).
@@ -1149,7 +1155,7 @@ class Models:
         self._uni(prog, "skin_amt", amt)
         if amt > 0.0:
             mp = int(round(vals.get("mapping", 0)))
-            self._uni(prog, "skin_map", 0 if mp == 3 and not e.get("has_uv") else mp)
+            self._uni(prog, "skin_map", 0 if mp > 3 or (mp == 3 and not e.get("has_uv")) else mp)
             self._uni(prog, "skin_frame", float(skin["frame"]))
             self._uni(prog, "skin_fmt", int(skin["fmt"]))
             self._uni(prog, "skin_alpha", int(skin["alpha"]))
@@ -1158,6 +1164,7 @@ class Models:
             self._uni(prog, "u_skin_gain", skin_gain(vals.get("skin_gain", 1.0)))
             self._uni(prog, "u_skin_floor", skin_gain(vals.get("skin_floor", 0.0), 1.0, 0.0))
             skin["handle"].bind(SKIN_UNIT)
+        self._on_faces(cid, cell, e, vals, beat, skin if amt > 0.0 else None, wrap, DIST if dist is None else dist)
         tex = e.get("tex")
         self._uni(prog, "has_tex", 1 if tex is not None else 0)
         if tex is not None:
@@ -1170,9 +1177,61 @@ class Models:
             e["vao"].render(moderngl.TRIANGLES, vertices=e["n"], instances=instances)
         finally:
             ctx.disable(moderngl.DEPTH_TEST)
+        self._faces_rest()
         aura = None if (flying or self.single_pass) else self._aura(e, vals, mv, proj, beat, copies, size)    # no shells in a fly-through or single-pass Lean
         bloom = None if self.single_pass else (self._bloom(vals, beat, size, surf, geo, aura, info, dist) if vals.get("glow", 0.0) > 0.0 else None)
         return Pics(surf, geo, aura, bloom, info, dist)
+
+    def _faces_of(self, cid, e):
+        """The model's faces (stage.faces.read) once they are on the card, or None while they are being read."""
+        got = e.get("faces")
+        if got is None:
+            path = _mesh.path_of(self.models_dir, cid)
+            job = lambda: _faces.read(_mesh.load_glb(path), _mesh.glb_extras(path))      # noqa: E731
+            got = e["faces"] = self._pool.submit(job)
+        if isinstance(got, dict):
+            return got
+        if not got.done():
+            return None
+        try:
+            f = got.result()
+            if len(f["uv"]) != e["n"]:
+                raise ValueError("the drawn model has other triangles")
+            data = np.hstack([f["uv"], np.repeat(f["ids"], 3)[:, None]]).astype(np.float32)
+            e["vbo_face"] = self.ctx.buffer(data.tobytes())
+            old, e["vao"] = e["vao"], self._vao(self._program(), e["vbo"], e["vbo_face"])
+            old.release()
+            e["faces"] = dict(faces=f["faces"])
+        except Exception as ex:                             # it is drawn as a whole
+            e["faces"] = dict(faces=None, why=f"faces: they could not be told apart ({ex})"[:160])
+        return e["faces"]
+
+    def _on_faces(self, cid, cell, e, vals, beat, skin, wrap, dist):
+        """The uniforms of what knows the model's faces and its real place: all at rest unless their controls are up."""
+        prog = self._prog
+        self._uniforms(prog, vals, ("unlit", "even_light", "sweep", "face_beat"))
+        self._uni(prog, "far_mid", float(dist))
+        self._uni(prog, "sweep_at", _faces.sweep_place(beat))
+        mapped = int(round(vals.get("mapping", 0))) == 4
+        got = self._faces_of(cid, e) if mapped or vals.get("face_beat", 0.0) > 0.0 else None
+        faces = (got or {}).get("faces")
+        if got is not None and faces is None:
+            self._note(cid, cell, got["why"])
+        self._uni(prog, "beat_now", _faces.beat_face(beat, len(faces)) if faces else (0.0, 1.0))
+        self._uni(prog, "faces_on", 1 if mapped and faces else 0)
+        if mapped and faces:
+            h = (skin or {}).get("handle")
+            aspect = h.width / float(h.height) if h is not None and getattr(h, "height", 0) else 16.0 / 9.0
+            for name, a in zip(("face_a", "face_b", "face_c"), _faces.uniforms(faces, wrap, aspect)):
+                u = prog.get(name, None)
+                if u is not None:
+                    u.write(a.tobytes())
+
+    def _faces_rest(self):
+        """The other draws that share the program (a scene) know nothing of faces."""
+        for k in ("u_unlit", "u_even_light", "u_sweep", "u_face_beat"):
+            self._uni(self._prog, k, 0.0)
+        self._uni(self._prog, "faces_on", 0)
 
     def _draw_morph(self, cid, morph, vals, turn, wobble_angle, size, beat, skin, cell, cruise):
         """Model `a` re-forming into model `b` (stage/render/morphs.py), seen as the object is (heading, tilt, roll, size,

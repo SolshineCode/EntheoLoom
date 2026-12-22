@@ -1389,7 +1389,7 @@ class Compositor:
                                      skin=self._skin(d.get("skin"), vals, st), fly_pos=st.get("fly_pos", 0.0),
                                      cell=(fs["name"], uid), scene=scene, cruise=st.get("cruise", (0.0, 0.0))[0],
                                      morph=morph, warm=warm if isinstance(warm, (list, tuple)) else None,
-                                     pose=d.get("pose"))
+                                     pose=d.get("pose"), wrap=d.get("wrap"))
             if pics is None:
                 return 0                              # loading, or it cannot be read (stats()["models"]["issues"])
             if pics.pose is not None:                 # the camera stood at the projector (models.pose_view): the picture
