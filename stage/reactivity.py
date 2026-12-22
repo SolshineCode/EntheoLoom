@@ -59,7 +59,7 @@ SIGNALS = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", 
 LEVEL_MIN, LEVEL_MAX, LEVEL_DEFAULT = 0.0, 2.0, 1.0
 PRESETS = ("rich", "off")
 PULSE_SIGNAL = "rx.pulse"                                # -1..1, so not one of SIGNALS (drivers read 0..1); the transport reads it
-FOOTAGE_PULSE = dict(off=0.0, subtle=0.08, strong=0.2)   # --footage-pulse: the footage's speed swell on a kick, as a share of its speed
+FOOTAGE_PULSE = dict(off=0.0, subtle=0.08, strong=0.45)   # --footage-pulse: the footage's speed swell on a kick, as a share of its speed
 PULSE_BEATS = 1.0                                        # the swell lasts one beat: cos(pi * t / beat), ahead then behind, net zero
 PULSE_MIN_PEAK = 0.3                                     # a kick smaller than this (of its passage) does not move the footage
 
@@ -159,7 +159,7 @@ class Reactor:
         """`rx.pulse`: a speed swell of the footage on each kick that has enough weight: +amount at the kick, crossing zero half
         a beat later and ending at -amount a beat on (cos over one beat, so the beat's net displacement is zero and the
         clips' phase stays on the grid). Read by stage.transport as a multiplier on the clips' playback speed. `mode`:
-        off (default), subtle (8 %), strong (20 %). The pulse follows the same kicks as everything else, so on a whole-file
+        off (default), subtle (8 %), strong (45 %). The pulse follows the same kicks as everything else, so on a whole-file
         schedule it starts on the frame that holds the kick."""
         key = "off" if mode in (None, False, "") else str(mode).strip().lower()
         if key not in FOOTAGE_PULSE:

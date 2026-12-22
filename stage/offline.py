@@ -368,13 +368,15 @@ def parse_args(argv):
                    help="where the rich preset's kick, snare and hat hits come from (default auto: a whole-file schedule, "
                         "placed on the frame that holds each hit, sized against its own passage; off: the live analyser's "
                         "causal counters, a block late, as a live show hears)")
-    g.add_argument("--kick-grid", dest="kick_grid", choices=("auto", "off"), default=None,
-                   help="how the lookahead finds kicks (default auto: fit the beat grid to the audio, put a kick on every beat "
-                        "that has one, fill a masked kick inside a steady four-on-the-floor bar, drop off-beat bass hits beside a "
-                        "steady kick; off: the detector's kicks as they were; see stage/kickgrid.py)")
+    g.add_argument("--kick-grid", dest="kick_grid", choices=("auto", "on", "off"), default=None,
+                   help="how the lookahead finds kicks (default auto: when fewer than half of the detector's kicks sit on the "
+                        "beat grid, as with a rolling bass under four-on-the-floor kicks, fit the grid to the audio, put a kick "
+                        "on every beat that has one, snap them and fill a masked kick inside a steady bar; kicks the detector "
+                        "already finds on the beat are left exactly as they were; on: always do the fit; off: never; see "
+                        "stage/kickgrid.py)")
     g.add_argument("--footage-pulse", dest="footage_pulse", choices=("off", "subtle", "strong"), default=None,
                    help="a speed swell of the footage on each kick (default: see stage/offline_audio.py DEFAULT_FOOTAGE_PULSE): "
-                        "+8 % (subtle) or +20 % (strong) at the kick, crossing zero half a beat later and ending at the same "
+                        "+8 % (subtle) or +45 % (strong) at the kick, crossing zero half a beat later and ending at the same "
                         "amount below normal a beat on, so the clips' phase stays on the beat grid. Off leaves the footage on "
                         "the beat clock exactly, as before")
     g.add_argument("--tempo-match", dest="tempo_match", choices=_tm_modes(), default=None,

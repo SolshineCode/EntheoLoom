@@ -36,11 +36,11 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
             strength against the local passage, off-grid kicks weighted down) instead of the live analyser's causal counters,
             so an effect lands on the frame that holds the hit and never trails it. --lookahead off hears the song the way a
             live show would.
-  kick-grid --kick-grid auto (default) refines the lookahead's kicks for four-on-the-floor music under a rolling bass
-            (stage/kickgrid.py): the grid is fitted to the audio, every beat with a low thump AND a click is a kick snapped
-            exactly on the grid, a masked kick in a steady bar is filled, off-beat bass hits beside a steady kick are dropped.
+  kick-grid --kick-grid auto (default) refines the lookahead's kicks for four-on-the-floor music under a rolling bass, only
+            when under half the detector's kicks sit on the grid (on forces it, off never; stage/kickgrid.py): the grid is fitted to the audio, every beat with a low thump AND a click is a kick snapped
+            exactly on the grid, a masked kick in a steady bar is filled; off-beat hits stay as detected.
             off keeps the detector's own kicks.
-  footage   --footage-pulse off|subtle|strong: the clips' own playback speed swells on each kick (+8 % / +20 % at the kick,
+  footage   --footage-pulse off|subtle|strong: the clips' own playback speed swells on each kick (+8 % / +45 % at the kick,
             back through 0 after half a beat, the same below normal at the end of the beat: zero net displacement, so every
             clip stays on its beat-clock phase). It only follows kicks the schedule trusts (stage/reactivity.py rx.pulse).
   reactive  --reactive rich (the default with --audio; stage/reactivity.py describes it, --reactivity 0..2 scales it) is a
@@ -348,7 +348,7 @@ class MusicVideo:
         self.lookahead = None
         if lookahead != "off":                              # the render sees the whole song: hits are placed on their frame
             from . import lookahead as _la
-            self.lookahead = _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat, kick_grid=(kick_grid != "off"))
+            self.lookahead = _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat, kick_grid=kick_grid)
             self.engine.reactor.set_schedule(self.lookahead)
             self.engine.reactor.set_loudness(*_la.loudness(self.samples, self.sr, grid.downbeat))
         self.engine.reactor.set_footage_pulse(DEFAULT_FOOTAGE_PULSE if footage_pulse is None else footage_pulse)

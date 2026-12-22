@@ -87,17 +87,9 @@ def test_bass_alone_is_not_a_kick():
     assert r["grid"].sum() <= 2
 
 
-def test_off_grid_base_kicks_stay_in_music_that_is_not_four_on_the_floor():
-    x = track(12.0, [b % 4 == 0 for b in range(40)], rolling=False)   # a kick once a bar
-    extra = 0.3 * PER                                                  # plus an off-beat low hit
-    x[int((extra + 6 * PER) * SR):int((extra + 6 * PER) * SR) + 6000] += kick(6000, 0.9)[:6000]
-    r = run(x)
-    assert (~r["grid"]).any()
-
-
 def test_schedule_takes_the_grid_kicks_unless_switched_off():
     x = track(12.0, [True] * 40)
-    on = la.schedule(x, SR, BPM, 0.0)["kick"]
+    on = la.schedule(x, SR, BPM, 0.0, kick_grid="on")["kick"]
     off = la.schedule(x, SR, BPM, 0.0, kick_grid=False)["kick"]
     n_beats = int((12.0 - 0.3) / PER)
     assert on["grid"].sum() >= n_beats - 2
@@ -105,9 +97,40 @@ def test_schedule_takes_the_grid_kicks_unless_switched_off():
     assert len(off["t"]) > 0                                   # the detector alone still works as before
 
 
-def test_an_off_beat_low_hit_beside_a_steady_kick_is_dropped_as_bass():
-    x = track(12.0, [True] * 40, rolling=False)
-    j = int((0.4 * PER + 6 * PER) * SR)
+def test_an_off_beat_low_hit_stays_as_the_detector_had_it():
+    x = track(12.0, [b % 4 == 0 for b in range(40)], rolling=False)         # a kick a bar, and a syncopated one
+    j = int((0.3 * PER + 6 * PER) * SR)
     x[j:j + 6000] += kick(6000, 0.9)[:6000]
+    base = la.schedule(x, SR, BPM, 0.0, kick_grid=False)["kick"]
     r = run(x)
-    assert not (~r["grid"]).any()
+    assert (~r["grid"]).sum() == (~base["grid"]).sum() > 0
+
+
+def test_a_kick_the_detector_heard_on_the_grid_is_never_lost():
+    x = track(12.0, [b % 4 != 3 for b in range(40)], rolling=False)
+    base = la.schedule(x, SR, BPM, 0.0, kick_grid=False)["kick"]
+    r = run(x)
+    for tb in base["t"][base["grid"]]:
+        assert np.min(np.abs(r["t"][r["grid"]] - tb)) < 0.03
+
+
+def test_auto_leaves_kicks_the_detector_already_finds_on_the_beat_exactly_as_they_were():
+    x = track(12.0, [b % 2 == 0 for b in range(40)], rolling=False)       # clean, on the beat
+    auto = la.schedule(x, SR, BPM, 0.0)["kick"]
+    off = la.schedule(x, SR, BPM, 0.0, kick_grid="off")["kick"]
+    assert np.mean(off["grid"]) >= la.KICK_GRID_CLEAR
+    assert np.array_equal(auto["t"], off["t"]) and np.array_equal(auto["strength"], off["strength"])
+
+
+def test_auto_refines_when_most_of_the_detectors_kicks_are_off_the_grid():
+    x = track(12.0, [True] * 40, rolling=True)
+    big = np.zeros_like(x)                                                # a loud bass line whose notes rise off the grid
+    for k in range(60):
+        j = int((0.13 + k * 0.19) * SR)
+        if j + 4800 < len(big):
+            big[j:j + 4800] += bass(4800, 60.0, 1.5)
+    y = x * 0.5 + big
+    off = la.schedule(y, SR, BPM, 0.0, kick_grid="off")["kick"]
+    auto = la.schedule(y, SR, BPM, 0.0)["kick"]
+    assert np.mean(off["grid"]) < la.KICK_GRID_CLEAR
+    assert auto["grid"].sum() > off["grid"].sum()

@@ -8,14 +8,16 @@ four-on-the-floor track is not ambiguous in TIME, though: it is on the beat. So 
             comb over +-FIT_RANGE_S of the combined transient (rise of the 30-100 Hz band and of the 1.4-5.6 kHz click),
   evidence  scores every grid beat 0..1: the stronger of the sub rise and the click rise at that beat, against the file's
             own 90th percentile (so a quiet track and a loud one score alike),
-  decide    a beat has a kick when its evidence is at least PRESENT; in a bar where three of four beats have one, the fourth
+  decide    a beat has a kick when its evidence is at least PRESENT (a kick the base detector already found on the grid counts as
+            evidence of its own strength: this module adds kicks and drops bass, it does not lose kicks that were heard); in a bar where three of four beats have one, the fourth
             is filled when it has at least FILL (a masked kick under the bass); a HALF-TIME pattern (every second beat strong,
             the others weak throughout) keeps only the strong beats and fills nothing,
-  snap      kicks are placed exactly on the fitted grid (no detector jitter), strength from the evidence.
+  snap      kicks are placed exactly on the fitted grid (no detector jitter), strength from the evidence (or the base detector's own,
+            if larger).
 
-Kicks the base detector found are replaced by these: one it found ON the grid that the evidence does not confirm was a bass
-note. Ones it found OFF the grid are dropped where STEADY_KICKS or more confirmed kicks fall within NEAR_BEATS of them (beside a
-steady kick an off-beat low rise is bass); anywhere else, including half-time and syncopated passages, they stay.
+The base detector's kicks that sit ON the grid are replaced by these (a kick it heard counts as evidence, so none is lost, and
+the time is snapped); the ones OFF the grid stay as they were (at their own, already reduced, strength): off-beat low hits are
+bass in psytrance but a syncopated kick in other music, and nothing here can tell which.
 
 Pure numpy; offline only (it reads the whole file)."""
 import numpy as np
@@ -26,9 +28,8 @@ PRESENT = 0.5                            # min(sub, click) evidence: a kick has 
 FILL = 0.25
 ABS_RISE = 0.8                           # the least log rise (about 2.2x) that is a transient at all
 RUN = 4                                  # this many beats in a row at least FILL: a steady four-on-the-floor passage
-NEAR_BEATS = 2.0                         # an off-grid low hit with at least STEADY_KICKS confirmed kicks within this many beats
-STEADY_KICKS = 3                         # either side of it is bass, not a kick (a kick every other beat is not that steady)
 HALF_TIME_RATIO = 0.35
+BASE_TOL_S = 0.05                        # a base kick within this of a fitted beat is that beat's kick
 WINDOW_S = 0.03                          # an evidence window either side of the fitted beat
 REL_BACK = tuple(range(5, 30, 3))        # the "recent minimum": 20-110 ms back at a 4 ms hop
 
@@ -115,7 +116,7 @@ def decide(ev, bpb=4):
 
 def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     """The kick dict for `lookahead.schedule` (t in seconds from the nominal downbeat): grid kicks from the fit, plus the base
-    detector's off-grid kicks when the material is not four-on-the-floor. `base` is that dict (t, strength, grid)."""
+    detector's off-grid kicks. `base` is that dict (t, strength, grid)."""
     per = 60.0 / bpm
     sub, click = transients(t, env)
     comb = sub / max(float(np.percentile(sub, 99)), 1e-6) + click / max(float(np.percentile(click, 99)), 1e-6)
@@ -124,13 +125,22 @@ def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     beats = downbeat + shift + per * np.arange(max(n, 0))
     sub_n, click_n = beat_evidence(t, sub, click, beats)
     ev = np.minimum(sub_n, click_n)
+    bt = np.asarray(base["t"], np.float64)                      # a kick the base detector already found ON the grid stands
+    bg = np.asarray(base["grid"], bool)
+    bs = np.asarray(base["strength"], np.float64)
+    keep = np.zeros(len(beats))
+    for i, b in enumerate(beats - downbeat):
+        near = bg & (np.abs(bt - b) <= BASE_TOL_S)
+        if near.any():
+            keep[i] = float(bs[near].max())
+    ev = np.maximum(ev, np.where(keep > 0.0, np.maximum(PRESENT, keep), 0.0))
     present, half = decide(ev)
     share = float(present.mean()) if len(present) else 0.0
     k_t = shift + per * np.arange(len(present))[present]
-    k_s = np.clip(0.35 + 0.65 * np.minimum(ev[present], 1.2) / 1.2, 0.0, 1.0)
+    k_s = np.clip(np.maximum(0.35 + 0.65 * np.minimum(ev[present], 1.2) / 1.2, keep[present]), 0.0, 1.0)
     out_t, out_s, out_g = list(k_t), list(k_s), [True] * len(k_t)
-    for tt, ss, gg in zip(base["t"], base["strength"], base["grid"]):   # the base detector's off-grid hits: bass, unless nothing is kicking
-        if not gg and (len(k_t) == 0 or np.sum(np.abs(k_t - tt) <= NEAR_BEATS * per) < STEADY_KICKS):
+    for tt, ss, gg in zip(base["t"], base["strength"], base["grid"]):   # the base detector's off-grid kicks stay, as they were
+        if not gg:
             out_t.append(float(tt)), out_s.append(float(ss)), out_g.append(False)
     o = np.argsort(out_t)
     return dict(t=np.asarray(out_t)[o], strength=np.asarray(out_s, np.float64)[o], grid=np.asarray(out_g, bool)[o],

@@ -104,7 +104,7 @@ def parse_args(argv=None):
                          "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
                          "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
     ap.add_argument("--footage-pulse", choices=("off", "subtle", "strong"), default=None,
-                    help="a small speed swell of every playing clip on each detected kick (subtle +8 %%, strong +20 %%), zero net "
+                    help="a small speed swell of every playing clip on each detected kick (subtle +8 %%, strong +45 %%), zero net "
                          "displacement per beat so the clips stay on the beat clock's phase (default off, this run only)")
     ap.add_argument("--flash-limit-auto", choices=("on", "off"), default=None,
                     help="also limit flashes while an automatic performer plays (Full show, co-pilot, assistant or agent, "
