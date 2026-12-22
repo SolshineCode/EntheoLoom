@@ -75,6 +75,11 @@ DECAY_BEATS = dict(kick=0.35, snare=0.2, hat=0.1)
 ATTACK_S = dict(kick=0.014, snare=0.014, hat=0.01)         # the envelope rises over about this long: one to two frames at 60 fps
 DECAY_MIN_S = dict(kick=0.15, snare=0.11, hat=0.06)       # a tail is never shorter than this in seconds, whatever the tempo
 KICK_WEIGHT = (1.0, 0.45, 0.7, 0.45)                      # the bar line is the big punch, beat 3 the medium one, beats 2 and 4 small
+KICK_WEIGHT_STEADY = (1.0, 0.8, 0.9, 0.8)                 # in a steady four-on-the-floor passage (stage.kickgrid) every kick reads
+MOMENT_TOL_S = 0.06                                       # an effect this close to a footage moment belongs to it
+MOMENT_OTHER = 0.25                                       # with footage moments set, a hit away from one is this share of itself
+MOMENT_SHARES = (("rx.flash", 0.3), ("rx.beat", 0.2), ("rx.snare", 0.3), ("rx.phrase", 0.15), ("rx.drop", 0.15))
+# ... and the flash, the every-beat nod, the snare's blur and the phrase's kaleidoscope step back: the footage is the event
 SNARE_WEIGHT_BACKBEAT = 0.5                                # a backbeat snare is texture ...
 SNARE_WEIGHT_PHRASE = 1.0                                  # ... except the end of every second bar (a fill / turnaround)
 SNARE_WEIGHT_OTHER = 0.3
@@ -125,6 +130,8 @@ class Reactor:
         self._kick_beat = -1e9
         self._pulse_beat, self._pulse_k, self._pulse_amt = -1e9, 0.0, 0.0
         self._chroma, self._roll = 1.0, 1.0              # what the picture on screen can take (set_content)
+        self._steady = []                                # times of the kicks in steady four-on-the-floor passages
+        self._moments = None                             # [(s from the downbeat, strength)]: the footage's own moments, offline only
         self._sched = None                               # {band: (times in s from the downbeat, strengths)}, offline only
         self._sp = {}
         self._hit_at = {}
@@ -172,6 +179,8 @@ class Reactor:
         if sched is None:
             self._sched = None
             return
+        kick = sched.get("kick") or {}
+        self._steady = sorted(float(t) for t, f in zip(kick.get("t", ()), kick.get("steady", ())) if f)
         self._sched = {}
         for band in ("kick", "snare", "hat"):
             d = sched.get(band) or dict(t=[], strength=[])
@@ -180,6 +189,23 @@ class Reactor:
             order = sorted(range(len(ts)), key=lambda i: ts[i])
             self._sched[band] = ([ts[i] for i in order], [st[i] for i in order])
         self._sp = {}
+
+    def add_moments(self, moments):
+        """The instants at which the FOOTAGE does something (stage.footagesync: [(seconds from the downbeat, strength)]). Once any
+        are given the hits serve them: one on a moment keeps its size (at least the moment's), any other shrinks to MOMENT_OTHER,
+        and a bar line that is no moment does not flash. Offline only; without moments nothing changes."""
+        self._moments = sorted((self._moments or []) + [(float(t), float(s)) for t, s in moments])
+
+    def _near(self, times, tau, tol):
+        i = bisect.bisect_left(times, tau - tol)
+        return i if i < len(times) and times[i] <= tau + tol else None
+
+    def _moment(self, tau):
+        """The strength of the footage moment at tau, 0.0 for none, None when no moments were given."""
+        if self._moments is None:
+            return None
+        i = self._near([t for t, _ in self._moments], tau, MOMENT_TOL_S)
+        return 0.0 if i is None else self._moments[i][1]
 
     @staticmethod
     def _metrical_weight(band, beat, bpb):
@@ -313,11 +339,16 @@ class Reactor:
         # ---- hits: the whole-file schedule (offline) or the analyser's counters (live)
         hits, peaks = {}, {}
         if self._sched is not None:
-            hit_beat = beat                                  # the hit's own beat is within half a frame of this one
+            tau = beat * 60.0 / bpm
+            moment = self._moment(tau)
             for name, strength in self._scheduled_hits(beat, bpm, db if self._beat_prev_ok else None, dt).items():
                 hits[name] = strength is not None and (name != "hat" or strength >= HAT_MIN_STRENGTH)
                 if hits[name]:
                     k = _clamp(strength) * self._metrical_weight(name, beat, bpb)
+                    if name == "kick" and self._steady and self._near(self._steady, tau, MOMENT_TOL_S) is not None:
+                        k = _clamp(strength) * KICK_WEIGHT_STEADY[int(math.floor(beat + 0.5)) % int(bpb) % 4]
+                    if moment is not None:
+                        k = max(k, moment) if moment > 0.0 and name == "kick" else k if moment > 0.0 else k * MOMENT_OTHER
                     peaks[name] = (0.1 + 0.9 * k) if name != "hat" else (0.15 + 0.85 * k)
             hits["onset"] = any(hits.values())
         else:
@@ -357,6 +388,9 @@ class Reactor:
         accent_new = 0.0
         if self._bar is not None and bar != self._bar:
             accent_new = 1.0 if bar % 4 == 0 else 0.55
+            m = self._moment(beat * 60.0 / bpm)
+            if m is not None and m <= 0.0:                    # the footage does nothing here: the bar line stays quiet
+                accent_new = 0.0
             self._env["accent"] = max(self._env["accent"], accent_new)
         self._bar = bar
 
@@ -441,6 +475,9 @@ class Reactor:
             "rx.build": min(1.0, build * s * 2.0),
             "rx.gain": min(1.0, self._gain / 1.5) * (1.0 if s > 0 else 0.0),
         }
+        if self._moments is not None:
+            for k, share in MOMENT_SHARES:
+                out[k] *= share
         if self._pulse_amt > 0.0:                             # only when asked for, so the signal set stays 0..1 by default
             out[PULSE_SIGNAL] = pulse
         return {k: float(_clamp(v, -1.0, 1.0) if k == PULSE_SIGNAL else _clamp(v)) for k, v in out.items()}

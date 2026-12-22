@@ -31,6 +31,7 @@ FILL = 0.25
 ABS_RISE = 0.8                           # the least log rise (about 2.2x) that is a transient at all
 RUN = 4                                  # this many beats in a row at least FILL: a steady four-on-the-floor passage
 HALF_TIME_RATIO = 0.35
+STEADY_RUN = 8                           # two bars of kicks on every beat: steady four-on-the-floor (every kick then weighs alike)
 CTX_BEATS = 4                            # a kick drum is judged by the median evidence of this many beats either side
 CTX_FULL = 0.5                           # median evidence from which an added kick has its full strength
 CTX_MIN = 0.2                            # under this share of it nothing is added (a drumless intro)
@@ -119,6 +120,21 @@ def decide(ev, bpb=4):
     return present, half
 
 
+def steady_beats(present, half, run=STEADY_RUN):
+    """Per beat: does it sit in a steady four-on-the-floor passage (at least `run` beats in a row with a kick)?"""
+    present = np.asarray(present, bool)
+    out, start = np.zeros(len(present), bool), None
+    if half:
+        return out
+    for i in range(len(present) + 1):
+        if i < len(present) and present[i]:
+            start = i if start is None else start
+        elif start is not None:
+            out[start:i] = i - start >= run
+            start = None
+    return out
+
+
 def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     """The kick dict for `lookahead.schedule` (t in seconds from the nominal downbeat): grid kicks from the fit, plus the base
     detector's off-grid kicks. `base` is that dict (t, strength, grid)."""
@@ -152,9 +168,11 @@ def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     k_s = np.where(added, np.maximum(own, 0.35) * f[present], np.maximum(own, keep[present]))   # an added kick is as strong as the
     k_s = np.clip(k_s, 0.0, 1.0)                                                                  # drum around it is clear
     out_t, out_s, out_g = list(k_t), list(k_s), [True] * len(k_t)
+    out_f = list(steady_beats(present, half)[present])
     for tt, ss, gg in zip(base["t"], base["strength"], base["grid"]):   # the base detector's off-grid kicks stay, as they were
         if not gg:
-            out_t.append(float(tt)), out_s.append(float(ss)), out_g.append(False)
+            out_t.append(float(tt)), out_s.append(float(ss)), out_g.append(False), out_f.append(False)
     o = np.argsort(out_t)
     return dict(t=np.asarray(out_t)[o], strength=np.asarray(out_s, np.float64)[o], grid=np.asarray(out_g, bool)[o],
+                steady=np.asarray(out_f, bool)[o],
                 fit_shift_s=shift, share=share, half_time=half, evidence=ev)

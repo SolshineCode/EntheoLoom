@@ -143,7 +143,7 @@ def schedule(x, sr, bpm, downbeat, kick_grid="auto"):
     if mode == "on" or (mode == "auto" and not clear):
         from . import kickgrid
         r = kickgrid.refine(t, env, out["kick"], sr, float(bpm), float(downbeat), len(np.asarray(x)) / float(sr))
-        out["kick"] = dict(t=r["t"], strength=r["strength"], grid=r["grid"])
+        out["kick"] = dict(t=r["t"], strength=r["strength"], grid=r["grid"], steady=r["steady"])
     return out
 
 
