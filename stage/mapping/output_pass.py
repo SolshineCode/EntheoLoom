@@ -55,6 +55,7 @@ import numpy as np
 from . import coverage as _cov
 from . import outputs as _out
 from . import surfaces as S
+from . import warp as _warp
 from .surface_render import SurfaceRenderer
 
 FULL_VS = """
@@ -263,6 +264,7 @@ class OutputView:
         self._full = None                                  # (size, SurfaceSet): the implicit full-frame surface
         self._wrapped = None                               # an external texture this view made (for_window)
         self._cross = None                                 # the crosshair aid's last points (kept while it fades out)
+        self._warp_said = ""
         self.last = dict(mode="direct", surfaces=0)
 
     @classmethod
@@ -337,6 +339,10 @@ class OutputView:
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
             self.gate.ok()
+            if self.surf.warp_error != self._warp_said:    # a curved surface the GPU refused is drawn as its plain quad
+                self._warp_said = self.surf.warp_error
+                if self._warp_said:
+                    self.log(f"[stage] mapping: {self._warp_said}: shown with its four corners only")
             return "mapped"
         except Exception as ex:
             if not isinstance(ex, _Waiting):
@@ -415,6 +421,8 @@ class OutputView:
             finally:
                 self.ctx.disable(moderngl.BLEND)
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
+        if levels["grid"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
+            self.surf.render_test_grid(sset, target, (fw, fh), levels["grid"])
         if levels["outline"] > 0.0 and sset.surfaces:
             self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 

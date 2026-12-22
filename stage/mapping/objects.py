@@ -48,6 +48,7 @@ import zlib
 from .. import meshes as _mesh
 from . import pose as _pose
 from . import surfaces as S
+from . import warp as _warp
 
 OPS = ("begin", "point_add", "point_move", "point_nudge", "point_select", "point_del", "solve", "accept", "cancel",
        "remove", "lens_clear")
@@ -222,6 +223,7 @@ def exactness(store, index, size):
         ref = S.new_surface(1, o.size)
         s = surfs[0]
         full = (len(surfs) == 1 and s.get("enabled", True) and s.get("shape") == "quad" and not s.get("mask")
+                and not _warp.active(s)
                 and s.get("content") == "main" and (s.get("source") or {}).get("mode") == "full"
                 and all(abs(a - b) <= 1.0e-6 for p, q in zip(s["corners"], ref["corners"]) for a, b in zip(p, q)))
         if not full:

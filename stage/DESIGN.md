@@ -914,7 +914,8 @@ more than could be used is copied to `mapping.json.<time>.bak` before the first 
                             "surfaces": [<surface>], "blend": {"left" | "right" | "top" | "bottom": {"width", "gamma", "lift"}}}]}
 <surface> = {"id", "name", "order", "enabled", "shape": "quad" | "poly", "corners": [[x, y] x 4],      TL, TR, BR, BL
              "mask": [[x, y] x 0 or 3..8], "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},
-             "content": "main" | "solid" | "glow" | "black", "color": [r, g, b], "opacity", "brightness", "glow", "feather"}
+             "content": "main" | "solid" | "glow" | "black", "color": [r, g, b], "opacity", "brightness", "glow", "feather",
+             "warp"?: {"on", "cols", "rows", "curve", "shape", "pts"}}      only on a surface given a grid: "Curved surfaces" below
 ```
 
 An OUTPUT is one projector. Positions are projector pixels of the output's `size`, origin top left, y down; corners may sit up to
@@ -965,6 +966,11 @@ an edit that changes nothing is not an error and is not an undo step.
 | `rotate` | `id`, `deg` (-360..360) | absolute tilt, clockwise positive |
 | `reset` | `id` | back to the full frame, plain quad |
 | `replace` | `surfaces` (1..64 surface objects) | paste a whole layout (one undo step) |
+| `warp` | `id` and at least one of: `mode` (corners, grid), `cols` 1..16, `rows` 1..16, `curve` (smooth, straight) | makes the surface curved, or changes its grid; the shape is kept. `corners` keeps the grid for later |
+| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both) | grid points to projector positions; a grid corner moves the surface's corner |
+| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?` | relative (px) |
+| `warp_reset` | `id`, any of `sel`, `row`, `col` | those points back on the flat grid; none named: all |
+| `warp_shape` | `id`, `shape` (flat, column, dome, arch, wave), `amount?` -1..1 (0.5) | replaces the points with a starting shape |
 | `undo`, `redo` | | per output, 20 steps |
 | `grid` | `on` (bool) | test grid over the whole output: border, centre cross, circle, lines every tenth of the height |
 | `outline` | `on` (bool), `surface_grid?` (bool) | every surface's outline in its colour, its number and name on a plate, corner dots, a big white dot on corner 1; the selected one tinted with a thicker, lighter outline; `surface_grid` adds an 8 x 8 grid inside each surface |
@@ -974,6 +980,17 @@ an edit that changes nothing is not an error and is not an undo step.
 The aids (`grid`, `outline`, `pattern`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
 outline 0.25 s, black bars 0.5 s, white frame 1 s) and can turn round only after resting 0.2 s at full or off, so however fast they
 are switched they cannot flash more than about once a second. The assistant may not send `surf` (its command table says so).
+
+### Curved surfaces
+
+`stage/mapping/warp.py` (the model, no GL), `warp_render.py` (its lookup pictures), `stage/panel/mapping_warp.js` (the Curve card
+and the points). The plan for everything that builds on it: `docs/MESH_WARPING_DESIGN.md`. Points live in the surface's own
+square; the corners' homography places them, so a moved corner carries the curve and a flat grid equals the quad. Points
+keep to the overscan; a move that would leave it, or reach behind the quad's horizon, is refused. Folds are allowed, drawn
+without holes, and listed per surface in `geometry` (`folded`: [[column, row], ...], `crossing`: the outline runs over
+itself). `reset` (Full frame) removes the grid. A mask stays in projector pixels and cuts the curved picture. In `span`
+mode the grid bends the shared picture, and the span box still follows the corners. At most 16 curved surfaces per output.
+The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays the projector's own straight grid.
 
 ### `GET /api/mapping?rev=N`
 

@@ -88,3 +88,12 @@ body.view-mapping #bottom { display: none; }
   .map-wrap { min-height: 320px; }
   .mapview { overflow: visible; }
 }
+/* curved surfaces (mapping_warp.js) */
+.mwarp-line { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; }
+.mwarp-pt { fill: #10131a; stroke: #fff; stroke-width: 2; }
+.mwarp-pt.on { fill: #ffd24a; stroke: #000; }
+.mwarp-pt.corner { fill: none; stroke: #ffd24a; stroke-width: 3; }
+.mwarp-fold { fill: rgba(255, 40, 40, .55); }
+.mwarp-box { fill: rgba(140, 196, 255, .15); stroke: #8cc4ff; stroke-width: 1; stroke-dasharray: 4 3; }
+.mwarp-warn { margin: 0; font-size: 12px; color: #ff8a80; }
+.mwarp-warn[hidden] { display: none; }

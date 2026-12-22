@@ -12,6 +12,7 @@ import { confirmDialog } from './dialog.js';
 import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb, round, CORNER_WORDS } from './mapping_state.js';
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
 import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
+import { curved, warpBody, warpOverlay, warpDown, warpKey } from './mapping_warp.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const HANDLE = 30;                         // corner handles are 30 px across, touch first
@@ -243,15 +244,18 @@ function paintStage() {
     const poly = s.shape === 'poly' && s.mask && s.mask.length >= 3;
     const g = sv('g', { class: 'msurf-g' + (on_ ? ' on' : '') + (s.enabled ? '' : ' off'), 'data-sid': s.id });
     const body = poly ? s.mask : s.corners;
-    g.append(sv('polygon', { points: pts(body), fill: rgb(s.color, on_ ? 0.34 : 0.2), stroke: rgb(s.color, s.enabled ? 1 : 0.45), 'stroke-width': on_ ? 3 : 1.5,
-      'stroke-dasharray': s.enabled ? '' : '5 4', 'vector-effect': 'non-scaling-stroke', class: 'msurf-poly', 'data-sid': s.id }));
-    if (poly) g.append(sv('polygon', line({ points: pts(s.corners), stroke: rgb(s.color, 0.6), 'stroke-width': 1, 'stroke-dasharray': '4 4', 'pointer-events': 'none' })));
+    const look = { fill: rgb(s.color, on_ ? 0.34 : 0.2), stroke: rgb(s.color, s.enabled ? 1 : 0.45), 'stroke-width': on_ ? 3 : 1.5,
+      'stroke-dasharray': s.enabled ? '' : '5 4', 'vector-effect': 'non-scaling-stroke', class: 'msurf-poly', 'data-sid': s.id };
+    const bent = curved(s), dashed = line({ stroke: rgb(s.color, 0.6), 'stroke-width': 1, 'stroke-dasharray': '4 4', 'pointer-events': 'none' });
+    g.append(bent && !poly ? warpBody(sv, s, look) : sv('polygon', Object.assign({ points: pts(body) }, look)));
+    if (poly) g.append(bent ? warpBody(sv, s, dashed) : sv('polygon', Object.assign({ points: pts(s.corners) }, dashed)));
     const cx = body.reduce((a, p) => a + p[0], 0) / body.length, cy = body.reduce((a, p) => a + p[1], 0) / body.length;
     const t = sv('text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 15 * k, fill: '#fff', 'pointer-events': 'none', class: 'msurf-label' });
     t.textContent = (i + 1) + ' ' + s.name;
     g.append(t);
     kids.push(g);
   });
+  warpOverlay(kids, sv, k);                                 // the selected surface's grid and its points
   objectOverlay(kids, k);                                   // the crosshairs of an object being calibrated
   el.svg.replaceChildren(...kids);
   paintHandles();
@@ -314,6 +318,10 @@ function wireStage() {
     if (e.button > 0 || drag) return;
     if (objectTap(...toMap(e))) { e.preventDefault(); return; }      // calibrating an object: the tap places its crosshair
     const hd = e.target.closest ? e.target.closest('.mhandle') : null;
+    if (!hd || hd.dataset.m === '0') {                              // a grid point of a curved surface, or a box round several
+      const d = warpDown(e, toMap(e), G.scale, !!hd);
+      if (d) { drag = Object.assign(d, { pid: e.pointerId }); capture(e); e.preventDefault(); schedulePaint(); return; }
+    }
     if (hd) { startPoint(e, hd); return; }
     const g = e.target.closest ? e.target.closest('[data-sid]') : null;
     if (g) startSurface(e, Number(g.getAttribute('data-sid')));
@@ -353,6 +361,7 @@ function startSurface(e, id) {
 
 function moveDrag(e) {
   const d = drag, [x, y] = toMap(e);
+  if (d.kind === 'warp') { d.move([x, y], G.scale); schedulePaint(); return; }
   if (d.kind === 'point') {
     const lim = (v, size) => clamp(v, -size / 2 + 1, size * 1.5 - 1);
     const nx = round(lim(x - d.off[0], G.w), 1), ny = round(lim(y - d.off[1], G.h), 1);
@@ -395,6 +404,7 @@ function endDrag(abort) {
   if (!d) return;
   drag = null;
   if (d.timer) clearInterval(d.timer);
+  if (d.kind === 'warp') d.end();
   if (d.kind === 'surface' && d.moved && !abort) flushShift(d);
   try { el.stage.releasePointerCapture(d.pid); } catch { /* already released */ }
   if (d.kind === 'point' || d.moved) {
@@ -431,8 +441,10 @@ export function mappingKey(e, modal) {
   if (e.ctrlKey || e.metaKey) return false;
   if (k === 'Delete') return true;                       // never clears a grid cell that is out of sight
   const a = ARROWS[k];
+  if (k === 'Escape' && warpKey(e, null)) return true;
   if (!a) return false;
   if (t && (t.tagName === 'INPUT' && t.type === 'range')) return false;      // a slider keeps its own arrow keys
+  if (warpKey(e, a)) return true;                        // chosen grid points of a curved surface
   const s = selected();
   if (!s) return true;
   const step = e.shiftKey ? 10 : 1;
