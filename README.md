@@ -109,6 +109,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
   Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
+- **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
+  a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
 - **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
@@ -285,6 +287,27 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   imports, sound, MIDI and frame rate.
 
 ## Quick start
+
+### With the setup file (no terminal needed)
+
+> **Not released yet.** The setup file is built and tried out on GitHub's build machines, but there is no download for
+> everyone so far. Until there is, use the steps [from the source](#from-the-source) below.
+
+1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 1 GB of free
+   space (and about 1.8 GB more for the free loops) and a graphics card with a current driver. You do not need
+   administrator rights, Python or ffmpeg: what the program needs is in the file.
+2. Windows will probably say **"Windows protected your PC"**. That is because the file is not signed: a signature costs
+   money every year, and this project has not bought one. Windows cannot tell you who made the file, and neither can this
+   page if you got it from somewhere else, so download it only from this repository's Releases page. To go on, press
+   **More info**, then **Run anyway**. Your antivirus program may ask as well.
+3. Open **EntheoLoom** from the Start menu. The first time, three short steps in your browser help you choose the screen,
+   get the free loops and play a show. [More in the walkthrough](docs/WALKTHROUGH.md#1-install).
+
+Your loops, shows and settings are in `%LOCALAPPDATA%\EntheoLoom` (Start menu: **EntheoLoom files**). A newer setup file
+replaces the program and leaves them alone, and the uninstaller asks before it deletes them. Not in the setup file:
+the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the test suite. They need the source.
+
+### From the source
 
 Tested on Windows 11 with Python 3.11 and an NVIDIA GTX 1650 Ti (4 GB). Nothing here is Windows-only by design
 except Spout and loopback capture, but no other platform has been tried.
@@ -559,6 +582,11 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 ## Known limits
 
+- **The setup file has only been tried on build machines**, with software graphics, never on a real person's new PC, on
+  AMD or Intel graphics, on Windows 10 or by somebody who has never used VJ software. It is not signed, so Windows
+  warns about it. On a laptop with two graphics chips Windows may give it the slower one: set
+  `%LOCALAPPDATA%\Programs\EntheoLoom\python\python.exe` to High performance in Windows Settings > Display > Graphics.
+- **Choosing the screen in the panel** has been tried with one display and simulated ones, not with a projector.
 - **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
   using up to about 33 MB of graphics memory at 1920 x 1080. There is no camera-measured mapping of curved surfaces yet.
 

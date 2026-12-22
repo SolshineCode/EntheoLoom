@@ -83,6 +83,11 @@ jobs:
           Copy-Item (Get-Item setup\EntheoLoom-Setup-*.exe) C:\visitor\setup.exe
           @(
             '@echo off'
+            'set USERPROFILE=C:\Users\visitor'
+            'set APPDATA=C:\Users\visitor\AppData\Roaming'
+            'set LOCALAPPDATA=C:\Users\visitor\AppData\Local'
+            'set TEMP=C:\visitor'
+            'set TMP=C:\visitor'
             'net session >nul 2>&1 && echo ADMIN || echo not an administrator'
             'C:\visitor\setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\visitor\setup.log'
             'echo setup exit %errorlevel%'
@@ -95,8 +100,12 @@ jobs:
           Start-Process cmd.exe -ArgumentList '/c C:\visitor\go.cmd > C:\visitor\out.txt 2>&1' -Credential $c -LoadUserProfile -WorkingDirectory C:\visitor -Wait
           $out = Get-Content C:\visitor\out.txt -Raw
           $out
-          if ($out -notmatch 'not an administrator' -or $out -notmatch 'setup exit 0' -or $out -notmatch 'ok +ffmpeg with Hap') { throw 'the install without administrator rights failed' }
+          if ($out -notmatch 'not an administrator' -or $out -notmatch 'setup exit 0' -or $out -notmatch 'ok +ffmpeg with Hap') {
+            Get-Content C:\visitor\setup.log -Tail 30 -ErrorAction SilentlyContinue
+            throw 'the install without administrator rights failed'
+          }
       - name: Take the Visual C++ runtime away, as on a new PC
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           foreach ($n in 'msvcp140','msvcp140_1','msvcp140_2','vcruntime140','vcruntime140_1','concrt140','vcomp140') {
@@ -110,6 +119,7 @@ jobs:
           }
           exit 0
       - name: Install, start, update, remove
+        if: ${{ !cancelled() }}
         shell: cmd
         run: |
           for %%f in (setup\EntheoLoom-Setup-*.exe) do python kit\try_setup.py "%%f" --shots shots --mesa mesa\x64
