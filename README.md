@@ -169,6 +169,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render.
 - **Live sources**: Spout senders and cameras in a grid cell.
+- **Spout output**: send Stage's picture to other programs on the same Windows PC (OBS, Resolume, MadMapper,
+  TouchDesigner), straight on the graphics card. Off by default: switch it on in Setup or with `--spout-out on`. See
+  [Send the picture to another program](docs/WALKTHROUGH.md#send-the-picture-to-another-program-spout).
 - **3D models**: `.glb` files in the library's `models` folder play in a grid cell like a clip, drawn live on a
   transparent background so they float over the layers below. They turn with the beat and can lean, wobble and
   grow. They can be lit, drawn as glowing outlines of their edges and creases, given a rim glow, coloured in one hue,
@@ -309,7 +312,7 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
-`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`,
+`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`, `--spout-out on`,
 `--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
 numbers.
 
@@ -557,6 +560,10 @@ Read these before trusting it with a room full of people.
   real tracks yet, and it fires more false kicks on rock. Until it is, prefer the bass band follower.
 - **Nothing has been verified on two real projectors.** Multi-output and edge blending are tested with hidden
   windows on one display only. A five-minute hardware checklist is in `stage/DESIGN.md`.
+- **The Spout output has not been tried in OBS, Resolume, MadMapper or TouchDesigner.** It was checked with a separate
+  test program that received it on the same NVIDIA card. It needs Windows, the `SpoutGL` package and both programs on
+  the same graphics card; it is off in Lean Mode. Stage never takes its own sender as an input, but it cannot see a
+  loop that goes through another program (Stage to OBS and back into Stage).
 - **No MIDI controller profile has been verified on hardware.**
 - **The lighting output has not been tried on a real light or DMX interface.** Its packets are checked byte for byte
   against the Art-Net 4 and E1.31 layouts and by a separate receiving program on the same computer. Stage does not

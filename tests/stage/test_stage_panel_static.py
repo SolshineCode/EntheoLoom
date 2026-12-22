@@ -106,6 +106,7 @@ def contract_commands():
     # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
     later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
+             "spout_out",                         # "Spout output"
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
@@ -5521,6 +5522,41 @@ def test_browser_setup_sheet_outputs_card(browser, fresh):
     page.wait_for_function("document.querySelectorAll('.setup-card[aria-label=\"Outputs\"] .out-row').length === 1", timeout=5000)
     for el in card.locator("input, select, button").all():
         assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_spout_output(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    part = page.locator('.setup-card[aria-label="Outputs"] .out-spout')
+    part.wait_for()
+    state = "document.querySelector('.out-spout-state').textContent"
+    page.wait_for_function(state + " === 'Off.'", timeout=5000)
+    n0 = len(mock.log)
+    part.get_by_role("button", name="Send over Spout").click()
+    assert wait_for(lambda: [c for c in sent(mock, "spout_out", n0) if c == {"cmd": "spout_out", "enabled": True}])
+    page.wait_for_selector('.out-spout button[aria-pressed="true"]', timeout=5000)
+    mock.spout_out.status = dict(state="sending", sent_as="EntheoLoom Stage", size=[1280, 720], message=None)
+    page.wait_for_function(state + ".includes('1280 x 720')", timeout=5000)
+    part.get_by_label("Spout name").fill("Wall")
+    part.get_by_label("Spout name").press("Enter")
+    assert wait_for(lambda: mock.spout_out.config()["name"] == "Wall")
+    mock.spout_out.status = dict(state="sending", sent_as="Wall 2", size=[1280, 720], message=None)
+    page.wait_for_function(state + ".includes('already uses')", timeout=5000)
+    part.get_by_label("Picture to send").select_option("mapped")
+    assert wait_for(lambda: mock.spout_out.config()["picture"] == "mapped")
+    mock.spout_out.status = dict(state="unavailable", sent_as=None, size=None, message="Spout works on Windows only")
+    page.wait_for_function(state + " === 'Not available: Spout works on Windows only.'", timeout=5000)
+    n1 = len(mock.log)
+    part.get_by_label("Spout name").fill("")
+    part.get_by_label("Spout name").press("Enter")
+    page.wait_for_timeout(300)
+    assert not sent(mock, "spout_out", n1), "an empty name is not sent"
+    part.get_by_role("button", name="Send over Spout").click()
+    assert wait_for(lambda: mock.spout_out.config()["enabled"] is False)
     assert not bad, bad
     page.close()
 
