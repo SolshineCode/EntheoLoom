@@ -1171,9 +1171,7 @@ def run(args, backend):
             if osc_bridge is not None:
                 stack.append(("osc", osc_bridge.close, True))
         if hasattr(engine, "attach_lights"):                          # lighting fixtures (off unless switched on)
-            lights = start_lights(engine, args, pipeline, warn)
-            if lights is not None:
-                stack.append(("lights", lights.close, True))         # blackout frames first of all
+            start_lights(engine, args, pipeline, warn)
         step = "control panel"
         def imported():
             """Videos were imported and the library rescanned: find their paths and let failed clips try again."""
@@ -1213,6 +1211,9 @@ def run(args, backend):
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
             stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
+        lights = getattr(pipeline, "lights", None)
+        if lights is not None:
+            stack.append(("lights", lights.close, True))             # on the way out: the fixtures go dark first
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
     except KeyboardInterrupt:
