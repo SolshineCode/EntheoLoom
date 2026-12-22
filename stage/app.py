@@ -720,6 +720,7 @@ class GlfwPipeline:
         fbo.use()
         fbo.viewport = (0, 0) + tuple(size)
         if m is not None:
+            m.want_program = self._want_program(m, *size)
             n = m.program_frames
             m.render(self.comp, plan, fbo, size[0], size[1], dt)
             self._in_program = m.program_frames != n
