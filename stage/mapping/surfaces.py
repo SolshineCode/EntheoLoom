@@ -35,6 +35,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
    "warp": {...}}                       only on a surface that was given a grid (curved surfaces): stage.mapping.warp
+   "auto": {...}                        only on a surface a scan made: stage.mapping.measured
 
   source "span": every surface in span mode is a window onto ONE picture laid over the bounding box of all of them,
   so the image runs continuously from face to face as if they were one canvas.
@@ -42,6 +43,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
 import copy
 import math
 
+from . import measured as _measured
 from . import warp as _warp
 
 VERSION = 1
@@ -582,6 +584,12 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             if strict:
                 raise
             s.pop("warp", None)
+    if raw.get("auto") is not None:                        # what a scan found; without it the surface counts as made by hand
+        try:
+            s["auto"] = _measured.clean(raw["auto"], output)
+        except (ValueError, TypeError, KeyError):
+            if strict:
+                raise ValueError("'auto' must hold what a scan found") from None
     return s
 
 
@@ -848,6 +856,7 @@ class SurfaceSet:
             d["id"] = max(x["id"] for x in self.surfaces) + 1
             d["name"] = (s["name"] + " copy")[:MAX_NAME]
             d["color"] = list(COLORS[(d["id"] - 1) % len(COLORS)])
+            d.pop("auto", None)                                  # a copy is made by hand: a new scan leaves it alone
             # one offset for every point (per-point clamping folded a copy near the overscan edge flat): 24 px down
             # right, turned back on an axis where that would pass the overscan, so the copy keeps its shape
             W, H = self.output
@@ -946,6 +955,7 @@ class SurfaceSet:
         if op == "reset":
             s["corners"], s["mask"], s["shape"] = full_quad(self.output), [], "quad"
             s.pop("warp", None)
+            s.pop("auto", None)
             return True
         if op in _warp.OPS:
             return _warp.edit(self, s, op, c)

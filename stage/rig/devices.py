@@ -159,8 +159,11 @@ class ProjectorWindow:
         view = OutputView(self.ctx, store_of(s.get(1), self.size), grey_, (1280, 720))
         at = []
         try:
-            end = self.clock.now() + seconds
-            while self.clock.now() < end:
+            end = None
+            while end is None or self.clock.now() < end or len(at) < 8:
+                if len(at) == 2 and end is None:                # the first pictures also build the shaders: they do not count
+                    at.clear()
+                    end = self.clock.now() + seconds
                 view.draw(self.ctx.screen, *self.glfw.get_framebuffer_size(self.win), 1 / 60)
                 self.glfw.swap_buffers(self.win)
                 self.glfw.poll_events()

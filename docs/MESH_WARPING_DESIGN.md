@@ -39,9 +39,9 @@ the flash limiter's weights work on the result, so they work for every source.
 **Old files.** A surface without `warp` is saved and drawn exactly as before. New keys are only ever added, and a missing
 key means "as before". A `warp` that cannot be read leaves the plain quad and a copy of the file.
 
-## What is kept so that measuring and editing mix (planned)
+## What is kept so that measuring and editing mix (built)
 
-A surface made by a scan also keeps `origin` (which scan) and `found` (the grid as measured). The difference between
+A surface made by a scan also keeps `auto`: which scan, and `found`, its shape as measured (`stage/mapping/measured.py`). The difference between
 `pts` and `found` is what the person changed. A new scan can then offer, for each surface:
 
 - **Keep mine**: nothing changes.
@@ -57,9 +57,9 @@ drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave. Planned: 
 top of a coarse shape; soft selection; Bezier handles; free outlines with pins; bending the input side; even spacing and a
 stretch map; named warps, copy and paste, A/B.
 
-**2. Automatic mapping (required).** Built, in simulation only: the check, the scan, a fitted warp for one rectangle, and the
-unattended runner that judges it by photo (`stage/rig`, [how to](RIG.md)), as commands. Planned next: the guided pages in the
-panel, several surfaces with outlines, accept / edit / reject, and re-scans that keep hand edits. The steps:
+**2. Automatic mapping (required).** Built, tested in simulation only: all of the steps below in the panel, several things
+with outlines, the webcam's lens bend, re-scans that keep hand edits, the drift check, and an unattended runner
+(`stage/rig`, [how to](RIG.md)). The steps:
 
 1. *Check the room.* Right display at its own resolution, camera sees the whole picture, focus, exposure, darkness, stillness.
 2. *Scan.* Only after a tap on a page that warns about changing patterns, never during a show. Stripes fade in and out
@@ -70,7 +70,7 @@ panel, several surfaces with outlines, accept / edit / reject, and re-scans that
 
 If a scan is poor, it says why in plain words and keeps what it did find as a starting point for bending by hand. The
 result of a scan is a map from camera pixels to projector pixels; a warp fitted to it makes the picture straight **from
-the camera's position**. Later: a quick re-scan that reports how far things moved and offers a correction. Lining up
+the camera's position**. A quick check of three pictures reports how far things moved and offers a correction. Lining up
 several projectors from one scan may stay a design only.
 
 This extends `tools/room_scan.py` (stripes, decoding, leaves), `stage/mapping/objscan.py` (the scan's file format) and the
@@ -108,9 +108,9 @@ that the program cannot do it.
 | Curves on a surface cut to a polygon | not described | not described | built |
 | Starting shapes with an amount | not described | not described | built |
 | 3D surfaces | not described | listed | planned (pose fit exists) |
-| Camera measuring | not described | "Space Scanner auto-calibration" listed | built as commands, in simulation only |
+| Camera measuring | not described | "Space Scanner auto-calibration" listed | built, in simulation only |
 | Warps that move with the music | not described | not described | planned |
-| Hand edits kept through a new scan | not described | not described | planned |
+| Hand edits kept through a new scan | not described | not described | built, in simulation only |
 
 Note: the MadMapper manual's pages for warping, 3D surfaces and the Space Scanner list these features by title; their text
 could not be read, so its limits are unknown to us. MadMapper does have camera calibration, so measuring alone is not

@@ -12,6 +12,7 @@ import { confirmDialog } from './dialog.js';
 import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb, round, CORNER_WORDS } from './mapping_state.js';
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
 import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
+import { autoPage, autoOpen, autoIsOpen } from './mapping_auto.js';
 import { curved, warpBody, warpOverlay, warpDown, warpKey } from './mapping_warp.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -45,7 +46,8 @@ export function mountMapping(root) {
   el.dup = btn('Duplicate', () => { const id = selId(); if (id !== null) surf('dup', { id }); }, '', { title: 'Copy the selected surface, a little down and to the right.' });
   el.remove = btn('Remove', removeArmed, '', { title: 'Remove the selected surface. Tap twice. Undo brings it back.' });
   el.clear = btn('Clear all', clearAll, 'danger', { title: 'Remove every surface of this room. Asks first. Undo brings them back.' });
-  el.tools = h('div', { class: 'map-tools', role: 'toolbar', 'aria-label': 'Surfaces' }, el.add, el.addPoly, el.dup, el.remove, el.clear);
+  el.auto = btn('Automatic...', () => autoOpen(true), '', { title: 'Optional: let a webcam look at the wall and suggest surfaces. Opens a page that explains it; nothing starts by itself.' });
+  el.tools = h('div', { class: 'map-tools', role: 'toolbar', 'aria-label': 'Surfaces' }, el.add, el.addPoly, el.dup, el.remove, el.clear, el.auto);
   el.back = h('img', { class: 'map-back', alt: '', draggable: 'false', hidden: true });
   el.svg = sv('svg', { class: 'map-svg', role: 'img', 'aria-label': 'The projector\'s picture with its surfaces' });
   el.handles = h('div', { class: 'map-handles' });
@@ -61,7 +63,7 @@ export function mountMapping(root) {
   el.main = h('div', { class: 'map-main' }, el.tools, el.wrap, el.empty, el.hint);
   el.side = h('div', { class: 'map-side' });
   buildSide(el.side);
-  root.append(el.top, el.warn, h('div', { class: 'map-body' }, el.main, el.side));
+  root.append(el.top, el.warn, autoPage(), h('div', { class: 'map-body' }, el.main, el.side));
   M.paint = schedulePaint;
   M.side = () => { if (M.shown) refreshAll(); };
   wireStage();
@@ -80,6 +82,7 @@ export function mappingShown(show) {
   } else {
     stopBackdrop();
     endDrag(true);
+    if (autoIsOpen()) autoOpen(false);
     disarm();
   }
 }
@@ -429,6 +432,7 @@ function settleHold() {
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 export function mappingKey(e, modal) {
   if (!M.shown || modal) return false;
+  if (autoIsOpen()) return e.key === 'Delete' || (e.key in ARROWS && !(e.target && /^(INPUT|SELECT)$/.test(e.target.tagName)));      // the surfaces are out of sight
   const k = e.key;
   const t = e.target;
   if (e.ctrlKey && !e.altKey && (k === 'z' || k === 'Z' || k === 'y' || k === 'Y')) {

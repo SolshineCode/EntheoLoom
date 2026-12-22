@@ -77,8 +77,10 @@ def run(cam, report, native=None):
     """All checks with a Shooter. Returns dict(photo=RGB, ...) for saving; the report holds the findings."""
     d, c, clock = cam.light.display, cam.camera, cam.clock
     size = tuple(d.size)
-    native = tuple(native or d.native())
-    if size == native:
+    native = native or d.native()
+    if native is None:
+        report.add("projector", "ok", f"{size[0]} x {size[1]}; make sure this is what the projector itself has", size=size)
+    elif size == tuple(native):
         report.add("projector", "ok", f"{d.name}, {size[0]} x {size[1]}, its own resolution", size=size)
     else:
         report.add("projector", "warn", f"{d.name} runs at {size[0]} x {size[1]}, its own resolution is {native[0]} x {native[1]}",

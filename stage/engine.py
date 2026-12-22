@@ -748,6 +748,7 @@ class Engine(TimelineMixin, LooksMixin):
         if self._worker is not None:
             self.flush(2.0)
         try:
+            self.automap.close()
             self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
         except Exception:
             pass
@@ -1082,6 +1083,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("autosave", self._autosave, t)
         try:
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
+            self.automap.tick(t)                         # BLACKOUT ends a wall scan
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1343,6 +1345,8 @@ class Engine(TimelineMixin, LooksMixin):
         from .meshes import PointsCache
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
+        from .mapping.automap import AutoMap
+        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
 
@@ -1363,6 +1367,27 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_objcal(self, cid, c, ts):
         """Calibrating a real object: validated and applied by the store (stage.mapping.objects); refusals raise."""
         self.mapping.object_command(c)
+
+    def _performing(self):
+        """What is performing right now, in words, or "": a wall scan must not interrupt it."""
+        if getattr(self, "frozen", False):
+            return "FREEZE is on"
+        if self.player.playing:
+            return "the timeline is playing"
+        if self.showpilot.on:
+            return "the Full show is running"
+        if getattr(self.transport, "autopilot_on", False):
+            return "the autopilot is on"
+        rec = self.recorder_state() if self.recorder_state is not None else None
+        return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+
+    def _cmd_automap(self, cid, c, ts):
+        """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
+        self.automap.command(c)
+
+    def automap_api(self):
+        """Any thread: (revision, json text) for GET /api/automap."""
+        return self.automap.api()
 
     def _cmd_output_add(self, cid, c, ts):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
@@ -3026,7 +3051,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=self.mapping.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
@@ -3053,3 +3078,14 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (sta
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+
+
+def _scan_home(state_dir):
+    """Where a wall scan's photo and numbers are kept: beside the state, unless that lies in a git checkout. Photos of a
+    room do not belong in one, so then in the user's folder, apart for each state folder."""
+    import zlib
+    p = Path(state_dir).resolve()
+    if any((d / ".git").exists() for d in (p, *p.parents)):
+        return Path.home() / "EntheoLoom_rig" / f"stage-{zlib.crc32(str(p).encode()):08x}"
+    return p / "wall_scan"

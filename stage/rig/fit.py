@@ -48,24 +48,37 @@ def _rough(cols, rows, weight):
     return np.array(out) if out else np.zeros((0, n))
 
 
-def grid(scan, rect, cols=8, rows=8, curve="smooth", smooth=0.02, seed=0):
-    """(surface, report): a surface of the scan's projector whose picture fills `rect` of the camera's view. 1 x 1 is the
-    plain quad: what four corners alone can do."""
+def square(area):
+    """The perspective from an area of the (straightened) photo to the picture's 0..1 square. `area` is a rectangle
+    (x0, y0, x1, y1), or four corners: top left, top right, bottom right, bottom left."""
+    import cv2
+    if len(area) == 4 and np.ndim(area[0]) == 0:
+        x0, y0, x1, y1 = area
+        area = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    return cv2.getPerspectiveTransform(np.array(area, np.float32), np.array(W.UNIT, np.float32)).astype(float)
+
+
+def grid(scan, rect, cols=8, rows=8, curve="smooth", smooth=0.02, seed=0, lens=None, use=None):
+    """(surface, report): a surface of the scan's projector whose picture fills `rect` of the camera's view (a rectangle, or
+    four corners: see `square`). 1 x 1 is the plain quad: what four corners alone can do. With a `lens` the area is one of
+    the straightened view; `use` (bool, photo-shaped) limits the pixels looked at."""
     if not all(isinstance(n, int) and 1 <= n <= W.MAX_CELLS for n in (cols, rows)) or curve not in W.CURVES:
         raise ValueError(f"cols and rows are whole numbers from 1 to {W.MAX_CELLS}, curve is {' or '.join(W.CURVES)}")
-    x0, y0, x1, y1 = rect
-    ys, xs = np.nonzero(scan["ok"][int(np.ceil(y0)):int(y1), int(np.ceil(x0)):int(x1)])
+    import cv2
+    ys, xs = np.nonzero(scan["ok"] if use is None else scan["ok"] & use)
+    c = np.stack([xs + 0.5, ys + 0.5], axis=1)
+    if len(c):
+        st = cv2.perspectiveTransform((c if lens is None else lens.undo(c))[:, None], square(rect))[:, 0]
+        inside = ((st >= 0.0) & (st <= 1.0)).all(axis=1)
+        st, xs, ys = st[inside], xs[inside], ys[inside]
     if len(xs) < 40 * (cols + 1) * (rows + 1):
         raise ValueError("too little of that part was measured for a grid this fine")
-    xs, ys = xs + int(np.ceil(x0)), ys + int(np.ceil(y0))
     pick = np.random.default_rng(seed).permutation(len(xs))
     n = min(4000, len(pick) // 4)
     held, pick = pick[:n], pick[n:n + SAMPLES]                    # the report uses places the fit never saw
-    st = np.stack([(xs + 0.5 - x0) / (x1 - x0), (ys + 0.5 - y0) / (y1 - y0)], axis=1)
     q = np.stack([scan["px"][ys, xs], scan["py"][ys, xs]], axis=1).astype(float)
     P = None
     if cols * rows == 1:
-        import cv2
         H, _ = cv2.findHomography(st[pick], q[pick], cv2.RANSAC, 6.0)
         corners = cv2.perspectiveTransform(np.array(W.UNIT)[:, None], H)[:, 0]
     else:
@@ -89,7 +102,7 @@ def grid(scan, rect, cols=8, rows=8, curve="smooth", smooth=0.02, seed=0):
         do("warp_points", pts=[[k % (cols + 1), k // (cols + 1), float(x), float(y)] for k, (x, y) in enumerate(P)])
     surf = out.get(1)
     off = np.linalg.norm(places(surf, st[held]) - q[held], axis=1)
-    return surf, dict(rect=[round(v, 1) for v in rect], residual_px=round(float(np.median(off)), 3), residual_p95=round(float(np.percentile(off, 95)), 3),
+    return surf, dict(rect=np.round(np.array(rect, float), 1).tolist(), residual_px=round(float(np.median(off)), 3), residual_p95=round(float(np.percentile(off, 95)), 3),
                       folded=len(W.folded(surf["warp"])) if W.active(surf) else 0)
 
 

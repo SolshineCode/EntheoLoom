@@ -111,6 +111,7 @@ def contract_commands():
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
              "objcal",                            # "A model on its real object: object calibration"
+             "automap",                           # "Automatic mapping from a webcam scan"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "theme"}                             # "Theme show"

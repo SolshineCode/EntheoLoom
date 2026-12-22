@@ -7,7 +7,10 @@ The result is an ordinary curved surface that you can go on editing by hand.
 You never need this: mapping by hand works without a camera (see [the walkthrough](WALKTHROUGH.md#16-projection-mapping)).
 
 **What has been tried.** Everything here was built and tested in a simulated room. It has **not yet run on a real projector
-and camera**. In this version it is a set of commands; the guided version in the control panel comes next.
+and camera**.
+
+There are two ways to use it: the guided steps in the control panel, for mapping a wall, and the `entheoloom rig` commands, for
+trying many mappings unattended.
 
 ## Before you start
 
@@ -25,6 +28,33 @@ and camera**. In this version it is a set of commands; the guided version in the
 3. Put the webcam to the **side** of the projector, at least 25 cm away for every metre to the wall, so that it sees the
    whole projected picture with a dark margin all round. Fix it so that it cannot move.
 4. Switch the lights off, close the curtains, and leave the picture.
+
+## In the control panel
+
+1. Open **MAPPING** and press **Automatic...** above the picture. Nothing starts yet.
+2. Read the warning and tick the box. It asks again each time.
+3. **Check the room** (optional, about a minute) says what to put right.
+4. **Scan the wall** takes about a minute. The show is replaced meanwhile, and other output windows are dark. **Stop** or
+   **BLACKOUT** ends it at once and changes nothing. It refuses to start while the timeline, the Full show, the autopilot or
+   a recording is running, and while FREEZE or BLACKOUT is on.
+5. **Choose.** The photo shows what was found: the wall, and each thing that stands out from it. For each one:
+   - **Use** or **Leave out**.
+   - Drag the points of its outline.
+   - **The picture**: *Corner to corner* fits a flat face, *Straight for the webcam's place* fills it upright, and *Straight,
+     cut to its outline* suits round or odd shapes.
+   - **Grid**: how finely it follows bumps.
+   - **Show them on the wall** draws them there, so you can see whether they fit.
+6. **Put into the mapping.** They are now ordinary surfaces, and one **Undo mapping** takes them all back.
+
+**Scanning again.** Things you already have are recognised. Those you changed by hand are kept unless you say otherwise: **Keep
+mine**, **Take the new one**, or **New one, with my changes**. Surfaces you made yourself are never touched.
+
+**Has anything moved?** takes a few seconds. If the projector was bumped, **Put the picture back** moves every surface back
+onto its place, also those you made by hand. If only the webcam moved, it says so and changes nothing. On a wall
+without any marks it cannot tell which of the two it was, and asks you to look.
+
+The last scan's photo and numbers are kept beside Stage's state, or in `EntheoLoom_rig` in your user folder when the state
+lies inside a copy of the code. A new scan replaces them.
 
 ## Check
 
@@ -83,8 +113,13 @@ entheoloom rig run --sim uneven --hours 2
 
 ## Limits
 
-- "Straight" means straight in the camera's own picture. A wide webcam bends straight lines itself, and that bend ends up on
-  the wall. The simulated camera has such a lens, so the numbers above do not show it.
+- **The webcam's lens.** Webcams bend straight lines. In the control panel this is worked out from the scan and corrected; the
+  page says by how much, or that it could not be measured. Then lines are straight in the webcam's own picture and may curve
+  a little on the wall. The correction knows one simple bend, which real lenses only roughly follow. The `rig` commands do not
+  correct it.
+- "Straight" is always as seen from where the webcam stands.
 - Glossy, black or see-through surfaces return too little light to be measured.
-- One projector, and one rectangle. Finding several surfaces by itself, and comparing a 3D model's edges with the real
-  object's, are not built yet.
+- One projector: the one that shows Stage's main window.
+- Things are told from the wall by standing out from it. A poster or a painted shape is not found, and something only a
+  centimetre or two thick may not be. Outlines have at most eight points.
+- Comparing a 3D model's edges with the real object's is not built yet.

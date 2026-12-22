@@ -182,6 +182,8 @@ COMMANDS = {
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
                  why="calibrating an object is done in the Mapping view"),
+    "automap": _e("settings", "map the wall from a webcam scan: changing patterns on the projector, pictures from the webcam", "op", allow=False,
+                  why="a scan shows changing patterns and uses the webcam: only a person starts it, in the Mapping view"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",
                  "layer start end length slot deck column transition path beat value curve name hold snap", adjust=False),
     "tl_move": _e("timeline", "move an item", "id", "beat start layer value snap", adjust=False),

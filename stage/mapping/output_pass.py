@@ -57,6 +57,7 @@ from . import outputs as _out
 from . import surfaces as S
 from . import warp as _warp
 from .surface_render import SurfaceRenderer
+from .wallscreen import WallPainter
 
 FULL_VS = """
 #version 330
@@ -265,6 +266,7 @@ class OutputView:
         self._wrapped = None                               # an external texture this view made (for_window)
         self._cross = None                                 # the crosshair aid's last points (kept while it fades out)
         self._warp_said = ""
+        self.painter = None                                # draws a wall scan's pictures while there are any
         self.last = dict(mode="direct", surfaces=0)
 
     @classmethod
@@ -297,12 +299,14 @@ class OutputView:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
             mode = "stretch"
         self._safe_aids(target, fw, fh, levels, sset)
+        self._wall(target, fw, fh)
         self.last = dict(mode=mode, surfaces=len(sset.surfaces))
         return mode
 
     def release(self):
-        for obj in (self.surf,):
-            obj.release()
+        for obj in (self.surf, self.painter):
+            if obj is not None:
+                obj.release()
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -427,6 +431,18 @@ class OutputView:
             self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 
 
+    def _wall(self, target, fw, fh):
+        """The pictures of a wall scan, over everything; the other projectors go black meanwhile."""
+        fr = self.store.wall.frame(self.store.active if self.index is None else self.index, (fw, fh), getattr(self.store, "dark", False))
+        if fr is None:
+            if self.painter is not None:
+                self.painter.release()
+                self.painter = None
+            return
+        if self.painter is None:
+            self.painter = WallPainter(self.ctx)
+        self.painter.draw(target, fw, fh, fr)
+
     def _cross_uniforms(self, p, fw, fh):
         """The crosshair aid's points, from the session's output pixels (y down) to this window's (y up)."""
         aid = self._cross
@@ -495,6 +511,7 @@ class MappingOutput(OutputView):
             self._direct(comp, plan, target, fw, fh, dt)
             mode = self.gate.mode                              # "direct", or "fallback" while the gate waits to retry
         self._safe_aids(target, fw, fh, levels, sset)
+        self._wall(target, fw, fh)
         store.render_mode = mode
         self.last = dict(mode=mode, surfaces=len(sset.surfaces))
         try:

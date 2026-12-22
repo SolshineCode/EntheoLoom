@@ -3330,7 +3330,8 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
 
 ## Measuring a wall: `stage/rig` (2026-12-22)
 
-A program of its own (`python -m stage.rig`, `entheoloom rig`); Stage never imports it. The owner's guide is `docs/RIG.md`.
+A program of its own (`python -m stage.rig`, `entheoloom rig`). Stage imports it only when a person starts a wall scan (next
+section). The owner's guide is `docs/RIG.md`.
 `room.py` is the interface (display, camera, clock, `Stop`), with two implementations: `devices.py` (a borderless GL window, an
 OpenCV camera read on its own thread) and `sim.py` (a short-throw projector, a distorting webcam and an uneven wall whose
 exact answer is known). Everything above works on either.
@@ -3349,3 +3350,23 @@ exact answer is known). Everything above works on either.
   unseen until a review says keep. A second dot pattern is reported but never used to choose.
 - **Real devices open only** after a typed yes or `--yes`. The only connected screen is never used as the projector unless it is named.
   The session folder may not lie inside a git checkout.
+
+## Automatic mapping from a webcam scan (2026-12-22)
+
+The command `"automap"` (`stage/mapping/automap.py` lists its ops), `GET /api/automap?rev=N` (phase, words, progress, findings,
+proposals, drift), `GET /api/automap/photo.jpg` (the last scan's photo) and the live key `mapping.auto` `{phase, running, rev,
+progress, preview}`. The page is `stage/panel/mapping_auto.js`. `check`, `scan` and `drift` need `agree: true`; the Assistant and
+MCP may not send any of it, with any grant. Mapping by hand imports none of it (tested).
+
+- **On the wall:** `stage/mapping/wallscreen.py`. A worker hands pictures to `WallScreen`; the output pass draws them last, one
+  picture pixel per projector pixel, faded. They never reach the program picture, so preview and recordings do not show them.
+  Other output windows are black meanwhile. BLACKOUT stops a scan.
+- **Finding things** (`stage/rig/find.py`): the scan is cut where the projector place jumps between neighbouring photo pixels; a
+  piece is flat when one perspective explains it, is split into faces when a few do, and otherwise gets the coarsest grid that
+  leaves 0.6 px. A proposal is an ordinary surface plus its outline in the photo.
+- **The lens** (`stage/rig/lens.py`): one bend, found where a flat wall gives one perspective, or on an uneven wall where every
+  projector pixel lies on its epipolar line. Without a clear answer nothing is corrected and the page says so.
+- **Memory** (`stage/mapping/measured.py`): `"auto": {"scan", "found"}` on a surface. A copy, and a surface put back to the full
+  frame, lose it. A new scan matches by overlap with `found` (at least 0.4).
+- **Drift** (`stage/rig/drift.py`): dark, white-dotted and black pictures; the old scan tells which projector pixel used to light
+  each dot's spot; one perspective puts every surface back. The room's own details tell a moved webcam from a moved projector.

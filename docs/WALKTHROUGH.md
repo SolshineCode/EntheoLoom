@@ -716,8 +716,13 @@ the whole curve with it. **Smooth** bends evenly through the points, **Straight*
 If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
 **Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
 
-**Measured by a webcam.** For an uneven wall, `entheoloom rig` can work out the grid with a webcam instead. So far that is a
-set of commands, tried in a simulated room only: see [Measuring a wall with a webcam](RIG.md).
+**Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
+about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
+
+![Choosing among the things a scan found](img/walkthrough_automap.jpg)
+
+Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
+what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
 
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each

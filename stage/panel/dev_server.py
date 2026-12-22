@@ -77,7 +77,7 @@ ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "g
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
                "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal"} | OUTPUT_CMDS
+               "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -217,6 +217,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.mapping.attach_output(None, (1280, 800))
         self.mapping.objcal.points_of = self.model_points       # as the engine: the calibration reads a model's points
         self.objscan = None                                     # a test sets {size, photo}: GET /api/objscan (a stripe scan to take points from)
+        # automatic mapping: the engine's own job over a simulated room (no projector, no webcam); a test may set `wall_scene`
+        from stage.mapping.automap import AutoMap
+        self.wall_scene, self.wall_kw, self.wall_busy = "objects", {}, ""
+        self.automap = AutoMap(self.mapping, Path(self._map_dir.name) / "wall_scan", devices=self.wall_devices, names=lambda: ["Simulated webcam"], busy=lambda: self.wall_busy)
         self.mapping.publish(force=True)
         # output windows and OSC: the engine's own pure parts over a settings dict of the mock's (no window opens here, so
         # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
@@ -279,6 +283,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         return dict(id=rec["id"], name=rec["slug"].replace("-", " ").title(), beats=rec["beats"], frames=rec["frames"], fps=24.0)
 
     # ---- any thread
+    def wall_devices(self, wall, size, stopped, camera):
+        from stage.rig import sim
+        self.room = sim.Room(self.wall_scene, projector=size, camera=(960, 540), **self.wall_kw)
+        return self.room.display, self.room.camera, self.room.clock
+
     def model_points(self, model):
         """GET /api/model_points for a model the mock lists (stage.meshes.model_points' shape): every model here is a box
         with its 8 corners and 6 face centres as landmarks and a few points on each face. None for any other id."""
@@ -492,6 +501,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.black_stored = None                      # a master lit by anything but the restore forgets the stored level
         self.rec_tick(now)
         self.mapping.tick(now)
+        self.mapping.dark = self.black_stored is not None
+        self.automap.tick(now)
+        self.mapping.wall.frame(0, (1280, 800), self.mapping.dark)      # as the output window would, so a preview gets on
         if batch or now - self._pub_t >= 0.033:           # 30 packets a second is plenty (the panel polls at 15) and keeps the mock light
             self._pub_t = now
             self.publish_live()
@@ -668,6 +680,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.senses = new_senses
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "automap":                         # as stage/engine.py: the job itself, in a simulated room
+            self.automap.command(c)
         elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
             self.mapping.object_command(c)
         elif name == "slot_from_source":
@@ -964,7 +978,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps(self.outputs.packet())),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
         self.live.update(self.lm_live())
@@ -1430,6 +1444,13 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/automap":
+                rev, text = m.automap.api()
+                return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/automap/photo.jpg":
+                if m.automap.photo() is None:
+                    raise Reply(404, "no scan yet")
+                return self.send(200, "image/jpeg", m.automap.photo())
             if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
                 if path == "/api/objscan":
                     return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))
