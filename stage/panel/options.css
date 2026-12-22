@@ -235,3 +235,24 @@ details.nfold[open] { display: flex; flex-direction: column; gap: 6px; padding-b
 .theme-title { flex: 1 1 180px; min-width: 120px; }
 .theme-items { flex: 2 1 220px; min-width: 120px; }
 .theme-pick { flex: 1 1 150px; min-width: 110px; max-width: 240px; }
+
+/* the Setup sheet's Lights card (setup_lights.js) */
+.lt-master { flex: 1 1 220px; min-width: 180px; }
+.lt-dark[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #1a0505; }
+.lt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.lt-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 6px; border: 1px solid var(--line2); border-radius: 6px; background: #08090b; color: var(--text); min-width: 0; }
+.lt-tile.wide { grid-column: 1 / -1; }
+.lt-tile.sel { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.lt-tile b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.lt-where, .lt-dmx { font: 11px var(--mono); color: var(--dim); overflow-wrap: anywhere; text-align: center; }
+.lt-lamp { width: 46px; height: 46px; margin: 8px; border-radius: 50%; background: var(--lamp, #000); border: 1px solid var(--line2); box-shadow: 0 0 22px 6px var(--lamp, transparent); }
+.lt-pixels { width: 100%; max-height: 180px; min-height: 18px; object-fit: contain; image-rendering: pixelated; border: 1px solid var(--line); background: #000; }
+.lt-tile canvas[height="1"] { height: 18px; object-fit: fill; }
+.lt-edit { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.lt-edit:empty { display: none; }
+.lt-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.setup-card .fld.inline .txt.lt-channels { width: min(560px, 60vw); }
+.lt-colour { width: 56px; height: 36px; padding: 2px; border: 1px solid var(--line2); border-radius: 4px; background: var(--raised); }
+.lt-input summary { cursor: pointer; min-height: 32px; }
+.lt-input[open] { display: flex; flex-direction: column; gap: 8px; }
+.lt-maps { display: flex; flex-direction: column; gap: 6px; }

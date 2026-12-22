@@ -11,6 +11,7 @@
     senses         {voice, lyrics, room, pose}   which optional senses run (stage.senses; lyrics and pose are off
                                               unless switched on)
     osc            {in_enabled, in_host, in_port, out_enabled, out_host, out_port, out_rate}   (stage.osc)
+    lights         the lighting output, its patch and input (stage.lights); null = off, nothing patched
     session_log    true | false | null        the session log (stage.obs); null = on. Only the human's switch sets it
     session_thumbs true | false | null        small pictures of the output in the session log; null = off
     output_check   true | false | null        the background frozen / black output warning (stage.quality); null = on
@@ -123,6 +124,15 @@ def _osc(v):
     return clean_settings(v)
 
 
+def _lights(v):
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError("lights must be an object")
+    from .lights.patch import clean_setting
+    return clean_setting(v)
+
+
 def _senses(v):
     if v is None:
         return None
@@ -148,7 +158,7 @@ def _switch(name):
 
 
 CLEAN = dict(session_log=_switch("session_log"), session_thumbs=_switch("session_thumbs"), output_check=_switch("output_check"), senses=_senses, audio_input=_audio, sidechain_input=_audio, fallback_clip=_clip, window=_window, monitor=_monitor, launch_unit=_unit, flash_limit=_flag, flash_limit_auto=_switch("flash_limit_auto"), tempo_match=_tempo_match, reactivity=_reactivity,
-             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean)
+             outputs=_outputs, program_size=_program_size, osc=_osc, lean=_lean, lights=_lights)
 
 
 class Settings:

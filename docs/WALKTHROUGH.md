@@ -1210,3 +1210,53 @@ Not expected to work outside Windows:
 
 Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
 if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.
+
+## 29. Stage lights (Art-Net and sACN)
+
+Stage can drive DMX lights, LED strips and LED panels over the network, so the room takes on the colours of the picture.
+It is off until you switch it on. It has not been tried on real lights yet (see the known limits in the README), so test
+your own before a show.
+
+Open **Setup** and find the **Lights** card.
+
+1. **Try it with nothing connected.** Choose a fixture type, how many, and press **Add**. The lamps below show what each
+   light would do, live, with its channel values. Nothing is sent.
+2. **Set the addresses.** Tap a lamp to change it. **Universe** and **Channel** must match what is set on the light. Stage
+   puts new fixtures at the next free channels and refuses two that would share a channel.
+3. **Say where they are.** Under **Protocol** choose Art-Net or sACN, whichever your light or DMX interface understands,
+   and type its **Address** (it is in its menu or its manual). If your computer has more than one network, choose the one
+   the lights are on.
+4. **Switch on "Send to the lights".**
+
+**What a light follows.** *The picture: average* is the calm choice. *The picture: strongest colour* is more vivid.
+**Area** is the part of the picture it looks at: several pars added together share the picture from left to right. An LED
+strip lies on a line in the picture, a matrix on an area. *One colour* ignores the picture.
+
+**Brightness moves with** adds the music: the bass, the kick, the loudness, a slow wave, one of the dials. It starts at half
+strength; **How much** sets it.
+
+**Smoothing** is how long a colour change takes: 0.6 seconds for lamps and 0.25 for strips when you add them. Raise it if
+the lights feel nervous. **Boost** helps when the picture is dark.
+
+**Your own fixture.** Choose *My own channels* and write its channels in order, for example
+`dimmer16, red, green, blue, white, strobe, fixed:255`. `16` is a coarse and fine pair. `fixed:255` is a value that never
+changes, for example a mode channel. It goes to 0 in a blackout, because it could be a light; write `fixed:255:keep` if it
+must stay.
+
+**Safety.**
+
+- **BLACKOUT** darkens the picture and the lights at once. **BLACKOUT LIGHTS** darkens only the lights. **Master** dims
+  both, **Lights master** only the lights. **FREEZE** holds both.
+- A strobe channel stays at 0 until you give it a value.
+- The flash limiter is off unless you switch it on. While it is on, it also holds back lights that flash faster than three
+  times a second, and strobe channels stay at 0.
+- Switching the lights off, and closing Stage, sends a blackout first. If Stage or the computer is cut off, it cannot, and
+  most lights keep their last colour.
+- *Everyone (broadcast)* and *Everyone (multicast)* reach every device on that network. Use them only if you must.
+- `--lights off` starts Stage with nothing sent, whatever was saved.
+
+**A lighting desk can drive Stage.** Open *A lighting desk drives Stage* at the bottom of the card, choose the network it
+is on, its universe, and what each channel moves: the master, a layer's fader, a dial, GO, blackout and so on. A channel
+does nothing until it moves, so connecting a desk with its faders down does not darken the show.
+
+The patch is saved with this computer's settings, not with a show: it belongs to the room.
