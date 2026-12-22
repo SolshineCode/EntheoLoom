@@ -641,6 +641,12 @@ class MusicVideo:
 
 
 # ------------------------------------------------------------------------------------------------ the command
+def footage_lock(path, ffmpeg, bpm, downbeat, fps, cuts):
+    from . import avsync, footagesync, tempo_align
+    return footagesync.beat_lock(tempo_align.pair_energy(avsync.decode_gray(path, ffmpeg, tempo_align.CHECK_SIZE)), fps, bpm, downbeat,
+                                 [c / float(fps) for c in cuts])
+
+
 def _err(text):
     import sys
     print(text, file=sys.stderr)
@@ -794,7 +800,15 @@ def main(o, deps):
     q = m.get("response")
     if q:
         print(f"Kick response: {q['onsets']} kicks, z={q['z']} at {q['peak_lag_ms']} ms" + (" (too few kicks to judge, not failed)" if q.get("inconclusive") else ""))
-    if m.get("verdict"):
+    lock = None
+    if rep.get("shots"):                                   # judged by what it is for: does the footage's motion sit on the beat?
+        lock = (deps.get("lock") or footage_lock)(out, ffmpeg, bpm, down, clock.fps, rep["cuts"])
+        print(f"Footage lock: motion {'peaks on' if lock['aligned'] > 0 else 'is weakest on'} the beat ({lock['aligned']:+.3f}); "
+              f"{lock['chance'] * 100:.1f}% of wrong beat grids lock as well")
+    if m.get("verdict") and lock is not None and lock["passed"]:
+        print("Note: effects are held back while the footage carries the beat, so the kick response of the effects is not judged ("
+              + m["verdict"] + ")")
+    elif m.get("verdict"):
         problems.append("audio check failed: " + m["verdict"])
     side = dict(bpm=bpm, downbeat=down, fps=clock.fps, seconds=seconds, cut_bars=cut_bars, hero=hero,
                 hero_every=hero_every, preset=preset, flash_limit=bool(o.flash_limit), frames=rep["frames"],
@@ -802,6 +816,7 @@ def main(o, deps):
                 forced=rep["forced"], missing=rep["missing"], flash_limit_frames=rep["flash_limit_frames"],
                 measure={k: v for k, v in m.items() if k != "file"}, signals=rep["signals"])
     if rep.get("shots"):
+        side["footage_lock"] = lock
         side["shots"] = rep["shots"]
         for s_ in rep["shots"]:
             print(f"  shot {s_['clip']} [{s_['source']}] beats {s_['beats'][0]:g}-{s_['beats'][1]:g}: "

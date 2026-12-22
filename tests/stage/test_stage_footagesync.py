@@ -287,3 +287,31 @@ def test_a_lively_clip_suits_the_loud_passage_and_a_calm_one_the_quiet():
     s = fs.FootageSync(c.get, 120.0, weights(64), levels=np.r_[np.zeros(32), np.ones(32)])
     assert s.prefer(["lively", "calm"], 0, 16)[0] == "calm" and s.prefer(["lively", "calm"], 40, 56)[0] == "lively"
     assert fs.beat_levels(np.ones(8000 * 8) * 0.1, 8000, 120.0, 0.0).tolist() == [0.5] * 16
+
+
+def test_beat_lock_tells_motion_on_the_beat_from_motion_between_and_from_noise():
+    fps, bpm, down = 60, 120.0, 0.25
+    t = (np.arange(1800) + 0.5) / fps
+    pulse = lambda late: 5.0 + 5.0 * np.exp(-((t - down - late) % 0.5) / 0.1)      # noqa: E731
+    noise = np.random.default_rng(3).normal(0, 0.5, len(t))
+    assert fs.beat_lock(pulse(0.0) + noise, fps, bpm, down, cuts=[10.0])["passed"]
+    assert not fs.beat_lock(pulse(0.25) + noise, fps, bpm, down)["passed"]
+    assert not fs.beat_lock(np.abs(5.0 + noise), fps, bpm, down)["passed"]
+    assert not fs.beat_lock(pulse(0.0)[:60], fps, bpm, down)["passed"]
+
+
+def test_a_required_clip_kept_for_later_is_not_offered_or_forced_early():
+    from stage import demo_pilot as dp
+    menus = []
+
+    def ask(prompt, strict=False, choices=None):
+        menus.append(choices)
+        return dict(answer=choices[0], constrained=True)
+    p = dp.Pilot(["big"], ["a", "b", "c"], ask, lambda cmds: True, layers=1, log=lambda s: None, ids=dict(a=1, b=2, c=3, big=4),
+                 prefer=lambda cs: [c for c in cs if c != "big"] or cs, force_after=1)
+    p.scene[0] = "a"
+    p.misses = 5
+    p.tick(1, 6)
+    assert menus and not any("big" in c for c in menus[0]) and p.played == []
+    p.tick(2, 1)                                                     # the last chance: it is shown
+    assert p.played == ["big"]

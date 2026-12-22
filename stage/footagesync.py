@@ -195,6 +195,35 @@ def beat_levels(samples, sr, bpm, downbeat):
     return np.argsort(np.argsort(db)) / max(n - 1, 1)
 
 
+def beat_lock(energy, fps, bpm, downbeat, cuts=(), grids=400, seed=0):
+    """Does a finished picture's motion peak on the beat? `energy`: the change of each consecutive frame pair (stage.tempo_align.pair_energy),
+    `cuts`: seconds, left out. The locally normalised motion is read against the beat grid and against `grids` wrong ones (other tempos
+    and phases). {aligned: over 0 = more motion on the beat than between, chance: the share of wrong grids that lock as well,
+    passed}."""
+    e = np.asarray(energy, np.float64).copy()
+    if len(e) < 4 * fps:
+        return dict(aligned=0.0, chance=1.0, passed=False)
+    for c in cuts:
+        i = int(round(c * fps))
+        e[max(0, i - 3):i + 3] = np.nan
+    le = np.log(e + 0.05)
+    w = max(4, int(round(0.5 * fps)))
+    known = np.isfinite(le)
+    if not known.any():
+        return dict(aligned=0.0, chance=1.0, passed=False)
+    cs, cn = np.cumsum(np.r_[0.0, np.where(known, le, 0.0)]), np.cumsum(np.r_[0, known])
+    a, z = np.maximum(np.arange(len(le)) - w, 0), np.minimum(np.arange(len(le)) + w + 1, len(le))
+    r = np.where(known, le - (cs[z] - cs[a]) / np.maximum(cn[z] - cn[a], 1), 0.0)
+    t, per = (np.arange(len(r)) + 0.5) / fps, 60.0 / float(bpm)
+
+    def at(p, d):
+        return complex((r * np.exp(2j * np.pi * (t - d) / p)).mean())
+    v, g = at(per, downbeat), np.random.default_rng(seed)
+    wrong = [abs(at(per * (g.uniform(0.8, 0.97) if g.random() < 0.5 else g.uniform(1.03, 1.25)), g.uniform(0, per))) for _ in range(grids)]
+    ch = float(np.mean(np.array(wrong) >= abs(v)))
+    return dict(aligned=round(v.real, 4), chance=round(ch, 4), passed=bool(v.real > 0 and ch <= 0.05))
+
+
 # ---------------------------------------------------------------------------------------------- one shot
 class Shot:
     """Beats b0..b1 of one clip: `position(beat)` is where in the clip (0..1) the picture is. `hits`: [(beat, moment)] planned."""
