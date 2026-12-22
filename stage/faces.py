@@ -152,11 +152,12 @@ def read(mesh, extras=None):
     return dict(ids=ids.astype(np.int32), uv=uv.astype(np.float32), faces=out)
 
 
-def edges(mesh, most=MAX_EDGES):
-    """The lines where the surface turns sharply or ends, [[[x, y, z], [x, y, z]], ...]: straight runs joined, longest first."""
+def edges(mesh, most=MAX_EDGES, sides=False):
+    """The lines where the surface turns sharply or ends, [[[x, y, z], [x, y, z]], ...]: straight runs joined, longest first. With
+    `sides` also, for each line, the normals of the one or two faces it borders (which say from where it can be seen)."""
     pos = np.asarray(mesh.positions, float).reshape(-1, 3)
     if len(pos) // 3 > MAX_TRIANGLES:
-        return []
+        return ([], []) if sides else []
     tri = _weld(pos)
     n, area = _normals(pos.reshape(-1, 3, 3))
     tri, n = tri[area > 0], n[area > 0]
@@ -171,12 +172,14 @@ def edges(mesh, most=MAX_EDGES):
     sharp = (n[owner[two]] * n[owner[two + 1]]).sum(1) < math.cos(math.radians(CREASE))
     segs = np.concatenate([s[first[keep]], s[two[sharp]]])
     if len(segs) > 20000:
-        return []
-    return _join(segs.tolist(), where, most)
+        return ([], []) if sides else []
+    by = [[n[owner[a]]] for a in first[keep]] + [[n[owner[a]], n[owner[a + 1]]] for a in two[sharp]]
+    lines = _join(segs.tolist(), where, most, by)
+    return ([q for q, _ in lines], [s for _, s in lines]) if sides else [q for q, _ in lines]
 
 
-def _join(segs, where, most):
-    """Runs of segments that go straight on, as one line each."""
+def _join(segs, where, most, by):
+    """Runs of segments that go straight on, as one line each, with the normals `by` of its first piece."""
     at = {}
     for k, (a, b) in enumerate(segs):
         at.setdefault(a, []).append(k)
@@ -207,15 +210,15 @@ def _join(segs, where, most):
                 used[j] = True
                 ends[side] = w
                 j, w = on(w, way, j)
-        out.append((float(np.linalg.norm(where[ends[0]] - where[ends[1]])), ends))
+        out.append((float(np.linalg.norm(where[ends[0]] - where[ends[1]])), ends, by[k]))
     out.sort(key=lambda e: -e[0])
     lines, seen = [], set()
-    for ln, e in out:                                           # a long face against several short ones gives a line twice
+    for ln, e, nn in out:                                           # a long face against several short ones gives a line twice
         line = [np.round(where[v], 5).tolist() for v in e]
         key = frozenset(tuple(q) for q in line)
         if ln > 1e-4 and key not in seen:
             seen.add(key)
-            lines.append(line)
+            lines.append((line, [np.round(v, 3).tolist() for v in nn]))
     return lines[:most]
 
 

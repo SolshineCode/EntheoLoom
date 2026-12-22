@@ -107,6 +107,7 @@ void main(){
 # other point, a hollow dot where the current fit puts each landmark not used yet. Nothing of it is brighter than
 # CROSS_PEAK (190 / 255, the root program's limit for patterns held on a wall). Its lines are one window pixel wide
 # and soft-edged, so a nudge of a tenth of a pixel shows.
+LINE_MAX = 104                                  # lines it draws (stage.mapping.objects: LINES_MAX and MAX_EDGES)
 CROSS_MAX = 32                                  # points, and ghosts, the aid draws
 CROSS_PEAK = 190.0 / 255.0
 CROSS_DIM = 0.85
@@ -118,6 +119,8 @@ uniform float crossA;
 uniform int cross_n, cross_sel, ghost_n;
 uniform vec2 cross_pts[CROSS_MAX];            // window pixels, y up
 uniform vec2 ghost_pts[CROSS_MAX];
+uniform int line_n, line_own;                 // lines to draw: the first line_own are the model's, the others were laid by hand
+uniform vec4 line_pts[LINE_MAX];
 out vec4 f;
 const int DIGITS[10] = int[10](DIGIT_BITS);   // 3 x 5 cells a digit, by rows from the top
 void over(inout vec3 C, inout float A, vec3 c, float a){ C = c * a + C * (1.0 - a); A = a + A * (1.0 - a); }
@@ -156,6 +159,12 @@ void main(){
   }
   if (crossA > 0.0) {
     over(C, A, vec3(0.0), CROSS_DIM * crossA);
+    for (int i = 0; i < line_n; i++) {          // one pixel wide and soft, so a tenth of a pixel shows
+      vec2 a = line_pts[i].xy, e = line_pts[i].zw - a;
+      float t = clamp(dot(p - a, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+      float m = clamp(1.25 - distance(p, a + t * e), 0.0, 1.0);
+      over(C, A, (i < line_own ? vec3(0.45, 0.80, 1.0) : vec3(0.35, 1.0, 0.6)) * CROSS_PEAK, m * crossA);
+    }
     for (int i = 0; i < ghost_n; i++) {
       float d = length(p - ghost_pts[i]);
       over(C, A, vec3(0.45, 0.80, 1.0) * CROSS_PEAK, clamp(1.5 - abs(d - 5.0), 0.0, 1.0) * crossA);
@@ -178,7 +187,7 @@ void main(){
   }
   f = vec4(C, A);                            // over() keeps C premultiplied already
 }
-""".replace("CROSS_MAX", str(CROSS_MAX)).replace("CROSS_PEAK", repr(round(CROSS_PEAK, 6))).replace(
+""".replace("CROSS_MAX", str(CROSS_MAX)).replace("LINE_MAX", str(LINE_MAX)).replace("CROSS_PEAK", repr(round(CROSS_PEAK, 6))).replace(
     "CROSS_DIM", repr(CROSS_DIM)).replace("DIGIT_BITS", "31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695")
 
 
@@ -461,6 +470,13 @@ class OutputView:
         p["ghost_n"].value = min(len(aid["ghosts"]), CROSS_MAX)
         p["cross_pts"].write(pack(aid["points"]))
         p["ghost_pts"].write(pack(aid["ghosts"]))
+        own, laid = aid.get("lines") or [], aid.get("placed") or []
+        rows = own[:LINE_MAX - len(laid)] + laid
+        a = np.zeros((LINE_MAX, 4), "f4")
+        for i, (x1, y1, x2, y2) in enumerate(rows):
+            a[i] = (x1 * kx, fh - y1 * ky, x2 * kx, fh - y2 * ky)
+        p["line_n"].value, p["line_own"].value = len(rows), len(rows) - len(laid)
+        p["line_pts"].write(a.tobytes())
 
 
 class _Waiting(Exception):

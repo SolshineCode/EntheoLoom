@@ -168,7 +168,8 @@ class Output:
         d = self.set.to_dict()
         return dict(name=self.name, display=self.display, size=d["output"], sel=d["sel"], surfaces=d["surfaces"],
                     blend=copy.deepcopy(self.blend), objects=copy.deepcopy(self.set.extra.get("objects", {})),
-                    lens=copy.deepcopy(self.set.extra.get("lens")))
+                    lens=copy.deepcopy(self.set.extra.get("lens")),
+                    **(dict(wraps=copy.deepcopy(self.set.extra["wraps"])) if self.set.extra.get("wraps") else {}))
 
     @classmethod
     def from_dict(cls, raw):

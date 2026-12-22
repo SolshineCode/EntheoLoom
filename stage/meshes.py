@@ -878,7 +878,8 @@ def _about(mesh, extras):
     """What the Mapping view also wants to know of a model: its faces, the lines between them, and (for a shape) its radius in
     millimetres and its measurements."""
     from . import faces as _faces
-    out = dict(faces=_faces.read(mesh, extras)["faces"], edges=_faces.edges(mesh))
+    lines, sides = _faces.edges(mesh, sides=True)
+    out = dict(faces=_faces.read(mesh, extras)["faces"], edges=lines, edge_sides=sides)
     mm = extras.get("stage_radius_mm")
     if isinstance(mm, (int, float)) and not isinstance(mm, bool) and math.isfinite(mm) and mm > 0:
         out["radius_mm"] = float(mm)

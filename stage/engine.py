@@ -1022,6 +1022,7 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
+            self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             ticked = True
@@ -1349,6 +1350,31 @@ class Engine(TimelineMixin, LooksMixin):
         self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
+        cal = self.mapping.objcal
+        cal.models_dir, cal.scan_of, cal.busy = self.models_dir, self._last_scan, self._performing
+        cal.mesh_of = lambda model: _load_model(self.models_dir, model)
+
+    def _last_scan(self):
+        """Worker: the newest wall scan there is (the Mapping view's own, or one of tools/room_scan.py) and its webcam's lens."""
+        from .mapping import objscan
+        found = []
+        for d in (self.automap.folder / "scan", self.state_dir / "objscan"):
+            try:
+                found.append(((d / "decode.npz").stat().st_mtime_ns, d))
+            except OSError:
+                pass
+        if not found:
+            raise ValueError("there is no wall scan yet: make one with Automatic... above the picture, with the object in its place")
+        d = max(found)[1]
+        got = objscan.load(d)
+        lens = None
+        try:
+            from .rig.lens import Lens
+            raw = json.loads((d / "lens.json").read_text("utf-8"))
+            lens = Lens(float(raw["bend"]), (int(raw["size"][0]), int(raw["size"][1])))
+        except (OSError, ValueError, KeyError, TypeError, IndexError, ImportError):
+            pass
+        return dict(px=got.px, py=got.py, ok=got.ok, size=tuple(int(v) for v in got.size)), lens
 
     def _points_peek(self, model):
         """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and
@@ -3080,6 +3106,15 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+
+
+def _load_model(models_dir, model):
+    """Worker: a model's triangles as they are drawn (n x 3, radius 1)."""
+    from . import meshes
+    path = meshes.path_of(models_dir, model)
+    if path is None or not path.is_file():
+        raise ValueError("the model's file is gone")
+    return meshes.load_glb(path).positions
 
 
 def _scan_home(state_dir):

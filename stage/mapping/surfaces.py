@@ -749,11 +749,12 @@ class SurfaceSet:
         if len(snap) > 2:
             self.extra = snap[2]
 
-    def edit_extra(self, extra):
-        """Replace `extra` as ONE undo step of this output (undo and redo then carry it with the surfaces)."""
-        self._push(None)
+    def edit_extra(self, extra, gesture=None):
+        """Replace `extra` as ONE undo step of this output (undo and redo then carry it with the surfaces). Edits that share a
+        `gesture` are one step together."""
+        self._push(gesture)
         self.extra = extra
-        self._gesture = None
+        self._gesture = gesture
         self._changed()
 
     def _push(self, gesture):
