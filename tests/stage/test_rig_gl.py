@@ -44,7 +44,8 @@ def test_the_window_fades_measures_itself_and_notices_its_display_leaving(window
     got = np.frombuffer(window.ctx.screen.read(components=1, alignment=1), np.uint8).reshape(400, 640)[::-1]
     assert np.abs(got.astype(int) - img).max() <= 1, "every projector pixel shows its own value, the right way up"
     m = window.measure(0.6)
-    assert m["fps"] > 5 and 0 <= m["late"] <= 1
+    # how fast is the machine's business (a loaded one gave 4 a second); that it is measured, and adds up, is the code's
+    assert m["fps"] > 0 and m["worst_ms"] >= 0.99 * 1000 / m["fps"] and 0 <= m["late"] <= 1, m
     assert StagePicture(window.ctx).draw(fit.store_of(SE.read_json(_warp()), (640, 400)), np.full((720, 1280), 255, np.uint8), (640, 400)).shape == (400, 640, 3)
     window.there.clear()
     with pytest.raises(Stop, match="display is gone"):
