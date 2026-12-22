@@ -158,11 +158,11 @@ def refine(t, env, base, sr_unused, bpm, downbeat, end_s):
     ev = np.maximum(ev, np.where(keep > 0.0, np.maximum(PRESENT, keep), 0.0))
     present, half = decide(ev)
     share = float(present.mean()) if len(present) else 0.0
-    k_t = shift + per * np.arange(len(present))[present]
     ctx = np.array([np.median(ev0[max(0, i - CTX_BEATS):i + CTX_BEATS + 1]) for i in range(len(ev0))]) if len(ev0) else ev0
     f = np.clip(ctx / CTX_FULL, 0.0, 1.0)                        # is a kick drum playing around here at all? (a drumless intro: no)
     new = present & (keep <= 0.0) & (f < CTX_MIN)                # a kick this module would ADD where none plays around it: not added
     present = present & ~new
+    k_t = shift + per * np.arange(len(present))[present]
     own = np.where(ev0 >= PRESENT, 0.35 + 0.65 * np.minimum(ev0, 1.2) / 1.2, 0.0)[present]   # strength from the audio's own evidence
     added = keep[present] <= 0.0
     k_s = np.where(added, np.maximum(own, 0.35) * f[present], np.maximum(own, keep[present]))   # an added kick is as strong as the
