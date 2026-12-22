@@ -11,6 +11,8 @@ Three ways lead to a curved surface: bending it by hand, starting from a shape, 
 Status words below: **built** (in the code, tested), **planned** (not in the code yet). Nothing here has been checked on
 a real projector yet, only in simulation.
 
+![The four starting shapes, on a clip and on the test grid](img/curved_shapes.jpg)
+
 ## One model
 
 A surface has four corners on the projector. A curved surface also has a `warp`:
