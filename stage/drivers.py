@@ -34,7 +34,7 @@ VOICE_SOURCES = ("voice",)
 ROOM_SOURCES = ("room.motion", "room.crowd", "room.x", "room.y", "room.sway", "room.hands")
 # rx.*: stage.reactivity (multi-band, section-aware reactions; all 0 with reactivity 0)
 RX_SOURCES = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat",
-              "rx.roll", "rx.accent", "rx.flash", "rx.drop", "rx.build", "rx.gain")
+              "rx.roll", "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
 AUDIO_SOURCES = SOUND_SOURCES + VOICE_SOURCES + ROOM_SOURCES + RX_SOURCES
 TRIGGER_SOURCES = ("kick", "snare", "hat", "onset", "beat", "bar", "voice_start")
 LFO_SHAPES = ("sine", "triangle", "saw", "ramp", "square", "random", "noise")

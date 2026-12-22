@@ -32,6 +32,10 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
   loop      --loop-audio-beats N repeats the file's first N beats (at the grid's tempo) up to --seconds; at each seam
             the previous copy's own continuation fades out under the next copy's head over LOOP_XFADE (5 ms, equal
             power), so the timing stays exact and nothing clicks. Without it a short file is padded with silence.
+  lookahead the rich preset's hits (kick, snare, hat) come from a whole-file schedule (stage/lookahead.py: exact onset times,
+            strength against the local passage, off-grid kicks weighted down) instead of the live analyser's causal counters,
+            so an effect lands on the frame that holds the hit and never trails it. --lookahead off hears the song the way a
+            live show would.
   reactive  --reactive rich (the default with --audio; stage/reactivity.py describes it, --reactivity 0..2 scales it) is a
             multi-band, section-aware chain. --reactive mv, the earlier preset, adds a composition effect chain driven by Stage's own drivers:
             kick -> zoom pulse (2^0.12, about 9 %) and brightness (+12 %), decaying over a quarter beat; the hat -> a
@@ -73,7 +77,7 @@ BEATS_PER_BAR = 4
 ONSET_WEIGHTS = {"kick": 1.0, "snare": 0.6, "hat": 0.3}
 KEEP = ("level", "low", "mid", "high", "flux", "kick", "snare", "hat", "kick_n", "snare_n", "hat_n", "onset_n", "silence")
 RX_KEEP = ("rx.kick", "rx.snare", "rx.hat", "rx.bass", "rx.mid", "rx.centroid", "rx.energy", "rx.density", "rx.beat", "rx.roll",
-           "rx.accent", "rx.flash", "rx.drop", "rx.build", "rx.gain")
+           "rx.accent", "rx.phrase", "rx.flash", "rx.drop", "rx.build", "rx.gain")
 
 
 # ------------------------------------------------------------------------------------------------ the soundtrack
@@ -311,7 +315,7 @@ class MusicVideo:
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
     def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False,
-                 tempo_match="off", reactivity=None):
+                 tempo_match="off", reactivity=None, lookahead="auto"):
         from .engine import Engine
         self.clock, self.grid, self.sr = clock, grid, int(sr)
         lead = grid.period * grid.beats_per_bar
@@ -333,8 +337,39 @@ class MusicVideo:
         from . import reactivity as _rx
         self.engine.reactivity = _rx.parse_level(reactivity)
         self.engine.reactor.set_level(self.engine.reactivity)
+        self.lookahead = None
+        if lookahead != "off":                              # the render sees the whole song: hits are placed on their frame
+            from . import lookahead as _la
+            self.lookahead = _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat)
+            self.engine.reactor.set_schedule(self.lookahead)
+            self.engine.reactor.set_loudness(*_la.loudness(self.samples, self.sr, grid.downbeat))
         self.library = library
+        self._library_root = Path(library_root)
+        self._clip_folders = {}
         self._post = engine_post(self.engine)
+
+    def _content_for(self, drawn):
+        """Tell the reactor what the clips now on screen can take (stage.clipcontent); the most restrained of them rules."""
+        if self.library is None:
+            return
+        from . import clipcontent
+        chroma = roll = 1.0
+        for cid in drawn:
+            folder = self._clip_folders.get(cid)
+            if folder is None:
+                folder = self._clip_folders[cid] = self._folder_of(cid)
+            r = clipcontent.restraint(folder) if folder is not None else dict(chroma=1.0, roll=1.0)
+            chroma, roll = min(chroma, r["chroma"]), min(roll, r["roll"])
+        self.engine.reactor.set_content(chroma, roll)
+
+    def _folder_of(self, cid):
+        try:
+            for slug, cid2 in library_ids(self.library).items():
+                if cid2 == cid:
+                    return self._library_root / "clips" / slug
+        except Exception:
+            pass
+        return None
 
     def close(self):
         try:
@@ -494,6 +529,8 @@ class MusicVideo:
                               if float(layer.get("opacity", 1.0)) > 1e-6)
                 if prev is not None and drawn != prev:
                     state["cuts"].append(written)
+                if drawn != prev:                          # a new picture on screen: hold back what it cannot take
+                    self._content_for(drawn)
                 prev = drawn
                 sink.write(pic)
                 written += 1
@@ -605,7 +642,8 @@ def main(o, deps):
         library = Library(library_root)
         library.rescan()
         mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit,
-                        tempo_match=o.tempo_match, reactivity=getattr(o, "reactivity", None))
+                        tempo_match=o.tempo_match, reactivity=getattr(o, "reactivity", None),
+                        lookahead=getattr(o, "lookahead", None) or "auto")
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)
