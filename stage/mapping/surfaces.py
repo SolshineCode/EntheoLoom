@@ -33,13 +33,16 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
    "content": "main" | "solid" | "glow" | "black",
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
-   "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px}
+   "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
+   "warp": {...}}                       only on a surface that was given a grid (curved surfaces): stage.mapping.warp
 
   source "span": every surface in span mode is a window onto ONE picture laid over the bounding box of all of them,
   so the image runs continuously from face to face as if they were one canvas.
 """
 import copy
 import math
+
+from . import warp as _warp
 
 VERSION = 1
 DEFAULT_OUTPUT = (1280, 800)
@@ -405,7 +408,7 @@ _FIELDS = {
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
-            "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace")
+            "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
 STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend")
 OPS = EDIT_OPS + STORE_OPS
@@ -506,6 +509,8 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
         out["i"], out["deg"] = _int(c.get("i"), 0, 3, "i"), _num(c.get("deg"), 1.0, 179.0, "deg")
     elif op == "edge":
         out["i"], out["len"] = _int(c.get("i"), 0, 3, "i"), _num(c.get("len"), 4.0, BIG, "len")
+    elif op in _warp.OPS:
+        _warp.validate(op, c, out, BIG)
     elif op == "rotate":
         out["deg"] = _num(c.get("deg"), -360.0, 360.0, "deg")
     return out
@@ -568,6 +573,15 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
         s["mask"] = []
     if s["shape"] == "poly" and not s["mask"]:
         s["mask"] = [list(p) for p in corners]
+    if raw.get("warp") is not None:                        # a grid that cannot be used leaves the plain quad
+        try:
+            s["warp"] = _warp.clean(raw["warp"])
+            if s["warp"]["on"] and _warp.points_px(s) is None:
+                raise ValueError("the grid reaches behind the surface's horizon")
+        except ValueError:
+            if strict:
+                raise
+            s.pop("warp", None)
     return s
 
 
@@ -610,6 +624,8 @@ class SurfaceSet:
                 s["id"] = max(seen, default=0) + 1
             seen.add(s["id"])
             surfs.append(s)
+            if "warp" not in s and item.get("warp") is not None:
+                dropped += 1
         surfs.sort(key=lambda s: s["order"])
         obj = cls(out, surfs, raw.get("sel"))
         obj.lossy = dropped > 0                            # the file holds more than we could use: keep a copy of it
@@ -674,6 +690,11 @@ class SurfaceSet:
     def pick(self, x, y):
         """Topmost enabled surface under a projector pixel -> (surface, (u, v) in the source frame) or None."""
         for s in reversed(self.enabled()):
+            if _warp.active(s):
+                st = _warp.pick(s, x, y)
+                if st is None or (s["shape"] == "poly" and not point_in_poly((x, y), s["mask"])):
+                    continue
+                return s, apply_h(self.source_matrix(s), apply_h(_warp.to_px_matrix(s), st))
             poly = self.polygon(s)
             if len(poly) >= 3 and point_in_poly((x, y), poly):
                 try:
@@ -684,7 +705,11 @@ class SurfaceSet:
 
     def describe_all(self):
         """Geometry readouts of every surface (describe() of its quad), for the panel."""
-        return {s["id"]: describe(s["corners"], self.output) for s in self.surfaces}
+        out = {s["id"]: describe(s["corners"], self.output) for s in self.surfaces}
+        for s in self.surfaces:
+            if _warp.active(s):                            # cells of the grid that fold over themselves
+                out[s["id"]].update(folded=_warp.folded(s["warp"]), crossing=_warp.outline_crosses(s["warp"]))
+        return out
 
     def state(self):
         """What the panel needs: the document plus runtime flags."""
@@ -817,6 +842,8 @@ class SurfaceSet:
         if op == "dup":
             if len(self.surfaces) >= MAX_SURFACES:
                 return False
+            if _warp.active(s) and sum(_warp.active(x) for x in self.surfaces) >= _warp.MAX_WARPED:
+                return False
             d = copy.deepcopy(s)
             d["id"] = max(x["id"] for x in self.surfaces) + 1
             d["name"] = (s["name"] + " copy")[:MAX_NAME]
@@ -824,7 +851,7 @@ class SurfaceSet:
             # one offset for every point (per-point clamping folded a copy near the overscan edge flat): 24 px down
             # right, turned back on an axis where that would pass the overscan, so the copy keeps its shape
             W, H = self.output
-            pts = d["corners"] + d["mask"]
+            pts = d["corners"] + d["mask"] + ((_warp.points_px(d) or []) if _warp.active(d) else [])
             offs = []
             for ax, size in ((0, W), (1, H)):
                 hi, lo = (1 + OVERSCAN) * size, -OVERSCAN * size
@@ -887,7 +914,7 @@ class SurfaceSet:
                 if any(self._clamp(p) != p for p in moved):
                     return False
                 s[key] = moved
-            return True
+            return not _warp.active(s) or _warp.inside_overscan(s, self._clamp)
         if op == "mask_add":
             if len(s["mask"]) < 3:
                 s["mask"] = [list(p) for p in s["corners"]]
@@ -918,10 +945,13 @@ class SurfaceSet:
             return self._put(s, turned, False)
         if op == "reset":
             s["corners"], s["mask"], s["shape"] = full_quad(self.output), [], "quad"
+            s.pop("warp", None)
             return True
+        if op in _warp.OPS:
+            return _warp.edit(self, s, op, c)
         return False
 
-    def _put(self, s, pts, mask):
+    def _put(self, s, pts, mask, check_warp=True):
         if mask:
             if not 3 <= len(pts) <= MAX_MASK or not is_simple(pts):
                 return False
@@ -930,6 +960,8 @@ class SurfaceSet:
             if len(pts) != 4 or not is_convex(pts):
                 return False
             s["corners"] = pts
+            if check_warp and _warp.active(s) and not _warp.inside_overscan(s, self._clamp):
+                return False                               # the grid goes with the corners: it must stay reachable too
         return True
 
     # ---- render data
@@ -944,9 +976,12 @@ class SurfaceSet:
         flip = [[1.0, 0.0, 0.0], [0.0, -1.0, 1.0], [0.0, 0.0, 1.0]]                      # v down -> v up
         items = []
         for s in self.enabled():
+            curved = _warp.active(s)
             poly = self.polygon(s)
             if len(poly) < 3:
-                continue
+                if not curved:
+                    continue
+                poly = [tuple(p) for p in s["corners"]]
             try:
                 M = matmul(flip, matmul(self.source_matrix(s), to_px))
                 L = matmul(flip, matmul(self.local_matrix(s), to_px))
@@ -956,7 +991,7 @@ class SurfaceSet:
             x0, y0, x1, y1 = bbox(gl)
             box = (max(0, int(math.floor(x0)) - 1), max(0, int(math.floor(y0)) - 1),
                    min(fb_w, int(math.ceil(x1)) + 1), min(fb_h, int(math.ceil(y1)) + 1))
-            if box[2] <= box[0] or box[3] <= box[1]:
+            if (box[2] <= box[0] or box[3] <= box[1]) and not curved:
                 continue                                     # wholly off the projector
             area = abs(signed_area(gl))
             glow = s["glow"] if s["content"] != "glow" or s["glow"] > 0 else 1.0
@@ -967,6 +1002,8 @@ class SurfaceSet:
                               feather=s["feather"] * (sx + sy) / 2.0,
                               perimeter=sum(edge_lengths(gl)), area=area, center=centroid(gl),
                               line=min(5.0, max(1.5, 0.012 * math.sqrt(area))), selected=s["id"] == self.sel))
+            if curved:                                       # drawn by stage.mapping.warp_render
+                items[-1]["warp"] = dict(surface=s, source=matmul(flip, matmul(self.source_matrix(s), _warp.to_px_matrix(s))))
         return items
 
 

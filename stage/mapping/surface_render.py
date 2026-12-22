@@ -16,6 +16,10 @@ around its outline, and a fragment shader that
   * applies content mode, brightness, opacity, soft edge (feather) and the edge glow.
 Surfaces composite back to front (premultiplied "over"), so overlapping faces hide what is behind them.
 
+A curved surface (stage.mapping.warp) takes the same shader compiled with WARP: the place and the distance to the edge
+come from two lookup pictures (stage.mapping.warp_render) instead of the matrices and the loop. That program is made when
+the first curved surface is drawn; without one, nothing here differs from before.
+
     r = SurfaceRenderer(ctx)
     r.render(sset, program_texture, target_fbo, (fb_w, fb_h), t)                 # clears the target to black first
     r.render_overlay(sset, target_fbo, (fb_w, fb_h), level, surface_grid=False)   # outlines + numbers, blended over
@@ -27,6 +31,7 @@ import moderngl
 import numpy as np
 
 from . import surfaces as S
+from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
@@ -52,15 +57,30 @@ uniform float sgrid;            // overlay: 8 x 8 grid inside the surface
 uniform float sel;
 uniform vec4 labelBox;          // x, y, w, h in pixels (w 0 = no label)
 uniform vec2 corner0;           // the quad's TL corner (orientation mark in the overlay)
+#ifdef WARP
+uniform sampler2D place, edge;  // stage.mapping.warp_render: M and Lm then start from the surface's own square, v down
+uniform ivec2 org;
+uniform float asp;              // the surface's width / height (the test grid's squares)
+#endif
 out vec4 f;
 float lineAA(float d, float w){ return 1.0 - smoothstep(w, w + 1.5, d); }
 void main(){
   vec2 p = gl_FragCoord.xy;
-  vec3 lq = Lm * vec3(p, 1.0);
+#ifdef WARP
+  ivec2 at = ivec2(p) - org;
+  vec3 P = vec3(texelFetch(place, at, 0).xy, 1.0);
+#else
+  vec3 P = vec3(p, 1.0);
+#endif
+  vec3 lq = Lm * P;
   vec2 lc = lq.xy / lq.z;                           // the surface's own square (derivatives before any discard)
   vec2 gp = lc * 8.0;
   vec2 fgp = max(fwidth(gp), vec2(1e-6));
   float fw = max(fwidth(lc.x) + fwidth(lc.y), 1e-6);
+#ifdef WARP
+  vec4 em = texelFetch(edge, at, 0);
+  float inside = em.x, dv = em.z * em.z;
+#else
   // signed distance to the outline (negative inside), arc length of the nearest edge point, nearest vertex
   float d = 1e20, s = 1.0, acc = 0.0, arc = 0.0, dv = 1e20;
   for (int i = 0; i < n; i++) {
@@ -76,6 +96,7 @@ void main(){
     if (all(c) || all(not(c))) s = -s;
   }
   float inside = -s * sqrt(d);                      // pixels in from the edge
+#endif
   float cov = clamp(inside + 0.5, 0.0, 1.0);        // 1 px anti-aliased hard edge: whole pixels inside are exactly 1
   if (cov <= 0.0) discard;                          // nothing outside a surface is ever lit
 
@@ -110,10 +131,26 @@ void main(){
     return;
   }
 
+#ifdef WARP
+  if (mode == 2) {                                  // the test grid, bent with the surface: over a darkened picture
+    vec2 c = vec2(lc.x - 0.5, lc.y - 0.5) * vec2(asp, 1.0);          // in surface heights, square where flat
+    vec2 w = max(fwidth(c), vec2(1e-6));
+    vec2 g = abs(fract(c * 10.0 + 0.5) - 0.5) / 10.0 / w;
+    float cr = lineAA(min(abs(c.x) / w.x, abs(c.y) / w.y), 1.0);
+    float ring = lineAA(abs(length(c) - 0.45) / max(fwidth(length(c)), 1e-6), 0.8);
+    vec3 C = vec3(0.55) * lineAA(min(g.x, g.y), 0.4);
+    C = mix(C, vec3(0.10, 0.85, 1.0), ring); C = mix(C, vec3(1.0), cr);
+    C = mix(C, vec3(1.0, 0.80, 0.10), lineAA(inside, 2.0));
+    float A = max(0.85, max(C.r, max(C.g, C.b)) > 0.3 ? 1.0 : 0.85) * cov * clamp(ovlA, 0.0, 1.0);
+    f = vec4(C * A, A);
+    return;
+  }
+#endif
+
   float a = cov;
   if (feather > 0.0) { float k = clamp((inside + 0.5) / (feather + 1.0), 0.0, 1.0); a = k * k * (3.0 - 2.0 * k); }
 
-  vec3 q = M * vec3(p, 1.0);
+  vec3 q = M * P;
   vec2 uv = q.xy / q.z;
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
   col *= brightness;
@@ -122,7 +159,11 @@ void main(){
     // a neon frame just inside the edge: hot core line, soft bloom falling into the face, a faint second line, a
     // jewel at every corner, and two comets of light running slowly round the perimeter (each point is passed about
     // every 4.5 s). Steady colour: nothing here follows the picture or the sound. It stays inside the outline.
+#ifdef WARP
+    float u = em.y;
+#else
     float u = arc / max(perim, 1.0);
+#endif
     float kc = (inside - lineW) / (lineW * 0.75), k2 = (inside - lineW * 5.0) / (lineW * 0.6);
     float core = exp(-kc * kc);
     float halo = exp(-inside / (lineW * 7.0));
@@ -137,6 +178,7 @@ void main(){
   f = vec4(col * a * opacity, a * opacity);
 }
 """ % dict(MAXP=MAXP)
+FS_WARP = FS.replace("#version 330\n", "#version 330\n#define WARP\n", 1)
 
 
 @functools.lru_cache(maxsize=4)
@@ -171,13 +213,15 @@ class SurfaceRenderer:
         self.prog = ctx.program(vertex_shader=VS, fragment_shader=FS)
         self.vbo = ctx.buffer(reserve=S.MAX_SURFACES * 4 * 2 * 4, dynamic=True)
         self.vao = ctx.vertex_array(self.prog, [(self.vbo, "2f", "in_pos")])
+        self.maps, self.warp_prog, self.warp_vao = None, None, None      # made with the first curved surface
+        self.warp_error = ""                             # why a curved surface is drawn as its plain quad ("" = it is not)
         self._key, self._items = None, []
         self._labels = {}                                # surface id -> (key, texture, (w, h))
         self._blank = ctx.texture((1, 1), 4, bytes(4))
         self.draw_calls = 0
 
     def _prepare(self, sset, fb):
-        key = (id(sset), sset.rev, fb, sset.output, sset.frame_aspect)
+        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect)
         if key == self._key:
             return self._items
         items = sset.render_items(*fb)[:S.MAX_SURFACES]
@@ -191,13 +235,39 @@ class SurfaceRenderer:
             s = sset.get(it["id"])
             cx, cy = s["corners"][0]
             it["corner0"] = (cx * fb[0] / sset.output[0], fb[1] - cy * fb[1] / sset.output[1])
+            it["geo"] = self._curved(it, sset, fb) if "warp" in it else None
             x0, y0, x1, y1 = it["box"]
             nx0, ny0, nx1, ny1 = x0 / fb[0] * 2 - 1, y0 / fb[1] * 2 - 1, x1 / fb[0] * 2 - 1, y1 / fb[1] * 2 - 1
             verts[k] = [(nx0, ny0), (nx1, ny0), (nx0, ny1), (nx1, ny1)]
         self.vbo.write(verts.tobytes())
         self._key, self._items = key, items
         self._prune({s["id"] for s in sset.surfaces})
+        if self.maps is not None:
+            self.maps.prune({it["id"] for it in items if it["geo"]})
+            self.warp_error = "" if all(it["geo"] or "warp" not in it for it in items) else self.warp_error
         return items
+
+    def _curved(self, it, sset, fb):
+        """A curved surface's lookup pictures and measures, or None: then its plain quad is drawn this time (`warp_error`
+        says why)."""
+        try:
+            if self.maps is None:
+                self.maps = WR.WarpMaps(self.ctx)
+                self.warp_prog = self.ctx.program(vertex_shader=VS, fragment_shader=FS_WARP)
+                self.warp_vao = self.ctx.vertex_array(self.warp_prog, [(self.vbo, "2f", "in_pos")])
+            geo = self.maps.get(it["warp"]["surface"], sset.output, fb)
+        except Exception as ex:
+            self.warp_error = f"curved surface {it['name']}: {type(ex).__name__}: {ex}"[:200]
+            return None
+        if geo is None:                                  # off the frame: an empty box draws nothing
+            it["box"] = (0, 0, 0, 0)
+            return None
+        w, h = S.size(it["warp"]["surface"]["corners"])
+        it.update(box=geo["box"], area=geo["area"], center=geo["center"], perimeter=geo["perimeter"],
+                  line=min(5.0, max(1.5, 0.012 * math.sqrt(geo["area"]))), aspect=w / max(h, 1e-6),
+                  M_bytes=np.array(it["warp"]["source"], dtype="f8").T.astype("f4").tobytes(),
+                  L_bytes=np.array([[1, 0, 0], [0, -1, 1], [0, 0, 1]], dtype="f8").T.astype("f4").tobytes())
+        return geo
 
     def _prune(self, alive):
         """Release the name tags of surfaces that no longer exist."""
@@ -219,24 +289,37 @@ class SurfaceRenderer:
         return have
 
     def _common(self, it):
-        prog = self.prog
+        """Set what every mode needs; returns the program and vertex array this surface is drawn with."""
+        geo = it["geo"]
+        prog, vao = (self.warp_prog, self.warp_vao) if geo else (self.prog, self.vao)
         prog["M"].write(it["M_bytes"])
         prog["Lm"].write(it["L_bytes"])
-        prog["poly"].write(it["poly_bytes"])
-        prog["n"].value = it["n"]
+        if geo:
+            geo["place"].use(WR.PLACE_UNIT)
+            geo["edge"].use(WR.EDGE_UNIT)
+            prog["place"].value, prog["edge"].value = WR.PLACE_UNIT, WR.EDGE_UNIT
+            prog["org"].value, prog["asp"].value = geo["box"][:2], it["aspect"]
+        else:
+            prog["poly"].write(it["poly_bytes"])
+            prog["n"].value = it["n"]
         prog["color"].value = it["color"]
         prog["corner0"].value = it["corner0"]
         prog["sel"].value = 1.0 if it["selected"] else 0.0
+        return prog, vao
+
+    def _progs(self, items):
+        """The programs these items use: (plain, curved) or one of them."""
+        return ([self.prog] if any(not it["geo"] for it in items) else []) + ([self.warp_prog] if any(it["geo"] for it in items) else [])
 
     def render(self, sset, scene, target, fb, t=0.0, clear=True):
         """Draw every enabled surface of `sset` into `target` (cleared to black first). Returns the number drawn."""
-        ctx, prog = self.ctx, self.prog
+        ctx = self.ctx
         fb = (int(fb[0]), int(fb[1]))
+        items = self._prepare(sset, fb)                  # first: it may draw lookup pictures of its own
         target.use()
         ctx.viewport = (0, 0, fb[0], fb[1])
         if clear:
             target.clear(0.0, 0.0, 0.0, 1.0)
-        items = self._prepare(sset, fb)
         if not items:
             return 0
         ctx.enable(moderngl.BLEND)
@@ -244,22 +327,24 @@ class SurfaceRenderer:
         try:
             scene.use(SCENE_UNIT)
             self._blank.use(LABEL_UNIT)
-            prog["scene"].value = SCENE_UNIT
-            prog["label"].value = LABEL_UNIT
-            prog["time"].value = float(t % 3600.0)
-            prog["mode"].value = 0
-            prog["labelBox"].value = (0.0, 0.0, 0.0, 0.0)
+            for prog in self._progs(items):
+                prog["scene"].value = SCENE_UNIT
+                prog["label"].value = LABEL_UNIT
+                prog["time"].value = float(t % 3600.0)
+                prog["mode"].value = 0
+                prog["labelBox"].value = (0.0, 0.0, 0.0, 0.0)
             self.draw_calls = 0
             for k, it in enumerate(items):
-                self._common(it)
+                prog, vao = self._common(it)
                 prog["content"].value = it["content"]
                 prog["opacity"].value = it["opacity"]
                 prog["brightness"].value = it["brightness"]
                 prog["feather"].value = it["feather"]
                 prog["glow"].value = it["glow"]
                 prog["lineW"].value = it["line"]
-                prog["perim"].value = it["perimeter"]
-                self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
+                if not it["geo"]:
+                    prog["perim"].value = it["perimeter"]
+                vao.render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
                 self.draw_calls += 1
         finally:
             ctx.disable(moderngl.BLEND)
@@ -272,39 +357,69 @@ class SurfaceRenderer:
         each), blended over what `target` already holds, at `level` (0..1). Returns the number drawn."""
         if level <= 0.0:
             return 0
-        ctx, prog = self.ctx, self.prog
+        ctx = self.ctx
         fb = (int(fb[0]), int(fb[1]))
+        items = self._prepare(sset, fb)
         target.use()
         ctx.viewport = (0, 0, fb[0], fb[1])
-        items = self._prepare(sset, fb)
         if not items:
             return 0
         order = {s["id"]: i for i, s in enumerate(sset.surfaces)}
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            prog["label"].value = LABEL_UNIT
-            prog["scene"].value = SCENE_UNIT
-            prog["mode"].value = 1
-            prog["ovlA"].value = float(min(max(level, 0.0), 1.0))
-            prog["sgrid"].value = 1.0 if surface_grid else 0.0
+            for prog in self._progs(items):
+                prog["label"].value = LABEL_UNIT
+                prog["scene"].value = SCENE_UNIT
+                prog["mode"].value = 1
+                prog["ovlA"].value = float(min(max(level, 0.0), 1.0))
+                prog["sgrid"].value = 1.0 if surface_grid else 0.0
             for k, it in enumerate(items):
-                self._common(it)
+                prog, vao = self._common(it)
                 _, tex, (lw, lh) = self._label(it, order.get(it["id"], k))
                 h = min(40.0, max(14.0, 0.2 * math.sqrt(it["area"])))
                 w = h * lw / lh
                 prog["labelBox"].value = (it["center"][0] - w / 2, it["center"][1] - h / 2, w, h)
                 tex.use(LABEL_UNIT)
-                self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
+                vao.render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
         finally:
             ctx.disable(moderngl.BLEND)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
-            prog["mode"].value = 0
+            for prog in self._progs(items):
+                prog["mode"].value = 0
         return len(items)
+
+    def render_test_grid(self, sset, target, fb, level):
+        """The test grid on every curved surface, bent as its picture is, over a darkened picture (the flat grid of the
+        whole window is drawn before this and stays everywhere else). Returns the number drawn."""
+        ctx = self.ctx
+        fb = (int(fb[0]), int(fb[1]))
+        items = self._prepare(sset, fb)
+        curved = [(k, it) for k, it in enumerate(items) if it["geo"]]
+        if level <= 0.0 or not curved:
+            return 0
+        target.use()
+        ctx.viewport = (0, 0, fb[0], fb[1])
+        ctx.enable(moderngl.BLEND)
+        ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
+        try:
+            self.warp_prog["mode"].value = 2
+            self.warp_prog["ovlA"].value = float(min(level, 1.0))
+            for k, it in curved:
+                self._common(it)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
+        finally:
+            ctx.disable(moderngl.BLEND)
+            ctx.blend_func = moderngl.DEFAULT_BLENDING
+            self.warp_prog["mode"].value = 0
+        return len(curved)
 
     def release(self):
         for _, tex, _ in self._labels.values():
             tex.release()
         self._labels.clear()
+        if self.maps is not None:
+            self.maps.release()
+        for obj in (o for o in (self.warp_vao, self.warp_prog) if o is not None):
+            obj.release()
         for obj in (self._blank, self.vao, self.vbo, self.prog):
             obj.release()

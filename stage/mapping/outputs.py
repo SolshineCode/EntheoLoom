@@ -38,6 +38,7 @@ from pathlib import Path
 
 from . import objects as _obj
 from . import surfaces as S
+from . import warp as _warp
 
 FILE_VERSION = 1
 AUTOSAVE_S = 1.5                       # quiet time after the last edit before writing
@@ -483,12 +484,40 @@ class MappingStore:
             return False
         changed = sset.apply(v)
         if not changed:
+            if op in _warp.OPS:
+                self._warp_refused(o.set, v)
             if op in ("move_corner", "nudge", "corners", "mask", "mask_del", "shift", "square", "angle", "edge", "rotate"):
                 raise ValueError("refused: that would fold the quad, cross the mask or leave the frame")
             if op in ("add", "dup") and len(sset.surfaces) >= S.MAX_SURFACES:
                 raise ValueError(f"at most {S.MAX_SURFACES} surfaces")
+            if op == "dup":
+                raise ValueError(f"at most {_warp.MAX_WARPED} curved surfaces on one output")
             return False
         return self._edited()
+
+    @staticmethod
+    def _warp_refused(sset, v):
+        """Why a warp command changed nothing: ValueError with the reason, or a return when it asked for nothing new."""
+        s, op = sset.get(v["id"]), v["op"]
+        w = s.get("warp")
+        if not _warp.active(s):
+            if op in ("warp_points", "warp_nudge", "warp_reset"):
+                raise ValueError("this surface has no grid: send 'warp' with mode 'grid' first")
+            if v.get("mode") == "corners":
+                return
+            if sum(_warp.active(x) for x in sset.surfaces) >= _warp.MAX_WARPED:
+                raise ValueError(f"at most {_warp.MAX_WARPED} curved surfaces on one output")
+            raise ValueError("refused: the grid would leave the frame")
+        if any(p[0] > w["cols"] or p[1] > w["rows"] for p in v.get("pts", v.get("sel", []))):
+            raise ValueError(f"the grid has columns 0..{w['cols']} and rows 0..{w['rows']}")
+        trial = copy.deepcopy(s)                             # refused, or nothing new?
+        probe = S.SurfaceSet(sset.output, [trial])
+        try:
+            ok = _warp.edit(probe, trial, op, v)
+        except (ValueError, TypeError, IndexError):
+            ok = False
+        if not ok:
+            raise ValueError("refused: that would fold the quad or leave the frame")
 
     def object_command(self, c):
         """One `objcal` command (stage.mapping.objects): calibrating a real object. Raises ValueError when refused."""
@@ -662,6 +691,8 @@ def limits():
     return dict(max_surfaces=S.MAX_SURFACES, max_mask=S.MAX_MASK, max_feather=S.MAX_FEATHER,
                 brightness=[0.0, S.MAX_BRIGHTNESS], opacity=[0.0, 1.0], glow=[0.0, 1.0], overscan=S.OVERSCAN,
                 undo_depth=S.UNDO_DEPTH, max_name=S.MAX_NAME, contents=list(S.CONTENTS), sources=list(S.SOURCE_MODES),
+                warp=dict(max_cells=_warp.MAX_CELLS, max_surfaces=_warp.MAX_WARPED, curves=list(_warp.CURVES),
+                          shapes=list(_warp.SHAPES), symmetries=list(_warp.SYMS)),
                 shapes=list(S.SHAPES), patterns=list(S.PATTERNS), edges=list(S.EDGES),
                 blend=dict(width=[0.0, S.BLEND_MAX_WIDTH], gamma=list(S.BLEND_GAMMA), lift=list(S.BLEND_LIFT),
                            default=dict(EDGE_DEFAULT)),

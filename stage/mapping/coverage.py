@@ -18,6 +18,7 @@ limiter's measuring pass writes it).
 import numpy as np
 
 from . import surfaces as S
+from . import warp as _warp
 
 GRID = (32, 18)
 SAMPLES = (192, 120)
@@ -38,6 +39,32 @@ def _inside(px, py, poly):
     return inside
 
 
+def _curved(w, sset, s, grid):
+    """Adds a curved surface's weights: each small quad of its mesh counts with the share of the frame it covers, in the
+    cell its middle shows. Folded parts count every time they cover a place (never too little)."""
+    W, H = sset.output
+    st, q = _warp.mesh(s, 64)
+    p = q[..., :2] / np.maximum(q[..., 2:], _warp.W_MIN)
+    a, b, c, d = p[:-1, :-1], p[:-1, 1:], p[1:, 1:], p[1:, :-1]
+    e, f = c - a, d - b
+    area = 0.5 * np.abs(e[..., 0] * f[..., 1] - e[..., 1] * f[..., 0]).ravel()
+    mid = ((a + b + c + d) / 4.0).reshape(-1, 2)
+    ok = (mid[:, 0] >= 0) & (mid[:, 0] < W) & (mid[:, 1] >= 0) & (mid[:, 1] < H)
+    if s["shape"] == "poly" and len(s["mask"]) >= 3:
+        ok &= _inside(mid[:, 0], mid[:, 1], s["mask"])
+    try:
+        M = np.array(sset.source_matrix(s), float) @ np.array(_warp.to_px_matrix(s), float)
+    except ValueError:
+        return
+    m = ((st[:-1, :-1] + st[1:, 1:]) / 2.0).reshape(-1, 2)[ok]
+    uvw = np.concatenate([m, np.ones((len(m), 1))], axis=1) @ M.T
+    uv = uvw[:, :2] / uvw[:, 2:]
+    show = ((uv >= 0.0) & (uv < 1.0)).all(axis=1)
+    col = np.clip((uv[show, 0] * grid[0]).astype(int), 0, grid[0] - 1)
+    row = np.clip(((1.0 - uv[show, 1]) * grid[1]).astype(int), 0, grid[1] - 1)
+    np.add.at(w, row * grid[0] + col, area[ok][show] / (W * H))
+
+
 def cell_weights(sset, program_size=None, grid=GRID, samples=SAMPLES):
     """Weights per limiter cell for this surface set (zeros when nothing shows the picture)."""
     gx, gy = grid
@@ -52,6 +79,9 @@ def cell_weights(sset, program_size=None, grid=GRID, samples=SAMPLES):
     for s in sset.enabled():
         if s["content"] != "main":
             continue                                   # solid, black, glow only: the program picture is not shown
+        if _warp.active(s):
+            _curved(w, sset, s, grid)
+            continue
         poly = sset.polygon(s)
         if len(poly) < 3:
             continue
@@ -84,5 +114,10 @@ def weights_key(sset):
     """What the weights depend on (recompute only when this changes)."""
     return (sset.output, tuple((s["id"], s["enabled"], s["opacity"] > 0.0, s["content"], s["shape"],
                                 tuple(map(tuple, s["corners"])), tuple(map(tuple, s["mask"])),
-                                s["source"]["mode"], tuple(s["source"]["rect"])) for s in sset.surfaces),
+                                s["source"]["mode"], tuple(s["source"]["rect"]), _warp_key(s)) for s in sset.surfaces),
             sset.frame_aspect)
+
+
+def _warp_key(s):
+    w = s.get("warp")
+    return (w["cols"], w["rows"], w["curve"], w["pts"]) if w and w["on"] else None

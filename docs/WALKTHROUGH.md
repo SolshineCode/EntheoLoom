@@ -696,6 +696,26 @@ top: **Draw earlier** and **Draw later** change the order.
 | Square it up, Level it | Makes it the nearest rectangle. **Level it** also takes the tilt out. |
 | Full frame | Puts the surface back to the whole projector picture (tap twice). |
 
+**Curved surfaces.** For a column, a dome or a bent wall, first drag the four corners onto the real thing. Then, in the
+**Curve** card, set **Surface** to **Curved: a grid**.
+
+![The Curve card and a grid being shaped](img/walkthrough_warp.jpg)
+
+1. Choose a **Shape** to start from: Column, Dome, Arch or Wave. **Amount** sets how strong it is, and below zero it bends
+   the other way. Skip this if you would rather start flat.
+2. Switch the **Grid** test picture on. On a curved surface it bends with the picture, so you can see on the wall whether
+   its lines look straight.
+3. Drag the round grid points until they do. **Symmetry** moves the mirror point too. **Across** and **Down** set how
+   many cells there are (1 to 16). The shape stays when you change them, so begin with few and add more.
+
+To move several points together, press **Select several** and tap them, or drag a box round them (Shift does the same).
+**Whole row** and **Whole column** choose the rest of a line. Arrow keys move the chosen points by one pixel, ten with
+Shift, and Esc lets go of them. **Reset chosen** and **Reset all** put points back on the flat grid. Moving a corner carries
+the whole curve with it. **Smooth** bends evenly through the points, **Straight** keeps straight edges between them.
+
+If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
+**Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
+
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
 surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
@@ -1180,8 +1200,8 @@ in the output window:
 | + and - | Zoom in and out |
 | Esc | Drop the selection or picked range first |
 
-**While the mapping view is showing**, the arrow keys move the chosen corner (ten pixels with Shift), Ctrl+Z and Ctrl+Y
-undo and redo the mapping, and Delete does nothing.
+**While the mapping view is showing**, the arrow keys move the chosen corner or grid points (ten pixels with Shift), Esc
+lets go of grid points, Ctrl+Z and Ctrl+Y undo and redo the mapping, and Delete does nothing.
 
 **In the output window** (these work with the browser closed):
 

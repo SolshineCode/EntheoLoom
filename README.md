@@ -176,7 +176,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   no lights, and a lighting desk can drive Stage's faders. See
   [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
-  up to three output windows from one render.
+  up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
+  to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
+  [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
 - **Live sources**: Spout senders and cameras in a grid cell.
 - **Spout output**: send Stage's picture to other programs on the same Windows PC (OBS, Resolume, MadMapper,
   TouchDesigner), straight on the graphics card. Off by default: switch it on in Setup or with `--spout-out on`. See
@@ -556,6 +558,9 @@ training and its honest evaluation are described at
 weights here are a later retrain with club-style synthetic data added; that page does not describe them yet.
 
 ## Known limits
+
+- **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
+  using up to about 33 MB of graphics memory at 1920 x 1080. There is no camera-measured mapping of curved surfaces yet.
 
 Read these before trusting it with a room full of people.
 
