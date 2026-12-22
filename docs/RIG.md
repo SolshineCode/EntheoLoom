@@ -115,8 +115,10 @@ entheoloom rig run --sim uneven --hours 2
 
 - **The webcam's lens.** Webcams bend straight lines. In the control panel this is worked out from the scan and corrected; the
   page says by how much, or that it could not be measured. Then lines are straight in the webcam's own picture and may curve
-  a little on the wall. The correction knows one simple bend, which real lenses only roughly follow. The `rig` commands do not
-  correct it.
+  a little on the wall. The correction knows one simple bend, which real lenses only roughly follow. The `rig` commands correct it
+  too, and then all their numbers are of the straightened photo. `--set lens=false` on an experiment leaves it out, to compare.
+- **Do not lock the computer.** Behind the lock screen, or once Windows has switched the screens off, nothing Stage draws can be
+  seen and pictures come a few times a second. The check, the scan and the night run notice both, say so and stop.
 - "Straight" is always as seen from where the webcam stands.
 - Glossy, black or see-through surfaces return too little light to be measured.
 - One projector: the one that shows Stage's main window.

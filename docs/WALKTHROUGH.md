@@ -716,6 +716,21 @@ the whole curve with it. **Smooth** bends evenly through the points, **Straight*
 If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
 **Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
 
+**Curve tools**, the card below, go further. **Drag** says what dragging on the picture changes:
+
+| Drag | What it is for |
+|---|---|
+| Grid points | As above. **Soft pull** takes the neighbours along, less the further away they are. **+ Column here** or **+ Row here**, then a tap on the picture, puts a line exactly there; **- Column** and **- Row** take the chosen point's line away. **Even spacing** stops the picture from bunching up along a curve. |
+| Handles | Choose one point and drag its green handles to bend the lines that leave it. The opposite handle turns along unless **Split** is on. |
+| Fine points | **Add fine grid** puts a second, finer grid on top for small corrections. They stay when you change the big shape. |
+| Pins | Tap to put a pin, then drag pins. The picture between them bends softly and the corners hold still. Delete removes one. |
+| Outline | Press **Draw**, tap 3 to 24 points, press **Finish**: the picture is cut to that shape and the shape bends with it. |
+| Picture part | **Bend picture part**, then drag the points in the small picture to choose what the surface shows. |
+
+**Keep as B** remembers the curve as it is; **Swap A and B** switches between that and what you did since. **Keep** saves a
+curve under a name for this room, **Use** gives it to the selected surface, and **Copy** and **Paste** carry one across. All of this
+can be undone, except **Forget**, which removes a kept name.
+
 **Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
 about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
 
@@ -726,7 +741,8 @@ what you changed by hand. Tried in a simulated room only so far. More in [Measur
 
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
-surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
+surface. **Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
+blue where detail is lost. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
 show in PREVIEW or in a recording, and are not saved.
 
 **Edge blend**, for two projectors whose pictures overlap: for each edge set **Width px** (use the same width on the

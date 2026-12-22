@@ -60,6 +60,7 @@ uniform vec2 corner0;           // the quad's TL corner (orientation mark in the
 #ifdef WARP
 uniform sampler2D place, edge;  // stage.mapping.warp_render: M and Lm then start from the surface's own square, v down
 uniform ivec2 org;
+uniform int bent;               // 1: the place picture also says which place of the program picture is shown
 uniform float asp;              // the surface's width / height (the test grid's squares)
 #endif
 out vec4 f;
@@ -68,7 +69,8 @@ void main(){
   vec2 p = gl_FragCoord.xy;
 #ifdef WARP
   ivec2 at = ivec2(p) - org;
-  vec3 P = vec3(texelFetch(place, at, 0).xy, 1.0);
+  vec4 pl = texelFetch(place, at, 0);
+  vec3 P = vec3(pl.xy, 1.0);
 #else
   vec3 P = vec3(p, 1.0);
 #endif
@@ -147,11 +149,29 @@ void main(){
   }
 #endif
 
+#ifdef WARP
+  vec3 q0 = M * P;
+  vec2 from = bent == 1 ? vec2(pl.b, 1.0 - pl.a) : q0.xy / q0.z;     // place in the program picture, up
+  if (mode == 3) {                                  // the stretch map: projector pixels per picture pixel, blue under 1, green 1, red 4
+    vec2 tx = vec2(textureSize(scene, 0));
+    vec2 dx = dFdx(from) * tx, dy = dFdy(from) * tx;
+    float e = -0.5 * log2(max(abs(dx.x * dy.y - dx.y * dy.x), 1e-9));     // log2 of the enlargement
+    vec3 C = e < 0.0 ? mix(vec3(0.1, 0.8, 0.25), vec3(0.15, 0.35, 1.0), clamp(-e, 0.0, 1.0))
+                     : mix(mix(vec3(0.1, 0.8, 0.25), vec3(1.0, 0.85, 0.1), clamp(e, 0.0, 1.0)), vec3(1.0, 0.15, 0.1), clamp(e - 1.0, 0.0, 1.0));
+    float A = 0.8 * cov * clamp(ovlA, 0.0, 1.0);
+    f = vec4(C * A, A);
+    return;
+  }
+#endif
   float a = cov;
   if (feather > 0.0) { float k = clamp((inside + 0.5) / (feather + 1.0), 0.0, 1.0); a = k * k * (3.0 - 2.0 * k); }
 
+#ifdef WARP
+  vec2 uv = from;
+#else
   vec3 q = M * P;
   vec2 uv = q.xy / q.z;
+#endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
   col *= brightness;
 
@@ -299,6 +319,7 @@ class SurfaceRenderer:
             geo["edge"].use(WR.EDGE_UNIT)
             prog["place"].value, prog["edge"].value = WR.PLACE_UNIT, WR.EDGE_UNIT
             prog["org"].value, prog["asp"].value = geo["box"][:2], it["aspect"]
+            prog["bent"].value = int(geo["deep"] == 4)
         else:
             prog["poly"].write(it["poly_bytes"])
             prog["n"].value = it["n"]
@@ -389,7 +410,12 @@ class SurfaceRenderer:
                 prog["mode"].value = 0
         return len(items)
 
-    def render_test_grid(self, sset, target, fb, level):
+    def render_heat(self, sset, target, fb, level, scene):
+        """The stretch map on every curved surface: where its picture is enlarged (yellow, red) or loses detail (blue)."""
+        scene.use(SCENE_UNIT)
+        return self.render_test_grid(sset, target, fb, level, mode=3)
+
+    def render_test_grid(self, sset, target, fb, level, mode=2):
         """The test grid on every curved surface, bent as its picture is, over a darkened picture (the flat grid of the
         whole window is drawn before this and stays everywhere else). Returns the number drawn."""
         ctx = self.ctx
@@ -403,7 +429,7 @@ class SurfaceRenderer:
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            self.warp_prog["mode"].value = 2
+            self.warp_prog["mode"].value = mode
             self.warp_prog["ovlA"].value = float(min(level, 1.0))
             for k, it in curved:
                 self._common(it)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)

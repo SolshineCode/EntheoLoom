@@ -4,6 +4,7 @@
 import { h, btn, dragState, clamp } from './ui.js';
 import { cmd, sender, newGesture } from './api.js';
 import { M, out, selected, selId, shown, surf, gestureFor, limits, round } from './mapping_state.js';
+import { L, toolOverlay, toolDown, toolKey, softened } from './mapping_layers.js';
 
 const SHAPE_WORDS = { flat: 'Flat', column: 'Column', dome: 'Dome', arch: 'Arch', wave: 'Wave' };
 const SYM_WORDS = { none: 'Off', lr: 'Left and right', tb: 'Top and bottom', both: 'Both' };
@@ -55,10 +56,17 @@ function line(s, m, along, n) {
   return Array.from({ length: count * FINE + 1 }, (_, k) => apply(m, curveAt(p, k / FINE, w.curve !== 'straight')));
 }
 export function outline(s) {
+  const e = layered(s);
+  if (e) return [...e.lines.rows[0], ...e.lines.cols[s.warp.cols], ...e.lines.rows[s.warp.rows].slice().reverse(), ...e.lines.cols[0].slice().reverse()];
   const w = s.warp, m = quadMatrix(s.corners);
   return [...line(s, m, 'row', 0), ...line(s, m, 'col', w.cols), ...line(s, m, 'row', w.rows).reverse(), ...line(s, m, 'col', 0).reverse()];
 }
-const pointPx = (s, m, i, j) => apply(m, at(s.warp, i, j));
+const pointPx = (s, m, i, j) => L.moved.get(key(i, j)) || (layered(s) ? layered(s).points[j * (s.warp.cols + 1) + i] : apply(m, at(s.warp, i, j)));
+// Lines anywhere, handles, fine offsets and pins are worked out by the engine alone: it sends where the lines and points lie.
+export function layered(s) {
+  const o = out(), g = o && o.geometry && o.geometry[String(s.id)];
+  return g && g.lines && g.lines.rows.length === s.warp.rows + 1 && g.lines.cols.length === s.warp.cols + 1 ? g : null;
+}
 
 // What moving grid points to projector positions gives: corners first, then the rest, each with its mirror image.
 export function place(s, goals, sym) {
@@ -105,14 +113,16 @@ export function warpOverlay(kids, sv, k) {
   const s = shown(s0), w = s.warp, m = quadMatrix(s.corners), pts = (l) => l.map((p) => p[0] + ',' + p[1]).join(' ');
   const g = sv('g', { class: 'mwarp', 'pointer-events': 'none' });
   const o = out(), geo = o && o.geometry && o.geometry[String(s.id)];
-  const rows = Array.from({ length: w.rows + 1 }, (_, j) => line(s, m, 'row', j)), cols = Array.from({ length: w.cols + 1 }, (_, i) => line(s, m, 'col', i));
+  const own = layered(s), rows = own ? own.lines.rows : Array.from({ length: w.rows + 1 }, (_, j) => line(s, m, 'row', j));
+  const cols = own ? own.lines.cols : Array.from({ length: w.cols + 1 }, (_, i) => line(s, m, 'col', i));
   for (const [i, j] of (geo && geo.folded) || []) {
     if (i >= w.cols || j >= w.rows) continue;
     const part = (l, n) => l.slice(n * FINE, (n + 1) * FINE + 1);
     g.append(sv('polygon', { class: 'mwarp-fold', points: pts([...part(rows[j], i), ...part(cols[i + 1], j), ...part(rows[j + 1], i).reverse(), ...part(cols[i], j).reverse()]) }));
   }
   for (const l of [...rows, ...cols]) g.append(sv('polyline', { points: pts(l), class: 'mwarp-line', 'vector-effect': 'non-scaling-stroke' }));
-  for (const [i, j] of all(w)) {
+  const tool = L.tool === 'points' || L.tool === 'handles';
+  if (tool) for (const [i, j] of all(w)) {
     const p = pointPx(s, m, i, j), on = W.sel.has(key(i, j));
     if (isCorner(w, i, j) && !on) continue;
     g.append(sv('circle', { cx: p[0], cy: p[1], r: (isCorner(w, i, j) ? 19 : on ? 8 : 6) * k, class: 'mwarp-pt' + (on ? ' on' : '') + (isCorner(w, i, j) ? ' corner' : ''),
@@ -122,6 +132,7 @@ export function warpOverlay(kids, sv, k) {
     const [a, b] = W.box;
     g.append(sv('rect', { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]), class: 'mwarp-box', 'vector-effect': 'non-scaling-stroke' }));
   }
+  toolOverlay(g, sv, s, k);
   kids.push(g);
 }
 
@@ -130,6 +141,8 @@ export function warpDown(e, p, scale, onCorner) {
   const s0 = sync();
   if (!s0) return null;
   const s = shown(s0), w = s.warp, m = quadMatrix(s.corners), many = W.many || e.shiftKey || e.ctrlKey;
+  const t = toolDown(e, p, scale, s, onCorner);         // handles, fine points, pins, the outline, or a line put where one taps
+  if (t !== undefined) return t;
   let best = null, dist = HIT / scale;
   for (const [i, j] of all(w)) {
     if (isCorner(w, i, j) !== !!onCorner) continue;            // corners have handles of their own
@@ -146,15 +159,21 @@ export function warpDown(e, p, scale, onCorner) {
 
 function pointDrag(s, m, from) {
   const names = [...W.sel].map(ij), start = names.map(([i, j]) => pointPx(s, m, i, j)), g = newGesture(), size = out().size;
+  const here = all(s.warp).map(([i, j]) => pointPx(s, m, i, j)), own = !!layered(s);
   return { kind: 'warp', id: s.id, moved: false, move(p, scale) {
     const d = [p[0] - from[0], p[1] - from[1]];
     if (!this.moved && Math.hypot(...d) * scale < 3) return;   // a tap that wobbles is a selection
     this.moved = true;
-    const goals = names.map(([i, j], n) => [i, j, ...[0, 1].map((a) => round(clamp(start[n][a] + d[a], -size[a] / 2 + 1, size[a] * 1.5 - 1), 1))]);
-    const now = place(s, goals, W.sym);
-    M.local.set(s.id, { corners: now.corners, mask: (s.mask || []).map((c) => c.slice()), warp: now.warp });
+    const inside = (q) => [0, 1].map((a) => round(clamp(q[a], -size[a] / 2 + 1, size[a] * 1.5 - 1), 1));
+    const goals = softened(names.map(([i, j], n) => [i, j, ...inside([start[n][0] + d[0], start[n][1] + d[1]])]), here, s.warp.cols, s.warp.rows, L.soft)
+      .map(([i, j, x, y]) => [i, j, ...inside([x, y])]);
+    if (own) L.hold(goals.map(([i, j, x, y]) => [key(i, j), [x, y]]));      // the lines follow when the engine has worked them out
+    else {
+      const now = place(s, goals, W.sym);
+      M.local.set(s.id, { corners: now.corners, mask: (s.mask || []).map((c) => c.slice()), warp: now.warp });
+    }
     sender.sendCoalesced('surf:warp:' + s.id + ':' + g, { cmd: 'surf', op: 'warp_points', id: s.id, pts: goals, sym: W.sym, g });
-  }, end() {} };
+  }, end() { L.release(); } };
 }
 
 function boxDrag(s, m, from) {
@@ -171,11 +190,12 @@ function boxDrag(s, m, from) {
 // Arrow keys move the chosen points; Escape lets go of them.
 export function warpKey(e, dir) {
   const s = sync();
+  if (s) { const t = toolKey(e, dir, s); if (t !== undefined) return t; }
   if (!s || !W.sel.size) return false;
   if (e.key === 'Escape') { W.sel.clear(); changed(); return true; }
   if (!dir) return false;
   const step = e.shiftKey ? 10 : 1;
-  cmd({ cmd: 'surf', op: 'warp_nudge', id: s.id, sel: [...W.sel].map(ij), dx: dir[0] * step, dy: dir[1] * step, sym: W.sym,
+  cmd({ cmd: 'surf', op: 'warp_nudge', id: s.id, sel: [...W.sel].map(ij), dx: dir[0] * step, dy: dir[1] * step, sym: W.sym, soft: L.soft || undefined,
     g: gestureFor('warp:' + s.id + ':' + [...W.sel].join(';') + ':' + e.key + e.shiftKey) });
   return true;
 }
@@ -235,6 +255,9 @@ export function warpCard() {
   el.card = h('section', { class: 'mcard mwarp-card', 'aria-label': 'Curve', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve' }), el.body);
   return el.card;
 }
+
+// The one chosen point, for the tools that work on a point or its lines.
+export const chosenPoint = () => (W.sel.size ? ij([...W.sel][W.sel.size - 1]) : null);
 
 export function paintWarp() {
   if (!el.body) return;

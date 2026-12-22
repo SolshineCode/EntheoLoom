@@ -84,8 +84,12 @@ def _outline(v):
 def real_devices(wall, size, stopped, camera):
     """(display, camera, clock) for this room. Opens the webcam."""
     from ..rig import devices as D
-    from ..rig.room import Clock
+    from ..rig.room import Clock, Stop
+    from ..awake import screen_trouble
     from .wallscreen import StageDisplay
+    why = screen_trouble()
+    if why:                                                    # before the webcam is opened: it would photograph the lock screen
+        raise Stop("display", why)
     clock = Clock()
     index, name = (int(camera), f"camera {camera}") if str(camera).isdigit() else D.choose_camera(D.camera_names(), camera)
     cam = D.WebCamera(index, name, clock=clock)

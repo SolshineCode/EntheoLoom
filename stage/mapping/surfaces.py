@@ -412,8 +412,9 @@ _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
             "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
-STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend")
-OPS = EDIT_OPS + STORE_OPS
+STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
+NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
+OPS = EDIT_OPS + STORE_OPS + NAMED_OPS
 BIG = 1e5
 # calibration aids and edge blending (their behaviour lives in stage.mapping.outputs / output_pass)
 PATTERNS = ("none", "black", "white")
@@ -437,7 +438,7 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
     wide = (BIG / (1 + OVERSCAN), BIG / (1 + OVERSCAN))     # _pt clamps to +-1.5x this: just "finite and sane"
     if op in ("undo", "redo"):
         return out
-    if op == "grid":
+    if op in ("grid", "heat"):
         out["on"] = _flag(c.get("on"), "on")
         return out
     if op == "outline":
@@ -474,6 +475,10 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             raise ValueError("'surfaces' must be a list")
         out["surfaces"] = [clean_surface(s, wide, strict=True) for s in c["surfaces"]]
         return out
+    if op in ("warp_save", "warp_load", "warp_forget"):
+        out["name"] = _name(c.get("name"))
+        if op == "warp_forget":
+            return out
     out["id"] = _int(c.get("id"), 0, _ID, "id")
     if op == "rename":
         out["name"] = _name(c.get("name"))
@@ -584,6 +589,12 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             if strict:
                 raise
             s.pop("warp", None)
+    if raw.get("warp_b") is not None:                      # the other side of an A/B comparison
+        try:
+            s["warp_b"] = _warp.clean(raw["warp_b"])
+        except ValueError:
+            if strict:
+                raise
     if raw.get("auto") is not None:                        # what a scan found; without it the surface counts as made by hand
         try:
             s["auto"] = _measured.clean(raw["auto"], output)
@@ -700,8 +711,12 @@ class SurfaceSet:
         for s in reversed(self.enabled()):
             if _warp.active(s):
                 st = _warp.pick(s, x, y)
-                if st is None or (s["shape"] == "poly" and not point_in_poly((x, y), s["mask"])):
+                cut = s["warp"].get("cut")
+                if st is None or (s["shape"] == "poly" and not point_in_poly((x, y), s["mask"])) or (cut and not point_in_poly(st, cut)):
                     continue
+                if s["warp"].get("input"):
+                    from .warp_layers import input_points
+                    return s, tuple(float(v) for v in input_points(s["warp"], [st])[0])
                 return s, apply_h(self.source_matrix(s), apply_h(_warp.to_px_matrix(s), st))
             poly = self.polygon(s)
             if len(poly) >= 3 and point_in_poly((x, y), poly):
@@ -955,6 +970,7 @@ class SurfaceSet:
         if op == "reset":
             s["corners"], s["mask"], s["shape"] = full_quad(self.output), [], "quad"
             s.pop("warp", None)
+            s.pop("warp_b", None)
             s.pop("auto", None)
             return True
         if op in _warp.OPS:

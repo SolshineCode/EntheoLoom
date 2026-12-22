@@ -427,6 +427,8 @@ class OutputView:
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
         if levels["grid"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
             self.surf.render_test_grid(sset, target, (fw, fh), levels["grid"])
+        if levels["heat"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
+            self.surf.render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
         if levels["outline"] > 0.0 and sset.surfaces:
             self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 

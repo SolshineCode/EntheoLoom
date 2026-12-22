@@ -60,11 +60,15 @@ void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); uv = vec2(p.x, 1.
 
 
 class ProjectorWindow:
-    def __init__(self, wanted=None, clock=None, glfw=None, visible=True, screen=None):
+    def __init__(self, wanted=None, clock=None, glfw=None, visible=True, screen=None, trouble=None):
         if glfw is None:
             import glfw
         import moderngl
         self.glfw, self.gl, self.clock = glfw, moderngl, clock or Clock()
+        from stage.awake import screen_trouble
+        self.trouble, self._asked = trouble or (screen_trouble if visible else lambda: ""), -1e9      # a hidden window is only tried out
+        if self.trouble():
+            raise Stop("display", self.trouble())
         if not glfw.init():
             raise Stop("display", "the window system could not be started")
         self.win = None
@@ -126,6 +130,11 @@ class ProjectorWindow:
     def _check(self):
         if not self.alive():
             raise Stop("display", "the projector's display is gone, or its window was closed")
+        if self.clock.now() - self._asked > 5.0:
+            self._asked = self.clock.now()
+            why = self.trouble()
+            if why:
+                raise Stop("display", why)
 
     def fade(self, picture, seconds):
         if picture.shape[:2] != (self.size[1], self.size[0]) or picture.dtype != np.uint8:

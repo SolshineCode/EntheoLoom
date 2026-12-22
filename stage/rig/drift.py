@@ -157,6 +157,7 @@ def turned(surface, turn, size):
 
     from stage.mapping import surfaces as S
     from stage.mapping import warp as W
+    from stage.mapping import warp_layers as L
     H = np.array(turn, float)
 
     def go(p):
@@ -173,7 +174,7 @@ def turned(surface, turn, size):
         if px is None:
             return None
         q = np.hstack([go(px), np.ones((len(px), 1))]) @ back.T
-        s["warp"]["pts"] = (q[:, :2] / q[:, 2:]).tolist()
+        s["warp"]["pts"] = (q[:, :2] / q[:, 2:] - np.array(L.offsets(old["warp"]))).tolist()      # what lies on top stays on top
     try:
         return S.clean_surface(s, size, strict=True)
     except ValueError:

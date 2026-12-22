@@ -39,6 +39,8 @@ from pathlib import Path
 from . import objects as _obj
 from . import surfaces as S
 from . import warp as _warp
+from . import warp_edit as _edit
+from . import warp_layers as _more
 from .wallscreen import WallScreen
 
 FILE_VERSION = 1
@@ -48,7 +50,8 @@ PUBLISH_EVERY = 0.1                    # the editor's JSON (GET /api/mapping) is
 MAX_FILE_BYTES = 2 * 1024 * 1024
 EDGE_DEFAULT = dict(width=0.0, gamma=2.2, lift=0.0)
 BLEND_POWER = 2.0                      # the S-curve's exponent (fixed)
-AID_FADE_S = dict(grid=0.25, outline=0.25, black=0.5, white=1.0, cross=0.25)
+AID_FADE_S = dict(grid=0.25, outline=0.25, black=0.5, white=1.0, cross=0.25, heat=0.25)
+MAX_WARPS = 64                         # warps kept by name
 AID_HOLD_S = 0.2
 
 
@@ -117,7 +120,7 @@ class AidFader:
 
 class Aids:
     """The faders of every aid, driven from the store's switches (render thread)."""
-    NAMES = ("grid", "outline", "black", "white", "cross")
+    NAMES = ("grid", "outline", "black", "white", "cross", "heat")
 
     def __init__(self):
         self.f = {n: AidFader(AID_FADE_S[n]) for n in self.NAMES}
@@ -127,6 +130,7 @@ class Aids:
         self.f["outline"].set(switches.get("outline"))
         self.f["black"].set(switches.get("pattern") == "black")
         self.f["white"].set(switches.get("pattern") == "white")
+        self.f["heat"].set(switches.get("heat"))              # how much a curved surface enlarges its picture
         self.f["cross"].set(switches.get("cross"))            # an object calibration's crosshairs (output_pass)
         return {n: f.step(dt) for n, f in self.f.items()}
 
@@ -267,7 +271,8 @@ class MappingStore:
         self._now = now
         self._log = log or (lambda msg: None)
         self.revision = 0
-        self.aids = dict(grid=False, outline=False, surface_grid=False, pattern="none")
+        self.aids = dict(grid=False, outline=False, surface_grid=False, pattern="none", heat=False)
+        self.warps, self.clip = {}, None                # warps kept by name (saved with the room), and the copied one
         self.window = None                              # (w, h) of the window showing the active output
         self.windows = {}                               # several windows: window k -> its (w, h) (it shows output k)
         self.render_mode = "direct"                     # set by the GL side each frame: direct | mapped | fallback
@@ -332,6 +337,11 @@ class MappingStore:
             if raw["outputs"] and not outs:
                 raise ValueError("no usable output")
             self.outputs = outs
+            for item in raw["warps"][:MAX_WARPS] if isinstance(raw.get("warps"), list) else ():
+                try:
+                    self.warps[S._name(item["name"])] = _warp.clean(item["warp"])
+                except (ValueError, TypeError, KeyError):
+                    lossy = True
             self.backup_first = lossy or len(raw["outputs"]) > S.MAX_OUTPUTS
             self.status = "loaded"
         except (ValueError, TypeError, KeyError, RecursionError) as ex:
@@ -461,8 +471,13 @@ class MappingStore:
         v = S.validate_cmd(c)
         o = self.output(v.get("output"))
         op = v["op"]
-        if op == "grid":
-            return self._aid(grid=v["on"])
+        if op in ("grid", "heat"):
+            return self._aid(**{op: v["on"]})
+        if op in S.NAMED_OPS:
+            v = self._named(o, v)
+            if v is None:
+                return True
+            op = v["op"]
         if op == "outline":
             new = dict(outline=v["on"])
             if "surface_grid" in v:
@@ -497,27 +512,61 @@ class MappingStore:
             return False
         return self._edited()
 
+    def _named(self, o, v):
+        """Warps by name and the clipboard. Loading and pasting come back as the edit they are; None when it is done."""
+        op = v["op"]
+        if op == "warp_forget":
+            if self.warps.pop(v["name"], None) is None:
+                raise ValueError(f"no warp is called '{v['name']}'")
+            self._edited()
+            return None
+        s = o.set.get(v["id"])
+        if s is None:
+            raise ValueError(f"no surface {v['id']}")
+        if op in ("warp_save", "warp_copy"):
+            if not s.get("warp"):
+                raise ValueError("this surface has no grid to keep")
+            w = copy.deepcopy(s["warp"])
+            if op == "warp_copy":
+                self.clip = w
+                self._bump()
+                return None
+            if v["name"] not in self.warps and len(self.warps) >= MAX_WARPS:
+                raise ValueError(f"at most {MAX_WARPS} warps are kept by name")
+            self.warps[v["name"]] = w
+            self._edited()
+            return None
+        w = self.warps.get(v["name"]) if op == "warp_load" else self.clip
+        if w is None:
+            raise ValueError(f"no warp is called '{v['name']}'" if op == "warp_load" else "nothing was copied yet")
+        return dict(cmd="surf", op="warp_put", id=v["id"], warp=dict(copy.deepcopy(w), on=True))
+
     @staticmethod
     def _warp_refused(sset, v):
         """Why a warp command changed nothing: ValueError with the reason, or a return when it asked for nothing new."""
         s, op = sset.get(v["id"]), v["op"]
         w = s.get("warp")
         if not _warp.active(s):
-            if op in ("warp_points", "warp_nudge", "warp_reset"):
+            if op in ("warp_points", "warp_nudge", "warp_reset") or (op in _edit.OPS and op not in ("warp_input", "warp_put", "warp_ab")):
                 raise ValueError("this surface has no grid: send 'warp' with mode 'grid' first")
             if v.get("mode") == "corners":
                 return
             if sum(_warp.active(x) for x in sset.surfaces) >= _warp.MAX_WARPED:
                 raise ValueError(f"at most {_warp.MAX_WARPED} curved surfaces on one output")
             raise ValueError("refused: the grid would leave the frame")
-        if any(p[0] > w["cols"] or p[1] > w["rows"] for p in v.get("pts", v.get("sel", []))):
+        if op in ("warp_points", "warp_nudge", "warp_reset") and "layer" not in v and any(p[0] > w["cols"] or p[1] > w["rows"] for p in v.get("pts", v.get("sel", []))):
             raise ValueError(f"the grid has columns 0..{w['cols']} and rows 0..{w['rows']}")
         trial = copy.deepcopy(s)                             # refused, or nothing new?
         probe = S.SurfaceSet(sset.output, [trial])
         try:
             ok = _warp.edit(probe, trial, op, v)
-        except (ValueError, TypeError, IndexError):
+        except ValueError as ex:
+            raise ValueError(str(ex) or "refused") from None
+        except (TypeError, IndexError):
             ok = False
+        if op in _edit.OPS and not ok:
+            if any(k in v for k in ("clear", "merge")) or v.get("do") in ("clear", "drop") or op in ("warp_fine", "warp_input", "warp_even"):
+                return                                       # it was so already
         if not ok:
             raise ValueError("refused: that would fold the quad or leave the frame")
 
@@ -556,7 +605,10 @@ class MappingStore:
 
     # ---- saving
     def file_dict(self):
-        return dict(version=FILE_VERSION, outputs=[o.to_dict() for o in self.outputs])
+        d = dict(version=FILE_VERSION, outputs=[o.to_dict() for o in self.outputs])
+        if self.warps:                                       # only when there are any: a file without stays as it always was
+            d["warps"] = [dict(name=n, warp=w) for n, w in self.warps.items()]
+        return d
 
     def file_text(self):
         return json.dumps(self.file_dict(), allow_nan=False, indent=1)
@@ -651,7 +703,7 @@ class MappingStore:
             o = self.output()
             self._packet = (state, dict(
                 revision=self.revision, active=self.active, selected=o.set.sel, grid=self.aids["grid"],
-                outline=self.aids["outline"], surface_grid=self.aids["surface_grid"], pattern=self.aids["pattern"],
+                outline=self.aids["outline"], surface_grid=self.aids["surface_grid"], pattern=self.aids["pattern"], heat=self.aids["heat"],
                 outputs=[dict(name=x.name, size=list(x.size), surfaces=len(x.set.surfaces), blend=blend_active(x.blend))
                          for x in self.outputs],
                 undo=len(o.set._undo), redo=len(o.set._redo), saved=state[0], path=state[1],
@@ -665,12 +717,23 @@ class MappingStore:
         for i, o in enumerate(self.outputs):
             d = o.to_dict()
             d.update(index=i, undo=len(o.set._undo), redo=len(o.set._redo), geometry={
-                str(k): v for k, v in o.set.describe_all().items()}, span_box=list(o.set.span_box()))
+                str(k): dict(v, **self._more_of(o, o.set.get(k))) for k, v in o.set.describe_all().items()}, span_box=list(o.set.span_box()))
             outs.append(d)
         return dict(revision=self.revision, program=list(self.program_size), active=self.active,
-                    window=list(self.window) if self.window else None, aids=dict(self.aids),
+                    window=list(self.window) if self.window else None, aids=dict(self.aids), warps=list(self.warps), copied=self.clip is not None,
                     outputs=outs, saved=self.saved_state(), status=self.status, limits=limits(),
                     objcal=self.objcal.api_session())
+
+    def _more_of(self, o, s):
+        """What the editor draws of a surface beyond its even grid, and its stretch while that map is on."""
+        out = _more.describe(s, s["id"] == o.set.sel) if _warp.active(s) else {}
+        if self.aids["heat"]:
+            try:
+                out["stretch"] = [[round(float(v), 2) for v in row] for row in _more.stretch(s, o.set.source_matrix(s), self.program_size)]
+                out["stretch_at"] = _more.parts_px(s).round(1).tolist()
+            except ValueError:
+                pass
+        return out
 
     def publish(self, now=None, force=False):
         """Render thread: rebuild the editor's JSON when the revision moved (at most every PUBLISH_EVERY seconds; the
@@ -694,7 +757,8 @@ def limits():
                 brightness=[0.0, S.MAX_BRIGHTNESS], opacity=[0.0, 1.0], glow=[0.0, 1.0], overscan=S.OVERSCAN,
                 undo_depth=S.UNDO_DEPTH, max_name=S.MAX_NAME, contents=list(S.CONTENTS), sources=list(S.SOURCE_MODES),
                 warp=dict(max_cells=_warp.MAX_CELLS, max_surfaces=_warp.MAX_WARPED, curves=list(_warp.CURVES),
-                          shapes=list(_warp.SHAPES), symmetries=list(_warp.SYMS)),
+                          shapes=list(_warp.SHAPES), symmetries=list(_warp.SYMS),
+                          layers=list(_edit.LAYERS), max_pins=_more.MAX_PINS, max_cut=_more.MAX_CUT, max_named=MAX_WARPS, max_soft=_warp.MAX_SOFT),
                 shapes=list(S.SHAPES), patterns=list(S.PATTERNS), edges=list(S.EDGES),
                 blend=dict(width=[0.0, S.BLEND_MAX_WIDTH], gamma=list(S.BLEND_GAMMA), lift=list(S.BLEND_LIFT),
                            default=dict(EDGE_DEFAULT)),

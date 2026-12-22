@@ -115,8 +115,11 @@ def do_flatten(kit, session, params, folder):
     if use is None:
         raise ValueError(f"no finished scan {want or ''}".strip())
     scan = SC.load(use["folder"])
-    rect = params.get("rect") or fit.rectangle(scan["ok"], params.get("aspect", 16 / 9))
-    surf, rep = fit.grid(scan, rect, params.get("cols", 8), params.get("rows", 8), params.get("curve", "smooth"), params.get("smooth", 0.02))
+    from . import lens as LN
+    guess = LN.estimate(scan) if params.get("lens", True) else dict(lens=LN.straight(scan["ok"].shape[::-1]), words="The webcam's lens bend is left as it is.")
+    lens = guess["lens"]                                          # from here on, places are those of the straightened view
+    rect = params.get("rect") or fit.rectangle(fit.straightened(scan["ok"], lens), params.get("aspect", 16 / 9))
+    surf, rep = fit.grid(scan, rect, params.get("cols", 8), params.get("rows", 8), params.get("curve", "smooth"), params.get("smooth", 0.02), lens=lens)
     SE.write_json(folder / "warp.json", dict(size=list(scan["size"]), surface=surf))
     store, cam, prog = fit.store_of(surf, tuple(kit.light.size)), kit.shooter, (1280, 720)
 
@@ -128,14 +131,14 @@ def do_flatten(kit, session, params, folder):
             cv2.imwrite(str(folder / name), out if out.ndim == 2 else out[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])
         return p
     dark = cam.photo(L.flat(kit.light.size, 0), params.get("average"))
-    out = dict(rep, scan=use["number"])
+    out = dict(rep, scan=use["number"], lens=dict(bend=round(lens.bend, 4), corner_px=round(lens.at_corner(), 1), words=guess["words"]))
     for name, (cols, rows, shift) in (("", DOTS), ("held_", HELD_OUT)):
         pic, at = L.dots(prog, cols, rows, shift)
-        got, places = M.dots(shot(f"{name or 'test_'}dots.jpg", pic), dark, at, cols, rows, rect)
+        got, places = M.dots(shot(f"{name or 'test_'}dots.jpg", pic), dark, at, cols, rows, rect, lens)
         out.update({name + k: v for k, v in got.items()})
         if not name:
             np.save(folder / "dots.npy", places)
-    out.update(M.lit_area(shot("white.jpg", np.full((prog[1], prog[0]), 255, np.uint8)), dark, scan["white"], rect))
+    out.update(M.lit_area(shot("white.jpg", np.full((prog[1], prog[0]), 255, np.uint8)), dark, scan["white"], rect, lens=lens))
     shot("grid.jpg", grid_card(prog))
     if kit.picture is not None:
         shot("picture.jpg", kit.picture, colour=True)

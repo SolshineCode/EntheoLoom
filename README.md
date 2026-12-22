@@ -165,6 +165,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
   to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
+  **Curve tools** add Bezier handles, rows and columns anywhere, a fine grid on top of the big one, pins, free outlines,
+  bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
 - **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
   you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
@@ -523,7 +525,7 @@ weights here are a later retrain with club-style synthetic data added; that page
 ## Known limits
 
 - **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
-  using up to about 33 MB of graphics memory at 1920 x 1080. Automatic mapping with a webcam and
+  using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB with a bent picture part). Automatic mapping with a webcam and
   `entheoloom rig` work in a simulated room and have never run on a real projector and camera.
 
 Read these before trusting it with a room full of people.

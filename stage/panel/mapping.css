@@ -89,7 +89,7 @@ body.view-mapping #bottom { display: none; }
   .mapview { overflow: visible; }
 }
 /* curved surfaces (mapping_warp.js) */
-.mwarp-card[hidden] { display: none; }
+.mwarp-card[hidden], .mtools-card[hidden] { display: none; }
 .mwarp-line { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; }
 .mwarp-pt { fill: #10131a; stroke: #fff; stroke-width: 2; }
 .mwarp-pt.on { fill: #ffd24a; stroke: #000; }
@@ -98,6 +98,21 @@ body.view-mapping #bottom { display: none; }
 .mwarp-box { fill: rgba(140, 196, 255, .15); stroke: #8cc4ff; stroke-width: 1; stroke-dasharray: 4 3; }
 .mwarp-warn { margin: 0; font-size: 12px; color: #ff8a80; }
 .mwarp-warn[hidden] { display: none; }
+/* curve tools (mapping_layers.js) */
+.mwarp-fine { fill: none; stroke: rgba(140, 196, 255, .5); stroke-width: 1; }
+.mwarp-pt.finept { stroke: #8cc4ff; }
+.mwarp-pt.pin { fill: #ff7ab8; }
+.mwarp-pt.pin.on { fill: #ffd24a; }
+.mwarp-pt.handle { fill: #7be08a; stroke: #000; }
+.mwarp-arm { stroke: #7be08a; stroke-width: 1.5; }
+.mwarp-cut { fill: none; stroke: #ff7ab8; stroke-width: 2; }
+.mwarp-input { width: 100%; background: #0a0c10; border: 1px solid var(--line); border-radius: 4px; touch-action: none; cursor: grab; }
+.mwarp-input[hidden], .mtools-card .mbody[hidden], .mtools-card .mfield[hidden] { display: none; }
+.mwarp-input { position: relative; }
+.mwarp-input-back { position: absolute; object-fit: fill; opacity: .8; }
+.mwarp-input-back[hidden] { display: none; }
+.mwarp-input-svg { position: relative; display: block; width: 100%; }
+.mwarp-input-frame { fill: rgba(255, 255, 255, .06); stroke: #6b7384; stroke-width: 4; }
 /* automatic mapping (mapping_auto.js) */
 .auto { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .auto[hidden], .auto-on > .map-body { display: none; }

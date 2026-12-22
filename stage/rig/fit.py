@@ -29,6 +29,19 @@ def rectangle(ok, aspect=16 / 9, holes=0.01, margin=0.02):
     raise ValueError("the scan covers no usable area of that shape")
 
 
+def straightened(img, lens):
+    """A photo (or a yes/no picture) as a lens without bend would have drawn it."""
+    if not lens.bend:
+        return img
+    import cv2
+    h, w = img.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w] + 0.5
+    q = lens.redo(np.stack([xx, yy], -1)).astype(np.float32) - 0.5
+    if img.dtype == bool:
+        return cv2.remap(img.astype(np.uint8), q[..., 0], q[..., 1], cv2.INTER_NEAREST).astype(bool)
+    return cv2.remap(np.asarray(img, np.float32), q[..., 0], q[..., 1], cv2.INTER_LINEAR)
+
+
 def _solve(B, q, rough, w=None):
     A, y = (B, q) if w is None else (B * w[:, None], q * w[:, None])
     return np.linalg.lstsq(np.vstack([A, rough]), np.vstack([y, np.zeros((len(rough), q.shape[1]))]), rcond=None)[0]
@@ -110,9 +123,7 @@ def places(s, st):
     """Projector places of picture places st (n, 2) of a surface."""
     p = st = np.asarray(st, float)
     if W.active(s):
-        w = s["warp"]
-        a, b = W.basis(w["cols"], st[:, 0], w["curve"]), W.basis(w["rows"], st[:, 1], w["curve"])
-        p = np.einsum("nj,jkc,nk->nc", b, np.array(w["pts"]).reshape(w["rows"] + 1, w["cols"] + 1, 2), a)
+        p = W.at_points(s["warp"], st)
     q = np.hstack([p, np.ones((len(p), 1))]) @ np.array(W.to_px_matrix(s)).T
     return q[:, :2] / q[:, 2:]
 

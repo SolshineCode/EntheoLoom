@@ -185,13 +185,7 @@ def inside(points, shape):
 
 def _straight_area(mask, lens):
     """The biggest upright rectangle of the straightened view inside a mask of the photo; any shape near the picture's."""
-    import cv2
-    h, w = mask.shape
-    if lens.bend:
-        yy, xx = np.mgrid[0:h, 0:w] + 0.5
-        q = lens.redo(np.stack([xx, yy], -1)).astype(np.float32) - 0.5
-        mask = cv2.remap(mask.astype(np.uint8), q[..., 0], q[..., 1], cv2.INTER_NEAREST).astype(bool)
-    return fit.rectangle(mask)
+    return fit.rectangle(fit.straightened(mask, lens))
 
 
 def edge_of(scan):

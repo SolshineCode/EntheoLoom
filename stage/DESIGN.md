@@ -967,17 +967,30 @@ an edit that changes nothing is not an error and is not an undo step.
 | `reset` | `id` | back to the full frame, plain quad |
 | `replace` | `surfaces` (1..64 surface objects) | paste a whole layout (one undo step) |
 | `warp` | `id` and at least one of: `mode` (corners, grid), `cols` 1..16, `rows` 1..16, `curve` (smooth, straight) | makes the surface curved, or changes its grid; the shape is kept. `corners` keeps the grid for later |
-| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both) | grid points to projector positions; a grid corner moves the surface's corner |
-| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?` | relative (px) |
-| `warp_reset` | `id`, any of `sel`, `row`, `col` | those points back on the flat grid; none named: all |
+| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both), `soft?` 0..4000 px, `layer?` (big, fine, input; input takes places 0..1 of the picture) | grid points to projector positions; a grid corner moves the surface's corner |
+| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?`, `soft?`, `layer?` | relative (px) |
+| `warp_reset` | `id`, any of `sel`, `row`, `col`, `layer?` | those points back on the flat grid; none named: all |
 | `warp_shape` | `id`, `shape` (flat, column, dome, arch, wave), `amount?` -1..1 (0.5) | replaces the points with a starting shape |
+| `warp_line` | `id`, `do` (add, remove, move), `axis` (col, row), `i` (remove, move), `at` 0..1 (move; add takes `at`, or `x`, `y`, or neither: the widest gap) | a grid line anywhere; the shape stays |
+| `warp_handle` | `id`, `i`, `j` and `axis` (h, v), `side` (in, out), `x`, `y`, `free?`; or `clear` | a Bezier handle to a projector place |
+| `warp_fine` | `id` and `cols`, `rows` (1..16), or `clear`, or `merge` | a grid of offsets on top; `merge` works it into the big grid |
+| `warp_pin` | `id`, `do` (add `x` `y`, move `i` `x` `y`, nudge `i` `dx` `dy`, remove `i`, clear) | at most 64 pins |
+| `warp_cut` | `id`, `pts` (3..24 x [x, y]) or `clear` | a free outline, kept in the picture's own places |
+| `warp_input` | `id` and `cols`, `rows` (1..16), or `clear` | bends which part of the picture is shown; not for a spanned surface |
+| `warp_even` | `id` | equal parts of the picture get equal lengths along the lines; handles go |
+| `warp_put` | `id`, `warp` | a whole warp at once |
+| `warp_ab` | `id`, `do` (keep, swap, drop) | a second warp of the same surface, to compare |
+| `warp_save`, `warp_load` | `id`, `name` | at most 64 warps kept by name in `mapping.json` (`warps`); loading is an undo step |
+| `warp_forget` | `name` | not an undo step |
+| `warp_copy`, `warp_paste` | `id` | one clipboard, not saved |
+| `heat` | `on` (bool) | the stretch map over curved surfaces: an aid like `grid` |
 | `undo`, `redo` | | per output, 20 steps |
 | `grid` | `on` (bool) | test grid over the whole output: border, centre cross, circle, lines every tenth of the height |
 | `outline` | `on` (bool), `surface_grid?` (bool) | every surface's outline in its colour, its number and name on a plate, corner dots, a big white dot on corner 1; the selected one tinted with a thicker, lighter outline; `surface_grid` adds an 8 x 8 grid inside each surface |
 | `pattern` | `kind`: none, black, white | `black`: 16 bars, top half 0..15 of 255 (set the black level, see the lift), bottom half 0..255 in steps of 17; `white`: a full-white frame to find the projector's edges |
 | `blend` | `edge` (left, right, top, bottom) and at least one of `width` 0..4096 px (cut to half the output), `gamma` 0.5..4 (default 2.2), `lift` 0..0.25 | edge blend of that edge; not an undo step |
 
-The aids (`grid`, `outline`, `pattern`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
+The aids (`grid`, `outline`, `pattern`, `heat`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
 outline 0.25 s, black bars 0.5 s, white frame 1 s) and can turn round only after resting 0.2 s at full or off, so however fast they
 are switched they cannot flash more than about once a second. The assistant may not send `surf` (its command table says so).
 
@@ -991,6 +1004,11 @@ without holes, and listed per surface in `geometry` (`folded`: [[column, row], .
 itself). `reset` (Full frame) removes the grid. A mask stays in projector pixels and cuts the curved picture. In `span`
 mode the grid bends the shared picture, and the span box still follows the corners. At most 16 curved surfaces per output.
 The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays the projector's own straight grid.
+
+`warp_layers.py` holds what goes beyond an even grid (lines anywhere, handles, fine offsets, pins, cut, input side: optional keys of
+`warp`), `warp_edit.py` its commands, `stage/panel/mapping_layers.js` the Curve tools card. For such surfaces `geometry` also sends
+where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cut_points`; `handles` for the selected surface;
+`stretch` and `stretch_at` while `heat` is on), so the panel needs no second copy of that maths.
 
 ### `GET /api/mapping?rev=N`
 

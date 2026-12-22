@@ -42,12 +42,14 @@ def _rms(v):
     return float(np.sqrt(np.mean(v ** 2))) if v.size else float("nan")
 
 
-def dots(photo, dark, at, cols, rows, rect):
+def dots(photo, dark, at, cols, rows, rect, lens=None):
     """at: the dots' places in the picture (0..1), row by row; rect: where the picture should be in the photo.
+    With a `lens`, `rect` and all numbers are of the straightened view (the dots are still looked for in the photo as it is).
     Returns (numbers, the dots found)."""
     x0, y0, x1, y1 = rect
     want = np.array([x0, y0]) + at * (x1 - x0, y1 - y0)
-    got = find_dots(photo, dark, want, 0.45 * min((x1 - x0) / cols, (y1 - y0) / rows))
+    got = find_dots(photo, dark, want if lens is None else lens.redo(want), 0.45 * min((x1 - x0) / cols, (y1 - y0) / rows))
+    got = got if lens is None else lens.undo(got)
     ok = np.isfinite(got[:, 0])
     out = dict(found=int(ok.sum()), of=len(at))
     if ok.sum() < 0.6 * len(at):
@@ -61,8 +63,11 @@ def dots(photo, dark, at, cols, rows, rect):
                 placed=round(_rms(d), 3), placed_worst=round(float(d.max()), 3)), got
 
 
-def lit_area(photo, dark, white, rect, gamma=2.2):
+def lit_area(photo, dark, white, rect, gamma=2.2, lens=None):
     """photo: the surface all white; white: the photo of the projector's whole picture white."""
+    if lens is not None and lens.bend:
+        from .fit import straightened
+        photo, dark, white = (straightened(np.asarray(p, np.float32), lens) for p in (photo, dark, white))
     d = photo - dark
     (x0, y0, x1, y1), (h, w) = rect, d.shape
 

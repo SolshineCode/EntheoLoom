@@ -8,6 +8,7 @@ A surface made by hand has no `auto` and is never touched by a scan."""
 import copy
 
 from . import warp as W
+from . import warp_layers as _more
 
 CHOICES = ("keep", "new", "both")
 KEYS = ("corners", "shape", "mask")
@@ -55,7 +56,8 @@ def edited(s):
     if a is None or b is None:
         return a is not b
     w, v = s["warp"], f["warp"]
-    return (w["cols"], w["rows"], w["curve"]) != (v["cols"], v["rows"], v["curve"]) or off(a, b)
+    return ((w["cols"], w["rows"], w["curve"]) != (v["cols"], v["rows"], v["curve"]) or off(a, b)
+            or any(w.get(k) != v.get(k) for k in _more.EXTRAS))
 
 
 def put(s, shape):
@@ -90,5 +92,6 @@ def merged(s, new, output):
         else:
             pts = [(z[0] + x[0] - y[0], z[1] + x[1] - y[1]) for x, y, z in zip(a["pts"], b["pts"], c["pts"])]
             out["warp"] = dict(c, on=mine["on"], curve=mine["curve"], shape=None, pts=W.Points(pts))
+            out["warp"].update({k: copy.deepcopy(mine[k]) for k in ("fine", "pins", "cut", "input") if mine.get(k)})      # a scan makes none of these
     probe = S.clean_surface(dict(out, id=1), output, strict=True)
     return shape_of(probe)

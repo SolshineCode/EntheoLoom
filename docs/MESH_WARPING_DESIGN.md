@@ -39,6 +39,21 @@ the flash limiter's weights work on the result, so they work for every source.
 **Old files.** A surface without `warp` is saved and drawn exactly as before. New keys are only ever added, and a missing
 key means "as before". A `warp` that cannot be read leaves the plain quad and a copy of the file.
 
+Everything beyond an even grid is one more optional key of `warp` (`stage/mapping/warp_layers.py`):
+
+| Key | What it adds |
+|---|---|
+| `us`, `vs` | columns and rows at any place, not evenly spaced |
+| `handles` | Bezier handles of single points |
+| `fine` | a second grid of small offsets on top; it stays when the big shape changes |
+| `pins` | single places pulled by an offset, the picture between them bending like a thin plate |
+| `cut` | a free outline of 3 to 24 points in the picture, so it bends with it |
+| `input` | a grid on the picture's side: which part of the picture is shown at each place |
+
+They add up to one function from picture place to surface place. Drawing, folds, picking, the limiter's weights and the scan's
+measuring all use that one function. Curves are cubic pieces through the points; without handles, and with even lines, they are
+exactly the plain grid's curves, so older files look the same.
+
 ## What is kept so that measuring and editing mix (built)
 
 A surface made by a scan also keeps `auto`: which scan, and `found`, its shape as measured (`stage/mapping/measured.py`). The difference between
@@ -53,9 +68,10 @@ Nothing is applied without a tap, surfaces made by hand are never offered for ch
 ## Stages
 
 **1. Bending by hand.** Built: grids from 1 x 1 to 16 x 16 cells, smooth or straight, changed without losing the shape;
-drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave. Planned: rows and columns anywhere; fine offsets on
-top of a coarse shape; soft selection; Bezier handles; free outlines with pins; bending the input side; even spacing and a
-stretch map; named warps, copy and paste, A/B.
+drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave; rows and columns anywhere; fine offsets on top of a
+coarse shape; soft pulls; Bezier handles; free outlines and pins; bending the input side; even spacing and a stretch map; named
+warps, copy and paste, A/B. Not built: a different clip or layer for each surface (each shows the program, a part of it, a glow,
+a colour or black).
 
 **2. Automatic mapping (required).** Built, tested in simulation only: all of the steps below in the panel, several things
 with outlines, the webcam's lens bend, re-scans that keep hand edits, the drift check, and an unattended runner
@@ -93,7 +109,7 @@ one lookup and one texture read per pixel. A flat grid gives the quad's own plac
 perspective divisor. A folded grid cannot tear or double the picture: each pixel holds one place. Folded cells are listed
 for the editor. If the GPU refuses the pictures, that surface is drawn as its plain quad and the log says so.
 
-Memory: 16 bytes per pixel of the surface's box, about 33 MB for a full 1920 x 1080 frame. At most 16 curved surfaces per output.
+Memory: 16 bytes per pixel of the surface's box, about 33 MB for a full 1920 x 1080 frame; 24 bytes (50 MB) with a bent input side. At most 16 curved surfaces per output.
 
 ## Next to Resolume Arena and MadMapper
 
@@ -104,7 +120,8 @@ that the program cannot do it.
 |---|---|---|---|
 | Perspective corners | yes, not on poly slices | see note | yes |
 | Grid with added points | yes, "more points horizontally and vertically" | mesh warping | built |
-| Curves | Bezier handles, "not available on poly slices" | Bezier mesh ([guide](https://madmapper.com/files/05-Mesh%20Warping.pdf)) | smooth curve through the points built, Bezier handles planned |
+| Curves | Bezier handles, "not available on poly slices" | Bezier mesh ([guide](https://madmapper.com/files/05-Mesh%20Warping.pdf)) | smooth curve through the points, and Bezier handles: built |
+| Rows and columns anywhere, fine offsets that outlive a change of the big shape, pins | not described | not described | built |
 | Curves on a surface cut to a polygon | not described | not described | built |
 | Starting shapes with an amount | not described | not described | built |
 | 3D surfaces | not described | listed | planned (pose fit exists) |
@@ -114,8 +131,8 @@ that the program cannot do it.
 
 Note: the MadMapper manual's pages for warping, 3D surfaces and the Space Scanner list these features by title; their text
 could not be read, so its limits are unknown to us. MadMapper does have camera calibration, so measuring alone is not
-"beyond" it. **Today EntheoLoom is not ahead overall**: Arena has Bezier handles and we do not yet. What the pages above do
-not describe, and this design sets out to do, is the lower half of the table.
+"beyond" it. Both programs have been used on real walls for years; ours has only been tried in simulation, so we make no claim to be
+ahead. What the pages above do not describe, and this design sets out to do, is the lower half of the table.
 
 ## Safety
 
