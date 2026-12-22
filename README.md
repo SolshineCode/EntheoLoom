@@ -162,6 +162,10 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **MIDI**: learn from any control, set up a controller by touching it, clock in. Nine controller profiles are
   included; none has been verified on hardware yet.
 - **OSC** in and out, off by default.
+- **Stage lights** over **Art-Net** or **sACN (E1.31)**, off by default: pars, dimmers, LED strips and matrices that
+  take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
+  no lights, and a lighting desk can drive Stage's faders. See
+  [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render.
 - **Live sources**: Spout senders and cameras in a grid cell.
@@ -305,7 +309,7 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
-`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`,
+`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`,
 `--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
 numbers.
 
@@ -554,6 +558,10 @@ Read these before trusting it with a room full of people.
 - **Nothing has been verified on two real projectors.** Multi-output and edge blending are tested with hidden
   windows on one display only. A five-minute hardware checklist is in `stage/DESIGN.md`.
 - **No MIDI controller profile has been verified on hardware.**
+- **The lighting output has not been tried on a real light or DMX interface.** Its packets are checked byte for byte
+  against the Art-Net 4 and E1.31 layouts and by a separate receiving program on the same computer. Stage does not
+  search the network for fixtures (no ArtPoll, no sACN discovery): you type the address. If Stage is killed instead of
+  closed, no blackout is sent and most fixtures keep their last colour.
 - **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
   against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
   effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash

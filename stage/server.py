@@ -1068,7 +1068,8 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping)}
+        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping),
+                "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):
@@ -1085,6 +1086,22 @@ class StageServer:
             if want == rev:
                 return self._json({"unchanged": True})
         return 200, _JSON, text.encode("utf-8"), {}
+
+    # ---- lights (stage.lights): the patch with its own revision, and what the fixtures show now
+    def _lights_of(self):
+        lt = getattr(self.engine, "lights", None)
+        if lt is None:
+            raise _Reply(404, "lights are not available")
+        return lt
+
+    def r_lights(self, h, q, body):
+        from .lights import interfaces
+        return self._json(dict(self._lights_of().api(), interfaces=interfaces()))
+
+    def r_lights_preview(self, h, q, body):
+        lt = self._lights_of()
+        lt.watch()
+        return self._json(lt.preview())
 
     # ---- sound input picker (stage.audio_input): the choice itself is the `audio_input` command
     def r_audio_devices(self, h, q, body):

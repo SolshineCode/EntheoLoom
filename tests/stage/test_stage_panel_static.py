@@ -111,6 +111,7 @@ def contract_commands():
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
              "objcal",                            # "A model on its real object: object calibration"
+             "lights",                            # "Lights"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "theme"}                             # "Theme show"
@@ -5518,6 +5519,60 @@ def test_browser_setup_sheet_outputs_card(browser, fresh):
     dialog_ok(page)
     assert wait_for(lambda: [c for c in sent(mock, "output_remove", n2) if c == {"cmd": "output_remove", "index": 1}])
     page.wait_for_function("document.querySelectorAll('.setup-card[aria-label=\"Outputs\"] .out-row').length === 1", timeout=5000)
+    for el in card.locator("input, select, button").all():
+        assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_lights_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Lights"]')
+    card.wait_for()
+    api = lambda: mock.lights.api()                                                 # noqa: E731
+    assert card.locator('button[aria-label="Send to the lights"]').get_attribute("aria-pressed") == "false"
+    card.get_by_label("How many").fill("3")
+    card.get_by_label("Add fixture").click()
+    assert wait_for(lambda: [f["address"] for f in api()["fixtures"]] == [1, 4, 7])
+    card.locator(".lt-tile").nth(2).wait_for()
+    # the preview lives with nothing sent: the lamps take the made-up picture's colours and show their channels
+    page.wait_for_function("[...document.querySelectorAll('.lt-dmx')].every((e) => /[1-9]/.test(e.textContent))", timeout=5000)
+    assert mock.lights.packet()["sent"] == 0 and not mock.lights.on()
+    # the editor changes the selected fixture; an address that is taken is refused with a reason and nothing changes
+    card.locator(".lt-tile").nth(1).click()
+    card.get_by_label("Colour from").select_option("colour")
+    assert wait_for(lambda: api()["fixtures"][1]["follow"] == "colour")
+    page.wait_for_selector('.setup-card[aria-label="Lights"] input[type="color"]')
+    card.get_by_label("Channel", exact=True).fill("2")
+    card.get_by_label("Channel", exact=True).press("Enter")
+    assert wait_for(lambda: any("share channel" in e["error"] for e in mock.live["errors"]))
+    assert api()["fixtures"][1]["address"] == 4
+    card.get_by_label("Brightness moves with").select_option("kick")
+    assert wait_for(lambda: (api()["fixtures"][1]["by"] or {}).get("source") == "kick" and api()["fixtures"][1]["by"]["depth"] == 0.5)
+    # a strip has pixels and a line, and no strobe is ever set by itself
+    card.get_by_label("Fixture type").select_option("strip")
+    card.get_by_label("Add fixture").click()
+    page.wait_for_selector(".lt-tile canvas.lt-pixels", timeout=5000)
+    assert all(f["strobe"] == 0 for f in api()["fixtures"])
+    card.locator('button[aria-label="Lights blackout"]').click()
+    page.wait_for_function("[...document.querySelectorAll('.lt-dmx')].slice(0, 3).every((e) => /^[0 ]+$/.test(e.textContent))", timeout=5000)
+    card.locator('button[aria-label="Lights blackout"]').click()
+    # sending to everyone is a choice of its own, with a warning
+    assert card.locator(".osc-warn").first.is_hidden()
+    card.get_by_label("Protocol").select_option("sacn")
+    assert wait_for(lambda: api()["config"]["protocol"] == "sacn" and api()["config"]["mode"] == "unicast")
+    page.wait_for_function("[...document.querySelector('select[aria-label=\"Send to\"]').options].some((o) => o.value === 'multicast')", timeout=5000)
+    card.get_by_label("Send to", exact=True).select_option("multicast")
+    page.wait_for_selector('.setup-card[aria-label="Lights"] .osc-warn', state="visible", timeout=5000)
+    card.locator(".lt-input summary").click()
+    card.get_by_role("button", name="Add channel").click()
+    assert wait_for(lambda: api()["input"]["maps"] == [dict(channel=1, to="comp/master")])
+    card.get_by_label("Undo patch change").click()
+    assert wait_for(lambda: len(api()["fixtures"]) == 3)
+    page.wait_for_timeout(300)
     for el in card.locator("input, select, button").all():
         assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
     assert not bad, bad

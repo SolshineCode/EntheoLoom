@@ -120,6 +120,9 @@ def parse_args(argv=None):
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--lights", choices=("on", "off"), default=None,
+                    help="the lighting output (Art-Net or sACN, patched in Setup > Lights) on or off for this run; default: as it "
+                         "was left, off at first. off also makes sure nothing is sent to any fixture")
     ap.add_argument("--lean", choices=("on", "off", "auto"), default=None,
                     help="Lean Mode for low-power hardware (default: auto, stays off unless the machine is weak)")
     ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
@@ -566,6 +569,19 @@ class GlfwPipeline:
         fo = self.comp.final_output if drawn else None
         self.recorder.frame({"output": fo} if fo is not None else {})
 
+    lights = None                            # a stage.lights.LightsControl (start_lights sets it)
+    _light_sampler = None
+
+    def sample_lights(self, dt):
+        """After the screen render: a tiny copy of the picture for the lights, read back without waiting. Nothing is done
+        (or made) while no light follows the picture."""
+        if self._light_sampler is None:
+            if not self.lights.wants_picture():
+                return
+            from .render.lightsample import LightSampler
+            self._light_sampler = LightSampler(self.ctx, self.lights)
+        self._light_sampler.step(self.comp.final_output, dt, self.ctx.screen)
+
     def pin(self, ids):
         self.cache.pin(ids)
 
@@ -694,7 +710,7 @@ class GlfwPipeline:
         self._forget = True
 
     def release(self):
-        parts = [getattr(self, "mapping", None), self.comp, self.cache, self.preview_fbo, self.preview_tex]
+        parts = [self._light_sampler, getattr(self, "mapping", None), self.comp, self.cache, self.preview_fbo, self.preview_tex]
         for part in parts:
             try:
                 if part is not None:
@@ -1159,6 +1175,8 @@ def run(args, backend):
             osc_bridge = start_osc(engine, args, deck_info, warn)
             if osc_bridge is not None:
                 stack.append(("osc", osc_bridge.close, True))
+        if hasattr(engine, "attach_lights"):                          # lighting fixtures (off unless switched on)
+            start_lights(engine, args, pipeline, warn)
         step = "control panel"
         def imported():
             """Videos were imported and the library rescanned: find their paths and let failed clips try again."""
@@ -1198,6 +1216,9 @@ def run(args, backend):
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
             stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
+        lights = getattr(pipeline, "lights", None)
+        if lights is not None:
+            stack.append(("lights", lights.close, True))             # on the way out: the fixtures go dark first
         step = "running"
         _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
     except KeyboardInterrupt:
@@ -1419,6 +1440,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     _quiet(lambda: hold(fw, fh), warn, "freeze")
                 if capture is not None:                     # after the screen render, before the preview
                     _quiet(lambda: capture(True), warn, "recording")
+                if getattr(pipeline, "lights", None) is not None and drew:   # the colours the lights follow
+                    _quiet(lambda: pipeline.sample_lights(dt), warn, "lights")
                 mark("record")
             if preview_on:
                 try:
@@ -1608,6 +1631,26 @@ def start_osc(engine, args, deck_info=None, warn=None):
     except Exception as ex:
         if warn is not None:
             warn("osc", ex)
+        return None
+
+
+def start_lights(engine, args, pipeline=None, warn=None):
+    """The lighting output (stage.lights), attached even when it is off so the Setup sheet can switch it on. None when it
+    could not be made (the show goes on without it)."""
+    try:
+        from .lights import LightsControl
+        flag = getattr(args, "lights", None)
+        lights = LightsControl(engine.settings, submit=labelled(engine, "artnet"), override=None if flag is None else flag == "on", log=_say)
+        engine.attach_lights(lights)
+        if lights.on():
+            p = lights.packet()
+            _say(f"[stage] lights: sending {p['protocol']} ({p['mode']}), {p['fixtures']} fixtures")
+        if pipeline is not None:
+            pipeline.lights = lights
+        return lights
+    except Exception as ex:
+        if warn is not None:
+            warn("lights", ex)
         return None
 
 
