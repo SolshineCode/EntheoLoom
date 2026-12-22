@@ -100,7 +100,7 @@ def test_the_new_controls_come_after_the_first_twelve_and_start_switched_off():
     assert by["copies"].kind == "int" and (by["copies"].lo, by["copies"].hi) == (1, 12)
     assert (by["twist"].lo, by["twist"].hi) == (-1, 1)
     assert (by["skin"].default, by["mapping"].default, by["skin_scale"].default, by["skin_scroll"].default) == (1.0, 0, 1.0, 0.0)
-    assert by["mapping"].kind == "int" and (by["mapping"].lo, by["mapping"].hi) == (0, 3)
+    assert by["mapping"].kind == "int" and (by["mapping"].lo, by["mapping"].hi) == (0, 4)
     assert (by["skin_scale"].lo, by["skin_scale"].hi) == (0.25, 8) and (by["skin_scroll"].lo, by["skin_scroll"].hi) == (-4, 4)
 
 
