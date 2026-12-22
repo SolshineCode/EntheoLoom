@@ -743,6 +743,14 @@ class Analyzer:
         return (np.clip(s.eq_val * fade, 0.0, 1.0).tolist(),
                 np.clip(s.eq_flux * fade, 0.0, 1.0).tolist())
 
+    def isf_sound(self):
+        """(waveform -1..1, magnitudes 0..1) of the newest block, for ISF shaders that draw the sound. The magnitudes are
+        the root of the amplitude, so quiet partials show. Never waits: a block that is just being replaced may be torn."""
+        s = self._snap
+        idle = max(0.0, float(self._now()) - s.fed_wall)
+        fade = 0.0 if s.silent else min(1.0, max(0.0, 1.0 - (idle - self.stale_after) / max(self.stale_tau, 1e-6)))
+        return self._ring[-self.block:] * fade, np.clip(2.0 * np.sqrt(s.mag), 0.0, 1.0) * fade
+
     def spectrum(self):
         """Latest magnitude spectrum for a meter: 64 log-spaced values in 0..1 (dB scaled, -80..0 dBFS)."""
         mag = self._snap.mag

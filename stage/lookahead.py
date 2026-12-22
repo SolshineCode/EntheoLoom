@@ -28,6 +28,7 @@ KICK_BAND = (30.0, 100.0)
 SUB_EDGES = (180.0, 350.0, 700.0, 1400.0, 2800.0, 5600.0, 8000.0)      # six sub-bands for the snare's breadth
 HAT_BAND = (8000.0, 18000.0)
 GRID_TOL_S = 0.045
+KICK_GRID_CLEAR = 0.5                    # share of the detector's kicks on the grid from which they are trusted as they are
 KICK_OFFGRID = 0.4
 SNARE_OFFGRID = 0.35
 SNARE_FRONTBEAT = 0.7                    # a snare on beats 1 and 3 against the backbeat on 2 and 4
@@ -87,8 +88,12 @@ def _pick(t, score, min_gap_s, min_score):
     return sorted(taken)
 
 
-def schedule(x, sr, bpm, downbeat):
-    """{band: dict(t=seconds from the downbeat, strength=0..1 (already weighted), grid=bool)} for kick, snare, hat."""
+def schedule(x, sr, bpm, downbeat, kick_grid="auto"):
+    """{band: dict(t=seconds from the downbeat, strength=0..1 (already weighted), grid=bool)} for kick, snare, hat.
+    `kick_grid`: "auto" (default, or True) refines the kick list with stage.kickgrid (kicks fitted to the beat grid, snapped, a
+    masked kick in a steady bar filled) ONLY when the detector's own kicks are ambiguous, fewer than KICK_GRID_CLEAR of them
+    on the grid (a rolling bass under four-on-the-floor); a track whose kicks the detector already finds on the beat is left
+    exactly as it was. "on" always refines; "off" (or False) never does."""
     period = 60.0 / float(bpm)
     empty = dict(t=np.zeros(0), strength=np.zeros(0), grid=np.zeros(0, bool))
     t, env = _envs(x, sr)
@@ -132,6 +137,13 @@ def schedule(x, sr, bpm, downbeat):
             st = np.where(grid, st * np.where(back, 1.0, SNARE_FRONTBEAT), st * SNARE_OFFGRID)
         keep = st >= MIN_STRENGTH[band]
         out[band] = dict(t=tau[keep], strength=np.asarray(st[keep], np.float64), grid=grid[keep])
+    mode = "auto" if kick_grid is True else "off" if kick_grid in (False, None) else str(kick_grid)
+    kg = out["kick"]
+    clear = len(kg["t"]) > 0 and float(np.mean(kg["grid"])) >= KICK_GRID_CLEAR
+    if mode == "on" or (mode == "auto" and not clear):
+        from . import kickgrid
+        r = kickgrid.refine(t, env, out["kick"], sr, float(bpm), float(downbeat), len(np.asarray(x)) / float(sr))
+        out["kick"] = dict(t=r["t"], strength=r["strength"], grid=r["grid"], steady=r["steady"])
     return out
 
 

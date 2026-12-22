@@ -1565,3 +1565,18 @@ def test_uncue_every_layer_leaves_go_with_nothing_to_do():
     assert t.state()["cued"] == {} and t.state()["cued_stops"] == []
     t.go("now")
     assert names(t.tick(1 / 60, clk(1.0), {})) == {0: ["bg"], 1: ["main"], 2: []}
+
+
+def test_the_footage_pulse_signal_speeds_the_playhead_for_a_frame_and_nothing_without_it():
+    _, t = setup()
+    launch(t, 0)
+    d0 = draws(t.tick(1 / 60, clk(0.5), {}), 0)[0]["position"]
+    plain = draws(t.tick(1 / 60, clk(1.0), {}), 0)[0]["position"]
+    assert plain == pytest.approx(0.25)                                 # no signal: exactly the beat clock
+    _, t2 = setup()
+    launch(t2, 0)
+    draws(t2.tick(1 / 60, clk(0.5), {}), 0)
+    fast = draws(t2.tick(1 / 60, clk(1.0), {"rx.pulse": 0.1}), 0)[0]["position"]
+    assert fast == pytest.approx((0.5 + 0.5 * 1.1) / 4.0)
+    slow = draws(setup()[1].tick(1 / 60, clk(0.0), {"rx.pulse": -0.1}), 0)
+    assert slow is not None

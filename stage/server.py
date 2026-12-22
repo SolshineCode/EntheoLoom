@@ -445,6 +445,10 @@ class StageServer:
         return ok
 
     # ------------------------------------------------------------------ routes (return (status, content_type, bytes, extra headers))
+    def r_isf(self, h, q, body):
+        fn = getattr(self.engine, "list_isf", None)                # ISF shaders of the library (stage.isf)
+        return self._json(fn() if callable(fn) else dict(folder="isf", shaders=[], issues=[]))
+
     def r_meta(self, h, q, body):
         kinds = {}
         for k in _dr.KINDS:
@@ -1069,7 +1073,8 @@ class StageServer:
 
     def _midi_routes(self):
         return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
-                "/api/automap/photo.jpg": ("GET", self.r_automap_photo)}
+                "/api/automap/photo.jpg": ("GET", self.r_automap_photo),
+                "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
 
     # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
     def r_automap(self, h, q, body):
@@ -1104,6 +1109,22 @@ class StageServer:
                 return self._json({"unchanged": True})
         return 200, _JSON, text.encode("utf-8"), {}
 
+    # ---- lights (stage.lights): the patch with its own revision, and what the fixtures show now
+    def _lights_of(self):
+        lt = getattr(self.engine, "lights", None)
+        if lt is None:
+            raise _Reply(404, "lights are not available")
+        return lt
+
+    def r_lights(self, h, q, body):
+        from .lights import interfaces
+        return self._json(dict(self._lights_of().api(), interfaces=interfaces()))
+
+    def r_lights_preview(self, h, q, body):
+        lt = self._lights_of()
+        lt.watch()
+        return self._json(lt.preview())
+
     # ---- sound input picker (stage.audio_input): the choice itself is the `audio_input` command
     def r_audio_devices(self, h, q, body):
         eng = self.engine
@@ -1132,6 +1153,11 @@ class StageServer:
             gate = self.engine.lean_gate
             models = [dict(m, lean=gate.classify_model(m).as_dict()) for m in models]
         return self._json(dict(models=models))
+
+    def r_fonts(self, h, q, body):
+        """The fonts a text cell can use (stage.glyphs), read from the system's font folders on this HTTP thread, once."""
+        fn = getattr(self.engine, "list_fonts", None)
+        return self._json(fn() if callable(fn) else dict(fonts=[], bundled=[], default=""))
 
     def r_lean(self, h, q, body):
         """Lean Mode profile, feature states (ON/DEGRADED/OFF), and capability gate catalog."""
@@ -1261,7 +1287,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 

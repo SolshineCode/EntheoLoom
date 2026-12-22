@@ -37,6 +37,7 @@ from . import assistant_context as _ctx
 from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
+from . import text as _tx
 
 # ------------------------------------------------------------------ limits
 SAY_MAX, STEP_MAX, STEPS_MAX, COMMANDS_MAX, HIGHLIGHT_MAX = 2000, 300, 12, 40, 12
@@ -103,6 +104,9 @@ COMMANDS = {
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
+    "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
+    "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
+    "text_hide": _e("transport", "take the text off", "", "unit"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -195,6 +199,7 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
+    "isf_rescan": _e("settings", "read the ISF shader files in the library's isf folder again (after files were added)"),
     "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
                  allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
@@ -203,6 +208,8 @@ COMMANDS = {
     "output_set": _e("settings", "change an output window", "index", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
+    "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
+    "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
     "look_apply": _e("edit", "apply a saved look to layer/<i>, clip/<deck>/<layer>/<column> or an effect (.../fx/<j>); mode replace (default) or add (keeps what is there). Only for an id the operator named", "id to", "mode"),
@@ -319,6 +326,7 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
+    "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
     "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
     "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
@@ -414,6 +422,7 @@ _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
     "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
     "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
@@ -444,7 +453,7 @@ def meaning(name, scope=""):
 
 
 def effect_meaning(kind):
-    return _EFFECT_WHAT.get(kind, "")
+    return _EFFECT_WHAT.get(kind) or ("an ISF shader" if _fx.is_isf(kind) else "")       # (a file's own words never reach a prompt)
 
 
 # ------------------------------------------------------------------ the panel map
@@ -812,6 +821,17 @@ def _field_check(cmd, key, v):
             return _look_target(v, cmd)
         if key == "mode":
             return _choice(_lk.MODES, "mode")(v, cmd)
+    if cmd in ("slot_text", "text_show") and key in ("text", "font", "lyrics", "preset", "size"):
+        if key in ("text", "font"):
+            try:
+                return (_tx.clean_text if key == "text" else _tx.clean_font)(v)
+            except ValueError as ex:
+                raise _Bad(str(ex)) from None
+        if key == "lyrics":
+            return _bool("lyrics")(v, cmd)
+        if key == "size":
+            return _ranged(0.02, 1, "size")(v, cmd)
+        return _choice([p["id"] for p in _fx.GEN_PRESETS["text"]], "preset")(v, cmd)
     if cmd == "slot_from_model" and key == "model":
         if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("model must be a name from the MODELS list")
@@ -1173,7 +1193,7 @@ def build_manual():
         add("")
         add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
             "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
-        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom"]
+        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
             base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
             L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
@@ -1945,6 +1965,14 @@ class Assistant:
                 try:
                     scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
                                        **{cmd[len("slot_"):]: ["model:" + n for n in names] or None}))
+                except ValueError as ex:
+                    raise _Bad(str(ex)[:160]) from None
+            return
+        if cmd == "slot_text":                              # as the engine sends it on: a clip option
+            if scratch is not None:
+                try:
+                    scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
+                                       text={k: c[k] for k in ("text", "font", "lyrics") if k in c}))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return

@@ -9,6 +9,7 @@
 import { cmd, getJson, BULK_TIMEOUT_MS } from './api.js';
 import { S, slotKey, select, pushNotice, emit, limit } from './state.js';
 import { runBinders, clone, plural } from './ui.js';
+import { textCopy } from './text_panel.js';
 
 const same = (a, b) => Math.abs(a - b) < 1e-9;
 
@@ -19,6 +20,7 @@ function defaultOf(kind, type, name) {
   if (kind === 'fx') list = m.effects && m.effects[type] && m.effects[type].params;
   else if (kind === 'sel') list = m.selections && m.selections[type] && m.selections[type].params;
   else if (kind === 'motion') list = m.motions && m.motions[type] && m.motions[type].params;
+  else if (kind === 'gen') list = m.generators && m.generators[type] && m.generators[type].params;
   else if (kind === 'clip') list = [{ name: 'speed', default: 1 }, { name: 'scrub', default: 0 }, { name: 'opacity', default: 1 },
     { name: 'scale', default: 1 }, { name: 'x', default: 0 }, { name: 'y', default: 0 }, { name: 'rotate', default: 0 }];
   const p = Array.isArray(list) ? list.find((q) => q.name === name) : null;
@@ -102,6 +104,8 @@ export function slotCmds(deck, l, c, snap, full) {
   out.push(Object.assign({ cmd: 'slot_opts' }, at, { name: snap.name, sync: snap.sync, direction: snap.direction, actions: clone(snap.actions || []) }));
   const base = 'clip/' + deck + '/' + l + '/' + c;
   out.push(...bankCmds(base, snap.params, 'clip'));
+  const words = textCopy(at, snap);                   // a text cell: its words and its look
+  if (words.length) out.push(...words, ...bankCmds(base + '/gen', snap.gen, 'gen', 'text'));
   if (snap.motion && snap.motion.kind && snap.motion.kind !== 'none') {
     out.push(Object.assign({ cmd: 'slot_motion', kind: snap.motion.kind }, at));
     out.push(...bankCmds(base + '/motion', snap.motion.params, 'motion', snap.motion.kind));

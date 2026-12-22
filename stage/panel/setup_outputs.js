@@ -1,5 +1,5 @@
 // The Setup sheet's Outputs and OSC cards. Outputs: the live packet's `outputs` (config, windows, program size, notice) and the
-// commands output_add / output_remove / output_set / output_span. OSC: the live packet's `osc` and osc_settings.
+// commands output_add / output_remove / output_set / output_span, and the Spout output (`spout_out`, packet and command). OSC: the live packet's `osc` and osc_settings.
 // DESIGN.md "Several output windows" and "OSC in and out".
 import { h, btn, makeSelect, isDirty } from './ui.js';
 import { cmd } from './api.js';
@@ -41,10 +41,11 @@ addSetupCard({
     const span = h('div', { class: 'out-span' }, h('strong', { text: 'Two projectors side by side' }),
       h('p', { class: 'dim', text: 'One wide picture over two or three projectors. Each gets its part of the picture and a soft edge where they overlap.' }),
       h('div', { class: 'setup-line' }, count.el, spanBtn), ov.el);
-    O = { list, notice, program, addBtn, rows: [], sig: '' };
+    const spout = spoutPart();
+    O = { list, notice, program, addBtn, spout, rows: [], sig: '' };
     return h('section', { class: 'setup-card wide', 'aria-label': 'Outputs' }, h('h3', { text: 'Outputs (projectors)' }),
       h('p', { class: 'dim', text: 'One output window per projector. Output 1 is the main window.' }),
-      list, h('div', { class: 'setup-line' }, addBtn), notice, program, span);
+      list, h('div', { class: 'setup-line' }, addBtn), notice, program, span, spout.el);
   },
   paint(live) {
     if (!O) return;
@@ -70,9 +71,39 @@ addSetupCard({
     const pr = p && p.program;
     const pt = !pr ? '' : 'Program picture ' + pr.current.join(' x ') + (pr.restart && pr.saved ? '. ' + pr.saved.join(' x ') + ' is saved and is used from the next start.' : '.');
     if (O.program.textContent !== pt) O.program.textContent = pt;
+    O.spout.paint(live.spout_out && typeof live.spout_out === 'object' ? live.spout_out : null);
   },
   closed() { O = null; },
 });
+
+// The picture to other programs on this computer (stage.spout_out). Off unless switched on.
+function spoutPart() {
+  const sw = h('button', { type: 'button', class: 'btn toggle setup-switch', 'aria-label': 'Send over Spout', 'aria-pressed': 'false',
+    title: 'Send the picture to other programs on this computer (OBS, Resolume, MadMapper, TouchDesigner). They find it as a Spout sender under the name beside this.' });
+  sw.addEventListener('click', () => cmd({ cmd: 'spout_out', enabled: sw.getAttribute('aria-pressed') !== 'true' }));
+  const name = field('Spout name', 'The name other programs see (1 to 48 plain letters, digits, spaces). Changing it while sending means choosing it again in the other program.', { type: 'text', maxlength: 48 },
+    (v) => { const ok = /^[ -~]+$/.test(v); name.classList.toggle('bad', !ok); if (ok) cmd({ cmd: 'spout_out', name: v }); });
+  const picture = makeSelect([['program', 'The clean picture'], ['mapped', 'With projection mapping (output 1)']], 'program', (v) => cmd({ cmd: 'spout_out', picture: v }));
+  picture.el.setAttribute('aria-label', 'Picture to send');
+  picture.el.title = 'The clean picture: before projection mapping, at the program size. With projection mapping: what the window of output 1 shows, at that window\'s size.';
+  const state = h('p', { class: 'out-spout-state dim', role: 'status' });
+  const el = h('div', { class: 'out-span out-spout' }, h('strong', { text: 'To other programs on this computer (Spout)' }),
+    h('div', { class: 'setup-line' }, sw, name, picture.el), state);
+  return {
+    el,
+    paint(s) {
+      const on = !!(s && s.enabled), un = !!(s && s.state === 'unavailable');
+      sw.setAttribute('aria-pressed', String(on)); sw.classList.toggle('on', on);
+      const w = on ? 'On' : 'Off'; if (sw.textContent !== w) sw.textContent = w;
+      sw.disabled = name.disabled = picture.el.disabled = !s;
+      if (s) { show(name, s.name); picture.set(s.picture); }
+      const t = !s ? 'This Stage has no Spout output.' : un ? 'Not available: ' + s.message + '.' : !on ? 'Off.'
+        : s.state === 'sending' ? 'Sending as "' + s.sent_as + '", ' + (s.size || []).join(' x ') + '.' + (s.sent_as !== s.name ? ' Another program already uses the name "' + s.name + '".' : '')
+          : s.state === 'error' ? 'Problem: ' + s.message + '.' : 'Starting.';
+      if (state.textContent !== t) state.textContent = t;
+    },
+  };
+}
 
 function outRow(i) {
   const n = i + 1;

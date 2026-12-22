@@ -6,6 +6,7 @@ import { copyFx, pasteFx } from './clipboard.js';
 import { makeControl } from './control.js';
 import { openFxSheet, mixFirst } from './fx_pick.js';
 import { depthNote } from './depth_note.js';
+import { isfNote } from './isf_list.js';
 
 export const pretty = (n) => { const s = n.replace(/_/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 
@@ -35,6 +36,7 @@ export function effectList(target, effects) {
         btn('Up', () => cmd({ cmd: 'fx_move', target, index: j, to: j - 1 }), '', { disabled: j === 0, 'aria-label': 'Move up' }),
         btn('Down', () => cmd({ cmd: 'fx_move', target, index: j, to: j + 1 }), '', { disabled: j === effects.length - 1, 'aria-label': 'Move down' }),
         btn('Remove', tapOnce(() => cmd({ cmd: 'fx_remove', target, index: j })), 'danger')),
+      fx.type.startsWith('isf_') ? isfNote(fx.type) : null,
       h('div', { class: 'ctlgrid' }, mixFirst(def.params).map((p) => makeControl({ path: prefix + '/' + p.name, label: pretty(p.name), p, compact: true }).el)),
       selectionBlock(fx.selection ? fx.selection.kind : 'all', prefix, (kind) => cmd({ cmd: 'fx_select', target, index: j, kind }))));
   });

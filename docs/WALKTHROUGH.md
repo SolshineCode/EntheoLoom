@@ -761,6 +761,31 @@ you tap points on the model and walk a crosshair onto the same points of the obj
 are better. The steps, the numbers to look for and what to do when it goes wrong are in
 [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
 
+### Send the picture to another program (Spout)
+
+Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
+Open **Setup** (under the GO row), and in the **Outputs** card, under **To other programs on this computer (Spout)**,
+switch **Send over Spout** on. In the other program, add a Spout source and choose **EntheoLoom Stage**. (OBS needs its
+Spout plugin for that.) To start Stage with it on for one run: `--spout-out on`, and `--spout-name NAME` for another name.
+
+- **Name**: what the other program sees. If another program already uses it, Stage adds a number and says so.
+- **The clean picture** (the usual choice) is the picture before projection mapping, at the program size
+  (`--program-size`, 1280x720 unless you change it). If the output window has another shape, the whole picture is
+  fitted in with black at the sides. Start with a program size of the same shape as your output to avoid that.
+- **With projection mapping (output 1)** is what the main output window shows, at that window's size.
+
+BLACKOUT, FREEZE, Master and the flash limiter (when you have switched it on) act on the sent picture as they do on the
+output. The key list (H) and the pairing code are never in it. You can minimise the output window: the picture keeps going.
+The line under the switch says whether it is sending, or what is wrong. Switch it on before the show: the picture can
+hitch once, for about a tenth of a second, at that moment. After that it cost 1 to 2 ms a frame on the test laptop. Nothing is sent over a network.
+
+Stage does not offer its own output as a live input. Do not send it round through another program back into Stage: the
+picture would feed into itself.
+
+It is off by default and not available in Lean Mode. It needs the `SpoutGL` package (in `requirements.txt`), and both
+programs must run on the same graphics card. It has been checked with a test program only, not yet with the programs
+named here.
+
 ## 17. Recording
 
 Press **REC VIDEO** in the middle bar, or Ctrl+R in the output window. Stage records the output with the sound it
@@ -1063,6 +1088,61 @@ preset buttons.
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
+### Text: names, titles and tickers
+
+**The quick way.** Press **Text** under GO, type a name or a title (several lines are fine), pick a style and press
+**Put it on** (Ctrl+Enter). It comes up over everything on your launch unit, in a layer called **Text** that is made
+on top of the others the first time. Press **Text** and **Take it off** to fade it away. Each new text goes into the
+next free cell of that layer, so you can type tonight's names beforehand and launch them like clips. Launching a
+column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
+change under it. Ctrl+Z takes back the whole step.
+
+**As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
+box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
+quick way does this for you); on an **Add** layer black is invisible.
+
+The Clip panel has the words, the font, how the lines are aligned, the colours, and:
+
+- **Size**, **X**, **Y**, **Spacing** (letters), **Line** (lines), **Opacity**.
+- **Outline**, and **Fill**: at 0 the letters are open and only the outline shows. **Glow** and **Glow size**.
+  **Shadow**, how soft it is and where it falls.
+- **Animation**: none, ticker, scroll up, typewriter, words on the beat, one word at a time, gentle fade. **Speed** 1
+  puts a word on every beat; 0.5 every second beat. **Repeat** starts it again when it is done.
+
+Every slider has its **Sound** button: try the kick on Size, or a slow LFO on Glow. At first nothing moves.
+
+**Fonts.** The list shows the fonts of your computer. The ones marked with a star (Montserrat, Bebas Neue) come with
+EntheoLoom, so a show with them looks the same on another PC. If a show asks for a font that is not there, the standard
+one is used and the Clip panel says so. A letter your font does not have is taken from another font.
+
+**Heard lyrics** (off; experimental) shows the last sung line instead of the typed text. It needs **Lyrics** switched
+on in Setup ([The Senses settings](#the-senses-settings)).
+
+What you type stays on this computer. It is saved in your show file, left out of the session log, and not part of what
+the Assistant's AI service or an agent is told about the show. An agent you connected that may look at the output picture
+sees the text there while it is on, as your audience does.
+
+`entheoloom play --text "OPENING NIGHT"` starts with a title on.
+
+### ISF shaders: more effects and generators from files
+
+[ISF](https://isf.video) is an open format for shaders with controls, used by VDMX, MadMapper and others. Stage plays them.
+
+1. Add the free set that comes with EntheoLoom: `entheoloom isf starter`. Or put your own `.fs` files (with their `.vs`
+   and pictures, if they have any) in the `isf` folder of your library.
+2. If Stage is open, press **Refresh** beside **ISF shaders** in the **Sources** tab. The note there says how many are
+   effects, how many are generators, and names each file that is left out, with the reason.
+3. The filters are now in the **Add effect** list under **ISF shaders** and in the **Effects** tab. They work like the
+   built-in effects: on a clip, a layer or the output, with **Mix** and **Applies to**. The others are at the end of the
+   generators.
+
+Every input is a slider or a switch with a **Sound** button. **Clock speed** is Stage's own: how fast the shader's time
+runs, 0 to freeze it. A button in the shader (an "event") fires each time its switch goes on, so a kick trigger works.
+
+`entheoloom isf check` draws each file and prints what a frame costs on your graphics card. Do this before a show: a
+shader is only stopped when it is very slow (over 30 ms a frame), and several cheaper ones add up. A show that uses an ISF
+shader keeps its settings when the file is missing, and plays without it.
+
 ## 23. Dials (macros)
 
 A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides
@@ -1248,7 +1328,7 @@ and install again. You still need an ffmpeg with the Hap encoder on your PATH.
 
 Not expected to work outside Windows:
 
-- **Spout sources.**
+- **Spout sources and the Spout output.**
 - **Cameras**, and so the Room sense. Stage opens them through DirectShow, which only Windows has.
 - **Keeping the display awake.** Switch off sleep and the screen saver yourself before a show.
 - **Open folder** for recordings. Look in `stage_state/recordings/`.
@@ -1256,3 +1336,54 @@ Not expected to work outside Windows:
 
 Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
 if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.
+
+## 29. Stage lights (Art-Net and sACN)
+
+Stage can drive DMX lights, LED strips and LED panels over the network, so the room takes on the colours of the picture.
+It is off until you switch it on. It has not been tried on real lights yet (see the known limits in the README), so test
+your own before a show.
+
+Open **Setup** and find the **Lights** card.
+
+1. **Try it with nothing connected.** Choose a fixture type, how many, and press **Add**. The lamps below show what each
+   light would do, live, with its channel values. Nothing is sent.
+2. **Set the addresses.** Tap a lamp to change it. **Universe** and **Channel** must match what is set on the light. Stage
+   puts new fixtures at the next free channels and refuses two that would share a channel.
+3. **Say where they are.** Under **Protocol** choose Art-Net or sACN, whichever your light or DMX interface understands,
+   and type its **Address** (it is in its menu or its manual). If your computer has more than one network, choose the one
+   the lights are on.
+4. **Switch on "Send to the lights".**
+
+**What a light follows.** *The picture: average* is the calm choice. *The picture: strongest colour* is more vivid.
+**Area** is the part of the picture it looks at: several pars added together share the picture from left to right. An LED
+strip lies on a line in the picture, a matrix on an area. *One colour* ignores the picture.
+
+**Brightness moves with** adds the music: the bass, the kick, the loudness, a slow wave, one of the dials. It starts at half
+strength; **How much** sets it.
+
+**Smoothing** is how long a colour change takes: 0.6 seconds for lamps and 0.25 for strips when you add them. Raise it if
+the lights feel nervous. **Boost** helps when the picture is dark, and **Vivid** when its
+colours come out grey.
+
+**Your own fixture.** Choose *My own channels* and write its channels in order, for example
+`dimmer16, red, green, blue, white, strobe, fixed:255`. `16` is a coarse and fine pair. `fixed:255` is a value that never
+changes, for example a mode channel. It goes to 0 in a blackout, because it could be a light; write `fixed:255:keep` if it
+must stay.
+
+**Safety.**
+
+- **BLACKOUT** darkens the picture and the lights at once. **BLACKOUT LIGHTS** darkens only the lights. **Master** dims
+  both, **Lights master** only the lights. **FREEZE** holds both.
+- A strobe channel stays at 0 until you give it a value.
+- The flash limiter is off unless you switch it on. While it is on, it also holds back lights that flash faster than three
+  times a second, and strobe channels stay at 0.
+- Switching the lights off, and closing Stage, sends a blackout first. If Stage or the computer is cut off, it cannot, and
+  most lights keep their last colour.
+- *Everyone (broadcast)* and *Everyone (multicast)* reach every device on that network. Use them only if you must.
+- `--lights off` starts Stage with nothing sent, whatever was saved.
+
+**A lighting desk can drive Stage.** Open *A lighting desk drives Stage* at the bottom of the card, choose the network it
+is on, its universe, and what each channel moves: the master, a layer's fader, a dial, GO, blackout and so on. A channel
+does nothing until it moves, so connecting a desk with its faders down does not darken the show.
+
+The patch is saved with this computer's settings, not with a show: it belongs to the room.

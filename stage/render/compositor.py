@@ -57,13 +57,16 @@ import numpy as np
 from .. import effects as _fx
 from .. import model as _md
 from . import flashlimit as _fl
+from . import isf_gl as _isf_gl
 from . import models as _models
 from .. import morph as _morph
+from .. import text as _tx
 from . import motion as _mo
 from . import shaders as _sh
 from .models import Models as _Models
 from .monitor import Monitor
 from .readback import Readback
+from .textlayer import TextLayers as _TextLayers
 
 MAX_LAYERS, MAX_DRAWS, MAX_EFFECTS = 64, 8, 16
 TRAIL_POOL, STATE_TTL, MAX_SIZES = 8, 120, 3
@@ -440,6 +443,8 @@ class Compositor:
         self._format_ids = getattr(cache, "FORMAT_ID", None) or getattr(mod, "FORMAT_ID", None) or DEFAULT_FORMAT_ID
         self.progs, self.vaos, self._uni = {}, {}, {}
         missing = [n for n in _fx.EFFECTS if n not in _sh.EFFECTS] + [n for n in _fx.GENERATORS if n not in _sh.GENERATORS]
+        missing = [n for n in missing if not _fx.is_isf(n)]          # (those bring their own: stage.render.isf_gl)
+        self.isf = _isf_gl.Isf(ctx)
         if missing:
             raise ValueError(f"stage.render: no shader for effect(s) or generator(s) {missing}")
         for name, src in _sh.all_fragments(_sample_glsl(cache)).items():
@@ -511,12 +516,15 @@ class Compositor:
             )
         else:
             self._models = _Models(ctx, self.created, models_dir, sample_glsl=_sample_glsl(cache))
+        lean_on = getattr(self._lean_profile, "active", False)
+        self._text = _TextLayers(ctx, max_px=128 if lean_on else 256)      # text cells (no font is read before one has text)
 
     # ------------------------------------------------------------------ public
     def render(self, plan, target, dt=None):
         """Draw one frame of plan["layers"] into target (a framebuffer, or None for the screen)."""
         self._models.tidy()                      # (the morphs' render targets, unused for a few seconds, are let go)
         p = plan if isinstance(plan, dict) else {}
+        self._text.begin_frame(p.get("text_warm"))
         if not isinstance(plan, dict):
             self._skip("plan_not_dict")
         self.final_output = None
@@ -641,7 +649,7 @@ class Compositor:
                     trails_pool=dict(in_use=in_use, total=self._hist_total, cap=TRAIL_POOL),
                     states=len(self._state), monitor_jpegs=self.monitor.encoded if self.monitor is not None else 0, last_error=self._last_error,
                     depth_issues=[dict(clip_id=k, reason=v) for k, v in self._depth_issues.items()],
-                    models=self._models.stats(),
+                    models=self._models.stats(), text=self._text.stats(), isf=self.isf.stats(),
                     flash_limit=dict(enabled=self.flash_limit, engaged=self._lim.engaged,
                                      strength=self._lim.strength, hot_cells=self._lim.hot_cells,
                                      engaged_s=self._lim.engaged_s, events=self._lim.events,
@@ -652,6 +660,11 @@ class Compositor:
             return
         self._released = True
         self._models.release()
+        self._text.release()
+        for s in self._state.values():
+            if s.get("isf") is not None:
+                s["isf"].release()
+        self.isf.release()
         if self.monitor is not None:
             self.monitor.release()
         self.timer.release()
@@ -691,7 +704,7 @@ class Compositor:
 
     def _vram(self):
         mon_b = self.monitor.bytes_held() if self.monitor is not None else 0
-        n = sum(t.nbytes for t in self._targets.values()) + mon_b + self._models.texture_bytes()
+        n = sum(t.nbytes for t in self._targets.values()) + mon_b + self._models.texture_bytes() + self._text.texture_bytes() + self.isf.nbytes()
         hs = [s["hist"] for s in self._state.values() if s.get("hist") is not None] + self._hist_free
         b_px = 4 if self._working_dtype == "f1" else 8
         return n + sum(h["size"][0] * h["size"][1] * b_px for h in hs)
@@ -744,6 +757,7 @@ class Compositor:
         self._frames += 1
         self._frame_no[name] += 1
         self.timer.begin()
+        self.isf.begin_frame()
         ctx = self.ctx
         ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
         rw, rh = self._scaled_size(w, h)
@@ -795,7 +809,7 @@ class Compositor:
 
             frame_idx = float(self._frame_no[name] % 64)
 
-            def final(fbo, size=None):
+            def final(fbo, size=None, master=master):   # another master: the lights' sample (stage.render.lightsample)
                 self._set("final", "master", master)
                 self._set("final", "hold", hold)
                 self._set("final", "dither", 1.0 if self.dither else 0.0)
@@ -1045,6 +1059,12 @@ class Compositor:
             s = self._state.pop(k)
             if s.get("hist") is not None:
                 self._hist_free.append(s["hist"])
+            if s.get("isf") is not None:
+                s["isf"].release()
+        for s in self._state.values():                # its place in the chain went to another effect
+            i = s.get("isf")
+            if i is not None and s["pass_"] == name and i.used is not None and now - i.used > STATE_TTL:
+                s.pop("isf").release()
 
     def _acquire_hist(self, size):
         for i, h in enumerate(self._hist_free):
@@ -1377,6 +1397,20 @@ class Compositor:
         prog, s = "gen_" + gname, self._set
         tg = fs["tg"]
         textures = ()
+        if gname == _tx.GEN:                          # a text: its letters first, as masks, then placed like a generator
+            spec = d.get("text")
+            xf = dict(tr=(tv["x"], tv["y"]), scale=tv["scale"], turn=tv["rotate"], zc=zc, zf=zf)
+            masks = self._text.draw((fs["name"], uid, spec.get("id")), spec, vals, xf, tg.size) if isinstance(spec, dict) else None
+            if masks is None:
+                return 0                              # nothing typed, or its letters are still being made
+            s(prog, "masks", 0)
+            textures = ((0, masks),)
+        if _fx.is_isf(gname):                         # an ISF shader draws its own picture; it is then placed like any other
+            tex = self.isf.run(gname, st, vals, tg.size, fs["dt"], self._frame_no[fs["name"]], bands=fs["audio"])
+            if tex is None:
+                self._notes["isf_not_ready"] += 1
+                return 0
+            prog, textures, vals = "gen_isf", ((0, tex),), {}
         if gname == _fx.MODEL_BANK:                   # a 3D model: drawn with depth first, then placed like a generator
             wob = vals["wobble"] * _models.WOBBLE_MAX * math.sin(math.pi * st.get("beat", 0.0))
             beat = st.get("beat", 0.0)
@@ -1418,7 +1452,7 @@ class Compositor:
         s(prog, "zc", zc)
         s(prog, "zf", zf)
         s(prog, "bright", bright)
-        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname != _fx.MODEL_BANK   # a model has alpha
+        luma_key = lay["blend"] == "alpha" and not self._keys_itself(d) and gname not in (_fx.MODEL_BANK, _tx.GEN)   # these have alpha
         late_key = luma_key and self._has_effects(d)                    # keyed after its effects (see LUMAKEY)
         s(prog, "luma_alpha", 1.0 if luma_key and not late_key else 0.0)
         self._pass(prog, tg.fbo["C0"], textures, tg.size)
@@ -1739,7 +1773,8 @@ class Compositor:
         typ = e.get("type")
         if not isinstance(typ, str) or typ not in _fx.EFFECTS:
             raise _Skip("unknown_effect")
-        if typ in self._blocked_effects:
+        isf = _fx.is_isf(typ)
+        if typ in self._blocked_effects or (isf and getattr(self._lean_profile, "active", False)):
             self._notes["lean_effect_blocked"] += 1
             return False
         vals = self._values(_fx.EFFECTS[typ]["params"], e.get("values"))
@@ -1750,6 +1785,8 @@ class Compositor:
         prog = "fx_" + typ
         src_tex = src if src is not None else tg.tex["%s%d" % (pair, i)]
         dst = tg.fbo["%s%d" % (pair, 1 - i)]
+        if isf:
+            return self._isf_effect(typ, vals, sel, src_tex, dst, key, fs)
         aux = None
         st = None
         # state that moves with time whether or not the pass runs this frame
@@ -1871,6 +1908,26 @@ class Compositor:
                         self._aniso_ok = False
         if typ in HIST_EFFECTS:
             self.ctx.copy_framebuffer(st["hist"]["fbo"], dst)
+        return True
+
+    def _isf_effect(self, typ, vals, sel, src_tex, dst, key, fs):
+        """An ISF filter in place of a built-in effect: the same wet / dry and selection. A shader that is still being
+        checked, or was left out (stats()["isf"]["issues"]), lets the picture through unchanged."""
+        if vals["mix"] <= 0.0 or self._selects_nothing(sel):
+            self._notes["effect_noop"] += 1
+            return False
+        if self.isf.program(typ) is None:
+            self._notes["isf_not_ready"] += 1
+            return False
+        tg = fs["tg"]
+        self._pass("isf_in", tg.fbo["X0"], ((0, src_tex),), tg.size)
+        tex = self.isf.run(typ, self._st(key, fs["name"]), vals, tg.size, fs["dt"], self._frame_no[fs["name"]],
+                           source=tg.tex["X0"], bands=fs["audio"])
+        if tex is None:
+            return False
+        self._set("isf_mix", "u_mix", vals["mix"])
+        self._set_selection("isf_mix", sel)
+        self._pass("isf_mix", dst, ((0, src_tex), (1, tex)), tg.size)
         return True
 
     def _blur_prepass(self, vals, src_tex, tg, prog):
