@@ -479,12 +479,14 @@ class MusicVideo:
         if self.sync is not None:
             drop_i = next((i for i in range(len(slots)) if i > 0 and not slots[i].hero and self.sync.has_drop(*shot_of(i))), None)
             if drop_i is not None and len(clips + extras) > 1:
-                keep[0] = self.sync.prefer(clips + extras, *shot_of(drop_i))[0]
+                keep[0] = self.sync.for_drop(clips + extras, *shot_of(drop_i))
 
         def prefer(cs):
             if self.sync is None:                         # beat warp alone: a clip with a beat map before one without
                 return [c for c in cs if c in self.mapped] or cs
             i = now_i[0]
+            if i == drop_i and keep[0] in cs:
+                return [keep[0]]
             return self.sync.prefer(cs, *shot_of(i), keep_for=keep[0] if drop_i is not None and i < drop_i else None)
 
         def film(i, slug):                                # the shot's clip is known: plan it, and tell the effects its moments

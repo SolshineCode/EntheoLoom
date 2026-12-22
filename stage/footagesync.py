@@ -28,6 +28,9 @@ import numpy as np
 MODES = ("off", "on")
 STRENGTH_MIN = 0.4                       # weaker moments are neither aimed nor avoided
 SKIP_KINDS = ("calm", "loop-seam")
+PROMINENT, PROMINENT_S, PROMINENT_MIN = 25.0, 0.35, 0.55     # a moment that changes the whole picture by this much (grey levels, from
+                                         # this long before to after) counts in full, one hardly visible a little over half
+WEAK_TRUST = 0.55                        # a moment only the small local model claims, with nothing in the motion to back it
 MOTION_TRUST = 0.7                       # a moment found by motion alone counts this much of one a vision model named
 SPEED_MIN, SPEED_MAX = 0.55, 1.8         # the picture's mean speed between two moments, against the clip's own
 CALM_SPEED_MAX = 3.0                     # through a stretch with little motion
@@ -40,7 +43,8 @@ W_PHRASE, W_BAR, W_HALF, W_BEAT = 1.0, 0.85, 0.45, 0.15
 W_NO_KICK = 0.7
 DROP_DB, DROP_SPAN_DB, W_DROP = 4.0, 5.0, 1.2       # a step of 4 dB is a drop; 9 dB is a full one
 STEP = 64                                # samples a beat of the finished time map
-ACCENT = dict(moment=2.0, bar=1.2, kick=0.5)        # how far the speed kicks up on a beat (2 = three times for an instant)
+ACCENT = dict(moment=4.5, bar=1.0, kick=0.4)        # how far the speed kicks up on a beat (1 = twice, for an instant): a key moment
+                                         # snaps into place on its beat and the picture floats on to the next, as an editor ramps speed
 ACCENT_TAU = 0.3                         # of a beat (never under ACCENT_MIN_S): how fast it eases off
 ACCENT_MIN_S = 0.11
 FLASH_MIN = 12.0                         # grey levels
@@ -93,6 +97,19 @@ def motion_moments(gray, fps, most=5):
         if all(abs(m["frame"] - k["frame"]) >= gap for k in kept):
             kept.append(dict(m, strength=round(m["strength"] * MOTION_TRUST, 3)))
     return sorted(kept[:most], key=lambda m: m["frame"])
+
+
+def weigh_by_sight(moments, gray, fps):
+    """The moments with their strength scaled by how much of the PICTURE changes there: a burst that fills the frame is a bigger
+    event to a viewer than a small ring turning in the middle, whatever a model called it."""
+    g = np.asarray(gray, np.float32)
+    d = max(1, int(round(PROMINENT_S * fps)))
+    out = []
+    for m in moments:
+        a, z = g[(m["frame"] - d) % len(g)], g[(m["frame"] + d) % len(g)]
+        see = min(1.0, float(np.abs(z - a).mean()) / PROMINENT)
+        out.append(dict(m, strength=round(m["strength"] * (PROMINENT_MIN + (1.0 - PROMINENT_MIN) * see), 3)))
+    return out
 
 
 def weak_reading(sidecar):
@@ -190,7 +207,7 @@ def _speed_cost(df, dbeats, fpb, calm):
 
 def _accented(knots, b0, b1, accents, tau, into=()):
     """(beats, frames) sampled STEP a beat: through every knot, the speed between them shaped by the accents ({beat: height}).
-    A beat in `into` (a planned moment) is also run up to, at half that height, so the picture arrives on it."""
+    A beat in `into` (a planned moment) is also run up to, at 0.6 of that height, so the picture arrives on it."""
     xs, fs = [], []
     lead = sorted(accents)
     for (x0, f0), (x1, f1) in zip(knots, knots[1:]):
@@ -202,7 +219,7 @@ def _accented(knots, b0, b1, accents, tau, into=()):
             if x0 - 4 * tau <= b < x1:
                 v += np.where(mid >= b, accents[b] * np.exp(-np.maximum(mid - b, 0.0) / tau), 0.0)
             if b in into and x0 < b <= x1 + 4 * tau:
-                v += np.where(mid < b, 0.5 * accents[b] * np.exp(-np.maximum(b - mid, 0.0) / tau), 0.0)
+                v += np.where(mid < b, 0.6 * accents[b] * np.exp(-np.maximum(b - mid, 0.0) / tau), 0.0)
         c = np.concatenate(([0.0], np.cumsum(v)))
         f = f0 + (f1 - f0) * c / c[-1]
         xs += list(x if not xs else x[1:])
@@ -227,7 +244,7 @@ def plan_shot(clip, moments, frames, fps, bpm, b0, b1, weights, drops=None, ener
             k, r = divmod(f, n)
             return k * ec[-1] + float(np.interp(r, np.arange(n + 1), ec))
         return (upto(z) - upto(a)) / max(z - a, 1e-6)
-    ms = [m for m in moments if m["strength"] >= STRENGTH_MIN * MOTION_TRUST and 0 <= m["frame"] < n]
+    ms = [m for m in moments if m["strength"] >= STRENGTH_MIN / 2 and 0 <= m["frame"] < n]
     span = (b1 - b0) * fpb * SPEED_MAX
     loops = int(math.ceil(span / n)) + 1
     first = loops * n                                         # the first aimed moment is taken from this loop: room to run in before it
@@ -347,6 +364,13 @@ class FootageSync:
     def has_drop(self, b0, b1):
         return any(b0 + FIRST_BEATS <= b < b1 for b in self.drops)
 
+    def for_drop(self, clips, b0, b1):
+        """The clip whose moment ON the drop is the biggest."""
+        def size(c):
+            p = self.plan(c, b0, b1)
+            return (max([m["strength"] for b, m in p.hits if b in self.drops] or [0.0]), p.score) if p is not None else (0.0, 0.0)
+        return max(clips, key=size)
+
     def prefer(self, clips, b0, b1, keep_for=None):
         """`clips` in the order the shot should have them, those that fit it far worse than the best left out (at least one stays).
         `keep_for`: a clip reserved for a drop later on; it goes only when nothing else is left."""
@@ -399,5 +423,9 @@ def clip_loader(library_root, ffmpeg, ids, size=(96, 54)):
             own = motion_moments(g, fps)
             if own or not ms:
                 ms, src = own, "motion"
+            else:
+                ms = [dict(m, strength=round(m["strength"] * WEAK_TRUST, 3)) for m in ms]
+        if len(g) == frames:
+            ms = weigh_by_sight(ms, g, fps)
         return dict(id=ids[slug], frames=frames, fps=fps, moments=ms, source=src, energy=motion_energy(g) if len(g) == frames else None)
     return load

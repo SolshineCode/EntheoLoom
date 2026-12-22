@@ -254,3 +254,14 @@ def test_an_uncorrected_reading_of_the_local_model_yields_to_the_clips_motion():
     assert fs.weak_reading(dict(vision=dict(backend="local"), beatmap=dict(source="vision")))
     assert not fs.weak_reading(dict(vision=dict(backend="local"), beatmap=dict(source="edited")))
     assert not fs.weak_reading(dict(vision=dict(backend="agy"))) and not fs.weak_reading({})
+
+
+def test_a_moment_that_fills_the_picture_outweighs_a_small_one_and_wins_the_drop():
+    g = np.full((96, 20, 32), 60.0, np.float32)
+    g[30:, 9:11, 15:17] = 200.0                                       # a dot appears
+    g[70:] = 200.0                                                    # the whole picture changes
+    small, big = fs.weigh_by_sight([mom(30, 0.9), mom(70, 0.9)], g, 24.0)
+    assert big["strength"] == pytest.approx(0.9) and small["strength"] < 0.65
+    c = dict(a=dict(id="a", frames=192, fps=24.0, moments=[mom(60, 0.6), mom(80, 0.6), mom(110, 0.6)], source="vision"),
+             b=dict(id="b", frames=192, fps=24.0, moments=[mom(90, 1.0)], source="vision"))
+    assert sync(c, drop=40).for_drop(["a", "b"], 32, 48) == "b"
