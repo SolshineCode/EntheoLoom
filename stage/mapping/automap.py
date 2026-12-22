@@ -293,8 +293,9 @@ class AutoMap:
         if not out:
             raise ValueError("there are no surfaces to move")
         self._replace(o, out, o.set.sel)
-        self.phase, self.drift = "idle", None
-        self.words = "Every surface was moved back onto the wall. Undo mapping takes that back. Scan again soon: the old scan no longer fits."
+        turn, self.phase, self.drift = self.drift["turn"], "idle", None
+        words = "Every surface was moved back onto the wall. Undo mapping takes that back. Look at the wall, or ask again whether anything moved."
+        self._start("refresh", lambda: self._job_refresh(turn, words), words, keep=True)
 
     # ---------------------------------------------------------------- the worker
     def _start(self, name, job, words, keep=False):
@@ -483,6 +484,24 @@ class AutoMap:
         with self.lock:
             self.drift = {k: v for k, v in d.items() if k != "dots"}
         self._over("drift", d["words"])
+
+    def _job_refresh(self, turn, words):
+        """The saved scan follows the projector to its new place. Otherwise the next check would find the same movement again,
+        and putting it back a second time would push everything off."""
+        import cv2
+        import numpy as np
+
+        from ..rig import scan as SC
+        at = self.folder / "scan"
+        r = SC.load(at)
+        q = cv2.perspectiveTransform(np.stack([r["px"].ravel(), r["py"].ravel()], 1).astype(np.float64)[:, None], np.array(turn, float))[:, 0].astype(np.float32)
+        r["px"], r["py"] = (q[:, k].reshape(r["px"].shape) for k in (0, 1))
+        part = at / "decode.part.npz"
+        np.savez_compressed(part, px=r["px"], py=r["py"], ok=r["ok"], size=np.array(r["size"], np.int32))
+        part.replace(at / "decode.npz")
+        with self.lock:
+            self.scan = None
+        self._over("idle", words)
 
     # ---------------------------------------------------------------- the preview on the wall
     def _preview_on(self):

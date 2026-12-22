@@ -293,6 +293,10 @@ def test_a_shoved_projector_is_put_back_for_measured_and_hand_made_surfaces_alik
     for s in r.surfaces:
         want = r.room.proj_pixel(r.room.wall_at(np.array(before[s["name"]]["corners"])), True)
         assert np.abs(np.array(s["corners"]) - want).max() < 1.0, s["name"]
+    d = r.do("drift", agree=True)
+    assert d["drift"]["who"] == "nothing", "the scan went along: the same movement is not found, and corrected, twice"
+    with pytest.raises(ValueError, match="no correction"):
+        r.do("put_back")
     assert "auto" in r.surfaces[0] and not MS.edited(r.surfaces[0]) and "auto" not in next(s for s in r.surfaces if s["name"] == "Mine")
     r.store.command(dict(cmd="surf", op="undo"))
     assert json.loads(json.dumps(r.surfaces)) == list(before.values())

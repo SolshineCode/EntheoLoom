@@ -79,7 +79,7 @@ async function loadPhoto(scan) {
 // ---------------------------------------------------------------- the pages
 function paint() {
   if (!A.open || !A.data) return;
-  const d = A.data, phase = d.running && d.running !== 'set' && d.running !== 'cameras' ? 'working' : A.applied ? 'done' : d.phase === 'working' ? 'working' : d.phase;
+  const d = A.data, phase = d.running && !['set', 'cameras', 'refresh'].includes(d.running) ? 'working' : A.applied ? 'done' : d.phase === 'working' ? 'working' : d.phase;
   const step = { idle: 0, checked: 0, failed: 0, drift: 0, working: d.running === 'scan' ? 1 : 0, review: 2, done: 3 }[phase];
   [...el.steps.children].forEach((li, i) => { li.classList.toggle('on', i === step); li.classList.toggle('past', i < step); if (i === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   if (phase === 'working') { paintWorking(d); return; }
