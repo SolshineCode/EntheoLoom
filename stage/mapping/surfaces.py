@@ -43,6 +43,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
 import copy
 import math
 
+from . import cutout as _cutout
 from . import measured as _measured
 from . import warp as _warp
 
@@ -410,7 +411,7 @@ _FIELDS = {
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
-            "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
+            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
 STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
 NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
@@ -510,6 +511,16 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             out["i"] = _int(c["i"], 0, MAX_MASK - 1, "i")
     elif op == "mask_del":
         out["i"] = _int(c.get("i"), 0, MAX_MASK - 1, "i")
+    elif op == "cut":
+        out["do"] = _choice(c.get("do"), _cutout.OPS, "do")
+        if out["do"] == "on":
+            out["on"] = _flag(c.get("on"), "on")
+        else:
+            out["r"] = _int(c.get("r"), 0, _cutout.MAX_RINGS - 1, "r")
+            if out["do"] != "ring_del":
+                out["i"] = _int(c.get("i"), 0, _cutout.MAX_POINTS - 1, "i")
+            if out["do"] == "move":
+                out["x"], out["y"] = _num(c.get("x"), -BIG, BIG, "x"), _num(c.get("y"), -BIG, BIG, "y")
     elif op == "square":
         out["level"] = bool(c.get("level", False)) if isinstance(c.get("level", False), bool) else False
     elif op == "angle":
@@ -580,6 +591,12 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
         s["mask"] = []
     if s["shape"] == "poly" and not s["mask"]:
         s["mask"] = [list(p) for p in corners]
+    if raw.get("cut") is not None:                         # a free shape with holes (stage.mapping.cutout)
+        try:
+            s["cut"] = _cutout.clean(raw["cut"], output)
+        except ValueError:
+            if strict:
+                raise
     if raw.get("warp") is not None:                        # a grid that cannot be used leaves the plain quad
         try:
             s["warp"] = _warp.clean(raw["warp"])
@@ -709,6 +726,8 @@ class SurfaceSet:
     def pick(self, x, y):
         """Topmost enabled surface under a projector pixel -> (surface, (u, v) in the source frame) or None."""
         for s in reversed(self.enabled()):
+            if _cutout.active(s) and not _cutout.inside(s["cut"], x, y):
+                continue
             if _warp.active(s):
                 st = _warp.pick(s, x, y)
                 cut = s["warp"].get("cut")
@@ -886,6 +905,8 @@ class SurfaceSet:
                 offs.append(o)
             d["corners"] = [[p[0] + offs[0], p[1] + offs[1]] for p in d["corners"]]
             d["mask"] = [[p[0] + offs[0], p[1] + offs[1]] for p in d["mask"]]
+            if d.get("cut"):
+                d["cut"] = _cutout.moved(d["cut"], *offs)
             self.surfaces.insert(self.surfaces.index(s) + 1, d)
             self.sel = d["id"]
             return True
@@ -939,6 +960,8 @@ class SurfaceSet:
                 if any(self._clamp(p) != p for p in moved):
                     return False
                 s[key] = moved
+            if s.get("cut"):
+                s["cut"] = _cutout.moved(s["cut"], dx, dy)
             return not _warp.active(s) or _warp.inside_overscan(s, self._clamp)
         if op == "mask_add":
             if len(s["mask"]) < 3:
@@ -957,6 +980,12 @@ class SurfaceSet:
                 return False
             trial = [p for k, p in enumerate(s["mask"]) if k != c["i"]]
             return self._put(s, trial, True)
+        if op == "cut":
+            new = _cutout.edit(s["cut"], c["do"], dict(c, **(dict(zip("xy", self._clamp([c["x"], c["y"]]))) if "x" in c else {}))) if s.get("cut") else None
+            if new is None or new == s["cut"]:
+                return False
+            s["cut"] = new
+            return True
         if op == "square":
             return self._put(s, [self._clamp(p) for p in square_up(s["corners"], bool(c.get("level")))], False)
         if op == "angle":
@@ -973,6 +1002,7 @@ class SurfaceSet:
             s.pop("warp", None)
             s.pop("warp_b", None)
             s.pop("auto", None)
+            s.pop("cut", None)
             return True
         if op in _warp.OPS:
             return _warp.edit(self, s, op, c)
@@ -1029,6 +1059,8 @@ class SurfaceSet:
                               feather=s["feather"] * (sx + sy) / 2.0,
                               perimeter=sum(edge_lengths(gl)), area=area, center=centroid(gl),
                               line=min(5.0, max(1.5, 0.012 * math.sqrt(area))), selected=s["id"] == self.sel))
+            if _cutout.active(s):
+                items[-1]["cut"] = s["cut"]
             if curved:                                       # drawn by stage.mapping.warp_render
                 items[-1]["warp"] = dict(surface=s, source=matmul(flip, matmul(self.source_matrix(s), _warp.to_px_matrix(s))))
         return items

@@ -53,7 +53,7 @@ class Room:
     def __init__(self, scene="uneven", projector=(1280, 800), camera=(1280, 720), distance=2.0, camera_at=(0.65, -0.35, -0.25),
                  look=(0.0, -0.68, 2.0), k1=-0.06, blur=0.7, noise=2.0, ambient=0.03, light=0.75, gamma=2.2, camera_gamma=2.2, fps=30.0,
                  delay=0.09, seed=1, events=(), window_fps=60.0, native=None, wheel=0.0,
-                 texture=0.0, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
+                 texture=0.0, bounce=0.0, checks=None, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
         self.scene, self.psize, self.csize, self.wall = SCENES[scene], projector, camera, distance
         self.pf, self.pc = 0.9 * projector[0], np.array([projector[0] / 2, projector[1] * 1.05])     # throw 0.9, lens at the lower edge
         self.cf = 0.72 * camera[0]
@@ -67,6 +67,8 @@ class Room:
         self.rng = np.random.default_rng(seed)
         self.gain = 1.0
         self.texture = texture                                     # how much the wall's own pattern (stains, posters) varies
+        self.bounce = bounce                                       # light the wall throws on to the rest of the room
+        self.checks = checks                                       # (thing, reflectance of its dark checks, their size in metres)
         self.shove = shove                                         # what a `shove` does to the projector: turned, tipped, rolled (radians)
         self.wheel = wheel                                         # bands a colour wheel leaves in short exposures
         self.clock = SimClock()
@@ -77,7 +79,8 @@ class Room:
     # ---- geometry
     def out(self, x, y):
         """Distance from the projector's plane to the wall at (x, y)."""
-        z = np.full(np.shape(x), self.wall, float)
+        shape = np.shape(x)
+        z = np.full(shape, self.wall, float)
         for bx, by, s, a in self.scene["bumps"]:
             z = z - a * np.exp(-((x - bx) ** 2 + (y - by) ** 2) / (2 * s * s))
         if self.scene["ledge"]:
@@ -85,13 +88,19 @@ class Room:
             z = z - a / (1 + np.exp(-(x - lx) / 0.004))
         def edge(a, b):                                          # 1 well inside, 0 outside, over a millimetre or two
             return 1 / (1 + np.exp(np.clip((a - b) / 0.0012, -60, 60)))
+
+        def stands(x0, y0, x1, y1, how):                         # worked out only near a thing: further off it adds nothing
+            m = (x > x0 - 0.08) & (x < x1 + 0.08) & (y > y0 - 0.08) & (y < y1 + 0.08)
+            if np.any(m):
+                z[m] -= how(x[m], y[m])
+        x, y, z = np.atleast_1d(x), np.atleast_1d(y), np.atleast_1d(z)
         for x0, y0, x1, y1, a in self.scene.get("boxes", ()):
-            z = z - a * edge(x0, x) * edge(x, x1) * edge(y0, y) * edge(y, y1)
+            stands(x0, y0, x1, y1, lambda x, y: a * edge(x0, x) * edge(x, x1) * edge(y0, y) * edge(y, y1))
         for cx, cy, w, h, a in self.scene.get("discs", ()):
-            z = z - a * edge(np.hypot((x - cx) / w, (y - cy) / h) * min(w, h), min(w, h))
+            stands(cx - 1.1 * w, cy - 1.1 * h, cx + 1.1 * w, cy + 1.1 * h, lambda x, y: a * edge(np.hypot((x - cx) / w, (y - cy) / h) * min(w, h), min(w, h)))
         for cx, w, y0, y1, a in self.scene.get("wedges", ()):
-            z = z - a * np.maximum(1 - np.abs(x - cx) / w, 0) * edge(y0, y) * edge(y, y1)
-        return z
+            stands(cx - w, y0, cx + w, y1, lambda x, y: a * np.maximum(1 - np.abs(x - cx) / w, 0) * edge(y0, y) * edge(y, y1))
+        return z.reshape(shape)
 
     def most(self):
         """How far anything can stand out from the wall: only there is there something to hit."""
@@ -115,6 +124,9 @@ class Room:
 
     def _hit(self, o, d):
         """First point of the wall along rays."""
+        if d.ndim > 1 and d[..., 0].size > 60000:                    # in parts that fit the processor's cache
+            flat = d.reshape(-1, 3)
+            return np.concatenate([self._hit(o, flat[k:k + 30000]) for k in range(0, len(flat), 30000)]).reshape(d.shape)
         most = self.most()
         steps = max(1, int(np.ceil(most / 0.0075)))
         lo = np.full(d.shape[:-1], (self.wall - most - 0.005 - o[2])) / d[..., 2]
@@ -170,7 +182,7 @@ class Room:
 
     def _map(self, knocked, shoved=False):
         """(projector place, light 0..1) behind every camera pixel; light 0 where the projector does not reach."""
-        key = (id(self.scene), self.psize, self.csize, self.wall, tuple(self.cam_at), tuple(self.cam_R.ravel()), self.k1, self.k2, tuple(self.lens_off), self.texture, knocked,
+        key = (id(self.scene), self.psize, self.csize, self.wall, tuple(self.cam_at), tuple(self.cam_R.ravel()), self.k1, self.k2, tuple(self.lens_off), self.texture, self.checks, knocked,
                self.shove if shoved else None)
         at_ = (knocked, shoved)
         if at_ not in self._maps and key in GEOMETRY:
@@ -186,11 +198,12 @@ class Room:
                 self.cam_at = at
             uv = self.proj_pixel(p, shoved)
             on = (uv[..., 0] >= 0) & (uv[..., 0] <= self.psize[0]) & (uv[..., 1] >= 0) & (uv[..., 1] <= self.psize[1])
-            seen = np.ones(on.shape, bool)
+            seen, rows = np.ones(on.shape, bool), p.reshape(-1, 3)
             first = (self.wall - self.most()) / self.wall
             for f in np.linspace(first, 0.995, max(1, int(np.ceil((0.995 - first) / 0.0063)))):      # does the wall itself stand in the way?
-                q = p * f
-                seen &= q[..., 2] <= self.out(q[..., 0], q[..., 1]) + 1e-4
+                for k in range(0, len(rows), 60000):
+                    q = rows[k:k + 60000] * f
+                    seen.reshape(-1)[k:k + 60000] &= q[..., 2] <= self.out(q[..., 0], q[..., 1]) + 1e-4
             e = 1e-4
             nx = (self.out(p[..., 0] + e, p[..., 1]) - self.out(p[..., 0] - e, p[..., 1])) / (2 * e)
             ny = (self.out(p[..., 0], p[..., 1] + e) - self.out(p[..., 0], p[..., 1] - e)) / (2 * e)
@@ -201,6 +214,10 @@ class Room:
             if self.texture:                                     # fixed to the wall, so it moves with the camera only
                 x, y = p[..., 0], p[..., 1]
                 paint = 1 - self.texture * (0.5 + 0.5 * np.sin(9 * x + 2 * np.sin(5 * y)) * np.sin(11 * y + 2 * np.sin(4 * x)))
+            if self.checks:
+                which, dark, m = self.checks
+                x, y = p[..., 0], p[..., 1]
+                paint = np.where((self.thing(x, y) == which) & ((np.floor(x / m) + np.floor(y / m)) % 2 == 0), dark, paint)
             self._maps[at_] = GEOMETRY[key] = (uv.astype(np.float32), lit.astype(np.float32), seen & on, self.thing(p[..., 0], p[..., 1]),
                                                paint.astype(np.float32))
             while len(GEOMETRY) > 4:
@@ -220,11 +237,16 @@ class Room:
     def on(self, kind, t):
         return next((e for e in self.events if e["kind"] == kind and e["from"] <= t < e.get("to", 1e18)), None)
 
+    def dimmed(self, t):
+        """What is left of the projector's light: an event dict(kind="dim", from, to, amount) takes `amount` away little by little and leaves it so."""
+        e = next((e for e in self.events if e["kind"] == "dim" and e["from"] <= t), None)
+        return 1.0 if e is None else 1.0 - e.get("amount", 0.15) * min((t - e["from"]) / max(e["to"] - e["from"], 1e-3), 1.0)
+
     def picture(self, t):
         """The camera's picture of the room at time t, uint8. Only the noise is new in every one while nothing changes."""
         d = self.display
         still = t >= d.start + d.dur and not self.wheel and self.on("person", t) is None
-        key = (len(d.history), self.gain, bool(self.on("knock", t)), bool(self.on("shove", t)), (self.on("lamp", t) or {}).get("from"))
+        key = (len(d.history), self.gain, bool(self.on("knock", t)), bool(self.on("shove", t)), (self.on("lamp", t) or {}).get("from"), round(self.dimmed(t), 3))
         if not still or self._still[0] != key:
             self._still = (key if still else None, self._clean(t))
         img = self._still[1]
@@ -256,6 +278,11 @@ class Room:
         if self.wheel:
             band = 1 + self.wheel * np.sin(2 * np.pi * (3.0 * np.arange(img.shape[0]) / img.shape[0] + t * 7.3))
             img = img * band.reshape((-1,) + (1,) * (img.ndim - 1)).astype(np.float32)
+        img = img * np.float32(self.dimmed(t))
+        if self.bounce:
+            w, h = img.shape[1] // 16, img.shape[0] // 16
+            soft = cv2.GaussianBlur(cv2.resize(img.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA), (0, 0), 0.2 * w)
+            img = img + self.bounce * cv2.resize(soft, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_LINEAR)
         img = (img + amb) * paint
         img = img.astype(np.float32)
         who = self.on("person", t)

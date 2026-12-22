@@ -88,6 +88,27 @@ If you walk through the picture, it waits until nothing moves and takes the spoi
 run the same command: finished work is kept. It stops by itself when the projector or the camera disappears, when the disk is
 nearly full, or when the graphics card stays too hot.
 
+## One map from several camera positions
+
+Scan, move the camera (not the projector and not the things), scan again. Then:
+
+```
+entheoloom rig merge RUN1 RUN2 --out room.json      # the folders of the finished scans
+entheoloom rig show room.json                       # on the wall: colours, a grid, each surface alone; photographed and checked
+```
+
+`merge` first checks that the scans belong together, then finds the walls and, from the light that does not reach them, the outlines of
+what stands in front: leaves with their holes, stems, furniture. `room.png` beside the file shows the result. Take all scans in one go:
+a leaf that moved in between comes out too small. What no camera sees behind a thing counts as part of it, and stems thinner than about
+three photo pixels are lost.
+
+## A phone photo from another place
+
+`entheoloom rig pattern` puts a still pattern of small squares on the wall. Photograph it from anywhere, without flash, and give the
+photos to `entheoloom rig photo a.jpg b.jpg`. It says whether they fit the last scan and what they add. JPEG, PNG and WebP up to 200
+megapixels work; HEIC does not. Only the picture is kept, not where or with what it was taken. The same is on the panel's automatic
+mapping page, also on a phone when Stage was started for phones.
+
 ## Reading the numbers
 
 All in pixels of the camera's photo, from white dots that were not used to make the mapping:

@@ -961,6 +961,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `mask` | `id`, `pts` (3..8 x [x, y]) | sets the mask, shape becomes poly |
 | `mask_add` | `id`, `i?` | splits edge `i` of the mask (default: the longest); starts from the corners |
 | `mask_del` | `id`, `i` | a mask keeps at least 3 points |
+| `cut` | `id`, `do`: `move` (`r`, `i`, `x`, `y`), `add` (`r`, `i`), `del` (`r`, `i`), `ring_del` (`r`), `on` (`on` bool) | edits a surface's free cut-out (`stage/mapping/cutout.py`): closed curves `r` of projector pixels, a curve inside another is a hole; at most 48 curves and 1500 points. It comes with `replace`, e.g. from `rig merge` |
 | `square` | `id`, `level?` (bool) | the nearest rectangle (same centre, area, aspect, tilt; `level` also removes the tilt) |
 | `angle` | `id`, `i` (0..3), `deg` (1..179) | corner `i` slides until its interior angle is `deg` |
 | `edge` | `id`, `i` (0..3), `len` (>= 4 px) | edge `i` (0 top, 1 right, 2 bottom, 3 left) keeps its start corner |
