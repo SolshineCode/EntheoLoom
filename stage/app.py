@@ -37,9 +37,11 @@ from . import overlay as overlay_mod
 from . import pairing as pairing_mod
 from . import cpu_speed
 from . import safety as safety_mod
+from . import welcome as welcome_mod
 from . import awake
 from . import gpu_wait
 from . import isf_live
+from entheoloom import paths as _paths
 from .audio_input import AudioInput
 from .engine import Engine
 from .keys import HELP_LINES, FlyKeys, HelpState, key_commands
@@ -88,8 +90,8 @@ def _tm_modes():
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="stage", description="Stage: live loop player")
-    ap.add_argument("--library", default=str(ROOT / "library"), help="the loop library folder")
-    ap.add_argument("--state", default=str(ROOT / "stage_state"), help="where shows and the autosave are kept")
+    ap.add_argument("--library", default=str(_paths.library()), help="the loop library folder")
+    ap.add_argument("--state", default=str(_paths.state()), help="where shows and the autosave are kept")
     ap.add_argument("--port", type=int, default=8770, help="panel port (0 = any free port)")
     ap.add_argument("--host", default="127.0.0.1", help="panel address; 0.0.0.0 lets a phone or tablet connect")
     ap.add_argument("--monitor", type=int, default=None, help="show the output full screen on this display (0 = first); remembered for next time")
@@ -307,11 +309,22 @@ def _find_display(infos, remembered):
     return _mo.find_remembered(infos, remembered)
 
 
-def monitor_action(before, after, remembered):
+def _find_ours(infos, remembered, others):
+    """_find_display, passing over the displays in `others`: a screen of the same make and size is not ours."""
+    return _find_display([i if tuple(i) not in others else (None, 0, 0, i[3], i[4]) for i in infos], remembered)
+
+
+def monitor_action(before, after, remembered, at=None):
     """What to do with the output window when the display list changes: ("park", None) when its display went away,
     ("restore", info) when it came back, ("move", info) when it is still there but sits elsewhere or has another
-    size, else ("none", None)."""
-    was, now = _find_display(before, remembered), _find_display(after, remembered)
+    size, else ("none", None). `at` is the display (name, w, h, x, y) the window was put on, when that is known: it
+    tells two screens of the same make apart (a laptop screen and a projector are both "Generic PnP Monitor")."""
+    if at is None:
+        was, now = _find_display(before, remembered), _find_display(after, remembered)
+    else:
+        seen = [tuple(i) for i in before]
+        was = seen.index(tuple(at)) if tuple(at) in seen else None
+        now = _find_ours(after, remembered, set(seen) - {tuple(at)})
     if was is not None and now is None:
         return "park", None
     if was is None and now is not None:
@@ -361,7 +374,9 @@ def plan_window(args, remembered, infos):
         elif i is not None:
             at = (infos[i][3] + 60, infos[i][4] + 60)
     elif rm and not getattr(args, "windowed", False):
-        i = _find_display(infos, (rm["name"], rm["w"], rm["h"]))
+        i, n = _find_display(infos, (rm["name"], rm["w"], rm["h"])), rm.get("index")
+        if isinstance(n, int) and 0 <= n < len(infos) and tuple(infos[n][:3]) == (rm["name"], rm["w"], rm["h"]):
+            i = n                                                   # two screens of the same make and size: the number decides
         if i is not None:
             mon = i
         else:
@@ -412,9 +427,16 @@ class GlfwWindow:
         self.remembered, self._check, self._parked = remembered, False, False
         self.help = HelpState()                      # the key list drawn over the picture (H)
         self.monitor_choice = None                   # {index, name, w, h} when the output is full screen on a display
+        self.at = None                               # the display (name, w, h, x, y) it is full screen on, when known
         self._infos = self._monitor_infos() if remembered is not None else []
+        self._watching = False
         if remembered is not None:
-            on_monitors(glfw, lambda: setattr(self, "_check", True))
+            self._watch_displays()
+
+    def _watch_displays(self):
+        if not self._watching:
+            self._watching = True
+            on_monitors(self.glfw, lambda: setattr(self, "_check", True))
 
     def _monitor_infos(self):
         out = []
@@ -450,13 +472,16 @@ class GlfwWindow:
             return
         self._check = False
         after = self._monitor_infos()
+        if self.remembered is None:                        # an ordinary window (again): it stays where it is
+            self._infos = after
+            return
         taken = getattr(self, "taken", None)               # displays the extra output windows sit on: never ours
         try:
             held = {tuple(i) for i in taken()} if taken is not None else set()
         except Exception:
             held = set()
         action, info = monitor_action([i for i in self._infos if tuple(i) not in held],
-                                      [i for i in after if tuple(i) not in held], self.remembered)
+                                      [i for i in after if tuple(i) not in held], self.remembered, self.at)
         self._infos = after
         g = self.glfw
         if action == "park":
@@ -466,6 +491,8 @@ class GlfwWindow:
             self._parked = True
         elif action in ("restore", "move"):
             _name, w, h, x, y = info
+            if self.at is not None:
+                self.at = tuple(info)
             if action == "restore":
                 _say(f"[stage] output display is back: window restored at {x},{y} {w}x{h}")
                 g.restore_window(self.win)
@@ -473,6 +500,46 @@ class GlfwWindow:
                 self._parked = False
             g.set_window_pos(self.win, x, y)
             g.set_window_size(self.win, w, h)
+
+    # ---- another screen while running (stage.placement)
+    def displays(self):
+        return self._monitor_infos()
+
+    def on_displays(self, fn):
+        on_monitors(self.glfw, fn)
+
+    def on_display(self):
+        """The display (name, w, h, x, y) the output is full screen on, or None (a window)."""
+        if not self.mode["fullscreen"]:
+            return None
+        if self.at is not None:
+            return self.at
+        i = _find_display(self._infos, self.remembered) if self.remembered is not None else None
+        return tuple(self._infos[i]) if i is not None else None
+
+    def place(self, index, geometry=None):
+        """Move the output: borderless full screen on display `index`, or (None) into an ordinary window at `geometry`
+        {x, y, w, h}, else on the first display. As open_window does it, without opening another window."""
+        g, infos = self.glfw, self._monitor_infos()
+        if g.get_window_attrib(self.win, g.ICONIFIED):
+            g.restore_window(self.win)
+        full = index is not None
+        g.set_window_attrib(self.win, g.DECORATED, not full)
+        g.set_window_attrib(self.win, g.FLOATING, full)
+        self.mode = dict(fullscreen=full, decorated=not full, floating=full)
+        self._infos, self._parked = infos, False
+        if full:
+            name, w, h, x, y = self.at = tuple(infos[index])
+            self.remembered = (name, w, h)
+            self.monitor_choice = dict(index=index, name=name, w=w, h=h)
+            self._watch_displays()
+        else:
+            self.at = self.remembered = self.monitor_choice = None
+            geo = geometry if geometry and _on_a_display(infos, geometry["x"], geometry["y"], geometry["w"]) else None
+            w, h = (geometry["w"], geometry["h"]) if geometry else _size(DEFAULT_SIZE)
+            x, y = (geo["x"], geo["y"]) if geo else (infos[0][3] + 60, infos[0][4] + 60) if infos else (60, 60)
+        g.set_window_pos(self.win, x, y)
+        g.set_window_size(self.win, w, h)
 
     def geometry(self):
         """{x, y, w, h} of a windowed output worth remembering, else None (full screen, minimised, parked, no size)."""
@@ -929,6 +996,7 @@ class GlfwBackend:
             window = GlfwWindow(glfw, win, ctx, ctx.info.get("GL_RENDERER", "?"), mode, remembered)
             window.size = (width, height)
             window.monitor_choice = choice
+            window.at = (*remembered, *pos) if remembered is not None else None
             return window
         except BaseException:
             if win:
@@ -1093,6 +1161,7 @@ def run(args, backend):
     stack, step = [], "start"
     code = 0
     try:
+        new = welcome_mod.is_new(library_root, args.state)              # asked before anything here writes a file
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
         try:
             backend.settings = early
@@ -1278,6 +1347,7 @@ def run(args, backend):
             spout = _quiet(lambda: make_spout(window, pipeline, control), warn, "Spout output") if make_spout else None
             if spout is not None:
                 stack.append(("Spout output", spout.close, False))  # GL: on this thread, before the renderer goes
+        placer = _quiet(lambda: make_placer(window, engine, pipeline), warn, "choosing a screen")
         guard = make_guard(engine, pipeline, args)
         if hasattr(pipeline, "forget_failed"):
             engine.on_paths_changed = pipeline.forget_failed
@@ -1351,6 +1421,7 @@ def run(args, backend):
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
                               assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
+        server.welcome = welcome_mod.Welcome(new)
         for line in format_pairing_banner(server, show_qr=show_qr):
             _say(line)
         if not (args.no_browser or args.hidden):
@@ -1363,7 +1434,7 @@ def run(args, backend):
         if lights is not None:
             stack.append(("lights", lights.close, True))             # on the way out: the fixtures go dark first
         step = "running"
-        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
+        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server, placer=placer)
     except KeyboardInterrupt:
         _say("[stage] stopping (Ctrl+C)")
     except StartupError as ex:
@@ -1375,6 +1446,20 @@ def run(args, backend):
     finally:
         _unwind(stack)
     return code
+
+
+def make_placer(window, engine, pipeline):
+    """Choosing the screen from the panel (stage.placement), for a window that can be moved."""
+    control = getattr(engine, "outputs", None)
+    if control is None or not hasattr(window, "place"):
+        return None
+    from .placement import Placer
+
+    def moved(name):                                         # the mapping output shown is chosen by the display's name
+        if hasattr(pipeline, "mapping_display"):
+            pipeline.mapping_display = name
+    control.placer = Placer(window, control, getattr(engine, "settings", None), on_moved=moved)
+    return control.placer
 
 
 class RememberWindow:
@@ -1505,7 +1590,7 @@ class FrameLog:
         self.acc, self.n, self.t0 = {}, 0, now
 
 
-def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None):
+def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None, placer=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
@@ -1631,6 +1716,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             warn("display change", ex)
         if extras is not None:
             _quiet(extras.service, warn, "display change")
+        if placer is not None:
+            _quiet(placer.service, warn, "choosing a screen")     # a screen that was only tried goes back by itself
         if guard is not None:
             guard.frame(raw, visible and frames > 0)         # the time between two frames, as the audience sees it
         if remember is not None:

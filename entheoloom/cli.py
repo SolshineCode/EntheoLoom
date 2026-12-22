@@ -22,20 +22,21 @@ import time
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
-from . import __version__
+from . import __version__, paths
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_FILE = "entheoloom.run.json"
 STOP_FILE = "entheoloom.stop"
 TEST_FOLDERS = ("stage", "loopkit", "studio", "entheoloom")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)            # helpers never flash a console over the show
 
 
 def default_library() -> Path:
-    return ROOT / "library"
+    return paths.library()
 
 
 def default_state() -> Path:
-    return ROOT / "stage_state"
+    return paths.state()
 
 
 # ---------------------------------------------------------------------------------------------------- small helpers
@@ -99,7 +100,7 @@ def read_run(state):
         return None
 
 
-def write_run(state, port, host, started=None):
+def write_run(state, port, host, started=None, url=None):
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
     try:
@@ -107,6 +108,8 @@ def write_run(state, port, host, started=None):
     except (TypeError, ValueError):
         pass
     note = dict(pid=os.getpid(), port=port, host=host, started=time.time() if started is None else started)
+    if url:                                               # the installed program only: a second start opens this panel
+        note["url"] = url
     (state / RUN_FILE).write_text(json.dumps(note), encoding="utf-8")
 
 
@@ -118,13 +121,23 @@ def _note_bound_port(state, host):
     if real is None:
         return lambda: None
 
-    def start_server(*a, **k):
-        srv = real(*a, **k)
+    def note(srv):
         try:
             old = read_run(state) or {}
-            write_run(state, port=srv.port, host=host, started=old.get("started"))
+            url = getattr(srv, "local_url", None) if paths.installed() is not None else None
+            write_run(state, port=srv.port, host=host, started=old.get("started"), url=url)
         except Exception:                                 # noqa: BLE001  the note is a convenience: never stop the show for it
             pass
+
+    def start_server(*a, **k):
+        rotated = k.get("on_token_rotated")
+        if rotated is not None and paths.installed() is not None:
+            def again(srv):                               # the old address stops working: note the new one
+                note(srv)
+                rotated(srv)
+            k["on_token_rotated"] = again
+        srv = real(*a, **k)
+        note(srv)
         return srv
     app.start_server = start_server
     return lambda: setattr(app, "start_server", real)
@@ -140,7 +153,8 @@ def clear_run(state):
 def _task_image(pid):
     """Windows: the image name of a running pid ("python.exe"), or "" when no such process."""
     try:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15).stdout
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15,
+                             creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError, ValueError):
         return ""
     for line in out.splitlines():
@@ -179,7 +193,7 @@ def is_ours(pid):
 def _end_now(pid):
     """End that process at once, with no chance to save."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, text=True, timeout=30)
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
     else:
         import signal
         os.kill(int(pid), signal.SIGKILL)
@@ -556,7 +570,22 @@ def doctor_checks(library):
                      detail=f"{sum(d['kind'] == 'loopback' for d in devs)} outputs to listen to, {sum(d['kind'] == 'input' for d in devs)} inputs"
                      if devs else "no sound devices found: sound-driven controls stay still",
                      fix="Check the sound devices in Windows, then run: entheoloom devices"))
-    return rows
+    return _installed_words(rows) if paths.installed() is not None else rows
+
+
+def _installed_words(rows):
+    """The same checks in the installed program, where nobody runs pip or edits a PATH."""
+    parts = {m if m != "PIL" else "pillow" for m, _d in REQUIRED} | {"ffmpeg with Hap", "Python"}
+    optional = {m for m, _d, _w in OPTIONAL}
+    for r in rows:
+        if r["name"] in parts:
+            r["fix"] = "Run the EntheoLoom setup file again: it puts missing parts back."
+            r["detail"] = "missing" if r["detail"] == "ffmpeg is not on your PATH" else r["detail"]
+        elif r["name"] in optional:
+            r["fix"] = "Not part of the installed program. Everything else works without it."
+        elif r["name"] == "Loop library":
+            r["fix"] = "Open EntheoLoom and press Get starter loops."
+    return [r for r in rows if r["ok"] or r["name"] not in ("pytest", "playwright")]
 
 
 def cmd_doctor(argv):
@@ -675,6 +704,11 @@ def cmd_version(argv):
     _say(f"EntheoLoom {__version__}")
     _say(f"Python {sys.version.split()[0]} at {sys.executable}")
     _say(f"Installed at {ROOT}")
+    info = paths.installed()
+    if info is not None:
+        _say(f"Setup file {info.get('version', '?')}, built from {info.get('commit', '?')}")
+        _say(f"Your loops: {paths.library()}")
+        _say(f"Your settings and shows: {paths.state()}")
     return 0
 
 
@@ -919,6 +953,7 @@ def cmd_help(argv):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    paths.prepare()                                       # the installed program's folders and ffmpeg; nothing in a checkout
     if not argv:
         return cmd_play([])
     first = argv[0]

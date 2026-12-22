@@ -204,6 +204,7 @@ COMMANDS = {
     "output_add": _e("settings", "add an output window (projector)", "", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
     "output_remove": _e("settings", "remove an output window", "index", allow=False, why="settings are never on the assistant's allowlist"),
     "output_set": _e("settings", "change an output window", "index", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
+    "output_place": _e("settings", "try the picture on another screen (it goes back by itself unless kept), or number the screens", "op", "display", allow=False, why="settings are never on the assistant's allowlist"),
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
