@@ -113,6 +113,7 @@ def contract_commands():
              "objcal",                            # "A model on its real object: object calibration"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
+             "isf_rescan",                        # "ISF shaders"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:

@@ -39,6 +39,7 @@ from . import cpu_speed
 from . import safety as safety_mod
 from . import awake
 from . import gpu_wait
+from . import isf_live
 from .audio_input import AudioInput
 from .engine import Engine
 from .keys import HELP_LINES, FlyKeys, HelpState, key_commands
@@ -1094,6 +1095,7 @@ def run(args, backend):
         stack.append(("renderer", pipeline.release, False))
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
+        _quiet(lambda: isf_live.attach(engine, pipeline, analyzer, _say), warn, "ISF shaders")
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
         watch = make_output_watch(engine, args, lean_prof)          # frozen or black output: a warning, never a change
@@ -1290,6 +1292,7 @@ def make_guard(engine, pipeline, args):
     probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
                                  models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
+    isf_live.watch(probe, pipeline)
     lean_prof = getattr(args, "_lean_profile", None)
     p95_lim = None
     if lean_prof is not None and getattr(lean_prof, "fps_cap", None):

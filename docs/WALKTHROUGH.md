@@ -1017,6 +1017,25 @@ preset buttons.
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
+### ISF shaders: more effects and generators from files
+
+[ISF](https://isf.video) is an open format for shaders with controls, used by VDMX, MadMapper and others. Stage plays them.
+
+1. Add the free set that comes with EntheoLoom: `entheoloom isf starter`. Or put your own `.fs` files (with their `.vs`
+   and pictures, if they have any) in the `isf` folder of your library.
+2. If Stage is open, press **Refresh** beside **ISF shaders** in the **Sources** tab. The note there says how many are
+   effects, how many are generators, and names each file that is left out, with the reason.
+3. The filters are now in the **Add effect** list under **ISF shaders** and in the **Effects** tab. They work like the
+   built-in effects: on a clip, a layer or the output, with **Mix** and **Applies to**. The others are at the end of the
+   generators.
+
+Every input is a slider or a switch with a **Sound** button. **Clock speed** is Stage's own: how fast the shader's time
+runs, 0 to freeze it. A button in the shader (an "event") fires each time its switch goes on, so a kick trigger works.
+
+`entheoloom isf check` draws each file and prints what a frame costs on your graphics card. Do this before a show: a
+shader is only stopped when it is very slow (over 30 ms a frame), and several cheaper ones add up. A show that uses an ISF
+shader keeps its settings when the file is missing, and plays without it.
+
 ## 23. Dials (macros)
 
 A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides

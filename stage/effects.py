@@ -5,6 +5,8 @@ the show files and the browser panel know every control without a GL context.
 
 A selection limits an effect (or keys a layer) to part of the picture: a 0..1 mask computed per pixel.
 """
+import re
+
 from .params import Param
 
 BLENDS = ("add", "screen", "alpha", "multiply", "lighten", "difference",      # add first: light on light
@@ -414,6 +416,29 @@ MODEL = dict(label="3D model", params=(
     _p("morph_anchor", 0, 1, 1, kind="int")))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
+# ISF shaders (stage.isf) from the library's isf folder join the two registries under names that start with "isf_". The
+# dicts are replaced whole, never changed in place: other threads iterate over them.
+ISF_PREFIX = "isf_"
+_BUILT_IN = (EFFECTS, GENERATORS)
+_ISF_NAME = re.compile(r"isf_[a-z0-9_]{1,60}\Z")
+
+
+def is_isf(name):
+    """An ISF shader's name, whether or not its file is here now (a show may use one that has been taken away)."""
+    return isinstance(name, str) and _ISF_NAME.match(name) is not None
+
+
+def is_isf_clip(clip_id):
+    return isinstance(clip_id, str) and clip_id.startswith(GEN_PREFIX) and is_isf(clip_id[len(GEN_PREFIX):])
+
+
+def set_isf(effects, generators):
+    """Offer these ISF entries ({name: entry}) besides the built-in ones, in place of the ones offered before."""
+    global EFFECTS, GENERATORS, GEN_SPECS
+    EFFECTS = {**_BUILT_IN[0], **effects}
+    GENERATORS = {**_BUILT_IN[1], **generators}
+    GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}
+
 
 def gen_name(clip_id):
     """"gen:noise" -> "noise", "model:<name>" -> "model" (its bank in GEN_SPECS); None for anything else."""
@@ -462,12 +487,15 @@ def meta():
     """Everything the panel needs to build its controls: JSON-safe."""
     def plist(params):
         return [dict(name=p.name, lo=p.lo, hi=p.hi, default=p.default, kind=p.kind, wrap=p.wrap) for p in params]
+
+    def isf(v):                                   # an ISF shader says so, and whose it is
+        return dict(isf=True, credit=v["credit"], what=v["what"]) if v.get("isf") else {}
     return dict(blends=list(BLENDS), key_blends=list(KEY_BLENDS),
-                effects={k: dict(label=v["label"], params=plist(v["params"])) for k, v in EFFECTS.items()},
+                effects={k: dict(label=v["label"], params=plist(v["params"]), **isf(v)) for k, v in EFFECTS.items()},
                 selections={k: dict(label=v["label"], params=plist(v["params"])) for k, v in SELECTIONS.items()},
                 motions={k: dict(label=v["label"], params=plist(v["params"])) for k, v in MOTIONS.items()},
                 generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
-                                    presets=list(GEN_PRESETS.get(k, ())))
+                                    presets=list(GEN_PRESETS.get(k, ())), **isf(v))
                             for k, v in GENERATORS.items()},
                 model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"]),
                            presets=list(GEN_PRESETS.get(MODEL_BANK, ()))),

@@ -445,6 +445,10 @@ class StageServer:
         return ok
 
     # ------------------------------------------------------------------ routes (return (status, content_type, bytes, extra headers))
+    def r_isf(self, h, q, body):
+        fn = getattr(self.engine, "list_isf", None)                # ISF shaders of the library (stage.isf)
+        return self._json(fn() if callable(fn) else dict(folder="isf", shaders=[], issues=[]))
+
     def r_meta(self, h, q, body):
         kinds = {}
         for k in _dr.KINDS:
@@ -1243,7 +1247,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/isf": ("GET", self.r_isf),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 

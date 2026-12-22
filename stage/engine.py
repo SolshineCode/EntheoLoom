@@ -35,6 +35,7 @@ from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import isf as _isf
 from . import anchor_desk as _anchor_desk
 from . import themedesk as _themedesk
 from . import anchors as _anchors
@@ -129,6 +130,9 @@ class Engine(TimelineMixin, LooksMixin):
                  autosave_interval=AUTOSAVE_EVERY, sidechain_analyzer=None):
         self.library_root, self.state_dir = Path(library_root), Path(state_dir)
         self.models_dir = self.library_root / "models"      # 3D model clips (stage.meshes): <name>.glb
+        self.isf_dir = self.library_root / _isf.FOLDER       # ISF shaders (stage.isf): effects and generators from .fs files
+        _isf.load(self.isf_dir)                              # before a show is restored: it may use them
+        self.isf_status_fn = None                            # set by the app: fn() -> {name: state} of what the renderer made of them
         self.library = library
         self._now = now
         self._own_clock = clock is None
@@ -573,6 +577,19 @@ class Engine(TimelineMixin, LooksMixin):
         from .sources import parse
         parse(sid)                                     # raises the reason as a ValueError
         raise ValueError("the live source could not be used")
+
+    def _cmd_isf_rescan(self, cid, c, ts):
+        """`isf_rescan`: read the library's isf folder again (files added, changed or taken away while Stage runs)."""
+        self._post_job(lambda: _isf.load(self.isf_dir))
+
+    def list_isf(self):
+        """Any thread: the ISF shaders, `{folder, shaders: [{name, label, kind, credit, controls, state, reason?, ms?}],
+        issues: [{name, file, reason}]}` (stage.isf.listing). Never raises."""
+        try:
+            status = self.isf_status_fn() if self.isf_status_fn is not None else None
+        except Exception:
+            status = None
+        return _isf.listing(status)
 
     def list_sources(self, cameras=False):
         """Any thread (never the render thread): the live sources on offer, `[{id, name, kind, size, ok, reason?}]`. Spout
@@ -3052,4 +3069,5 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a 
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

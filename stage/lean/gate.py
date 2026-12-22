@@ -298,6 +298,9 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
+        if _fx.is_isf(name) and ms is None:
+            return CapabilityEntry(name, "effect", BAKED_ONLY, OFF, "An ISF shader's cost on this machine is not known",
+                                   baked_alternative=_find_baked_alternative(name, (name,), library_clips))
         if name in HEAVY_EFFECTS:
             why = (
                 "Relief-shaded torus raymarch exceeds iGPU budget" if name == "fly_torus"
@@ -331,6 +334,9 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
+        if _fx.is_isf(name) and ms is None:
+            return CapabilityEntry(name, "generator", BAKED_ONLY, OFF, "An ISF shader's cost on this machine is not known",
+                                   baked_alternative=_find_baked_alternative(name, (name,), library_clips))
         if name in HEAVY_GENERATORS:
             return CapabilityEntry(
                 name, "generator", BAKED_ONLY, OFF,

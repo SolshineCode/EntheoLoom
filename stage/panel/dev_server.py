@@ -1475,6 +1475,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
                 return self.js(dict(models=[dict(x) for x in m.models]))
+            if method == "GET" and path == "/api/isf":
+                return self.js(dict(getattr(m, "isf", None) or dict(folder="isf", shaders=[], issues=[])))
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":

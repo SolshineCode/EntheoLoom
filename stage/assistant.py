@@ -193,6 +193,7 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
+    "isf_rescan": _e("settings", "read the ISF shader files in the library's isf folder again (after files were added)"),
     "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
                  allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
@@ -440,7 +441,7 @@ def meaning(name, scope=""):
 
 
 def effect_meaning(kind):
-    return _EFFECT_WHAT.get(kind, "")
+    return _EFFECT_WHAT.get(kind) or ("an ISF shader" if _fx.is_isf(kind) else "")       # (a file's own words never reach a prompt)
 
 
 # ------------------------------------------------------------------ the panel map
@@ -1169,7 +1170,7 @@ def build_manual():
         add("")
         add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
             "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
-        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom"]
+        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
             base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
             L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))

@@ -353,6 +353,7 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
+| `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
@@ -3310,3 +3311,28 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
+
+## ISF shaders (2026-12-21)
+
+`<library>/isf/**/*.fs` (Interactive Shader Format v2, and v1 where it differs little). Modules: `stage.isf` (files to
+`Shader`s: header, controls, size expressions, imported pictures, GLSL 330 source; no GL), `stage.render.isf_gl` (`Isf`,
+owned by the compositor: programs, pass buffers, one `Instance` per use), `stage.isf_check` (the trial process and its
+queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
+
+- **Registry.** `isf.load(folder)` calls `effects.set_isf`, which replaces `EFFECTS`, `GENERATORS` and `GEN_SPECS` whole
+  (never in place: other threads iterate). Names are `isf_<slug>`; a generator's clip id is `gen:isf_<slug>`. Always read them
+  as `effects.EFFECTS`, never `from effects import EFFECTS` at module level. The engine loads the folder before it
+  restores a show; the command `isf_rescan` loads it again on the engine's worker.
+- **Controls.** Names are lower case and at most 32 characters (what MIDI can learn). A colour is four controls, a point two,
+  an event a switch whose rising edge is true for one frame. Stage adds `clock_speed` and, for a filter, `mix`.
+- **A missing file.** `Effect` and `ClipSlot` keep an `isf_` entry they do not know, draw nothing and save it as it was.
+- **Drawing.** Straight alpha, encoded values. A filter: `isf_in` (un-premultiply into X0), the shader's passes, `isf_mix` (its
+  result over the source by mix times selection). A generator: its passes, then `gen_isf` places the picture. A pass
+  buffer has two textures, so a pass can read what it drew last time. A use that was not drawn in the previous frame
+  starts afresh (time 0, empty buffers).
+- **Safety.** Live, no shader is compiled on the render thread before the trial process (`python -m stage.isf_check`) has
+  compiled and drawn it at 16x16, 128x72 and 1280x720 under 30 ms; then at most one a frame. No answer in 20 s: the
+  process is killed, the shader named, the next one tried. While live, a shader whose median over 60 frames is over 30 ms
+  is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
+  the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
+- **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
