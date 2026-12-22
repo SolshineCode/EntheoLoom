@@ -195,7 +195,6 @@ function cells(aria, name) {
 }
 
 export function warpCard() {
-  el.none = h('p', { class: 'dim hint', text: 'Select a surface first.' });
   el.mode = select('Surface is', { corners: 'Flat: four corners', grid: 'Curved: a grid' }, 'Flat surfaces are pinned by their corners. A curved one has a grid of points you can pull, for columns, domes and bent walls.',
     (v) => send('warp', { mode: v }));
   el.cols = cells('Cells across', 'cols');
@@ -233,14 +232,15 @@ export function warpCard() {
   el.grid = h('div', { class: 'mbody' }, h('div', { class: 'mrect' }, field('Across', el.cols), field('Down', el.rows)), field('Lines', el.curve), field('Shape', el.shape), el.amountRow,
     field('Symmetry', el.sym), h('div', { class: 'row-inline' }, el.many, el.next), h('div', { class: 'row-inline' }, el.row, el.col), h('div', { class: 'row-inline' }, el.reset, el.resetAll), el.fold, el.count);
   el.body = h('div', { class: 'mbody' }, field('Surface', el.mode), el.grid);
-  return h('section', { class: 'mcard mwarp-card', 'aria-label': 'Curve' }, h('h3', { class: 'mcard-h', text: 'Curve' }), el.none, el.body);
+  el.card = h('section', { class: 'mcard mwarp-card', 'aria-label': 'Curve', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve' }), el.body);
+  return el.card;
 }
 
 export function paintWarp() {
   if (!el.body) return;
   sync();
   const s = selected(), on = curved(s);
-  el.none.hidden = !!s; el.body.hidden = !s; el.grid.hidden = !on;
+  el.card.hidden = !s; el.grid.hidden = !on;              // no surface: nothing to curve, and the cards below keep their place
   if (!s) return;
   const set = (inp, v) => { if (document.activeElement !== inp && inp.dataset.dirty !== '1') inp.value = String(v); };
   el.mode.value = on ? 'grid' : 'corners';

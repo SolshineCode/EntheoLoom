@@ -89,6 +89,7 @@ body.view-mapping #bottom { display: none; }
   .mapview { overflow: visible; }
 }
 /* curved surfaces (mapping_warp.js) */
+.mwarp-card[hidden] { display: none; }
 .mwarp-line { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; }
 .mwarp-pt { fill: #10131a; stroke: #fff; stroke-width: 2; }
 .mwarp-pt.on { fill: #ffd24a; stroke: #000; }

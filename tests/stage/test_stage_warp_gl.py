@@ -237,6 +237,17 @@ def test_pictures_are_made_once_per_edit_and_go_with_their_surface(gl):
     assert not m.have
 
 
+def test_a_new_set_at_a_freed_sets_address_is_not_taken_for_it(gl):
+    """The prepared draw was once remembered under id(set): a new set can get a freed one's id, and its revision."""
+    for corners in (QUAD, [[300, 300], [600, 300], [600, 600], [300, 600]]) * 4:
+        st = one()
+        st.apply(cmd("corners", id=1, pts=corners))
+        draw(gl, st)
+        assert gl["r"]._key[0] is st, "the set itself is held, so its address cannot be given away"
+        assert gl["r"]._items[0]["poly"][0][0] == corners[0][0] * W / 1280
+        del st
+
+
 # ------------------------------------------------------------------ the output stage
 
 def shape_cmds(kind="dome", amount=1.0):

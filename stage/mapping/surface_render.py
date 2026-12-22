@@ -221,7 +221,7 @@ class SurfaceRenderer:
         self.draw_calls = 0
 
     def _prepare(self, sset, fb):
-        key = (id(sset), sset.rev, fb, sset.output, sset.frame_aspect)
+        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect)
         if key == self._key:
             return self._items
         items = sset.render_items(*fb)[:S.MAX_SURFACES]

@@ -65,8 +65,24 @@ def pts(mock):
     return np.array(W.points_px(s))
 
 
+def chosen(page, n):
+    """That many points are marked (the picture is drawn on the next animation frame)."""
+    page.wait_for_function("(n) => document.querySelectorAll('.mwarp-pt.on').length === n", arg=n, timeout=8000)
+
+
 def at(page, i, j):
     return box_of(page, f'.mwarp-pt[data-at="{i},{j}"]')
+
+
+def test_browser_no_surface_no_curve_card(browser, fresh):
+    d = fresh()
+    page, bad = open_panel(browser, d["url"])
+    map_open(page)
+    assert page.locator(".mwarp-card").is_hidden()
+    map_add(d["mock"])
+    page.locator(".mwarp-card").wait_for(state="visible")
+    assert not bad, bad
+    page.close()
 
 
 def test_browser_a_surface_is_flat_until_curved_is_chosen(browser, fresh):
@@ -111,20 +127,20 @@ def test_browser_choose_several_nudge_reset_and_a_corner_that_carries_the_curve(
     for i in (1, 2):
         b = at(page, i, 1)
         page.mouse.click(b["cx"], b["cy"])
-    assert page.locator(".mwarp-pt.on").count() == 2
+    chosen(page, 2)
     page.keyboard.press("Shift+ArrowDown")
     n = cols + 1
     assert tw(lambda: abs(pts(mock)[n + 1][1] - home[n + 1][1] - 10) < 0.01 and abs(pts(mock)[n + 2][1] - home[n + 2][1] - 10) < 0.01)
     page.get_by_role("button", name="Whole row").click()
-    assert page.locator(".mwarp-pt.on").count() == n
+    chosen(page, n)
     page.get_by_role("button", name="Reset chosen").click()
     assert tw(lambda: all(abs(p[1] - 1 / map_surfaces(mock)[0]["warp"]["rows"]) < 1e-8 for p in map_surfaces(mock)[0]["warp"]["pts"][n:2 * n]))
     page.keyboard.press("Escape")
-    assert page.locator(".mwarp-pt.on").count() == 0
+    chosen(page, 0)
     # a box round points: drag from outside the surface
     a, z = at(page, 1, 0), at(page, 3, 1)
     mouse_drag(page, a["cx"] - 26, a["cy"] - 34, z["cx"] + 26, z["cy"] + 26, steps=5)
-    assert page.locator(".mwarp-pt.on").count() >= 4
+    page.wait_for_function("document.querySelectorAll('.mwarp-pt.on').length >= 4", timeout=8000)
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Select several").click()
     warp = map_surfaces(mock)[0]["warp"]["pts"]
