@@ -448,7 +448,9 @@ def test_end_to_end_profile_selection_gate_stage_state_phone_panel_and_bake_budg
                 "  fromCatalog: formatCapabilityGate(data.catalog),"
                 "}));"
             )
-            proc = subprocess.run([node, "--input-type=module", "-e", script],
+            # Feed the script on stdin: the live packet is tens of KB, which would
+            # exceed the Windows command-line limit if passed via `node -e`.
+            proc = subprocess.run([node, "--input-type=module", "-"], input=script,
                                   cwd=str(panel_dir), capture_output=True, text=True, timeout=15)
             assert proc.returncode == 0, proc.stderr
             parsed = json.loads(proc.stdout)
