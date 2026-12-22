@@ -29,7 +29,7 @@ def test_browser_isf_shaders_are_listed_added_and_explained(browser, fresh, shad
     page, bad = open_panel(browser, d["url"])
     page.locator(".tabs3 .tab", has_text="Sources").click()
     box = page.locator("[data-ui='sources.isf']")
-    page.wait_for_function("document.querySelector(\"[data-ui='sources.isf']\").innerText.includes('1 in the Effects list, 1 among the generators')")
+    page.wait_for_function("document.querySelector(\"[data-ui='sources.isf']\").innerText.includes('1 in the Effects list, 0 among the generators')")
     text = box.inner_text()
     assert "Broken.fs is left out: not an ISF file" in text and "Dots is left out: too slow: 90 ms a frame." in text
     row = page.locator(".genrow[data-gen='isf_dots']")
@@ -41,7 +41,7 @@ def test_browser_isf_shaders_are_listed_added_and_explained(browser, fresh, shad
     page.locator("#layerpanel").get_by_role("button", name="Add effect").click()
     sheet = page.locator(".fxsheet")
     grp = sheet.locator(".fxs-group[data-group='ISF shaders']")
-    assert "Makes it <img src=x> warmer" in grp.inner_text() and grp.locator("img").count() == 0       # a file's words are only text
+    assert "Makes it <img src=x> warmer. ISF shader by <b>someone</b>." in grp.inner_text() and grp.locator("img").count() == 0       # a file's words are only text
     grp.locator("[data-type='isf_warm_up']").click()
     page.wait_for_selector("#layerpanel .fx .ctl[data-path$='/how_warm']")
     assert page.locator("#layerpanel .fx .ctl[data-path$='/clock_speed']").count() == 1

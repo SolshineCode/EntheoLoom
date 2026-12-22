@@ -6,7 +6,8 @@ import { cmd, getJson } from './api.js';
 import { S, emit, on } from './state.js';
 
 export function isfWords(def) {
-  return [def.what || 'An ISF shader.', def.credit ? 'ISF, ' + def.credit + '.' : 'ISF.'].join(' ');
+  const what = (def.what || '').trim(), by = (def.credit || '').trim();
+  return (what ? what.replace(/[.\s]+$/, '') + '. ' : '') + 'ISF shader' + (by ? (/^by /i.test(by) ? ' ' : ' by ') + by : '') + '.';
 }
 
 // Under an ISF effect in a list: why it changes nothing, when it is left out.
@@ -37,7 +38,8 @@ async function load() {
   const all = Array.isArray(r.shaders) ? r.shaders : [], bad = (Array.isArray(r.issues) ? r.issues : []).map((x) => [x.file, x.reason]);
   for (const s of all) if (s.state === 'failed') bad.push([s.label, s.reason]);
   const checking = all.filter((s) => s.state === 'checking').length;
-  const fx = all.filter((s) => s.kind === 'filter').length, gens = all.length - fx;
+  const good = all.filter((s) => s.state !== 'failed');          // (one that is left out stays listed, with its reason)
+  const fx = good.filter((s) => s.kind === 'filter').length, gens = good.length - fx;
   box.note.textContent = all.length || bad.length
     ? fx + ' in the Effects list, ' + gens + ' among the generators' + (checking ? '. Checking ' + checking + '...' : '.')
     : 'None yet. Put .fs files in the library\'s isf folder, then press Refresh.';
