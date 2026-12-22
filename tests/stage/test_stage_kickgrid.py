@@ -93,7 +93,7 @@ def test_schedule_takes_the_grid_kicks_unless_switched_off():
     off = la.schedule(x, SR, BPM, 0.0, kick_grid=False)["kick"]
     n_beats = int((12.0 - 0.3) / PER)
     assert on["grid"].sum() >= n_beats - 2
-    assert set(on) == set(off) == {"t", "strength", "grid"}
+    assert set(off) == {"t", "strength", "grid"} and set(on) == set(off) | {"steady"}
     assert len(off["t"]) > 0                                   # the detector alone still works as before
 
 

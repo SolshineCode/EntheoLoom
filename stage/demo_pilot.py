@@ -156,7 +156,8 @@ class Pilot:
 
     def __init__(self, required, extras, ask, post, live=None, layers=2, rng=None, log=print, sleep=time.sleep,
                  settle=1.0, focus_opacity=FOCUS_OPACITY, force_after=FORCE_AFTER, clock=time.monotonic, ids=None,
-                 constrained=True, descriptions=None):
+                 constrained=True, descriptions=None, prefer=None):
+        self.prefer = prefer             # callable(clips) -> the ones that suit this moment, best first (stage.footagesync)
         self.required = list(required)
         self.library = self.required + [c for c in extras if c not in self.required]
         if len(self.library) > layers * 8:
@@ -301,6 +302,11 @@ class Pilot:
         waiting = set(self.pending.values())
         free = lambda c: self.slot[c][0] not in blocked and c not in waiting        # noqa: E731
         pool = [c for c in self._pool() if free(c)]
+        if self.prefer is not None and pool:
+            now = set(self.scene.values())
+            pool = self.prefer([c for c in pool if c not in now] or pool)
+            good = [c for c in todo if c in pool]
+            todo = sorted(good, key=pool.index) + [c for c in todo if c not in good]
         if forced:
             must = next((c for c in todo if free(c)), todo[0])   # on a blocked layer only when nothing else is left
             menu = build_menu(pool if must in pool else pool + [must], self.scene, [must], self.rng,

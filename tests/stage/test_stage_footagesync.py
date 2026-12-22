@@ -1,0 +1,228 @@
+"""stage.footagesync: the clip's own key moments on the beats that matter, planned shot by shot (offline music videos)."""
+import json
+
+import numpy as np
+import pytest
+
+from stage import footagesync as fs
+from stage import kickgrid as kg
+from stage import offline as off
+from stage import offline_audio as oa
+from stage import reactivity as rx
+from tests.stage.test_stage_offline_audio import FakeAsk, ListSink, PlanRenderer, click_track
+
+SR = 48000
+
+
+def mom(frame, strength=0.9, kind="peak"):
+    return dict(frame=frame, strength=strength, kind=kind, label=f"m{frame}")
+
+
+def weights(n, drop=None):
+    w = np.array([1.0 if k % 16 == 0 else 0.85 if k % 4 == 0 else 0.45 if k % 2 == 0 else 0.25 for k in range(n)])
+    if drop is not None:
+        w[drop] = 2.2
+    return w
+
+
+# ---- moments
+def test_a_flash_and_motion_coming_to_rest_are_moments_without_any_model():
+    g = np.full((96, 20, 32), 60.0, np.float32)
+    for i in range(96):                                              # a bar slides until frame 60 and then stands still
+        g[i] += 140.0 * np.exp(-((np.arange(32) - 4 - min(i, 60) / 3.0) / 3.0) ** 2)[None, :]
+    ms = fs.motion_moments(g, 24.0)
+    assert any(m["label"] == "comes to rest" and 57 <= m["frame"] <= 66 for m in ms)
+    f = np.full((96, 20, 32), 60.0, np.float32) + np.random.default_rng(0).normal(0, 1, (96, 20, 32))
+    f += 120.0 * np.exp(-((np.arange(96) - 40) / 6.0) ** 2)[:, None, None]
+    assert any(m["label"] == "flash" and abs(m["frame"] - 40) <= 2 for m in fs.motion_moments(f, 24.0))
+
+
+def test_a_still_picture_has_no_moments():
+    assert fs.motion_moments(np.full((48, 20, 32), 90.0), 24.0) == []
+
+
+def test_stored_moments_prefer_a_corrected_beat_map_then_all_vision_events_and_skip_calm():
+    ev = [dict(frame=f, kind=k, strength=s) for f, k, s in ((5, "calm", 0.9), (20, "peak", 0.9), (30, "reveal", 0.8), (40, "peak", 0.1))]
+    side = dict(vision=dict(status="ok", events=ev), beatmap=dict(source="vision", points=[dict(frame=20, kind="peak", strength=0.9)]))
+    ms, src = fs.stored_moments(side)
+    assert src == "vision" and [m["frame"] for m in ms] == [20, 30]
+    side["beatmap"].update(source="edited", points=[dict(frame=22, kind="peak", strength=0.9)])
+    assert fs.stored_moments(side)[1] == "beatmap"
+    assert fs.stored_moments({}) == ([], "none") and fs.stored_moments(dict(vision=dict(status="failed"))) == ([], "none")
+
+
+# ---- the song
+def test_the_drop_weighs_most_and_a_single_loud_bar_is_not_one():
+    sr, bpm = 8000, 120.0
+    t = np.arange(int(sr * 32)) / sr
+    x = 0.05 * np.sin(2 * np.pi * 200 * t)
+    x[int(16 * sr):] *= 6.0                                          # beat 32 (bar 8): loud from here on
+    w, drops = fs.beat_weights(x, sr, bpm, 0.0)
+    assert list(drops) == [32] and int(np.argmax(w)) == 32
+    y = 0.05 * np.sin(2 * np.pi * 200 * t)
+    y[int(16 * sr):int(18 * sr)] *= 6.0                              # one bar only
+    assert fs.beat_weights(y, sr, bpm, 0.0)[1] == {}
+
+
+def test_a_cut_on_a_drop_comes_half_a_cut_earlier():
+    assert fs.move_cuts_off_drops([0, 4, 8, 12], {32: 1.0}) == [0, 4, 6, 12]
+    assert fs.move_cuts_off_drops([0, 4, 8, 12], {24: 1.0}) == [0, 4, 8, 12]
+
+
+# ---- one shot
+def test_the_strongest_moment_lands_on_the_drop_and_the_clip_always_runs_forward():
+    s = fs.plan_shot("c", [mom(40, 0.6), mom(90, 1.0), mom(130, 0.6)], 192, 24.0, 120.0, 16, 32, weights(64, drop=24))
+    assert (24, 90) in [(b, m["frame"]) for b, m in s.hits]
+    assert s.position(24.0) * 192 == pytest.approx(90, abs=0.01)
+    f = [s.frame(b) for b in np.arange(16, 32, 0.05)]
+    assert np.all(np.diff(f) > 0)
+    for b, m in s.hits:
+        assert b == int(b) and s.position(b) * 192 == pytest.approx(m["frame"], abs=0.01)
+
+
+def test_the_speed_between_moments_stays_near_the_clips_own():
+    s = fs.plan_shot("c", [mom(40), mom(90), mom(130)], 192, 24.0, 175.0, 0, 16, weights(64))
+    fpb = 24.0 * 60 / 175
+    ks = [(b, s.frame(b)) for b, _ in s.hits]
+    for (b0, f0), (b1, f1) in zip(ks, ks[1:]):
+        assert fs.SPEED_MIN - 1e-6 <= (f1 - f0) / ((b1 - b0) * fpb) <= fs.SPEED_MAX + 1e-6
+
+
+def test_the_speed_kicks_up_on_the_beat_and_eases_off_after_it():
+    s = fs.plan_shot("c", [mom(90, 1.0)], 192, 24.0, 120.0, 0, 16, weights(64))
+    b = s.hits[0][0]
+    v = lambda x: (s.frame(x + 0.05) - s.frame(x)) / 0.05           # noqa: E731
+    assert v(b) > 1.5 * v(b + 1.5)
+
+
+def test_a_clip_with_no_moments_still_plays_at_its_own_mean_speed():
+    s = fs.plan_shot("c", [], 48, 24.0, 120.0, 0, 16, weights(64))
+    assert s.hits == [] and s.frame(16) - s.frame(0) == pytest.approx(16 * 12.0, rel=0.01)
+
+
+def test_a_short_clip_repeats_its_moment_on_beats():
+    s = fs.plan_shot("c", [mom(30, 1.0)], 48, 24.0, 122.0, 0, 16, weights(64))
+    assert {4, 8, 12} <= {b for b, _ in s.hits}
+
+
+# ---- the video
+def sync(clips, drop=None):
+    return fs.FootageSync(clips.get, 120.0, weights(64, drop), {drop: 1.0} if drop else {})
+
+
+def test_prefer_leaves_out_clips_without_moments_and_keeps_the_best_for_the_drop():
+    c = {n: dict(id=n, frames=192, fps=24.0, moments=ms, source="vision")
+         for n, ms in dict(big=[mom(60, 1.0), mom(110, 0.9)], small=[mom(60, 0.6), mom(110, 0.6)], none=[]).items()}
+    s = sync(c, drop=40)
+    assert s.prefer(["none", "small", "big"], 32, 48) == ["big"]
+    assert s.prefer(["none", "small", "big"], 0, 16, keep_for="big") == ["small"]
+    assert s.prefer(["none"], 0, 16) == ["none"]
+
+
+def test_positions_are_answered_only_for_the_planned_clip():
+    c = dict(a=dict(id="A", frames=192, fps=24.0, moments=[mom(60)], source="vision"),
+             b=dict(id="B", frames=192, fps=24.0, moments=[mom(80)], source="vision"))
+    s = sync(c)
+    s.add("a", 0, 16)
+    s.add("b", 16, 32)
+    assert s.position("A", 3.0) is not None and s.position("A", 20.0) is None and s.position("B", 20.0) is not None
+    assert s.position("A", -5.0) is not None                          # the lead-in before the downbeat belongs to the first shot
+
+
+def _drive(tmp_path, **kw):
+    from stage.library import Library
+    from tests.stage.test_stage_offline import make_clip
+    lib = tmp_path / "lib"
+    for n in ("hero-19b", "a-4b", "b-4b"):
+        make_clip(lib, n, beats=4)
+    library = Library(lib)
+    library.rescan()
+    ids = off.library_ids(library)
+    clock, grid = off.FixedStepClock(24), oa.BeatGrid(120.0, 0.5)
+    x = click_track(18.0, bpm=120.0, first=0.5)
+    clip_of = lambda s: dict(id=ids[s], frames=48, fps=24.0, moments=[mom(20, 1.0)], source="vision")    # noqa: E731
+    mv = oa.MusicVideo(lib, tmp_path / "state", clock, x, SR, grid, library=library, clip_of=clip_of, **kw)
+    seen = []
+
+    class R(PlanRenderer):
+        def __call__(self, plan, dt):
+            for layer in plan.get("layers") or ():
+                for d in layer.get("draws") or ():
+                    if layer.get("opacity", 1.0) > 0:
+                        seen.append((self.clock() - mv.start, d["clip_id"], d["position"], plan["beat"]))
+            return super().__call__(plan, dt)
+    try:
+        rend = R(clock)
+        rend.clock = clock
+        rep = mv.run(rend, ListSink(), FakeAsk(), hero="hero-19b", clips=["a-4b", "b-4b"], extras=[], seconds=16.0, cut_bars=2,
+                     hero_every=4, preset="rich", log=lambda line: None)
+    finally:
+        mv.close()
+        library.close()
+    return rep, seen, mv
+
+
+def test_the_rendered_take_shows_each_moment_on_its_beat(tmp_path):
+    rep, seen, mv = _drive(tmp_path, footage_sync="on")
+    assert len(rep["shots"]) == len(rep["slots"]) and all(s["hits"] for s in rep["shots"])
+    for s in rep["shots"]:
+        for h in s["hits"]:
+            t = 0.5 + h["beat"] * 0.5
+            got = [p for (a, c, p, b) in seen if abs(a - t) < 1e-6]
+            if got:
+                assert got[0] * 48 == pytest.approx(h["frame"], abs=0.05)
+    assert mv.engine.reactor._moments
+
+
+def test_off_is_the_default_and_leaves_the_transport_and_the_reactor_alone(tmp_path):
+    rep, seen, mv = _drive(tmp_path)
+    assert mv.sync is None and mv.engine.transport.footage_at is None and mv.engine.reactor._moments is None and rep["shots"] == []
+
+
+# ---- effects follow the footage
+def test_effects_away_from_a_footage_moment_shrink_and_a_quiet_bar_line_does_not_flash():
+    def run(moments):
+        r = rx.Reactor(2.0)
+        r.set_schedule(dict(kick=dict(t=[2.0, 4.0], strength=[0.6, 0.6])))
+        if moments is not None:
+            r.add_moments(moments)
+        return [r.step(dict(low=.3, mid=.3, high=.3, level=.5, beat=i / 30.0, bpm=120.0, beats_per_bar=4.0), 1 / 60) for i in range(330)]
+    base, tied = run(None), run([(4.0, 1.0)])
+    k = lambda o, t: max(f["rx.kick"] for f in o[int(t * 60) - 1:int(t * 60) + 8])      # noqa: E731
+    assert k(tied, 2.0) < 0.6 * k(base, 2.0) and k(tied, 4.0) >= k(base, 4.0)
+    assert max(f["rx.flash"] for f in tied[115:135]) < max(f["rx.flash"] for f in base[115:135])
+
+
+def test_steady_four_on_the_floor_kicks_weigh_nearly_alike():
+    assert kg.steady_beats([True] * 10 + [False] + [True] * 3, False).tolist() == [True] * 10 + [False] * 4
+    assert not kg.steady_beats([True] * 10, True).any()
+
+    def peaks(steady):
+        r = rx.Reactor(2.0)
+        t = np.arange(8) * 0.5
+        r.set_schedule(dict(kick=dict(t=t, strength=np.ones(8), steady=np.full(8, steady))))
+        o = [r.step(dict(beat=i / 30.0, bpm=120.0, beats_per_bar=4.0, level=.5), 1 / 60) for i in range(240)]
+        return max(f["rx.kick"] for f in o[150:160]) / max(f["rx.kick"] for f in o[120:130])
+    assert peaks(True) > 1.3 * peaks(False)
+
+
+# ---- the command
+def test_the_flag_needs_a_soundtrack_and_parses(capsys, tmp_path):
+    base = ["--clips", "a", "--out", "x.mp4"]
+    assert off.parse_args(base).footage_sync is None
+    assert off.parse_args(base + ["--audio", "s.wav", "--footage-sync", "on"]).footage_sync == "on"
+    assert off.main(base + ["--footage-sync", "on", "--state", str(tmp_path)]) == 2 and "--footage-sync" in capsys.readouterr().err
+
+
+def test_more_clips_than_shots_is_said_before_the_render_and_is_not_a_failure():
+    slots = oa.schedule(36.0, oa.BeatGrid(122.0, 0.0), 2, 4)
+    assert oa.shots_short(slots, list("abcde"), "h") == 1 and oa.shots_short(slots, list("abcd"), "h") == 0
+    assert oa.shots_short(slots[:1], ["a"], None) == 0
+
+
+def test_the_loader_reads_a_library_clip_without_writing(tmp_path):
+    d = tmp_path / "clips" / "x"
+    d.mkdir(parents=True)
+    (d / "x.loop.json").write_text(json.dumps(dict(frames=1, fps=dict(num=1, den=2))))
+    assert fs.clip_loader(tmp_path, "ffmpeg", dict(x="1"))("x") is None        # a still
+    assert fs.clip_loader(tmp_path, "ffmpeg", dict(x="1"))("gone") is None

@@ -379,6 +379,11 @@ def parse_args(argv):
                         "+8 % (subtle) or +45 % (strong) at the kick, crossing zero half a beat later and ending at the same "
                         "amount below normal a beat on, so the clips' phase stays on the beat grid. Off leaves the footage on "
                         "the beat clock exactly, as before")
+    g.add_argument("--footage-sync", dest="footage_sync", choices=("off", "on"), default=None,
+                   help="plan every shot so the clip's own key moments (its beat map or vision events, else its motion) land on the "
+                        "beats that matter: drops, phrase starts, bar lines (default off). Clips that fit a shot are preferred, "
+                        "the best one is kept for the drop, and the effects follow the footage's moments. It replaces "
+                        "--tempo-match for the planned clips; see stage/footagesync.py")
     g.add_argument("--tempo-match", dest="tempo_match", choices=_tm_modes(), default=None,
                    help="play each clip with a known tempo against the soundtrack's tempo (default off): auto folds the "
                         "ratio by powers of two into 0.7-1.4x so the clip's beats land on the music's beats and locks the "
@@ -416,7 +421,7 @@ def main(argv, deps=None):
         return 2
     music = [n for n, v in (("--bpm", o.bpm), ("--downbeat", o.downbeat), ("--loop-audio-beats", o.loop_audio_beats),
                             ("--hero", o.hero), ("--hero-every", o.hero_every), ("--cut-bars", o.cut_bars),
-                            ("--reactive", o.reactive), ("--reactivity", o.reactivity), ("--lookahead", o.lookahead), ("--kick-grid", o.kick_grid), ("--footage-pulse", o.footage_pulse), ("--tempo-match", o.tempo_match)) if v is not None]
+                            ("--reactive", o.reactive), ("--reactivity", o.reactivity), ("--lookahead", o.lookahead), ("--kick-grid", o.kick_grid), ("--footage-pulse", o.footage_pulse), ("--footage-sync", o.footage_sync), ("--tempo-match", o.tempo_match)) if v is not None]
     if music and not o.audio:
         _err(f"{', '.join(music)} need a soundtrack: add --audio FILE. Nothing was started.")
         return 2

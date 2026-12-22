@@ -43,6 +43,9 @@ show's sound input drives Stage, and the finished file carries that soundtrack:
   footage   --footage-pulse off|subtle|strong: the clips' own playback speed swells on each kick (+8 % / +45 % at the kick,
             back through 0 after half a beat, the same below normal at the end of the beat: zero net displacement, so every
             clip stays on its beat-clock phase). It only follows kicks the schedule trusts (stage/reactivity.py rx.pulse).
+  sync      --footage-sync on (default off): every shot is planned from the clip's own key moments (stage/footagesync.py), so
+            they land on drops, phrase starts and bar lines; a cut that would fall on a drop comes half a cut earlier, clips
+            that fit the shot are preferred, the best one is kept for the drop, and the effects follow the footage's moments.
   reactive  --reactive rich (the default with --audio; stage/reactivity.py describes it, --reactivity 0..2 scales it) is a
             multi-band, section-aware chain. --reactive mv, the earlier preset, adds a composition effect chain driven by Stage's own drivers:
             kick -> zoom pulse (2^0.12, about 9 %) and brightness (+12 %), decaying over a quarter beat; the hat -> a
@@ -277,6 +280,13 @@ def schedule(seconds, grid, cut_bars=4, hero_every=None):
             for i, bar in enumerate(bars)]
 
 
+def shots_short(slots, clips, hero=None):
+    """How many of the required `clips` cannot be shown because the take has fewer shots than clips (0: there is room)."""
+    need = len([c for c in dict.fromkeys(clips) if c != hero])
+    room = len([s for s in slots[1:] if not s.hero]) + (0 if hero else 1)
+    return max(0, need - room)
+
+
 # ------------------------------------------------------------------------------------------------ the reactive preset
 def reactive_preset(name="mv"):
     """Commands for a composition effect chain driven by the sound (see the module text). Existing effects and
@@ -323,7 +333,8 @@ class MusicVideo:
     `run`. `start` is the engine time of the recording's frame 0 and the soundtrack's sample 0."""
 
     def __init__(self, library_root, state_dir, clock, samples, sr, grid, library=None, flash_limit=False,
-                 tempo_match="off", reactivity=None, lookahead="auto", kick_grid="auto", footage_pulse=None):
+                 tempo_match="off", reactivity=None, lookahead="auto", kick_grid="auto", footage_pulse=None,
+                 footage_sync="off", ffmpeg=None, clip_of=None):
         from .engine import Engine
         self.clock, self.grid, self.sr = clock, grid, int(sr)
         lead = grid.period * grid.beats_per_bar
@@ -353,6 +364,16 @@ class MusicVideo:
             self.engine.reactor.set_loudness(*_la.loudness(self.samples, self.sr, grid.downbeat))
         self.engine.reactor.set_footage_pulse(DEFAULT_FOOTAGE_PULSE if footage_pulse is None else footage_pulse)
         self.library = library
+        self.sync = None
+        if footage_sync not in (None, "off"):
+            from . import footagesync as _fs
+            from . import lookahead as _la
+            kicks = (self.lookahead or _la.schedule(self.samples, self.sr, grid.bpm, grid.downbeat, kick_grid=kick_grid))["kick"]
+            weights, drops = _fs.beat_weights(self.samples, self.sr, grid.bpm, grid.downbeat, kicks, grid.beats_per_bar)
+            on = [int(round(t / grid.period)) for t in kicks["t"] if abs(t - round(t / grid.period) * grid.period) <= 0.05]
+            clip_of = clip_of or _fs.clip_loader(library_root, ffmpeg, library_ids(library) if library is not None else {})
+            self.sync = _fs.FootageSync(clip_of, grid.bpm, weights, drops, on, grid.beats_per_bar)
+            self.engine.transport.footage_at = self.sync.position
         self._library_root = Path(library_root)
         self._clip_folders = {}
         self._post = engine_post(self.engine)
@@ -424,9 +445,36 @@ class MusicVideo:
             return self._post(out)
         pilot = dp.Pilot(clips, extras, ask, post, live=None, layers=1, rng=rng, log=log, sleep=lambda s: None,
                          settle=0.0, focus_opacity=1.0, force_after=force_after, clock=clock, ids=ids,
-                         constrained=constrained)
+                         constrained=constrained, prefer=(lambda cs: prefer(cs)) if self.sync is not None else None)
         hero_col = len(pilot.library)
         slots = schedule(seconds, grid, cut_bars, hero_every if hero else None)
+        end_beat = grid.beat_at(seconds)
+        now_i, keep = [0], [None]                         # the shot being picked, the clip kept for the first drop
+        if self.sync is not None:
+            from . import footagesync as _fs
+            bars = _fs.move_cuts_off_drops([s.bar for s in slots], self.sync.drops, bpb, cut_bars)
+            slots = [Slot(b, s.hero) for b, s in zip(bars, slots)]
+
+        def shot_of(i):
+            return slots[i].bar * bpb, (slots[i + 1].bar * bpb if i + 1 < len(slots) else end_beat)
+
+        drop_i = None
+        if self.sync is not None:
+            drop_i = next((i for i in range(len(slots)) if i > 0 and not slots[i].hero and self.sync.has_drop(*shot_of(i))), None)
+            if drop_i is not None and len(clips + extras) > 1:
+                keep[0] = self.sync.prefer(clips + extras, *shot_of(drop_i))[0]
+
+        def prefer(cs):
+            i = now_i[0]
+            return self.sync.prefer(cs, *shot_of(i), keep_for=keep[0] if drop_i is not None and i < drop_i else None)
+
+        def film(i, slug):                                # the shot's clip is known: plan it, and tell the effects its moments
+            if self.sync is None or slug is None:
+                return
+            sh = self.sync.add(slug, *shot_of(i))
+            if sh is not None:
+                eng.reactor.add_moments([(b * grid.period, min(1.0, m["strength"] * min(1.0, 0.4 + 0.6 * self.sync.weights[b])))
+                                         for b, m in sh.hits])
         frames_total = int(round(seconds * fps))
         pilot.setup()
         self._post([dict(cmd="layer_set", layer=0, transition=dict(kind="cut"))])     # every launch is a clean cut
@@ -479,6 +527,7 @@ class MusicVideo:
                 rec = pilot.tick(0, ticks_left=0)
                 at[0] = None
                 state["opening"] = rec.get("choice")
+            film(0, state["opening"])
 
         def downbeat():
             self._reset_at(self.start + grid.downbeat)    # beat 0.0 exactly on the downbeat
@@ -489,8 +538,10 @@ class MusicVideo:
 
         def cut(i, s):
             beat = s.bar * bpb
+            now_i[0] = i
             if s.hero:
                 launch_hero(beat)
+                film(i, hero)
                 log(json.dumps(dict(tick=i, bar=s.bar, choice=hero, hero=True, scheduled=True)))
                 return
             at[0] = beat
@@ -499,7 +550,12 @@ class MusicVideo:
             if not (rec.get("choice") in pilot.slot and rec.get("confirmed")):   # "do nothing" or no answer: still cut
                 todo = pilot.todo()
                 pool = [c for c in pilot.library if c != pilot.scene.get(0)]
-                pick = todo[0] if todo else rng.choice(pool)
+                if self.sync is not None:
+                    pool = prefer(pool)
+                    todo = [c for c in todo if c in pool] or todo
+                    pick = todo[0] if todo else pool[0]
+                else:
+                    pick = todo[0] if todo else rng.choice(pool)
                 post([dict(cmd="launch_cell", deck=0, layer=0, column=pilot.slot[pick][1])])
                 pilot.scene[0] = pick
                 if pick in todo:
@@ -507,6 +563,7 @@ class MusicVideo:
                 state["forced"].append(pick)
                 log(json.dumps(dict(tick=i, bar=s.bar, choice=pick, forced=True, fallback=True)))
             at[0] = None
+            film(i, pilot.scene.get(0))
 
         actions = [(clock.t0, 0, open_take)] + ([(self.start, 0, launch_hero)] if held else []) + [
                    (self.start + grid.downbeat - grid.period * bpb, 1, lambda: self._reset_at(
@@ -553,7 +610,8 @@ class MusicVideo:
         rep = dict(frames=written, fps=fps, bpm=grid.bpm, downbeat=grid.downbeat, start=self.start,
                    slots=slots, played=state["played"], forced=forced, skipped=pilot.skipped,
                    missing=[c for c in required if c not in state["played"]], cuts=state["cuts"],
-                   flash_limit_frames=flash, signals=signals, hero=hero, opening=state["opening"])
+                   flash_limit_frames=flash, signals=signals, hero=hero, opening=state["opening"],
+                   shots=self.sync.report() if self.sync is not None else [])
         log(json.dumps(dict(final=True, played=rep["played"], forced=forced, missing=rep["missing"],
                             slots=[[s.bar, s.hero] for s in slots])))
         return rep
@@ -610,7 +668,8 @@ def main(o, deps):
         grid = BeatGrid(bpm, down)
         cut_bars = o.cut_bars or 4
         hero_every = (o.hero_every or 8) if hero else None
-        schedule(seconds, grid, cut_bars, hero_every)                  # options checked before anything starts
+        slots = schedule(seconds, grid, cut_bars, hero_every)          # options checked before anything starts
+        short = shots_short(slots, o.clips, hero)
         preset = o.reactive or "rich"
         from . import reactivity as _rx
         _rx.parse_level(getattr(o, "reactivity", None))
@@ -647,13 +706,18 @@ def main(o, deps):
           f"{bpm:g} BPM, downbeat {down:.3f} s, a cut every {cut_bars} bars"
           + (f", hero {hero} every {hero_every} bars" if hero else "") + f", preset {preset}, flash limiter "
           + ("on" if o.flash_limit else "off"))
+    if short:
+        print(f"Note: this take has room for {len(set(o.clips) - {hero}) - short} of the {len(set(o.clips) - {hero})} clips in --clips "
+              f"(besides the hero), so {short} will not be shown. For all of them use a longer --seconds, fewer --cut-bars or a "
+              "larger --hero-every.")
     try:
         library = Library(library_root)
         library.rescan()
         mv = MusicVideo(library_root, work / "state", clock, x, SR, grid, library=library, flash_limit=o.flash_limit,
                         tempo_match=o.tempo_match, reactivity=getattr(o, "reactivity", None),
                         lookahead=getattr(o, "lookahead", None) or "auto",
-                        kick_grid=getattr(o, "kick_grid", None) or "auto", footage_pulse=getattr(o, "footage_pulse", None))
+                        kick_grid=getattr(o, "kick_grid", None) or "auto", footage_pulse=getattr(o, "footage_pulse", None),
+                        footage_sync=getattr(o, "footage_sync", None) or "off", ffmpeg=ffmpeg)
         renderer = (deps.get("renderer") or off.GLRenderer)(library_root, size, clock,
                                                             flash_limit=mv.engine.flash_limit_in_force)
         sink = (deps.get("sink") or off.FfmpegSink)(ffmpeg, video, size, clock.fps)
@@ -708,11 +772,20 @@ def main(o, deps):
                 slots=[[s_.bar, s_.hero] for s_ in rep["slots"]], cuts=rep["cuts"], played=rep["played"],
                 forced=rep["forced"], missing=rep["missing"], flash_limit_frames=rep["flash_limit_frames"],
                 measure={k: v for k, v in m.items() if k != "file"}, signals=rep["signals"])
+    if rep.get("shots"):
+        side["shots"] = rep["shots"]
+        for s_ in rep["shots"]:
+            print(f"  shot {s_['clip']} [{s_['source']}] beats {s_['beats'][0]:g}-{s_['beats'][1]:g}: "
+                  + (", ".join(f"frame {h['frame']} on beat {h['beat']}" for h in s_["hits"]) or "no key moments"))
     out.with_suffix(".av.json").write_text(json.dumps(side), encoding="utf-8")
     if rep["forced"]:
         print("Picked by the pilot, not the model: " + ", ".join(rep["forced"]))
     if rep["missing"]:
-        problems.append("did not play: " + ", ".join(rep["missing"]))
+        text = "did not play: " + ", ".join(rep["missing"])
+        if len(rep["missing"]) <= short:                               # said before the render: there were not enough shots
+            print("Not shown (more clips than shots): " + ", ".join(rep["missing"]))
+        else:
+            problems.append(text)
     print(f"Played {len(rep['played'])} clips. Wrote {out}")
     for p in problems:
         _err("FAILED: " + p)
