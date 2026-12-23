@@ -3830,6 +3830,28 @@ def test_browser_blackout_uses_the_engine_command_and_restore_is_not_a_white_gla
     page.close()
 
 
+@pytest.mark.parametrize("phone", [False, True])
+def test_browser_blackout_with_the_master_at_0_reads_restore_and_a_second_press_ends_it(browser, fresh, phone):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.0)])
+    if phone:                                                          # its own page: no clip grid for open_panel to wait for
+        page, bad = browser.new_page(viewport={"width": 390, "height": 844}), []
+        page.on("pageerror", lambda e: bad.append(str(e)))
+        page.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
+    else:
+        page, bad = open_panel(browser, d["url"])
+    css = ".phone-blackout" if phone else "button.black"
+    says = lambda text: page.wait_for_function("([c, t]) => document.querySelector(c)?.textContent === t", arg=[css, text], timeout=6000)
+    says("BLACKOUT")
+    for text in ("RESTORE", "BLACKOUT") * 2:
+        page.locator(css).click()
+        says(text)
+        assert master_base(mock) == 0
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_a_single_tap_cues_at_once(browser, fresh):
     d = fresh()
     mock = d["mock"]

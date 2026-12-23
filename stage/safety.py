@@ -41,7 +41,9 @@ def blackout_step(stored, master, op, level=None):
     * a press on a lit master stores it and sets master to 0;
     * the next press, while master is still dark, restores the stored value;
     * if master was raised by any other means in between, the next press blacks out again (and stores the new level);
-    * a press never raises a dark master that has nothing stored, and never above the stored value.
+    * a press on a master that is dark already is a blackout too (the light that does not hang on the master goes out: mapped surfaces
+      with a colour of their own, the lights). It stores 0.0, so the next press ends it and leaves the master at 0: a press never raises
+      a dark master that has nothing stored, and never above the stored value.
     """
     lit = master > DARK or (level is not None and level > DARK and stored is None)
     if op == "toggle":
@@ -49,11 +51,11 @@ def blackout_step(stored, master, op, level=None):
             return stored, None
         if lit:
             return 0.0, master
-        return None, None
+        return None, 0.0
     if op == "on":
         if lit:
             return 0.0, master
-        return None, stored
+        return None, 0.0 if stored is None else stored
     # off: restore only a blackout that is still in force
     if stored is not None and not lit:
         return stored, None

@@ -1946,3 +1946,60 @@ def test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_ag
     app._attach_anchor_agent(e, app.parse_args(["--anchor-agent", "on"]), warn)
     assert e.anchor_desk.agent is None and e.anchor_desk.auto is False and "not found" in str(warned[-1])
     app._attach_anchor_agent(object(), app.parse_args([]), warn)        # an engine without a desk: nothing happens
+
+
+@pytest.mark.parametrize("overlay", [False, True])
+@pytest.mark.parametrize("help_on", [False, True])
+def test_a_blackout_takes_the_fly_sign_and_leaves_the_operators_help_and_qr_code_alone(fakes, monkeypatch, overlay, help_on):
+    frames = []
+
+    class E(ScriptedEngine):
+        humanfly = type("Fly", (), dict(on=True, on_output=True, mode="camera"))()
+
+        def frame(self, dt):
+            frames.append([])
+            return super().frame(dt)
+
+        def safety_state(self):
+            return dict(blackout=self.n in (3, 4), blackout_restore=None, frozen=False)
+
+    class B(FakeBackend):
+        def open_window(self, args):
+            w = super().open_window(args)
+            w.help = type("H", (), dict(visible=help_on))()
+            return w
+
+        def make_pipeline(self, window, args, resolve_path):
+            p = super().make_pipeline(window, args, resolve_path)
+            p.draw_help = lambda fw, fh, lines: frames[-1].append("sign" if lines[0].startswith("FLY") else "help")
+            p.draw_qr = lambda fw, fh, key, make: frames[-1].append("qr")
+            return p
+    fakes.args_audio.qr_overlay = overlay
+    monkeypatch.setattr(app.StageServer, "display_host", "here", raising=False)
+    monkeypatch.setattr(app.StageServer, "phone_url", "http://here/", raising=False)
+    assert run_loop(fakes, monkeypatch, E, B(fakes, closes_after=6)) == 0
+    qr = ["qr"] if overlay else []
+    lit, dark = (["help"] + qr, ["help"] + qr) if help_on else (["sign"] + qr, qr)
+    assert frames[:6] == [lit, lit, dark, dark, lit, lit]
+
+
+def test_a_picture_held_by_freeze_is_never_shown_in_a_blackout(fakes, monkeypatch):
+    """BLACKOUT and FREEZE sent together: the picture held before must not stay on the extra windows or the Spout output."""
+    class E(ScriptedEngine):
+        frozen = property(lambda self: self.n > 2)
+
+        def safety_state(self):
+            return dict(blackout=self.n > 4, blackout_restore=None, frozen=self.frozen)
+    log = []
+
+    class B(FakeBackend):
+        def make_pipeline(self, window, args, resolve_path):
+            p = self.pipeline = Counting(self.ev)
+            real, held, let = p.render, p.present_held, p.release_hold
+            p.render = lambda *a: (log.append("live"), real(*a))[1]
+            p.present_held = lambda *a: (log.append("asked"), held(*a))[1]
+            p.release_hold = lambda *a: (log.append("released"), let(*a))[1]
+            return p
+    assert run_loop(fakes, monkeypatch, E, B(fakes, closes_after=8)) == 0
+    dark = log[log.index("released"):]
+    assert "asked" in log[:log.index("released")] and "asked" not in dark and dark.count("live") >= 3

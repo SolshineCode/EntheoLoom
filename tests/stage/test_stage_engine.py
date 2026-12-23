@@ -1883,9 +1883,12 @@ def test_blackout_toggle_follows_the_panels_rule_through_the_engine(env):
     assert master(env) == 0.0                                              # blacks out again, never restores the old 0.7
     send(env, dict(cmd="blackout", op="toggle"))
     assert master(env) == pytest.approx(0.4)
-    send(env, dict(cmd="set", path="comp/master", value=0.0))              # dark with nothing stored: a press never raises it
-    send(env, dict(cmd="blackout", op="toggle"))
-    assert master(env) == 0.0 and errors(env) == []
+    send(env, dict(cmd="set", path="comp/master", value=0.0))              # dark by the fader: that alone is no blackout
+    assert env.live()["safety"]["blackout"] is False and env.mapping.dark is False
+    send(env, dict(cmd="blackout", op="toggle"))                           # a press is one: what does not hang on the master goes out too
+    assert master(env) == 0.0 and env.live()["safety"]["blackout"] is True and env.mapping.dark is True
+    send(env, dict(cmd="blackout", op="toggle"))                           # the next press ends it and never raises the master
+    assert master(env) == 0.0 and env.live()["safety"]["blackout"] is False and env.mapping.dark is False and errors(env) == []
 
 
 def test_blackout_on_off_and_a_stale_store_cannot_restore_later(env):
@@ -1898,7 +1901,9 @@ def test_blackout_on_off_and_a_stale_store_cannot_restore_later(env):
     send(env, dict(cmd="set", path="comp/master", value=0.0))              # ... and dark again by a fader
     send(env, dict(cmd="blackout", op="toggle"))
     assert master(env) == 0.0                                              # the stale 1.0 is gone: nothing is raised
-    assert env.live()["safety"]["blackout"] is False
+    assert env.live()["safety"] == dict(blackout=True, blackout_restore=0.0, frozen=False)
+    send(env, dict(cmd="blackout", op="toggle"))
+    assert master(env) == 0.0 and env.live()["safety"]["blackout"] is False
 
 
 def test_blackout_is_a_performance_move_not_an_undo_step_or_a_structure_change(env):
@@ -2617,3 +2622,46 @@ def test_no_class_in_stage_defines_a_method_twice():
             plain = [x.name for x in node.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and not x.decorator_list]
             bad += [f"{f.name}:{node.name}.{k}" for k, v in collections.Counter(plain).items() if v > 1]
     assert bad == []
+
+
+# ------------------------------------------------------------------ BLACKOUT from every side
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("before", ["lit", "dimmed", "at 0", "at 0, lit by sound"])
+@pytest.mark.parametrize("ops", [("toggle", "toggle"), ("on", "off")])        # key B and MIDI toggles; panel, phone, OSC, a held pad, agents
+def test_blackout_is_the_same_from_every_side_and_everything_comes_back(env, ops, before, frozen):
+    level = {"lit": 1.0, "dimmed": 0.35}.get(before, 0.0)
+    send(env, dict(cmd="set", path="comp/master", value=level))
+    if "sound" in before:
+        send(env, dict(cmd="driver_add", path="comp/master", spec=dict(kind="lfo", shape="square", beats=4, mode="add", amount=1.0)))
+    if frozen:
+        send(env, dict(cmd="freeze", op="on"))
+    seen = []
+    env.lights = type("L", (), dict(active=False, frame=lambda s, sig, master, dark, held, limit: seen.append((dark, held)), stop=lambda s: None, close=lambda s: None))()
+    try:
+        send(env, dict(cmd="blackout", op=ops[0]))
+        for _ in range(5):
+            plan = env.frame(1 / 60)
+            assert plan["master"] == 0.0 and env.mapping.dark is True and seen[-1] == (True, False), "picture, mapped surfaces and lights"
+        send(env, dict(cmd="freeze", op="on"))                              # FREEZE in the dark holds the dark
+        env.frame(1 / 60)
+        assert env.mapping.dark is True and env.safety_state()["blackout"] is True and env.frozen is True
+        send(env, dict(cmd="blackout", op=ops[1]))
+        env.frame(1 / 60)
+        assert env.mapping.dark is False and seen[-1] == (False, False) and env.frozen is False
+        assert master(env) == pytest.approx(level) and errors(env) == []
+    finally:
+        env.lights = None
+
+
+def test_a_blackout_with_the_master_at_0_is_never_saved(env):
+    send(env, dict(cmd="set", path="comp/master", value=0.0), dict(cmd="show_save", name="plain"), dict(cmd="blackout", op="on"),
+         dict(cmd="show_save", name="dark"))
+    assert dark(env)
+    env.flush()
+    shows = env.tmp / "state" / "shows"
+    plain, black = (json.loads((shows / f"{n}.json").read_text("utf-8")) for n in ("plain", "dark"))
+    assert plain["params"]["master"] == black["params"]["master"] and "blackout" not in json.dumps(black) and set(plain) == set(black)
+    send(env, dict(cmd="blackout", op="off"), dict(cmd="show_new"))
+    load(env, "dark")
+    assert master(env) == 0.0 and env.live()["safety"]["blackout"] is False and env.mapping.dark is False

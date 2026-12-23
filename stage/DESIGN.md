@@ -815,7 +815,10 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
   sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
-  next press blacks out again); a press never raises a dark master that has nothing stored. MIDI's blackout action, the keys
+  next press blacks out again); a press on a master that is at 0 already is a blackout as well
+  (surfaces with a colour or a lit edge and the lights do not hang on the master): the next press ends it and leaves the master at 0, so a
+  press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is the FLY sign; the
+  calibration aids, the key help (H) and the pairing QR code are the operator's own and stay exactly as they were. MIDI's blackout action, the keys
   and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
   command also releases a freeze. The assistant may never send it.
   **Dark stays dark until the operator restores it** (2026-12-10): a `show_new` or `show_load` that lands while blacked out
@@ -892,6 +895,8 @@ windows: see "Several output windows" below.
   1280x720, independent of the projector), and the surface pass draws each surface onto the window at the window's size.
   Everything outside the surfaces is black. With a blend set, a blend pass multiplies the edge bands and lifts the black level;
   a blend with no surfaces shows the program picture filling the window.
+- BLACKOUT (`store.dark`, set by the engine each frame) draws black in every output window: a surface with a plain colour or a lit edge, and the
+  black lifted by an edge blend, are not part of the program picture that master 0 darkens. The calibration aids are drawn after it, as before.
 - **Calibration aids** are drawn last, over everything, in the window only: never in the program target, so the preview monitor
   and the recorder (which take the compositor's final pass) keep showing the unmapped program picture, without aids.
 - A mapping pass that fails five frames running falls back to the unmapped picture and is retried every 2 s (`path: "fallback"`).
