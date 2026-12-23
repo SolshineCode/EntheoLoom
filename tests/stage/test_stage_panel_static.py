@@ -116,6 +116,7 @@ def contract_commands():
              "automap",                           # "Automatic mapping from a webcam scan"
              "loopset", "bake",                   # "Captured scenes, sets of loops, harvesting"
              "lights",                            # "Lights"
+             "mudra",                             # "Mudras"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"

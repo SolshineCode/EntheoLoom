@@ -35,6 +35,20 @@ SCENES = {
     "bricks-jaguar-stone": dict(title="Brick Transition, Jaguar, Stone", beats=8, scene=dict(scene="wipe", model=JAGUAR, colours=0.0), tags=_B + ("transition", "jaguar", "stone"), parts=()),
     "hands": dict(title="Neon Hands on the Beat", beats=16, scene=dict(scene="hands"), tags=("hands", "neon", "depth", "3d"), parts=("base", "accent", "hands")),
 }
+NOTE = "A gesture of living traditions, not decoration: show it whole and calmly, long enough to be read, and lay nothing over it. Sources: docs/MUDRAS.md"
+
+
+def _mudra(name, before):
+    from ..mapping.mudras import MUDRAS
+    m = MUDRAS[name]
+    where = [t for t in ("yoga", "buddhist", "hindu") if t in m.tradition.lower()]
+    label = m.label.split(" (")[0]
+    return dict(title=f"{label} Mudra" + (", Quiet Set" if before else ""), beats=64, scene=dict(scene="mudra", gesture=name, layer="whole" if before else "hands"), parts=(), note=NOTE,
+                tags=("mudra", name, *where, "hands", "neon", "calm"), credit=dict(name=f"{label} mudra", role=f"{m.what[0].upper()}{m.what[1:]}. Tradition: {m.tradition}", licence="CC BY-SA 4.0"))
+
+
+MUDRA_NAMES = ("gyan", "chin", "prana", "apana", "surya", "karana", "abhaya", "varada", "dhyana", "anjali", "dharmachakra")
+SCENES.update({f"mudra-{n}{end}": _mudra(n, bool(end)) for n in MUDRA_NAMES for end in ("", "-set")})
 PART = dict(base="Calm", accent="Light", hands="Hands Alone")
 
 
@@ -69,16 +83,16 @@ def recipes(name, size, bpm=120.0, beats=None, private=False, look=None):
     s = _scene(name, look)
     model = s["scene"].get("model", "")
     own = model in ("", JAGUAR)
-    credits = (CREDIT,) if own else (CREDIT, dict(name=model.replace("_", " "), role="3D model from the library; its licence is not known here, look it up before you share this", licence="unknown"))
+    credits = (CREDIT, s["credit"]) if "credit" in s else (CREDIT,) if own else (CREDIT, dict(name=model.replace("_", " "), role="3D model from the library; its licence is not known here, look it up before you share this", licence="unknown"))
     (w, h), fps = SIZES[size]
     out = []
     parts = ("whole",) + (s["parts"] if size == "small" else tuple(p for p in s["parts"] if p == "hands"))
     for part in parts:
-        params = dict(s["scene"], layer=part)
-        alpha = params["scene"] == "wipe" or part == "hands"
+        params = dict(s["scene"], layer=s["scene"].get("layer", part))
+        alpha = params["scene"] == "wipe" or params["layer"] == "hands"
         title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
-                                       tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own,
+                                       tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own, licence_notes=s.get("note", ""),
                                        private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{END[size]}")))
     return out
 

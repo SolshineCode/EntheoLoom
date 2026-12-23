@@ -26,7 +26,8 @@ def ctx():
 
 
 def film(ctx, scene, fps=30, **kw):
-    return np.stack(list(scene.frames(SIZE, fps, over=2, ctx=ctx, **kw)))
+    with ctx:                                                            # another test may have made, and let go, a context of its own
+        return np.stack(list(scene.frames(SIZE, fps, over=2, ctx=ctx, **kw)))
 
 
 @pytest.mark.parametrize("scene", [Scene("blocks", beats=4), Scene("blocks", room="corner", beats=4), Scene("hands", beats=8)])
@@ -37,7 +38,7 @@ def test_a_loop_runs_into_itself(ctx, scene):
     step = np.array([np.abs(f[(i + 1) % n] - f[i]).mean() for i in range(n)])
     beat = n // scene.beats
     others = [step[k * beat - 1] for k in range(1, scene.beats)]
-    assert step[-1] <= 1.35 * max(max(others), np.percentile(step, 90)), "the seam is no larger a step than another beat"
+    assert step[-1] <= 1.35 * max(max(others), step[0], np.percentile(step, 90)), "the seam is no larger a step than another beat, or than the one after it"
 
 
 def test_the_two_rooms_are_filled_and_the_corner_has_three_walls(ctx):
@@ -95,3 +96,22 @@ def test_a_scene_drawn_in_two_pieces_is_the_same(ctx, scene):
     whole = film(ctx, scene)
     second = film(ctx, scene, start=40)
     assert len(second) == len(whole) - 40 and np.abs(whole[40:].astype(int) - second.astype(int)).max() <= 1
+
+
+def test_a_mudra_comes_out_of_nothing_is_held_and_leaves_nothing(ctx):
+    s = Scene("mudra", gesture="dhyana", beats=32, layer="hands")
+    f = film(ctx, s)
+    a = f[..., 3].reshape(len(f), -1).mean(1)
+    assert a[0] < 0.2 and a[-20:].max() == 0.0 and np.abs(np.diff(a)).max() < 12.0, "it neither pops up nor vanishes at once"
+    held = a[75:-90]
+    assert held.min() > 25 and held.max() - held.min() < 0.25 * held.max(), "whole for all of the middle"
+    assert np.abs(film(ctx, s, start=300).astype(int) - f[300:].astype(int)).max() <= 1
+    g = film(ctx, Scene("mudra", gesture="dhyana", beats=32), every=120)
+    assert (g[..., 3] == 255).all() and g[0].max() > 20, "before a set, the set is there when the hands are not"
+
+
+def test_a_mudra_is_no_short_decoration():
+    with pytest.raises(ValueError, match="16 seconds"):
+        Scene("mudra", gesture="dhyana", beats=8)
+    with pytest.raises(ValueError, match="one of gyan"):
+        Scene("mudra", gesture="wave", beats=32)

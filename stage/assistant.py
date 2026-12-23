@@ -109,6 +109,8 @@ COMMANDS = {
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
+    "mudra": _e("transport", "the neon hands hold these gestures in turn, each `every` bars (0 1 2 4 8 16); [] lets go: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -857,6 +859,16 @@ def _field_check(cmd, key, v):
                 or any(not isinstance(m, str) or len(m) > 64 or any(ord(ch) < 32 for ch in m) for m in v)):
             raise _Bad(f"models must be a list of at most {_md.SCENE_MAX} names from the MODELS list")
         return v
+    if cmd == "mudra" and key in ("names", "every"):
+        from .mapping import mudras as _mu
+        if key == "every":
+            if isinstance(v, bool) or v not in _mu.EVERY:
+                raise _Bad(f"every is one of {', '.join(map(str, _mu.EVERY))} bars")
+            return int(v)
+        v = [v] if isinstance(v, str) else v
+        if not isinstance(v, list) or len(v) > 32 or any(not isinstance(n, str) or (n not in _mu.MUDRAS and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n)) for n in v):
+            raise _Bad(f"names must be a list of gestures: {', '.join(_mu.MUDRAS)}")
+        return v
     if cmd == "slot_from_source" and key == "source_id":
         if not isinstance(v, str) or not v.startswith("live:") or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("source_id must be a live source id from the LIVE SOURCES list (live:spout:<name>)")
@@ -1193,7 +1205,7 @@ def build_manual():
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees) 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
-        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
+        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5. room_hands turns room_shape off; no 3D shape with hands unless asked, then after them.")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

@@ -14,10 +14,17 @@ import numpy as np
 
 from . import beatgrid as G
 
-KINDS = ("blocks", "hands", "wipe")
+KINDS = ("blocks", "hands", "wipe", "mudra")
 ROOMS = ("front", "corner")
 LAYERS = ("whole", "base", "accent", "hands")
+ONE_HAND = ("karana", "abhaya", "varada")
+GONE = 2.2                     # seconds before the end at which a gesture withdraws
 TURN = math.radians(27.0)      # the corner's back wall against the picture
+
+
+def _ease(k):
+    k = min(max(k, 0.0), 1.0)
+    return k * k * (3 - 2 * k)
 
 
 def corner(size):
@@ -78,12 +85,17 @@ class Scene:
     beats: int = 16
     bpm: float = 120.0
     layer: str = "whole"
+    gesture: str = ""              # for "mudra": which one (stage.mapping.mudras); layer "hands" is the gesture alone, "whole" before a quiet set
     calm: bool = False             # the beat swells instead of striking
     values: dict = field(default_factory=dict)      # controls of the Room look that differ from the scene's own
 
     def __post_init__(self):
         if self.kind not in KINDS or self.room not in ROOMS or self.layer not in LAYERS:
             raise ValueError(f"a scene is one of {', '.join(KINDS)}, in {' or '.join(ROOMS)}, as {', '.join(LAYERS)}")
+        if self.kind == "mudra":
+            from ..mapping.mudras import MUDRAS
+            if self.gesture not in MUDRAS or self.layer not in ("whole", "hands") or self.beats * 60.0 / self.bpm < 16.0:
+                raise ValueError(f"a mudra is one of {', '.join(MUDRAS)}, alone or before its set, and is shown for 16 seconds or more: it is not decoration")
 
     @property
     def alpha(self):
@@ -97,7 +109,10 @@ class Scene:
         from ..mapping import room as R
         small = size[1] < 700
         v = dict(R.DEFAULTS, room_on=1.0, room_seen=0.0)
-        if self.kind == "hands":
+        if self.kind == "mudra":                                         # as its makers show it: still, whole, before all else
+            v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.0, room_music=0.0, room_hue=0.55, room_range=0.42, room_lift=0.0,
+                     room_hand_big=0.56, room_hand_skin=0.0, room_hand_life=0.35, room_speed=0.12)
+        elif self.kind == "hands":
             v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
                      room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.76, room_hand_apart=0.36, room_hand_y=0.02, room_hand_life=0.75)
         else:
@@ -128,17 +143,20 @@ class Scene:
 
 
 class _Player:
+    FORMS, LEAVES = 1.5, 1.5       # a pair comes out open, then forms the gesture, and opens again before it goes
+
     def __init__(self, scene, ctx, size, fps, models_dir, over):
         self.s, self.ctx, self.size, self.big = scene, ctx, tuple(size), (size[0] * over, size[1] * over)
         self.n, self.fps, self.models_dir = scene.count(fps), fps, models_dir
         self.secs = scene.beats * 60.0 / scene.bpm
         self.dt = self.secs / self.n
         self.v = scene.controls(size)
+        self.rest = ctx.framebuffer([ctx.texture((4, 4), 4)])          # bound between two drawings: a look binds again what it found, and its own target may be gone by then
         self._small = None                                             # what makes the pictures smaller
 
     def run(self, every, start=0):
         self.start = start
-        yield from (self._hands if self.s.kind == "hands" else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
+        yield from (self._hands if self.s.kind in ("hands", "mudra") else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
 
     # ---- parts
     def _music(self, beat):
@@ -150,23 +168,24 @@ class _Player:
         st.loop, st.model = self.secs, self.s.model
         return st
 
-    def _smaller(self, tex, alpha=None, less=None):
+    def _smaller(self, tex, alpha=None, less=None, under=False, much=1.0):
         """The picture averaged to its final size, all on the graphics card. alpha None: a texture of floats, to go on with; else uint8 (h, w, 4), straight alpha, rows
-        from the top. `less`: such a texture that is taken away first. Without alpha a grain of less than a step keeps soft shades from banding."""
+        from the top. `less`: such a texture that is taken away first, or with `under` lies behind. `much`: how much of it is seen. Without alpha a grain of less than a step keeps soft shades from banding."""
         ctx, k = self.ctx, self.big[0] // self.size[0]
         if self._small is None:
             prog = ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
                                    fragment_shader="""#version 330
 uniform sampler2D big, less;
-uniform int k, kind, minus;
+uniform int k, kind, minus; uniform float much;
 out vec4 o;
 float grain(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
     ivec2 at = ivec2(gl_FragCoord.xy) * k;
     vec4 s = vec4(0.0);
     for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) s += texelFetch(big, at + ivec2(x, y), 0);
-    s /= float(k * k);
-    if (minus > 0) s = max(s - texelFetch(less, ivec2(gl_FragCoord.xy), 0), 0.0);
+    s *= much / float(k * k);
+    if (minus == 2) s = vec4(s.rgb + texelFetch(less, ivec2(gl_FragCoord.xy), 0).rgb * (1.0 - s.a), 1.0);
+    if (minus == 1) s = max(s - texelFetch(less, ivec2(gl_FragCoord.xy), 0), 0.0);
     if (kind == 1) s = vec4(s.rgb + (0.9 / 255.0) * (grain(gl_FragCoord.xy) - 0.5) * step(0.4 / 255.0, s.rgb), 1.0);
     if (kind == 2) s = s.a > 0.5 / 255.0 ? vec4(s.rgb / s.a, s.a) : vec4(0.0);
     o = s; }""")
@@ -180,7 +199,7 @@ void main(){
         tex.use(0)
         if less is not None:
             less.use(1)
-        prog["big"].value, prog["less"].value, prog["k"].value, prog["kind"].value, prog["minus"].value = 0, 1, k, {None: 0, False: 1, True: 2}[alpha], int(less is not None)
+        prog["big"].value, prog["less"].value, prog["k"].value, prog["kind"].value, prog["much"].value, prog["minus"].value = 0, 1, k, {None: 0, False: 1, True: 2}[alpha], much, (2 if under else 1) if less is not None else 0
         vao.render(vertices=3)
         if alpha is None:
             return fine
@@ -233,6 +252,7 @@ void main(){
                 s["depth"] = v["room_depth"] * (1.0 + 0.55 * st.beat["bass"] + 0.25 * st.beat["level"])
                 s["push"] = up
             self._stage(s, g)
+            self.rest.use()
             b.draw(g, self.big if show else (64, 36), s)                 # nobody sees the run-up, only the blocks' places count
             return b.target[2] if show else None
         k = dict(whole=1.0, base=0.78, accent=0.78)[self.s.layer]
@@ -268,6 +288,7 @@ void main(){
                 else:
                     size = self.big
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
+                self.rest.use()
                 b.draw(g, size, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), None, run=run)
                 if i >= self.start and i % every == 0:
                     yield self._smaller(b.target[2], True)
@@ -282,8 +303,10 @@ void main(){
         v["room_size"] *= k
         sset = S.SurfaceSet(self.big, stage_set(self.big))
         space, n = facing.Space(g), N.Neon(self.ctx, self.models_dir)
-        fronts, casts = range(0, self.s.beats, 4), range(0, self.s.beats, 8)      # a front leaves on every bar; the hands gather for two and cast
-        st.sweeps.states = len(fronts)
+        still, self.seen = self.s.kind == "mudra", 1.0
+        fronts, casts = (range(0), range(0)) if still else (range(0, self.s.beats, 4), range(0, self.s.beats, 8))      # a front leaves on every bar; the hands gather for two and cast
+        self.turns = 99 if still else len(fronts)                       # a quiet set keeps one colour
+        st.sweeps.states = max(len(fronts), 1)
         try:
             end = time.monotonic() + 120
             t0 = None
@@ -298,30 +321,53 @@ void main(){
                 if now(casts):
                     st.sweeps.hands.cast()
                 sig = self._music(beat)
+                if still:                                                  # out of the wall, the gesture, held for as long as there is, and back: both ends are empty
+                    here = 0 <= i < self.n - int(GONE / self.dt)
+                    v["room_hands"] = 2.0 if here else 0.0
+                    if i == int(self.FORMS / self.dt):
+                        st.mudras.play([self.s.gesture])
+                    if i == self.n - int((GONE + self.LEAVES) / self.dt):
+                        st.mudras.play([])
+                    if i == 0:
+                        st.sweeps.hands.since = 0.7                          # no light gathers in the palms, as before a cast
+                    to_go = self.secs - i * self.dt
+                    self.seen = _ease(i * self.dt / 0.8) * _ease((to_go - GONE + 1.3) / 0.7)      # the openings in the wall come and go softly
+                    sig = dict.fromkeys(sig, 0.0)
                 st.frame(v, self.dt, sig=sig, loud=sig["level"])
                 if i < 0:
+                    first = self._neon(N, st, v, space)                    # the hands look for their place in every picture, drawn or not
                     if n.field is None:                                    # the shapes are worked out beside the show: here it waits for them
                         while n.field is None:
-                            n.draw(sset, self.big, self._neon(N, st, v, space))
+                            n.draw(sset, self.big, first)
                             if n.fields.error or time.monotonic() > end:
                                 raise RuntimeError(f"the set's shapes could not be worked out: {n.fields.error or 'it took too long'}")
                             time.sleep(0.02)
                     continue
                 if i < self.start or i % every:
+                    self._neon(N, st, v, space)
                     continue
                 yield self._neon_picture(N, n, sset, st, v, space)
         finally:
             n.release()
 
-    def _neon(self, N, st, v, space, strength=1.0):
-        return N.settings(dict(v, room_strength=v["room_strength"] * strength), st.sweeps, st.t, space, (0.5, 0.52), "", st.sweeps.hands)
+    def _neon(self, N, st, v, space):
+        return N.settings(v, st.sweeps, st.t, space, (0.5, 0.52), "", st.sweeps.hands)
 
     def _neon_picture(self, N, n, sset, st, v, space):
+        s = self._neon(N, st, v, space)                                 # once a picture: asking moves the hands on
+
+        if self.s.gesture in ONE_HAND and s["held"] > 0.0:                 # its arm leaves the picture below: the opening it came from has no more to say
+            s["holes"] = [((*c[:3], float(c[3]) * (1.0 - s["held"])), u, w, at) for c, u, w, at in s["holes"]]
+
         def one(strength, only=0):
-            n.draw(sset, self.big, dict(self._neon(N, st, v, space, strength), only=only, by_turns=len(range(0, self.s.beats, 4))))
+            self.rest.use()
+            n.draw(sset, self.big, dict(s, tone=(*s["tone"][:2], s["tone"][2] * strength, s["tone"][3]), only=only, by_turns=self.turns))
             return n.target[0]
         if self.s.layer == "hands":
-            return self._smaller(one(1.0, 1), True)
+            return self._smaller(one(1.0, 1), True, much=self.seen)
+        if self.s.kind == "mudra":
+            p = self._smaller(one(0.30))
+            return self._smaller(one(1.0, 1), False, p, under=True, much=self.seen)
         if self.s.layer == "accent":
             p = self._smaller(one(0.62))
             return self._smaller(one(1.7), False, p)

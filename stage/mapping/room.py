@@ -19,8 +19,9 @@ belongs to the mapping. With `room_on` at 0, its default, nothing of this is com
 It is drawn after the show's picture, so what guards that picture is applied here again: master and blackout (level), freeze (the clock
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
+import time
 
-from . import looptime as _time, neon as _neon
+from . import looptime as _time, mudras as _mudras, neon as _neon
 
 LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
@@ -132,13 +133,15 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space = _neon.Sweeps(), None
+        self.sweeps, self._space, self._look_again, self._looked_at = _neon.Sweeps(), None, 0.0, None
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
         self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
         self.loop = 0.0                                               # seconds after which everything must be as it was (stage.bake.looks); 0 in a show, which goes on
+        self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
+        self.sweeps.hands.show = self.mudras.tell
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -153,7 +156,10 @@ class State:
     def geometry(self, size):
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
-        stamp = None
+        now = time.monotonic()
+        if self._geometry is not None and self._geometry[0][1] == size and self._looked_at == self.room_file and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
+            return self._geometry[1]
+        self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:
@@ -174,6 +180,11 @@ class State:
         if self._space is None or self._space[0] != key:
             self._space = (key, facing.Space(g, B.viewer(g, *key[1:])))
         return self._space[1]
+
+    def after(self):
+        """This frame's picture is drawn: time for what the next one needs."""
+        if self.on:
+            self.sweeps.hands.prepare()
 
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None, wall=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
@@ -205,6 +216,7 @@ class State:
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
+            self.mudras.frame(dt, self.bar, limiter)
             self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter, self.loop)
         self._look(dt, loud)
         speed = self.values["room_speed"]

@@ -60,6 +60,7 @@ export const ROOM = {
   room_hand_y: ['Hands low or high', 'Where they come out.'],
   room_hand_turn: ['Hands turned', '0 they reach at the viewer, 1 along the wall.'],
   room_hand_life: ['Liveliness', 'How much they move by themselves, and how strongly they cast.'],
+  room_hand_skin: ['Hand skin', 'What is drawn on the hands: 0 arcs over the back and the knuckles, lit from above, black below; 1 rings round each finger, with an outline; 2 level slices through the whole hand.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
 export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', neon: 'Neon contours', both: 'Film with lines round it',

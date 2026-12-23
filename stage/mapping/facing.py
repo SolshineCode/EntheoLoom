@@ -114,6 +114,9 @@ class Space:
         self.up = np.asarray(g.axes[1], float)
         self.ahead = _unit(g.middle - self.eye)
         self.far = float(np.linalg.norm(g.middle)) / max(float(np.linalg.norm(g.middle - self.eye)), 1e-6)      # to the walls: from the projector, in the viewer's distances
+        self.normals = np.array([w[0] for w in g.walls], float)          # the walls as planes, once more: normals, and how far they lie off the world's middle and the viewer
+        self.off = np.array([float(np.dot(w[0], w[1])) for w in g.walls])
+        self.deep = self.off - self.normals @ self.eye
         self.right = _unit(cross(self.ahead, self.up))
         self.over = cross(self.right, self.ahead)
 
@@ -121,13 +124,16 @@ class Space:
         """(place, wall number) where a viewer looks, x to the right and y up of the middle, in half widths of the projector's picture there. only: on that wall, drawn on past its edge."""
         k = 0.5 * self.g.size[0] / self.g.focal * self.far
         d = self.ahead + k * (x * self.right + y * self.over)
-        best, who = np.inf, 0
-        for i, (n, p, _, _) in enumerate(self.g.walls):
-            if d @ n < -1e-6 and only in (None, i):
-                t = ((p - self.eye) @ n) / (d @ n)
-                if 0 < t < best:
-                    best, who = t, i
-        return (self.eye + d * best, who) if np.isfinite(best) else (np.asarray(self.g.middle, float), 0)
+        if only is None:
+            down = self.normals @ d
+            t = np.where(down < -1e-6, self.deep / np.where(down < -1e-6, down, -1.0), np.inf)
+            t = np.where(t > 0, t, np.inf)
+            only = int(np.argmin(t))
+            best = float(t[only])
+        else:
+            down = float(self.normals[only] @ d)
+            best = float(self.deep[only]) / down if down < -1e-6 else np.inf
+        return (self.eye + d * best, only) if 0 < best < np.inf else (np.asarray(self.g.middle, float), only)
 
     def half(self, at):
         """Half the width of the projector's picture at a place, in the world's lengths."""
@@ -187,15 +193,12 @@ class Space:
 
 def pixels(space, X):
     """The same for many places at once: (n, 2)."""
-    d = np.asarray(X, float) - space.eye
-    best = np.full(len(d), np.inf)
-    for n, p, _, _ in space.g.walls:
-        s = d @ n
-        t = np.where(s < -1e-9, ((p - space.eye) @ n) / np.where(s < -1e-9, s, -1), np.inf)
-        best = np.minimum(best, np.where(t > 0, t, np.inf))
-    at = space.eye + d * np.where(np.isfinite(best), best, 1.0)[:, None]
-    z = np.maximum(at[:, 2:], 1e-3)
-    return (space.g.focal * at[:, :2] / z + np.array(space.g.centre)) / np.array(space.g.size, float)
+    d = X - space.eye
+    down = d @ space.normals.T
+    t = np.where(down < -1e-9, space.deep / np.where(down < -1e-9, down, -1.0), np.inf)
+    t = np.where(t > 0, t, np.inf).min(1)
+    at = space.eye + d * np.where(np.isfinite(t), t, 1.0)[:, None]
+    return (space.g.focal * at[:, :2] / np.maximum(at[:, 2:], 1e-3) + space.g.centre) / space.g.size
 
 
 def readable(front, at, eye):

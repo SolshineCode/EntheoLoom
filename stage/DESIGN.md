@@ -1073,6 +1073,25 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
+### Neon contours (`stage/mapping/neon.py`, `facing.py`, built 2026-12-23)
+
+`room_kind` 6, the shader's look 17 (a surface's `look`: `neon`). Only the real outlines light up, in the dark. `Fields` works out, beside the show and once for a mapping, one picture at the
+projector's size: for every pixel the distance to its part's outline (exact, not by whole pixels, so lines are even), the way along that outline counted both ways from its top (so patterns are
+mirrored), the place along and across the part, and the part's number. `NEON_FS` draws nested lines, dashes, hexagon rosettes, rings or strands from it. `Sweeps` holds the choreography: a front runs
+out on strong beats and switches each part to its next state (colour, dark, filled). With a measured form (`form.npz`, stage.mapping.forms) `room_true` says whether the drawn shapes or the form
+win; `round_pieces` finds where a form is truly not flat. Cloths and things get more light (`room_lift`).
+
+**Solid things** (a 3D model, the hands) are drawn into the real room: `facing.Space` holds the walls, the lens and the viewer's place; `Space.matrix(wall)` carries a point to the projector's pixel
+that somebody at the viewer's place sees there, `nearness` says how far it stands out from the wall. They hide what lies behind them. **Which way things face** is one rule, in `facing.py`: at the
+viewer's place, swinging `SWING` = 25 degrees at most to either side so that a face stays readable. A record beside a model (`<name>.json`: front, up, pose, swing) counts wherever that model
+is drawn (`meshes.load_glb` asks for it). The live packet's `mapping.facing` says it in words; the Assistant and MCP pass it on.
+
+**Hands** (`hands.py`): one sculpted skin (`hand.npz`, tools/sculpt_hand.py) that the graphics card bends with 17 matrices. The top of the file says how anything else tells a hand what to do
+(`Hands.live`). No finger leaves the projected picture. `Hands.prepare` works out the next frame's places in a thread while the render thread waits for the card.
+
+**Mudras** (`mudras.py`, docs/MUDRAS.md with the sources): the command `mudra` `{names, every}` makes the hands hold gestures, one after the other every so many bars; `[]` lets go.
+`{save, pose}` keeps a pose of one's own (19 numbers), `{forget}` drops it; both are kept in `mapping.json`. Fingertips that should touch do: tools/solve_mudras.py works the joints out.
+
 ### The living wall (`stage/mapping/blocks.py`, `seen.py`)
 
 A third `room_kind`. `blocks.Geometry` holds the walls as planes and the projector's lens, from `<state>/room3d.json` (`rig room --use`: no points, no webcam places). Two passes: `HEIGHT_FS` writes one texel a block, eased towards the shape (0.10 s up, 0.38 s

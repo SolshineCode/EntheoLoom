@@ -49,7 +49,7 @@ def test_one_tap_is_ordinary_commands_that_the_composition_takes():
 
 
 def test_the_captured_scenes_are_what_was_asked_for():
-    names = set(H.SCENES) - {"blocks-corner-calm"}
+    names = {n for n in H.SCENES if not n.startswith("mudra-")} - {"blocks-corner-calm"}
     assert {"blocks-front", "blocks-corner", "jaguar-pixel-front", "jaguar-pixel-corner", "jaguar-stone-front", "jaguar-stone-corner", "bricks-plain", "bricks-jaguar-pixel", "bricks-jaguar-stone", "hands"} == names
     for n in names:
         for size, wh, fps in (("full", (1920, 1080), 60), ("small", (852, 480), 30)):
@@ -59,3 +59,14 @@ def test_the_captured_scenes_are_what_was_asked_for():
     assert "jaguar" not in str(H.recipes("hands", "full")[0][1].params) and H.SCENES["blocks-front"]["beats"] == 8
     vram = sum(r.frames() * 852 * 480 * (1.0 if r.alpha else 0.5) for p, r in H.recipes("hands", "small") if p != "whole") / 2 ** 20
     assert vram < 200, "the hands' set must fit the tablet's 224 MB of clip memory"
+
+
+def test_every_mudra_is_a_scene_that_says_what_it_is_and_asks_for_respect():
+    from stage.mapping.mudras import MUDRAS
+    assert set(H.MUDRA_NAMES) == set(MUDRAS)
+    for n in H.MUDRA_NAMES:
+        for end, alpha in (("", True), ("-set", False)):
+            (part, rec), = H.recipes(f"mudra-{n}{end}", "small")
+            assert part == "whole" and rec.alpha is alpha and {"mudra", n, "calm"} <= set(rec.tags) and ({"yoga", "buddhist"} & set(rec.tags))
+            assert "MUDRAS.md" in rec.licence_notes and "living traditions" in rec.licence_notes and MUDRAS[n].tradition in rec.credits[1]["role"]
+            assert rec.frames() / rec.fps >= 16 and H.the_set(f"mudra-{n}{end}", {}) is None

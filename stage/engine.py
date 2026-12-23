@@ -1237,10 +1237,13 @@ class Engine(TimelineMixin, LooksMixin):
         else:
             if name == "slot_set" and isinstance(c.get("clip"), dict):
                 self._check_live_source(c["clip"].get("id"))
+            bare = name == "set" and c.get("path") == "comp/room_hands" and self.comp.bank.base("room_hands") < 0.5
             if undo:
                 self.comp.apply(c)
             else:
                 self.comp.apply(c, undo=False)
+            if bare:
+                self._hands_alone(undo)
             if name == "set" and hand:                   # the Full show's own moves never take a timeline lane over
                 self._tl_after_set(c)                    # and are never recorded into the arrangement
             if name == "slot_set" and isinstance(c.get("clip"), dict):
@@ -1581,6 +1584,18 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("lights: not available here")
         self.lights.command(c)
 
+    def _cmd_mudra(self, cid, c, ts):
+        """What the hands on the wall hold (stage.mapping.mudras): one gesture, or several in turn."""
+        self.mapping.mudra_command(c)
+        if self.mapping.room.mudras.names and "save" not in c and self.comp.bank.base("room_hands") < 0.5:
+            self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
+            self._hands_alone()
+
+    def _hands_alone(self, undo=True):
+        """Hands that have just been switched on stand alone: a 3D shape before or between them hides them. Whoever wants both switches the shape on afterwards."""
+        if self.comp.bank.base("room_hands") >= 0.5 and self.comp.bank.base("room_shape") >= 0.5:
+            self.comp.apply(dict(cmd="set", path="comp/room_shape", value=0.0), undo=undo)
+
     def _room_frame(self, dt, sig):
         """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
         limiter's calm reach it here and not through the picture."""
@@ -1599,6 +1614,7 @@ class Engine(TimelineMixin, LooksMixin):
         if self.transport.wall_done:                       # the wall that was there broke away: the look that drew it goes off with it
             self.transport.wall_done, room.gone = False, True
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
+        room.bar = (self._plan.get("beat") or 0.0) / 4.0
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
@@ -3322,6 +3338,7 @@ _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, through a transition (stage.transport.launch_look)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
