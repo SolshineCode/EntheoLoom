@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 from . import objects as _obj
+from . import fairies as _fairies
 from . import room as _room
 from . import seen as _seen
 from . import surfaces as S
@@ -284,6 +285,7 @@ class MappingStore:
         self.outputs = []
         self.active = 0
         self.room = _room.State()                       # the room look: set once a frame by the engine, drawn by every window
+        self.fairies = _fairies.State()                 # small ones that live behind the mapped things, over whatever is shown; set once a frame by the engine
         self.seen = _seen.Seen(self.room)
         self.wall = WallScreen()                        # a scan's pictures, over everything (stage.mapping.automap)
         self.objcal = _obj.ObjectCal(self)              # calibrating real objects (the `objcal` command)

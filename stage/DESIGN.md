@@ -1135,6 +1135,20 @@ sampler of its own (`wallover`), so it lies over any look, and what it hides com
 `State.raise_` (`surf` op `wall`, `rise`: `go` | `stop`; or `room_rise_again` alone) scales `room_depth` smoothly. Cost at 1920 x 1080 on a GTX 1650 Ti Max-Q with nothing else on the card: the wall 7 ms, the transition 9 ms at most. The second sample of a pixel is
 taken only where the first ones differ from their neighbours.
 
+### Fairies (`stage/mapping/fairies.py`, `fairy_draw.py`, `hiding.py`)
+
+Small glowing figures that live behind the mapped things. They lie over whatever the surfaces show (`output_pass._fairies`, after the surface pass and before the edge blend), on the main window's output; preview, recordings and other windows do not have them. The controls are
+`comp/fairy_...`; the command `fairy` (`{act, at?, to?, when?}`: peek, cross, wave, land, sleep, whirl, hide; things by name, number or words; now, beat, bar, 4bars, phrase) asks for one act, also while they are off: then one comes, does it, hides and is gone.
+
+`hiding.py` is the trick and serves any drawing. `Cover`: for every output pixel the signed distance to the nearest edge of what hides (exact to a part of a pixel within 7 px of the drawn outline, nothing smoothed) and the number of that thing; worked out beside the show from `things.Things` when the mapping
+changes. A shader includes `hiding.GLSL` and multiplies by `veil(front)`: nothing on a thing that hides, `MARGIN` 1.6 px dark beside it, `front` the one thing the figure stands before. Beyond the surfaces nothing is drawn. `surface["fairy"]`: auto, behind, front, off.
+
+`fairies.py`: `spots` are places along the edges with enough behind them to crouch and enough before them to fly out. The acts are functions of (u, where it was, where to, seed) without a clock, in half widths of the picture; `Life` strings them together, times them and lets the body follow on springs. `before`
+changes only while the figure does not touch that thing, and a figure appears and goes only while it is covered. `Upright` turns each figure so that the viewer's place sees it upright (`facing.Space`). A new mapping: the hidden ones move unseen, the others make for a new place.
+
+`fairy_draw.py`: a figure is 20 round limbs, 14 petals and 4 wings. The processor sends its joints; one small pass (`BONES`) bends them, the figure's shader draws them into the rectangle that holds it. Wings are drawn at three moments of a beat at once, so that they blur and do not flicker.
+Where the viewer's place is known, they avoid looking out on the side on which a thing's shadow shows. Shadows are not measured.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail

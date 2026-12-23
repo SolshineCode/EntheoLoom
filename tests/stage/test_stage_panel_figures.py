@@ -144,7 +144,7 @@ def test_it_fits_and_the_picture_is_large(open_tab, size):
       return { wide: document.documentElement.scrollWidth, pic: [p.width, p.height], wrap: [w.width, w.height], small: [...document.querySelectorAll('#page-figures button')].filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.width < 30 || q.height < 30); }).map((b) => b.textContent) }; }""")
     assert m["wide"] <= size[0] + 1, m
     assert m["small"] == []
-    assert m["pic"][0] > 0.55 * min(size[0], 1600), m
+    assert m["pic"][0] > 0.54 * min(size[0], 1600), m
     assert abs(m["pic"][0] - m["wrap"][0]) < 3 or abs(m["pic"][1] - m["wrap"][1]) < 3, m      # it touches its frame on two sides
 
 

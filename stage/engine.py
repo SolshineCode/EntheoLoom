@@ -1151,6 +1151,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
         self._guard("room look", self._room_frame, dt, sig)
         self._guard("figures", self._figures_out)
+        self._guard("fairies", self._fairy_frame, dt, sig)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
@@ -1609,6 +1610,20 @@ class Engine(TimelineMixin, LooksMixin):
         """Any thread: (revision, JSON) of what the render thread last made."""
         self.figures.watch()
         return self.figures.text
+
+    def _fairy_frame(self, dt, sig):
+        """The small ones that live behind the mapped things (stage.mapping.fairies). Drawn over the look, so what guards the picture reaches them here, too."""
+        fa, safe = self.mapping.fairies, self.safety_state()
+        fa.lean = self.mapping.room.lean
+        o, room, v = self.mapping.output(None), self.mapping.room, self.mapping.room.values
+        size, clock = tuple(o.size), self._clock_state
+        fa.frame(self._plan.get("fairy") or {}, dt, things=lambda: room.things.want(o.set), choices={s["id"]: s["fairy"] for s in o.set.surfaces if s.get("fairy")}, sig=sig,
+                 space=room.space(size), output=size, neon=room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                 limiter=self.flash_limit_in_force(), beat=getattr(clock, "beat", None), bar=getattr(clock, "beats_per_bar", 4), away=(v["room_seen"] * v["room_vx"], v["room_seen"] * v["room_vy"]))
+
+    def _cmd_fairy(self, cid, c, ts):
+        """One act of a fairy, {act, at?, to?, when?}: also while they are off; then one comes, does it, hides and is gone."""
+        self.mapping.fairies.ask(c.get("act"), c.get("at"), c.get("to"), c.get("when", "now"))
 
     def _put_on_look(self, room):
         """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
@@ -3329,6 +3344,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["fairy"])         # one act of a fairy (stage.mapping.fairies)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, through a transition (stage.transport.launch_look)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)

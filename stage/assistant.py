@@ -38,6 +38,7 @@ from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
 from . import text as _tx
+from .mapping import fairies as _fairies
 from .mapping import room as _room
 
 # ------------------------------------------------------------------ limits
@@ -136,6 +137,7 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}, behind the wall", "look", "unit transition"),
+    "fairy": _e("transport", "one act now: act " + "|".join(_fairies.WISHES) + "; at, to: mapped things by name or words (big leaf); when " + "|".join(_fairies.WHEN), "act", "at to when"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -331,7 +333,7 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
-    **{c[0]: c[5] for c in _room.CONTROLS},
+    **{c[0]: c[5] for c in _room.CONTROLS + _fairies.CONTROLS},
     "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, below 0 backwards",
     "scrub": "playhead position through the clip", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
@@ -1187,13 +1189,14 @@ def build_manual():
         "(angles, hues: 0..1 is one turn). Without a meaning: amount = strength, mix = how much of the effect is shown, "
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "
         "size, width, radius = extent, count = copies, spread = how far apart, seed = layout, opacity = how visible.")
-    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
+    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_", "fairy_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
     ranges = {}
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
     ranges.pop("0..1", None)
     add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees) 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
         + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
+    add("Fairies (live behind mapped things, over any look): comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour music front; size in px")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

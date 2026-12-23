@@ -120,6 +120,7 @@ const TABLE = {
     record: 'Record a video of the theme show, ' + num(c.seconds) + ' seconds long, with its credits beside it' }[c.op] || 'Change the theme show'),
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
+  fairy: (c) => ({ peek: 'A fairy looks out', cross: 'A fairy flies across', wave: 'A fairy waves', land: 'A fairy sits down', sleep: 'A fairy falls asleep', whirl: 'The fairies whirl', hide: 'The fairies hide' }[c.act] || 'A fairy does something') + (c.at ? ' at ' + q(c.at) : '') + (c.to ? ', then ' + q(c.to) : ''),
   room_go: () => 'Change the Room look, through a transition',
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   slot_from_model: (c) => 'Put the 3D model ' + q(c.model) + ' in ' + cellOf(c),

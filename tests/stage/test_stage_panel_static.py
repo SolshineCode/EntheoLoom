@@ -118,6 +118,7 @@ def contract_commands():
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
+             "fairy",                             # "Fairies"
              "room_go",                           # "The living wall"
              "focus_chart",                       # "The focus chart"
              "figures", "slot_figures",           # "Figures that play with the room"
