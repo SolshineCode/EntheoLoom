@@ -56,7 +56,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
+_ROOM_PANEL = frozenset(("room_dash", "room_true", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
                          "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
@@ -1095,7 +1095,8 @@ def _fmt_param(p, scope):
     m = meaning(p.name, scope)
     if p.name in _TERSE and f"{scope}.{p.name}" not in _MEAN and f"{scope.split(':')[0]}.{p.name}" not in _MEAN:
         m = ""                                          # explained once in the legend line
-    return f"{p.name} {_g(p.lo)}..{_g(p.hi)} (={_g(p.default)}{flags}){': ' + m if m else ''}"
+    start = (f"={_g(p.default)}{flags}" if p.default else flags.strip())      # a default of 0 is not written: the legend says so
+    return f"{p.name} {_g(p.lo)}..{_g(p.hi)}{f' ({start})' if start else ''}{': ' + m if m else ''}"
 
 
 def _fmt_group(items, scope_of, what_of, compact=False):
@@ -1119,7 +1120,7 @@ def _fmt_group(items, scope_of, what_of, compact=False):
             if compact:
                 head, _, mean = t.partition(": ")
                 if p.lo == 0 and p.hi == 1:
-                    head = head.replace(" 0..1 (", " (", 1)
+                    head = head.replace(" 0..1", "", 1)
                 t = head if not mean or mean in seen or (len(mean) > 40 and p.name in seen_names) else f"{head}: {mean}"
                 seen_names.add(p.name)
                 seen.add(mean)
@@ -1157,17 +1158,17 @@ def build_manual():
     for n in sorted(h):
         e = COMMANDS.get(n)
         groups.setdefault(e["group"] if e else "other", []).append(n)
+    denied = []
     for g, names in groups.items():
-        add(f"{g}:")
-        denied = []
+        if any((COMMANDS.get(n) or {}).get("allow") for n in names):
+            add(f"{g}:")
         for n in names:
             e = COMMANDS.get(n)
             if e is None or not e["allow"]:
                 denied.append(n)
             else:
                 add(f"- {n}: {e['fields']}. {e['what']}")
-        if denied:
-            add(f"- not available to you: {', '.join(denied)}")
+    add(f"- not available to you: {', '.join(denied)}")
     add("Field types: deck, layer, column, index, to are whole numbers from 0 (deck < "
         f"{_md.MAX_DECKS}, layer < {_md.MAX_LAYERS}, column < {_md.MAX_COLUMNS}, effect index < {_md.MAX_EFFECTS}, driver index < "
         f"{_pm.MAX_DRIVERS}); value is a number (true/false for switches); unit is one of {', '.join(UNITS)}; "
@@ -1181,7 +1182,7 @@ def build_manual():
     add("layer/<i>/fx/<j>/<ctl>  control of effect j (from 0) on layer i")
     add("layer/<i>/fx/<j>/sel/<ctl>  that effect's selection controls")
     add("clip/<deck>/<layer>/<column>/<ctl>  a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
-    add("A control is name lo..hi (=default flags): meaning. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
+    add("A control is name lo..hi (=default flags): meaning. No default = 0. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
         "(angles, hues: 0..1 is one turn). Without a meaning: amount = strength, mix = how much of the effect is shown, "
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "
         "size, width, radius = extent, count = copies, spread = how far apart, seed = layout, opacity = how visible.")
@@ -1189,8 +1190,9 @@ def build_manual():
     ranges = {}
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
-    add("Faces and hands look and reach at the audience: the viewer's place (room_seen) decides what looks right. Keep room_across, room_hand_turn 0 and room_turn under 0.5 unless asked; room_front (-1..1) turns a model that looks away.")
-    add("comp/room_on: lines (room_kind 1 eyes 2 blocks 6 neon); room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
+    ranges.pop("0..1", None)
+    add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
+        + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

@@ -115,7 +115,7 @@ def test_neon_on_walls_and_things_black_between_and_dark_in_a_blackout(ctx):  # 
     a = steady(show)
     assert show.out.gate.error == "" and show.out._neon.fields.error == ""
     for part in (a[62:138, 122:198], a[5:50, 5:300]):
-        assert part.max() > 170 and np.median(part.max(-1)) < 70 and part.max(-1).min() < 30, "thin bright lines, dark between them"
+        assert part.max() > 170 and np.median(part.max(-1)) < 85 and part.max(-1).min() < 30, "thin bright lines, dark between them"
     show.st.dark = True
     assert show.frame(dark=True).max() == 0
     show.st.dark = False
@@ -149,8 +149,56 @@ def test_dark_things_get_more_light_in_their_lines_and_stay_dark_between_them(ct
         t = n.draw(st.output().set, SIZE, N.settings(dict(R.DEFAULTS, room_lift=lift, room_pattern=1.0), N.Sweeps(), 0.0, R.State().space(SIZE)))
         got[lift] = np.frombuffer(t.read(), np.uint8).reshape(H, W, 4)[::-1, :, :3].astype(float).copy()
     leaf, wall = np.s_[45:155, 65:255], np.s_[4:32, 4:300]
-    assert got[1.0][leaf].mean() > 1.35 * got[0.0][leaf].mean() and np.abs(got[1.0][wall] - got[0.0][wall]).max() < 2
+    assert got[1.0][leaf].mean() > 1.35 * got[0.0][leaf].mean() and 0.6 < got[1.0][wall].mean() / got[0.0][wall].mean() < 0.9, "the wall steps back a little"
     assert np.percentile(got[1.0][leaf].max(-1), 20) < 60, "the ground between the lines stays dark"
+    n.release()
+
+
+def form_of(z, here=None):
+    here = np.ones_like(z) if here is None else here
+    return np.stack([z, z, here, 0 * z], -1).astype(np.float32)
+
+
+def test_walls_and_their_corners_are_flat_and_a_trunk_is_round():
+    pytest.importorskip("cv2")
+    x, y = np.meshgrid(np.linspace(-0.37, 0.37, 320), np.linspace(-0.21, 0.21, 180))
+    corner = np.minimum(1.0 / (1 + 0.4 * x), 0.95 / np.maximum(1 - 0.9 * x, 0.2))          # two walls that meet
+    noise = 1 + 0.004 * np.random.default_rng(2).normal(size=x.shape)
+    assert (N.round_pieces(corner, np.ones(x.shape)) > 127).mean() < 0.01 and (N.round_pieces(corner * noise, np.ones(x.shape)) > 127).mean() < 0.08
+    trunk = np.abs(x) < 0.06
+    z = np.where(trunk, 0.9 - np.sqrt(np.maximum(0.06 ** 2 - x ** 2, 0)), 0.9)
+    r = N.round_pieces(z * noise, trunk) > 127
+    assert r[trunk].mean() > 0.9 and r[~trunk].mean() < 0.05
+
+
+def test_with_a_measured_form_drawn_shapes_win_and_it_stands_alone_where_nothing_is_drawn(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    from stage.mapping import surfaces as S
+    n = N.Neon(ctx)
+    n.fields = N.Fields(threaded=False)
+    x = (np.arange(160) - 80) / 80
+    half = np.abs(x) < 0.3
+    z = np.tile(np.where(half, 1 - 0.1 * np.sqrt(np.maximum(1 - (x / 0.3) ** 2, 0)), 1.0), (100, 1))
+    tex = lambda a, c, t: ctx.texture((160, 100), c, a.tobytes(), dtype=t, alignment=1)
+    here = np.tile(half, (100, 1)).astype(np.float32)
+    round_ = tex((here * 255).astype(np.uint8), 1, "f1")
+    form = (tex(form_of(z), 4, "f4"), 320, 200, (160.0, 100.0, 430.0, 0.0), round_)
+    st, space = store(WALL, THING), R.State().space(SIZE)
+
+    def shot(sset, true, f):
+        t = n.draw(sset, SIZE, N.settings(dict(R.DEFAULTS, room_true=true), N.Sweeps(), 0.0, space), f)
+        return np.frombuffer(t.read(), np.uint8).reshape(H, W, 4)[::-1, :, :3].astype(int).copy()
+    drawn = shot(st.output().set, 0.0, None)
+    assert (shot(st.output().set, 0.0, form) == drawn).all(), "0: as if there were no form"
+    both = shot(st.output().set, 0.5, form)
+    assert (both[:, :80] == drawn[:, :80]).all() and (both[:, 240:] == drawn[:, 240:]).all(), "where it is flat the drawn shapes stay as they are"
+    assert np.abs(both - drawn)[:, 118:202].max() > 60, "on what is round, rings"
+    alone = shot(st.output().set, 1.0, form)
+    assert np.abs(alone - drawn).max() > 60
+    empty = S.SurfaceSet(SIZE, [S.new_surface(1, SIZE, "Full frame")])
+    form2 = (tex(form_of(z, here), 4, "f4"), *form[1:])
+    a = shot(empty, 0.5, form2)
+    assert a[:, :100].max() < 8 and a[:, 120:200].max() > 120, "nothing is drawn: the form alone, and nothing beside it"
     n.release()
 
 
@@ -222,7 +270,7 @@ def test_a_hand_holds_together_in_every_pose():
     rng = np.random.default_rng(3)
     for k in range(10):
         pose = np.concatenate([rng.uniform(0, 0.8, 15), rng.uniform((0, -0.9, -0.2), (1.2, 1.0, 0.2))])
-        b = Hd.bones(pose)[0]
+        b = Hd.bones(np.append(pose, rng.uniform(0, 1)))[0]
         assert np.abs(np.linalg.det(b[:, :3, :3]) - 1).max() < 1e-6
         at = (np.einsum("nkij,nj->nki", b[p[:, 8:12].astype(int)], np.append(p[:, :3], np.ones((len(p), 1)), 1)) * p[:, 12:, None]).sum(1)[:, :3]
         d = np.linalg.norm(at[edges[near, 0]] - at[edges[near, 1]], axis=1)
@@ -286,6 +334,68 @@ def test_beside_a_corner_a_hand_keeps_clear_of_the_next_wall():
             at = (np.einsum("nkij,nj->nki", b[v[:, 8:12].astype(int)], np.append(v[:, :3], np.ones((len(v), 1)), 1)) * v[:, 12:, None]).sum(1)
             X = (m @ at.T).T[:, :3]
             assert min(((X - w[1]) @ w[0]).min() for w in g.walls) > 0, "the whole hand stands in the room"
+
+
+def rooms():
+    from stage.mapping import blocks as B
+    flat = B.flat((1920, 1080))
+    a = math.radians(50)
+    n = np.array([math.cos(a), 0.0, -math.sin(a)])                          # a corner: the left wall comes forward
+    left = (n, np.array([-0.18, 0, 1.0]), np.array([math.sin(a), 0, math.cos(a)]), np.array([0, -1.0, 0]))
+    return dict(flat=flat, corner=flat._replace(walls=(*flat.walls, left)), tall=B.flat((1080, 1080)))
+
+
+@pytest.mark.parametrize("room", ["flat", "corner", "tall"])
+@pytest.mark.parametrize("wish", [dict(), dict(room_hand_big=0.9, room_hand_life=1.0), dict(room_hand_big=0.5, room_hand_y=0.45, room_hand_apart=0.8), dict(room_hands=1.0, room_hand_y=-0.5)])
+def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wish):
+    g, s = rooms()[room], N.Sweeps()
+    v = {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.8, **wish}
+    for eye in ((0.0, 0.0, 0.0), (0.25, 0.1, -0.2)):
+        space, jumps, was = F.Space(g, eye), 0.0, None
+        for k in range(60 * 30):
+            s.frame(v, dict(level=0.6, low=0.7 * float(k % 30 < 8), kick=float(k % 30 < 4)), 1 / 60)
+            if k < 150 or k % 3:
+                continue
+            both = s.hands.bodies(space)
+            at = []
+            for b, m in both:
+                p = F.pixels(space, (np.einsum("kij,kj->ki", b[Hd._KB], Hd._KP) @ m.T)[:, :3])
+                assert p.min() > 0 and p.max() < 1, (k, p.min(0), p.max(0))
+                at.append(p[3])                                              # at the wrist: fingers may be quick
+            if was is not None:
+                jumps = max(jumps, np.abs(np.array(at) - was).max())
+            was = np.array(at)
+        assert jumps < 0.07, "and it is kept in without a jerk"
+
+
+def test_the_one_way_in_holds_a_hand_and_lets_go():
+    space, v = R.State().space((1920, 1080)), {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.0}
+    s = N.Sweeps()
+    for _ in range(240):
+        s.frame(v, {}, 1 / 60)
+    goal = np.array([0.1, 0.2, 0.3] * 5 + [0.5, 0.2, 0.1, 1.0, 0.0, 0.0, 0.0, 3.0, 0.0])
+    before = s.hands.bodies(space)[0][1]
+    s.hands.live = lambda n: (goal, 1.0, (0.3, 0.2, 0.1, 0.05)) if n == 0 else None
+    for k in range(18):
+        s.frame(v, {}, 1 / 60)
+    a, b = s.hands.each
+    assert np.abs(a.x[:15] - goal[:15]).max() < 0.05 and a.x[24] == pytest.approx(0, abs=0.02), "it is there within a third of a second"
+    assert b.hold == 0 and np.abs(b.x[:15] - goal[:15]).max() > 0.05, "the other one is free"
+    assert np.linalg.norm(s.hands.bodies(space)[0][1][:3, 3] - before[:3, 3]) > 0.02
+    s.hands.live = lambda n: (np.full(24, np.nan), 1.0, (0,) * 4)
+    s.frame(v, {}, 1 / 60)
+    assert np.isfinite(a.x).all() and a.hold == 0
+    s.hands.live = lambda n: (np.append(goal, 1.0), 1.0, (0,) * 4, (0.0, math.pi / 2, 0.0, -0.3 if n == 0 else 0.3, -0.2, 0.3))
+    for k in range(90):
+        s.frame(v, {}, 1 / 60)
+    for (q, m), side in zip(s.hands.bodies(space), (-1, 1)):
+        hand = m @ q[0]
+        assert F.readable(-hand[:3, 2], m[:3, 3], space.eye) < 6 and hand[:3, 1] @ space.over > 0.98 * np.linalg.norm(hand[:3, 1]), "the palm at the viewer, fingers up"
+        assert (np.linalg.det(m[:3, :3]) > 0) == (side < 0), "a right hand and a left hand"
+        assert ((m @ q[0] @ np.array([0, 0, 0, 1.0]))[:3] @ space.right) * side > 0
+    for _ in range(300):
+        s.frame({**v, "room_hands": 0.0}, {}, 1 / 60)
+    assert not s.hands.on, "whoever holds them, Hands at 0 sends them away"
 
 
 def test_a_cast_shows_the_palm_to_the_viewer():
@@ -371,4 +481,4 @@ def test_whoever_steers_the_show_reads_which_way_things_face_and_can_set_it():
     assert "along the wall, goes round, so its face is lost" in st.packet()["facing"]
     for path in ("room_front", "room_across", "room_hand_turn", "room_seen", "room_vx"):
         A.check_command(dict(cmd="set", path=f"comp/{path}", value=0.1))
-    assert "Faces and hands look and reach at the audience" in A.build_manual()
+    assert "Faces and hands look at the audience" in A.build_manual()
