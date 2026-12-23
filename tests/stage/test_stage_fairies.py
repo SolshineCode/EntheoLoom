@@ -96,6 +96,15 @@ def test_two_walls_that_nearly_meet_are_flown_over_as_one():
 
 # ------------------------------------------------------------------ places
 
+def test_a_slit_is_no_opening():
+    slit = [FS.box(300, 200, 500, 300), FS.box(320, 240, 480, 248)]
+    c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=slit[0], cut=dict(rings=slit))).output().set))
+    assert c.dist[244, 400] < 0 and c.dist[180, 400] > 0
+    wide = [slit[0], FS.box(320, 215, 480, 285)]
+    c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=slit[0], cut=dict(rings=wide))).output().set))
+    assert c.dist[250, 400] > 0, "a real opening stays one"
+
+
 def test_places_to_hide_are_covered_and_open_before_them(room):
     c = H.build(room)
     got = F.spots(c)
@@ -238,7 +247,7 @@ def test_a_crossing_goes_from_one_thing_to_the_other(room):
 def test_two_play_with_each_other_even_when_none_was_there(room, game):
     s, near, acts = F.State(3, threaded=False), [], set()
     s.ask(game)
-    for _ in range(60 * 16):
+    for _ in range(60 * 22):
         s.frame({**F.DEFAULTS, "fairy_size": 60.0}, 1 / 60, things=room, output=SIZE)
         acts |= {f.doing for f in s.life.all}
         two = [f for f in s.life.all if f.doing == game and f.t > 1.0]

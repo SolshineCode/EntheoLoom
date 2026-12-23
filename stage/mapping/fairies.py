@@ -749,7 +749,7 @@ class Life:
             long_ = sum(l[1] for l in way)
             la += way + [("hover", 1.4, None, 5)]
             last = (at[0] - 0.6 * a.size, at[1])
-            lb += [("follow", long_ + 0.5, a, 0), ("fly", 0.6, last, 1), ("wait", 0.4, last, 1)]
+            lb += [("follow", long_ + 0.5, a, 0), ("fly", 0.6, last, 1), ("hover", 2.0, None, 5)]
             ends = {id(a): at, id(b): last}
         else:
             for f, side, q, legs in ways:
