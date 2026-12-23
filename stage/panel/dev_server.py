@@ -56,6 +56,7 @@ from stage import senses as _senses  # noqa: E402
 from stage.themedesk import ThemeDesk  # noqa: E402     the real theme desk (pure Python): storyboards from the mock's clips and models
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
 from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
+from stage.changes import Changes  # noqa: E402     who changed what, as in the engine
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
@@ -281,6 +282,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.who, self._cur_who = {}, None
+        self.changes, self.pilot_ids = Changes(), set()      # who changed what (stage.changes), as the engine keeps it
         self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
                                              [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
         self.copilot = CoPilot(seed=0)                   # the co-pilot: its cues are applied at once, never logged, never the operator
@@ -377,6 +379,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
     def pilot_submit(self, c):
         with self.lock:
             self.ids += 1
+            self.pilot_ids.add(self.ids)
             self.queue.append((self.ids, c))
 
     def _flash_limit_state(self):
@@ -449,6 +452,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     self.dispatch(c)
                 except Exception as ex:
                     self.err(0, "copilot", ex)
+                self.changes.note("copilot", None, c, True, time.monotonic())
         if self.copilot.proposal is not None:
             for c in self.copilot.placed(self.transport.state()) or ():   # an empty cue is taken back, as in the engine
                 if isinstance(c, dict) and c.get("cmd") == "uncue":
@@ -480,12 +484,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
         for cid, c in batch:
             name = c.get("cmd") if isinstance(c, dict) else None
             self._cur_who = self.who.pop(cid, None)
+            source = "showpilot" if cid in self.pilot_ids else self._cur_who or "panel"
+            self.pilot_ids.discard(cid)
+            ok = True
             try:
                 self.dispatch(c)
             except Exception as ex:
+                ok = False
                 self.err(cid, name if isinstance(name, str) else "?", ex)
             finally:
                 self._cur_who = None
+            self.changes.note(source, None, c, ok, now)
         if not self.paused:                              # tempo_pause holds the beat (stage.clock.Clock.pause)
             self.beat += dt * self.bpm / 60.0 * (1.0 + self.nudge)
         b = self.beat
@@ -1057,7 +1066,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
             outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet())
@@ -1334,7 +1343,7 @@ class MockAssistant:
             if c["status"] != "pending":
                 continue
             send = dict(c["cmd"], adjust=rec["target"])
-            self.mock.submit(send)
+            self.mock.submit(send, "assistant")
             c["status"] = "applied"
             out.append(i)
         return out

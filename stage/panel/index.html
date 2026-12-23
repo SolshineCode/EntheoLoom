@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/static/controls.css">
 <link rel="stylesheet" href="/static/mapping.css">
 <link rel="stylesheet" href="/static/options.css">
+<link rel="stylesheet" href="/static/tabs.css">
 <link rel="stylesheet" href="/static/phone.css">
 </head>
 <body>
@@ -20,18 +21,30 @@
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div id="phone-root" class="phone-root" hidden aria-label="Phone control panel"></div>
 <main id="app" class="app">
-  <img id="brand" class="brand" src="/static/logo-96.png" alt="EntheoLoom" title="EntheoLoom" width="40" height="40">
+  <header id="topbar" class="topbar" aria-label="Pages and the controls that are always there">
+    <img id="brand" class="brand" src="/static/logo-96.png" alt="EntheoLoom" title="EntheoLoom" width="32" height="32">
+    <nav id="tabs"></nav>
+    <div id="who"></div>
+    <div id="vital" class="vital" role="group" aria-label="Always there: tempo, master, freeze and blackout"></div>
+  </header>
   <div id="top" class="row">
     <section id="monitors" class="panel monitors" aria-label="Monitors"></section>
     <section id="grid" class="panel gridwrap" aria-label="Clip grid"></section>
   </div>
-  <section id="midbar" class="panel midbar" aria-label="Deck, tempo and crossfader"></section>
+  <section id="ailane" class="panel ailane" aria-label="What the AI is doing"></section>
+  <section id="midbar" class="panel midbar" aria-label="Deck, launch and crossfader"></section>
   <div id="bottom" class="row">
     <section id="layerpanel" class="panel p-layer" aria-label="Layer panel"></section>
     <section id="clippanel" class="panel p-clip" aria-label="Clip panel"></section>
     <section id="browser" class="panel p-browser" aria-label="Browser"></section>
   </div>
-  <footer id="hint" class="hintbar" role="status" aria-label="Hint bar"><span class="hint-text"></span><span class="hint-key"></span></footer>
+  <section id="page-ai" class="page" role="tabpanel" aria-labelledby="tab-ai"></section>
+  <section id="page-sound" class="page" role="tabpanel" aria-labelledby="tab-sound"></section>
+  <section id="page-setup" class="page" role="tabpanel" aria-labelledby="tab-setup"></section>
+  <footer id="footbar" class="footbar">
+    <div id="hint" class="hintbar" role="status" aria-label="Hint bar"><span class="hint-text"></span><span class="hint-key"></span></div>
+    <div id="filebar" class="filebar" role="group" aria-label="Controllers, undo, show files and recording"></div>
+  </footer>
 </main>
 <script type="module" src="/static/main.js"></script>
 </body>

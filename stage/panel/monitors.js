@@ -3,7 +3,6 @@ import { h, btn, plural, onLongPress, justLongPressed } from './ui.js';
 import { cmd, getBlob } from './api.js';
 import { S, slotAt, withTransition, on } from './state.js';
 import { outputWarning, previewWarning } from './darkness.js';
-import { copilotBar } from './copilot.js';
 import { flyButton } from './fly.js';
 
 const boxes = {};
@@ -31,7 +30,7 @@ function monitor(name, title, cls) {
   const warnText = h('span', { class: 'mw-text' });
   const warnFix = h('button', { type: 'button', class: 'btn mw-fix', hidden: true });
   const warn = h('div', { class: 'mon-warn', role: 'alert', hidden: true, 'data-ui': 'monitors.warn_' + name }, warnText, warnFix);
-  const box = h('div', { class: 'monbox ' + cls }, img, text, warn, name === 'preview' ? copilotBar() : flyButton(), h('span', { class: 'monlabel ' + cls, text: title }));
+  const box = h('div', { class: 'monbox ' + cls }, img, text, warn, name === 'preview' ? h('span', { class: 'ideatag', text: 'AI IDEA', hidden: true, title: 'The co-pilot cued this. Take or Skip it in the AI lane; GO takes it too.' }) : flyButton(), h('span', { class: 'monlabel ' + cls, text: title }));
   let url = null, ok = false, timer = null, busy = false;
   const swap = (next) => { const old = url; url = next; if (next) img.src = next; else img.removeAttribute('src'); if (old) URL.revokeObjectURL(old); };
   const loop = async () => {
@@ -93,6 +92,8 @@ function paintWarn(b, w) {
 function render(live) {
   if (boxes.output) paintWarn(boxes.output, outputWarning());
   if (boxes.preview) paintWarn(boxes.preview, previewWarning());
+  const tag = boxes.preview && boxes.preview.box.querySelector('.ideatag'), cp = live.copilot;
+  if (tag) tag.hidden = !(cp && cp.on && cp.proposal && cp.proposal.state === 'cued');
   const t = live.transport || {};
   const playing = Object.values(t.playing || {}).map((p) => p.name).filter(Boolean);
   const cuedCells = Object.entries(t.cued || {});

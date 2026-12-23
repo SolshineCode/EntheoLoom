@@ -2,10 +2,6 @@
 // (RULES: [selector, text, hotkey, label]; TIPS: by label). help.js adds these to its own tables.
 
 export const TL_RULES = [
-  ['.viewsw [data-view="grid"]', 'GRID: play by hand. Each row is a layer, each column is a scene.', 'G'],
-  ['.viewsw [data-view="timeline"]', 'TIMELINE: arrange clips along the bars. Drag loops onto a track, then press PLAY.', 'G'],
-  ['.viewsw [data-view="mapping"]', 'MAPPING: pin the picture onto the real surfaces of the room. It is saved for the room, not for the show.', 'M'],
-  ['.viewsw', 'Switch this area between the clip grid, the timeline and projection mapping.'],
   ['#mappane', 'Projection mapping: the picture of the projector with every surface on it. Drag a corner to line a surface up with the real thing, or drag inside a surface to move it.'],
   ['#tlpane', 'Timeline: layers as tracks against bars and beats. Scroll sideways with the wheel, zoom with Ctrl and the wheel or the + and - buttons.'],
   ['.tl-b[data-act="play"]', 'PLAY: start the arrangement from the playhead. Clips and cues become ordinary launches on the beat.', 'P'],

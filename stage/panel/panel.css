@@ -180,7 +180,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .selblock { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 /* browser */
-.tabs3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.tabs3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: none; }
 .pane { display: flex; flex-direction: column; gap: 8px; }
 .libbar { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -226,9 +226,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 
 /* ===== density pass: the whole interface fits one screen; each region scrolls inside itself ===== */
 html, body { height: 100%; overflow: hidden; }
-.app { max-width: none; height: 100vh; height: 100dvh; padding: 6px; gap: 6px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto minmax(212px, calc(34vh - 28px)) auto; }
-#top { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 6px; min-height: 0; }
-#bottom { display: grid; grid-template-columns: 300px minmax(0, 1fr) 420px; gap: 6px; min-height: 0; }
+.app { max-width: none; height: 100vh; height: 100dvh; padding: 6px; gap: 6px; }       /* where the regions go on each tab: tabs.css */
 .panel { padding: 6px; min-height: 0; overflow: auto; }
 .monitors { flex: none; max-width: none; overflow: hidden; gap: 6px; }
 .midbar { overflow: visible; }
@@ -293,8 +291,7 @@ html, body { height: 100%; overflow: hidden; }
 /* narrow windows: stack the regions and let the page scroll */
 @media (max-width: 1100px) {
   html, body { overflow: auto; }
-  .app { height: auto; display: flex; }
-  #top, #bottom { display: flex; flex-wrap: wrap; }
+  .app { height: auto; }
   .monitors { flex: 1 1 250px; }
   .mon { aspect-ratio: 16 / 9; flex: none; }
   .gridwrap { flex: 999 1 560px; }
@@ -482,23 +479,18 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .cell.cued.cue-hidden::after { content: '! hidden layer'; position: absolute; left: 3px; bottom: 20px; padding: 0 4px; border-radius: 3px;
   background: #e09030; color: #111; font-size: 10px; font-weight: 700; pointer-events: none; }
 
-/* the EntheoLoom emblem, small in the top right corner; the grid keeps a strip free so nothing sits under it */
 #app { position: relative; }
-.brand { position: absolute; top: 6px; right: 8px; width: 40px; height: 40px; border-radius: 6px; z-index: 5; pointer-events: none;
-  box-shadow: 0 0 10px rgba(120, 80, 255, .35); }
-@media (min-width: 1400px) { #app .gridwrap { padding-right: 52px; } }
-@media (max-width: 1399px) { .brand { display: none; } }   /* small screens: every pixel for the show */
 
-/* the co-pilot's idea on the PREVIEW monitor (copilot.js): at the bottom of the picture, under the darkness warning at the top */
-.cp-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; padding: 4px 6px;
-  background: rgba(10, 40, 80, .94); color: #fff; font-size: 11.5px; line-height: 1.25; border-top: 2px solid var(--blue); }
+/* the co-pilot's idea in the AI lane (copilot.js), blue like PREVIEW, with buttons a finger can hit */
+.cp-bar { flex: 3 1 420px; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; min-height: 40px;
+  background: #10294a; color: #fff; font-size: 13px; line-height: 1.25; border: 1px solid var(--blue); border-radius: 6px; }
 .cp-bar[hidden] { display: none; }
-.cp-bar[data-state="ghost"] { background: rgba(30, 34, 44, .92); border-top-style: dashed; }
+.cp-bar[data-state="ghost"] { background: var(--raised); border-style: dashed; }
 .cp-bar .cpb-words { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
 .cp-bar .cpb-text { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-bar .cpb-why { opacity: .85; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-bar .cpb-why { color: #bcd3ec; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-bar .cpb-acts { display: flex; gap: 4px; flex: none; margin-left: auto; }
-.cp-bar .btn { min-height: 0; height: auto; padding: 1px 7px; font-size: 11px; line-height: 1.4; }
+.cp-bar .btn { min-height: 32px; padding: 0 12px; font-size: 13px; }
 .cp-bar .cpb-take { background: var(--blue); border-color: var(--blue); color: #06121f; font-weight: 700; }
 
 .vision-pick { display: flex; flex-direction: column; gap: 6px; }

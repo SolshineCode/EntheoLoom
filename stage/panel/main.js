@@ -15,6 +15,9 @@ import { initBrowser } from './browser.js';
 import { driversOpen, closeDrivers } from './drivers.js';
 import { importSheetOpen, closeImportSheet } from './importer.js';
 import { dialogOpen, closeDialog } from './dialog.js';
+import { initTabs, startTabs, tabKey, currentTab } from './tabs.js';
+import { initAi } from './ai_view.js';
+import { initSound } from './sound_page.js';
 import { initHelp, helpOpen, helpKey } from './help.js';
 import { initAdjust, flipAdjust } from './adjust.js';
 import { saveShow } from './actions.js';
@@ -25,17 +28,16 @@ import { initMacros } from './macros.js';
 import { initStatus } from './status.js';
 import { initAudioPick } from './audio_pick.js';
 import { initLooks, lookDialogOpen, closeLookDialog } from './looks.js';
-import { initMidi, midiSheetOpen, closeMidi } from './midi_view.js';
+import { initMidi } from './midi_view.js';
 import { initPlayback } from './clip_opts.js';
-import { initLayerOpts, autopilotButton } from './layer_opts.js';
-import { showpilotButton } from './showpilot.js';
-import { copilotButton, copilotKey } from './copilot.js';
+import { initLayerOpts } from './layer_opts.js';
+import { copilotKey } from './copilot.js';
 import { flyKey, flyPopOpen } from './fly.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
 import { initText } from './text_panel.js';
 import { initTempoHold } from './tempo_hold.js';
-import { initSetup, setupOpen, closeSetup } from './setup.js';
+import { initSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
@@ -43,15 +45,16 @@ import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
 import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);
-const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen() || themeOpen() || welcomeOpen();
+const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || anchorsOpen() || themeOpen() || welcomeOpen();
 const modalOpen = () => sheetOpen() || popoverOpen();
 
 // Detect phone mode before starting monitors, thumbs, or telemetry so phone sessions stay low-overhead from frame 1.
 initPhone($('phone-root'));
 
+initTabs($('tabs'));
 initMonitors($('monitors'));
 initGrid(mountTimeline($('grid')));         // the grid draws into a pane inside its region; the timeline is the other pane
-initMidbar($('midbar'));
+initMidbar($('midbar'), $('vital'), $('filebar'));
 initAdjust($('midbar'));
 initMacros($('midbar'));
 initStatus();
@@ -59,7 +62,9 @@ initAudioPick(document.querySelector('#midbar .meters'));
 initLayerPanel($('layerpanel'));
 initClipPanel($('clippanel'));
 initBrowser($('browser'));
-initMidi($('midbar'));                      // the MIDI button and sheet (midi_view.js)
+initAi({ chipHost: $('who'), laneHost: $('ailane'), page: $('page-ai') });       // who plays, the AI lane, the AI tab (ai_view.js)
+initSound($('page-sound'));                 // the Sound & MIDI tab
+initMidi($('filebar'), $('midi-host'));     // the MIDI lamp in the footer and the MIDI screen (midi_view.js)
 initLooks();                                // sound presets, Save look, the Looks tab (looks.js)
 initHelp();
 initPlayback();                             // the Clip panel's PLAYBACK group and hold-to-play cells (clip_opts.js)
@@ -69,12 +74,7 @@ initGenerators();                           // generators at the top of the Sour
 initText();                                 // the Text button under GO (text_panel.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initWelcome();                              // the first steps on a new installation (welcome.js)
-initSetup();                                // the Setup sheet and its button under GO (setup.js)
-// AUTOPILOT (per layer, layer_opts.js), FULL SHOW (the whole set, showpilot.js) and CO-PILOT (proposals in PREVIEW, copilot.js),
-// side by side at the end of the first row, each a full-height button (three thin rows in one button's room could not be hit by a finger)
-document.querySelector('#midbar .brk').before(h('div', { class: 'apstack', role: 'group', 'aria-label': 'Autopilot modes' },
-  autopilotButton(), showpilotButton(), copilotButton()));
-
+initSetup($('page-setup'));                 // the Setup tab (setup.js)
 // after the panels have rebuilt themselves, refresh what stays in place
 on('structure', (comp) => { runBinders(comp); refreshControls(); });
 on('live', (live) => { liveControls(live); updateGridLive(); toastErrors(live.errors || []); });
@@ -130,6 +130,7 @@ const showKey = (e) => !e.ctrlKey && (e.key === ' ' || blackoutKey(e) || /^[tTrR
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && dialogOpen()) { e.preventDefault(); closeDialog(); return; }       // also while a dialog's text field has the focus
+  if (!modalOpen() && tabKey(e)) { e.preventDefault(); return; }          // Alt+1 to Alt+7: the tabs, also from a text field
   if (e.altKey || e.metaKey) return;
   if (helpOpen()) { if (helpKey(e)) e.preventDefault(); return; }
   // a focused dropdown takes its own keys (letters pick an entry), but never Space or Shift+B: those stay GO and BLACKOUT
@@ -143,11 +144,14 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat) { if (k === ' ' && !sheetOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
   if (dialogOpen()) return;                           // a dialog's own buttons and keys
   if (modalOpen()) {                                  // behind a Sound sheet or a menu only Escape works; the rest is the dialog's own
-    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); else if (welcomeOpen()) closeWelcome(); return; }
+    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (popoverOpen()) closePopover(); else if (welcomeOpen()) closeWelcome(); return; }
     if (sheetOpen() || !showKey(e)) return;           // a menu is not a sheet: the show keys go on (Space must never press the menu's focused button)
   }
   const stop = () => { e.preventDefault(); const a = document.activeElement; if (a && (a.tagName === 'BUTTON' || a.tagName === 'SELECT')) a.blur(); };
   if (timelineKey(e)) { e.preventDefault(); return; }        // G switches the view; in the timeline P, Delete, Ctrl+Z and others are its own
+  // on a page without the grid (AI, Sound & MIDI, Setup) the keys that act on cells and columns do nothing: what they change is out of sight
+  if (k === 'Tab' && currentTab() === 'mapping') return;
+  if (['ai', 'sound', 'setup'].includes(currentTab()) && (k === 'Tab' || k === 'Delete' || /^[1-9]$/.test(k) || (e.ctrlKey && /^[cxvCXV]$/.test(k)))) return;
   if (e.ctrlKey) {
     if (k === 'z' || k === 'Z') { e.preventDefault(); if (e.shiftKey) cmd({ cmd: 'redo' }); else cmd({ cmd: 'undo' }); }
     else if (k === 'y' || k === 'Y') { e.preventDefault(); cmd({ cmd: 'redo' }); }
@@ -186,4 +190,5 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+startTabs();
 startPolling();

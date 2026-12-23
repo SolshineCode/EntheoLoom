@@ -3,9 +3,9 @@
 // with textContent only. GET /api/assistant is polled once a second, only while the tab is open or a request is thinking.
 import { h, btn, makeSelect } from './ui.js';
 import { TOKEN } from './api.js';
-import { on } from './state.js';
 import { confirmDialog } from './dialog.js';
 import { describeCommand } from './assistant_text.js';
+import { currentTab, setTab } from './tabs.js';
 
 const MODES = [['coach', 'Coach: shows you where'], ['suggest', 'Suggest: you press Apply'], ['do', 'Do it: applies for you']];
 const MODE_NOTE = {
@@ -35,8 +35,8 @@ async function call(method, path, body) {
 const thinking = () => !!(A.state && (A.state.busy || A.state.conversation.some((e) => e.status === 'thinking')));
 function schedule() {
   if (A.timer !== null) return;
-  if (!A.visible && !thinking()) return;
-  A.timer = setTimeout(() => { A.timer = null; refresh(); }, 1000);
+  if (!A.visible && !thinking() && !assistantRepeats()) return;
+  A.timer = setTimeout(() => { A.timer = null; refresh(); }, A.visible ? 1000 : 2000);
 }
 export async function refresh() {
   if (A.busyFetch) return;
@@ -77,6 +77,7 @@ export function highlight(ids) {
   for (const id of ids) {
     const el = find(id);
     if (!el) continue;
+    if (first && !el.getClientRects().length && currentTab() === 'ai') setTab('stage');       // "where is ...": show it where it is
     el.classList.add('ui-pulse');
     if (first) { first = false; try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch { /* old browser */ } }
     clearTimeout(pulsing.get(el));
@@ -152,7 +153,9 @@ export function setAssistantVisible(v) {
   A.visible = v;
   if (v) pollNow();
 }
-on('browsertab', (name) => setAssistantVisible(name === 'ast'));
+// "Do it" with "repeat every N bars" is running: the AI changes the show by itself (ai_view.js). While it does, the state is read again
+// now and then also when the AI tab is not open, so that the end of it is seen.
+export const assistantRepeats = () => !!(A.state && A.state.autopilot);
 
 // ---------------------------------------------------------------- actions
 async function setEnabled(enabled) {
