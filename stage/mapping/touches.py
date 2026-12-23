@@ -167,11 +167,14 @@ class Answers:
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
         return dict(touches=min(len(self.each), MOST), tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball, duck=self.duck)
 
-    def solid(self, g):
-        """For BLOCKS_GLSL: the same in the room. g: blocks.Geometry."""
+    def solid(self, g, arms=()):
+        """For BLOCKS_GLSL: the same in the room. g: blocks.Geometry. arms: Hands.openings: there the blocks make room."""
         from .blocks import on_walls
         W, V, marks = np.zeros((MOST, 4), "f4"), np.zeros((MOST, 4), "f4"), np.zeros((2 * MARKS, 4), "f4")
-        some, many = list(self.each.values())[:MOST], 0
+        arms = arms[:2]
+        some, many = list(self.each.values())[:MOST - len(arms)], 0
+        for i, (c, u, v, _) in enumerate(arms, len(some)):
+            W[i], V[i] = (*c[:3], 8), (0.0, float(c[3]), 1.15 * math.sqrt(float(v @ v)), 0.0)
         if some:
             size = np.array(g.size, float)
             at, who = on_walls(g, np.array([a.to if a.code == "trail" else a.at for a in some]) * size)
@@ -186,7 +189,7 @@ class Answers:
                     marks[:len(ends), :3] = ends
                     marks[:len(ends), 3] = np.repeat([k[2] for k in m], 2) * size[0] / g.focal * ends[:, 2]
                     many = len(m)
-        return dict(touches=len(some), tW=W, tV=V, marksW=marks, marksN=many)
+        return dict(touches=len(some) + len(arms), tW=W, tV=V, marksW=marks, marksN=many)
 
 
 def _to_line(p, a, b):
@@ -254,6 +257,7 @@ vec2 dented(vec3 c){                                                  // how far
     float r = length(c - tW[i].xyz), L = tV[i].y, t = tV[i].x; int k = int(tW[i].w + 0.5);
     if (k == 5) { float e = 1e4; for (int j = 0; j < marksN; j++) { vec3 a = marksW[2 * j].xyz, d = marksW[2 * j + 1].xyz - a, p = c - a; e = min(e, length(p - d * clamp(dot(p, d) / max(dot(d, d), 1e-9), 0.0, 1.0)) - marksW[2 * j].w); }
       o.x = max(o.x, L * smoothstep(0.6 * cell, -0.1 * cell, e)); o.y += L * 0.42 * smoothstep(0.0, 1.4 * cell, e) * exp(-max(e, 0.0) / (3.0 * cell)); continue; }
+    if (k == 8) { float R = max(tV[i].z, 1.3 * cell); o.x = max(o.x, L * smoothstep(R + 0.7 * cell, R, r)); o.y += L * 0.75 * exp(-pow((r - R - 1.6 * cell) / (1.3 * cell), 2.0)); continue; }      // an arm comes out: they part round it
     if (k == 3 || k == 4) continue;
     float w = k == 7 ? 1.3 * cell : 3.2 * cell;
     if (t < 0.0) { o.x = max(o.x, L * exp(-r * r / (2.0 * w * w))); o.y += L * 0.30 * exp(-pow((r - 2.6 * w) / (1.3 * w), 2.0)); continue; }

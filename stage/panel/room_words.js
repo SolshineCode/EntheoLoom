@@ -60,6 +60,7 @@ export const ROOM = {
   room_hand_y: ['Hands low or high', 'Where they come out.'],
   room_hand_turn: ['Hands turned', '0 they reach at the viewer, 1 along the wall.'],
   room_hand_life: ['Liveliness', 'How much they move by themselves, and how strongly they cast.'],
+  room_hand_skin: ['Hand skin', 'What is drawn on the hands: 0 arcs over the back and the knuckles, lit from above, black below; 1 rings round each finger, with an outline; 2 level slices through the whole hand.'],
   room_play: ['Hands play with the room', '1 the hands turn to the real things and touch them on the beat, and the light there answers. With Neon or Blocks; it brings a pair of hands along.'],
   room_play_life: ['How lively', '0 now and then with long rests, 1 often.'],
   room_play_knock: ['Knock', 'How often they knock or tap: rings run through the lines, blocks sink in and spring back.'],

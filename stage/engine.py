@@ -1196,10 +1196,13 @@ class Engine(TimelineMixin, LooksMixin):
         else:
             if name == "slot_set" and isinstance(c.get("clip"), dict):
                 self._check_live_source(c["clip"].get("id"))
+            bare = name == "set" and c.get("path") == "comp/room_hands" and self.comp.bank.base("room_hands") < 0.5
             if undo:
                 self.comp.apply(c)
             else:
                 self.comp.apply(c, undo=False)
+            if bare:
+                self._hands_alone(undo)
             if name == "set" and hand:                   # the Full show's own moves never take a timeline lane over
                 self._tl_after_set(c)                    # and are never recorded into the arrangement
             if name == "slot_set" and isinstance(c.get("clip"), dict):
@@ -1545,6 +1548,12 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping.mudra_command(c)
         if self.mapping.room.mudras.names and "save" not in c and self.comp.bank.base("room_hands") < 0.5:
             self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
+            self._hands_alone()
+
+    def _hands_alone(self, undo=True):
+        """Hands that have just been switched on stand alone: a 3D shape before or between them hides them. Whoever wants both switches the shape on afterwards."""
+        if self.comp.bank.base("room_hands") >= 0.5 and self.comp.bank.base("room_shape") >= 0.5:
+            self.comp.apply(dict(cmd="set", path="comp/room_shape", value=0.0), undo=undo)
 
     def _room_frame(self, dt, sig):
         """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
@@ -1611,6 +1620,8 @@ class Engine(TimelineMixin, LooksMixin):
                     want["room_on"] = 1.0
                 if int(round(self.comp.bank.base("room_kind"))) not in (2, 6):
                     want["room_kind"] = 6.0
+                if self.comp.bank.base("room_shape") >= 0.5:
+                    want["room_shape"] = 0.0                      # hands stand alone, as in _hands_alone
         ids = room.play.meant(c["things"]) if "things" in c else None
         if "do" in c and not c.get("on"):
             room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"))

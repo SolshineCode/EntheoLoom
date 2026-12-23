@@ -133,7 +133,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space, self._look_at_file = _neon.Sweeps(), None, 0.0
+        self.sweeps, self._space, self._look_again, self._looked_at = _neon.Sweeps(), None, 0.0, None
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
@@ -159,9 +159,9 @@ class State:
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
         now = time.monotonic()
-        if self._geometry is not None and self._geometry[0][1:] == (size, self.room_file) and now < self._look_at_file:      # asking for the file in every frame costs milliseconds on a busy machine
+        if self._geometry is not None and self._geometry[0][1] == size and self._looked_at == self.room_file and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
             return self._geometry[1]
-        self._look_at_file, stamp = now + 1.0, None
+        self._look_again, self._looked_at, stamp = now + 1.0, self.room_file, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:

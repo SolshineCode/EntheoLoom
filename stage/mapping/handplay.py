@@ -287,7 +287,7 @@ class Player:
         self.plans, self.shots, self.goals = {}, [None, None], [None, None]
         self.rest = [0.0, 0.0]                                         # 0..1: how far a hand rests because the other one plays
         self._spin = [None, None]                                      # belongs to `placed`
-        self._after, self._idle = 0.0, 0.0
+        self._after, self._idle, self._dt = 0.0, 0.0, 0.0
         self.only = ()                                                 # surface ids; none: it chooses by itself
         self.asked, self.error = [], ""
         self.much, self.beat, self.spb, self.turn = 0.0, None, 0.5, 1
@@ -316,7 +316,15 @@ class Player:
 
     def bright(self, many):
         """How bright each drawn hand is: one looks at the one that plays."""
-        return tuple(1.0 + 0.55 * (self.shots[n].sure if self.shots[n] is not None else 0.0) - 0.55 * self.rest[n] for n in (0, 1)[-many:]) if many else ()
+        return tuple(1.0 + 0.55 * (self.shots[n].sure if self.shots[n] is not None else 0.0) - 0.70 * self.rest[n] for n in (0, 1)[-many:]) if many else ()
+
+    def dress(self, s):
+        """What a frame's numbers (neon.settings) need so that one can read what the hands do: their outline and a colour of their own, as in a held gesture; and an arm that lies flat on the wall
+        has no longer a sleeve than one that comes straight out."""
+        k, n = self.much, len(s["bodies"])
+        small = 1 - 0.48 * k                                           # these arms lie low: under a full sleeve one would not see the hand
+        holes = [(c, u * small * (1 - k + k * min(1.0, 1.15 * math.sqrt(float(v @ v) / max(float(u @ u), 1e-12)))), v * small, w) for c, u, v, w in s["holes"]]
+        s.update(lying=k, held=max(s["held"], k), holes=holes, veils=self.veils(n), bright=self.bright(n))
 
     def words(self):
         """One line for whoever steers the show."""
@@ -368,7 +376,7 @@ class Player:
     # ---- once a frame
 
     def frame(self, dt, sig=None, calm=False):
-        room, sig = self.room, sig or {}
+        room, sig, self._dt = self.room, sig or {}, dt
         hands, on = room.sweeps.hands, self.on
         self.much += ((1.0 if on else 0.0) - self.much) * (1 - math.exp(-dt / 0.35))
         if not on and self.much < 0.02:
@@ -558,8 +566,8 @@ class Player:
                 p = pixels(space, P.reshape(-1, 3)).reshape(16, -1, 2)
                 r = (thick * k * space.g.focal / np.maximum(P[..., 2], 0.05))[..., None] / np.array(space.g.size, float)
                 if wall:
-                    q = np.clip((p[:, :-1] * t.output).astype(int), 0, np.array(t.output) - 1)
-                    hidden = np.maximum(hidden, (t.dist[q[..., 1], q[..., 0]] < 0).mean(1))
+                    q = np.clip((p * t.output).astype(int), 0, np.array(t.output) - 1)
+                    hidden = np.maximum(hidden, (t.dist[q[..., 1], q[..., 0]] < 0) @ np.append(np.full(len(at) - 1, 1.0 / (len(at) - 1)), 0.5))
                 gone = np.maximum(0.012 - (p - r), 0) + np.maximum(p + r - 0.988, 0)
                 cost = np.maximum(cost, gone[:, :-1].max(1).sum(1) + 0.3 * gone[:, -1].sum(1))      # the forearm may leave a little
             full = 8.0 * cost + 0.6 * hidden + 0.10 * (1 - np.cos(turns - turns[0])) + (cost >= 0.004)
@@ -579,7 +587,7 @@ class Player:
 
     def _scale(self, space, X, hands):
         """Room lengths to a cm of the hand, there."""
-        return self.room.values["room_hand_big"] * space.half(X) / LONG * (hands._fit[4] if hands._fit is not None else 1.0)
+        return self.room.values["room_hand_big"] * space.half(X) / LONG * (hands._fit[3] if hands._fit is not None else 1.0)
 
     # ---- where
 
@@ -669,7 +677,9 @@ class Player:
             del self.plans[p.hand]
             self.shots[p.hand] = self.goals[p.hand] = None
             return
-        r = ACTS[p.name](s, p.beat, p.target)
+        now = r = ACTS[p.name](s, p.beat, p.target)
+        if hands._helper is not None:                                  # in the show a helper lays the hands: what it makes now is seen a frame or two later
+            r = ACTS[p.name](s + 1.5 * self._dt, p.beat, p.target)
         sure = _sure(s, p.end) * self.much
         X, wall = spot(space, r.x, r.y)
         if p.plane is None or p.plane[0] != (id(space), wall):
@@ -683,11 +693,11 @@ class Player:
         own = not hands.each[p.hand].played                            # a person moves this hand: hand play leaves it alone
         while p.done < len(p.hits) and s >= p.hits[p.done]:
             if s - p.hits[p.done] < 0.25 and p.name != "throw" and not own and self.much > 0.5:
-                self._contact(p, r, shot, k, p.done, space, hands, w, h)
+                self._contact(p, now, shot, k, p.done, space, hands, w, h)
             p.done += 1
         if p.key is not None:
             if s < p.more and not own:
-                touches.move(p.key, r.x / w, r.y / h)
+                touches.move(p.key, now.x / w, now.y / h)
             else:
                 touches.release(p.key)
                 p.key = None
