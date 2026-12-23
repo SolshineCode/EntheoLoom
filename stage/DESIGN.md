@@ -953,7 +953,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `rename` | `id`, `name` (1..40) | |
 | `move` | `id`, `to` (0..63) | draw order |
 | `select` | `id` | not an undo step |
-| `set` | `id` and at least one of: `enabled` (bool), `opacity` 0..1, `brightness` 0..1, `glow` 0..1, `feather` 0..200 px, `content`, `shape` (quad, poly), `src` (full, rect, span), `rect` [x, y, w, h] (x, y 0..0.98; w, h 0.02..1, cut to the frame), `color` [r, g, b] 0..1 | numbers are clamped, not refused. `content: "glow"` with glow 0 sets glow 1; `shape: "poly"` with no mask uses the corners |
+| `set` | `id` and at least one of: `enabled` (bool), `opacity` 0..1, `brightness` 0..1, `glow` 0..1, `feather` 0..200 px, `content`, `look` (auto, film, lines, both: what it shows of the room look, below), `shape` (quad, poly), `src` (full, rect, span), `rect` [x, y, w, h] (x, y 0..0.98; w, h 0.02..1, cut to the frame), `color` [r, g, b] 0..1 | numbers are clamped, not refused. `content: "glow"` with glow 0 sets glow 1; `shape: "poly"` with no mask uses the corners |
 | `move_corner` | `id`, `i`, `x`, `y`, `m?` | absolute position (px) |
 | `nudge` | `id`, `i`, `dx`, `dy`, `m?` | relative (px, fractions allowed) |
 | `corners` | `id`, `pts` (4 x [x, y]) | all four at once |
@@ -1011,6 +1011,22 @@ The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays th
 `warp`), `warp_edit.py` its commands, `stage/panel/mapping_layers.js` the Curve tools card. For such surfaces `geometry` also sends
 where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cut_points`; `handles` for the selected surface;
 `stretch` and `stretch_at` while `heat` is on), so the panel needs no second copy of that maths.
+
+### The room look (`stage/mapping/room.py`, `nearfield.py`)
+
+Light Stage draws by itself on the surfaces, made from the mapping's shapes: first of all lines that flow round the outlines. Its controls are
+composition parameters, `comp/room_on` (0, the default: nothing is computed, compiled or drawn), `room_strength`, `room_speed`, `room_size`,
+`room_width`, `room_fine`, `room_wave`, `room_hue`, `room_range`, `room_film`, `room_edge`, `room_music`, `room_from`, `room_mix`: ranges and meanings
+in `room.CONTROLS`, the one list the model, the panel (`room_words.js`), MIDI and the Assistant use. Unlike master and the macros a `set` of
+them is an undo step. Which surface shows it is the surface's `look`; `auto` gives it to walls (a surface most of whose area does not lie on
+others) and leaves the film on things.
+
+It is a variant of the surface shader (`ROOM`), fed with one picture of distances to the outlines (half size, two channels: things, walls'
+borders), worked out in a worker thread when a shape changes; until it is ready the surfaces show the film. It comes after the show's
+picture, so `engine._room_frame` hands it what guards that picture: master, blackout (level 0), freeze (its clock stops, in every window) and,
+while the flash limiter is in force, at most 2 bands a second past any spot and slow following of the music. The limiter itself does not see
+it. The preview, recordings and Spout show the program picture without it. Another look joins with a value in `room.LOOKS` and a branch in
+`room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 
 ### `GET /api/mapping?rev=N`
 

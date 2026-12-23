@@ -1182,7 +1182,10 @@ def build_manual():
         "(for angles and hues 0..1 is one full turn). Where no meaning is given: amount = strength, mix = how much of the effect is shown, "
         "x and y = position (-1 left/bottom to 1 right/top), angle = direction, soft = edge softness, invert = swap inside and outside, "
         "size and width and radius = extent, count = copies, spread = how far apart, seed = random layout, opacity = how visible.")
-    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith("macro")) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
+    add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
+    odd = [c for c in _room.CONTROLS if c[2] != 1.0 or c[1] < 0]
+    add("comp/room_on: lines round mapped things; room_" + " ".join(f"{c[0][5:]} {c[1]:g}..{c[2]:g}" for c in odd) + " "
+        + " ".join(c[0][5:] for c in _room.CONTROLS[1:] if c not in odd))
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

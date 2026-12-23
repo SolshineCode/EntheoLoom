@@ -56,10 +56,11 @@ class State:
         self.values = dict(DEFAULTS)
         self.level = 0.0                                              # master, and 0 in a blackout
         self.phase, self.t, self.loud = 0.0, 0.0, 0.0
+        self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
     def on(self):
-        return self.values["room_on"] > 0.002
+        return self.values["room_on"] > 0.002 and self.lean != "off"
 
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
@@ -105,7 +106,7 @@ vec3 room_look(vec2 p, vec3 film){
   float things = d2.r, walls = d2.g;
   float d = min(things + 4000.0 * smoothstep(0.5, 1.0, rd.z), walls * 1.15 + 4000.0 * smoothstep(0.5, 0.0, rd.z));
   vec2 q = p * outK;
-  float loud = ra.w, n = r_soft(q / 170.0 + vec2(0.03, -0.02) * rb.y);
+  float loud = ra.w, n = rc.y <= 0.0 ? 0.5 : r_soft(q / 170.0 + vec2(0.03, -0.02) * rb.y);
   float x = d / rb.z + (n - 0.5) * 2.0 * rc.y - rb.x;
   float px = outK / rb.z;                                                    // bands a pixel covers, but for the waves
   float wide = min(rb.w * (1.0 + 0.5 * loud), 0.95);
@@ -127,7 +128,7 @@ vec3 room_look(vec2 p, vec3 film){
 
 def uniforms(state, counts):
     """The four vectors. Without things (or without walls) the lines flow from what there is."""
-    v = state.values
+    v = dict(state.values, **(dict(room_wave=0.0, room_fine=0.0) if state.lean == "simple" else {}))
     way = v["room_from"]
     if not counts[0]:
         way = max(way, 0.5)

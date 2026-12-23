@@ -204,3 +204,19 @@ def test_one_spot_changes_slowly_enough_with_the_limiter_on(ctx):
         turns += (state < 0) & u
         state = np.where(u, 1, np.where(d, -1, state))
     assert turns.max() <= 6, "at most three flashes a second"
+
+
+def test_lean_mode_draws_a_simpler_one_or_none(ctx):
+    from stage.lean.gate import DEGRADED, OFF, CapabilityGate
+    from stage.lean.profile import PRESETS
+    import dataclasses
+    want = {"off": OFF, "cheap-only": DEGRADED}
+    for mode, state in want.items():
+        p = dataclasses.replace(next(x for x in PRESETS.values() if x.active), post_fx_mode=mode)
+        assert CapabilityGate(p).features()["room_look"]["state"] == state
+    st = store(WALL)
+    show = Show(ctx, st)
+    st.room.lean = "off"
+    assert (show.frame(values=ON)[20:180, 20:300] == 100).all()
+    st.room.lean = "simple"
+    assert show.frame()[20:180, 20:300].std() > 15 and R.uniforms(st.room, (0, 1))["rc"][:2] == (0.0, 0.0)

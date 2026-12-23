@@ -804,6 +804,17 @@ the main output only. It has no control for picking another output.
 The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
 yet tried on a real projector.
 
+**Lines that flow round the real things.** In the MAPPING view, switch **Room look** on. Bands of colour flow from the outlines of what you
+have mapped. Without a mapping they flow from the border of the picture.
+
+- By itself, a surface that lies on another keeps the film, and the walls around it show the lines. Change that for the selected surface
+  under **Room look**: the film, flowing lines, or the film with lines round it.
+- **Spacing**, **Speed** (left of the middle the lines flow inwards) and **Follow the music** change it most. The rest is under **MORE**.
+  Each slider has a **Sound** button, can be learned by a MIDI knob, and is saved with the show. Which surface shows what is saved with
+  the mapping.
+- BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
+- With the flash limiter on, it moves and brightens more slowly.
+
 ### Send the picture to another program (Spout)
 
 Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.

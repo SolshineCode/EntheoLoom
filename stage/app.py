@@ -1271,6 +1271,8 @@ def run(args, backend):
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
                 engine.outputs.program_size = tuple(psize)
+            if lean_prof.active and getattr(store, "room", None) is not None:
+                store.room.lean = {"off": "off", "cheap-only": "simple"}.get(lean_prof.post_fx_mode, "")
         control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
         if control is not None:
             apply_spout_flags(control, args, lean_gate)
