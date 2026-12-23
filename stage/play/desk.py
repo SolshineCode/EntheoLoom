@@ -260,7 +260,7 @@ class Desk:
         if s is None or s.clip_id != CLIP_ID:
             if s is not None and c.get("replace") is not True:
                 raise ValueError(f"figures: that cell holds {s.name}; choose an empty one, or say replace")
-            self.e.comp.apply(dict(cmd="figures_cell", scene=self.scene, **at))
+            self.e.comp.apply(dict(cmd="slot_figures", scene=self.scene, **at))
         else:
             self.e.comp.apply(dict(cmd="slot_opts", figures=self.scene, name=self.scene["name"], **at))
         self.cell = self.e.comp.slot(d, l, k).uid
@@ -269,7 +269,7 @@ class Desk:
     def _op_wall(self, c):
         at, s = self._slot()
         if s is None:
-            at = self.e.comp.apply(dict(cmd="figures_cell", scene=self.scene))
+            at = self.e.comp.apply(dict(cmd="slot_figures", scene=self.scene))
             self.cell = self.e.comp.slot(*at).uid
         elif s.figures != self.scene:
             self.e.comp.apply(dict(zip(("deck", "layer", "column"), at), cmd="slot_opts", figures=self.scene, name=self.scene["name"]))

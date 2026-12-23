@@ -19,7 +19,9 @@ belongs to the mapping. With `room_on` at 0, its default, nothing of this is com
 It is drawn after the show's picture, so what guards that picture is applied here again: master and blackout (level), freeze (the clock
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
+import time
 
+from . import handplay as _play
 from . import neon as _neon
 
 LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
@@ -77,7 +79,7 @@ CONTROLS = (
     ("room_vy",      -1.5, 1.5, 0.0, "Place above", "the projector's lens; below 0 under it"),
     ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
-) + _neon.CONTROLS
+) + _neon.CONTROLS + _play.CONTROLS
 NAMES = tuple(c[0] for c in CONTROLS)
 DEFAULTS = {c[0]: c[3] for c in CONTROLS}
 PLACE = ("room_seen", "room_vx", "room_vy", "room_vz")           # belongs to the room and its people, not to a look
@@ -132,14 +134,15 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space = _neon.Sweeps(), None
+        self.sweeps, self._space, self._look_again = _neon.Sweeps(), None, 0.0
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
         self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
-        from .things import Finder
-        self.things = Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
+        from . import handplay, things, touches
+        self.play, self.touches = handplay.Player(self), touches.Answers()      # hands that play with the room; what the light on a touched thing does, whoever touched it
+        self.things = things.Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
         self.scenes = []                                              # [(stage.play.draw.Show, how much)]: figures that play with the room, set by the engine each frame
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
@@ -155,17 +158,20 @@ class State:
     def geometry(self, size):
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
-        stamp = None
+        now = time.monotonic()
+        if self._geometry is not None and self._geometry[0][1:] == (size, self.room_file) and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
+            return self._geometry[1]
+        self._look_again, stamp = now + 1.0, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:
             pass
-        if self._geometry is None or self._geometry[0] != (stamp, size):
+        if self._geometry is None or self._geometry[0] != (stamp, size, self.room_file):
             try:
                 g = B.load(self.room_file) if stamp is not None else B.flat(size)
             except (ValueError, KeyError, OSError, TypeError):         # a broken file: as without one
                 g = B.flat(size)
-            self._geometry = ((stamp, size), g)
+            self._geometry = ((stamp, size, self.room_file), g)
         return self._geometry[1]
 
     def space(self, size):
@@ -207,7 +213,9 @@ class State:
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
-            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter)
+            self.play.frame(dt, sig, limiter)
+            self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter)
+        self.touches.frame(dt, self.things.now, limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if limiter:

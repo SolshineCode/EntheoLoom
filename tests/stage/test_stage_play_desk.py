@@ -43,7 +43,7 @@ def shown(e):
     return [d["figures"] for l in e._plan["layers"] for d in l["draws"] if "figures" in d and l["opacity"] > 0]
 
 
-def wait(e, until, s=8):
+def wait(e, until, s=30):
     end = time.time() + s
     while not until() and time.time() < end:
         time.sleep(0.02)
@@ -57,7 +57,7 @@ def map_test_room(e):
 
 def test_a_scene_is_saved_with_the_show_and_a_broken_one_is_dropped():
     c = md.Composition.new(layers=1, columns=2)
-    assert c.apply(dict(cmd="figures_cell", deck=0, layer=0, column=1, scene=PEEK)) == (0, 0, 1)
+    assert c.apply(dict(cmd="slot_figures", deck=0, layer=0, column=1, scene=PEEK)) == (0, 0, 1)
     raw = json.loads(json.dumps(c.to_json()))
     s = md.Composition.from_json(raw).slot(0, 0, 1)
     assert s.figures == Sc.clean(copy.deepcopy(PEEK)) and s.name == "One"

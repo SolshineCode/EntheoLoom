@@ -1484,7 +1484,7 @@ class Composition:
         d.slots[(i, col)] = slot
         return self.deck, i, col
 
-    def _c_figures_cell(self, c):
+    def _c_slot_figures(self, c):
         """{scene, deck?, layer?, column?}: a scene of figures (stage.play) into that cell, or into a free one of the layer "Figures", which is made on top the
         first time. ONE undo step. Returns (deck, layer, column)."""
         slot = ClipSlot(_fx.gen_clip(_figures.GEN))

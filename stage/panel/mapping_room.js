@@ -20,6 +20,8 @@ const READY = [['One stone', 0, 'The model in the same stone as the wall: only l
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life'];
+const PLAY = ['room_play_life', 'room_play_knock', 'room_play_stroke', 'room_play_drum', 'room_play_press', 'room_play_pinch', 'room_play_draw', 'room_play_hold', 'room_play_throw'];
+const ACTS = [['knock', 'Knock'], ['stroke', 'Stroke a leaf'], ['drum', 'Drum'], ['press', 'Press the palm'], ['pinch', 'Pluck a line'], ['draw', 'Draw'], ['hold', 'Hold'], ['throw', 'Throw']];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],
   ['Waves', 4, 'On a trunk, a bush, rocks: thick bands of light that bend over the true form.'], ['Crystals', 5, 'On a trunk, a bush, rocks: crystals grow out of the surface.'],
@@ -35,13 +37,16 @@ function control(name) {
 }
 export const roomOn = () => (baseOf('comp/room_on') || 0) > 0.002;
 
-let switchBtn = null, kindBtns = [], thingsBtn = null;
+let switchBtn = null, kindBtns = [], thingsBtn = null, playBtn = null, playPick = null, playAt = null, playKey = '';
+const playOn = () => (baseOf('comp/room_play') || 0) > 0.5;
+const surfaces = () => { const o = M.data && (M.data.outputs || [])[0]; return ((o && o.surfaces) || []).filter((s) => s.enabled !== false); };
 export function paintRoom() {
   if (!switchBtn) return;
   const on = roomOn();
   switchBtn.textContent = on ? 'On' : 'Off';
   switchBtn.classList.toggle('on', on);
   switchBtn.setAttribute('aria-pressed', String(on));
+  if (playBtn) { playBtn.classList.toggle('on', playOn()); playBtn.setAttribute('aria-pressed', String(playOn())); paintPlay(); }
   const kind = Math.round(baseOf('comp/room_kind') || 0);
   const things = (baseOf('comp/room_things') || 0) > 0.5;
   thingsBtn.classList.toggle('on', things);
@@ -80,6 +85,30 @@ function changeRow() {
   return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_change' }, h('span', { class: 'clabel', text: 'Next look' }), pick, go);
 }
 
+// Drawn hands that touch the real things (stage/mapping/handplay.py): the switch, one action now, and which things.
+function paintPlay() {
+  const only = (M.data && M.data.play_with) || [], list = surfaces(), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
+  if (key === playKey) return;
+  playKey = key;
+  const was = playAt.value;
+  playAt.replaceChildren(h('option', { value: '', text: 'It chooses' }), ...list.map((s) => h('option', { value: String(s.id), text: s.name || 'Surface ' + s.id })));
+  playAt.value = list.some((s) => String(s.id) === was) ? was : '';
+  playPick.replaceChildren(...list.map((s) => { const name = s.name || 'Surface ' + s.id, on = only.includes(s.id);
+    return btn(name, () => cmd({ cmd: 'hands_play', things: on ? only.filter((i) => i !== s.id) : [...only, s.id] }), 'toggle small' + (on ? ' on' : ''),
+      { 'aria-pressed': String(on), 'aria-label': 'Hands play with ' + name, title: 'With none chosen the hands play with all of them.' }); }));
+}
+function playPart() {
+  playKey = '';
+  playBtn = btn('Hands play with the room', () => cmd({ cmd: 'hands_play', on: !playOn() }), 'toggle',
+    { title: 'Two hands come out of the wall and turn to the real things: they knock on the wall, stroke the leaves, drum on the table, on the beat, and the light there answers. Switches to Neon unless Blocks are shown.' });
+  playAt = h('select', { class: 'sel', 'aria-label': 'Where the hands do it', title: 'The thing one action is for.' });
+  playPick = h('div', { class: 'row-inline', 'data-ui': 'mapping.play_things' });
+  const now = ACTS.map(([act, text]) => btn(text, () => cmd({ cmd: 'hands_play', do: act, when: 'bar', ...(playAt.value ? { at: Number(playAt.value) } : {}), ...(playOn() ? {} : { on: true }) }), 'small',
+    { 'aria-label': 'Hands now: ' + text.toLowerCase(), title: 'Once, on the next bar the hand can reach.' }));
+  return [h('div', { class: 'row-inline' }, playBtn), h('div', { class: 'row-inline', 'data-ui': 'mapping.play_now' }, h('span', { class: 'clabel', text: 'Now' }), playAt, now),
+    h('div', { class: 'row-inline' }, h('span', { class: 'clabel', text: 'Only with' }), playPick), ...PLAY.map(control)];
+}
+
 export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
@@ -88,15 +117,17 @@ export function roomCard() {
     { 'aria-label': 'Room shows ' + text.toLowerCase(), title }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
-  paintRoom();
-  return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
+  const card = h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
+    nfold('roomplay', 'HANDS PLAY', 'mapping.room_play', () => '', playPart()),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
     h('p', { class: 'dim hint', text: 'It is drawn on the projector only: the preview and recordings show the film without it.' }));
+  paintRoom();
+  return card;
 }

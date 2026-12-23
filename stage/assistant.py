@@ -57,7 +57,8 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge", "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn", "room_px", "room_py", "room_big", "room_turn", "room_size", "room_true"))
+_ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge", "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn", "room_px", "room_py", "room_big", "room_turn", "room_size", "room_true",
+                         *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
@@ -101,15 +102,14 @@ COMMANDS = {
     "driver_update": _e("edit", "replace driver `index` of a control", "path index spec"),
     "driver_remove": _e("edit", "remove driver `index` of a control", "path index"),
     "slot_from_library": _e("edit", "put a library clip into a grid cell (clip_id from the LIBRARY list)", "deck layer column clip_id"),
-    "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state, nothing else", "deck layer column source_id"),
+    "slot_from_source": _e("edit", "put a live video input (a Spout sender) into a grid cell; source_id must be one of the LIVE SOURCES listed in the state", "deck layer column source_id"),
     "slot_from_generator": _e("edit", "put a generator (a name from GENERATORS) into a grid cell; its controls are clip/<deck>/<layer>/<column>/gen/<ctl>", "deck layer column generator"),
     "slot_from_model": _e("edit", "put a 3D model (a name from MODELS) into a grid cell; its gen/ controls: speed tilt size fill edges rim hue rainbow", "deck layer column model"),
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
-    "figures": _e("transport", "room figures: op say, text \"on the drop a fairy hides in a leaf\"", "op", "text rule"),
-    "figures_cell": _e("edit", "not used", "scene", "deck layer column", allow=False, why="scenes are made with figures op say"),
-    "slot_figures": _e("edit", "a scene of figures into a cell", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
+    "figures": _e("transport", "figures: op say, text \"on the drop a fairy waves\"", "op", "text rule"),
+    "slot_figures": _e("edit", "not used", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
@@ -118,9 +118,9 @@ COMMANDS = {
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
     "slot_clear": _e("edit", "empty a grid cell", "deck layer column"),
     "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot protect"),
-    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
+    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
     "layer_select": _e("edit", "set the layer's own selection (key) kind", "layer kind"),
-    "layer_add": _e("edit", "add a layer on top (fx_layer true makes it an effect layer)", "", "fx_layer"),
+    "layer_add": _e("edit", "add a layer on top (fx_layer true: an effect layer)", "", "fx_layer"),
     "layer_remove": _e("edit", "remove a layer and its clips", "layer"),
     "layer_move": _e("edit", "move a layer to another position", "layer to"),
     "column_add": _e("edit", "add a column to a deck", "deck"),
@@ -140,7 +140,8 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}, behind the wall", "look", "unit transition"),
-    "fairy": _e("transport", "one act now: act " + "|".join(_fairies.WISHES) + "; at, to: mapped things by name or words (big leaf); when " + "|".join(_fairies.WHEN), "act", "at to when"),
+    "fairy": _e("transport", "one act now: act " + "|".join(_fairies.WISHES) + "; at, to: a mapped thing in words; when " + "|".join(_fairies.WHEN), "act", "at to when"),
+    "hands_play": _e("transport", "drawn hands touch real things. do knock|stroke|drum|hold|.., at a thing, when as fairy", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -1199,7 +1200,7 @@ def build_manual():
     ranges.pop("0..1", None)
     add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees) 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
         + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
-    add("Fairies (live behind mapped things, over any look): comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour music front; size in px")
+    add("Fairies behind mapped things: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour music front")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

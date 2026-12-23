@@ -282,6 +282,7 @@ uniform vec4 lens;             // focal, centre, 1 / width of the projector's pi
 uniform float tall;            // height / width of it
 uniform float seam;            // near another wall blocks stay flat, so that they do not run into it
 
+//TOUCHES
 float detail(vec2 uv){                                                       // the model's own depth, in full; what differs from its surroundings counts a little more
   float h = textureLod(model, uv, 0.6).r;
   if (h <= 0.0) return 0.0;
@@ -329,13 +330,16 @@ void main(){
   lift += 0.05 * hash(ij + float(w) * 31.0);                                     // no two blocks quite alike
   float free = 1.0;
   for (int i = 0; i < walls; i++) if (i != w) free = min(free, smoothstep(0.0, seam, dot(c - wa[i], wn[i])));
-  lift = clamp(lift, 0.0, 1.35) * free;
+  vec2 dent = touches > 0 ? dented(c) : vec2(0.0);                              // a hand is at it
+  lift = clamp((lift + dent.y) * (1.0 - dent.x), 0.0, 1.35) * free - 0.07 * dent.x;
   float was = texelFetch(before, at, 0).r;
-  o = was + (lift - was) * (lift > was ? ease.x : ease.y);
+  o = was + (lift - was) * (lift > was || dent.x > 0.05 ? ease.x : ease.y);
   vec4 had = texelFetch(painted, at, 0);
   here = had + (vec4(now_ > 0.01 ? stone : had.rgb, now_) - had) * ease.x;
 }
 """ % dict(P=PUSHES, G=GRID)
+from .touches import BLOCKS_GLSL as _DENTS                               # noqa: E402
+HEIGHT_FS = HEIGHT_FS.replace("//TOUCHES", _DENTS, 1)
 
 TOPS_FS = """#version 330
 out float o; uniform sampler2D heights;                                         // the highest block of each wall: rays start no higher than that
@@ -649,6 +653,7 @@ class Blocks:
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
         back = _bound(ctx)
+        self._cover = None
         self.high = ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS)
         self.show = ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", ""))
         self.solid = ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS)
@@ -680,6 +685,8 @@ class Blocks:
             back.use()
 
     def release(self):
+        for o in self._cover or ():
+            o.release()
         if self.trans is not None:
             self.trans.release()
             self.trans = None
@@ -745,7 +752,7 @@ class Blocks:
         push = s["push"]
         self._set(self.high, before=0, model=1, picture=2, painted=3, stones=4, tone=s["tone"], colours=s["colours"], shape=s["shape"] if s["shape"] != 3 or picture is not None else 0, eye_=tuple(eye), mid=tuple(g.middle), right=tuple(right), up=tuple(up),
                   ahead=tuple(ahead), place=(*s["place"][:3], push), look=s["look"], wave=s["wave"], rings=np.array(s["rings"]), ease=s["ease"], lens=(g.focal, *g.centre, 1.0 / g.size[0]),
-                  tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **walls)
+                  tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **(s.get("touches") or dict(touches=0)), **walls)
         self._quad(self.high_vao, self.field_fbos[b], (GRID * WALLS, GRID))
         self.now = b
         heights = self.fields[b]
@@ -775,6 +782,24 @@ class Blocks:
         if back is not None:
             back.use()
         return self.target[2]
+
+    def put_over(self, tex):
+        """Lays a premultiplied picture over the one `draw` just made."""
+        ctx, back = self.ctx, _bound(self.ctx)
+        if self._cover is None:
+            prog = ctx.program(vertex_shader=_FULL, fragment_shader="#version 330\nuniform sampler2D it; out vec4 o; void main(){ o = texelFetch(it, ivec2(gl_FragCoord.xy), 0); }")
+            self._cover = (ctx.vertex_array(prog, []), prog)
+        tex.use(0)
+        self._cover[1]["it"].value = 0
+        ctx.enable(self.mgl.BLEND)
+        ctx.blend_func = (self.mgl.ONE, self.mgl.ONE_MINUS_SRC_ALPHA)
+        try:
+            self._quad(self._cover[0], self.target[1], self.target[0])
+        finally:
+            ctx.disable(self.mgl.BLEND)
+            ctx.blend_func = self.mgl.DEFAULT_BLENDING
+            if back is not None:
+                back.use()
 
     def twice(self, prog, vao, fbo, size, same, far=False):
         """The picture; with two samples a pixel the second one only where there is an edge, which looks the same and costs far less."""
