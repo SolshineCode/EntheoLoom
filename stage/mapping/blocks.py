@@ -667,6 +667,7 @@ class Blocks:
         self.tops_fbo = ctx.framebuffer([self.tops])
         self.grits = ctx.texture((256, 256), 1, np.random.default_rng(5).random((256, 256)).astype("f2").tobytes(), dtype="f2")
         self.grits.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.cast = CAST                                              # a bake has time for a larger one (stage.bake.scene)
         self.trans = None                                             # what the transition needs besides, made when the first one runs
         for t in (*self.fields, *self.paints, self.tops):
             t.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -745,7 +746,7 @@ class Blocks:
         if picture is not None:
             picture.use(2)
         push = s["push"]
-        self._set(self.high, before=0, model=1, picture=2, painted=3, stones=4, tone=s["tone"], colours=s["colours"], shape=s["shape"] if s["shape"] != 3 or picture is not None else 0, eye_=tuple(eye), mid=tuple(g.middle), right=tuple(right), up=tuple(up),
+        self._set(self.high, before=0, model=1, picture=2, painted=3, stones=4, tone=s["tone"], colours=s["colours"], shape=s["shape"] if s["shape"] != 3 or picture is not None else 0, eye_=tuple(eye), mid=tuple(s.get("mid", g.middle)), right=tuple(right), up=tuple(up),
                   ahead=tuple(ahead), place=(*s["place"][:3], push), look=s["look"], wave=s["wave"], wave_too=s["wave_too"], rings=np.array(s["rings"]), ease=s["ease"], lens=(g.focal, *g.centre, 1.0 / g.size[0]),
                   tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **walls)
         self._quad(self.high_vao, self.field_fbos[b], (GRID * WALLS, GRID))
@@ -839,11 +840,11 @@ class _Trans:
         near = (self.mgl.NEAREST, self.mgl.NEAREST)
         self.there = ctx.texture((GRID * WALLS, GRID), 1)
         self.field = ctx.texture((GRID * WALLS, GRID), 1, dtype="f4")
-        self.cast = ctx.texture((CAST, CAST), 1, dtype="f4")
+        self.cast = ctx.texture((blocks.cast, blocks.cast), 1, dtype="f4")
         for t in (self.there, self.field, self.cast):
             t.filter, t.repeat_x, t.repeat_y = near, False, False
         self.field_fbo = ctx.framebuffer([self.field])
-        self.cast_fbo = ctx.framebuffer([self.cast], ctx.depth_renderbuffer((CAST, CAST)))
+        self.cast_fbo = ctx.framebuffer([self.cast], ctx.depth_renderbuffer((blocks.cast, blocks.cast)))
         self.sized, self.flights, self.key = None, None, None
 
     def release(self):
@@ -891,7 +892,7 @@ class _Trans:
                 full.use(7)
                 ctx.enable(mgl.DEPTH_TEST)
                 self.cast_fbo.use()
-                ctx.viewport = (0, 0, CAST, CAST)
+                ctx.viewport = (0, 0, b.cast, b.cast)
                 self.cast_fbo.clear(1e3, 1e3, 1e3, 1e3, depth=1.0)
                 b._set(self.lampp, **same)
                 self.lamp_vao.render(mgl.TRIANGLES, vertices=36, instances=len(fly))

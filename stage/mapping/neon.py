@@ -462,7 +462,7 @@ uniform vec4 beat;                                                   // clock, l
 uniform sampler2D shade; uniform vec4 palms; uniform vec2 cast; uniform vec2 lift;      // the help for dark things; how bright the others stay beside them
      // the hands' shadow; where the palms are (px, twice the same for one hand); light in them, 1 when fronts leave from them
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
-uniform vec4 fronts; uniform int steps, states, only_;                              // how far each front is, in picture widths; states passed for good
+uniform vec4 fronts; uniform int steps, states, only_, by_turns;     // by_turns: 0 every front brings all parts new colours; n: each part answers one front in n alone                              // how far each front is, in picture widths; states passed for good
 
 """ + _time.GLSL + """float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 hue(float h){ vec3 c = 0.5 + 0.5 * cos(6.28318531 * (h + vec3(0.0, 0.33, 0.67))); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
@@ -582,10 +582,13 @@ void main(){
   for (int i = 0; i <= 4; i++) {
     float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r);
     if (k <= 0.0) break;
-    float st = float((steps + i) % (loop_ > 0.0 ? max(states, 1) : 4096)), all_ = hash(vec2(st, 3.0)), mine = hash(vec2(st + 7.0, own * 173.0));
+    float st = float((steps + i) % (loop_ > 0.0 ? max(states, 1) : 4096));
+    if (by_turns > 0) st = !body && mod(st, float(by_turns)) == floor(fract(own * 1.78) * float(by_turns)) ? 2.0 : 1.0;
+    float all_ = hash(vec2(st, 3.0)), mine = hash(vec2(st + 7.0, own * 173.0));
+    if (by_turns > 0) all_ = 0.35;
     float h = tone.x + (body ? tone.y * (all_ + 0.72) + 0.10 : tone.y * (all_ + (mine > 0.70 ? 0.42 : 0.10 * (mine - 0.35))));      // one colour carries the picture, some parts answer it; what stands before them has another
-    float off = big > 0.12 ? 1.0 : hash(vec2(own * 61.0, st + 1.0)) < 0.16 ? 0.10 : 1.0;      // a large part never goes dark, nor does it fill
-    float full = big > 0.12 ? 0.0 : step(hash(vec2(own * 29.0 + 2.0, st)), 0.12);
+    float off = by_turns > 0 || big > 0.12 ? 1.0 : hash(vec2(own * 61.0, st + 1.0)) < 0.16 ? 0.10 : 1.0;      // a large part never goes dark, nor does it fill
+    float full = big > 0.12 ? 0.0 : step(hash(vec2(own * 29.0 + 2.0, st)), by_turns > 0 ? -1.0 : 0.12);
     col = mix(col, hue(h + 0.10 * tone.y * rim_), k); lit = mix(lit, off, k); fill = mix(fill, full, k);
     if (i > 0) ride += k * (1.0 - k) * 4.0;
   }
@@ -826,7 +829,7 @@ class Neon:
             x, y = s["from"]
             values = dict(field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
-                          beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"], states=s["states"], loop_=s["loop"], only_=s.get("only", 0))
+                          beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"], states=s["states"], loop_=s["loop"], only_=s.get("only", 0), by_turns=s.get("by_turns", 0))
             for k, v in values.items():
                 if k in self.show:
                     self.show[k].value = v

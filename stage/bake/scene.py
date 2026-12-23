@@ -41,33 +41,30 @@ def corner(size):
 
 
 def stage_set(size):
-    """Shapes of our own for the neon hands to stand before: an arch, columns, discs. {corners, mask, ...} surfaces."""
+    """Shapes of our own for the neon hands to stand before: a gate, columns, discs, and the dark between them. Surfaces."""
     from ..mapping import surfaces as S
     w, h = size
     k = h / 1080.0
     mid = w / 2
 
-    def ring(cx, cy, rx, ry=None, n=72, a0=0.0, a1=math.tau):
+    def ring(cx, cy, r, n=72, a0=0.0, a1=math.tau):
         t = np.linspace(a0, a1, n, endpoint=a1 - a0 < math.tau - 1e-6)
-        return [[float(cx + rx * k * math.cos(a)), float(cy + (ry or rx) * k * math.sin(a))] for a in t]
+        return [[float(cx + r * k * math.cos(a)), float(cy + r * k * math.sin(a))] for a in t]
 
-    def box(x0, y0, x1, y1):
-        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-    shapes = [("wall", box(0, 0, w, h))]
-    arch = lambda r, foot: ring(mid, 0.56 * h, r, a0=math.pi, a1=math.tau, n=60) + [[mid + r * k, foot * h], [mid - r * k, foot * h]]
-    shapes.append(("wall", arch(430, 1.02)))
+    def gate(r, wide, foot=0.97):
+        out, inn = ring(mid, 0.56 * h, r, 60, math.pi, math.tau), ring(mid, 0.56 * h, r - wide, 60, math.pi, math.tau)
+        return [out + [[mid + r * k, foot * h], [mid + (r - wide) * k, foot * h]] + inn[::-1] + [[mid - (r - wide) * k, foot * h], [mid - r * k, foot * h]]]
+    shapes = [gate(500, 92), gate(372, 40)]
     for side in (-1, 1):
-        shapes.append(("thing", box(*sorted((mid + side * 560 * k, mid + side * 660 * k))[:1], 0.18 * h, sorted((mid + side * 560 * k, mid + side * 660 * k))[1], 1.02 * h)))
-        shapes.append(("thing", ring(mid + side * 800 * k, 0.30 * h, 120)))
-        shapes.append(("thing", ring(mid + side * 800 * k, 0.74 * h, 88)))
+        a, b = sorted((mid + side * 590 * k, mid + side * 672 * k))
+        shapes.append([[[a, 0.10 * h], [b, 0.10 * h], [b, 0.97 * h], [a, 0.97 * h]]])
+        shapes.append([ring(mid + side * 812 * k, 0.27 * h, 104)])
+        shapes.append([ring(mid + side * 812 * k, 0.74 * h, 82)])
     out = []
-    for i, (kind, pts) in enumerate(shapes):
-        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    for i, rings in enumerate(shapes):
+        xs, ys = [p[0] for r in rings for p in r], [p[1] for r in rings for p in r]
         s = S.new_surface(i + 1, size, f"Set {i + 1}", [[min(xs), min(ys)], [max(xs), min(ys)], [max(xs), max(ys)], [min(xs), max(ys)]])
-        if len(pts) > 4:
-            s["cut"] = dict(rings=[pts])
-        if kind == "thing":
-            s["role"] = "object"
+        s["cut"], s["role"] = dict(rings=rings, off=False), "object"
         out.append(s)
     return out
 
@@ -101,20 +98,26 @@ class Scene:
         v = dict(R.DEFAULTS, room_on=1.0, room_seen=0.0)
         if self.kind == "hands":
             v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
-                     room_hue=0.55, room_range=0.55, room_lift=0.0)
+                     room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.76, room_hand_apart=0.36, room_hand_y=0.02, room_hand_life=0.75)
         else:
             v.update(room_kind=2.0, room_block=0.031 if small else 0.024, room_gap=0.11 if small else 0.09, room_depth=0.12, room_ripple=0.45, room_light_x=0.85, room_light_y=0.6, room_light2=0.45, room_strength=1.15, room_music=0.5,
-                     room_shape=2.0 if self.model else 0.0, room_colours=self.colours, room_big=0.42, room_stand=0.55, room_turn=0.35, room_px=0.0, room_py=0.0)
+                     room_shape=2.0 if self.model else 0.0, room_colours=self.colours, room_big=0.42, room_stand=0.55, room_turn=0.5, room_px=0.0, room_py=0.0)
+            if self.model:                                              # a face needs many blocks, and room to push
+                v.update(room_block=(0.0098 if small else 0.0086) * (1.0 if self.room == "front" else 1.35), room_gap=0.12 if small else 0.10, room_depth=0.13 if self.room == "front" else 0.17, room_ripple=0.22, room_big=0.215 if self.room == "front" else 0.27, room_strength=1.3, room_light2=0.35)
+            if self.room == "front" and not self.model:                  # a landscape: large swells from one corner, a low lamp from the side, dark towards the edges
+                v.update(room_block=0.026 if small else 0.019, room_depth=0.24, room_ripple=1.0, room_light_x=1.0, room_light_y=0.10, room_light2=0.30, room_strength=0.62)
+            if self.room == "corner":                                    # the first lamp over the side wall, so that it rakes the back wall
+                v.update(room_light_x=-0.75, room_light_y=0.5, room_px=0.13 if self.model else 0.0, room_py=-0.02 if self.model else 0.0)
         v.update(self.values)
         return v
 
-    def frames(self, size, fps, models_dir=None, over=2, every=1, ctx=None):
-        """The loop's pictures. `over`: drawn so many times larger. `every`: only each so-manieth, to look at."""
+    def frames(self, size, fps, models_dir=None, over=0, every=1, ctx=None):
+        """The loop's pictures. `over`: drawn so many times larger; 0: twice for a large picture, four times for a small one. `every`: only each so-manieth, to look at."""
         import moderngl
         own = ctx is None
         ctx = ctx or moderngl.create_standalone_context(require=330)
         try:
-            yield from _Player(self, ctx, size, fps, models_dir, over).run(every)
+            yield from _Player(self, ctx, size, fps, models_dir, over or (2 if size[1] >= 900 else 3 if size[1] >= 600 else 4)).run(every)
         finally:
             if own:
                 ctx.release()
@@ -164,6 +167,7 @@ class _Player:
         """A Blocks with its 3D model loaded."""
         from ..mapping import blocks as B
         b = B.Blocks(self.ctx, self.models_dir)
+        b.cast = 4096
         if self.s.model:
             end = time.monotonic() + 60
             while b.mesh is None:
@@ -200,7 +204,8 @@ class _Player:
             s = B.settings(dict(v, room_strength=strength), g, st.t, dt, st.beat, model=st.model, rise=up)
             if self.s.model:                                                # the head sinks away; the wall goes on breathing
                 s["depth"] = v["room_depth"] * (1.0 + 0.55 * st.beat["bass"] + 0.25 * st.beat["level"])
-                s["place"] = (*s["place"][:3], up)
+                s["push"] = up
+            self._stage(s, g)
             b.draw(g, self.big, s)
             return self._read(b.target[1]) if show else None
         k = dict(whole=1.0, base=0.78, accent=0.78)[self.s.layer]
@@ -208,6 +213,13 @@ class _Player:
         if self.s.layer != "accent" or not show:
             return p
         return np.maximum(one(v["room_strength"] * 1.9, 0.0) - p, 0.0)      # the same picture in more light, less what the base shows already
+
+    def _stage(self, s, g):
+        """What the controls cannot say: the plain wall's long swells, and light that falls off."""
+        if self.s.room == "front" and not self.s.model and self.s.kind == "blocks":
+            s["mid"] = (-0.50, 0.30, 1.0)
+            s["wave"] = (0.95, 10.0, s["wave"][2], 0.35 * s["wave"][3])
+            s["aim"] = (0.06, -0.02, 1.0, 0.33)
 
     def _wipe(self, every):
         """Not a loop: from nothing to nothing. The wall is whole in the middle, and there the scene behind it changes."""
@@ -236,8 +248,8 @@ class _Player:
         v["room_size"] *= k
         sset = S.SurfaceSet(self.big, stage_set(self.big))
         space, n = facing.Space(g), N.Neon(self.ctx, self.models_dir)
-        casts = [b for b in range(0, self.s.beats, 4)]
-        st.sweeps.states = len(casts)
+        fronts, casts = range(0, self.s.beats, 4), range(0, self.s.beats, 8)      # a front leaves on every bar; the hands gather for two and cast
+        st.sweeps.states = len(fronts)
         try:
             end = time.monotonic() + 120
             t0 = None
@@ -246,17 +258,19 @@ class _Player:
                 v["room_hands"] = 0.0
             for i in range(-before, self.n):
                 beat = (i % self.n) * self.s.beats / self.n
-                if any(abs(beat - c) < 0.5 * self.s.beats / self.n for c in casts):
-                    st.sweeps._since = max(st.sweeps._since, 9.0)
-                    st.sweeps.cast()
+                now = lambda beats: any(abs(beat - c) < 0.5 * self.s.beats / self.n for c in beats)      # noqa: E731
+                if now(fronts):
+                    st.sweeps.fronts.append(-0.09)
+                if now(casts):
+                    st.sweeps.hands.cast()
                 sig = G.signals(beat)
                 st.frame(v, self.dt, sig=sig, loud=sig["level"])
                 if i < 0:
                     if n.field is None:                                    # the shapes are worked out beside the show: here it waits for them
                         while n.field is None:
                             n.draw(sset, self.big, self._neon(N, st, v, space))
-                            if time.monotonic() > end:
-                                raise RuntimeError("the set's shapes were not ready in two minutes")
+                            if n.fields.error or time.monotonic() > end:
+                                raise RuntimeError(f"the set's shapes could not be worked out: {n.fields.error or 'it took too long'}")
                             time.sleep(0.02)
                     continue
                 if i % every:
@@ -270,7 +284,7 @@ class _Player:
 
     def _neon_picture(self, N, n, sset, st, v, space):
         def one(strength, only=0):
-            n.draw(sset, self.big, dict(self._neon(N, st, v, space, strength), only=only))
+            n.draw(sset, self.big, dict(self._neon(N, st, v, space, strength), only=only, by_turns=len(range(0, self.s.beats, 4))))
             return self._read(n.target[1])
         if self.s.layer == "hands":
             return one(1.0, 1), True

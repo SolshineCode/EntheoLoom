@@ -9,8 +9,9 @@ from pathlib import Path
 from .. import loopsets as LS
 from . import recipe as R
 from . import runner
+from .flashes import Meter
 
-JAGUAR = "jaguar_face"
+JAGUAR = "jaguar_painted"
 CREDIT = dict(name="EntheoLoom", role="scene, made with EntheoLoom's own shaders and models", licence="CC BY-SA 4.0")
 SIZES = dict(full=((1920, 1080), 60), small=((852, 480), 30))
 _B = ("blocks", "depth", "3d")
@@ -56,9 +57,9 @@ def the_set(name, clips, bpm=120.0, beats=None, private=False):
     s = SCENES[name]
     if not s["parts"]:
         return None
-    layers = [dict(role="base", clip_id=clips["base"], blend="normal", opacity=1.0), dict(role="accent", clip_id=clips["accent"], blend="add", opacity=1.0, listens=LS.KICK)]
+    layers = [dict(role="base", clip_id=clips["base"], blend="alpha", opacity=1.0), dict(role="accent", clip_id=clips["accent"], blend="add", opacity=1.0, listens=LS.KICK)]
     if "hands" in clips:
-        layers.append(dict(role="hands", clip_id=clips["hands"], blend="normal", opacity=1.0))
+        layers.append(dict(role="hands", clip_id=clips["hands"], blend="alpha", opacity=1.0))
     return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}", name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
@@ -74,9 +75,15 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                 continue
             slug = find_existing_by_key(root, rec.recipe_key())
             if slug is None:
-                res = runner.bake_one(rec, root, frame_renderer=runner.render_scene(root, models_dir))
-                slug = res.slug
-                say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s")
+                meter, draw = Meter(), runner.render_scene(root, models_dir)
+
+                def watched(*a):
+                    for f in draw(*a):
+                        meter.add(f)
+                        yield f
+                res = runner.bake_one(rec, root, frame_renderer=watched)
+                slug, m = res.slug, meter.result(rec.fps, loops=rec.params["scene"] != "wipe")
+                say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s; seam {res.seam}; flashes: {m}")
             got[(size, part)] = slug
             ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)
         if size == "small" and {"base", "accent"} <= set(ids) and not any({x["clip_id"] for x in d["layers"]} >= {ids["base"], ids["accent"]} for d in LS.listed(root)):
