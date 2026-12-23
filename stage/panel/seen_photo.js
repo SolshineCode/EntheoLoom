@@ -15,7 +15,7 @@ export function seenPhoto() {
       if (d.waiting || d.busy) timer = setTimeout(poll, 600); else if (d.good !== null) cmd({ cmd: 'freeze', op: 'off' });
     } catch { /* an older server */ }
   };
-  const hold = btn('Hold the picture', () => { cmd({ cmd: 'freeze', op: 'off' }); cmd({ cmd: 'surf', op: 'wall', hold: true }); setTimeout(() => { cmd({ cmd: 'freeze', op: 'on' }); poll(); }, 120); }, '',
+  const hold = btn('Hold the picture', () => { cmd({ cmd: 'freeze', op: 'off' }); setTimeout(() => { cmd({ cmd: 'surf', op: 'wall', hold: true }); cmd({ cmd: 'freeze', op: 'on' }); setTimeout(poll, 300); }, 200); }, '',
     { title: 'Freezes what is on the wall and remembers it, so that a photo of it can be compared. Pick a picture full of different shapes.' });
   const choose = btn('Bring the photo', () => input.click(), '', { disabled: true, title: 'A photo of the whole projection, taken from where people sit. It is compared and then forgotten.' });
   input.addEventListener('change', async () => {

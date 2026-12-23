@@ -100,10 +100,11 @@ def test_an_eye_pushes_the_blocks_and_the_lamp_throws_shadows(blocks, tmp_path):
 
 def test_relief_is_drawn_for_the_viewers_place(blocks, tmp_path):
     g = B.load(room_file(tmp_path))
-    a = picture(blocks, g, room_shape=1.0, room_depth=0.1, room_blink=0.0)
-    b = picture(blocks, g, room_shape=1.0, room_depth=0.1, room_blink=0.0, room_seen=1.0, room_vy=0.4)
-    c = picture(blocks, g, room_shape=1.0, room_depth=0.1, room_blink=0.0, room_seen=0.0, room_vy=0.4)
-    assert np.abs(a - b).mean() > 5 and np.abs(a - c).max() <= 2, "a place that is not used changes nothing"
+    still = dict(room_shape=1.0, room_depth=0.1, room_blink=0.0, secs=5.0)
+    a = picture(blocks, g, **still)
+    b = picture(blocks, g, room_seen=1.0, room_vy=0.4, **still)
+    c = picture(blocks, g, room_seen=0.0, room_vy=0.4, **still)
+    assert np.abs(a - b).mean() > 5 and np.abs(a - c).mean() < 0.2, "a place that is not used changes nothing"
     for depth in (0.0,):                                              # what lies in the wall looks the same from everywhere
         flat = [picture(blocks, g, room_depth=depth, room_ripple=0.0, room_seen=s, room_vy=0.3, room_gap=0.0) for s in (0.0, 1.0)]
         assert np.abs(flat[0] - flat[1]).mean() < 6
@@ -156,3 +157,34 @@ def test_the_model_is_named_by_a_command_and_saved(tmp_path):
         with pytest.raises(ValueError):
             st.command(dict(cmd="surf", op="wall", model=bad))
     assert math.isfinite(R.DEFAULTS["room_depth"])
+
+
+# ------------------------------------------------------------------ films for the viewers' place
+
+def test_a_film_for_the_viewers_place_lands_on_every_wall_as_they_see_it(tmp_path):
+    from stage.mapping import surfaces as S
+    g = B.load(room_file(tmp_path))
+    eye = B.viewer(g, 1.0, 0.05, 0.39, -0.1)
+    cam = B.film_camera(g, eye)
+    sset = S.SurfaceSet((640, 360))
+    sset.film = (g, tuple(eye))
+    walls = {0: box(260, 60, 620, 340), 1: box(2, 80, 60, 340), 2: box(300, 1, 360, 16)}
+    for wall, c in walls.items():
+        s = dict(S.new_surface(1, (640, 360)), corners=c, source=dict(mode="seen", rect=[0, 0, 1, 1]))
+        M = np.array(sset.source_matrix(s))
+        for px in (c[0], c[2], [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[2][1]) / 2]):
+            X, who = B.on_walls(g, [px])
+            if who[0] != wall:
+                continue
+            q = X[0] - eye                                                     # what the viewer sees there, straight from the geometry
+            want = (0.5 + cam.wide * (q @ cam.right) / (q @ cam.ahead), 0.5 - cam.wide * 640 / 360 * (q @ cam.up) / (q @ cam.ahead))
+            got = M @ [px[0], px[1], 1.0]
+            assert np.allclose(got[:2] / got[2], want, atol=1e-9) and 0 <= want[0] <= 1 and 0 <= want[1] <= 1
+    sset.film = None
+    assert np.allclose(sset.source_matrix(s), np.diag([1 / 640, 1 / 360, 1])), "without a measured room: as from the projector"
+
+
+def test_a_place_too_near_is_refused(tmp_path):
+    g = B.load(room_file(tmp_path))
+    with pytest.raises(ValueError, match="further back"):
+        B.film_camera(g, B.viewer(g, 1.0, -0.2, 0.3, 0.9))

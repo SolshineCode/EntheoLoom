@@ -356,7 +356,7 @@ class SurfaceRenderer:
         self.draw_calls = 0
 
     def _prepare(self, sset, fb):
-        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect)
+        key = (sset, sset.rev, fb, sset.output, sset.frame_aspect, None if sset.film is None else (id(sset.film[0]), tuple(sset.film[1])))
         fresh = [d for d in self.shapes.take() if self.shapes.asked.get(d[0]) == d[1]]
         for d in fresh:
             self._shape_ready(*d)

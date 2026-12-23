@@ -87,6 +87,7 @@ def parser():
     r.add_argument("--not-square", action="store_true", help="never take walls to be at right angles, even when they nearly are")
     r.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give the measured walls to Stage (its state folder; default stage_state), for the living wall")
     r.add_argument("--export", action="store_true", help="also write room.glb and room_blender.py, for films made from the projector's place")
+    r.add_argument("--seen", type=_three, metavar="RIGHT,UP,FRONT", help="with --export: also a script for a film seen from there (as Room look, Seen from says it)")
     r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
                    help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
@@ -350,6 +351,16 @@ def _with_unseen(img, gone):
     return img
 
 
+def _three(text):
+    try:
+        v = tuple(float(x) for x in text.split(","))
+    except ValueError:
+        v = ()
+    if len(v) != 3:
+        raise argparse.ArgumentTypeError("three numbers, like 0.05,0.39,-0.1")
+    return v
+
+
 def use_room(model, state):
     """Only what Stage needs of a room model: lenses, walls and axes. Not the points, not the webcam's places."""
     d = json.loads((model / "room.json").read_text(encoding="utf-8"))
@@ -379,7 +390,7 @@ def do_room(args):
     m["id"] = d["id"]
     if args.export:
         from . import roomout as O
-        O.export(m, out)
+        O.export(m, out, args.seen)
     print("\n".join(m["words"]))
     if args.use:
         use_room(out, Path(args.use))

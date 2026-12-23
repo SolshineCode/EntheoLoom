@@ -403,6 +403,16 @@ class OutputView:
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
                     tex=tex, wall=wall, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
 
+    def _film_place(self, sset):
+        """For surfaces that show a film made for the viewers' place: which room, and which place."""
+        if not any(s["source"]["mode"] == "seen" for s in sset.surfaces):
+            sset.film = None
+            return
+        from . import blocks as B
+        r = self.store.room
+        g, v = r.geometry(tuple(sset.output)), r.values
+        sset.film = (g, tuple(B.viewer(g, 1.0, v["room_vx"], v["room_vy"], v["room_vz"]))) if g.measured else None
+
     def _keep(self, target, fw, fh, o):
         """This very picture, for a photo of it. Never the reason for a broken frame."""
         try:
@@ -453,6 +463,7 @@ class OutputView:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
             self.surf.room = self._room(draw_set, (int(fw), int(fh)))
+            self._film_place(draw_set)
             self.surf.steady = bool(getattr(self.store, "limited", False))
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)

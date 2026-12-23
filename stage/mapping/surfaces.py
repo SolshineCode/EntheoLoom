@@ -30,7 +30,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "shape": "quad" | "poly",            poly = the quad's picture cut by `mask`
    "corners": [[x, y] x 4],             TL, TR, BR, BL
    "mask": [[x, y] x 3..8],             projector pixels, straight edges (used when shape is "poly")
-   "source": {"mode": "full" | "rect" | "span" | "place", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
+   "source": {"mode": "full" | "rect" | "span" | "place" | "seen", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
    "content": "main" | "solid" | "glow" | "black",
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
@@ -70,7 +70,7 @@ OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the
 MIN_CROSS = 4.0          # px^2: smallest corner cross product of a usable quad (about 2 px x 2 px)
 CORNER_NAMES = ("TL", "TR", "BR", "BL")
 SHAPES = ("quad", "poly")
-SOURCE_MODES = ("full", "rect", "span", "place")
+SOURCE_MODES = ("full", "rect", "span", "place", "seen")
 CONTENTS = ("main", "solid", "glow", "black")       # order = shader index
 # distinct, projector-friendly identification colours (assigned by id)
 COLORS = [(1.0, 0.25, 0.70), (0.10, 0.85, 1.0), (1.0, 0.80, 0.10), (0.35, 1.0, 0.35), (0.65, 0.40, 1.0), (1.0, 0.45, 0.15),
@@ -672,6 +672,7 @@ class SurfaceSet:
     def __init__(self, output=DEFAULT_OUTPUT, surfaces=None, sel=None, frame_aspect=None):
         self.output = (int(output[0]), int(output[1]))
         self.surfaces = surfaces if surfaces else []
+        self.film = None                                   # source "seen": (blocks.Geometry, the viewer's place), set by the output pass
         self.frame_aspect = frame_aspect                   # the program picture's aspect (span mode); None: the output's
         self._renumber()
         self.sel = sel if any(s["id"] == sel for s in self.surfaces) else (self.surfaces[0]["id"] if self.surfaces else None)
@@ -755,11 +756,29 @@ class SurfaceSet:
         if mode in ("span", "place"):                      # place: a film made from the projector's place (stage.rig.roomout) lies over its whole picture
             x0, y0, cw, ch = self.span_box() if mode == "span" else (0.0, 0.0, *map(float, self.output))
             return [[1.0 / cw, 0.0, -x0 / cw], [0.0, 1.0 / ch, -y0 / ch], [0.0, 0.0, 1.0]]
+        if mode == "seen":                                 # a film made for the viewers' place, carried onto the wall this surface lies on
+            M = self._film_matrix(s)
+            return M if M is not None else [[1.0 / self.output[0], 0.0, 0.0], [0.0, 1.0 / self.output[1], 0.0], [0.0, 0.0, 1.0]]
         H = homography(s["corners"], [(0, 0), (1, 0), (1, 1), (0, 1)])
         if mode == "rect":
             x, y, w, h = s["source"]["rect"]
             return matmul([[w, 0.0, x], [0.0, h, y], [0.0, 0.0, 1.0]], H)
         return H
+
+    def _film_matrix(self, s):
+        if self.film is None:
+            return None
+        from . import blocks as B
+        g, eye = self.film
+        poly = self.polygon(s)
+        c = (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly))
+        wall = int(B.on_walls(g, [c])[1][0])
+        if wall < 0:
+            return None
+        try:
+            return B.film_matrix(g, B.film_camera(g, eye), wall).tolist()
+        except ValueError:
+            return None
 
     def local_matrix(self, s):
         """Projector pixel -> the surface's own 0..1 square (TL origin), whatever its source mode."""

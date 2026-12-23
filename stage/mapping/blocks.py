@@ -97,6 +97,47 @@ def viewer(g, seen, x, y, z):
     return float(seen) * (x * A[0] + y * A[1] - z * A[2])
 
 
+class FilmCamera(NamedTuple):
+    """Where a film for a viewer is rendered from, and how: straight at the middle of the walls, wide enough for everything the projector lights."""
+    at: object
+    right: object
+    up: object
+    ahead: object
+    wide: float                # focal / picture width
+    size: tuple
+
+
+def film_camera(g, eye, size=None):
+    """The camera for a film seen from `eye`. ValueError when the walls cannot be seen from there in one picture."""
+    size = tuple(size or g.size)
+    eye = np.asarray(eye, float)
+    ahead = g.middle - eye
+    ahead = ahead / np.linalg.norm(ahead)
+    right = np.cross(ahead, g.axes[1])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, ahead)
+    w, h = g.size
+    x, y = np.meshgrid(np.linspace(0, w, 25), np.linspace(0, h, 15))
+    X, who = on_walls(g, np.stack([x.ravel(), y.ravel()], 1))
+    q = X[who >= 0] - eye
+    z = q @ ahead
+    if len(q) < 10 or z.min() < 0.08:
+        raise ValueError("from there the walls do not fit into one picture: choose a place further back")
+    most = max(np.abs(q @ right / z).max(), np.abs(q @ up / z).max() * size[0] / size[1])
+    return FilmCamera(eye, right, up, ahead, float(0.5 / (1.02 * most)), size)
+
+
+def film_matrix(g, cam, wall):
+    """3 x 3: projector pixel -> place in the film's picture (0..1, y down), for what lies on that wall. Exact: a wall is flat."""
+    n, p, _, _ = g.walls[wall]
+    k = np.linalg.inv(np.array([[g.focal, 0, g.centre[0]], [0, g.focal, g.centre[1]], [0, 0, 1.0]]))
+    X = float(n @ p) * np.eye(3) - np.outer(cam.at, n)                          # the spot on the wall less the viewer's place, times a common factor
+    asp = cam.size[0] / cam.size[1]
+    rows = np.stack([cam.wide * cam.right + 0.5 * cam.ahead, -cam.wide * asp * cam.up + 0.5 * cam.ahead, cam.ahead])
+    M = rows @ X @ k
+    return M / np.abs(M).max()
+
+
 class Beat:
     """What the music does to the blocks: slow followers, and rings that a snare sends out. Nothing here jumps."""
 
