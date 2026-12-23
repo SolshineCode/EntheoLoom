@@ -25,10 +25,10 @@ def names(run=None):
 
 
 class Camera:
-    def __init__(self, on_picture, opener=None, now=time.monotonic, wait=None):
-        self.on_picture, self._opener, self._now = on_picture, opener, now
+    def __init__(self, on_picture, opener=None, now=time.monotonic, names=names):
+        self.on_picture, self._opener, self._now, self._names = on_picture, opener, now, names
         self._cond = threading.Condition()
-        self.want, self.name = None, ""                              # the number of the camera that is wanted, or None: off
+        self.want, self.name = None, None                            # the number of the camera that is wanted, or None: off
         self._users = {}                                             # camera sources that have it, or are opening it: owner -> number or name
         self._thread, self._held = None, None                        # the number this one has open
         self.state, self.error, self.last = "off", "", -math.inf
@@ -36,9 +36,9 @@ class Camera:
         self._over = False
 
     # ---------------------------------------------------------------- any thread
-    def start(self, number, name=""):
+    def start(self, number):
         with self._cond:
-            self.want, self.name, self.state, self.error, self.last = int(number), str(name), "opening", "", -math.inf
+            self.want, self.name, self.state, self.error, self.last = int(number), None, "opening", "", -math.inf
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._run, name="stage-hands-camera", daemon=True)
                 self._thread.start()
@@ -65,16 +65,28 @@ class Camera:
         """The number of the camera that is open here, or None."""
         return self._held
 
+    @property
+    def silent(self):
+        """A camera source has the camera, but no picture has come from it for a while."""
+        return self.want is not None and self._held is None and self._taken() and self._now() - self.last > AWAY
+
     def _is(self, ident):
-        return self.want is not None and (ident == self.want or (isinstance(ident, str) and ident == self.name))
+        """Is that the wanted camera? A source may name it by its number or by the name Windows gives it."""
+        want = self.want
+        if want is None or not isinstance(ident, str):
+            return want is not None and ident == want
+        if self.name is None:                                         # looked up only when a source goes by a name: it takes a moment
+            self.name = dict(self._names()).get(want, "")
+        return ident == self.name
 
     # ---------------------------------------------------------------- a camera source's own thread
     def claim(self, owner, ident, wait=3.0):
         """A camera source is about to open a camera: it is given up here first."""
+        same = self._is(ident)
         with self._cond:
             self._users[owner] = ident
             self._cond.notify_all()
-            if self._held is not None and (ident == self._held or ident == self.name):
+            if same:
                 self._cond.wait_for(lambda: self._held is None, wait)
 
     def offer(self, owner, bgr):
@@ -99,7 +111,7 @@ class Camera:
             pass
 
     def _taken(self):
-        return any(self._is(i) for i in self._users.values())
+        return any(self._is(i) for i in list(self._users.values()))
 
     def _run(self):
         tries = 0

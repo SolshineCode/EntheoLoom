@@ -1325,7 +1325,10 @@ def build_server(hub, name="entheoloom-stage"):
         except Exception as ex:                      # never crash the server: report it to the agent
             raise ToolError(f"{type(ex).__name__}: {str(ex)[:200]}") from None
 
-    from .livehands.gesture import GESTURES, MUDRAS, TRANSITIONS, WORDS
+    try:
+        from .livehands.gesture import GESTURES, MUDRAS, TRANSITIONS, WORDS
+    except ImportError:                              # a program without Live hands: the tool is there and says so
+        GESTURES, MUDRAS, TRANSITIONS, WORDS = ("fist",), ("gyan",), ("fade",), {}
     StageName = Annotated[Optional[str], Field(description="Stage name from stage_list; default: the first stage.")]
     Target = Annotated[Literal["next", "live"], Field(description="next (default): edit what GO will launch, the output does not "
                                                                   "move. live: change the output now (only if this stage allows it).")]

@@ -18,6 +18,7 @@ def say(row, hold, near=0.0, turned=0.0):
     row = np.asarray(row, float)
     turn = row[17:26].reshape(3, 3)
     a = R.arm(turn)
+    turn = R.drawn(a)                                # what an arm that comes out of the wall can hold: before the arm looks broken, the hand gives way
     goal = np.r_[row[:16], a.lift, a.lean, 1.0, near, 0.0, 0.0, (a.roll - 0.22) / H.ROLL, 0.0, row[16]]
     arm = (a.pitch - R.ARM[0], a.yaw - R.ARM[1] - math.radians(48.0) * turned, 0.0, 0.0)
     d, b = turn[:, 1], turn[:, 2]                    # the fingers, the back

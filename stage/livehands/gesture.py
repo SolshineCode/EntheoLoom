@@ -19,7 +19,7 @@ GESTURES = SHAPES + tuple(MUDRAS) + ("push",)
 UNSURE = "unsure"
 CLOSED = dict(open=(0, 0, 0, 0), fist=(1, 1, 1, 1), point=(0, 1, 1, 1), two=(0, 0, 1, 1), horns=(0, 1, 1, 0))      # what each finger is, index first
 STRAIGHT, BENT = 0.34, 0.66                          # of the closed share, for the words
-LEAST, AHEAD, KEEP = 0.56, 0.12, 0.12                # a shape must fit this well, this much better than the next, and a little less once it is shown
+LEAST, AHEAD, KEEP = 0.64, 0.15, 0.10                # a shape must fit this well, this much better than the next, and a little less once it is shown
 
 
 def fits(closed, touch, thumb_up=0.0):
@@ -40,7 +40,7 @@ def fits(closed, touch, thumb_up=0.0):
         on = np.isin([1, 2, 3, 4], who)
         out[name] = min(float(t[on].min()), float((1 - t[~on]).min()), float((1 - c[~on]).min()), float((1 - tucked[on]).min()))
     rest = float(c[1:].mean())
-    out["pinch"] = min(float(reach[0]), rest)
+    out["pinch"] = min(float(reach[0]), rest, 1 - float(np.clip((c[0] - 0.55) / 0.3, 0, 1)))                # a closed index finger near the thumb is a fist
     return out
 
 

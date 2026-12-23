@@ -1162,8 +1162,8 @@ class StageServer:
         desk = getattr(self.engine, "livehands", None)
         if desk is None:
             raise _Reply(404, "Live hands is not available in this run")
-        if h.headers.get("X-Agent"):
-            raise _Reply(403, "the hands' camera belongs to the person: an agent reads the words in stage_hands")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "the hands' camera belongs to the person, in the panel: an agent reads the words in stage_hands")
         if str(h.client_address[0]) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
             raise _Reply(403, "the camera picture stays on the computer that runs Stage")
         return desk

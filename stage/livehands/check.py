@@ -6,6 +6,8 @@ own hands can be the reference from then on (stage.livehands.signs.References).
     Check()           begin(t), then add(...) for every reading and step(t) once a frame, until over
     result()          per step: how often the hand was found, read right, unsure, wrong
     references(side)  the middle of what was seen for open, fist and each touch, from the good light"""
+import json
+
 import numpy as np
 
 from . import gesture as G
@@ -109,9 +111,14 @@ class Check:
                 out[s["what"]] = tuple(np.median([g[k] for g in got], 0) for k in (0, 1))
         return out
 
-    def file(self):
-        """All of it as numbers, for looking at it again: every reading with its signs and its 21 points."""
-        def plain(v):
-            return np.round(np.asarray(v, float), 4).tolist()
-        rows = [[{k: (plain(v) if isinstance(v, np.ndarray) else [plain(x) for x in v] if k == "signs" else v) for k, v in r.items()} for r in rows] for rows in self.rows]
-        return dict(version=1, note="Numbers only: where the points of the hands were. No pictures.", result=self.result(), steps=[dict(s, readings=r) for s, r in zip(self.steps, rows)])
+    def save(self, path, result):
+        """All of it as numbers, for looking at it again (numpy's own file): every reading with its signs and its 21 points, and the result as text."""
+        rows = [(i, r) for i, rows in enumerate(self.rows) for r in rows]
+        found = [(i, r) for i, r in rows if r["name"] is not None]
+        many = lambda k, shape: np.array([r[k] for _, r in found], np.float32).reshape(-1, *shape)
+        np.savez_compressed(path, note="Numbers only: where the points of the hands were. No pictures.", result=json.dumps(result), steps=json.dumps(self.steps),
+                            missed=np.array([(i, r["side"] == "right") for i, r in rows if r["name"] is None], np.int16).reshape(-1, 2), step=np.array([i for i, _ in found], np.int16),
+                            right=np.array([r["side"] == "right" for _, r in found], bool), name=np.array([r["name"] for _, r in found], "U12"), sure=many("sure", ()), bright=many("bright", ()),
+                            closed=many("closed", (4,)), touch=many("touch", (4,)), sign_closed=np.array([r["signs"][0] for _, r in found], np.float32).reshape(-1, 4, 4),
+                            sign_touch=np.array([r["signs"][1] for _, r in found], np.float32).reshape(-1, 4, 2), points=many("points", (21, 3)),
+                            flat=np.array([r["points"][:, :2] if r["flat"] is None else r["flat"] for _, r in found], np.float32).reshape(-1, 21, 2))

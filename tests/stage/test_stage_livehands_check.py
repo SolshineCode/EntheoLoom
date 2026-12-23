@@ -30,9 +30,12 @@ def test_a_clear_hand_is_read_right_in_every_step(tmp_path):
     for k, r in out["sums"].items():
         if r["right"] is not None:
             assert r["right"] > 0.95 and r["wrong"] < 0.02, (k, r, [(x["show"], x["hand"], x["right"]) for x in out["steps"]])
-    files = list((tmp_path / "hand_checks").glob("*.json"))
-    d = json.loads(files[0].read_text())
-    assert len(files) == 1 and "No pictures" in d["note"] and len(d["steps"][0]["readings"][0]["points"]) == 21 and files[0].stat().st_size < 4_000_000
+    files = list((tmp_path / "hand_checks").glob("*.npz"))
+    assert len(files) == 1 and files[0].stat().st_size < 4_000_000
+    with np.load(files[0], allow_pickle=False) as d:
+        n = len(d["step"])
+        assert n > 400 and "No pictures" in str(d["note"]) and json.loads(str(d["result"])) == out and len(json.loads(str(d["steps"]))) == 25
+        assert d["points"].shape == (n, 21, 3) and d["flat"].shape == (n, 21, 2) and d["sign_closed"].shape == (n, 4, 4) and set(d["name"]) >= {"fist", "open", "gyan"}
     assert rig.d.packet()["checked"]["fist"]["right"] > 0.95
 
 

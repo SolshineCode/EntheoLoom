@@ -48,7 +48,7 @@ class Camera:
     """Looks like stage.livehands.camera.Camera and opens nothing."""
 
     def __init__(self, now=time.monotonic):
-        self.want, self.state, self.error, self.shared, self.held = None, "off", "", False, None
+        self.want, self.state, self.error, self.shared, self.held, self.silent = None, "off", "", False, None, False
 
     @property
     def on(self):

@@ -1506,7 +1506,8 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _scan_waits(self):
         """What a wall scan must not interrupt, and the camera that Live hands has."""
-        return self._performing() or ("Live hands uses a camera" if self.livehands is not None and self.livehands.on else "")
+        lh = self.livehands
+        return self._performing() or ("Live hands uses a camera" if lh is not None and (lh.on or lh.camera.held is not None) else "")
 
     def _cmd_automap(self, cid, c, ts):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""

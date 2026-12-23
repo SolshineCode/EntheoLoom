@@ -17,7 +17,7 @@ FLIP = np.diag([-1.0, 1, 1])
 
 class NoCamera:
     def __init__(self):
-        self.on, self.number, self.state, self.error, self.shared, self.starts = False, None, "off", "", False, []
+        self.on, self.number, self.state, self.error, self.shared, self.starts, self.held, self.silent = False, None, "off", "", False, [], None, False
 
     def start(self, number):
         self.on, self.number, self.state = True, number, "ready"
@@ -264,7 +264,7 @@ def test_a_movement_is_recorded_kept_and_played_as_a_loop(rig, tmp_path):
     assert rig.d.packet()["recording"]["seconds"] > 1.8
     rig.d.command(dict(record=False), "panel")
     assert rig.d.packet()["moves"] == ["slow wave"]
-    assert (tmp_path / "hand_moves" / "slow_wave.json").stat().st_size < 100_000
+    assert (tmp_path / "hand_moves" / "slow_wave.npz").stat().st_size < 100_000
     rig.d.command(dict(on=False), "panel")
     rig.go(1.5)
     assert rig.d.live(1) is None
@@ -285,8 +285,8 @@ def test_a_movement_is_recorded_kept_and_played_as_a_loop(rig, tmp_path):
 
 def test_a_foreign_file_is_not_played(tmp_path):
     s = V.Shelf(tmp_path)
-    for text in ("{", "[]", '{"version":1,"rate":30,"rows":[[1]],"there":[]}', json.dumps(dict(version=1, rate=30, rows=[[[1e9] * V.WIDTH] * 2] * 40, there=[[1, 1]] * 40))):
-        (tmp_path / "a.json").write_text(text)
+    for write in (lambda f: f.write_text("{"), lambda f: np.savez(f, version=1), lambda f: np.savez(f, version=1, rate=30, rows=np.zeros((40, 2, V.WIDTH)) + 1e9, there=np.ones((40, 2)))):
+        write(tmp_path / "a.npz")
         with pytest.raises(ValueError):
             s.load("a")
 

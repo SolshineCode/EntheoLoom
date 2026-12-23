@@ -89,7 +89,7 @@ class References:
                 for k, v in new.items():
                     setattr(r, k, v)
                 r.own = tuple(str(x)[:12] for x in d.get("own", ()))[:8]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             pass
         return r
 

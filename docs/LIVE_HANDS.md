@@ -26,14 +26,14 @@ Hold your hands so that the camera sees them whole, half a metre to two metres a
 | **Free** | They move by themselves. Your gestures still count. |
 
 - **Like a mirror** (on): your right hand moves the hand on the right as you look at the wall. Off: the other way round.
-- **Follow**: both hands, or only your right or left one. The other drawn hand stays free.
+- **Follow**: both hands, or only your right or left one. The other drawn hand stays free, and the gestures of your other hand start nothing.
 - **Smoothing**: less is quicker, more is calmer. **How far they follow**: how much of your reach they take over. They always come out of
   the wall beside the middle, keep to their own side, and never leave the picture.
 - When a hand leaves the camera's picture, the drawn one eases back into its own movement within about a second, and comes back
   just as softly. A few lost pictures are ridden out.
 - **A push casts**: a fast push of the open palm at the camera sends the light wave out of the drawn hands.
 
-BLACKOUT stays black, FREEZE freezes the hands too, and the flash limiter is not touched.
+BLACKOUT stays black, FREEZE holds the drawn hands still (a gesture still launches, like a key would), and the flash limiter is not touched.
 
 ## Gestures
 
@@ -48,7 +48,7 @@ cast. A gesture acts once each time you show it.
 
 ### How well does it read my hands?
 
-**Check my hands** (about two and a half minutes) says what to show, right hand, left hand, both, and at the end in dim light: open, fist, each
+**Check my hands** (a bit under two minutes) says what to show, right hand, left hand, both, and at the end in dim light: open, fist, each
 finger alone, the thumb on each fingertip. The table then says how often it was read right, unsure or wrong. **Use these hands as the
 reference** makes your own open hand, fist and touches the measure from then on; **Only my reference** is the short way there. The numbers
 (where the points of your hands were, no picture) are kept in the state folder under `hand_checks`; delete them whenever you like.
@@ -92,7 +92,9 @@ the camera. They run from 0 to 1 and are 0 while no hand is seen. (Driver source
 The built-in Assistant (Claude Code or Antigravity) and agents through the MCP server (`stage_hands`) can read what your hands do **in words and
 numbers, never a picture**: which hand is seen, the gesture, fingers, height, speed. They can choose free, follow or mudra, hold a mudra, say what a
 gesture does, record and replay. They **cannot switch the camera on**: they can ask, a question appears in the panel, and you press. While
-your hands move the drawn ones, they cannot change that. What they set is listed in the panel, and you can take it away.
+your hands move the drawn ones, they cannot change that. What they set is listed in the
+panel, marked as set by an AI helper, and you can take it away. What you have set, recorded or are recording they cannot change, and they cannot switch
+the camera off while your hands are in front of it.
 
 ## Privacy
 

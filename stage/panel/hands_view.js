@@ -70,8 +70,8 @@ function build() {
   v.rec = btn('Record', () => ((packet() || {}).recording ? hands({ record: false }) : hands({ record: v.name.value.trim() || 'movement ' + (((packet() || {}).moves || []).length + 1) })), '',
     { 'data-ui': 'hands.record', title: 'Keeps what your hands do, as numbers and not as a picture, up to a minute.' });
   v.moves = h('ul', { class: 'hands-list', 'aria-label': 'Recorded movements' });
-  v.check = btn('Check my hands', () => hands({ check: 'start' }), '', { 'data-ui': 'hands.check', title: 'About two and a half minutes: Stage says what to show and counts how often it reads it right. Numbers only, no picture is kept.' });
-  v.short = btn('Only my reference', () => hands({ check: 'short' }), '', { title: 'About one minute: an open hand, a fist and the four touches of each hand, to learn what yours look like.' });
+  v.check = btn('Check my hands', () => hands({ check: 'start' }), '', { 'data-ui': 'hands.check', title: 'A bit under two minutes: Stage says what to show and counts how often it reads it right. Numbers only, no picture is kept.' });
+  v.short = btn('Only my reference', () => hands({ check: 'short' }), '', { title: 'Under one minute: an open hand, a fist and the four touches of each hand, to learn what yours look like.' });
   v.use = btn('Use these hands as the reference', () => hands({ reference: 'use' }), 'primary', { 'data-ui': 'hands.use', title: 'From now on fists and touches are judged by what yours looked like in the check.' });
   v.forget = btn('Forget my reference', () => hands({ reference: 'forget' }), '', { title: 'Judge by the built-in hand again.' });
   v.sums = h('table', { class: 'hands-sums', hidden: true, 'data-ui': 'hands.sums' });
@@ -220,7 +220,7 @@ function paint() {
   const sig = JSON.stringify([p.triggers, p.moves, p.playing]);
   if (sig === v.sig) return;
   v.sig = sig;
-  v.list.replaceChildren(...(p.triggers.length ? p.triggers.map((t) => h('li', {}, h('span', { text: (NAME[t.gesture] || t.gesture) + (t.hand === 'any' ? '' : ' (' + t.hand + ' hand)') + ': ' + t.says }),
+  v.list.replaceChildren(...(p.triggers.length ? p.triggers.map((t) => h('li', {}, h('span', { text: (NAME[t.gesture] || t.gesture) + (t.hand === 'any' ? '' : ' (' + t.hand + ' hand)') + ': ' + t.says + (t.ai ? ' (set by an AI helper)' : '') }),
     btn('Take away', tapOnce(() => hands({ trigger: { gesture: t.gesture, hand: t.hand, do: 'none' } })), '', { 'aria-label': 'Take away ' + (NAME[t.gesture] || t.gesture) }))) : [h('li', { class: 'dim', text: 'No gesture does anything yet.' })]));
   v.moves.replaceChildren(...p.moves.map((m) => h('li', {}, h('span', { text: m }),
     btn(p.playing === m ? 'Stop' : 'Play as a loop', () => hands({ play: p.playing === m ? '' : m }), p.playing === m ? 'on' : '', { 'aria-label': (p.playing === m ? 'Stop ' : 'Play ') + m }),

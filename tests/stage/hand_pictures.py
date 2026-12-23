@@ -66,7 +66,7 @@ def pose(thumb, index, middle, ring, little, spread=0.5, against=0.0):
     return np.r_[np.repeat([thumb, index, middle, ring, little], 3), spread, against].astype(float)
 
 
-POSES = dict(open=pose(0, .05, .05, .05, .05, .9), fist=pose(.7, 1, 1, 1, 1, .5, .5), point=pose(.7, .05, 1, 1, 1, .5, .5), rest=pose(.3, .16, .2, .27, .36))
+POSES = dict(open=pose(0, .05, .05, .05, .05, .9), fist=pose(.7, 1.15, 1.15, 1.15, 1.15, .5, .5), point=pose(.7, .05, 1.15, 1.15, 1.15, .5, .5), rest=pose(.3, .16, .2, .27, .36))
 
 
 def touching(finger, others=0.05):

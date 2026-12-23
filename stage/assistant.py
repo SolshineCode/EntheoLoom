@@ -2007,6 +2007,9 @@ class Assistant:
         cmd = c["cmd"]
         if cmd in ("look_apply", "preset_apply"):
             return self._screen_look(c, scratch)
+        if cmd == "livehands" and (c.get("trigger") or {}).get("do") == "look":      # a gesture that applies a look: the look must pass as if it were applied now
+            t = c["trigger"]
+            return self._screen_look(dict(cmd="look_apply", id=t["look"], to=t["to"]), copy.deepcopy(scratch))
         if cmd == "slot_from_source":
             row = self._live_sources().get(c["source_id"])
             if row is None:

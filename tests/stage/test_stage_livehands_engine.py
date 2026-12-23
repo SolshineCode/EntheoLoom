@@ -190,16 +190,17 @@ def test_the_live_view_stays_on_this_computer_and_is_not_for_agents(hands):
     s = server(env)
     cmd(env, on=True)
     go(env, 0.3, hand(P.POSES["open"]))
+    panel = {"X-Stage-Client": "panel"}
     for route in (s.r_hands_view, s.r_hands_picture, s.r_hands_cameras):
-        for h in (H("192.168.1.7"), H("127.0.0.1", **{"X-Agent": "1"})):
+        for h in (H("192.168.1.7", **panel), H("127.0.0.1", **panel, **{"X-Agent": "1"}), H("127.0.0.1")):
             with pytest.raises(_Reply) as e:
                 route(h, {}, b"")
             assert e.value.status == 403
-    st, _, data, _ = s.r_hands_view(H(), {}, b"")
+    st, _, data, _ = s.r_hands_view(H(**panel), {}, b"")
     assert st == 200 and len(json.loads(data)["hands"][0]["points"]) == 21
     pytest.importorskip("cv2")
     env.d.read(env.tr, np.zeros((480, 640, 3), np.uint8), env.now())
-    st, ctype, data, headers = s.r_hands_picture(H(), {}, b"")
+    st, ctype, data, headers = s.r_hands_picture(H(**panel), {}, b"")
     assert ctype == "image/jpeg" and data[:2] == b"\xff\xd8" and headers["Cache-Control"] == "no-store"
     assert "points" not in json.dumps(env.live()["livehands"])
 

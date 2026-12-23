@@ -33,7 +33,7 @@ def main(argv=None):
     v, base = mp.tasks.vision, mp.tasks.BaseOptions
     lm = v.HandLandmarker.create_from_options(v.HandLandmarkerOptions(base_options=base(model_asset_path=a.model), num_hands=2))
     ours = T.Tracker(M.read(a.model))
-    poses = dict(P.POSES, two=P.pose(.7, .05, .05, 1, 1, .5, .6), horns=P.pose(.6, .05, 1, 1, .05, .5, .6), **P.touch_poses())
+    poses = dict(P.POSES, two=P.pose(.7, .05, .05, 1.15, 1.15, .5, .6), horns=P.pose(.6, .05, 1.15, 1.15, .05, .5, .6), **P.touch_poses())
     truth_shape = {"open": "open", "fist": "fist", "point": "point", "rest": None, "two": "two", "horns": "horns", "thumb on index": "gyan", "thumb on middle": "shuni", "thumb on ring": "prithvi", "thumb on little": "buddhi"}
     rows, n = [], 0
     for lname, (light, noise) in LIGHT.items():

@@ -1,8 +1,8 @@
-"""A movement as numbers: what the two hands did, recorded and played as a loop. No picture is in it. One JSON file each, in the state folder's `hand_moves`."""
-import json
-import math
+"""A movement as numbers: what the two hands did, recorded and played as a loop. No picture is in it. One small numpy file each, in the state folder's
+`hand_moves`."""
 import os
 import re
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -64,7 +64,7 @@ class Recorder:
         self.t, self.rows, self.there = [], [], []
 
     def add(self, t, rows, there):
-        if self.t and t <= self.t[-1]:
+        if self.t and t - self.t[-1] < 0.8 / RATE:                    # a window may draw faster than a movement is kept
             return
         self.t.append(t)
         self.rows.append(np.array(rows, float))
@@ -94,16 +94,17 @@ class Recorder:
 
 class Shelf:
     """The movements in the state folder. Reading and writing belong on the file worker."""
+    LARGEST = 4_000_000        # bytes, unpacked: a minute is 0.4 MB
 
     def __init__(self, folder):
         self.folder = Path(folder)
 
     def _file(self, name):
-        return self.folder / (clean_name(name).replace(" ", "_") + ".json")
+        return self.folder / (clean_name(name).replace(" ", "_") + ".npz")
 
     def names(self):
         try:
-            return sorted(p.stem.replace("_", " ") for p in self.folder.glob("*.json"))[:MOST]
+            return sorted(p.stem.replace("_", " ") for p in self.folder.glob("*.npz"))[:MOST]
         except OSError:
             return []
 
@@ -113,22 +114,24 @@ class Shelf:
             raise ValueError(f"{MOST} movements are kept at most: delete one first")
         self.folder.mkdir(parents=True, exist_ok=True)
         part = f.with_suffix(".part")
-        part.write_text(json.dumps(dict(version=1, rate=RATE, name=move.name, rows=np.round(move.rows, 4).tolist(), there=np.round(move.there, 3).tolist()), separators=(",", ":")), "utf-8")
+        with open(part, "wb") as out:
+            np.savez_compressed(out, version=1, rate=RATE, rows=move.rows.astype(np.float32), there=move.there.astype(np.float32))
         os.replace(part, f)
 
     def load(self, name):
         f = self._file(name)
         if not f.is_file():
             raise ValueError(f"there is no movement called {clean_name(name)}")
-        if f.stat().st_size > 12_000_000:
-            raise ValueError("not a movement of the hands")
         try:
-            d = json.loads(f.read_text("utf-8"))
-            if d["version"] != 1 or d["rate"] != RATE:
-                raise ValueError
-            return Move(d["rows"], d["there"], clean_name(name))
-        except (KeyError, TypeError, ValueError, OSError):
-            raise ValueError(f"{f.name} is not a movement of the hands") from None
+            with zipfile.ZipFile(f) as z:                             # looked at before anything is unpacked: a small file can unpack into gigabytes
+                if len(z.infolist()) != 4 or sum(i.file_size for i in z.infolist()) > self.LARGEST:
+                    raise ValueError
+            with np.load(f, allow_pickle=False) as d:
+                if int(d["version"]) != 1 or int(d["rate"]) != RATE:
+                    raise ValueError
+                return Move(d["rows"], d["there"], clean_name(name))
+        except Exception:      # noqa: BLE001  whatever is in the file, it is not played
+            raise ValueError(f"{clean_name(name)} is not a movement of the hands") from None
 
     def delete(self, name):
         try:

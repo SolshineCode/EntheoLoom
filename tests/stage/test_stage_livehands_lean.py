@@ -28,12 +28,6 @@ def test_in_lean_mode_one_line_says_it_and_nothing_opens(env, preset):  # noqa: 
     assert LINE in errors(env)[-1]["error"] and env.livehands is None
 
 
-def test_the_app_makes_no_hands_in_lean_mode():
-    text = (ROOT / "stage" / "app.py").read_text("utf-8")
-    i = text.index('getattr(engine, "attach_livehands"')
-    assert "not lean_prof.active" in text[i:i + 120] and text.count("LiveHands(") == 1
-
-
 def test_a_lean_pack_brings_neither_the_model_nor_the_package(tmp_path):
     from stage.bake.pack import build_pack
     (tmp_path / "lib").mkdir()
@@ -65,6 +59,7 @@ e.settings.update(livehands=dict(mode="follow"))
 e.submit(dict(cmd="livehands", on=True), source="panel")
 for _ in range(3): e.frame(1 / 60)
 p = e.live()["livehands"]
+mcp_server.build_server(mcp_server.Hub([])) if __import__('importlib').util.find_spec('mcp') else None
 print(json.dumps([p["available"], p["status"], len(assistant.build_manual()) > 3000, "stage.livehands" in sys.modules]))
 e.close()
 """

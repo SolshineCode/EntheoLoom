@@ -157,7 +157,10 @@ def _livehands(v):
         from .livehands.desk import clean_kept
     except ImportError:                              # a program without Live hands keeps what it finds
         return v
-    return clean_kept(v)
+    try:
+        return clean_kept(v)
+    except Exception:                                # noqa: BLE001  whatever is in the file: Stage starts, with the defaults
+        return clean_kept(None)
 
 
 def _spout_out(v):

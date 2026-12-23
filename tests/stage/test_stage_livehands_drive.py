@@ -50,6 +50,20 @@ def test_the_drawn_hand_is_turned_as_the_persons_is(n, k):
         assert math.degrees(math.acos(min(1.0, float(seen[:, axis] @ want[:, axis])))) < 12, (k, axis)
 
 
+def test_whatever_is_read_the_arm_comes_out_of_the_wall_and_the_wrist_is_whole():
+    """The networks sometimes turn a hand round. The forearm must not go sideways through the picture then."""
+    rng = np.random.default_rng(2)
+    for _ in range(300):
+        q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+        q *= np.sign(np.linalg.det(q))
+        goal, _, _, (yaw, pitch, roll, _, _, _), _ = D.say(np.r_[P.POSES["open"], q.reshape(-1), 0.3, 0.0], 1.0)
+        f, s = np.array([-math.sin(yaw), 0, math.cos(yaw)]), np.array([-math.cos(yaw), 0, -math.sin(yaw)])
+        d, up = math.cos(pitch) * f + math.sin(pitch) * np.array([0, 1, 0]), math.cos(pitch) * np.array([0, 1, 0]) - math.sin(pitch) * f
+        hand = np.stack([math.cos(roll) * s - math.sin(roll) * up, d, math.cos(roll) * up + math.sin(roll) * s], 1)
+        arm = hand @ H.bones(np.r_[np.zeros(16), goal[16:18], 0.0])[0, 0, :3, :3].T      # what stage.mapping.hands makes of it: the arm follows the hand
+        assert arm[2, 1] > math.cos(R.AWAY) - 0.02 and abs(goal[16]) < 1.3 and abs(goal[17]) < 0.45
+
+
 def test_the_fingers_and_the_touch_arrive():
     row = np.r_[P.touching(3), P.PALM.reshape(-1), 0.35, 0.0]
     b, _, _ = drawn(row)
