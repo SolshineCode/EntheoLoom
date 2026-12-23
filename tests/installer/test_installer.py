@@ -68,6 +68,12 @@ def test_the_setup_needs_no_administrator_and_never_deletes_silently():
     assert ISS.count("DelTree(") == 1 and "UninstallSilent()" in ISS and "MB_DEFBUTTON2" in ISS
 
 
+def test_the_graphics_choice_is_a_box_for_this_program_that_can_be_undone():
+    row = next(x for x in ISS.splitlines() if x.startswith("Root: "))
+    assert "Tasks: fastgraphics" in row and "uninsdeletevalue" in row and "createvalueifdoesntexist" in row and 'ValueName: "{app}\\python\\python.exe"' in row
+    assert ISS.count("\nRoot: ") == 1 and "HKLM" not in ISS
+
+
 def test_the_workflow_can_only_read_and_pins_its_actions():
     for flow in FLOWS:
         assert "permissions:\n  contents: read" in flow and "secrets" not in flow and not re.search(r"\w+: write", flow)

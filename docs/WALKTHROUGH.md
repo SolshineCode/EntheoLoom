@@ -24,7 +24,9 @@ for the free loops).
 2. Windows shows a blue box, **"Windows protected your PC"**. The file is not signed, so Windows does not know who made it. If
    you downloaded it from the Releases page, press **More info**, then **Run anyway**. If you got it from anywhere else,
    do not.
-3. Press **Install**. It does not ask for an administrator password.
+3. Leave the box about the **faster graphics chip** ticked if you have a laptop with two (it does nothing on other computers).
+   You can change it later in Windows Settings > Display > Graphics; the uninstaller takes it away.
+   Press **Install**. It does not ask for an administrator password.
 4. **EntheoLoom** is now in the Start menu, and on the desktop if you left that box ticked.
 
 Open it. After some seconds a window with the picture appears, and the control panel opens in your browser. The first time,
