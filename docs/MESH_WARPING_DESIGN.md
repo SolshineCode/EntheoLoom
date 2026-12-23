@@ -8,8 +8,23 @@ Three ways lead to a curved surface: bending it by hand, starting from a shape, 
 - automatic mapping is a full feature, and its result is a starting point you can edit like any other;
 - both can be used side by side in one room.
 
-Status words below: **built** (in the code, tested), **planned** (not in the code yet). Nothing here has been checked on
-a real projector yet, only in simulation.
+Status words below: **built** (in the code, tested), **planned** (not in the code yet). Only the
+webcam check, the scan and its test grids have run on a real projector ([what has been tried](RIG.md)); the rest only in simulation.
+
+| Part | Status | How to |
+|---|---|---|
+| Curved surfaces, starting shapes, curve tools | built | [Walkthrough, section 16](WALKTHROUGH.md#16-projection-mapping) |
+| Automatic mapping, room check, unattended runs | built | [Measuring a wall with a webcam](RIG.md) |
+| 3D shapes, pictures on their faces | built | [Mapping a 3D object](MAPPING_AN_OBJECT.md) |
+| Warps that move with the music | planned | |
+| A clip of its own for each surface or face | planned | |
+| Lining up several projectors from one scan | planned, may stay a design | |
+
+[![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
+
+*[The curve tools](media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out.*
+
+![The four starting shapes, on a clip and on the test grid](img/curved_shapes.jpg)
 
 ## One model
 
@@ -39,9 +54,24 @@ the flash limiter's weights work on the result, so they work for every source.
 **Old files.** A surface without `warp` is saved and drawn exactly as before. New keys are only ever added, and a missing
 key means "as before". A `warp` that cannot be read leaves the plain quad and a copy of the file.
 
-## What is kept so that measuring and editing mix (planned)
+Everything beyond an even grid is one more optional key of `warp` (`stage/mapping/warp_layers.py`):
 
-A surface made by a scan also keeps `origin` (which scan) and `found` (the grid as measured). The difference between
+| Key | What it adds |
+|---|---|
+| `us`, `vs` | columns and rows at any place, not evenly spaced |
+| `handles` | Bezier handles of single points |
+| `fine` | a second grid of small offsets on top; it stays when the big shape changes |
+| `pins` | single places pulled by an offset, the picture between them bending like a thin plate |
+| `cut` | a free outline of 3 to 24 points in the picture, so it bends with it |
+| `input` | a grid on the picture's side: which part of the picture is shown at each place |
+
+They add up to one function from picture place to surface place. Drawing, folds, picking, the limiter's weights and the scan's
+measuring all use that one function. Curves are cubic pieces through the points; without handles, and with even lines, they are
+exactly the plain grid's curves, so older files look the same.
+
+## What is kept so that measuring and editing mix (built)
+
+A surface made by a scan also keeps `auto`: which scan, and `found`, its shape as measured (`stage/mapping/measured.py`). The difference between
 `pts` and `found` is what the person changed. A new scan can then offer, for each surface:
 
 - **Keep mine**: nothing changes.
@@ -53,11 +83,14 @@ Nothing is applied without a tap, surfaces made by hand are never offered for ch
 ## Stages
 
 **1. Bending by hand.** Built: grids from 1 x 1 to 16 x 16 cells, smooth or straight, changed without losing the shape;
-drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave. Planned: rows and columns anywhere; fine offsets on
-top of a coarse shape; soft selection; Bezier handles; free outlines with pins; bending the input side; even spacing and a
-stretch map; named warps, copy and paste, A/B.
+drag, multi-select, nudge, symmetry, resets; column, dome, arch, wave; rows and columns anywhere; fine offsets on top of a
+coarse shape; soft pulls; Bezier handles; free outlines and pins; bending the input side; even spacing and a stretch map; named
+warps, copy and paste, A/B. Not built: a different clip or layer for each surface (each shows the program, a part of it, a glow,
+a colour or black).
 
-**2. Automatic mapping (required, planned next).** Guided from the panel and by command:
+**2. Automatic mapping (required).** Built, tested in simulation only: all of the steps below in the panel, several things
+with outlines, the webcam's lens bend, re-scans that keep hand edits, the drift check, and an unattended runner
+(`stage/rig`, [how to](RIG.md)). The steps:
 
 1. *Check the room.* Right display at its own resolution, camera sees the whole picture, focus, exposure, darkness, stillness.
 2. *Scan.* Only after a tap on a page that warns about changing patterns, never during a show. Stripes fade in and out
@@ -68,16 +101,16 @@ stretch map; named warps, copy and paste, A/B.
 
 If a scan is poor, it says why in plain words and keeps what it did find as a starting point for bending by hand. The
 result of a scan is a map from camera pixels to projector pixels; a warp fitted to it makes the picture straight **from
-the camera's position**. Later: a quick re-scan that reports how far things moved and offers a correction. Lining up
+the camera's position**. A quick check of three pictures reports how far things moved and offers a correction. Lining up
 several projectors from one scan may stay a design only.
 
 This extends `tools/room_scan.py` (stripes, decoding, leaves), `stage/mapping/objscan.py` (the scan's file format) and the
 draft pull request on mapping leaves; it does not replace them. It is developed against a simulated room with known
 geometry, noise, room light and lens distortion, so its error is known in pixels.
 
-**3. 3D shapes without a camera (planned).** Cylinder, dome, box corner or a `.glb`, placed with the existing pose fit
-(`stage/mapping/pose.py`, `objects.py`) from a few points matched by hand, drawn right for a chosen viewpoint or like a
-skin, with brightness evened out for slant and distance.
+**3. 3D shapes.** Built, tested in simulation only: box, column, ball, dome, stairs and room corner from measurements, or a `.glb`
+([how to](MAPPING_AN_OBJECT.md)); matched by points, by dragging edges, or found in a webcam scan; every face with its own part of the
+picture; brightness evened out for slant and distance; an inset that keeps light off the wall behind. Not built: a picture drawn right for one viewpoint across several faces.
 
 **4. Warps as performance (planned).** Morphs between saved warps on the beat; slow breathing, ripples and twists that follow
 the music; wipes that follow the surfaces. Off by default, bounded, and never written into the saved calibration: they are a
@@ -91,7 +124,7 @@ one lookup and one texture read per pixel. A flat grid gives the quad's own plac
 perspective divisor. A folded grid cannot tear or double the picture: each pixel holds one place. Folded cells are listed
 for the editor. If the GPU refuses the pictures, that surface is drawn as its plain quad and the log says so.
 
-Memory: 16 bytes per pixel of the surface's box, about 33 MB for a full 1920 x 1080 frame. At most 16 curved surfaces per output.
+Memory: 16 bytes per pixel of the surface's box, about 33 MB for a full 1920 x 1080 frame; 24 bytes (50 MB) with a bent input side. At most 16 curved surfaces per output.
 
 ## Next to Resolume Arena and MadMapper
 
@@ -102,18 +135,19 @@ that the program cannot do it.
 |---|---|---|---|
 | Perspective corners | yes, not on poly slices | see note | yes |
 | Grid with added points | yes, "more points horizontally and vertically" | mesh warping | built |
-| Curves | Bezier handles, "not available on poly slices" | Bezier mesh ([guide](https://madmapper.com/files/05-Mesh%20Warping.pdf)) | smooth curve through the points built, Bezier handles planned |
+| Curves | Bezier handles, "not available on poly slices" | Bezier mesh ([guide](https://madmapper.com/files/05-Mesh%20Warping.pdf)) | smooth curve through the points, and Bezier handles: built |
+| Rows and columns anywhere, fine offsets that outlive a change of the big shape, pins | not described | not described | built |
 | Curves on a surface cut to a polygon | not described | not described | built |
 | Starting shapes with an amount | not described | not described | built |
-| 3D surfaces | not described | listed | planned (pose fit exists) |
-| Camera measuring | not described | "Space Scanner auto-calibration" listed | planned, required |
+| 3D surfaces | not described | listed | built, in simulation only |
+| Camera measuring | not described | "Space Scanner auto-calibration" listed | built, in simulation only |
 | Warps that move with the music | not described | not described | planned |
-| Hand edits kept through a new scan | not described | not described | planned |
+| Hand edits kept through a new scan | not described | not described | built, in simulation only |
 
 Note: the MadMapper manual's pages for warping, 3D surfaces and the Space Scanner list these features by title; their text
 could not be read, so its limits are unknown to us. MadMapper does have camera calibration, so measuring alone is not
-"beyond" it. **Today EntheoLoom is not ahead overall**: Arena has Bezier handles and we do not yet. What the pages above do
-not describe, and this design sets out to do, is the lower half of the table.
+"beyond" it. Both programs have been used on real walls for years; ours has only been tried in simulation, so we make no claim to be
+ahead. What the pages above do not describe, and this design sets out to do, is the lower half of the table.
 
 ## Safety
 

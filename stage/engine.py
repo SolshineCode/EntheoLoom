@@ -822,6 +822,7 @@ class Engine(TimelineMixin, LooksMixin):
         if self._worker is not None:
             self.flush(2.0)
         try:
+            self.automap.close()
             self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
         except Exception:
             pass
@@ -1102,6 +1103,7 @@ class Engine(TimelineMixin, LooksMixin):
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._guard("text", self._text_lyric)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
+            self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             ticked = True
@@ -1165,6 +1167,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("autosave", self._autosave, t)
         try:
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
+            self.automap.tick(t)                         # BLACKOUT ends a wall scan
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1426,8 +1429,35 @@ class Engine(TimelineMixin, LooksMixin):
         from .meshes import PointsCache
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
+        from .mapping.automap import AutoMap
+        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
+        cal = self.mapping.objcal
+        cal.models_dir, cal.scan_of, cal.busy = self.models_dir, self._last_scan, self._performing
+        cal.mesh_of = lambda model: _load_model(self.models_dir, model)
+
+    def _last_scan(self):
+        """Worker: the newest wall scan there is (the Mapping view's own, or one of tools/room_scan.py) and its webcam's lens."""
+        from .mapping import objscan
+        found = []
+        for d in (self.automap.folder / "scan", self.state_dir / "objscan"):
+            try:
+                found.append(((d / "decode.npz").stat().st_mtime_ns, d))
+            except OSError:
+                pass
+        if not found:
+            raise ValueError("there is no wall scan yet: make one with Automatic... above the picture, with the object in its place")
+        d = max(found)[1]
+        got = objscan.load(d)
+        lens = None
+        try:
+            from .rig.lens import Lens
+            raw = json.loads((d / "lens.json").read_text("utf-8"))
+            lens = Lens(float(raw["bend"]), (int(raw["size"][0]), int(raw["size"][1])))
+        except (OSError, ValueError, KeyError, TypeError, IndexError, ImportError):
+            pass
+        return dict(px=got.px, py=got.py, ok=got.ok, size=tuple(int(v) for v in got.size)), lens
 
     def _points_peek(self, model):
         """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and
@@ -1446,6 +1476,27 @@ class Engine(TimelineMixin, LooksMixin):
     def _cmd_objcal(self, cid, c, ts):
         """Calibrating a real object: validated and applied by the store (stage.mapping.objects); refusals raise."""
         self.mapping.object_command(c)
+
+    def _performing(self):
+        """What is performing right now, in words, or "": a wall scan must not interrupt it."""
+        if getattr(self, "frozen", False):
+            return "FREEZE is on"
+        if self.player.playing:
+            return "the timeline is playing"
+        if self.showpilot.on:
+            return "the Full show is running"
+        if getattr(self.transport, "autopilot_on", False):
+            return "the autopilot is on"
+        rec = self.recorder_state() if self.recorder_state is not None else None
+        return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+
+    def _cmd_automap(self, cid, c, ts):
+        """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
+        self.automap.command(c)
+
+    def automap_api(self):
+        """Any thread: (revision, json text) for GET /api/automap."""
+        return self.automap.api()
 
     def _cmd_output_add(self, cid, c, ts):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
@@ -1633,7 +1684,8 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
-                                      "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor") or (model and p.name.startswith("morph")):
+                                      "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor", "unlit", "even_light",
+                                      "edge_glow", "sweep", "face_beat", "inset") or (model and p.name.startswith("morph")):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
@@ -3137,7 +3189,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=self.mapping.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
@@ -3168,3 +3220,23 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated t
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+
+
+def _load_model(models_dir, model):
+    """Worker: a model's triangles as they are drawn (n x 3, radius 1)."""
+    from . import meshes
+    path = meshes.path_of(models_dir, model)
+    if path is None or not path.is_file():
+        raise ValueError("the model's file is gone")
+    return meshes.load_glb(path).positions
+
+
+def _scan_home(state_dir):
+    """Where a wall scan's photo and numbers are kept: beside the state, unless that lies in a git checkout. Photos of a
+    room do not belong in one, so then in the user's folder, apart for each state folder."""
+    import zlib
+    p = Path(state_dir).resolve()
+    if any((d / ".git").exists() for d in (p, *p.parents)):
+        return Path.home() / "EntheoLoom_rig" / f"stage-{zlib.crc32(str(p).encode()):08x}"
+    return p / "wall_scan"

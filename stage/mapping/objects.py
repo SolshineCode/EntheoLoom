@@ -6,9 +6,11 @@ It belongs to the venue, so it is saved per output in mapping.json next to the s
     "objects": {"<model id>": {"points": [[x, y, z, px, py], ...],   model space (normalised) and output pixels
                                "p": [12 numbers],                    the 3 x 4 matrix by rows: model -> pixels of `size`
                                "lens": {"f", "cx", "cy"} | null, "fit": "free" | "lens" | "pose",
+                               "edges": [[ax, ay, az, bx, by, bz, x1, y1, x2, y2], ...],   only when there are any
                                "loo": {"median", "max"}, "rms": px, "size": [w, h], "when": "2026-12-14 21:30",
                                "stamp": int | null}},                the model's shape then (meshes.points_stamp)
     "lens": {"f", "cx", "cy", "size": [w, h], "when"} | null         this projector's lens, reused for later objects
+    "wraps": {"<model id>": {"<face>": {...}}}                       what each face shows (stage.faces), only when there are any
 
 One pose per model per output, at most MAX_OBJECTS. Both live in the output's `SurfaceSet.extra`, so they share the
 Mapping view's undo: `accept`, `remove` and `lens_clear` are one undo step each.
@@ -26,6 +28,14 @@ The engine command is `objcal` (ObjectCal.command, reached through MappingStore.
     cancel                                 end the session, nothing saved
     remove       model, output?            forget a saved pose (one undo step)
     lens_clear   output?                   forget the saved lens (one undo step)
+    edge_add     a, b, x1?, y1?, x2?, y2?  a line of the model (its two ends, model space) lies along a line on the projector: at
+                                           first where the fit puts it. How far along the line does not count. At most MAX_EDGES
+    edge_move    i, x1, y1, x2, y2         edge_nudge  i, dx, dy, g?         edge_del  i
+    auto                                   find the object in the last wall scan (stage.mapping.objmatch, on the worker): the answer
+                                           comes as ordinary points to look at and correct; nothing is saved until `accept`
+    face         model, faces? [numbers], output?, and what they show (stage.faces.clean_face), or reset true: one undo step (a
+                                           gesture `g` joins several). Without `faces`: every face
+    make         kind, dims?               write a ready-made shape (stage.shapes) into the models folder
 
 A session is runtime state, never saved. It solves by itself SOLVE_QUIET_S after the last edit, and at once for
 `solve` and for an `accept` whose points have no fit yet: always on the store's worker when it has one (a solve with
@@ -45,13 +55,18 @@ import queue
 import time
 import zlib
 
+from .. import faces as _faces
 from .. import meshes as _mesh
+from .. import shapes as _shapes
 from . import pose as _pose
 from . import surfaces as S
 from . import warp as _warp
 
 OPS = ("begin", "point_add", "point_move", "point_nudge", "point_select", "point_del", "solve", "accept", "cancel",
-       "remove", "lens_clear")
+       "remove", "lens_clear", "edge_add", "edge_move", "edge_nudge", "edge_del", "auto", "face", "make")
+MAX_EDGES = _pose.MAX_EDGES
+MAX_WRAPS = 32                # models with faces of their own, an output
+LINES_MAX = 80                # of the model's lines, drawn while calibrating
 MAX_POINTS = _pose.MAX_POINTS
 MAX_OBJECTS = 8
 MODEL_REACH = 4.0             # a model point's coordinates are kept within this (the model itself has radius 1)
@@ -69,6 +84,14 @@ def _model(v):
     return v
 
 
+def _gesture(c, out):
+    g = c.get("g")
+    if g is not None:
+        if isinstance(g, bool) or not isinstance(g, (int, str)) or len(str(g)) > 24:
+            raise ValueError("'g' must be a short gesture id")
+        out["g"] = g
+
+
 def validate_cmd(c):
     """Normalized copy of one {"cmd": "objcal", "op": ...} command; ValueError if malformed. Unknown fields are
     dropped; numbers are bounded here and clamped to the output's overscan when applied (as `surf` does)."""
@@ -76,10 +99,42 @@ def validate_cmd(c):
         raise ValueError("'op' must be one of " + ", ".join(OPS))
     op = c["op"]
     out = {"cmd": "objcal", "op": op}
-    if op in ("begin", "remove", "lens_clear") and "output" in c:
+    if op in ("begin", "remove", "lens_clear", "face") and "output" in c:
         out["output"] = S._int(c["output"], 0, S.MAX_OUTPUTS - 1, "output")
-    if op in ("begin", "remove"):
+    if op in ("begin", "remove", "face"):
         out["model"] = _model(c.get("model"))
+    if op == "make":
+        out["kind"], out["dims"] = c.get("kind"), _shapes.clean(c.get("kind"), c.get("dims"))
+    elif op == "face":
+        if c.get("faces") is not None:
+            v = c["faces"]
+            if not isinstance(v, (list, tuple)) or not 1 <= len(v) <= _faces.MAX_FACES:
+                raise ValueError("'faces' must be a list of face numbers")
+            out["faces"] = sorted({S._int(k, 0, _faces.MAX_FACES - 1, "faces") for k in v})
+        out["reset"] = S._flag(c.get("reset", False), "reset")
+        out["show"] = _faces.clean_face({k: c.get(k) for k in _faces.DEFAULT})
+        if not out["show"] and not out["reset"]:
+            raise ValueError("'face' needs something to change: " + ", ".join(_faces.DEFAULT))
+        _gesture(c, out)
+    elif op in ("edge_add", "edge_move", "edge_nudge", "edge_del"):
+        if op == "edge_add":
+            for k in ("a", "b"):
+                p = c.get(k)
+                if not isinstance(p, (list, tuple)) or len(p) != 3:
+                    raise ValueError(f"'{k}' must be [x, y, z], one end of the edge on the model")
+                out[k] = [S._num(v, -MODEL_REACH, MODEL_REACH, k) for v in p]
+            if math.dist(out["a"], out["b"]) < 1.0e-3:
+                raise ValueError("an edge needs two different ends")
+        else:
+            out["i"] = S._int(c.get("i"), 0, MAX_EDGES - 1, "i")
+        at = ("x1", "y1", "x2", "y2")
+        if op == "edge_move" or (op == "edge_add" and any(k in c for k in at)):
+            out.update({k: S._num(c.get(k), -S.BIG, S.BIG, k) for k in at})
+            if math.dist((out["x1"], out["y1"]), (out["x2"], out["y2"])) < 2.0:
+                raise ValueError("an edge must have a length: pull its two ends apart")
+        elif op == "edge_nudge":
+            out["dx"], out["dy"] = S._num(c.get("dx"), -S.BIG, S.BIG, "dx"), S._num(c.get("dy"), -S.BIG, S.BIG, "dy")
+            _gesture(c, out)
     elif op == "point_add":
         if ("p" in c) == ("vertex" in c):
             raise ValueError("'point_add' needs p [x, y, z] or vertex, one of them")
@@ -100,11 +155,7 @@ def validate_cmd(c):
             out["x"], out["y"] = S._num(c.get("x"), -S.BIG, S.BIG, "x"), S._num(c.get("y"), -S.BIG, S.BIG, "y")
         elif op == "point_nudge":
             out["dx"], out["dy"] = S._num(c.get("dx"), -S.BIG, S.BIG, "dx"), S._num(c.get("dy"), -S.BIG, S.BIG, "dy")
-            g = c.get("g")
-            if g is not None:
-                if isinstance(g, bool) or not isinstance(g, (int, str)) or len(str(g)) > 24:
-                    raise ValueError("'g' must be a short gesture id")
-                out["g"] = g
+            _gesture(c, out)
     elif op == "solve":
         out["mode"] = S._choice(c.get("mode", "auto"), _pose.MODES, "mode")
     elif op == "accept":
@@ -161,11 +212,18 @@ def clean_object(raw):
     if raw.get("fit") not in FITS:
         raise ValueError("bad fit")
     loo = raw.get("loo") if isinstance(raw.get("loo"), dict) else {}
+    more = {}
+    if raw.get("edges"):
+        e = raw["edges"]
+        if (not isinstance(e, list) or len(e) > MAX_EDGES
+                or any(not isinstance(q, (list, tuple)) or len(q) != 10 or not all(_finite(v) for v in q) for q in e)):
+            raise ValueError("bad edges")
+        more["edges"] = [[float(v) for v in q] for q in e]
     return dict(points=points, p=[float(v) for v in p],
                 lens=None if raw.get("lens") is None else clean_lens(raw["lens"], sized=False), fit=raw["fit"],
                 loo={k: (float(loo[k]) if _finite(loo.get(k)) else None) for k in ("median", "max")},
                 rms=float(raw["rms"]) if _finite(raw.get("rms")) else None, size=_size(raw.get("size")),
-                when=_when(raw.get("when")), stamp=_stamp(raw.get("stamp")))
+                when=_when(raw.get("when")), stamp=_stamp(raw.get("stamp")), **more)
 
 
 def clean_extra(raw):
@@ -193,7 +251,18 @@ def clean_extra(raw):
             lens = clean_lens(src)
         except (ValueError, TypeError, KeyError):
             notes.append("the saved lens was not readable and was dropped")
-    return dict(objects=objects, lens=lens), notes
+    out, wraps = dict(objects=objects, lens=lens), {}
+    src = raw.get("wraps") if isinstance(raw, dict) else None
+    for name, item in (src.items() if isinstance(src, dict) else ()):
+        try:
+            if _mesh.model_name(name) is None or len(wraps) >= MAX_WRAPS:
+                raise ValueError("not a model id" if len(wraps) < MAX_WRAPS else f"at most {MAX_WRAPS}")
+            wraps[name] = _faces.clean_wrap(item)
+        except ValueError as ex:
+            notes.append(f"the faces of {str(name)[:60]!r} were dropped: {ex}")
+    if wraps:
+        out["wraps"] = wraps
+    return out, notes
 
 
 def lens_for(extra, size):
@@ -242,6 +311,10 @@ class Session:
     def __init__(self, model, output, points=()):
         self.model, self.output = model, output
         self.points = [list(p) for p in points]            # [x, y, z, px, py]
+        self.edges = []                                    # [ax, ay, az, bx, by, bz, x1, y1, x2, y2]
+        self.start = None                                  # a P to correct when the points give none: the saved one, or a match
+        self.look = ""                                     # what the automatic match says
+        self.looking = None                                # the token of the match that is out on the worker
         self.selected = len(self.points) - 1 if self.points else None
         self.mode = "auto"
         self.fit = None                                    # pose.solve's answer for the points as they are, or None
@@ -259,6 +332,11 @@ class ObjectCal:
         self.store = store
         self.wall = wall
         self.points_of = None           # callable(model id) -> {"points": [[x, y, z], ...], "landmarks": n} | None
+        self.mesh_of = None             # callable(model id) -> its triangles' corners (n x 3), from the file: worker only
+        self.scan_of = None             # callable() -> (scan dict, stage.rig.lens.Lens | None), ValueError why not: worker only
+        self.models_dir = None          # where `make` writes
+        self.busy = lambda: ""          # what is performing right now, or "": a match keeps the processor busy
+        self.made = None                # {n, model | None, note}: the last shape that was asked for
         self.session = None
         self._running = None            # the token of the solve that is out on the worker, or None
         self._done = queue.SimpleQueue()    # (token, session, gen, fit | None, note): put by the job, taken in tick
@@ -280,6 +358,10 @@ class ObjectCal:
             del extra["objects"][v["model"]]
             o.set.edit_extra(extra)
             return st._edited()
+        if op == "make":
+            return self._make(v)
+        if op == "face":
+            return self._face(v)
         if op == "lens_clear":
             o = st.output(v.get("output"))
             if not o.set.extra.get("lens"):
@@ -300,6 +382,10 @@ class ObjectCal:
         o = self._output(s)
         if o is None:
             raise ValueError("the output this calibration was for is gone: begin again")
+        if op == "auto":
+            return self._look(s, o)
+        if op.startswith("edge_"):
+            return self._edge(s, o, op, v)
         if op == "solve":
             s.mode = v["mode"]
             s.gen += 1                                      # a new question, whatever the points
@@ -353,9 +439,246 @@ class ObjectCal:
         old = saved.get(v["model"])
         pts = old["points"] if old and old["size"] == list(o.size) else ()
         self.session = Session(v["model"], idx, pts)
+        if old and old["size"] == list(o.size):
+            self.session.edges, self.session.start = [list(e) for e in old.get("edges", ())], list(old["p"])
         self._running = None            # a solve still out belongs to the old session: its answer is dropped, and
         self._touch()                   # one that never comes back must not keep this session from solving
         return True
+
+    # ---- edges
+    def _edge(self, s, o, op, v):
+        if op == "edge_add":
+            if len(s.edges) >= MAX_EDGES:
+                raise ValueError(f"at most {MAX_EDGES} edges")
+            if "x1" in v:
+                at = [v["x1"], v["y1"], v["x2"], v["y2"]]
+            else:
+                q = self._place(s, [v["a"], v["b"]])
+                if q is None:
+                    raise ValueError("where this edge lies is not known yet: place points first, or say x1, y1, x2, y2")
+                at = [c for p in q for c in p]
+            s.edges.append([*v["a"], *v["b"], *at])
+            return self._touch()
+        if v["i"] >= len(s.edges):
+            raise ValueError(f"no edge {v['i'] + 1}")
+        if op == "edge_del":
+            del s.edges[v["i"]]
+            return self._touch()
+        e = s.edges[v["i"]]
+        new = ([v["x1"], v["y1"], v["x2"], v["y2"]] if op == "edge_move"
+               else [e[6] + v["dx"], e[7] + v["dy"], e[8] + v["dx"], e[9] + v["dy"]])
+        if any(abs(c) > S.BIG for c in new):
+            raise ValueError("an edge cannot lie that far out")
+        if new == e[6:]:
+            return False
+        e[6:] = new
+        return self._touch()
+
+    def _place(self, s, pts):
+        """Projector pixels of model points with the fit, or the pose the session began with; None without either, or behind."""
+        p = s.fit["p"] if s.fit is not None else s.start
+        if p is None:
+            return None
+        try:
+            if (_pose.depths(p, pts) <= 0).any():
+                return None
+            q = _pose.project(p, pts)
+        except Exception:
+            return None
+        return q.tolist() if abs(q).max() < S.BIG and (q == q).all() else None
+
+    def _lines(self, s):
+        """The model's lines where the fit puts them: [[number, x1, y1, x2, y2, seen from the projector 0 | 1]]."""
+        src = (self.points_of(s.model) if self.points_of is not None else None) or {}
+        lines, sides = src.get("edges") or [], src.get("edge_sides") or []
+        p = s.fit["p"] if s.fit is not None else s.start
+        if p is None or not lines:
+            return []
+        import numpy as np
+        ends = np.array(lines[:400], float).reshape(-1, 3)
+        try:
+            m = np.array(p, float).reshape(3, 4)
+            eye = -np.linalg.solve(m[:, :3], m[:, 3])
+            if (_pose.depths(p, ends) <= 0).any():
+                return []
+            q = _pose.project(p, ends).reshape(-1, 4)
+        except Exception:
+            return []
+        if not np.isfinite(q).all() or np.abs(q).max() >= S.BIG:
+            return []
+        out = []
+        for k, row in enumerate(np.round(q, 1).tolist()):
+            n = np.array(sides[k]) if k < len(sides) else np.zeros((0, 3))
+            out.append([k, *row, int(not len(n) or bool((n @ (eye - ends[2 * k]) > 0).any()))])
+        out.sort(key=lambda r: (-r[5], r[0]))
+        return out[:LINES_MAX]
+
+    # ---- finding the object in a scan
+    def _look(self, s, o):
+        if self.scan_of is None or self.mesh_of is None:
+            raise ValueError("there is no wall scan here")
+        if s.looking is not None:
+            raise ValueError("it is still looking")
+        why = self.busy()
+        if why:
+            raise ValueError(f"not now: {why}. Looking takes the processor for up to a minute")
+        token = s.looking = object()
+        s.look = "Looking for it in the scan. This takes up to a minute."
+        model, size, lens = s.model, tuple(o.size), lens_for(o.set.extra, o.size)
+        src = (self.points_of(model) if self.points_of is not None else None) or {}
+        marks = [list(p[:3]) for p in (src.get("points") or [])[:max(int(src.get("landmarks") or 0), 0)][:64]]
+
+        def job():
+            got, words = None, "the object could not be looked for"
+            try:
+                got, words = self._find(model, size, lens, marks)
+            except ValueError as ex:
+                words = str(ex)
+            except Exception as ex:                          # OpenCV missing, a file that vanished: said, never a crash
+                words = f"the object could not be looked for ({type(ex).__name__}: {ex})"
+            finally:
+                self._done.put(("look", token, s, got, words))
+        self.store._bump()
+        if self.store._post is None:
+            job()
+            self._drain()
+        else:
+            self.store._post(job)
+        return True
+
+    def _find(self, model, size, lens, marks):
+        """Worker: (dict(p, points), words)."""
+        import numpy as np
+
+        from . import objmatch
+        scan, bend = self.scan_of()
+        if tuple(scan["size"]) != size:
+            if abs(scan["size"][0] / scan["size"][1] / (size[0] / size[1]) - 1.0) > ASPECT_TOL:
+                raise ValueError("the scan was made with another picture shape: scan again")
+            k = size[0] / scan["size"][0]
+            scan = dict(scan, px=scan["px"] * k, py=scan["py"] * k, size=size)
+        pos = np.asarray(self.mesh_of(model), float).reshape(-1, 3)
+        m = objmatch.match(scan, pos, lens, bend)
+        p = np.array(m["p"]).reshape(3, 4)
+        ends = np.array(marks if len(marks) >= 6 else pos[:: max(1, len(pos) // 200)])
+        q = _pose.project(p, ends)
+        eye = -np.linalg.solve(p[:, :3], p[:, 3])
+        near = np.linalg.norm(ends - eye, axis=1)
+        inside = (q[:, 0] > 0) & (q[:, 0] < size[0]) & (q[:, 1] > 0) & (q[:, 1] < size[1])
+        kept = []
+        for k in np.argsort(near):                           # spread out, nearest first: the ones the projector can see
+            if inside[k] and len(kept) < 10 and all(np.linalg.norm(q[k] - q[j]) > 6.0 for j in kept):
+                kept.append(int(k))
+        words = "Found it, to within a few pixels. Check it on the real object, and drag the edges that are off."
+        if m["other"] is not None:
+            words += " Another way of standing fits nearly as well, so look closely."
+        if m["doubt"]:
+            words += " It does not fit well, though: are the measurements right?"
+        return dict(p=m["p"], points=[[*np.round(ends[k], 5).tolist(), *np.round(q[k], 2).tolist()] for k in kept]), words
+
+    def _looked(self, token, s, got, words):
+        if s is not self.session or s.looking is not token:
+            return
+        s.looking, s.look = None, words[:2 * NOTE_MAX]
+        if got is not None:
+            s.points, s.edges, s.start = [list(p) for p in got["points"]], [], list(got["p"])
+            s.selected = 0 if s.points else None
+            self._touch()
+        else:
+            self.store._bump()
+
+    # ---- faces and ready-made shapes
+    def _face(self, v):
+        o = self.store.output(v.get("output"))
+        extra = self._extra(o)
+        wraps = extra.setdefault("wraps", {})
+        wrap = wraps.setdefault(v["model"], {})
+        if len(wraps) > MAX_WRAPS:
+            raise ValueError(f"at most {MAX_WRAPS} models have faces of their own")
+        which = v.get("faces")
+        if which is None and v["reset"]:
+            which = [int(k) for k in wrap]
+        elif which is None:
+            src = (self.points_of(v["model"]) if self.points_of is not None else None) or {}
+            which = range(min(len(src.get("faces") or ()), _faces.MAX_FACES))
+            if not len(which):
+                raise ValueError("this model's faces are not read yet: try again in a moment")
+        for k in map(str, which):
+            f = {} if v["reset"] else {**wrap.get(k, {}), **v["show"]}
+            wrap.pop(k, None)
+            f = {a: b for a, b in f.items() if b != _faces.DEFAULT[a]}
+            if f:
+                wrap[k] = f
+        if not wrap:
+            del wraps[v["model"]]
+        if not wraps:
+            del extra["wraps"]
+        if extra == {**dict(objects={}, lens=None), **o.set.extra}:
+            return False
+        o.set.edit_extra(extra, ("face", v["model"], v["g"]) if "g" in v else None)
+        return self.store._edited()
+
+    def wrap_for(self, model, output=None):
+        """{face number: what it shows} for a draw of `model` on the output the window shows."""
+        try:
+            return self.store.output(output).set.extra.get("wraps", {}).get(model, {})
+        except ValueError:
+            return {}
+
+    def _make(self, v):
+        if self.models_dir is None:
+            raise ValueError("this Stage has no models folder")
+        n = (self.made or {}).get("n", 0) + 1
+        name = _shapes.name_of(v["kind"], v["dims"])
+        folder, kind, dims = self.models_dir, v["kind"], v["dims"]
+        if _mesh.model_name(_mesh.PREFIX + name) is None:
+            raise ValueError("these measurements make too long a name: round them")
+        self.made = dict(n=n, model=None, note="Making it...")
+
+        def job():
+            import os
+            from pathlib import Path
+            note, model = "", None
+            try:
+                at = Path(folder)
+                at.mkdir(parents=True, exist_ok=True)
+                part = at / f".{name}.{os.getpid()}.part"
+                part.write_bytes(_shapes.glb(kind, dims))
+                os.replace(part, at / (name + _mesh.EXT))
+                model = _mesh.PREFIX + name
+            except Exception as ex:
+                note = f"the shape could not be saved ({type(ex).__name__})"
+            self._done.put(("made", n, model, note))
+        self.store._bump()
+        if self.store._post is None:
+            job()
+            self._drain()
+        else:
+            self.store._post(job)
+        return True
+
+    def _was_made(self, n, model, note):
+        if self.made is not None and self.made["n"] == n:
+            self.made = dict(n=n, model=model, note=note)
+            self.store._bump()
+
+    def _drain(self):
+        """Take every answer the worker has put down: solves, matches, new shapes."""
+        while True:
+            try:
+                item = self._done.get_nowait()
+            except queue.Empty:
+                return
+            if item[0] == "look":
+                self._looked(*item[1:])
+            elif item[0] == "made":
+                self._was_made(*item[1:])
+            else:
+                token, sess, gen, fit, note = item
+                if token is self._running:
+                    self._running = None
+                if sess is self.session and gen == sess.gen:       # else: the points moved on, or it is another session
+                    self._apply(sess, gen, fit, note)
 
     @staticmethod
     def _extra(o):
@@ -413,12 +736,12 @@ class ObjectCal:
 
     # ---- solving
     def _inputs(self, s, o):
-        return [list(p) for p in s.points], tuple(o.size), lens_for(o.set.extra, o.size), s.mode
+        return [list(p) for p in s.points], tuple(o.size), lens_for(o.set.extra, o.size), s.mode, [list(e) for e in s.edges], s.start
 
     @staticmethod
-    def _run(points, size, lens, mode):
+    def _run(points, size, lens, mode, edges=(), start=None):
         try:
-            return _pose.solve(points, size, lens=lens, mode=mode), ""
+            return _pose.solve_edges(points, list(edges), size, lens=lens, mode=mode, start=start), ""
         except ValueError as ex:
             return None, str(ex)[:NOTE_MAX]
         except Exception as ex:                             # numpy giving up on strange points: no fit, never a crash
@@ -450,15 +773,7 @@ class ObjectCal:
 
     def tick(self, now):
         """Render thread, every frame: take the finished solves, start one when the edits have been quiet."""
-        while True:
-            try:
-                token, sess, gen, fit, note = self._done.get_nowait()
-            except queue.Empty:
-                break
-            if token is self._running:
-                self._running = None
-            if sess is self.session and gen == sess.gen:       # else: the points moved on, or it is another session
-                self._apply(sess, gen, fit, note)
+        self._drain()
         s = self.session
         if s is None or s.due is None or now < s.due or self._running is not None or s.solved == s.gen:
             return
@@ -497,7 +812,7 @@ class ObjectCal:
         extra["objects"][s.model] = dict(
             points=[list(p) for p in s.points], p=list(fit["p"]), lens=fit["lens"], fit=fit["fit"],
             loo=dict(median=fit["loo"]["median"], max=fit["loo"]["max"]), rms=fit["rms"], size=list(o.size), when=when,
-            stamp=self._stamp_of(s.model))
+            stamp=self._stamp_of(s.model), **(dict(edges=[list(e) for e in s.edges]) if s.edges else {}))
         if v["keep_lens"] and fit["fit"] == "lens" and fit.get("lens_sure"):
             extra["lens"] = dict(fit["lens"], size=list(o.size), when=when)
         o.set.edit_extra(extra)
@@ -538,8 +853,9 @@ class ObjectCal:
                               if math.isfinite(x) and math.isfinite(y) and -w < x < 2 * w and -h < y < 2 * h]
                 except Exception:
                     ghosts = []
+        lines = [r[1:5] for r in self._lines(s) if r[5]]
         return dict(output=s.output, size=list(o.size), points=[[p[3], p[4]] for p in s.points], selected=s.selected,
-                    ghosts=ghosts)
+                    ghosts=ghosts, lines=lines, placed=[e[6:10] for e in s.edges])
 
     def _session_dict(self, full):
         s = self.session
@@ -550,14 +866,16 @@ class ObjectCal:
         note = s.note if s.solved == s.gen else ""
         if s.solved != s.gen:                               # not solved yet: say at once what is missing
             need = (4 if lens_for(o.set.extra, o.size) else 6) - len(s.points)
-            if need > 0:
+            if need > 0 and not s.edges:
                 note = f"add {need} more point{'s' if need != 1 else ''}"
         d = dict(model=s.model, output=s.output, selected=s.selected, mode=s.mode,
                  pending=s.solved != s.gen and not note, accepting=s.accepting is not None, fit=fit["fit"] if fit else None,
                  rms=round(fit["rms"], 3) if fit else None,
                  loo=({k: (round(fit["loo"][k], 2) if fit["loo"][k] is not None else None) for k in ("median", "max")}
-                      if fit else None), note=note)
+                      if fit else None), note=note, edges=[[round(v, 1) for v in e[6:]] for e in s.edges], look=s.look,
+                 looking=s.looking is not None)
         if full:
+            d.update(edge_ends=[list(e[:6]) for e in s.edges], edge_off=fit.get("edge_off") if fit else None, lines=self._lines(s))
             d.update(points=[list(p) for p in s.points], warnings=list(fit["warnings"]) if fit else [],
                      lens=fit["lens"] if fit else None, residuals=fit["residuals"] if fit else None,
                      t=fit["t"] if fit else None, fits=fit["fits"] if fit else None)
@@ -587,6 +905,8 @@ class ObjectCal:
             poses.append(dict(model=name, fit=obj["fit"], loo=None if med is None else round(med, 2), when=obj["when"],
                               exact=ok, changed=changed))
         out = dict(session=self._session_dict(False), poses=poses)
+        if self.made is not None:
+            out["made"] = dict(self.made)
         if why:
             out["why"] = why[:NOTE_MAX]
         return out

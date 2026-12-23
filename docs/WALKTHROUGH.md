@@ -747,7 +747,13 @@ top: **Draw earlier** and **Draw later** change the order.
 **Curved surfaces.** For a column, a dome or a bent wall, first drag the four corners onto the real thing. Then, in the
 **Curve** card, set **Surface** to **Curved: a grid**.
 
-![The Curve card and a grid being shaped](img/walkthrough_warp.jpg)
+![The Mapping view: a surface bent into an arch, its grid points, and the Curve card on the right](img/walkthrough_warp.jpg)
+
+*The Curve card, with the starting shape Arch.*
+
+The starting shapes, on a clip and on the test grid:
+
+![One picture flat, as a column, a dome, an arch and a wave, with the test grid of each below](img/curved_shapes.jpg)
 
 1. Choose a **Shape** to start from: Column, Dome, Arch or Wave. **Amount** sets how strong it is, and below zero it bends
    the other way. Skip this if you would rather start flat.
@@ -761,8 +767,56 @@ To move several points together, press **Select several** and tap them, or drag 
 Shift, and Esc lets go of them. **Reset chosen** and **Reset all** put points back on the flat grid. Moving a corner carries
 the whole curve with it. **Smooth** bends evenly through the points, **Straight** keeps straight edges between them.
 
+How many cells do you need? In a simulated room with a round pillar, four corners alone left the picture up to 58 pixels
+off, a grid of 4 x 4 cells at most 2, and 8 x 8 at most half a pixel:
+
+![Simulation: a test grid on a round pillar, with four corners, the Column shape, a 4 x 4 grid and an 8 x 8 grid](img/curved_column_simulation.jpg)
+
 If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
 **Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
+
+**Curve tools**, the card below, go further.
+
+[![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
+
+*[Watch the clip](media/curve_tools.mp4) (24 s, no sound). This is the picture Stage sends out, not a photo of a wall.*
+
+**Drag** says what dragging on the picture changes:
+
+![The Curve tools card with Drag set to Pins, and a surface bent by three pins](img/walkthrough_curve_tools.jpg)
+
+*Three pins on a curved surface. The four corners hold still.*
+
+| Drag | What it is for |
+|---|---|
+| Grid points | As above. **Soft pull** takes the neighbours along, less the further away they are. **+ Column here** or **+ Row here**, then a tap on the picture, puts a line exactly there; **- Column** and **- Row** take the chosen point's line away. **Even spacing** stops the picture from bunching up along a curve. |
+| Handles | Choose one point and drag its green handles to bend the lines that leave it. The opposite handle turns along unless **Split** is on. |
+| Fine points | **Add fine grid** puts a second, finer grid on top for small corrections. They stay when you change the big shape. |
+| Pins | Tap to put a pin, then drag pins. The picture between them bends softly and the corners hold still. Delete removes one. |
+| Outline | Press **Draw**, tap 3 to 24 points, press **Finish**: the picture is cut to that shape and the shape bends with it. |
+| Picture part | **Bend picture part**, then drag the points in the small picture to choose what the surface shows. |
+
+**Keep as B** remembers the curve as it is; **Swap A and B** switches between that and what you did since. **Keep** saves a
+curve under a name for this room, **Use** gives it to the selected surface, and **Copy** and **Paste** carry one across. All of this
+can be undone, except **Forget**, which removes a kept name.
+
+**Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
+blue where detail is lost. Like the calibration aids, it shows on the projector only and is not saved.
+
+![Eight pictures: handles, soft pull, fine grid, pins, free outline, picture part, and the stretch map of a column before and after Even spacing](img/curve_tools.jpg)
+
+*What each tool does to a picture, as Stage sends it out. The last two show the stretch map of a column before and after **Even
+spacing**.*
+
+**Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
+about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
+
+![The Choose step: a photo of a wall with a box and a round plate, each outlined, and a list to use or leave out each one](img/walkthrough_automap.jpg)
+
+*Choosing among the things a scan found. The photo is from a **simulated** room.*
+
+Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
+what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
 
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
@@ -778,10 +832,25 @@ side** has **Span the picture**, which spreads one wide picture over two or thre
 Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
 the main output only. It has no control for picking another output.
 
-**An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
-you tap points on the model and walk a crosshair onto the same points of the object. Six points are the least, ten
-are better. The steps, the numbers to look for and what to do when it goes wrong are in
-[Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
+**An object.** The **Object** card in the MAPPING view puts pictures on the faces of a real thing: a box, a column, stairs.
+
+[![Moving preview: a loop on the faces of a box, stairs, two walls and a column, with light along their edges](media/objects_3d.webp)](media/objects_3d.mp4)
+
+*[Watch the clip](media/objects_3d.mp4) (30 s, no sound). A **simulated** projector, webcam and room.*
+
+1. **Get a model.** Open **Make a shape from measurements** and type what the tape measure says, or choose a `.glb` of your own under
+   **Model**.
+2. **Line it up.** Press **Start**. Tap points on the little model and walk a crosshair onto the same points of the real object. Six
+   points are the least, ten are better. Then **Drag edges** pulls the model's lines onto the real edges. With a webcam, **Find it in
+   the scan** can place the points for you. Press **Accept**.
+3. **Dress it.** **What each face shows** gives each face a picture, a colour or nothing.
+
+![The Mapping view with a model of stairs drawn as lines, crosshairs on its corners, three edges laid in green, and the face settings](img/walkthrough_object.jpg)
+
+*Lining up stairs. Blue lines are the model, green ones were laid by hand.*
+
+The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
+yet tried on a real projector.
 
 ### Send the picture to another program (Spout)
 
@@ -1119,6 +1188,8 @@ next free cell of that layer, so you can type tonight's names beforehand and lau
 column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
 change under it. Ctrl+Z takes back the whole step.
 
+![Eight examples: a name, a title card, a ticker, outlined, hollow and glowing letters, several lines, and accents, Greek, Cyrillic and Japanese](img/text_styles.jpg)
+
 **As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
 box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
 quick way does this for you); on an **Add** layer black is invisible.
@@ -1157,6 +1228,8 @@ sees the text there while it is on, as your audience does.
 3. The filters are now in the **Add effect** list under **ISF shaders** and in the **Effects** tab. They work like the
    built-in effects: on a clip, a layer or the output, with **Mix** and **Applies to**. The others are at the end of the
    generators.
+
+![The twenty shaders of the starter set: fifteen effects on a loop, five generators](img/isf_starter_set.jpg)
 
 Every input is a slider or a switch with a **Sound** button. **Clock speed** is Stage's own: how fast the shader's time
 runs, 0 to freeze it. A button in the shader (an "event") fires each time its switch goes on, so a kick trigger works.
@@ -1369,6 +1442,8 @@ It is off until you switch it on. It has not been tried on real lights yet (see 
 your own before a show.
 
 Open **Setup** and find the **Lights** card.
+
+![The Lights card: six lamps, an LED strip and an LED panel previewed in the picture's colours](img/walkthrough_lights.jpg)
 
 1. **Try it with nothing connected.** Choose a fixture type, how many, and press **Add**. The lamps below show what each
    light would do, live, with its channel values. Nothing is sent.

@@ -6,6 +6,7 @@
 import { h, btn, clamp } from './ui.js';
 import { cmd, getJson, getBlob, HttpError, TOKEN } from './api.js';
 import { M, out, gestureFor, round } from './mapping_state.js';
+import { shapeBlock, faceBlock, matchBlock, paintShape, edgeKey, edgeOverlay } from './mapping_shape.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const CLOUD_W = 320, CLOUD_H = 230;
@@ -35,7 +36,7 @@ const O = {
 };
 let armedBtn = null, armedTimer = null, listSig = '', savedSig = '';
 
-const send = (op, fields) => cmd(Object.assign({ cmd: 'objcal', op }, fields || {}));
+export const send = (op, fields) => cmd(Object.assign({ cmd: 'objcal', op }, fields || {}));
 
 // ---------------------------------------------------------------- what the engine says
 // The session in full (every point's model coordinates, the per-point errors) comes with GET /api/mapping; the live
@@ -62,6 +63,14 @@ const poses = () => (M.live && M.live.objects && Array.isArray(M.live.objects.po
 const onThisOutput = (s) => !!s && !!M.data && (s.output === undefined || s.output === M.data.active);
 
 // ---------------------------------------------------------------- the model's points
+// For mapping_shape.js: a model's points (with its faces and lines) once they are read, the model chosen in the card, and the list again.
+export const pointsOf = (model) => (O.ptsFor === model ? O.pts : null);
+export const chosenModel = () => (el.model ? el.model.value : '');
+export async function reloadModels(choose) {
+  O.asked = false;
+  await loadModels();
+  if (choose && O.models.some((m) => m.id === choose)) { el.model.value = choose; paintObject(); }
+}
 async function loadModels() {
   if (O.asked) return;
   O.asked = true;
@@ -76,7 +85,7 @@ async function loadPoints(model) {
   O.ptsWait = true; O.ptsNote = 'Reading the model...';
   try {
     const r = await getJson('/api/model_points?model=' + encodeURIComponent(model), 8000);
-    O.pts = { points: r.points || [], normals: r.normals || [], landmarks: r.landmarks || 0 };
+    O.pts = { points: r.points || [], normals: r.normals || [], landmarks: r.landmarks || 0, faces: r.faces || [], edges: r.edges || [], radius_mm: r.radius_mm };
     O.ptsNote = '';
   } catch (err) {
     O.pts = null;
@@ -239,6 +248,8 @@ export function objectCard() {
   el.scanRow = h('div', { class: 'obj-scan' }, h('div', { class: 'row-inline' }, el.useScan), el.photo, el.scanNote);
   el.running = h('div', { class: 'mbody obj-running' }, el.cloud, el.cloudNote, el.scanRow, el.points, el.read, el.warn,
     h('div', { class: 'row-inline' }, el.accept, el.cancel, h('label', { class: 'fld obj-mode' }, h('span', { class: 'clabel', text: 'Fit' }), el.mode)));
+  el.running.append(matchBlock());
+  el.model.addEventListener('change', () => paintObject());
   el.saved = h('div', { class: 'obj-saved', role: 'list', 'aria-label': 'Calibrated objects' });
   el.why = h('p', { class: 'obj-warn', role: 'note', hidden: true, text: '' });
   el.forget = armed(btn('Forget this object', null, '', { title: 'Forget the saved calibration of the model chosen above. Tap twice. Undo mapping brings it back.' }),
@@ -256,11 +267,13 @@ export function objectCard() {
     else choose(i);
   });
   return h('section', { class: 'mcard obj-card', 'aria-label': 'Object' }, h('h3', { class: 'mcard-h', text: 'Object' }),
-    el.none, el.pickRow, el.running, el.saved, el.why, h('div', { class: 'row-inline' }, el.forget, el.forgetLens), el.lens, el.hints);
+    el.none, el.pickRow, el.running, el.saved, el.why, faceBlock(), shapeBlock(), h('div', { class: 'row-inline' }, el.forget, el.forgetLens), el.lens, el.hints);
 }
 
 // "box_300x200x150": the real half diagonal in millimetres, so errors can be said in millimetres too.
 function realRadiusMm(model) {
+  const p = pointsOf(model);
+  if (p && p.radius_mm > 0) return p.radius_mm;
   const m = /^model:box_(\d+(?:p\d+)?)x(\d+(?:p\d+)?)x(\d+(?:p\d+)?)$/.exec(model || '');
   if (!m) return null;
   const v = m.slice(1).map((t) => Number(t.replace('p', '.')));
@@ -337,7 +350,9 @@ export function paintObject() {
   } else {
     if (listSig) { listSig = ''; el.points.replaceChildren(); }
     O.scanAsked = false; O.waiting = null;               // the next calibration asks for the scan again
+    if (M.shown && el.model.value) loadPoints(el.model.value);      // its faces
   }
+  paintShape();
   const ssig = JSON.stringify(saved);
   if (ssig !== savedSig) {
     savedSig = ssig;
@@ -362,6 +377,7 @@ export function objectOverlay(kids, k) {
   const s = session();
   if (!s || !onThisOutput(s)) return;
   const sv = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, String(v)); return e; };
+  edgeOverlay(kids, sv);
   s.points.forEach((p, i) => {
     const on = i === s.selected, x = p[3], y = p[4], r = (on ? 16 : 10) * k, gap = 4 * k;
     const g = sv('g', { class: 'obj-cross' + (on ? ' on' : ''), 'data-i': i, 'pointer-events': 'none' });
@@ -390,9 +406,12 @@ export function objectTap(x, y) {
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 export function objectKey(e) {
   const s = session();
-  if (!s || !s.points.length) return false;
+  if (!s) return false;
   const t = e.target;
   if (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type !== 'checkbox'))) return false;
+  const ek = edgeKey(e, ARROWS[e.key]);
+  if (ek !== undefined) return ek;
+  if (!s.points.length) return false;
   const n = s.points.length, i = clamp(s.selected === null || s.selected === undefined ? 0 : s.selected, 0, n - 1);
   if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
     choose((i + (e.shiftKey ? n - 1 : 1)) % n);

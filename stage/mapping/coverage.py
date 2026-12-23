@@ -19,6 +19,7 @@ import numpy as np
 
 from . import surfaces as S
 from . import warp as _warp
+from . import warp_layers as _more
 
 GRID = (32, 18)
 SAMPLES = (192, 120)
@@ -56,9 +57,15 @@ def _curved(w, sset, s, grid):
         M = np.array(sset.source_matrix(s), float) @ np.array(_warp.to_px_matrix(s), float)
     except ValueError:
         return
-    m = ((st[:-1, :-1] + st[1:, 1:]) / 2.0).reshape(-1, 2)[ok]
-    uvw = np.concatenate([m, np.ones((len(m), 1))], axis=1) @ M.T
-    uv = uvw[:, :2] / uvw[:, 2:]
+    m = ((st[:-1, :-1] + st[1:, 1:]) / 2.0).reshape(-1, 2)
+    if s["warp"].get("cut"):
+        ok &= _inside(m[:, 0], m[:, 1], s["warp"]["cut"])
+    m = m[ok]
+    if s["warp"].get("input"):
+        uv = np.clip(_more.input_points(s["warp"], m), 0.0, 1.0 - 1e-9)
+    else:
+        uvw = np.concatenate([m, np.ones((len(m), 1))], axis=1) @ M.T
+        uv = uvw[:, :2] / uvw[:, 2:]
     show = ((uv >= 0.0) & (uv < 1.0)).all(axis=1)
     col = np.clip((uv[show, 0] * grid[0]).astype(int), 0, grid[0] - 1)
     row = np.clip(((1.0 - uv[show, 1]) * grid[1]).astype(int), 0, grid[1] - 1)
@@ -120,4 +127,4 @@ def weights_key(sset):
 
 def _warp_key(s):
     w = s.get("warp")
-    return (w["cols"], w["rows"], w["curve"], w["pts"]) if w and w["on"] else None
+    return _warp.look_key(w) if w and w["on"] else None

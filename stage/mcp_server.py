@@ -430,7 +430,10 @@ class Hub:
                              "An agent may do it only on a stage started with the mapping grant (!mapping or --allow-mapping).")
         try:
             from .mapping.objects import validate_cmd
-            return validate_cmd(raw)
+            c = validate_cmd(raw)
+            if c["op"] in ("make", "face", "auto"):          # files, what the faces show, a minute of the processor: the operator's
+                raise StageError(f"objcal: '{c['op']}' belongs to the operator (the Mapping view's Object card)")
+            return c
         except ImportError:
             raise StageError("objcal: this MCP server runs without numpy, which checking a calibration command needs", category="other") from None
         except ValueError as ex:

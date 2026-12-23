@@ -1086,8 +1086,26 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping),
+        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+                "/api/automap/photo.jpg": ("GET", self.r_automap_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
+
+    # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
+    def r_automap(self, h, q, body):
+        fn = getattr(self.engine, "automap_api", None)
+        if fn is None:
+            raise _Reply(404, "automatic mapping is not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == str(rev):
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
+    def r_automap_photo(self, h, q, body):
+        box = getattr(self.engine, "automap", None)
+        data = box.photo() if box is not None else None
+        if not data:
+            raise _Reply(404, "no scan yet")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):

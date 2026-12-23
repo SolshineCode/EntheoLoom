@@ -6,6 +6,8 @@ import { sender, newGesture } from './api.js';
 import { M, out, surfaces, selected, selId, select, surf, limits, rgb, round } from './mapping_state.js';
 import { objectCard, paintObject } from './mapping_object.js';
 import { curved, warpCard, paintWarp } from './mapping_warp.js';
+import { layersCard, paintLayers } from './mapping_layers.js';
+import { autoCard, autoLive } from './mapping_auto.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
 const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned' };
@@ -233,8 +235,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), warpCard(), aidsCard(), objectCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintWarp(); paintAids(); paintObject(); paintBlend();
+  paintList(); paintSelected(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
 }

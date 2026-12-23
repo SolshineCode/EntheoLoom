@@ -28,7 +28,7 @@ CAL = (1280, 800)                                   # the size the pose was cali
 DIRECTION = np.array([0.62, 0.48, 0.66]) / np.linalg.norm([0.62, 0.48, 0.66])
 SPOTS = [(0.0, 0.0, 0.0), (0.8, 0.7, 0.6), (-0.8, 0.7, -0.6), (0.8, -0.7, -0.6), (-0.8, -0.7, 0.6),
          (-0.75, 0.2, 0.7), (0.7, -0.1, -0.8), (0.1, 0.8, -0.3), (-0.2, -0.8, 0.2)]
-PLAIN = dict(fill=1.0, edges=0.0, rim=0.0, speed=0.0, tilt=0.0, wobble=0.0)
+PLAIN = dict(fill=1.0, edges=0.0, rim=0.0, speed=0.0, tilt=0.0, wobble=0.0, inset=0.0)      # drawn right up to the outline: these test the camera
 
 
 def dots_glb(side=0.11):

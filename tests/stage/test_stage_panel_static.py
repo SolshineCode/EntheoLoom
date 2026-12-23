@@ -113,6 +113,7 @@ def contract_commands():
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
              "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
+             "automap",                           # "Automatic mapping from a webcam scan"
              "lights",                            # "Lights"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"

@@ -25,6 +25,19 @@ def test_every_download_is_pinned_over_https():
     assert len(re.findall(r"^[\w-]+==[\w.]+ \\$", LOCK, re.M)) == len(re.findall(r"--hash=sha256:[0-9a-f]{64}$", LOCK, re.M)) >= 15
 
 
+def test_the_source_archive_matches_the_ffmpeg_that_is_shipped(tmp_path, monkeypatch):
+    import sources
+    rows = json.loads((WIN / "sources.json").read_text(encoding="utf-8"))
+    assert all(r["url"].startswith("https://") and re.fullmatch(r"[0-9a-f]{64}", r["sha256"]) for r in rows)
+    names = {(r["folder"], r["file"]) for r in rows}
+    shipped = json.loads((WIN / "pins.json").read_text(encoding="utf-8"))["ffmpeg"]["version"]
+    assert ("ffmpeg-gyan", f"ffmpeg-{shipped}.tar.xz") in names and "av==18.1.1 " in LOCK      # a new av needs new sources
+    assert all(any(f == folder and n.startswith(lib) for f, n in names) for folder in ("ffmpeg-gyan", "ffmpeg-pyav") for lib in ("ffmpeg", "x264", "x265"))
+    monkeypatch.setattr(sources.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"other"))
+    with pytest.raises(SystemExit, match="SHA-256"):
+        sources.main(["--out", str(tmp_path)])
+
+
 def test_the_lock_covers_what_doctor_calls_required():
     from entheoloom import cli
     for _mod, dist in cli.REQUIRED:

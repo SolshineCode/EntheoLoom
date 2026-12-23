@@ -35,6 +35,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
    "warp": {...}}                       only on a surface that was given a grid (curved surfaces): stage.mapping.warp
+   "auto": {...}                        only on a surface a scan made: stage.mapping.measured
 
   source "span": every surface in span mode is a window onto ONE picture laid over the bounding box of all of them,
   so the image runs continuously from face to face as if they were one canvas.
@@ -42,6 +43,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
 import copy
 import math
 
+from . import measured as _measured
 from . import warp as _warp
 
 VERSION = 1
@@ -410,8 +412,9 @@ _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
             "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
-STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend")
-OPS = EDIT_OPS + STORE_OPS
+STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
+NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
+OPS = EDIT_OPS + STORE_OPS + NAMED_OPS
 BIG = 1e5
 # calibration aids and edge blending (their behaviour lives in stage.mapping.outputs / output_pass)
 PATTERNS = ("none", "black", "white")
@@ -435,7 +438,7 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
     wide = (BIG / (1 + OVERSCAN), BIG / (1 + OVERSCAN))     # _pt clamps to +-1.5x this: just "finite and sane"
     if op in ("undo", "redo"):
         return out
-    if op == "grid":
+    if op in ("grid", "heat"):
         out["on"] = _flag(c.get("on"), "on")
         return out
     if op == "outline":
@@ -472,6 +475,10 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             raise ValueError("'surfaces' must be a list")
         out["surfaces"] = [clean_surface(s, wide, strict=True) for s in c["surfaces"]]
         return out
+    if op in ("warp_save", "warp_load", "warp_forget"):
+        out["name"] = _name(c.get("name"))
+        if op == "warp_forget":
+            return out
     out["id"] = _int(c.get("id"), 0, _ID, "id")
     if op == "rename":
         out["name"] = _name(c.get("name"))
@@ -582,6 +589,18 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             if strict:
                 raise
             s.pop("warp", None)
+    if raw.get("warp_b") is not None:                      # the other side of an A/B comparison
+        try:
+            s["warp_b"] = _warp.clean(raw["warp_b"])
+        except ValueError:
+            if strict:
+                raise
+    if raw.get("auto") is not None:                        # what a scan found; without it the surface counts as made by hand
+        try:
+            s["auto"] = _measured.clean(raw["auto"], output)
+        except (ValueError, TypeError, KeyError):
+            if strict:
+                raise ValueError("'auto' must hold what a scan found") from None
     return s
 
 
@@ -692,8 +711,12 @@ class SurfaceSet:
         for s in reversed(self.enabled()):
             if _warp.active(s):
                 st = _warp.pick(s, x, y)
-                if st is None or (s["shape"] == "poly" and not point_in_poly((x, y), s["mask"])):
+                cut = s["warp"].get("cut")
+                if st is None or (s["shape"] == "poly" and not point_in_poly((x, y), s["mask"])) or (cut and not point_in_poly(st, cut)):
                     continue
+                if s["warp"].get("input"):
+                    from .warp_layers import input_points
+                    return s, tuple(float(v) for v in input_points(s["warp"], [st])[0])
                 return s, apply_h(self.source_matrix(s), apply_h(_warp.to_px_matrix(s), st))
             poly = self.polygon(s)
             if len(poly) >= 3 and point_in_poly((x, y), poly):
@@ -726,11 +749,12 @@ class SurfaceSet:
         if len(snap) > 2:
             self.extra = snap[2]
 
-    def edit_extra(self, extra):
-        """Replace `extra` as ONE undo step of this output (undo and redo then carry it with the surfaces)."""
-        self._push(None)
+    def edit_extra(self, extra, gesture=None):
+        """Replace `extra` as ONE undo step of this output (undo and redo then carry it with the surfaces). Edits that share a
+        `gesture` are one step together."""
+        self._push(gesture)
         self.extra = extra
-        self._gesture = None
+        self._gesture = gesture
         self._changed()
 
     def _push(self, gesture):
@@ -848,6 +872,7 @@ class SurfaceSet:
             d["id"] = max(x["id"] for x in self.surfaces) + 1
             d["name"] = (s["name"] + " copy")[:MAX_NAME]
             d["color"] = list(COLORS[(d["id"] - 1) % len(COLORS)])
+            d.pop("auto", None)                                  # a copy is made by hand: a new scan leaves it alone
             # one offset for every point (per-point clamping folded a copy near the overscan edge flat): 24 px down
             # right, turned back on an axis where that would pass the overscan, so the copy keeps its shape
             W, H = self.output
@@ -946,6 +971,8 @@ class SurfaceSet:
         if op == "reset":
             s["corners"], s["mask"], s["shape"] = full_quad(self.output), [], "quad"
             s.pop("warp", None)
+            s.pop("warp_b", None)
+            s.pop("auto", None)
             return True
         if op in _warp.OPS:
             return _warp.edit(self, s, op, c)

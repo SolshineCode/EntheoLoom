@@ -68,9 +68,10 @@ class Placer:
     """`window` has displays(), on_display(), geometry() and place(index or None, geometry); `control` is the engine's
     OutputsControl. `on_moved(display name or None)` is told after every move."""
 
-    def __init__(self, window, control, settings, now=time.monotonic, spawn=spawn_identify, panel_on=foreground_display, on_moved=None):
+    def __init__(self, window, control, settings, now=time.monotonic, spawn=spawn_identify, panel_on=foreground_display, on_moved=None, busy=None):
         self.window, self.control, self.settings = window, control, settings
         self._now, self._spawn, self._panel_on, self._on_moved = now, spawn, panel_on, on_moved
+        self._busy = busy                        # fn() -> True while a wall scan shows its patterns in the window
         self._infos = window.displays()
         window.on_displays(self._changed)
         self._dirty = False
@@ -123,6 +124,8 @@ class Placer:
         taken = getattr(self.window, "taken", None)
         if i is not None and taken is not None and self._infos[i] in {tuple(d) for d in taken()}:
             raise ValueError("another output window already uses that screen")
+        if self._busy is not None and self._busy():
+            raise ValueError("a webcam scan is using the picture: wait until it is done, or cancel it in Mapping")
         self._went_back = None
         here = self.window.on_display()
         before = self._trial["before"] if self._trial else (here, self.window.geometry())

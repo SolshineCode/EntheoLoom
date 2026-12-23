@@ -65,6 +65,11 @@ The seeds of the vision are already in the code:
 - **3D models:** `.glb` models, made elsewhere (for example by an AI agent driving a CAD tool such as
   [Sculta](https://github.com/wrong-nebula/sculta)), play live with looks that follow the music, and any library
   loop can be wrapped onto them as a skin. Next: a separate workspace where an agent builds models to order.
+- **Out into the room and to other programs:** curved mapping for columns, domes and bent walls, stage lights over Art-Net or
+  sACN, and Stage's picture sent on over Spout. None of these has met real hardware or a real room yet.
+- **Text and shared shaders:** titles and tickers over the picture, and effects and generators in the open ISF format.
+- **Music videos:** an offline render that times the clips' own key moments to the beat. See
+  [the pictures](GALLERY.md).
 - **Generated media:** Loop Studio renders looks from shaders. Video loops cut from AI video (for example Veo) and
   your own footage. AI cut-outs and depth maps for library clips.
 - **Sister engine:** [EntheoControl](https://github.com/SolshineCode/EntheoControl) makes pictures from code and sound

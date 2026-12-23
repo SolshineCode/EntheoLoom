@@ -210,6 +210,14 @@ def test_a_screen_another_output_window_uses_is_refused(rig):
         r.do(op="try", display=1)
 
 
+def test_a_wall_scan_keeps_its_window(rig):
+    r = rig([LAPTOP, BEAMER])
+    r.placer._busy = lambda: True
+    with pytest.raises(ValueError, match="scan"):
+        r.do(op="try", display=1)
+    assert r.g.pos == (100, 90)
+
+
 def test_two_projectors_and_screens_of_the_same_make_are_told_apart(rig):
     r = rig([LAPTOP, TWIN])
     r.do(op="try", display=1)

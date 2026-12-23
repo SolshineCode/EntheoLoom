@@ -1458,7 +1458,8 @@ def make_placer(window, engine, pipeline):
     def moved(name):                                         # the mapping output shown is chosen by the display's name
         if hasattr(pipeline, "mapping_display"):
             pipeline.mapping_display = name
-    control.placer = Placer(window, control, getattr(engine, "settings", None), on_moved=moved)
+    control.placer = Placer(window, control, getattr(engine, "settings", None), on_moved=moved,
+                            busy=lambda: bool(getattr(getattr(engine, "automap", None), "running", None)))
     return control.placer
 
 

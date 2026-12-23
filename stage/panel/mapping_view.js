@@ -12,7 +12,10 @@ import { confirmDialog } from './dialog.js';
 import { M, out, surfaces, selected, selId, select, shown, surf, gestureFor, rgb, round, CORNER_WORDS } from './mapping_state.js';
 import { buildSide, refreshSide, disarm } from './mapping_side.js';
 import { objectOverlay, objectTap, objectKey } from './mapping_object.js';
+import { edgeDown } from './mapping_shape.js';
+import { autoPage, autoOpen, autoIsOpen } from './mapping_auto.js';
 import { curved, warpBody, warpOverlay, warpDown, warpKey } from './mapping_warp.js';
+import { heatOverlay } from './mapping_layers.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const HANDLE = 30;                         // corner handles are 30 px across, touch first
@@ -45,7 +48,8 @@ export function mountMapping(root) {
   el.dup = btn('Duplicate', () => { const id = selId(); if (id !== null) surf('dup', { id }); }, '', { title: 'Copy the selected surface, a little down and to the right.' });
   el.remove = btn('Remove', removeArmed, '', { title: 'Remove the selected surface. Tap twice. Undo brings it back.' });
   el.clear = btn('Clear all', clearAll, 'danger', { title: 'Remove every surface of this room. Asks first. Undo brings them back.' });
-  el.tools = h('div', { class: 'map-tools', role: 'toolbar', 'aria-label': 'Surfaces' }, el.add, el.addPoly, el.dup, el.remove, el.clear);
+  el.auto = btn('Automatic...', () => autoOpen(true), '', { title: 'Optional: let a webcam look at the wall and suggest surfaces. Opens a page that explains it; nothing starts by itself.' });
+  el.tools = h('div', { class: 'map-tools', role: 'toolbar', 'aria-label': 'Surfaces' }, el.add, el.addPoly, el.dup, el.remove, el.clear, el.auto);
   el.back = h('img', { class: 'map-back', alt: '', draggable: 'false', hidden: true });
   el.svg = sv('svg', { class: 'map-svg', role: 'img', 'aria-label': 'The projector\'s picture with its surfaces' });
   el.handles = h('div', { class: 'map-handles' });
@@ -61,7 +65,7 @@ export function mountMapping(root) {
   el.main = h('div', { class: 'map-main' }, el.tools, el.wrap, el.empty, el.hint);
   el.side = h('div', { class: 'map-side' });
   buildSide(el.side);
-  root.append(el.top, el.warn, h('div', { class: 'map-body' }, el.main, el.side));
+  root.append(el.top, el.warn, autoPage(), h('div', { class: 'map-body' }, el.main, el.side));
   M.paint = schedulePaint;
   M.side = () => { if (M.shown) refreshAll(); };
   wireStage();
@@ -80,6 +84,7 @@ export function mappingShown(show) {
   } else {
     stopBackdrop();
     endDrag(true);
+    if (autoIsOpen()) autoOpen(false);
     disarm();
   }
 }
@@ -255,6 +260,7 @@ function paintStage() {
     g.append(t);
     kids.push(g);
   });
+  heatOverlay(kids, sv, k);
   warpOverlay(kids, sv, k);                                 // the selected surface's grid and its points
   objectOverlay(kids, k);                                   // the crosshairs of an object being calibrated
   el.svg.replaceChildren(...kids);
@@ -307,6 +313,7 @@ function setBackdrop(url) {
   const old = backUrl;
   backUrl = url;
   if (url) el.back.src = url; else el.back.removeAttribute('src');
+  if (M.back) M.back(url);                                 // the Curve tools show the same picture small
   if (el.back.hidden !== !url) { el.back.hidden = !url; schedulePaint(); }
   if (old) URL.revokeObjectURL(old);
 }
@@ -316,6 +323,8 @@ function wireStage() {
   const stage = el.stage;
   stage.addEventListener('pointerdown', (e) => {
     if (e.button > 0 || drag) return;
+    const ed = edgeDown(toMap(e), G.scale);                          // a line of the model, dragged onto the real edge
+    if (ed) { drag = Object.assign(ed, { pid: e.pointerId }); capture(e); e.preventDefault(); schedulePaint(); return; }
     if (objectTap(...toMap(e))) { e.preventDefault(); return; }      // calibrating an object: the tap places its crosshair
     const hd = e.target.closest ? e.target.closest('.mhandle') : null;
     if (!hd || hd.dataset.m === '0') {                              // a grid point of a curved surface, or a box round several
@@ -429,6 +438,7 @@ function settleHold() {
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 export function mappingKey(e, modal) {
   if (!M.shown || modal) return false;
+  if (autoIsOpen()) return e.key === 'Delete' || (e.key in ARROWS && !(e.target && /^(INPUT|SELECT)$/.test(e.target.tagName)));      // the surfaces are out of sight
   const k = e.key;
   const t = e.target;
   if (e.ctrlKey && !e.altKey && (k === 'z' || k === 'Z' || k === 'y' || k === 'Y')) {
@@ -439,6 +449,7 @@ export function mappingKey(e, modal) {
   }
   if (objectKey(e)) return true;                         // calibrating an object: arrows and Tab are the crosshair's
   if (e.ctrlKey || e.metaKey) return false;
+  if (k === 'Delete' && !(t && t.tagName === 'INPUT') && warpKey(e, null)) return true;       // a chosen pin
   if (k === 'Delete') return true;                       // never clears a grid cell that is out of sight
   const a = ARROWS[k];
   if (k === 'Escape' && warpKey(e, null)) return true;
