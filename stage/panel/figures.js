@@ -2,7 +2,7 @@
 // thing in it), right the rules as sentences whose words can be tapped. The program keeps the scene (stage/play/desk.py); this file
 // shows what GET /api/figures says and sends whole scenes back, so another panel, the assistant and undo all see the same.
 import { h, btn, popover, closePopover, clone, debounce } from './ui.js';
-import { cmd, getJson, getBlob, newGesture } from './api.js';
+import { cmd, getJson, getBlob, newGesture, sender } from './api.js';
 import { S, on } from './state.js';
 import { textDialog, confirmDialog } from './dialog.js';
 import { onTab } from './tabs.js';
@@ -12,10 +12,17 @@ let open = false, D = null, rev = '', busy = false, again = false;
 let who = null;                  // the figure a tap in the room speaks for
 let menu = null;                 // {n: the tapped thing, rule: the rule that came of it}
 let word = null;                 // {rule, field}: the word of a rule that is being chosen
-let errId = null, asked = '';                 // the sentence that was sent and not answered yet
+let errId = null, saidId = null, asked = '';                 // the sentence that was sent and not answered yet
 let names = false, more = false, shot = '', models = null, sig = '';
 
-const send = (op, extra) => { cmd(Object.assign({ cmd: 'figures', op }, extra)); soon(); };
+// Every change carries a tag; what the program says about the scene counts only once it has seen the last one, or an older answer would put the old scene back for a moment.
+let tag = '', tagAt = 0, tagN = 0;
+function send(op, extra, key) {
+  const c = Object.assign({ cmd: 'figures', op }, extra);
+  if (op !== 'fire' && op !== 'key') { tagN += 1; tag = c.tag = 't' + tagN + '.' + Math.random().toString(36).slice(2, 7); tagAt = performance.now(); }
+  if (key) sender.sendCoalesced(key, c); else cmd(c);
+  soon();
+}
 const soon = () => { setTimeout(load, 60); setTimeout(load, 260); };
 const pic = (kind, name) => '/static/figures/' + kind + '_' + name + '.webp';
 const figure = (id) => D.scene.figures.find((f) => f.id === id);
@@ -30,7 +37,7 @@ function change(fn, g) {                                     // one step on the 
   const s = clone(D.scene);
   fn(s);
   D.scene = s;
-  send('set', g ? { scene: s, g } : { scene: s });
+  if (g) send('set', { scene: s, g }, 'figures:' + g); else send('set', { scene: s });
 }
 
 async function load() {
@@ -38,7 +45,9 @@ async function load() {
   busy = true;
   try {
     const d = await getJson('/api/figures?rev=' + encodeURIComponent(rev), 8000);
-    if (!d.unchanged && d.scene) {
+    if (!d.unchanged && d.scene && tag && d.tag !== tag && performance.now() - tagAt < 4000) setTimeout(load, 90);       // it has not seen my last change yet
+    else if (!d.unchanged && d.scene) {
+      tag = '';
       if (asked && d.scene.rules.length > (D ? D.scene.rules.length : 0)) { asked = ''; el.say.value = ''; }
       D = d; rev = d.text || rev; paint(); }
   } catch { /* the banner says it when the connection is gone */ }
@@ -52,7 +61,7 @@ function card(f) {
   const add = (at) => (f.model ? pickModel(at) : addFigure({ kind: f.kind }));
   const b = h('button', { type: 'button', class: 'figcard' + (mine ? ' used' : ''), 'data-kind': f.kind, title: f.label + ': ' + f.says + '. ' + (mine ? 'It is in the scene; tap to choose it.' : 'Tap to put it into the scene.') + (f.heavy ? ' Note: ' + f.heavy : '') },
     h('img', { src: pic('figure', f.kind), alt: '', width: 96, height: 72, loading: 'lazy' }), h('b', {}, f.label), f.heavy ? h('small', { class: 'heavy' }, 'heavy here') : null);
-  b.addEventListener('click', () => { if (!mine) { add(b); return; } who = mine.id; paint(); note('The ' + figName(mine).toLowerCase() + ' is chosen. Tap a thing in the room.'); });
+  b.addEventListener('click', () => { if (!mine) { add(b); return; } who = mine.id; paint(); note('Chosen: ' + figName(mine) + '. Tap a thing in the room.'); });
   return h('div', { class: 'figslot' }, b, mine ? btn('+', (e) => add(e.currentTarget), 'mini plus', { title: 'One more ' + f.label.toLowerCase(), 'aria-label': 'One more ' + f.label.toLowerCase() }) : null);
 }
 
@@ -105,7 +114,7 @@ const path = (t, W, H) => t.rings.map((r) => 'M' + r.map((p) => (p[0] * W).toFix
 
 function paintRoom() {
   const R = D.room;
-  el.roombtn.textContent = R && R.real ? 'Your room' : 'Test room';
+  el.roombtn.textContent = R && R.real ? 'Room: yours' : 'Room: test';
   el.roombtn.title = R && R.mapped ? 'Which room the preview shows: yours, or the made-up test room' : 'Nothing is mapped yet: scenes play in a made-up room here, and on one plain wall on the projector. Map your room on the Mapping tab.';
   if (!R) { el.back.replaceChildren(); el.front.replaceChildren(); el.wait.hidden = false; return; }
   el.wait.hidden = true;
@@ -188,7 +197,8 @@ function paintMenu() {
       chip('More...', false, () => { word = { rule: r.id, field: 'when' }; menu = null; paint(); }, 'All the moments there are, in the list of rules')));
     const exact = !!r.to.name;
     kids.push(h('div', { class: 'chips' }, h('span', { class: 'dim' }, 'Which?'), chip(label, exact, () => setRule(r.id, { to: { kind: t.kind, name: t.name } }), 'Always this one'),
-      chip('Any ' + kindWord(t.kind), !exact, () => setRule(r.id, { to: { kind: t.kind, pick: 'any' } }), 'Another one each time. This also works in another room.')));
+      chip('Any ' + kindWord(t.kind), !exact && r.to.pick === 'any', () => setRule(r.id, { to: { kind: t.kind, pick: 'any' } }), 'Another one each time. This also works in another room.'),
+      chip('The biggest ' + kindWord(t.kind), !exact && r.to.pick === 'largest', () => setRule(r.id, { to: { kind: t.kind, pick: 'largest' } }), 'The largest one of the room it plays in')));
   }
   el.menu.replaceChildren(...kids);
 }
@@ -238,10 +248,12 @@ function choices(r) {
     chip(c.acts[k].label.replace('Hold the mudra ', ''), k === r.act, () => { word = null; setRule(id, { act: k, beats: c.acts[k].beats }); setTimeout(() => send('fire', { rule: id }), 40); }, c.acts[k].label)]).flat();
   if (f === 'to') {
     const here = [...new Set(things().map((t) => t.kind))];
-    const say = { any: 'Any ', largest: 'The biggest ', next: 'The next ', nearest: 'The nearest ' };
+    if (here.includes('leaf') && !here.includes('plant')) here.splice(here.indexOf('leaf') + 1, 0, 'plant');
+    const say = { next: 'The next ', nearest: 'The nearest ' };
     return [h('p', { class: 'dim full' }, 'Tap a thing in the picture, or choose a kind: then it also works in another room.'),
       ...here.map((k) => chip('Any ' + kindWord(k), same(r.to, { kind: k, pick: 'any' }), pick({ to: { kind: k, pick: 'any' } }))),
-      ...(['largest', 'next', 'nearest'].map((p) => chip(say[p] + kindWord(r.to.kind), !r.to.name && r.to.pick === p, pick({ to: { kind: r.to.kind, pick: p } })))),
+      ...here.filter((k) => things().filter((t) => t.kind === k).length !== 1).map((k) => chip('The biggest ' + kindWord(k), same(r.to, { kind: k, pick: 'largest' }), pick({ to: { kind: k, pick: 'largest' } }))),
+      ...(['next', 'nearest'].map((p) => chip(say[p] + kindWord(r.to.kind), !r.to.name && r.to.pick === p, pick({ to: { kind: r.to.kind, pick: p } })))),
       chip('Any thing', same(r.to, { kind: 'any', pick: 'any' }), pick({ to: { kind: 'any', pick: 'any' } })), chip('The same as before', r.to.pick === 'same', pick({ to: { kind: r.to.kind, pick: 'same' } }), 'The thing it was at last')];
   }
   if (f === 'beats') return [[1, '1 beat'], [2, '2 beats'], [4, '1 bar'], [6, '6 beats'], [8, '2 bars'], [16, '4 bars'], [32, '8 bars']].map(([n, l]) => chip(l, r.beats === n, pick({ beats: n })));
@@ -274,13 +286,16 @@ function ruleMenu(at, r) {
     item('Remove', 'Undo brings it back', () => change((s) => { s.rules = s.rules.filter((x) => x.id !== r.id).map((x) => (x.when.rule === r.id ? Object.assign(x, { when: { on: 'bars', every: 4 } }) : x)); }))));
 }
 
+let moreSig = '';
 function paintRules() {
-  el.name.textContent = D.scene.name;
+  el.name.replaceChildren(D.scene.name, h('span', { class: 'pen', 'aria-hidden': 'true' }, ' \u270e'));
   const rows = D.words.map((w) => { const r = rule(w.id); return r ? ruleRow(r, w.words) : null; }).filter(Boolean);
   const hint = !D.scene.figures.length ? 'Choose a figure to begin.' : 'Tap a thing in the room and choose what the ' + figName(figure(who) || D.scene.figures[0]).toLowerCase() + ' shall do with it.';
   el.rules.replaceChildren(...D.ideas.map(ideaRow), ...rows, ...(rows.length ? [] : [h('li', { class: 'dim empty' }, hint)]));
   el.add.hidden = !D.scene.figures.length;
-  el.more.replaceChildren(...moreRows());
+  const now = JSON.stringify([who, D.allow, D.scene.figures.map((f) => [f.id, f.kind, f.name, f.look, f.model])]), held = [...el.more.querySelectorAll('input')].some((i) => i.matches(':active'));
+  if (now !== moreSig) { if (!held) { moreSig = now; el.more.replaceChildren(...moreRows()); } }      // a slider that is held stays the same slider
+  else if (!held) { const f = figure(who) || D.scene.figures[0]; for (const i of el.more.querySelectorAll('input[data-of]')) if (f) i.value = f[i.dataset.of]; }
 }
 
 // Only what is new or goes away; what stays as it is becomes one line.
@@ -297,9 +312,10 @@ function ideaRow(i) {
     h('div', { class: 'row-inline' }, btn('Take it', () => { who = null; send('accept', { n: i.n }); }, 'aiok', { title: 'Use this scene. Undo brings back yours.' }), btn('No', () => send('decline', { n: i.n }), '', { title: 'Put the suggestion away' })));
 }
 
-function slider(label, title, value, lo, hi, step, set) {
-  const g = newGesture();
-  const i = h('input', { type: 'range', min: lo, max: hi, step, value, title, 'aria-label': label });
+function slider(label, title, value, lo, hi, step, set, of) {
+  let g = newGesture();
+  const i = h('input', { type: 'range', min: lo, max: hi, step, value, title, 'aria-label': label, 'data-of': of });
+  i.addEventListener('pointerdown', () => { g = newGesture(); });
   i.addEventListener('input', () => set(Number(i.value), g));
   return h('label', { class: 'fld' }, h('span', { class: 'clabel' }, label), i);
 }
@@ -309,7 +325,7 @@ function moreRows() {
   const id = f.id, put = (k) => (v, g) => change((s) => { s.figures.find((x) => x.id === id)[k] = v; }, g);
   const looks = { glow: 'Soft glow', neon: 'Neon lines', solid: 'Solid' };
   return [h('div', { class: 'chips' }, D.scene.figures.map((x) => chip(figName(x), x.id === id, () => { who = x.id; paint(); }, 'The figure these belong to'))),
-    slider('Size', 'How large the figure is', f.size, 0.3, 4, 0.05, put('size')), slider('Colour', 'The figure\'s own colour', f.hue, 0, 1, 0.01, put('hue')),
+    slider('Size', 'How large the figure is', f.size, 0.3, 4, 0.05, put('size'), 'size'), slider('Colour', 'The figure\'s own colour', f.hue, 0, 1, 0.01, put('hue'), 'hue'),
     h('div', { class: 'chips' }, spec(f.kind).looks.map((l) => chip(looks[l] || l, f.look === l, () => put('look')(l), 'How the figure is drawn'))),
     btn(D.allow ? 'AI may change this scene: on' : 'AI may change this scene: off', () => send('allow', { on: !D.allow }), 'toggle' + (D.allow ? ' on' : ''), { title: 'Off: what an AI wants comes as a suggestion. On: it may change the scene directly, but never while you are working on it' }),
     btn('Take ' + figName(f) + ' out of the scene', () => { who = null; change((s) => { s.figures = s.figures.filter((x) => x.id !== id); const gone = new Set(s.rules.filter((r) => r.who === id).map((r) => r.id)); s.rules = s.rules.filter((r) => !gone.has(r.id)).map((r) => (gone.has(r.when.rule) ? Object.assign(r, { when: { on: 'bars', every: 4 } }) : r)); }); }, 'danger', { title: 'Its rules go with it. Undo brings both back.' })];
@@ -317,11 +333,15 @@ function moreRows() {
 
 // ------------------------------------------------------------------ to the wall
 function paintWall() {
-  const on_ = D.wall, same_ = D.same;
-  el.go.replaceChildren(h('span', {}, !on_ ? 'Put it on the wall' : same_ ? 'On the wall' : 'Bring the wall up to date'), h('small', {}, !on_ ? 'at the next launch line' : same_ ? 'changes you make here wait until you say so' : 'the wall still plays the version before'));
+  const on_ = D.wall, same_ = D.same, others = D.playing.filter((n, i) => !(on_ && i === D.playing.indexOf(n) && n === D.scene.name)), unit = { now: 'at once', beat: 'on the next beat', bar: 'on the next bar', '4bars': 'on the next 4 bars', phrase: 'on the next phrase' }[S.ui.unit] || 'soon';
+  el.go.replaceChildren(h('span', {}, D.waiting ? 'Starting...' : !on_ ? 'Put it on the wall' : same_ ? 'On the wall' : 'Bring the wall up to date'),
+    h('small', {}, D.waiting ? unit : !on_ ? (D.playing.length ? unit + ', in place of the other' : 'starts ' + unit) : same_ ? 'changes you make here wait until you say so' : 'the wall still plays the version before'));
+  el.go.classList.toggle('waiting', D.waiting);
+  el.onwall.hidden = !D.playing.length || (on_ && same_);
+  el.onwall.textContent = 'On the wall: ' + (on_ ? D.scene.name + ' (before your changes)' : others.join(', '));
   el.go.classList.toggle('live', on_ && same_);
-  el.go.disabled = !D.scene.figures.length || !D.scene.rules.length || (on_ && same_);
-  el.off.hidden = !on_;
+  el.go.disabled = !D.scene.figures.length || !D.scene.rules.length || (on_ && same_) || D.waiting;
+  el.off.hidden = !D.playing.length;
   el.undo.disabled = !D.undo; el.redo.disabled = !D.redo;
 }
 function keepIn(at) {
@@ -339,9 +359,39 @@ function paint() {
   if (who && !figure(who)) who = null;
   if (menu && !thing(menu.n)) menu = null;
   if (word && !rule(word.rule)) word = null;
-  const keep = [el.rulesbox.scrollTop, el.gal.scrollTop];
+  const keep = [el.rulesbox.scrollTop, el.gal.scrollTop], a = document.activeElement, had = a && P_().contains(a) ? keyOf(a) : '';
   paintGallery(); paintRoom(); paintMenu(); paintRules(); paintWall();
   [el.rulesbox.scrollTop, el.gal.scrollTop] = keep;
+  if (had && !document.contains(a)) { const b = [...P_().querySelectorAll('button, [tabindex], input')].find((x) => keyOf(x) === had); if (b) b.focus({ preventScroll: true }); }
+  bring();
+}
+const P_ = () => el.page;
+// What a control is, so that the same one has the focus again after everything was drawn anew.
+function keyOf(x) {
+  const row = x.closest('[data-rule]');
+  return [row ? row.dataset.rule : '', x.getAttribute('data-field') || '', x.getAttribute('data-act') || '', x.getAttribute('data-n') || '', x.getAttribute('data-kind') || '', x.getAttribute('aria-label') || x.textContent].join('|');
+}
+// On a small screen what was just opened may lie out of sight: the page goes there, once.
+let brought = '';
+function bring() {
+  const now = menu ? 'm' + menu.n : word ? 'w' + word.rule + word.field : '';
+  if (now === brought) return;
+  brought = now;
+  const at = menu ? el.menu : word && word.field === 'to' ? el.pic : word ? el.rules.querySelector('.rule.open') : null;
+  if (!at) return;
+  if (menu && document.activeElement && document.activeElement.closest('.rt') && document.activeElement.matches(':focus-visible')) { const b = el.menu.querySelector('.actb'); if (b) b.focus({ preventScroll: true }); }
+  if (window.innerWidth <= 1100) requestAnimationFrame(() => at.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+// The nearest small thing to a finger that hit the wall beside it.
+function nearThing(x, y, n) {
+  const t = thing(n), R = D.room, b = el.front.getBoundingClientRect();
+  if (!t || !['wall', 'ceiling', 'cloth'].includes(t.kind)) return n;
+  let best = 20, got = n;
+  for (const o of things()) if (!['wall', 'ceiling', 'cloth'].includes(o.kind)) for (const r of o.rings) for (const p of r) {
+    const d = Math.hypot(b.left + p[0] * b.width - x, b.top + p[1] * b.height - y);
+    if (d < best) { best = d; got = o.n; }
+  }
+  return got;
 }
 
 async function pictures() {                                   // the preview: figures as light, laid over the drawn room
@@ -367,18 +417,20 @@ export function initFigures(page) {
   el.wait = h('p', { class: 'dim roomwait', role: 'status' }, 'Looking at the room...');
   el.menu = h('div', { class: 'actmenu', hidden: true, role: 'dialog', 'aria-label': 'What a figure does with this thing' });
   el.pic = h('div', { class: 'roompic' }, el.back, el.img, el.front, el.wait);
-  el.undo = btn('Undo', () => send('undo'), '', { title: 'Undo the last change of this scene' });
+  el.undo = btn('Undo here', () => send('undo'), '', { title: 'Undo the last change of this scene' });
   el.redo = btn('Redo', () => send('redo'), '', { title: 'Do it again' });
   el.names = btn('Names', () => { names = !names; el.names.classList.toggle('on', names); paint(); }, 'toggle', { title: 'Show the names of all things in the picture' });
   el.roombtn = btn('Room', () => { if (D && D.room && D.room.mapped) send('room', { which: D.which === 'test' ? 'auto' : 'test' }); else note(el.roombtn.title); });
   el.note = h('span', { class: 'fignote', role: 'status' }, 'Tap a thing in the room.');
   el.go = h('button', { type: 'button', class: 'go2', title: 'Launches this scene on its own layer, like any clip: on the next launch line, with that layer\'s transition', onclick: () => send('wall') });
+  el.onwall = h('p', { class: 'onwall', role: 'status', hidden: true });
   el.off = btn('Take it off', () => send('off'), 'tall', { title: 'Stops the scene on the wall', hidden: true });
-  el.keep = btn('Keep in a cell', (e) => keepIn(e.currentTarget), 'tall', { title: 'Puts this scene into a cell of the grid, to launch, cue or combine it like any clip' });
+  el.keep = btn('Keep in the grid', (e) => keepIn(e.currentTarget), 'tall', { title: 'Puts this scene into a cell of the grid, to launch, cue or combine it like any clip' });
   const stage = h('section', { class: 'panel figstage', 'aria-label': 'Preview' }, h('div', { class: 'picbar' }, h('b', { class: 'pv' }, 'PREVIEW'), el.note, el.names, el.roombtn, el.undo, el.redo), h('div', { class: 'picwrap' }, el.pic, el.menu));
-  const wall = h('div', { class: 'sendrow' }, el.go, el.off, el.keep);
+  const wall = h('div', { class: 'sendrow' }, el.onwall, el.go, el.off, el.keep);
   el.name = h('button', { type: 'button', class: 'scenename', title: 'Tap to rename the scene', onclick: () => textDialog({ title: 'Name of the scene', label: 'Name', value: D.scene.name, ok: 'Rename', maxlength: 40, onOk: (v) => { if (v.trim()) change((s) => { s.name = v.trim(); }); } }) });
-  el.save = btn('Save', () => textDialog({ title: 'Save this scene', lines: ['It then stands under Scenes to start from, for every show.'], label: 'Name', value: D.scene.name, ok: 'Save', maxlength: 40, onOk: (v) => v.trim() && send('save', { name: v.trim() }) }), '', { title: 'Save this scene among your own' });
+  const saveAs = (n) => (D.own.includes(n) ? confirmDialog({ title: 'There is a scene \u201c' + n + '\u201d already', lines: ['Saving replaces it.'], ok: 'Replace', onOk: () => send('save', { name: n }) }) : send('save', { name: n }));
+  el.save = btn('Save scene', () => textDialog({ title: 'Save this scene', lines: ['It then stands under Scenes to start from, for every show.'], label: 'Name', value: D.scene.name, ok: 'Save', maxlength: 40, onOk: (v) => { const n = v.trim(); if (n) setTimeout(() => saveAs(n), 0); } }), '', { title: 'Save this scene among your own' });
   el.rules = h('ol', { class: 'rules' });
   el.add = btn('+ Another rule', () => { if (full()) return; const f = figure(who) || D.scene.figures[0], id = freeId(), k = spec(f.kind).acts[0], a = D.catalogue.acts[k]; change((s) => s.rules.push(Object.assign({ id, when: { on: 'bars', every: 4 }, who: f.id, act: k, beats: a.beats, answer: 'own' }, a.target ? { to: { kind: a.likes[0] } } : {}))); word = { rule: id, field: 'act' }; menu = null; paint(); }, 'addrule', { title: 'Adds a sentence; tap its words to change it' });
   el.say = h('input', { type: 'text', class: 'txt', maxlength: 300, placeholder: 'a fairy hides behind the biggest plant when the bass drops', 'aria-label': 'Say it in a sentence', title: 'Who does what with which thing, and when. Enter makes a rule of it' });
@@ -391,7 +443,7 @@ export function initFigures(page) {
   el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, saybox, el.moreb, el.more);
   P.append(stage, el.gal, el.rulesbox, wall);
   const at = (e) => { const g = e.target.closest('[data-n]'); return g ? Number(g.getAttribute('data-n')) : null; };
-  el.front.addEventListener('click', (e) => { const n = at(e); if (n !== null) tapThing(n); });
+  el.front.addEventListener('click', (e) => { const n = at(e); if (n !== null) tapThing(e.detail && window.matchMedia('(pointer: coarse)').matches ? nearThing(e.clientX, e.clientY, n) : n); });
   el.front.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && at(e) !== null) { e.preventDefault(); e.stopPropagation(); tapThing(at(e)); } });
   onTab('figures', (v) => { open = v; if (v) { rev = ''; load(); pictures(); } });
   window.addEventListener('resize', debounce(() => paint(), 150));
@@ -399,11 +451,14 @@ export function initFigures(page) {
     const f = live && live.figures;
     if (!open || !f) return;
     const bad = (live.errors || []).filter((e) => e.cmd === 'figures').pop();             // a sentence that was not understood: said where it was typed
-    if (bad && bad.id !== errId) { errId = bad.id; if (asked) { asked = ''; el.said.textContent = String(bad.error).replace(/^figures: /, ''); } }
+    if (bad && bad.id !== errId) { errId = bad.id; if (asked) { asked = ''; saidId = bad.id; el.said.textContent = String(bad.error).replace(/^figures: /, '') + (/size|larger|smaller|colour/i.test(el.say.value) ? ' Size and colour are also under More.' : ''); } }
     if (f.text !== sig) { sig = f.text; load(); }
     for (const li of el.rules.querySelectorAll('.rule')) li.classList.toggle('now', !!f.now && Object.values(f.now).some((x) => x && x.rule === li.dataset.rule));
   });
 }
+
+// True for an error that the tab says itself, beside the sentence it belongs to.
+export const figuresSays = (e) => e.cmd === 'figures' && open && (!!asked || e.id === saidId);
 
 // Escape, Ctrl+Z, Ctrl+Y and the digit keys on this tab. True when the key was used.
 export function figuresKey(e) {
@@ -414,7 +469,7 @@ export function figuresKey(e) {
     send(k === 'y' || e.shiftKey ? 'redo' : 'undo');
     return true;
   }
-  if (e.key === 'Escape' && (menu || word)) { menu = null; word = null; paint(); return true; }
+  if (e.key === 'Escape') { if (menu || word) { menu = null; word = null; paint(); } return true; }       // it closes what is open here and never leaves the tab
   if (/^[0-9]$/.test(e.key)) { send('key', { key: e.key }); return true; }
   return false;
 }

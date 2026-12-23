@@ -47,17 +47,31 @@ def test_several_sentences_then_another_and_no_target():
     assert (s["rules"][2]["who"], s["rules"][2]["beats"], s["rules"][2]["answer"]) == ("fairy2", 12, "glow")
 
 
+def test_colour_and_size_and_after_the_knocking():
+    s = say("A big blue fairy waves", NEW, NAMES)
+    assert (s["figures"][0]["hue"], s["figures"][0]["size"]) == (0.6, 1.6)
+    s = say("The fairy is smaller and pink", s, NAMES)
+    assert s["figures"][0]["hue"] == 0.9 and 1.0 < s["figures"][0]["size"] < 1.2 and len(s["rules"]) == 1
+    s = say("a pair of hands knocks on a wall every 2 bars and the wall glows", s, NAMES)
+    assert s["rules"][-1]["answer"] == "glow"
+    s = say("After the knocking, the fairy sits down on the table", s, NAMES)
+    assert s["rules"][-1]["when"] == dict(on="after", rule="r2") and s["rules"][-1]["to"]["name"] == "Table"
+
+
+@pytest.mark.parametrize("text, strange", [("a sleepy fairy waves", "sleepy"), ("a fairy waves on Tuesday", "tuesday"), ("a fairy hides behind the leaf of Uncle Bob", "uncle bob")])
+def test_no_word_is_dropped_in_silence(text, strange):
+    with pytest.raises(NotUnderstood, match=strange):
+        say(text, NEW, NAMES)
+
+
 def test_a_model_by_its_name():
     r, s = rule("When the bass drops the jaguar pushes out of the biggest wall", models=["jaguar", "gibbon_skull"])
     assert s["figures"][0]["model"] == "jaguar" and r["act"] == "push"
 
 
-@pytest.mark.parametrize("text, says", [("a fairy juggles with the pot", "what shall it do"), ("a dragon hides behind a leaf", "dragon"), ("a fairy hides behind the piano lid stand", None), ("a wisp falls asleep on the table", "cannot"),
+@pytest.mark.parametrize("text, says", [("a fairy juggles with the pot", "What shall it do"), ("a dragon hides behind a leaf", "dragon"), ("a fairy hides behind the piano lid stand", "lid stand"), ("a wisp falls asleep on the table", "cannot"),
                                         ("a fairy sits on the volcano", "volcano"), ("", "letters"), ("...", "say who"), ("after rule 7 a fairy waves", "no rule 7"), ("hide behind a leaf", "Who")])
 def test_what_is_not_understood_is_said(text, says):
-    if says is None:
-        assert rule(text)[0]["to"]["kind"] == "ledge"
-        return
     with pytest.raises(NotUnderstood, match=says):
         say(text, NEW, NAMES)
 

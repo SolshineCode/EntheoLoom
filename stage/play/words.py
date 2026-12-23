@@ -155,20 +155,65 @@ def _answer(s):
     return None, s
 
 
+HUES = dict(red=0.0, orange=0.08, yellow=0.14, green=0.35, turquoise=0.48, cyan=0.5, blue=0.6, violet=0.75, purple=0.77, pink=0.9)
+SIZES = dict(tiny=0.5, smaller=0.7, larger=1.6, bigger=1.6, large=1.6, big=1.6, huge=2.4)
+_FILL = frozenset("is are be becomes become turns turn more very bit little there comes appears after when".split())
+
+
+def _like(words, f):
+    """Colours and sizes said of a figure: takes them, gives the words that are left."""
+    left = []
+    for w in words:
+        if w in HUES:
+            f["hue"] = HUES[w]
+        elif w in SIZES:
+            f["size"] = min(max(f["size"] * SIZES[w] if w.endswith("er") else SIZES[w], 0.3), 4.0)
+        else:
+            left.append(w)
+    return left
+
+
+def _after(s, scene):
+    """"after the knocking", "after that": the last rule that does it."""
+    m = re.search(r"\b(?:after (?:that|this)|afterwards)\b|\bafter (?:the |her |his |its |their )?([a-z]+)ing\b(?: (?:is |has )?(?:over|finished|done|ended))?", s)
+    if not m or not scene["rules"]:
+        return None, s
+    stem = m[1]
+    for r in reversed(scene["rules"]):
+        verbs = {p.split()[0] for p in (acts.ALL[r["act"]].label.lower(), *MORE.get(r["act"], ()))}
+        if stem is None or any(v.startswith(stem) or stem.startswith(v.rstrip("e")) for v in verbs):
+            return dict(on="after", rule=r["id"]), s[:m.start()] + " " + s[m.end():]
+    return None, s
+
+
+def _unknown(words):
+    if words:
+        raise NotUnderstood(f"I do not understand \u201c{' '.join(words)}\u201d here. Say who does what with which thing, and when")
+
+
 def _one(text, scene, names, models):
     s = " " + " ".join(text.lower().replace("’", "'").split()) + " "
     then = re.match(r"\s*(?:and )?then\b", s) is not None and bool(scene["rules"])
-    when, s = _when(s, scene)
+    when, s = _after(s, scene)
+    if when is None:
+        when, s = _when(s, scene)
     beats, s = _beats(s)
     answer, s = _answer(s.strip(" ,."))
     known = [(p, k) for k, a in acts.ALL.items() for p in {a.words, a.label.lower(), *MORE.get(k, ())}]
     hit = _find(s, known)
     if hit is None:
-        raise NotUnderstood(f"“{text.strip()}”: what shall it do? It can: " + _list(acts.ALL.values()))
+        who, said = _who(s, scene, models)
+        f = next((f for f in scene["figures"] if f["id"] == who), None)
+        rest = [w for w in _words(s.replace(said, " ", 1)) if w not in SMALL and w not in _FILL]
+        if f is not None and when is None and any(w in HUES or w in SIZES for w in rest):       # "the fairy is larger and blue"
+            return _unknown(_like(rest, f))
+        some = acts.of(f["kind"]).values() if f is not None else [acts.ALL[k] for k in ("peek", "hide", "fly", "land", "knock")]
+        raise NotUnderstood("What shall it do? For example: " + ", ".join([a.label.lower() for a in some if not a.group][:8]))
     who, said = _who(s[:hit[0]], scene, models)
     if who is None:
         strange = " ".join(w for w in _words(s[:hit[0]]) if w not in SMALL)
-        raise NotUnderstood((f"“{strange}” is no figure I know. " if strange else "Who shall do it? ") + "There are: " + ", ".join([f.label.lower() for f in figures.ALL.values() if not f.model] + [m.replace("_", " ") for m in models[:12]]))
+        raise NotUnderstood((f"“{strange}” is no figure I know. " if strange else "Who shall do it? ") + "There are: " + ", ".join([f.label.lower() for f in figures.ALL.values() if not f.model] + [m.replace("_", " ") for m in models[:6]]))
+    _unknown(_like([w for w in _words(s[:hit[0]].replace(said, " ", 1)) if w not in SMALL and w not in _FILL], next(f for f in scene["figures"] if f["id"] == who)))
     act, kind = hit[2], next(f["kind"] for f in scene["figures"] if f["id"] == who)
     can = acts.of(kind)
     if act not in can:
@@ -178,9 +223,12 @@ def _one(text, scene, names, models):
         to, left = _target(s[hit[1]:], names)
         if to is None:
             if left:
-                raise NotUnderstood(f"“{' '.join(left)}” is no thing I know. There are: " + ", ".join(list(names)[:20] or sorted(set(Sc.KIND_WORDS.values()))))
+                raise NotUnderstood(f"“{' '.join(left)}” is no thing I know. There are: " + ", ".join(list(names)[:8] or sorted(set(Sc.KIND_WORDS.values()))))
             to = dict(kind=acts.ALL[act].likes[0])
+        _unknown([w for w in left if w not in _FILL])
         rule["to"] = to
+    else:
+        _unknown([w for w in _words(s[hit[1]:]) if w not in SMALL and w not in _FILL and w not in ("us", "me", "audience")])
     if beats is not None:
         rule["beats"] = beats
     if answer is not None:
@@ -217,4 +265,5 @@ def manual():
             "WHEN: every beat | every 4 bars | every phrase | on each kick | on each snare | when the bass drops | when it gets loud | when it gets quiet | now and then | at the start | when I press 3 | when I open my hand / make a fist / point / pinch | after rule 2 | only when I tell it to | "
             "a sentence that begins with \"then\" follows the one before. Without it: every 4 bars.\n"
             "WHICH THING: a leaf | the biggest plant | the next pot | the nearest wall | the same leaf | a thing's own name from the room. A kind works in every room, a name only where it is.\n"
+            "SIZE AND COLOUR: a big blue fairy waves | the fairy is smaller and pink.\n"
             "HOW LONG: for 6 beats | for 2 bars. ANSWER: and it trembles | and ripples run over it | and it glows | and sparks fly | and nothing else happens. Both can be left out.")

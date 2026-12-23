@@ -3783,11 +3783,10 @@ writing the same rules. Six words are enough for all of it:
 **Names**; one that is mapped but not named is dashed and is named there with one tap. **PREVIEW** (blue) plays at once; **Put it on the wall** uses the
 normal launch. The first rule takes five taps: figure, thing, act, moment, wall. The rest (size, look, own keys) is under **More**.
 
-![Sketch: the Figures tab on a computer](../docs/img/figures_sketch_desktop.jpg)
-![Sketch: on a tablet, after a tap on a leaf](../docs/img/figures_sketch_tablet.jpg)
-![Sketch: on a phone, a word of a rule is open, and an AI's suggestion](../docs/img/figures_sketch_phone.jpg)
+![The Figures tab: a leaf was tapped, the fairy looks out from behind it](../docs/img/figures_choose.jpg)
+![On a tablet](../docs/img/figures_tablet.jpg)
 
-*The first sketches, not screenshots: the built tab has the figures under the picture.*
+*Real pictures of the tab, in the made-up room (`tools/figures_tab.py`).*
 ## Live hands (`stage/livehands/`, 2026-12-23)
 
 A person's two hands, seen by a camera, move the hands that `stage/mapping/hands.py` draws. User's guide: `docs/LIVE_HANDS.md`. Package map: the docstring of

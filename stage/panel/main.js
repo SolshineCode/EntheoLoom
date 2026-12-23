@@ -17,7 +17,7 @@ import { importSheetOpen, closeImportSheet } from './importer.js';
 import { dialogOpen, closeDialog } from './dialog.js';
 import { initTabs, startTabs, tabKey, currentTab, backTab, pageTab } from './tabs.js';
 import { initAi } from './ai_view.js';
-import { initFigures, figuresKey } from './figures.js';
+import { initFigures, figuresKey, figuresSays } from './figures.js';
 import { initSound } from './sound_page.js';
 import { initHelp, helpOpen, helpKey } from './help.js';
 import { initAdjust, flipAdjust } from './adjust.js';
@@ -115,6 +115,7 @@ function toastErrors(errors) {
   for (const e of errors) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
+    if (figuresSays(e)) continue;                      // said beside the sentence that was typed
     const t = h('div', { class: 'toast' + (e.info ? ' info' : '') + (e.sticky ? ' sticky' : ''), role: e.info ? 'status' : 'alert' },
       h('span', { class: 'toast-text' }, e.text ? String(e.text) : [h('b', { text: String(e.cmd) + ': ' }), String(e.error)]),
       h('button', { type: 'button', class: 'btn sq', text: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => t.remove() }));

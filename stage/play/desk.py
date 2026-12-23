@@ -54,7 +54,7 @@ class Desk:
         self.back, self.forth, self.gesture = [], [], None
         self.ideas, self.idea_n, self.allow, self.rev, self.touched = [], 0, False, 1, -1e9
         self.cell, self.which, self.show, self.events, self.next = None, "auto", None, [], []
-        self.last, self.watched_at, self.ran = None, -1e9, []
+        self.last, self.watched_at, self.ran, self.tag = None, -1e9, [], ""
         self._test = self._plain = self._drawn = self._real = None
         self._text, self.text = (None, ""), ("", "{}")
         self._load()
@@ -105,7 +105,13 @@ class Desk:
         if ai:
             return self._from_ai(c)
         self.touched = time.monotonic()
-        fn(c)
+        if isinstance(c.get("tag"), str):                              # the tab knows by it which of its changes this state has seen
+            self.tag = c["tag"][:40]
+        try:
+            fn(c)
+        except ValueError:
+            self.rev += 1                                              # refused: whoever thought it was done looks again
+            raise
 
     def _from_ai(self, c):
         scene = self._said(c) if c["op"] in ("say", "change", "drop") else Sc.clean(c.get("scene"))
@@ -280,18 +286,34 @@ class Desk:
                 go["unit"] = c["unit"]
             self.e._cmd_launch_cell(0, go, None)
 
+    def playing(self):
+        """[(layer, slot)] of every scene that plays now, whether the tab shows it or another."""
+        t = self.e.transport
+        out = []
+        for i, layer in enumerate(self.e.comp.layers):
+            st = t._layers.get(layer.uid)
+            s = t._slot(st.cur, i) if st is not None and st.cur is not None else None
+            if s is not None and s.clip_id == CLIP_ID:
+                out.append((i, s))
+        return out
+
     def on_wall(self):
-        at, s = self._slot()
-        if s is None:
-            return False
-        plays = [st.cur for st in self.e.transport._layers.values() if st.cur is not None]
-        return any((p.deck, p.column) == (at[0], at[2]) and self.e.transport._slot(p, at[1]) is s for p in plays)
+        s = self._slot()[1]
+        return s is not None and any(p is s for _, p in self.playing())
+
+    def waiting(self):
+        """A scene was launched and waits for its line."""
+        t = self.e.transport
+        at = {layer.uid: i for i, layer in enumerate(self.e.comp.layers)}
+        slots = [t._slot(cell, at[u]) for p in t._pending for u, cell in p["cells"].items() if cell is not None and u in at]
+        return any(s is not None and s.clip_id == CLIP_ID for s in slots)
 
     def _op_off(self, c):
-        at, s = self._slot()
-        if s is None or not self.on_wall():
-            raise ValueError("figures: this scene is not on the wall")
-        self.e._cmd_stop_layer(0, dict(cmd="stop_layer", layer=at[1]), None)
+        on = self.playing()
+        if not on:
+            raise ValueError("figures: no scene is on the wall")
+        for i, _ in on:
+            self.e._cmd_stop_layer(0, dict(cmd="stop_layer", layer=i), None)
 
     def _op_fire(self, c):
         ids = [r["id"] for r in self.scene["rules"]]
@@ -363,7 +385,7 @@ class Desk:
 
     # ------------------------------------------------------------------ what others read
     def packet(self):
-        out = dict(rev=self.rev, text=self.text[0], wall=self.on_wall(), ideas=len(self.ideas))
+        out = dict(rev=self.rev, text=self.text[0], waiting=self.waiting(), wall=self.on_wall(), ideas=len(self.ideas))
         if self.show is not None:
             out["now"] = self.player.state()
         if self.touched > 0 or out["wall"]:                             # somebody uses it: helpers may know what it says
@@ -422,10 +444,11 @@ class Desk:
 
     def api(self):
         room = self.things()
-        key = (self.rev, self.on_wall(), self.which, id(room), self._slow())
+        on = [s.name for _, s in self.playing()]
+        key = (self.rev, self.on_wall(), tuple(on), self.waiting(), self.which, id(room), self._slow())
         if self._text[0] != key:
             at, _ = self._slot()
-            self._text = (key, dict(rev=self.rev, scene=self.scene, words=self.said(self.scene), undo=len(self.back), redo=len(self.forth), allow=self.allow, cell=list(at) if at else None, wall=self.on_wall(), same=self._slot()[1] is not None and self._slot()[1].figures == self.scene,
+            self._text = (key, dict(rev=self.rev, tag=self.tag, playing=on, waiting=self.waiting(), scene=self.scene, words=self.said(self.scene), undo=len(self.back), redo=len(self.forth), allow=self.allow, cell=list(at) if at else None, wall=self.on_wall(), same=self._slot()[1] is not None and self._slot()[1].figures == self.scene,
                                     own=sorted(self.own), ideas=[dict(n=i["n"], why=i["why"], scene=i["scene"], words=self.said(i["scene"])) for i in self.ideas], room=room, which=self.which,
                                     catalogue=self.catalogue()))
         return self._text[1]

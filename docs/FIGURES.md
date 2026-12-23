@@ -4,6 +4,8 @@ A fairy looks out from behind a real leaf. A hand comes out of the wall, knocks,
 
 It works best on a [mapped room](WALKTHROUGH.md): then the figures know your walls, leaves, pots and tables. Nothing mapped yet? The tab shows a made-up test room, so you can build scenes at home and take them along.
 
+![Two neon hands: one has just knocked on the wall, and rings run out](img/figures_hands.jpg)
+
 ## Your first scene
 
 1. Open **Figures**. Press **Empty scene**, or keep the one that is there and change it.
@@ -11,7 +13,9 @@ It works best on a [mapped room](WALKTHROUGH.md): then the figures know your wal
 3. Tap a thing in the picture, for example a leaf.
 4. Choose what the fairy does with it: **Peek out from behind**. You see it at once in the picture.
 5. Choose when: **When the bass drops**.
-6. Press **Put it on the wall**. It starts on the next launch line, on a layer of its own called *Figures*.
+6. Press **Put it on the wall**. It starts on the next bar (or whatever **Launch on** says), on a layer of its own called *Figures*.
+
+![The choices for a leaf](img/figures_choose.jpg)
 
 On the right it now says: *When the bass drops the fairy peeks out from behind Leaf 2 for 6 beats, and it answers in its own way.* Every underlined word is a choice: tap it to pick another.
 
@@ -24,8 +28,10 @@ Type a sentence under the rules and press Enter:
 - *make a fairy hide behind the big plant whenever the bass drops*
 - *every 4 bars a pair of hands knocks on the biggest wall, and it glows*
 - *a wisp flies to the next leaf on each kick, then it hides behind the pot*
+- *a big blue fairy waves at us*, or *the fairy is smaller and pink*
+- *after the knocking, the fairy sits down on the table*
 
-No AI is needed for that. When something is not understood, the line below says which words, and what can be said.
+No AI is needed for that. When something is not understood, the line below says which words. No word is dropped in silence.
 
 ## The parts of a rule
 
@@ -48,7 +54,7 @@ A dashed outline is a thing that has no name yet. Tap it and choose what it is; 
 
 ## Scenes are clips
 
-- **Keep in a cell** puts a copy into the grid. There you cue, launch, layer and blend it like any clip, and edit it in NEXT.
+- **Keep in the grid** puts a copy into the grid. There you cue, launch, layer and blend it like any clip, and edit it in NEXT.
 - **Save** keeps a scene among your own, for every show.
 - On a mapped wall, figures are drawn last, over everything, at the projector's own places. The OUTPUT monitor, recordings and Spout do not show them then, as with the Room look. Where nothing is mapped they are part of the picture.
 

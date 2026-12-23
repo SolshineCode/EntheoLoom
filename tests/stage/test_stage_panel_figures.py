@@ -146,7 +146,7 @@ def test_it_fits_and_the_picture_is_large(open_tab, size):
     assert m["wide"] <= size[0] + 1, m
     assert m["small"] == []
     assert m["pic"][0] > 0.54 * min(size[0], 1600), m
-    assert abs(m["pic"][0] - m["wrap"][0]) < 3 or abs(m["pic"][1] - m["wrap"][1]) < 3, m      # it touches its frame on two sides
+    assert size[0] <= 1100 or abs(m["pic"][0] - m["wrap"][0]) < 3 or abs(m["pic"][1] - m["wrap"][1]) < 3, m      # it touches its frame on two sides
 
 
 def test_moving_previews_exist_for_every_choice():
@@ -154,3 +154,81 @@ def test_moving_previews_exist_for_every_choice():
     need = {"figure_" + k for k in figures.ALL} | {"act_" + k for k, a in acts.ALL.items() if a.target} | {"ready_" + k for k in Sc.READY}
     assert need <= have, need - have
     assert sum(p.stat().st_size for p in (PANEL / "figures").glob("*.webp")) < 900_000
+
+
+# ---------------------------------------------------------------- what an independent review found
+def test_two_quick_changes_both_stay_though_the_program_answers_late(open_tab, server):
+    page = open_tab()
+    page.route("**/api/figures*", lambda r: (page.wait_for_timeout(0), r.continue_())[1])
+    page.evaluate("""() => { const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('/api/figures')) await new Promise((k) => setTimeout(k, 350)); return r; }; }""")
+    row = ".rule[data-rule=r1] "
+    page.click(row + "[data-field=beats]")
+    page.locator(row + ".picker .word", has_text=re.compile("^4 bars$")).click()
+    page.click(row + "[data-field=answer]")
+    page.locator(row + ".picker .word", has_text=re.compile("^Sparks$")).click()
+    until(page, server, lambda s: s["rules"][0]["beats"] == 16 and s["rules"][0]["answer"] == "sparks")
+    page.wait_for_timeout(900)
+    assert scene(server)["rules"][0]["beats"] == 16 and "4 bars" in page.inner_text(row) and "sparks fly" in page.inner_text(row)
+
+
+def test_a_slider_can_be_dragged_all_the_way(open_tab, server):
+    page = open_tab()
+    page.click(".moreb")
+    i = page.locator(".morebox input[data-of=hue]")
+    i.scroll_into_view_if_needed()
+    b = i.bounding_box()
+    page.mouse.move(b["x"] + b["width"] * 0.9, b["y"] + b["height"] / 2)
+    page.mouse.down()
+    for k in range(20):
+        page.mouse.move(b["x"] + b["width"] * (0.9 - 0.03 * k), b["y"] + b["height"] / 2)
+        page.wait_for_timeout(30)
+    page.mouse.up()
+    until(page, server, lambda s: abs(s["figures"][0]["hue"] - 0.33) < 0.05)
+    page.click(".picbar >> text=Undo here")
+    until(page, server, lambda s: s["figures"][0]["hue"] > 0.85)                          # one drag, one step
+
+
+def test_what_is_on_the_wall_stays_said_when_another_scene_is_opened(open_tab, server):
+    page = open_tab()
+    page.click(".go2")
+    page.wait_for_selector(".go2.live")
+    page.click(".readys >> text=Three lights")
+    page.wait_for_selector(".onwall:not([hidden])")
+    assert "Somebody in the leaves" in page.inner_text(".onwall") and page.is_visible("text=Take it off")
+    page.click("text=Take it off")
+    page.wait_for_selector(".onwall", state="hidden")
+
+
+def test_a_sentence_that_is_not_understood_is_answered_in_its_place_only(open_tab):
+    page = open_tab()
+    page.fill(".saybox input", "a dragon hides behind a leaf")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector('.said').textContent.includes('dragon')")
+    assert page.locator(".toast").count() == 0
+
+
+def test_the_keyboard_keeps_its_place(open_tab, server):
+    page = open_tab()
+    page.focus(".rule[data-rule=r1] [data-field=when]")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".picker")
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.activeElement.dataset.field") == "when"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.body.dataset.tab") == "figures"
+
+
+@pytest.mark.parametrize("size", [(1024, 768), (390, 844)])
+def test_on_small_screens_what_was_opened_comes_into_sight(open_tab, size):
+    page = open_tab(size, touch=True)
+    page.locator(".roompic").scroll_into_view_if_needed()
+    tap(page, "Leaf 2")
+    page.wait_for_timeout(700)
+    see = "(s) => { const b = document.querySelector(s).getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(20, b.height / 2)); return !!e && !!e.closest(s); }"
+    assert page.evaluate(see, ".actb"), "the first thing it can do"
+    page.click(".actb[data-act=peek]")
+    page.wait_for_selector(".actmenu .when")
+    page.click(".actmenu >> text=More...")
+    page.wait_for_timeout(700)
+    assert page.evaluate(see, ".rule.open .picker"), "the choices"

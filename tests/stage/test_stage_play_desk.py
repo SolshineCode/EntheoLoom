@@ -83,6 +83,20 @@ def test_from_the_tab_to_the_wall_and_changed_there(eng):
     assert errors(eng) == [] and shown(eng) == [] and not eng.live()["figures"]["wall"]
 
 
+def test_the_tab_knows_what_plays_whatever_it_shows(eng):
+    eng.go(F("set", scene=PEEK, tag="a1"), F("wall", unit="now"), F("ready", name="knock"))
+    eng.figures.watch()
+    eng.go(F("dance", tag="a2"))
+    d = eng.figures.api()
+    assert d["playing"] == ["One"] and d["wall"] is False and d["tag"] == "a1"
+    eng.go(F("say", text="nonsense", tag="a3"))
+    assert eng.figures.api()["tag"] == "a3" and eng.figures.scene["name"] == "Who knocks?"
+    eng.go(F("off"), frames=300)
+    assert eng.figures.playing() == []
+    eng.go(F("wall", unit="phrase"))
+    assert eng.live()["figures"]["waiting"] is True
+
+
 def test_on_a_mapped_room_the_output_pass_gets_it(eng):
     map_test_room(eng)
     eng.go(F("set", scene=PEEK), F("wall", unit="now"))
@@ -206,7 +220,7 @@ def test_said_changed_and_dropped_in_words(eng):
     eng.go(F("say", text="then she waves"), F("change", rule=1, text="when it gets loud the fairy peeks out from behind a leaf"))
     assert errors(eng) == [] and d.lines()[0].startswith("1. When it gets loud") and d.scene["rules"][1]["when"] == dict(on="after", rule="r1")
     eng.go(F("change", rule=9, text="a fairy waves"), F("say", text="a fairy eats the plant"), F("drop", rule=1))
-    assert len(errors(eng)) == 2 and len(d.scene["rules"]) == 1 and "what shall it do" in errors(eng)[1]
+    assert len(errors(eng)) == 2 and len(d.scene["rules"]) == 1 and "What shall it do" in errors(eng)[1]
     eng.go(F("say", text="a wisp knocks on the wall"), source="assistant")
     assert len(d.scene["rules"]) == 1 and len(d.ideas) == 1 and len(d.ideas[0]["scene"]["rules"]) == 2
     eng.go(F("undo"), F("undo"), F("undo"), F("undo"))
