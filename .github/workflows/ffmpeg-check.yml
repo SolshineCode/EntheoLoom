@@ -59,12 +59,15 @@ jobs:
         run: |
           .venv\Scripts\python -m entheoloom starter --library corpus | findstr /V "^  \["
           .venv\Scripts\python -m pytest -q -s tests\stage\test_stage_mov.py
+      # Two tests are left out because this machine cannot run them whatever the ffmpeg: one needs opencv-contrib, one a folder named "con"
       - name: The program's own tests, with the small ffmpeg in place of a full one
         if: ${{ !cancelled() }}
         shell: cmd
         run: |
           set "PATH=%CD%\small\bin;%PATH%"
-          .venv\Scripts\python -m pytest -q -rf tests\loopkit tests\studio tests\stage\test_stage_mov.py tests\stage\test_stage_decode.py tests\stage\test_stage_recorder.py tests\stage\test_stage_offline_audio.py tests\stage\test_stage_offline_no_clip_audio.py tests\stage\test_stage_importer.py tests\stage\test_stage_demo_pilot_blackcheck.py tests\stage\test_stage_quality.py
+          set "FULL_FFMPEG=%CD%\full\ffmpeg-8.1.2-full_build-shared\bin\ffmpeg.exe"
+          set "PYTHONPATH=%CD%\installer\windows\ffmpeg"
+          .venv\Scripts\python -m pytest -p fixtures_from_full -q -rf --deselect tests/loopkit/test_loopkit_cutout.py::test_refine_edges_follows_image_edges --deselect tests/loopkit/test_loopkit_library.py::test_scan_reports_bad_folder_names tests\loopkit tests\studio tests\stage\test_stage_mov.py tests\stage\test_stage_decode.py tests\stage\test_stage_recorder.py tests\stage\test_stage_offline_audio.py tests\stage\test_stage_offline_no_clip_audio.py tests\stage\test_stage_importer.py tests\stage\test_stage_demo_pilot_blackcheck.py tests\stage\test_stage_quality.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:

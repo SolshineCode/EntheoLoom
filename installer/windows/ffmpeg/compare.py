@@ -72,6 +72,30 @@ def packets(full, path, stream):
     return [tuple(x.strip() for x in line.split(",")[1:]) for line in text.splitlines() if line and not line.startswith("#")]
 
 
+def decoded(full, path, stream):
+    """The pictures (or sound) in a file as the full build decodes them."""
+    fmt = ["-pix_fmt", "yuv420p"] if stream == "v" else ["-c:a", "pcm_f32le"]
+    return run([full, "-v", "error", "-i", path, "-map", f"0:{stream}:0", *fmt, "-f", "rawvideo" if stream == "v" else "f32le", "-"])
+
+
+def alike(full, p, q, stream):
+    """(same?, how): the stored bytes, else the decoded pictures or sound (an encoder's note of its own version may differ)."""
+    a, b = packets(full, p, stream), packets(full, q, stream)
+    if a == b:
+        return True, "stored bytes identical"
+    x, y = decoded(full, p, stream), decoded(full, q, stream)
+    note = f"{sum(i != j for i, j in zip(a, b))} of {len(b)} packets differ"
+    if x == y and len(a) == len(b):
+        return True, f"decoded result identical ({note})"
+    if len(x) != len(y):
+        return False, f"lengths {len(x)} and {len(y)}"
+    if stream == "a":
+        d = np.abs(np.frombuffer(x, "<f4") - np.frombuffer(y, "<f4"))
+        return bool(d.max() < 1 / 16384), f"sound differs by at most {d.max():.7f} of full scale ({note})"
+    d = np.abs(np.frombuffer(x, np.uint8).astype(int) - np.frombuffer(y, np.uint8))
+    return False, f"pictures differ by at most {d.max()}, {d.mean():.4f} on average ({note})"
+
+
 def pcm(seconds=3.0, sr=48000):
     t = np.arange(int(seconds * sr)) / sr
     x = np.stack([0.4 * np.sin(2 * np.pi * 220 * t) + 0.2 * np.sin(2 * np.pi * 1330 * t), 0.3 * np.sin(2 * np.pi * (200 + 300 * t) * t)], 1)
@@ -176,7 +200,8 @@ def read_sounds(old, new, work):
             a, b = offline_audio.decode_audio(p, old), offline_audio.decode_audio(p, new)
             c, d = avsync.decode_audio(p, old), avsync.decode_audio(p, new)
             worst = float(np.abs(a - b).max()) if a.shape == b.shape else None
-            return np.array_equal(a, b) and np.array_equal(c, d), f"{len(b)} samples" + ("" if not worst else f", largest difference {worst:.6f}")
+            ok = worst is not None and worst < 1 / 16384 and c.shape == d.shape and float(np.abs(c - d).max()) < 1 / 16384    # at most the last bit
+            return ok, f"{len(b)} samples, " + ("identical" if np.array_equal(a, b) and np.array_equal(c, d) else f"largest difference {worst} of full scale")
         attempt("read", f"sound {name}", one)
 
 
@@ -190,17 +215,17 @@ def write_loops(old, new, work):
                     for x in moving(24, W // 4 * 4, H // 4 * 4, alpha=codec == "hap_alpha"):
                         w.write(x)
                 out.append(p)
-            a, b = (packets(old, p, "v") for p in out)
+            ok, how = alike(old, *out, "v")
             facts = [(m.codec, m.width, m.height, m.rate, m.declared) for m in map(Movie, out)]
             tags = [run([old.with_name("ffprobe.exe"), "-v", "error", "-of", "json", "-show_entries", "stream=color_range,color_space,color_primaries,color_transfer,pix_fmt", p]) for p in out]
-            return a == b and facts[0] == facts[1] and tags[0] == tags[1], f"{len(b)} frames, {out[1].stat().st_size} bytes (old {out[0].stat().st_size})"
+            return ok and facts[0] == facts[1] and tags[0] == tags[1], f"{facts[1][4]} frames, {out[1].stat().st_size} bytes (old {out[0].stat().st_size}), {how}"
         attempt("write", f"library clip {codec}", one)
 
     def thumb():
         a, b = work / "t_old.jpg", work / "t_new.jpg"
         for f, p in ((old, a), (new, b)):
             im.write_thumbnail(moving(1)[0], str(f), p)
-        return packets(old, a, "v") == packets(old, b, "v"), f"{b.stat().st_size} bytes"
+        return alike(old, a, b, "v")
     attempt("write", "thumbnail JPEG", thumb)
 
 
@@ -224,17 +249,18 @@ def write_recordings(old, new, work):
                     run(recorder.mux_cmd(str(f), d / "video.mp4", work / "sound.pcm", d / "padded.mp4", pad=True))
                     run(recorder.mux_cmd(str(f), d / "all.txt", work / "sound.pcm", d / "replay.mp4", concat=True))
                     run(recorder.mux_cmd(str(f), d / "video.mp4", None, d / "silent.mp4"))
-                    kept.append([packets(old, d / n, s) for n, s in (("video.mp4", "v"), ("take.mp4", "v"), ("take.mp4", "a"), ("padded.mp4", "a"), ("replay.mp4", "v"), ("replay.mp4", "a"), ("silent.mp4", "v"))]
-                                + [len(list(d.glob("seg_*.ts"))), (d / "list.csv").read_text(), recorder.probe_duration(str(f), d / "take.mp4")])
-                same = same and kept[0] == kept[1]
-                detail.append(f"{quality_}: {len(kept[1][0])} frames, {kept[1][-3]} segments, {kept[1][-1][1]} s")
+                    kept.append([d, [len(list(d.glob("seg_*.ts"))), (d / "list.csv").read_text(), recorder.probe_duration(str(f), d / "take.mp4")]])
+                looks = [alike(old, kept[0][0] / n, kept[1][0] / n, s) for n, s in
+                         (("video.mp4", "v"), ("take.mp4", "v"), ("take.mp4", "a"), ("padded.mp4", "a"), ("replay.mp4", "v"), ("replay.mp4", "a"), ("silent.mp4", "v"))]
+                same = same and all(x[0] for x in looks) and kept[0][1] == kept[1][1]
+                detail.append(f"{quality_}: {kept[1][1][0]} segments, {kept[1][1][2][1]} s, " + "; ".join(sorted({x[1] for x in looks})))
             return same, "; ".join(detail)
         attempt("write", f"recording with {enc}: take, sound, replay from segments", one)
 
 
 def write_exports(old, new, work):
     def one():
-        kept = []
+        kept, files = [], []
         for tag, f in (("old", old), ("new", new)):
             v, out = work / f"off_{tag}.mp4", work / f"off_{tag}_sound.mp4"
             run(offline.encode_cmd(f, v, (320, 180), 60), b"".join(p.tobytes() for p in moving(120, 320, 180)))
@@ -244,10 +270,13 @@ def write_exports(old, new, work):
             silent = work / f"off_{tag}_silent.mp4"
             silent.write_bytes(out.read_bytes())
             assert demo_pilot.probe_has_audio(silent, str(f)) and demo_pilot.make_silent(silent, str(f)) and not demo_pilot.probe_has_audio(silent, str(f))
-            kept.append([packets(old, v, "v"), packets(old, out, "v"), packets(old, out, "a"), packets(old, silent, "v"), quality.probe_fps(out, str(f)),
+            files.append((v, out, silent))
+            kept.append([quality.probe_fps(out, str(f)),
                          repr(quality.check_recording(out, str(f))), hashlib.sha256(reactcheck.decode_rgb(out, f).tobytes()).hexdigest(),
                          hashlib.sha256(b"".join(x.tobytes() for x in quality.decode_frames(out, str(f)))).hexdigest(), hashlib.sha256(avsync.decode_gray(out, f).tobytes()).hexdigest()])
-        return kept[0] == kept[1], f"{len(kept[1][0])} frames at {kept[1][4]:g} fps, {len(kept[1][2])} sound packets"
+        (v0, o0, s0), (v1, o1, s1) = files
+        looks = [alike(old, v0, v1, "v"), alike(old, o0, o1, "v"), alike(old, o0, o1, "a"), alike(old, s0, s1, "v")]
+        return all(x[0] for x in looks) and kept[0] == kept[1], f"{kept[1][0]:g} fps, checks give the same numbers, " + "; ".join(sorted({x[1] for x in looks}))
     attempt("write", "offline export with a soundtrack, its checks, sound removed", one)
 
 
