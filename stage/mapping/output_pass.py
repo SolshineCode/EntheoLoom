@@ -466,7 +466,7 @@ class OutputView:
         from . import neon as N
         if self._neon is None:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
-        return self._neon.draw(sset, size, N.settings(r.values, r.sweeps, r.t, r.watch, r.model, sset.output, r.sweeps.hands), self._neon.measured_form(r.room_file, sset))
+        return self._neon.draw(sset, size, N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands), self._neon.measured_form(r.room_file, sset))
 
     def _on_the_form(self, sset, size, wanted):
         """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""

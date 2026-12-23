@@ -653,6 +653,9 @@ class Hub:
             agent_may=s.rights())
         if lean is not None:
             out["lean"] = lean
+        facing = (live.get("mapping") or {}).get("facing")
+        if facing:                                   # solid things in the room: which way they look (stage.mapping.facing); faces and hands belong towards the audience
+            out["facing"] = facing
         hf = live.get("humanfly") or {}                # hands-on flying (stage.humanfly): while a human has the controls, leave that model's camera and pose alone
         out["fly_by_hand"] = dict(on=bool(hf.get("on")), mode=hf.get("mode") or "camera", human_has_controls=bool(hf.get("active")),
                                   target=hf.get("target"), idle_s=hf.get("idle_s"))

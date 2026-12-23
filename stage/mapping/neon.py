@@ -18,7 +18,8 @@ from typing import NamedTuple
 import numpy as np
 
 from .blocks import _FULL, _bound
-from .hands import CONTROLS as _HAND_CONTROLS, Hands
+from .facing import DEFAULT, record, swing
+from .hands import CONTROLS as _HAND_CONTROLS, Hands, palms as palms_of
 
 KIND, LOOK = 6, 17             # room_kind, and the surface shader's number
 MOST = 128                     # parts
@@ -33,6 +34,9 @@ CONTROLS = (
     ("room_pattern",  0.0, 4.0, 0.0, "Pattern", "0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along"),
     ("room_sweep",    0.0, 1.0, 0.5, "Sweeps", "how often a soft front runs out and switches shapes to their next colour; 0 never"),
     ("room_sweep_at", 0.0, 1.0, 0.5, "Sweep from", "0 each shape's own middle, 0.5 the point the eyes watch, 1 where the 3D shape is"),
+    ("room_lift",     0.0, 1.0, 0.6, "Lift on dark things", "on cloth, leaves and objects the lines are thicker, whiter and less broken: they throw back far less light than a wall"),
+    ("room_front",   -1.0, 1.0, 0.0, "Front of the model", "turns a 3D model by hand until it looks at the viewer: 1 is half a turn"),
+    ("room_across",   0.0, 1.0, 0.0, "Model turned", "0 a 3D model looks at the viewer's place, 1 along the wall"),
 ) + _HAND_CONTROLS
 
 
@@ -178,8 +182,8 @@ def _pairs(info, H, W):
             done |= {i, j}
 
 
-def build(output, parts):
-    """parts: as nearfield.rings gives them, from the back to the front: [(id, "thing" | "wall", rings)]."""
+def build(output, parts, dark=()):
+    """parts: as nearfield.rings gives them, from the back to the front: [(id, "thing" | "wall", rings)]. dark: the ids of cloths; things count as dark too."""
     from . import cutout as K
     W, H = int(output[0]), int(output[1])
     if not parts:
@@ -192,7 +196,7 @@ def build(output, parts):
     seen = [b for b in boxes if b is not None] or [(0, 0, W, H)]
     centre = np.array([0.5 * (max(min(b[0] for b in seen), 0) + min(max(b[2] for b in seen), W)), 0.5 * H])
     walls = things = 0
-    for n, ((_, kind, rings), (pts, way, spans), box) in enumerate(zip(parts, shapes, boxes)):
+    for n, ((sid, kind, rings), (pts, way, spans), box) in enumerate(zip(parts, shapes, boxes)):
         if box is None:
             continue
         x0, y0, x1, y1 = max(int(box[0]) - 1, 0), max(int(box[1]) - 1, 0), min(int(box[2]) + 2, W), min(int(box[3]) + 2, H)
@@ -222,7 +226,7 @@ def build(output, parts):
         else:
             pattern = RINGS if long_ > 1.9 else NESTED if deep < 42 else (ROSETTES, STRANDS, NESTED)[things % 3]
             things += 1
-        info[n] = (mid[0], mid[1], pattern, _number(n), half, deep, float(kind == "thing"), share)
+        info[n] = (mid[0], mid[1], pattern, _number(n), half, deep, float(kind == "thing" or sid in dark), share)
     _pairs(info, H, W)
     return Field(data, ids, info, (W, H))
 
@@ -263,7 +267,7 @@ class Fields:
                     return
             try:
                 sset = from_key(key)
-                f, why = build(sset.output, rings(sset)), ""
+                f, why = build(sset.output, rings(sset), {s["id"] for s in sset.enabled() if s.get("role") == "cloth"}), ""
             except Exception as ex:                                    # noqa: BLE001  without OpenCV, or a broken shape: the film stays
                 f, why = None, f"{type(ex).__name__}: {ex}"[:200]
             with self.lock:
@@ -323,17 +327,39 @@ class Sweeps:
 
 # ------------------------------------------------------------------ things in 3D
 
-SOLID_VS = """#version 330
+WALLS = 4
+_VS = """#version 330
 in vec3 pos; in vec3 nrm; in vec2 of;          // of: the way along the form (rings are drawn across it), its number
-uniform mat4 view, lens;
-out vec3 n; out vec3 at; out vec2 o_;
-void main(){ vec4 p = view * vec4(pos, 1.0); at = p.xyz; n = mat3(view) * nrm; o_ = of; gl_Position = lens * p; }"""
+#ifdef SKIN
+in vec4 bone; in vec4 much; uniform mat4 bones[17];
+#endif
+uniform mat4 place, window; uniform vec4 near_; uniform mat3 look;      // to the world; to the window by way of one wall (stage.mapping.facing.Space); 0 the viewer .. 1 that wall; how the viewer sees directions
+out vec3 n; out vec3 dir; out vec2 o_; out float d;
+void main(){
+#ifdef SKIN
+  mat4 m = mat4(0.0); for (int i = 0; i < 4; i++) m += bones[int(bone[i] + 0.5)] * much[i];
+  vec4 p = place * m * vec4(pos, 1.0); vec3 q = mat3(place) * mat3(m) * nrm;
+#else
+  vec4 p = place * vec4(pos, 1.0); vec3 q = mat3(place) * nrm;
+#endif
+  p.w = 1.0; n = look * q; dir = p.xyz; o_ = of; d = dot(near_, p); gl_Position = window * p; }"""
+_WALL = """
+uniform vec4 wn[4]; uniform int walls, mine; uniform vec4 eyeL;       // the walls as planes; which one this drawing is for; the projector's lens: centre, focal length (window px), rows
+void only(){ vec3 r = vec3((gl_FragCoord.x - eyeL.x) / eyeL.z, (eyeL.w - gl_FragCoord.y - eyeL.y) / eyeL.z, 1.0); float best = 1e9; int w = -1;
+  for (int i = 0; i < walls; i++) { float s = dot(r, wn[i].xyz); if (s < -1e-6) { float t = wn[i].w / s; if (t > 0.0 && t < best) { best = t; w = i; } } }
+  if (w != mine) discard; }"""
 SOLID_FS = """#version 330
-in vec3 n; in vec3 at; in vec2 o_; uniform float rings;      // rings: how many to a length of 1 in the form's own space
-layout(location = 0) out vec4 a;               // the way along the form, how much of it one pixel covers, its number + 1, how far away it is
+in vec3 n; in vec3 dir; in vec2 o_; in float d; uniform float rings; uniform vec3 eye_; uniform mat3 look;      // rings: how many to a length of 1 in the form's own space
+layout(location = 0) out vec4 a;               // the way along the form, how much of it one pixel covers, its number + 1, how near it is: 0 the viewer, 1 the wall
 layout(location = 1) out vec4 b;               // where it faces, towards us
-void main(){ vec3 m = normalize(n); if (dot(m, at) > 0.0) m = -m;
-  float t = o_.x * rings; a = vec4(t, max(length(vec2(dFdx(t), dFdy(t))), 1e-6), floor(o_.y + 0.5) + 1.0, -at.z); b = vec4(m, 1.0); }"""
+""" + _WALL + """
+void main(){ if (d > 1.0 || d < 0.02) discard; only();                 // what is still inside the wall is not seen
+  float t = o_.x * rings, g = max(length(vec2(dFdx(t), dFdy(t))), 1e-6); vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
+  a = vec4(t, g, floor(o_.y + 0.5) + 1.0, d); b = vec4(m, 1.0); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
+SHADE_FS = """#version 330
+in float d; out float o;
+""" + _WALL + """
+void main(){ if (d > 0.995 || d < 0.02) discard; only(); o = 1.0; }"""
 
 
 def solid_vertices(mesh):
@@ -346,26 +372,12 @@ def solid_vertices(mesh):
     return np.concatenate([p, n, way[:, None], part[:, None]], 1)
 
 
-def lens(aspect, wide=0.95, near=0.05, far=60.0):
-    """A camera whose picture is `wide` / distance to either side. Rows, as numpy writes them."""
-    return np.array([[1 / wide, 0, 0, 0], [0, aspect / wide, 0, 0], [0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)], [0, 0, -1, 0]], np.float32)
-
-
-def placed(x, y, size, turn, tip, away=3.2, wide=0.95):
-    """The matrix of a model of radius 1: x, y -1..1 of the picture's half width, size: half its width."""
-    c, s, ct, st = math.cos(turn), math.sin(turn), math.cos(tip), math.sin(tip)
-    r = np.array([[1, 0, 0], [0, ct, -st], [0, st, ct]]) @ np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-    m = np.eye(4, dtype=np.float32)
-    m[:3, :3] = r * (size * away * wide)
-    m[:3, 3] = (x * away * wide, y * away * wide, -away)
-    return m
-
-
 class Models:
     """The one 3D model shown as neon: read in a thread, sent to the graphics card once."""
 
     def __init__(self, folder):
         self.folder, self.lock, self.name, self._got, self.busy, self.error = folder, threading.Lock(), None, None, False, ""
+        self.facing = dict(DEFAULT)                                    # which way it looks: stage.mapping.facing
 
     def want(self, name):
         with self.lock:
@@ -378,7 +390,10 @@ class Models:
         from .. import meshes
         got, why = None, ""
         try:
-            got = solid_vertices(meshes.load_glb(meshes.path_of(self.folder, meshes.model_id(name)), max_triangles=300000)) if name else None
+            if name:
+                path = meshes.path_of(self.folder, meshes.model_id(name))
+                got = solid_vertices(meshes.load_glb(path, max_triangles=300000))
+                self.facing = record(path, got[:, :3])
         except Exception as ex:                                        # noqa: BLE001  without it the rest is drawn, and `error` says why
             why = f"{type(ex).__name__}: {ex}"[:200]
         with self.lock:
@@ -401,6 +416,7 @@ uniform vec4 view_;                                                  // output p
 uniform vec4 line;                                                   // spacing, a line's width, dashes, pattern
 uniform vec4 tone;                                                   // hue, range, strength
 uniform vec4 beat;                                                   // clock, loud, bass, fine lines
+uniform sampler2D shade; uniform vec4 palms; uniform vec2 cast; uniform float lift;      // the hands' shadow; where the palms are (px, twice the same for one hand); light in them, 1 when fronts leave from them
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
 uniform vec4 fronts; uniform int steps;                              // how far each front is, in picture widths; states passed for good
 
@@ -411,10 +427,11 @@ void put(float d, float w, float a){                                 // a line d
   float c = clamp(0.5 * w + 0.5 - d, 0.0, 1.0) * a;
   sum.x = max(sum.x, c); sum.y = max(sum.y, a * exp(-max(d - 0.5 * w, 0.0) / (1.1 * w + 1.0)));
 }
+float dark = 0.0;                                                    // how much this part is helped because it throws back little
 float dash(float s, float d, float n, float own){                    // px to line number n when it is broken into dashes; s: px along it
   if (line.z < 0.02) return d;
   float P = line.x * (2.6 + 2.2 * hash(vec2(n, own * 91.0))), dir = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
-  float x = s / P - dir * beat.x * (0.7 + 0.6 * hash(vec2(own * 37.0, n))), open = 0.62 * line.z * (0.55 + 0.45 * hash(vec2(floor(x), n)));
+  float x = s / P - dir * beat.x * (0.7 + 0.6 * hash(vec2(own * 37.0, n))), open = 0.62 * line.z * (1.0 - 0.55 * dark) * (0.55 + 0.45 * hash(vec2(floor(x), n)));
   float gap = (abs(fract(x) - 0.5) - 0.5 * (1.0 - open)) * P + 0.5 * line.y;
   return length(vec2(max(gap, 0.0), d));
 }
@@ -423,7 +440,7 @@ void nested(float d, float s, float own, float upto){                // the outl
   if (n < 1.0 || n > upto) return;
   float a = abs(d - n * line.x);
   float whole = mod(n, 3.0);
-  put(whole < 0.5 ? a : dash(s, a, n, own), line.y * (whole < 0.5 ? 1.0 : 0.85), whole < 0.5 ? 0.85 : 0.72);
+  put(whole < 0.5 ? a : dash(s, a, n, own), line.y * (1.0 + 0.55 * dark) * (whole < 0.5 ? 1.0 : 0.85), whole < 0.5 ? 0.85 : 0.72);
 }
 float hexa(vec2 p, float r){                                         // px outside a hexagon with soft corners, below 0 inside
   p = abs(p); float k = 0.22 * r; r -= k;
@@ -446,17 +463,20 @@ void main(){
     own = fract(g.z * 0.61803 + 0.31); mid = view_.zw * 0.5; kind = 9.0;
     sn = texelFetch(facing_, ivec2(gl_FragCoord.xy), 0);
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
-    float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5);
+    float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5), after = t - floor(t);
     float ring = abs(t - n) / max(grad, 1e-5), room = 1.0 / max(grad, 1e-5);
-    put(ring, w * (mod(n, 3.0) < 0.5 ? 1.0 : 0.8), smoothstep(2.0 * w, 4.0 * w, room) * (mod(n, 3.0) < 0.5 ? 0.95 : 0.65));
+    put(ring, w * 1.35, smoothstep(2.0 * w, 4.0 * w, room));
+    put(abs(after - 0.17) / max(grad, 1e-5), 0.7 * w, smoothstep(5.0 * w, 9.0 * w, room) * 0.6);                 // each has a thin companion where there is room
+    sum.y = max(sum.y, 0.62 * pow(1.0 - after, 3.0) * smoothstep(1.5 * w, 5.0 * w, room));      // light falls off to one side of a ring only: the form steps down from ring to ring
     // outline and creases: what the pixels round this one are
     float edge = 0.0, fold = 0.0;
     for (int i = 0; i < 12; i++) {
       float a = float(i) * 0.5235988 + (i % 2 == 0 ? 0.0 : 0.26), r = i % 2 == 0 ? w * 1.35 + 0.5 : w * 0.7 + 0.4;
       ivec2 k = ivec2(floor(gl_FragCoord.xy + vec2(cos(a), sin(a)) * r));
       vec4 q = texelFetch(solid, k, 0);
-      if (q.z < 0.5 || q.w > g.w * (1.0 + 0.035 + 0.05 * (1.0 - sn.z))) edge += 1.0;
-      else if (abs(q.w - g.w) < 0.05 * g.w) { float c = dot(texelFetch(facing_, k, 0).xyz, sn.xyz); fold += smoothstep(0.86, 0.72, c); }
+      float far = 0.0045 + 0.0011 * sqrt(max(1.0 - sn.z * sn.z, 0.0)) / max(sn.z, 0.08);      // a step in depth, not a slope
+      if (q.z < 0.5 || q.w > g.w + far) edge += 1.0;
+      else if (abs(q.w - g.w) < far) { float c = dot(texelFetch(facing_, k, 0).xyz, sn.xyz); fold += smoothstep(0.86, 0.72, c); }
     }
     float e = smoothstep(0.3, 3.0, edge), f = smoothstep(1.6, 5.0, fold);
     sum.x = max(sum.x, max(1.15 * e, f * 0.85)); sum.y = max(sum.y, max(e, f * 0.8));
@@ -479,7 +499,7 @@ void main(){
   } else {
     if (id == 0 || formK.z > 0.5) { o = vec4(0.0); return; }             // beside a measured form nothing may be lit
     vec4 p0 = texelFetch(parts, ivec2(0, id - 1), 0), p1 = texelFetch(parts, ivec2(1, id - 1), 0), fd = texelFetch(field, at, 0);
-    own = p0.w; mid = p0.xy; big = p1.w; kind = line.w > 0.5 ? line.w : p0.z;
+    own = p0.w; mid = p0.xy; big = p1.w; dark = p1.z * lift; w *= 1.0 + 0.55 * dark; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
     put(abs(d - w - 0.5), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
     if (kind > 2.5) {
@@ -506,7 +526,8 @@ void main(){
     } else nested(d, s, own, 400.0);
   }
   // the state this spot is in: the fronts that have passed it, one after the other
-  float W = view_.z, r = length(px - mix(mid, from_.xy, from_.z)) / W;
+  float W = view_.z, r = length(px - mix(mid, from_.xy, from_.z)) / W, palm = min(length(px - palms.xy), length(px - palms.zw)) / W;
+  if (cast.y > 0.5) r = palm;
   vec3 col = vec3(0.0); float lit = 1.0, fill = 0.0, ride = 0.0;
   for (int i = 0; i <= 4; i++) {
     float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r);
@@ -519,8 +540,15 @@ void main(){
     if (i > 0) ride += k * (1.0 - k) * 4.0;
   }
   float loud = 0.72 + 0.40 * beat.y + 0.25 * beat.z;
-  vec3 core = mix(col, vec3(1.0), 0.42) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud + col * sum.y * (0.30 + 0.12 * beat.z) * loud;
+  vec3 core = mix(col, vec3(1.0), body ? 0.60 : 0.42 + 0.30 * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + 1.6 * dark) + col * sum.y * (0.30 + 0.12 * beat.z) * loud;
   c = c * lit + col * (0.022 + 0.20 * fill);
+  if (solids > 0 && !body) { float sh = 0.0; vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.2 / vec2(textureSize(shade, 0));      // the hands' shadow on the wall
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; sh += texture(shade, u + vec2(cos(a), sin(a)) * e * (i % 2 == 0 ? 1.0 : 0.5)).r; } c *= 1.0 - 0.82 * sh * 0.125; }
+  if (cast.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
+    c += (0.4 * col + 0.35) * cast.x * (body ? 0.45 : 1.0) * (0.55 * exp(-pow(palm / 0.030, 2.0)) + 0.16 * exp(-palm / 0.045));
+    for (int i = 0; i < 4; i++) if (fronts[i] > 0.0 && fronts[i] < 0.6) { float k = (fronts[i] - palm) * W / (2.5 * w);
+      c += (0.6 * col + 0.4) * exp(-k * k) * pow(1.0 - fronts[i] / 0.6, 1.5) * 0.85; }
+  }
   c = 1.0 - exp(-c * 1.7 * tone.z);
   o = vec4(c, body ? 1.0 : clamp(max(c.r, max(c.g, c.b)) * 1.4, 0.0, 1.0));
 }
@@ -534,11 +562,14 @@ class Neon:
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
         self.show = ctx.program(vertex_shader=_FULL, fragment_shader=NEON_FS)
-        self.solid = ctx.program(vertex_shader=SOLID_VS, fragment_shader=SOLID_FS)
+        skin = _VS.replace("#version 330\n", "#version 330\n#define SKIN\n", 1)
+        self.solid, self.skin = ctx.program(vertex_shader=_VS, fragment_shader=SOLID_FS), ctx.program(vertex_shader=skin, fragment_shader=SOLID_FS)
+        self.dark = ctx.program(vertex_shader=skin, fragment_shader=SHADE_FS)
         self.vao = ctx.vertex_array(self.show, [])
         self.fields = Fields()
         self.models = Models(models_dir) if models_dir else None
-        self.field = self.mesh = self.hand = self.target = self.space = None
+        self.field = self.mesh = self.hand = self.target = self.space = self.shade = None
+        self._seen = {}                                                # what `_walls` worked out
         self._forms = None                                             # (the source of measured forms, their textures)
 
     def _drop(self, *names):
@@ -549,8 +580,8 @@ class Neon:
             setattr(self, n, None)
 
     def release(self):
-        self._drop("field", "mesh", "hand", "target", "space")
-        for o in (self.vao, self.show, self.solid):
+        self._drop("field", "mesh", "hand", "target", "space", "shade")
+        for o in (self.vao, self.show, self.solid, self.skin, self.dark):
             o.release()
 
     def measured_form(self, room_file, sset):
@@ -582,19 +613,53 @@ class Neon:
             t.repeat_x = t.repeat_y = False
         self.field = (a, b, c, (w, h))
 
-    def _hand(self, points):
-        """The vertex array of the hands, whose points are new in every frame."""
-        data = points.tobytes()
+    def _hand(self):
+        """The skin of the hands: sent once, bent by the graphics card."""
         if self.hand is None:
-            from . import hands
-            vbo, ibo = self.ctx.buffer(reserve=len(data), dynamic=True), self.ctx.buffer(hands.triangles().tobytes())
-            self.hand = (self.ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")], index_buffer=ibo), vbo, ibo)
-        self.hand[1].write(data)
-        return self.hand[0]
+            from .hands import skin
+            points, tri = skin()
+            vbo, ibo = self.ctx.buffer(points.tobytes()), self.ctx.buffer(tri.tobytes())
+            one = lambda prog, spec, *names: self.ctx.vertex_array(prog, [(vbo, spec, *names)], index_buffer=ibo)
+            self.hand = (one(self.skin, "3f 3f 2f 4f 4f", "pos", "nrm", "of", "bone", "much"), one(self.dark, "3f 20x 4f 4f", "pos", "bone", "much"), vbo, ibo)
+        return self.hand
+
+    @staticmethod
+    def _put(prog, **values):
+        for k, v in values.items():
+            if k in prog:
+                if isinstance(v, np.ndarray):
+                    prog[k].write(np.asarray(v, "f4").tobytes())
+                else:
+                    prog[k].value = v
+
+    def _through(self, vao, prog, space, size, reach, eye=None, **values):
+        """Draws one thing by way of every wall it can be seen on. reach: (its middle, its radius) in the world."""
+        for i, near, fixed in self._walls(space, size, None if eye is None else tuple(eye)):
+            if near @ np.append(reach[0], 1.0) - reach[1] * math.sqrt(near[:3] @ near[:3]) > 1.0:
+                continue                                               # it is behind this wall altogether
+            self._put(prog, **fixed, **values)
+            values = {}
+            vao.render(self.mgl.TRIANGLES)
+
+    def _walls(self, space, size, eye):
+        """[(wall, how near, what the programs need of it), ...]: the same in every frame until the room, the viewer or the window changes."""
+        key = (id(space), size, eye)
+        got = self._seen.get(key)
+        if got is None or got[0] is not space:
+            g, scale, planes = space.g, size[0] / space.g.size[0], np.zeros((WALLS, 4), "f4")
+            for i, (n, p, _, _) in enumerate(g.walls):
+                planes[i] = (*n, float(np.dot(n, p)))
+            both = dict(wn=planes, walls=len(g.walls), eyeL=(g.centre[0] * scale, g.centre[1] * scale, g.focal * scale, float(size[1])), eye_=tuple(space.eye if eye is None else eye),
+                        look=np.stack([space.right, space.over, -space.ahead]).T)
+            rows = [(i, space.nearness(i, eye), space.matrix(i, eye).T) for i in range(len(g.walls))]
+            if len(self._seen) > 16:
+                self._seen.clear()
+            got = self._seen[key] = (space, [(i, near, dict(both, mine=i, window=m, near_=tuple(near))) for i, near, m in rows])
+        return got[1]
 
     def _solids(self, size, s):
         """The things in 3D, as what lies nearest at every pixel. Gives how many there are."""
-        ctx, todo = self.ctx, []                                       # (vertex array, its matrix, rings to a length of 1)
+        ctx, space = self.ctx, s["space"]
         if self.models:
             self.models.want(s["model"])
             got = self.models.ready()
@@ -603,11 +668,8 @@ class Neon:
                 if got[0] is not None and len(got[0]):
                     vbo = ctx.buffer(got[0].tobytes())
                     self.mesh = (ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")]), vbo)
-        if self.mesh and s["model"]:
-            todo.append((self.mesh[0], s["place"], s["rings"][0]))
-        for points, place in s["bodies"]:
-            todo.append((self._hand(points), place, s["rings"][1]))
-        if not todo:
+        model = self.mesh is not None and bool(s["model"])
+        if not model and not s["bodies"]:
             return 0
         if self.space is None or self.space[0].size != size:
             self._drop("space")
@@ -617,20 +679,33 @@ class Neon:
                 t.repeat_x = t.repeat_y = False
             deep = ctx.depth_renderbuffer(size)
             self.space = (*tex, deep, ctx.framebuffer(tex, deep))
+        if self.shade is None:
+            t = ctx.texture((480, 270), 1)
+            t.repeat_x = t.repeat_y = False
+            self.shade = (t, ctx.framebuffer([t]))
         f = self.space[3]
         f.use()
         ctx.viewport = (0, 0, *size)
         f.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
         ctx.enable(self.mgl.DEPTH_TEST)
         try:
-            self.solid["lens"].write(lens(size[0] / size[1]).T.astype("f4").tobytes())
-            for vao, view, rings in todo:
-                self.solid["view"].write(np.asarray(view, "f4").T.tobytes())
-                self.solid["rings"].value = rings
-                vao.render(self.mgl.TRIANGLES)
+            if model:
+                at, wall, radius, turned, front, across = s["place"]
+                m = space.model(at, wall, radius, self.models.facing if self.models else DEFAULT, turned, front, across)
+                self._through(self.mesh[0], self.solid, space, size, (at, radius), place=m.T, rings=s["rings"][0])
+            from .hands import LONG
+            reach = [(m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))) for _, m in s["bodies"]]
+            for (bones, m), r in zip(s["bodies"], reach):
+                self._through(self._hand()[0], self.skin, space, size, r, place=m.T, bones=bones.transpose(0, 2, 1), rings=s["rings"][1])
+            ctx.disable(self.mgl.DEPTH_TEST)
+            self.shade[1].use()
+            ctx.viewport = (0, 0, *self.shade[0].size)
+            self.shade[1].clear()
+            for (bones, m), r in zip(s["bodies"], reach):
+                self._through(self._hand()[1], self.dark, space, self.shade[0].size, r, eye=s["lamp"], place=m.T, bones=bones.transpose(0, 2, 1))
         finally:
             ctx.disable(self.mgl.DEPTH_TEST)
-        return len(todo)
+        return 1
 
     def draw(self, sset, size, s, form=None):
         """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: what `measured_form` gives."""
@@ -655,10 +730,11 @@ class Neon:
             if n:
                 self.space[0].use(3)
                 self.space[1].use(4)
+                self.shade[0].use(6)
             if form is not None:
                 form[0].use(5)
             x, y = s["from"]
-            values = dict(field=0, ids=1, parts=2, solid=3, facing_=4, form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
+            values = dict(field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=s["lift"], form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, 0.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             for k, v in values.items():
@@ -673,20 +749,27 @@ class Neon:
         return self.target[0]
 
 
-def settings(v, sweeps, t, watch=(0.5, 0.5), model="", size=(1920, 1080), hands=None):
-    """The numbers of one frame from the controls (room.State.values), the sweeps, the clock and the hands. size: the output's."""
-    at, space = v["room_sweep_at"], max(v["room_size"] * 0.25, 5.0)
-    width, aspect = size[0], size[0] / size[1]
-    shape = (0.5 + 0.5 * v["room_px"], 0.5 - 0.5 * v["room_py"] * aspect)
+def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
+    """The numbers of one frame from the controls (room.State.values), the sweeps, the clock and the hands. space: facing.Space, the room and the viewer's place."""
+    at, gap = v["room_sweep_at"], max(v["room_size"] * 0.25, 5.0)
+    width, aspect = space.g.size[0], space.g.size[0] / space.g.size[1]
+    model = model if int(round(v["room_shape"])) == 2 else ""
+    thing, wall = space.wall_at(v["room_px"], v["room_py"])
     k = min(max(2 * at - 1, 0.0), 1.0)
-    x, y = (a + (b - a) * k for a, b in zip((watch[0], 1.0 - watch[1]), shape))
-    one, bodies = min(2 * at, 1.0), ()
-    if hands is not None and hands.on:                                 # they cast it
-        (x, y), one, bodies = hands.between(aspect), 1.0, hands.bodies(aspect)
-    thick = min(max(space * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * space)
-    turn = 0.55 * math.sin(t * v["room_turn"] * 0.9) if abs(v["room_turn"]) <= 0.5 else t * v["room_turn"]
+    x, y = (a + (b - a) * k for a, b in zip((watch[0], 1.0 - watch[1]), space.pixel(thing)))
+    radius = v["room_big"] * space.half(thing)
+    stands = thing + (space.eye - thing) / max(float(np.linalg.norm(space.eye - thing)), 1e-6) * 0.95 * radius      # before the wall, its back touching it
+    bodies, palms, cast = (), (0.0,) * 4, (0.0, 0.0)
+    if hands is not None and hands.on:                                 # beside the 3D shape, or the middle of the set
+        middle = (v["room_px"], v["room_py"]) if model else (0.0, 0.0)
+        bodies = hands.bodies(space, middle)
+        p = palms_of(bodies, space)
+        palms, cast = (*p[0], *p[-1]), (hands.charge(), 1.0)
+    thick = min(max(gap * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * gap)
     u = sweeps.uniforms()
-    per = 0.5 * width / (space * 1.5)                                   # rings stand about as far apart as the lines
-    return dict(line=(space, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0), rings=(per * v["room_big"], per * v["room_hand_big"] / 3.0),
-                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=one, soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
-                model=model if int(round(v["room_shape"])) == 2 else "", place=placed(v["room_px"], v["room_py"], v["room_big"], turn, 0.12), bodies=bodies, **{"from": (x, y)})
+    lamp = space.g.middle + space.over * 0.55 * space.half(thing) * 2 - space.ahead * 0.8 * float(np.linalg.norm(space.g.middle - space.eye))
+    return dict(lift=v["room_lift"], line=(gap, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0),
+                rings=(0.5 * width / (gap * 1.5) * v["room_big"], 9.5 / gap),      # rings of a model stand about as far apart as the lines; a hand has about five to a finger
+                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
+                space=space, lamp=lamp, model=model, place=(stands, wall, radius, swing(t, v["room_turn"]), math.pi * v["room_front"], v["room_across"]),
+                bodies=bodies, palms=palms, cast=cast, **{"from": (x, y)})
