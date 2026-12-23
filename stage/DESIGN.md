@@ -377,6 +377,8 @@ with one gesture id `g` so the drag is one undo step).
   the person chose is a new history entry. `setView` (the keys G and M) and the tabs follow each other. `onTab(name, fn)` tells a page when it opens and closes:
   Setup and the MIDI screen are built when their tab opens and taken away when it is left, as their sheets were.
 - **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
+- **Nothing covers the emergency bar** (`safe_top.js`). `#topbar`, and `.phone-panic` on the phone, lie above every overlay (z-index 110), and an overlay that is a child of
+  the body starts at `--safe-top`. A new full-window layer must do the same: stay under 110 and begin at `--safe-top` (`test_stage_panel_reach.py`).
 - **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
 - **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
   show pauses as if a control had been touched, with nothing moved (a scene already scheduled still lands); `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot

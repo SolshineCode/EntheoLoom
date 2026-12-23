@@ -14,6 +14,7 @@ import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
 import { wallPhotoCard } from './mapping_photo.js';
 import { focusRow } from './focus_chart.js';
+import { whoChip } from './ai_view.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -181,9 +182,11 @@ function buildPhoneUi(root) {
     h('div', { class: 'phone-master-head' }, h('span', { text: 'Master' }), masterVal),
     masterIn);
 
-  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Safety and master' },
-    h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn),
-    masterWrap);
+  // BLACKOUT, FREEZE and who plays: at the top of the window at every moment, also when the page is scrolled and under a question (safe_top.js)
+  const who = whoChip(null);
+  on('live', who.paint);
+  const panicBar = h('section', { class: 'phone-panic', 'aria-label': 'Always there: blackout, freeze and who plays' }, h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn), who.el);
+  const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Master' }, masterWrap);
 
   const wallPhoto = wallPhotoCard();          // hidden unless automatic mapping has its still pattern on the wall
 
@@ -536,6 +539,7 @@ function buildPhoneUi(root) {
   });
 
   root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  root.prepend(panicBar);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';
