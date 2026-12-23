@@ -25,6 +25,7 @@ class Run:
         self.len, self.sec = max(float(length), 1e-3), bool(seconds)
         self.shows, self.back = bool(shows), bool(back) and not shows
         self.t, self.dir, self.fresh = min(max(float(late), 0.0), 0.2 * self.len), 1, True
+        self.looked = False                                # another Room look went on behind it
         self.soft, self.x, self.y = float(soft), float(x), float(y)
 
     @property

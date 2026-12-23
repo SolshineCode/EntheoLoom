@@ -210,6 +210,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._shows = set()
         self._fps, self._last_frame_t = 0.0, None
         self._plan = None
+        self._wall_may = None                             # (comp revision, whether a `blocks` transition may come)
         self._last_signals = {}
         self._structure = (0, "{}")
         self._live = {}
@@ -1547,12 +1548,46 @@ class Engine(TimelineMixin, LooksMixin):
         if wall is not None:
             wall["room"] = self._wall_in_room(wall)
         self.transport.wall_shows = self._wall_shows()
-        room.soon = wall is not None or any(l.transition.get("kind") == "blocks" for l in self.comp.layers)
+        if self._wall_may is None or self._wall_may[0] != self.comp.revision:
+            self._wall_may = (self.comp.revision, self._wall_may_come())
+        room.soon = False if wall is None and not self._wall_may[1] else "room" if self._wall_in_room(dict(shows=False)) else "picture"
+        if self.transport.look_now is not None:
+            room.change(*self.transport.look_now)
+            self.transport.look_now = None
         if self.transport.wall_done:                       # the wall that was there broke away: the look that drew it goes off with it
             self.transport.wall_done, room.gone = False, True
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
+        if room.due is not None:
+            self._put_on_look(room)
+
+    def _put_on_look(self, room):
+        """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
+        for k, v in room.due.items():
+            if k == "model":
+                self.mapping.command(dict(cmd="surf", op="wall", model=v))
+            else:
+                self.comp.bank.set_base(k, v)
+                room.values[k] = v
+        self.comp.revision += 1
+        self._last_comp_rev, self._vdirty, self._values_stale = self.comp.revision, True, True      # values, not structure
+        room.gone = False
+        if room.wall is not None:
+            room.wall["looked"] = True
+
+    def _wall_may_come(self):
+        tr = [l.transition for l in self.comp.layers] + [s.transition for d in self.comp.decks for s in d.slots.values() if getattr(s, "transition", None)]
+        return any(t.get("kind") == "blocks" for t in tr) or any(o.get("room") for d in self.comp.decks for o in d.cols.values())
+
+    def _cmd_room_go(self, cid, c, ts):
+        """Another Room look, {look: {room_...: number, model?: name}, unit?, transition?}: without a transition behind the wall of blocks (8 beats)."""
+        from .mapping.room import clean_look
+        look = clean_look(c.get("look"))
+        if look is None:
+            raise ValueError("room_go: look is missing")
+        self.transport.launch_unit = self.launch_unit
+        self.transport.launch_look(look, c.get("unit"), c.get("transition"))
 
     def _wall_shows(self):
         """Is the living wall on the projector now?"""
@@ -3244,6 +3279,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, through a transition (stage.transport.launch_look)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)

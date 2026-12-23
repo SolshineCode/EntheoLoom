@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 
 from stage.mapping import room as R  # noqa: E402
 from stage import midi  # noqa: E402
-from test_stage_panel_static import SEEN, browser, fresh, map_surfaces, tw  # noqa: E402,F401
+from test_stage_panel_static import SEEN, browser, fresh, map_surfaces, open_panel, tw  # noqa: E402,F401
 from test_stage_automap_panel import page_of  # noqa: E402
 
 PANEL = ROOT / "stage" / "panel"
@@ -139,12 +139,34 @@ def test_browser_ready_looks_the_rise_and_the_brick_wall_as_a_transition(browser
     page.close()
 
 
+def test_browser_another_look_behind_the_wall_and_one_that_a_column_brings(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    n = len(mock.log)
+    page.get_by_label("Look behind the wall", exact=True).select_option("1")
+    page.get_by_role("button", name="Change behind the wall", exact=True).click()
+    assert tw(lambda: [c["look"] for c in mock.log[n:] if c["cmd"] == "room_go"] == [dict(room_on=1, room_kind=1)])
+    assert tw(lambda: mock.comp.bank.base("room_kind") == 1)
+    page.locator('.viewsw [data-view="grid"]').click()
+    head = page.locator('#grid .colhead[data-c="1"]')
+    choose = lambda name: (head.click(button="right"), page.get_by_role("button", name=name, exact=True).click())
+    room = lambda: (mock.comp.decks[0].cols.get(1) or {}).get("room")
+    page.wait_for_timeout(400)
+    choose("Bring the look of now")
+    assert tw(lambda: room() and room()["room_kind"] == 1 and room()["room_on"] == 1 and "room_vx" not in room())
+    page.wait_for_timeout(400)
+    choose("Take it off")
+    assert tw(lambda: room() == dict(room_on=0.0))
+    page.wait_for_timeout(400)
+    choose("Leave it as it is")
+    assert tw(lambda: room() is None)
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_a_layer_chooses_the_brick_wall(browser, fresh):  # noqa: F811
     d = fresh()
     mock = d["mock"]
-    page = browser.new_page(viewport=dict(width=1440, height=900))
-    page.goto(d["url"])
-    page.wait_for_selector(".cell")
+    page, bad = open_panel(browser, d["url"])
     mock.submit(dict(cmd="select", layer=0, cell=None))
     fold = page.locator('[data-ui="layerpanel.transition"]')
     fold.click()

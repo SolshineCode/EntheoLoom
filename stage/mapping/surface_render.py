@@ -40,7 +40,7 @@ from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
-CUT_UNIT, NEAR_UNIT, WAYS_UNIT, WALL_UNIT = 8, 9, 10, 11
+CUT_UNIT, NEAR_UNIT, WAYS_UNIT, WALL_UNIT, OVER_UNIT = 8, 9, 10, 11, 12
 
 VS = """
 #version 330
@@ -480,6 +480,10 @@ class SurfaceRenderer:
         prog["ways"].value, prog["tint"].value, prog["wallpic"].value = WAYS_UNIT, r["tint"], WALL_UNIT
         if r.get("wall") is not None:
             r["wall"].use(WALL_UNIT)
+        if "wallover" in prog:
+            prog["wallover"].value = OVER_UNIT
+            if r.get("wallover") is not None:
+                r["wallover"].use(OVER_UNIT)
         if r.get("ways") is not None:
             r["ways"].use(WAYS_UNIT)
         prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)

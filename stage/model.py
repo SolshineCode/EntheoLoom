@@ -26,7 +26,7 @@ from . import drivers as _dr
 from . import effects as _fx
 from . import text as _text
 from .clock import LAUNCH_UNITS
-from .mapping.room import CONTROLS as ROOM_CONTROLS
+from .mapping.room import CONTROLS as ROOM_CONTROLS, clean_look as _clean_room_look
 from .params import Param, ParamBank
 
 FORMAT, VERSION = "stage-comp", 1
@@ -333,8 +333,8 @@ LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPIL
 _LAYER_CLEAN = dict(ignore_column=lambda v: _bool(v, "ignore_column"), fader_start=lambda v: _bool(v, "fader_start"),
                     autopilot=clean_autopilot, stable=lambda v: _bool(v, "stable"))
 # Options of a grid column, per deck (Arena's column beat snap). Set with `column_set {deck, column, ...}`.
-COLUMN_OPTS = dict(launch_unit=None)
-_COLUMN_CLEAN = dict(launch_unit=_clean_unit)
+COLUMN_OPTS = dict(launch_unit=None, room=None)                  # room: the Room look this column brings along (stage.mapping.room.clean_look)
+_COLUMN_CLEAN = dict(launch_unit=_clean_unit, room=_clean_room_look)
 
 
 class Selection:
@@ -1514,7 +1514,7 @@ class Composition:
         d.columns -= 1
 
     def _c_column_set(self, c):
-        """Options of one column: {deck, column, launch_unit?: <unit> | null}. Unknown fields are refused."""
+        """Options of one column: {deck, column, launch_unit?: <unit> | null, room?: <room look> | null}. Unknown fields are refused."""
         d = self._deck(c.get("deck"))
         col = _int(c.get("column"), 0, d.columns - 1, "column")
         bad = [k for k in c if k not in ("cmd", "deck", "column", "g", "adjust", "target") and k not in COLUMN_OPTS]

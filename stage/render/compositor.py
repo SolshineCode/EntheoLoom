@@ -818,6 +818,17 @@ class Compositor:
             except Exception as e:                   # the scenes still change, without the wall
                 self._skip("wall_error")
                 self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
+        elif wall is None and name == "output":
+            if self._wallover is not None:
+                self._wallover.ran = False
+            elif self.wall_room is not None and self.wall_room.soon == "picture" and not self._degraded_transitions:
+                try:
+                    from .wallover import WallOver
+                    self._wallover = WallOver(self.ctx, self.models_dir)
+                    self._wallover.warm(tg.size, self.wall_room)
+                except Exception as e:
+                    self._skip("wall_error")
+                    self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
         hold, held = 0.0, None
         try:
             if self.flash_limit and name == "output":

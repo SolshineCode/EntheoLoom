@@ -1087,6 +1087,11 @@ the first block leaves at `BREAK` 0.50. Layers launched with it cross over behin
 flash limiter. `Flights` gives each block its landing and leaving phase; those that sit in the wall are drawn by the ray walk (missing ones are marked -9 in the heights), those on their way are instanced boxes with the same `stone()`, so nothing changes at the
 hand-over. Their shadows come from a depth picture of the first lamp. The texture is premultiplied: its alpha says how much of the scene is hidden or in shadow.
 
+**A Room look as the next scene.** A look is a value, `{room_...: number, "model"?: name}` (`room.clean_look`; the place people sit at, `room_seen` and `room_v*`, is not part of it). A column carries one as its option `room` (`column_set`), so whatever launches the
+column brings it along; the command `room_go` (`{look, unit?, transition?}`) launches one alone, behind the wall of blocks (8 beats) unless another transition is named. The transport decides when (`_apply_look`): behind the wall it goes on as `SWAP` begins, else within the length of
+the transition. `State.change` dims the old look, the engine sets the controls at the darkest moment (no undo step, like the launch) and the new one comes up. Meanwhile the wall keeps what the controls said when it began (`State.wall`); it has a drawer and a
+sampler of its own (`wallover`), so it lies over any look, and what it hides completely is not drawn.
+
 `State.raise_` (`surf` op `wall`, `rise`: `go` | `stop`; or `room_rise_again` alone) scales `room_depth` smoothly. Cost at 1920 x 1080 on a GTX 1650 Ti Max-Q with nothing else on the card: the wall 7 ms, the transition 9 ms at most. The second sample of a pixel is
 taken only where the first ones differ from their neighbours.
 
