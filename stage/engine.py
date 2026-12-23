@@ -1539,6 +1539,7 @@ class Engine(TimelineMixin, LooksMixin):
         """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
         limiter's calm reach it here and not through the picture."""
         safe = self.safety_state()
+        self.mapping.limited = self.flash_limit_in_force()
         self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0)
 

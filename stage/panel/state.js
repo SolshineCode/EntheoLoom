@@ -40,7 +40,7 @@ const FALLBACK_PARAMS = {
     ['room_edge', 0, 1, 0.7],
     ['room_music', 0, 1, 0.3],
     ['room_from', 0, 1, 0.5],
-    ['room_count', 1, 12, 9],
+    ['room_count', 1, 28, 24],
     ['room_blink', 0, 1, 0.4],
     ['room_watch', 0, 1, 0],
     ['room_x', 0, 1, 0.5],

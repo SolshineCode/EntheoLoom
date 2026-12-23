@@ -1103,7 +1103,8 @@ PROJECTOR, NEXT TEXTURE / NEXT CLIP, SAVE (Stage autosaves), and the AUTO MAP ca
 Lessons from the real-wall tests (`docs/IMPROVEMENTS.md`, 2026-11-26), to put in hints and defaults:
 
 - **Balance surfaces by material.** Under locked camera exposure the root needed drywall about 0.65 to 0.75, wood 0.8 to 2.0, dark
-  cloth and foliage 1.0 to 2.0. Stage caps brightness at 1.0 (a gain above 1 would let mapping amplify flicker past the limiter), so
+  cloth and foliage 1.0 to 2.0. Stage caps brightness at 1.0 (a gain above 1 would let mapping amplify flicker past the limiter); a surface's
+  `boost` (1 to 4, default 1: `1 - (1 - c) ** boost`) lifts a dark one instead and is not used while the flash limiter is in force. Else
   keep the ratios instead: the darkest material at 1.0, white drywall around 0.35. Say so next to the slider. Never judge
   brightness under auto exposure.
 - **The edge glow reads as a hard white wireframe even at 0.05 to 0.1 and doubles up on shared seams** (backlog E4): keep it at 0

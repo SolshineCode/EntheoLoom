@@ -384,7 +384,7 @@ class OutputView:
             looks = {k: 0 if x > 3 else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
-        eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen))
+        eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
                     tex=tex, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
@@ -418,6 +418,7 @@ class OutputView:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
             self.surf.room = self._room(draw_set)
+            self.surf.steady = bool(getattr(self.store, "limited", False))
             self.surf.level = self.store.room.level if getattr(self.store, "room", None) is not None else 1.0
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)

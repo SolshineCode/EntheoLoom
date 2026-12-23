@@ -145,3 +145,31 @@ def test_a_blackout_takes_every_light_of_our_own_and_gives_it_back_unchanged(ctx
         return a
     before = seen(False)
     assert before.max() > 80 and seen(True).max() == 0 and np.abs(seen(False) - before).max() <= 1
+
+
+def test_extra_light_lifts_a_dark_surface_and_rests_while_the_flash_limiter_is_on(ctx):  # noqa: F811
+    st = store(WALL, DISC)
+    show = Show(ctx, st, grey=60)
+    before = show.frame()[..., 0]
+    st.command(dict(cmd="surf", op="set", id=2, boost=2.5))
+    a = show.frame()[..., 0]
+    assert abs(a[R < 40].mean() - 255 * (1 - (1 - 60 / 255) ** 2.5)) < 2 and (a[R > 50] == before[R > 50]).all()
+    st.limited = True
+    assert (show.frame()[..., 0] == before).all()
+    st.limited = False
+    show.grey = 0
+    assert show.frame().max() == 0, "black stays black"
+    st.command(dict(cmd="surf", op="set", id=2, boost=1.0))
+    assert "boost" not in st.outputs[0].set.surfaces[1]
+    st.command(dict(cmd="surf", op="set", id=2, boost=9.0))
+    assert st.outputs[0].set.surfaces[1]["boost"] == S.MAX_BOOST
+
+
+def test_a_cloth_gets_one_great_eye_and_walls_get_many():
+    pytest.importorskip("cv2")
+    st = store(WALL)
+    sset = st.outputs[0].set
+    many = dict(N.places(sset, N.rings(sset), 40.0, 28))[1]
+    st.command(dict(cmd="surf", op="set", id=1, role="cloth"))
+    one = dict(N.places(sset, N.rings(sset), 40.0, 28))[1]
+    assert len(many) > 12 and len(one) == 1 and one[0][2] > 3 * many[0][2] and abs(one[0][0] - 0.5) < 0.05 and abs(one[0][1] - 0.5) < 0.05

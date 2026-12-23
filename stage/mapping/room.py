@@ -22,7 +22,7 @@ import math
 LOOKS = ("auto", "film", "lines", "eyes", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
 KINDS = ("lines", "eyes")
-MOST_EYES = 12                 # on one surface
+MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 
 #        name        lo   hi   default  label              meaning
@@ -41,7 +41,7 @@ CONTROLS = (
     ("room_edge",     0.0, 1.0, 0.7, "Edge glow", "light along the outlines themselves"),
     ("room_music",    0.0, 1.0, 0.3, "Follow the music", "how much louder music makes it brighter and wider"),
     ("room_from",     0.0, 1.0, 0.5, "Flow from", "0 only the things, 0.5 every outline, 1 only the borders of the walls"),
-    ("room_count",    1.0, 12.0, 9.0, "How many eyes", "at most, on each surface"),
+    ("room_count",    1.0, 28.0, 24.0, "How many eyes", "at most, on each surface"),
     ("room_blink",    0.0, 1.0, 0.4, "Blinking", "how often the eyes blink; 0 never"),
     ("room_watch",    0.0, 1.0, 0.0, "What they watch", "0 a wandering point, 0.5 a point that jumps with the music, 1 the point set by the next two"),
     ("room_x",        0.0, 1.0, 0.5, "Watch left to right", "where the eyes look across the picture"),
@@ -130,7 +130,7 @@ uniform float outK;                       // output px per window px
 uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
 uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
 uniform float tint;                       // the hue the looks of the things begin with
-uniform vec4 eyes[12]; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
+uniform vec4 eyes[28]; uniform float grand; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
 uniform vec4 re;                          // its width / height, its height in window pixels, blinking, threads
 uniform vec2 watch;                       // the point they look at, on that square
 uniform vec4 ra, rb, rc, rd;              // (on, strength, level, loud) (phase, t, size, width) (fine, wave, hue, range) (film, edge, from, mix)
@@ -144,6 +144,7 @@ float r_noise(vec2 p){
 }
 float r_soft(vec2 p){ return 0.55 * r_noise(p) + 0.29 * r_noise(p * 2.03 + 7.1) + 0.16 * r_noise(p * 4.1 + 3.7); }
 vec3 r_hue(float h){ return 0.5 + 0.5 * cos(6.28318531 * (h + vec3(0.0, 0.33, 0.67))); }
+vec3 r_pure(float h){ vec3 c = r_hue(h); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
 // bands with soft edges; w: share of a band that is lit; px: how much of a band one pixel covers, so that it never flickers
 float r_band(float x, float w, float px){ float d = abs(fract(x + 0.5) - 0.5); float s = max(0.10, 1.2 * px); return smoothstep(w * 0.5 + s, w * 0.5 - s * 0.5, d) * clamp(1.3 - 1.6 * px, 0.0, 1.0); }
 // ---- eyes
@@ -156,12 +157,12 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
   float ball = smoothstep(-aa, aa, in_) * step(abs(x), 1.0);
   vec2 at = to * vec2(0.27, 0.13);
   vec2 d = (e - at) / vec2(1.0 - 0.10 * abs(to.x), 1.0 - 0.06 * abs(to.y));     // turned away, a disc looks narrower
-  float r = length(d), R = 0.345, pu = R * (0.34 + 0.05 * sin(rb.y * 0.7 + n * 40.0) + 0.16 * ra.w);
+  float r = length(d), R = 0.385, pu = R * (0.34 + 0.05 * sin(rb.y * 0.7 + n * 40.0) + 0.16 * ra.w);
   vec2 dir = d / max(r, 1e-4);
   // the white: a ball, darker towards its rim and under the upper lid, a little warm in the corners
   float round_ = sqrt(max(1.0 - 0.72 * dot(e, e), 0.0));
-  float shade = smoothstep(0.0, 0.24, top - e.y) * 0.66 + 0.34;
-  vec3 white = mix(vec3(0.60, 0.30, 0.30), vec3(0.50, 0.56, 0.70), smoothstep(1.0, 0.62, abs(x))) * (0.30 + 0.75 * round_);
+  float shade = smoothstep(0.0, 0.26, top - e.y) * 0.78 + 0.22;
+  vec3 white = mix(vec3(0.95, 0.30, 0.16), vec3(1.45, 1.30, 1.06), smoothstep(1.02, 0.55, abs(x))) * (0.10 + 0.95 * round_ * round_);
   float vein = r_soft(vec2(atan(e.y, abs(x) - 1.35) * 9.0 + n * 9.0, length(e) * 3.0));
   white *= 1.0 - 0.22 * smoothstep(0.40, 0.95, abs(x)) * smoothstep(0.52, 0.60, vein);
   // the iris: threads from the pupil outwards in two layers, a bright ruff round the pupil, a dark ring outside
@@ -170,8 +171,8 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
   float ruff = exp(-pow((q - 0.24 - 0.07 * (f3 - 0.5)) / 0.10, 2.0));
   float fib = 0.40 + 0.75 * smoothstep(0.30, 0.80, f1) + 0.40 * smoothstep(0.42, 0.85, f2);
   vec3 iris = mix(tint2, tint, smoothstep(0.10, 0.62, q + 0.25 * (f3 - 0.5))) * fib + (0.55 * tint2 + 0.35) * ruff * (0.55 + 0.9 * f2);
-  iris *= mix(1.0, 0.16, smoothstep(0.74, 1.0, q)) * (0.75 + 0.55 * smoothstep(0.35, -0.35, dot(dir, normalize(vec2(-0.5, 0.8))) * r / R));   // lit from the other side, as a cup
-  iris *= 1.7;                                                                 // on a wall the iris must outshine the white
+  iris *= mix(1.0, 0.05, smoothstep(0.66, 0.98, q)) * (0.75 + 0.55 * smoothstep(0.35, -0.35, dot(dir, normalize(vec2(-0.5, 0.8))) * r / R));   // lit from the other side, as a cup
+  iris *= 2.1;                                                                 // on a wall the iris must outshine the white
   iris = mix(iris, pic.rgb * (0.55 + 0.75 * fib) * mix(1.15, 0.25, smoothstep(0.80, 1.0, q)), pic.a);
   float px = aa * 1.2;
   vec3 c = mix(iris, white, smoothstep(R - 0.012 - px, R + 0.012 + px, r));
@@ -185,7 +186,7 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
   // the lids: a bright rim, and fine lines that repeat it further out and fade
   float rim = min(abs(in_), 9.0), out_ = -in_;
   float ends = smoothstep(1.0, 0.90, abs(x));
-  vec3 gold = mix(vec3(1.45, 0.80, 0.26), vec3(1.5, 1.25, 0.85), 0.5 + 0.5 * sin(x * 4.0 + rb.y * 0.8 + n * 30.0)) * (0.80 + 0.35 * bend);     // light runs along it
+  vec3 gold = mix(vec3(1.9, 0.86, 0.16), vec3(2.0, 1.35, 0.55), 0.5 + 0.5 * sin(x * 4.0 + rb.y * 0.8 + n * 30.0)) * (0.80 + 0.35 * bend);     // light runs along it
   float line = r_line(rim, 0.016 + 0.5 * aa, aa) * 1.25;
   float crease = e.y > 0.0 ? top + 0.075 + 0.05 * bend : -low - 0.055;
   float two = r_line(abs(e.y - crease), 0.006 + 0.5 * aa, aa) * smoothstep(0.88, 0.60, abs(x)) * 0.75;
@@ -194,7 +195,7 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
     float h_ = (e.y - top) / 0.15, s = (x - 0.10 * h_ * sign(x) * abs(x)) * 21.0;
     lash = smoothstep(0.30, 0.0, abs(fract(s) - 0.5) / max(1.0 - h_, 0.05) - 0.10) * smoothstep(1.0, 0.55, h_ + 0.35 * r_hash(vec2(floor(s), n * 100.0))) * smoothstep(0.92, 0.72, abs(x)) * 0.55 * open;
   }
-  float glow = exp(-max(out_, 0.0) * 9.0) * step(0.0, out_) * 0.32;
+  float glow = exp(-max(out_, 0.0) * 7.0) * step(0.0, out_) * 0.42 * smoothstep(1.07, 0.82, abs(x)) * smoothstep(0.79, 0.62, abs(e.y));
   vec3 lids = gold * ((line + two + lash) * ends + glow);
   float cover = max(ball, clamp(line * ends, 0.0, 1.0));
   return vec4(c * ball * (1.0 - clamp(line * ends, 0.0, 1.0)) + lids, max(cover, clamp((two + lash) * ends + glow, 0.0, 1.0)));
@@ -207,24 +208,25 @@ vec3 r_threads(vec2 q, float amount){                                          /
     float x = dot(q, d), y = dot(q, vec2(-d.y, d.x));
     float w = x + 0.33 * sin(y * 1.3 + rb.y * 0.40 + k * 2.0) + 0.16 * sin(y * 3.1 - rb.y * 0.60 + k);
     float px = max(fwidth(w), 1e-4), l = abs(fract(w) - 0.5);
-    float fine = r_line(l, 0.010 + 0.6 * px, px) * min(1.0, 0.028 / px + 0.35) + 0.13 * exp(-l * 10.0);
+    float fine = r_line(l, 0.010 + 0.6 * px, px) * min(1.0, 0.028 / px + 0.35) + 0.24 * exp(-l * 8.0);
     float run = 0.30 + 0.95 * pow(0.5 + 0.5 * sin(y * 1.7 - rb.y * 1.6 + k * 1.9 + floor(w) * 2.4), 5.0);
-    vec3 one = mod(k, 2.0) < 0.5 ? vec3(1.35, 0.70, 0.20) : 1.25 * r_hue(rc.z + 0.20 + 0.16 * (k - 1.0) * rc.w + 0.05 * sin(rb.y * 0.05));      // gold, and violet to blue
+    vec3 one = mod(k, 2.0) < 0.5 ? vec3(2.3, 1.05, 0.20) : 1.05 * r_hue(rc.z + 0.20 + 0.16 * (k - 1.0) * rc.w + 0.05 * sin(rb.y * 0.05));      // gold, and violet to blue
     c += fine * run * one;
   }
-  return c * 0.60 * amount;
+  return c * 0.85 * amount;
 }
 vec3 room_eyes(vec2 lc, vec2 p, vec3 film){
   vec2 q = vec2(lc.x * re.x, lc.y);                                            // upright, in heights of the surface
   float n0 = r_soft(q * 3.0 + rb.y * 0.02), loud = ra.w;
-  vec3 back = (r_hue(rc.z + 0.24 + 0.16 * rc.w * (n0 - 0.5)) * vec3(0.13, 0.09, 0.16) + vec3(0.006, 0.004, 0.022)) * (0.25 + 1.5 * n0 * n0);
+  vec3 back = (r_hue(rc.z + 0.24 + 0.16 * rc.w * (n0 - 0.5)) * vec3(0.16, 0.05, 0.20) + vec3(0.004, 0.002, 0.016)) * (0.10 + 1.8 * n0 * n0 * n0);
   back += r_threads(q * re.y / (1.9 * rb.z), re.w);
+  vec3 rays = vec3(0.0);
   float shut = 1.0;                                                           // nothing of the threads runs through an eye
   vec3 c = vec3(0.0);
   for (int i = 0; i < eyeN; i++) {
     vec4 s = eyes[i];
     vec2 e = vec2((lc.x - s.x) * re.x, lc.y - s.y) / s.z;
-    if (abs(e.x) > 1.08 || abs(e.y) > 0.80) continue;
+    if (abs(e.x) > (grand > 0.0 ? 9.0 : 1.75) || abs(e.y) > (grand > 0.0 ? 9.0 : 1.35)) continue;
     float aa = 1.0 / max(s.z * re.y, 1.0);                                     // one window pixel in the eye's units
     vec2 to = vec2((watch.x - s.x) * re.x, watch.y - s.y);
     to = to / (length(to) + 0.55);
@@ -234,14 +236,23 @@ vec3 room_eyes(vec2 lc, vec2 p, vec3 film){
     if (r_hash(vec2(floor(rb.y * 0.055 * (0.6 + s.w) + s.w * 7.0), s.w * 91.0)) > re.z * 1.25) blink = 1.0;
     float open = wake * mix(0.03, 1.0, blink) * (0.90 + 0.10 * loud);
     float h = rc.z + rc.w * (s.w * 0.9 + 0.02 * rb.y);
-    vec3 t1 = r_hue(h), t2 = r_hue(h + 0.16 + 0.22 * s.w);
-    vec2 ir = (e - to * vec2(0.27, 0.13)) / 0.345;
-    vec4 pic = vec4(texture(scene, clamp(0.5 + 0.5 * ir * vec2(0.5625, 1.0), 0.0, 1.0)).rgb, i == 0 ? rd.x : 0.0);
+    vec3 t1 = mix(r_hue(h), r_pure(h), 0.75), t2 = mix(r_hue(h + 0.3), r_pure(h + 0.16 + 0.22 * s.w), 0.6);
+    // rays of gold stand round every eye, like lashes of light; round a great one they fill the surface
+    float an = atan(e.y * 1.35, e.x), ro = length(e * vec2(0.86, 1.45)), many = grand > 0.0 ? 40.0 : 26.0;
+    float comb = pow(0.5 + 0.5 * cos(an * many + (grand > 0.0 ? 2.2 * sin(ro * 5.0 - rb.y * 0.7) : 2.0 * sin(rb.y * 0.5 + s.w * 9.0))), 3.0);
+    if (grand > 0.0)
+      rays += (0.10 + comb) * mix(vec3(2.1, 0.90, 0.14), 1.6 * r_pure(rc.z + 0.62 + 0.5 * ro - rb.y * 0.05), smoothstep(0.85, 1.7, ro)) * smoothstep(0.55, 0.92, ro)
+              * (0.62 + 0.38 * sin(ro * 11.0 - rb.y * 1.4)) * exp(-max(ro - 1.0, 0.0) * 0.75) * open;
+    else rays += (0.25 + 0.75 * comb) * vec3(1.6, 0.66, 0.10) * exp(-max(ro - 0.72, 0.0) * 6.0) * 0.55 * open;
+    if (abs(e.x) > 1.08 || abs(e.y) > 0.80) continue;
+    vec2 ir = (e - to * vec2(0.27, 0.13)) / 0.385;
+    vec4 pic = vec4(texture(scene, clamp(0.5 + 0.5 * ir * vec2(0.5625, 1.0), 0.0, 1.0)).rgb, i == 0 ? (grand > 0.0 ? 1.0 : rd.x) : 0.0);
+    if (grand > 0.0) pic.rgb = pow(pic.rgb, vec3(0.7)) * 2.6;                    // the film in the great eye, bright enough for a dark cloth
     vec4 k = r_eye(e, to, open, s.w, aa, t1, t2, pic);
     c = mix(c, k.rgb, k.a); shut *= 1.0 - k.a * smoothstep(0.0, 0.3, wake);
     shut *= 1.0 - 0.55 * exp(-max(length(e * vec2(0.9, 1.5)) - 0.75, 0.0) * 9.0) * wake;
   }
-  c = c + back * shut;
+  c = c + (grand > 0.0 ? back * 0.25 + rays : back + rays) * shut;
   vec2 d2 = texture(near, p * nearK).rg;
   c += rd.y * 0.45 * exp(-min(d2.r, d2.g) / 4.0) * vec3(1.3, 0.72, 0.24) * shut;
   c *= ra.y * (0.92 + 0.35 * loud);
@@ -274,7 +285,6 @@ vec3 room_look(vec2 p, vec3 film){
   return mix(film, with, on);
 }
 // ---- the inside of a thing
-vec3 r_pure(float h){ vec3 c = r_hue(h); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
 vec3 r_cells(vec2 q){                                                          // a scale's number, the way to its rim, its height in the row
   float row = floor(q.y), best = 9.0; vec3 r = vec3(0.0);
   for (int k = 1; k >= -1; k--) {                                             // rows lie over each other like tiles, tips towards the leaf's tip
@@ -357,13 +367,13 @@ vec3 thing_look(vec2 p, vec3 film){
 """
 
 
-def eye_uniforms(state, surface_size, spots, watch_uv, scale=1.0):
+def eye_uniforms(state, surface_size, spots, watch_uv, scale=1.0, grand=False):
     """What the eyes on one surface need: its (width, height) in output px, its places, and the watched point on its own square."""
     v = state.values
     n = min(int(round(v["room_count"])), len(spots), MOST_EYES)
     flat = [x for s in spots[:n] for x in s] + [0.0] * (4 * (MOST_EYES - n))
     w, h = surface_size
-    return dict(eyes=flat, eyeN=n, re=(w / max(h, 1e-6), h * scale, v["room_blink"], 0.0 if state.lean == "simple" else v["room_fine"]), watch=watch_uv)
+    return dict(eyes=flat, eyeN=n, grand=float(grand), re=(w / max(h, 1e-6), h * scale, v["room_blink"], 0.0 if state.lean == "simple" else v["room_fine"]), watch=watch_uv)
 
 
 def uniforms(state, counts):

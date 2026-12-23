@@ -691,6 +691,7 @@ top: **Draw earlier** and **Draw later** change the order.
 | Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
 | Shape | **Four corners** or **Polygon**. |
 | Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
+| Extra light | For a dark cloth or object: lifts the darker parts of the picture, up to four times, without burning out the bright ones. Not used while the flash limiter is on. |
 | Soft edge | Fades the picture out over up to 200 pixels at the edge. |
 | Rotate | Turns the surface to an exact angle. |
 | Square it up, Level it | Makes it the nearest rectangle. **Level it** also takes the tilt out. |
@@ -814,7 +815,8 @@ have mapped. Without a mapping they flow from the border of the picture.
   the mapping.
 - **Eyes** instead of **Lines** opens eyes wherever one fits whole on a wall, clear of the things in front of it, with threads of light
   between them. They all watch the same point. Under **EYES**: how many, how often they blink, and what they watch (a wandering point, a
-  point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. Finding
+  point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. A
+  surface marked as **Cloth** gets one great eye with rays of light, and the film is its iris. Finding
   the places needs OpenCV (`opencv-python`); without it only the threads are drawn.
 - **On things too** gives every leaf and object a look of its own: light that runs from the foot to the tip, veins, scales, stripes, contour
   lines, water that rises, the film, or an eye. With **Eyes** on, the things get eyes as well. For one surface, choose a look under **Room

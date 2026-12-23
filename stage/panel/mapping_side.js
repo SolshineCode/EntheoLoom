@@ -160,6 +160,7 @@ function selectedCard() {
     el.role.wrap, el.content.wrap, el.look.wrap, el.src.wrap, el.rectRow, el.shape.wrap, el.pointRow,
     slider('opacity', 'Opacity', 0, 1, 0.01, (v) => Math.round(v * 100) + '%', sendSet('opacity'), 'How see-through this surface is: 0 is invisible, 1 is solid.'),
     bright, el.matHint,
+    slider('boost', 'Extra light', 1, 4, 0.05, (v) => 'x ' + v.toFixed(2), sendSet('boost'), 'For a dark cloth or a dark object: lifts the darker parts of the picture without burning out the bright ones. Not used while the flash limiter is on.'),
     slider('feather', 'Soft edge', 0, 200, 1, (v) => Math.round(v) + ' px', sendSet('feather'), 'Fade the picture out over this many pixels at the edge, so two surfaces blend.'),
     slider('inset', 'Inset', 0, 60, 0.5, (v) => v.toFixed(1) + ' px', sendSet('inset'), 'Draw this surface smaller by this many pixels all round, so that no light passes its edge.'),
     el.around.wrap,
@@ -201,6 +202,7 @@ function paintSelected() {
   el.aroundRow.hidden = around === 'none';
   el.aroundLevel.hidden = around !== 'border';
   sliders.inset.set(s.inset || 0);
+  sliders.boost.set(s.boost || 1);
   sliders.surround_width.set(s.surround_width === undefined ? AROUND_WIDTH[around] : s.surround_width);
   sliders.surround_level.set(s.surround_level === undefined ? 0.8 : s.surround_level);
   sliders.opacity.set(s.opacity); sliders.brightness.set(s.brightness); sliders.feather.set(s.feather);

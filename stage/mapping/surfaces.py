@@ -62,7 +62,8 @@ ROLES = ("auto", "wall", "ceiling", "cloth", "object")
 SURROUNDS = ("none", "border", "isolated")
 MAX_INSET, MAX_SURROUND = 60.0, 200.0
 # optional fields and what they are when not written down
-EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8)
+EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0)
+MAX_BOOST = 4.0
 SURROUND_WIDTH = dict(none=0.0, border=24.0, isolated=5.0)
 MAX_BRIGHTNESS = 1.0     # Stage: a dimmer only (the root allowed 2.0), see the module notes
 OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the projector frame
@@ -422,6 +423,7 @@ _FIELDS = {
     "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
     "surround": lambda v: _choice(v, SURROUNDS, "surround"),
     "surround_width": lambda v: _num(v, 0.0, MAX_SURROUND, "surround_width"),
+    "boost": lambda v: _num(v, 1.0, MAX_BOOST, "boost"),
     "surround_level": lambda v: _num(v, 0.0, 1.0, "surround_level"),
 }
 _ID = 1 << 30
@@ -1095,6 +1097,7 @@ class SurfaceSet:
                 items[-1]["cut"] = s["cut"]
             k = (sx + sy) / 2.0
             items[-1]["inset"] = s.get("inset", 0.0) * k
+            items[-1]["boost"] = s.get("boost", 1.0)
             if surround(s):
                 mode, width, level = surround(s)
                 items[-1]["surround"] = (mode, width * k, level)

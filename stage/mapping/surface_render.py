@@ -57,6 +57,7 @@ uniform vec2 poly[%(MAXP)d]; uniform int n;
 uniform int content;            // 0 main, 1 solid, 2 edge glow only, 3 black
 uniform vec3 color;
 uniform float opacity, brightness, feather, glow, lineW, perim, time;
+uniform float boost;            // 1: as it is; more lifts the dark parts and never clips the bright ones, for a surface that throws back little
 uniform float inset;            // pixels the shape is drawn smaller, all round
 uniform int mode;               // 0 the surface's picture, 1 the find-it overlay only (outline, number, grid)
 uniform float ovlA;             // overlay fade level 0..1
@@ -198,6 +199,7 @@ void main(){
 #ifdef ROOM
   col = look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
 #endif
+  if (boost > 1.0) col = 1.0 - pow(1.0 - clamp(col, 0.0, 1.0), vec3(boost));
   col *= brightness;
 
   if (glow > 0.0) {
@@ -343,6 +345,7 @@ class SurfaceRenderer:
         self.maps, self.warp_prog, self.warp_vao = None, None, None      # made with the first curved surface
         self.cuts, self._more = {}, {}                   # surface id -> (key, texture); the programs with a cut-out or a room look
         self.later, self.shapes = False, Shapes()        # True in a running show: new shapes are worked out beside it
+        self.steady = False                              # the flash limiter is in force: nothing may make its picture's changes larger
         self.halo, self.level = None, 1.0                # the program for what lies round a surface; how bright light of our own may be (master)
         self.room = None                                 # this frame's room look: dict(ra, rb, rc, rd, tex, output, looks {id: 1 | 2})
         self.warp_error = ""                             # why a curved surface is drawn as its plain quad ("" = it is not)
@@ -477,7 +480,7 @@ class SurfaceRenderer:
         prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)
         if e is not None:
             prog["eyes"].write(np.asarray(e["eyes"], "f4").tobytes())
-            prog["eyeN"].value, prog["watch"].value = e["eyeN"], e["watch"]
+            prog["eyeN"].value, prog["watch"].value, prog["grand"].value = e["eyeN"], e["watch"], e["grand"]
             prog["re"].value = (e["re"][0], e["re"][1] * fb[1] / r["output"][1], e["re"][2], e["re"][3])
 
     def _prune(self, alive):
@@ -506,6 +509,7 @@ class SurfaceRenderer:
         geo = it["geo"]
         prog, vao = self._program(it, plain)
         prog["inset"].value = 0.0 if plain else it["inset"]
+        prog["boost"].value = 1.0 if plain or self.steady else it["boost"]
         if it["hole"]:
             it["hole"][0].use(CUT_UNIT)
             prog["cutm"].value, prog["cutO"].value, prog["cutS"].value = CUT_UNIT, it["hole"][1], it["hole"][0].size

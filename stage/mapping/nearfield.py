@@ -158,7 +158,7 @@ EYE = 0.56                     # height of a spot by its width
 
 def places(sset, parts, wide=170.0, most=12, small=22.0):
     """Where something as wide as an eye fits into each surface, whole and clear of what lies on it: ((id, ((u, v, half width, number), ...)), ...),
-    the biggest first. In the surface's own upright square (v up); half widths in parts of its height. `wide`: the largest width in output px."""
+    the biggest first; a cloth gets a single great one. In the surface's own upright square (v up); half widths in parts of its height. `wide`: the largest width in output px."""
     import numpy as np
     try:
         import cv2
@@ -193,23 +193,24 @@ def places(sset, parts, wide=170.0, most=12, small=22.0):
             free &= ~inside(other["id"])
         free = np.pad(free.reshape(gh, gw).astype(np.uint8), 1)
         rng, got, r = np.random.default_rng(7 * s["id"] + 1), [], 0.0
-        cap = wide * EYE / 2 / k
-        for m in range(most):
+        great = s.get("role") == "cloth"
+        cap = min(gh * 0.30, gw * 0.36) if great else wide * EYE / 2 / k
+        for m in range(1 if great else most):
             d = cv2.distanceTransform(free, cv2.DIST_L2, 5)
             # not always as large as could be, and not always at the very middle: grown, not set out
-            lim = cap * (1.0 if m == 0 else rng.uniform(0.42, 0.95))
+            lim = max(cap * (1.0 if m == 0 else rng.uniform(0.40, 0.95)), min(cap, 1.05 * small * EYE / 2 / k))
             r = min(float(d.max()) * 0.94, lim)
             if r * k * 2 / EYE < small:
                 break
             ys, xs = np.nonzero(d >= min(r / 0.94, d.max() - 1e-3))
             if m and got:                                                 # near the others rather than lost in a corner
                 far = np.min([np.hypot(xs - g[0], ys - g[1]) - g[2] for g in got], axis=0)
-                pick = int(np.argmin(np.abs(far - r * 1.5) + rng.uniform(0, 3, len(xs))))
+                pick = int(np.argmin(np.abs(far - r * 1.12) + rng.uniform(0, 3, len(xs))))
             else:
                 pick = int(np.argmin(np.hypot(xs - gw / 2, ys - gh / 2)))
             cx, cy = float(xs[pick]), float(ys[pick])
             got.append((cx, cy, r))
-            cv2.circle(free, (int(cx), int(cy)), int(math.ceil(r * 1.16)), 0, -1)
+            cv2.circle(free, (int(cx), int(cy)), int(math.ceil(r * 1.05)), 0, -1)
         got.sort(key=lambda g: -g[2])
         if got:
             out.append((s["id"], tuple(((cx - 0.5) / gw, 1.0 - (cy - 0.5) / gh, r * k / EYE / h, float(rng.uniform(0, 1))) for cx, cy, r in got)))
