@@ -325,7 +325,6 @@ def main(argv=None):
     def say(row):
         out.write(json.dumps(row) + "\n")
     from .. import app, cpu_speed
-    from ..render.compositor import _GpuTimer
     from . import machine, orphan
     host = Host(c["ids"], c["hidden"])
     director = Director(host, plan(room_look(), c["quick"]), say)
@@ -373,6 +372,7 @@ def main(argv=None):
             return w
 
         def make_pipeline(self, window, args, resolve_path):
+            from ..render.compositor import _GpuTimer            # after the window, as Stage does: PyOpenGL would load another OpenGL first
             p = super().make_pipeline(window, args, resolve_path)
             host.pipe, host.timer = p, _GpuTimer()
             draw = p.render
