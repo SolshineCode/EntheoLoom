@@ -635,6 +635,7 @@ class Neon:
         self.field = self.mesh = self.hand = self.target = self.space = self.shade = self.rounds = None
         self.drawn = self.dim = False
         self._round = None                                             # (which form, where it is round), worked out in a thread
+        self._form, self._asked_form = None, 0.0
         self._look, self._there = 0.0, False                           # when to look for the measured form again; whether it was there
         self._seen = {}                                                # what `_walls` worked out
         self._forms = None                                             # (the source of measured forms, their textures)
@@ -665,8 +666,11 @@ class Neon:
             return None
         if self._forms is None:
             self._forms = (F.Source(), F.Forms(self.ctx))
-        form = self._forms[0].get(path, sset)
+        if self._form is None or now > self._asked_form:                 # (it looks at the file, too)
+            self._asked_form, self._form = now + 1.0, self._forms[0].get(path, sset)
+        form = self._form
         if form is None or not form.measured:
+            self._form = None
             return None
         rows, cols = form.data.shape[:2]
         return self._forms[1].texture(form), cols * form.step, rows * form.step, (*form.centre, form.focal, 0.0), self._rounds(form)
@@ -808,7 +812,7 @@ class Neon:
                 placed = space.model(at, wall, radius, rec, swing(*clock, rec["swing"]), front, across)
                 self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, rings=s["rings"][0])
             from .hands import LONG
-            reach = [(m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))) for _, m in s["bodies"]]
+            reach = [(m[:3, 3], 1.15 * LONG * math.sqrt(float(m[:3, 1] @ m[:3, 1]))) for _, m in s["bodies"]]
             posed = [dict(place=m.T, bones=bones.transpose(0, 2, 1)) for bones, m in s["bodies"]]
             for vao_args, r in zip(posed, reach):
                 self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], **vao_args)

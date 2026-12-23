@@ -1538,11 +1538,18 @@ class Engine(TimelineMixin, LooksMixin):
             raise ValueError("lights: not available here")
         self.lights.command(c)
 
+    def _cmd_mudra(self, cid, c, ts):
+        """What the hands on the wall hold (stage.mapping.mudras): one gesture, or several in turn."""
+        self.mapping.mudra_command(c)
+        if self.mapping.room.mudras.names and "save" not in c and self.comp.bank.base("room_hands") < 0.5:
+            self.comp.apply(dict(cmd="set", path="comp/room_hands", value=2.0))      # whoever asks for a gesture wants to see hands
+
     def _room_frame(self, dt, sig):
         """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
         limiter's calm reach it here and not through the picture."""
         safe = self.safety_state()
         self.mapping.limited = self.flash_limit_in_force()
+        self.mapping.room.bar = (self._plan.get("beat") or 0.0) / 4.0
         self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
 
@@ -3224,6 +3231,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)

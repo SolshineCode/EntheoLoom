@@ -20,7 +20,7 @@ stands still) and, while the flash limiter is on, a ceiling on how fast any spot
 import math
 import time
 
-from . import neon as _neon
+from . import mudras as _mudras, neon as _neon
 
 LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
@@ -106,6 +106,8 @@ class State:
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
         self.sweeps, self._space, self._again = _neon.Sweeps(), None, 0.0
+        self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
+        self.sweeps.hands.show = self.mudras.tell
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -140,6 +142,11 @@ class State:
             self._space = (key, facing.Space(g, B.viewer(g, *key[1:])))
         return self._space[1]
 
+    def after(self):
+        """This frame's picture is drawn: time for what the next one needs."""
+        if self.on:
+            self.sweeps.hands.prepare()
+
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
         for k in NAMES:
@@ -161,6 +168,7 @@ class State:
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
+            self.mudras.frame(dt, self.bar, limiter)
             self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]

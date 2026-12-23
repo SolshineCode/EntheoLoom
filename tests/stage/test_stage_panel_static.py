@@ -115,6 +115,7 @@ def contract_commands():
              "objcal",                            # "A model on its real object: object calibration"
              "automap",                           # "Automatic mapping from a webcam scan"
              "lights",                            # "Lights"
+             "mudra",                             # "Mudras"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
