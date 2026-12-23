@@ -77,6 +77,7 @@ def main(argv=None):
                   f"        | {med(f('mediapipe', 'palm'))} {med(f('ours', 'palm'))}       | {named('mediapipe'):3d} {named('ours'):3d} (wrong {wrong('mediapipe'):2d} {wrong('ours'):2d}) of {sum(bool(r['right_shape']) for r in rs):3d}    | {med([r['apart_px'] for r in rs if 'apart_px' in r])}")
     for key in ("light", "view", "pose"):
         table(key)
+    lm.close()                                                        # left to the garbage collector it waits for itself for ever
     if a.json:
         Path(a.json).write_text(json.dumps(rows, indent=0), "utf-8")
 
