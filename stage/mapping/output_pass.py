@@ -413,7 +413,12 @@ class OutputView:
             over = {}
         elif over and _wt.SWEEP + 0.06 <= r.run["phase"] < _wt.BREAK:                          # behind the whole wall nobody sees them
             looks = {k: 0 if k in over else x for k, x in looks.items()}
-        wall = self._living_wall(size) if _room.BLOCKS in looks.values() else None
+        if _room.BLOCKS not in looks.values():
+            wall = None
+        elif over and r.run["shows"] and not r.wall["looked"]:
+            wall = wallover                                 # the wall that was there is the transition's own
+        else:
+            wall = self._living_wall(size)
         if wall is None:                                   # not on this output: the film
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
