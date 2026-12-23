@@ -5147,7 +5147,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     n0 = len(mock.log)
     page.locator('.genrow[data-gen="noise"]').click()
     assert wait_for(lambda: sent(mock, "slot_from_generator", n0))
-    assert sent(mock, "slot_from_generator", n0)[0] == {"cmd": "slot_from_generator", "deck": 0, "layer": 3, "column": 0, "generator": "noise"}
+    assert sent(mock, "slot_from_generator", n0)[0] == {"cmd": "slot_from_generator", "deck": 0, "layer": 3, "column": 0, "generator": "noise", "only_empty": True}
     assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "gen:noise")
     page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
     # the Clip panel: GENERATOR and its own controls, each with a Sound button
@@ -5187,7 +5187,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()
     assert wait_for(lambda: sent(mock, "slot_from_model", n0))
-    assert sent(mock, "slot_from_model", n0)[0] == {"cmd": "slot_from_model", "deck": 0, "layer": 3, "column": 0, "model": "lattice"}
+    assert sent(mock, "slot_from_model", n0)[0] == {"cmd": "slot_from_model", "deck": 0, "layer": 3, "column": 0, "model": "lattice", "only_empty": True}
     assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
     tag = page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
     assert tag.inner_text() == "3D"
