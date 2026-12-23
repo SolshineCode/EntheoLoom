@@ -67,6 +67,8 @@ The seeds of the vision are already in the code:
   loop can be wrapped onto them as a skin. Next: a separate workspace where an agent builds models to order.
 - **Out into the room and to other programs:** curved mapping for columns, domes and bent walls, stage lights over Art-Net or
   sACN, and Stage's picture sent on over Spout. None of these has met real hardware or a real room yet.
+- **Light that follows the room:** walls, cloth, plants and furniture mapped from webcam scans, and looks that flow round their real
+  outlines. Tried with one real projector in one room.
 - **Text and shared shaders:** titles and tickers over the picture, and effects and generators in the open ISF format.
 - **Music videos:** an offline render that times the clips' own key moments to the beat. See
   [the pictures](GALLERY.md).
@@ -124,7 +126,8 @@ Still ahead:
   sources any control can follow. No frame is stored or sent; the numbers stay on this computer unless you use the
   Assistant or connect an AI agent, which are given them as part of the show summary. Raised hands
   from a pose model is an experimental extra. Still ahead: full dancer pose, and faces never leaving the machine.
-- Projection surfaces found and mapped by camera.
+- Projection surfaces found and mapped by camera. **Started:** webcam scans from several places give one map of a room with the outlines of its
+  things. Still ahead: a room model in 3D, and ordinary photos of a running show as a check.
 - Many cameras, phones as wireless cameras, depth cameras.
 
 ### 4. Generating in the moment

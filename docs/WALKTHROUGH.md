@@ -820,7 +820,8 @@ about the changing patterns; nothing starts until you agree. After a scan of abo
 *Choosing among the things a scan found. The photo is from a **simulated** room.*
 
 Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
-what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
+what you changed by hand. In the control panel this has only been tried in a simulated room so far; the scan itself has run on a real
+projector. **The whole room from several scans** combines scans from different webcam places into one map. More in [Measuring a wall with a webcam](RIG.md).
 
 **Calibration aids** help you line up. BLACKOUT hides them until it ends. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
@@ -856,8 +857,24 @@ the main output only. It has no control for picking another output.
 The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
 yet tried on a real projector.
 
-**Lines that flow round the real things.** In the MAPPING view, switch **Room look** on. Bands of colour flow from the outlines of what you
-have mapped. Without a mapping they flow from the border of the picture.
+**What a surface is.** **In the room** says whether the selected surface is a wall, the ceiling, a cloth or an object. Looks respect it. *By itself* takes a
+surface that lies on another for an object. A map made from several scans fills this in.
+
+**What lies round it.** Under **Around it**, **Border of light** puts a soft rim on the wall behind a thing. **Dark margin** keeps the light off the wall
+beside it, so that only the thing itself is lit. **Inset** draws a surface a little smaller, against light that spills over its edge.
+
+![A plant, a vase and a stool with a soft golden rim round each outline](img/surface_border.jpg)
+
+*Border of light. This and the next three pictures show what Stage sends to the projector, on an invented room.*
+
+**Extra light** lifts a dark cloth or object, up to four times, without burning out the bright parts. It rests while the flash limiter is on.
+
+### Light that follows the real things
+
+In the MAPPING view, switch **Room look** on. Bands of colour flow from the outlines of what you have mapped. Without a mapping they flow from the
+border of the picture. Used on one real projector so far, for short tests.
+
+![Bands of colour that flow round a plant, a vase, a stool and a hanging cloth](img/room_look_lines.jpg)
 
 - By itself, a surface that lies on another keeps the film, and the walls around it show the lines. Change that for the selected surface
   under **Room look**: the film, flowing lines, eyes, or the film with lines round it.
@@ -869,11 +886,17 @@ have mapped. Without a mapping they flow from the border of the picture.
   point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. A
   surface marked as **Cloth** gets one great eye with rays of light, and the film is its iris. Finding
   the places needs OpenCV (`opencv-python`); without it only the threads are drawn.
+
+  ![Eyes all over two walls and the ceiling, and one great eye with golden rays on the cloth](img/room_look_eyes.jpg)
+
 - **On things too** gives every leaf and object a look of its own: light that runs from the foot to the tip, veins, scales, stripes, contour
   lines, water that rises, the film, or an eye. With **Eyes** on, the things get eyes as well. For one surface, choose a look under **Room
   look** in its settings. The walls step back meanwhile, because leaves and cloth throw back far less light: **Walls beside the things**
   under **MORE** sets how far. **Colour of the things** starts at the yellow-green that real leaves show best. This needs OpenCV; without
   it the things keep the film.
+
+  ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
+
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
 

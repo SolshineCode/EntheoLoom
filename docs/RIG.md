@@ -15,12 +15,15 @@ webcam, in the corner of a room with a hanging cloth, furniture and plants:
 - One map from three camera positions put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
   0.1% beside it, as the webcam saw it. The corner of two walls and the ceiling closed in one point.
 - That first map also had false stems on bare wall, where a leaf had hidden the wall from every camera position. Since then a thing needs
-  proof (its shadow, or light that landed on it), and `merge` says what no camera saw. A phone photo showed that the false stems are
-  gone; the new map itself has not been on the wall yet.
+  proof (its shadow, or light that landed on it), and `merge` says what no camera saw. The new map has been on the wall: no false stems.
+- A webcam's picture creeps while it warms up, about 0.2 photo pixels a minute here. Scans follow that now. A camera that is knocked is still
+  noticed, and the scan is made again.
+- With only the plants lit and a dark margin round them, the wall beside them got about a tenth of the light that an earlier hand-made mask let through.
+- The Room look (lines, eyes, looks for leaves and objects) ran at 60 frames a second on that map. That was for short tests, not a show.
 - Plants moved by up to 10 projector pixels between scans an hour apart. Scan again shortly before a show.
 
-Not tried on a real wall: the coded pattern for phone photos (`pattern`, `photo`), and the changes since then to the check for movement and
-to its advice on aiming, which came from that session's photos.
+Not tried on a real wall: the coded pattern for phone photos (`pattern`, `photo`), and the changes since the first session to the check for
+movement and to its advice on aiming.
 
 The guided steps in the control panel have not yet been tried on a real projector.
 

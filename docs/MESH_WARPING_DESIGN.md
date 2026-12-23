@@ -9,12 +9,14 @@ Three ways lead to a curved surface: bending it by hand, starting from a shape, 
 - both can be used side by side in one room.
 
 Status words below: **built** (in the code, tested), **planned** (not in the code yet). Only the
-webcam check, the scan and its test grids have run on a real projector ([what has been tried](RIG.md)); the rest only in simulation.
+webcam check, the scan, its test grids, one map from several scans and the Room look have run on a real projector ([what has been tried](RIG.md)); the rest only in simulation.
 
 | Part | Status | How to |
 |---|---|---|
 | Curved surfaces, starting shapes, curve tools | built | [Walkthrough, section 16](WALKTHROUGH.md#16-projection-mapping) |
 | Automatic mapping, room check, unattended runs | built | [Measuring a wall with a webcam](RIG.md) |
+| True outlines of things, from several scans | built | [One map from several camera positions](RIG.md#one-map-from-several-camera-positions) |
+| Roles, borders and dark margins, light that follows the outlines | built | [Walkthrough](WALKTHROUGH.md#light-that-follows-the-real-things) |
 | 3D shapes, pictures on their faces | built | [Mapping a 3D object](MAPPING_AN_OBJECT.md) |
 | Warps that move with the music | planned | |
 | A clip of its own for each surface or face | planned | |
