@@ -115,7 +115,32 @@ def cast(origin, rays, tris, cell=0.004):
     return best, who
 
 
-class Yard(ObjectRoom):
+class Webcam:
+    """What a cheap webcam in a real room does, on top of sim.Room's faults; learnt from the first scan that went wrong.
+    flicker: how strong the bands are at the exposure it begins with; twice as long exposed, half of it. Elsewhere in every frame. tone: its own drawing of the tones (a curve
+    with a shoulder), and `adapt`: other tones for a darker picture. drift: the room's own light (a window at one side) that comes and goes, as a share of the projector's."""
+    flicker, tone, adapt, drift = 0.0, False, 0.0, 0.0
+
+    def picture(self, t):
+        img = super().picture(t)
+        if not (self.flicker or self.tone or self.adapt or self.drift):
+            return img
+        x = (img.astype(np.float32) / 255) ** 2.2
+        h, w = x.shape[:2]
+        row, col = np.linspace(0, 1, h, dtype=np.float32)[:, None], np.linspace(1, 0.2, w, dtype=np.float32)[None]
+        if self.drift:
+            x = x + self.drift * self.gain * col * (0.5 + 0.35 * np.sin(t / 7.0) + 0.15 * np.sin(t / 2.3 + 1))
+        if self.adapt:
+            x = x * (1 + self.adapt * (0.3 - float(x.mean())))
+        if self.flicker:
+            x = x * (1 + self.flicker / self.gain * np.sin(2 * np.pi * (10 * row + 3.7 * t)) * (0.8 + 0.2 * np.sin(5 * t)))
+        y = np.clip(x, 0, None) ** (1 / 2.2)
+        if self.tone:
+            y = 1.12 * y / (0.35 * y * y + 0.12 + 0.65 * y) * y                   # lifts the middle, flattens the top
+        return np.clip(np.rint(y * 255), 0, 255).astype(np.uint8)
+
+
+class Yard(Webcam, ObjectRoom):
     """things: names of what stands there. behind: reflectance of a wall 3 m away; 0: nothing there. wind: metres the leaves move, another way every 0.4 s."""
     cast = staticmethod(cast)
 

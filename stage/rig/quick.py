@@ -1,10 +1,16 @@
-"""A scan for outdoors and for things that do not keep still: about half a minute, and it never waits for a leaf.
+"""A scan for outdoors and for things that do not keep still: about a minute, and it never waits for a leaf.
 
 The long scan (stage.rig.scan) throws a photo away when something moves and begins again when the room has changed: right for a wall, endless in a breeze. Here every
-picture is taken once. Each stripe is compared with the middle between white and black instead of with its inverse, which halves the pictures. Spots that moved
-while it ran are marked (`moved`); stage.rig.form gives them soft edges, and leaves that swung too far give no answer and stay dark.
+picture is taken once. Spots that moved while it ran are marked (`moved`); stage.rig.form gives them soft edges, and leaves that swung too far give no answer and stay dark.
 
-Only one thing makes it start over: the webcam or the projector itself was moved."""
+What a real webcam and a real room do to it, learnt on its first use, when it was wrong and did not say so:
+
+    bands        a webcam reads its picture row by row, and a projector's light flickers: rows are brighter or darker, elsewhere in each photo. So a photo is exposed long
+                 (the projected white is made darker instead of the exposure shorter), and what is left is measured row by row and taken out of the waves (`evened`)
+    tone curve   it draws a half-lit picture in other tones than a white one: a stripe is compared with its own inverse, never with the middle of white and black
+    room light   it drifts: black is photographed three times and what lies between is taken from the two nearest
+
+`judge` says NO, with what to do, when a scan has holes where it cannot have any. The webcam or the projector being moved makes it start over."""
 import numpy as np
 
 from . import light as L
@@ -17,15 +23,18 @@ from .steady import compare
 LEAST = 6.0                    # grey levels between white and black: dark bark throws little back, and averaging makes up for it
 SHIFT = 1.2                    # photo px the webcam may have crept
 DARK = 40.0                    # below this contrast more frames are averaged
+TOPS = (255, 200, 155, 120, 95)      # how bright white is projected: darker steps before the exposure is made shorter
+FAIR, HOLE = 0.93, 0.0012      # judge: the share of a plain, well lit surface that must be measured; the largest hole in it, as a share of the photo
 
 
 NOTHING = ("the webcam sees almost nothing of the projector's light. Is it pointing at the lit thing? If it is: the thing may be too dark or too wet. "
            "Come closer with the projector, or choose a lighter thing")
 
 
-class Steady(Shooter):
-    """A Shooter that takes what there is, and looks only at what the projector lights: outdoors that may be a thin trunk in a black photo."""
+class _Finder(Shooter):
+    """Looks only at what the projector lights: outdoors that may be a thin trunk in a black photo."""
     where = None               # the lit part of the photo, coarsely
+    top = 255                  # the white that is projected
 
     def look(self, seconds):
         t0, out = self.clock.now(), []
@@ -51,6 +60,46 @@ class Steady(Shooter):
             self.look(0.4)
         raise Stop("unusable", NOTHING)
 
+    def ready(self):
+        """Everything before the first scan: the camera's settings, its delay, the exposure. Words when something could not be set."""
+        self.camera.lock()
+        self.look(0.7)
+        self.find()
+        try:
+            self.measure_delay()
+        except Stop as ex:
+            if ex.kind != "unusable":
+                raise
+            self.delay = 0.7                                               # so dark that the change cannot be timed: a generous wait
+        return self._bright()
+
+    def _bright(self):
+        return self.expose()[1]
+
+
+class Careful(_Finder):
+    """For the long scan (`careful`): photos taken while something moves are thrown away, but it does not wait for ever as in a night's run."""
+
+    def within(self, limit, work):
+        t0, was = self.clock.now(), self.guard
+
+        def guard():
+            was()
+            if self.clock.now() - t0 > limit:
+                raise Stop("moving", "something keeps moving, so the careful scan cannot be finished")
+        self.guard = guard
+        try:
+            return work()
+        finally:
+            self.guard = was
+
+    def ready(self):
+        return self.within(75.0, super().ready)
+
+
+class Steady(_Finder):
+    """Takes what there is: no photo is thrown away, nothing is waited for."""
+
     def photo(self, picture, average=None, colour=False, fade=L.MIN_FADE_S):
         ready, total, was, n = self.light.show(picture, fade) + self.delay + 1.5 * self.frame_s, 0.0, None, average or self.average
         got = 0
@@ -66,36 +115,34 @@ class Steady(Shooter):
             total = total + (f.img.astype(np.float32) if colour else g)
         return total / n
 
-    def ready(self):
-        """Everything before the first scan: the camera's settings, its delay, the exposure. Words when something could not be set."""
-        self.camera.lock()
-        self.look(0.7)
-        self.find()
-        try:
-            self.measure_delay()
-        except Stop as ex:
-            if ex.kind != "unusable":
-                raise
-            self.delay = 0.7                                               # so dark that the change cannot be timed: a generous wait
-        white, trouble = self.expose(clipped=0.01)
-        black = self.photo(L.flat(self.light.size, 0), 2)
-        for _ in range(2):                                             # bark is dark: brighter, as long as little burns out
+    def _bright(self):
+        """As long an exposure as possible: flicker averages out in it. Too bright: the projector shows a darker white. Words when neither helps."""
+        k, longer = 0, True
+        for _ in range(9):
+            white, black = (self.photo(L.flat(self.light.size, v), 2) for v in (TOPS[k], 0))
             span = white - black
             lit = span >= LEAST
-            if lit.mean() < 0.003 or np.median(span[lit]) >= 70 or (white >= 250).mean() > 0.01 or not self.camera.exposure(1):
-                break
-            self.look(0.4)
-            white, black = self.photo(L.flat(self.light.size, 255), 2), self.photo(L.flat(self.light.size, 0), 2)
-            if (white >= 250).mean() > 0.06:
-                self.camera.exposure(-1)
+            burnt = float((white[lit] >= 245).mean()) if lit.any() else 0.0
+            if burnt > 0.01:
+                longer = False
+                if k + 1 < len(TOPS):
+                    k += 1
+                elif self.camera.exposure(-1):
+                    k = 1
+                    self.look(0.4)
+                else:
+                    return "parts of it are too bright for the webcam"
+            elif longer and k == 0 and lit.any() and np.percentile(white[lit], 98) < 165 and self.camera.exposure(1):
                 self.look(0.4)
+            else:
                 break
-        return trouble
+        self.top = TOPS[k]
+        return ""
 
 
 def pictures(size, cell=L.COARSE):
     """How many pictures one scan shows."""
-    return 3 + L.bits(size[0], cell) + L.bits(size[1], cell) + 8
+    return 6 + 2 * (L.bits(size[0], cell) + L.bits(size[1], cell)) + 8
 
 
 def seconds(cam, cell=L.COARSE):
@@ -103,62 +150,160 @@ def seconds(cam, cell=L.COARSE):
     return pictures(cam.light.size, cell) * (max(L.MIN_FADE_S + cam.delay + (2.0 + cam.average) * cam.frame_s, L.MIN_PERIOD_S) + 0.02)
 
 
-def scan(cam, tries=2):
-    """A dict as scan.scan gives it, and `moved`: photo pixels where something moved meanwhile. Stop when it cannot work."""
+def scan(cam, tries=2, keep=None):
+    """A dict as scan.scan gives it, and `moved`: photo pixels where something moved meanwhile. Stop when it cannot work. keep: a list that gets every photo, for looking into a
+    scan afterwards."""
     for k in range(tries):
-        r = _scan(cam)
+        r = _scan(cam, keep)
         if r is not None:
             return r
         cam.log("the webcam or the projector was moved during the scan" + (": once more" if k + 1 < tries else ""))
     raise Stop("moving", "the webcam or the projector moved during every scan. Stand it on something firm, and do not touch the table or the cable")
 
 
-def _scan(cam, cell=L.COARSE, period=L.PERIOD):
-    size, t0, usual = cam.light.size, cam.clock.now(), cam.average
-    white_ = cam.photo(L.flat(size, 255), colour=True)
-    white = grey(white_)
-    black = cam.photo(L.flat(size, 0))
-    span = white - black
+def careful(cam, limit=200.0):
+    """The long scan (stage.rig.scan), the most exact one, with this module's verdict. In a wind it would wait for ever: after `limit` seconds it raises Stop("moving")."""
+    r = cam.within(limit, lambda: SC.scan(cam))
+    r["moved"] = np.zeros_like(r["ok"])
+    r["no"] = judge(r)
+    r["why"] = words(r)
+    return r
+
+
+def careful_seconds(cam):
+    return (15 + 2 * sum(L.bits(n, L.COARSE) for n in cam.light.size)) * (max(L.FADE_S + cam.delay + (1.5 + cam.average) * cam.frame_s, L.MIN_PERIOD_S) + 0.1)
+
+
+def evened(turns, span, lit):
+    """(the four photos of a wave without bands, how strong the bands were). Two opposite waves add up to as much as the other two, in every row; what does not, a band made
+    brighter or darker. Only what differs from row to row is taken out: what all rows share is the webcam's tone curve."""
+    import cv2
+    u = [np.where(lit, t, 0.0).astype(np.float64) for t in turns]
+    rows = lambda a: cv2.blur(a.sum(1)[:, None], (1, 5))[:, 0] * 5
+    enough = rows(lit.astype(np.float64)) > 5 * 60
+    gain = np.ones((4, len(span)))
+    for _ in range(3):
+        v = [a * g[:, None] for a, g in zip(u, gain)]
+        half = sum(v) / 2
+        for i, j in ((0, 2), (1, 3)):
+            a, b, c, p, q = (rows(x) for x in (v[i] * v[i], v[i] * v[j], v[j] * v[j], v[i] * half, v[j] * half))
+            stiff = 0.002 * (a + c) + 1e-6                               # held near 1
+            a, c, p, q = a + stiff, c + stiff, p + stiff, q + stiff
+            det = np.maximum(a * c - b * b, 1e-6 * a * c + 1e-9)
+            for k, g in ((i, (c * p - b * q) / det), (j, (a * q - b * p) / det)):
+                gain[k] *= np.where(enough, np.clip(g, 0.6, 1.6), 1.0)
+    if enough.any():
+        gain /= np.median(gain[:, enough], axis=1, keepdims=True)
+        gain[:, ~enough] = 1.0
+    strong = float(np.percentile(np.abs(gain[:, enough] - 1), 90)) if enough.any() else 0.0
+    return [t * g[:, None].astype(np.float32) for t, g in zip(turns, gain)], strong
+
+
+def _scan(cam, keep=None, cell=L.COARSE, period=L.PERIOD):
+    size, t0, usual, top = cam.light.size, cam.clock.now(), cam.average, cam.top
+    blacks, whites = [], []
+
+    def shot(picture, name, **kw):
+        p = cam.photo(picture, **kw)
+        if keep is not None:
+            keep.append((name, p if p.ndim == 2 else grey(p)))
+        return p
+
+    def both():
+        whites.append((cam.clock.now(), shot(L.flat(size, top), "white")))
+        blacks.append((cam.clock.now(), shot(L.flat(size, 0), "black")))
+    photo = shot(L.flat(size, top), "white", colour=True)
+    whites.append((cam.clock.now(), grey(photo)))
+    blacks.append((cam.clock.now(), shot(L.flat(size, 0), "black")))
+    span = whites[0][1] - blacks[0][1]
     lit = span >= LEAST
     if lit.mean() < 0.003:
         raise Stop("unusable", NOTHING)
     try:
         if np.median(span[lit]) < DARK:
-            cam.average = max(usual, 8)
-        middle = (white + black) / 2
-        codes = {(a, b): cam.photo(img) - middle for a, b, img, _ in L.gray_code(size, cell)}
-        turns = {(a, k): cam.photo(img) for a, k, img in L.waves(size, period)}
+            cam.average = max(usual, 6)
+        codes, turns, at = {}, {}, {}
+        for n, (a, b, img, inv) in enumerate(L.gray_code(size, cell, top)):
+            codes[(a, b)] = shot(img, f"{a}{b}") - shot(inv, f"{a}{b} inverse")
+            if n == L.bits(size[0], cell) - 1:
+                both()
+        for a, k, img in L.waves(size, period, top=top):
+            turns[(a, k)] = shot(img, f"{a} wave {k}")
+            at[(a, k)] = cam.clock.now()
+        both()
         noise = max(cam.noise, 0.3) / cam.average ** 0.5
-        again = cam.photo(L.flat(size, 255))
         cam.light.black()
     finally:
         cam.average = usual
-    swing = np.hypot(turns[("x", 0)] - turns[("x", 2)], turns[("x", 1)] - turns[("x", 3)])
-    own = direct(swing, span, LEAST)
+    white, again = whites[0][1], whites[-1][1]
+
+    def dark(t):
+        """The room's own light at that time."""
+        k = int(np.clip(np.searchsorted([q for q, _ in blacks], t), 1, len(blacks) - 1))
+        (ta, a), (tb, b) = blacks[k - 1], blacks[k]
+        f = float(np.clip((t - ta) / max(tb - ta, 1e-6), 0, 1))
+        return a * (1 - f) + b * f
+    black = np.median([b for _, b in blacks], axis=0).astype(np.float32)
+    span = np.maximum(np.median([w for _, w in whites], axis=0) - black, 0).astype(np.float32)
+    own = direct(np.hypot(turns[("x", 0)] - turns[("x", 2)], turns[("x", 1)] - turns[("x", 3)]), span, LEAST)
     kept = compare(white, again, own if own.mean() > 0.003 else lit)
     if kept["shift"] > SHIFT:
         return None
-    # white again at the end; and two opposite waves add up to about as much as the other two: unless something moved
-    lin = lambda p: (np.clip(p, 0, 255) / 255) ** 2.2
-    full = np.maximum(lin(white) - lin(black), 1e-4)
-    fuzz = 2.2 * noise * 4 * np.maximum(white, 8) ** 1.2 / 255 ** 2.2
-    moved = np.abs(lin(again) - lin(white)) > 0.12 * full + 2 * fuzz
+    share = lambda a: a / np.maximum(span, 1.0)
+    fair = own & (span > 12)
+    usual_ = lambda a: np.array([np.median(x[m]) if m.sum() > 60 else 0.0 for x, m in zip(a, fair)])[:, None]
+    # white at the end beside white at the start, each row by itself: a band or another light changes a whole row, a leaf does not
+    d = share(again - white)
+    moved, bands = np.abs(d - usual_(d)) > np.maximum(0.20, 4 * usual_(np.abs(d - usual_(d)))) + 8 * noise / np.maximum(span, 1.0), 0.0
     for a in ("x", "y"):
-        moved |= np.abs(turns[(a, 0)] + turns[(a, 2)] - turns[(a, 1)] - turns[(a, 3)]) > 0.30 * np.maximum(span, 0) + 10 * noise
+        four, strong = evened([turns[(a, k)] - dark(at[(a, k)]) for k in range(4)], span, fair)
+        turns.update({(a, k): t for k, t in enumerate(four)})
+        d = share(four[0] + four[2] - four[1] - four[3])
+        moved |= np.abs(d - usual_(d)) > np.maximum(0.30, 4 * usual_(np.abs(d))) + 10 * noise / np.maximum(span, 1.0)
+        bands = max(bands, strong)
     import cv2
     moved = cv2.blur((moved & lit).astype(np.float32), (5, 5)) > 0.4        # not single pixels
-    px, py, raw, sigma = SC.decode(black, white, codes, turns, size, noise, cell, period, least=max(LEAST, 6 * noise))
-    dim = SC.glow(white, black)
+    px, py, raw, sigma = SC.decode(black, black + span, codes, turns, size, noise, cell, period, least=max(LEAST, 6 * noise))
+    dim = SC.glow(black + span, black)
     ok = SC.without_outliers(px, py, raw & ~dim)
     weak = SC.regained(px, py, ok, sigma, span, dim)
     sigma, ok = np.where(weak, np.maximum(2 * sigma, 0.8), sigma), ok | weak
     if ok.sum() < 300:
         raise Stop("unusable", NOTHING)
     trusted = float((ok & own).sum() / max(own.sum(), 1))
-    r = dict(px=px, py=py, ok=ok, weak=weak, sigma=sigma.astype(np.float32), white=white, black=black, photo=white_, size=tuple(size), seconds=cam.clock.now() - t0, discarded=0, noise=float(noise),
-             outliers=int((raw & ~ok).sum()), direct=own, moved=moved, steady=kept, lit=float(lit.mean()), trusted=trusted, why=[])
+    r = dict(px=px, py=py, ok=ok, weak=weak, sigma=sigma.astype(np.float32), white=black + span, black=black, photo=photo, size=tuple(size), seconds=cam.clock.now() - t0, discarded=0, noise=float(noise),
+             outliers=int((raw & ~ok).sum()), direct=own, moved=moved, steady=dict(kept, bands=round(bands, 3), top=top), lit=float(lit.mean()), trusted=trusted, why=[])
+    r["no"] = judge(r)
     r["why"] = words(r)
     return r
+
+
+def judge(r):
+    """Why this scan must not be used, each with what to do; empty when it may. A plain, evenly lit surface cannot have holes: where it has, something is wrong with the scan
+    and not with the surface. On bark and leaves, where gaps are natural, only very little is asked."""
+    import cv2
+    span, ok, own, say = r["white"] - r["black"], r["ok"], r["direct"], []
+    b = cv2.GaussianBlur(np.log(np.maximum(span, 1.0)).astype(np.float32), (0, 0), 1.5)
+    gy, gx = cv2.Sobel(b, cv2.CV_32F, 0, 1, scale=1 / 8), cv2.Sobel(b, cv2.CV_32F, 1, 0, scale=1 / 8)
+    lit = cv2.morphologyEx((own & (span > 25)).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))      # the stripes' own zero lines are no gaps
+    plain = cv2.erode(((np.hypot(gx, gy) < 0.03) & (lit > 0)).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    seen = cv2.morphologyEx(ok.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+    light = r.get("steady", {}).get("light", 1.0)
+    hint = " Room light must not change: nobody walks past a lamp or a window, other screens off."
+    if plain.mean() > 0.01:
+        share = float(seen[plain].mean())
+        n, _, stats, _ = cv2.connectedComponentsWithStats((plain & ~seen).astype(np.uint8), connectivity=4)
+        hole = max((stats[k, cv2.CC_STAT_AREA] for k in range(1, n)), default=0) / ok.size
+        r["fair"], r["hole"] = round(share, 3), round(float(hole), 5)
+        if share < FAIR:
+            say.append(f"only {share:.0%} of the plain, well lit surfaces was measured, where it should be nearly all." + hint)
+        elif hole > HOLE:
+            say.append(f"there is a hole of {hole:.1%} of the photo in a plain, well lit surface." + hint)
+    if r["trusted"] < 0.25:
+        say.append(f"only {r['trusted']:.0%} of what is lit was measured. Darker surroundings, the projector's focus, and closer to the thing.")
+    if not 0.75 < light < 1.33:
+        say.append(f"the light changed to {light:.0%} during the scan." + hint)
+    return say
 
 
 def words(r):
@@ -177,6 +322,8 @@ def words(r):
         say.append("Parts of it are too bright for the webcam (something light close by). Those parts have gaps: turn the webcam away from them.")
     if r["trusted"] < 0.5 and not say:
         say.append(f"Only {r['trusted']:.0%} of what is lit could be measured: leaves in the wind, damp, or the projector is out of focus on it.")
+    if r.get("steady", {}).get("bands", 0) > 0.10:
+        say.append("The projector's light flickers in the webcam's picture (bands). They were taken out; projector in another lamp mode may avoid them.")
     moving = float((r["moved"] & own).sum() / own.sum())
     if moving > 0.05:
         say.append(f"{moving:.0%} of it moved. The still part is used; the rest gets soft edges.")

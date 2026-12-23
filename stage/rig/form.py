@@ -347,8 +347,19 @@ def build(r, views, walls=False, only=None, step=None, gap=GAP):
                doubt=float(np.median(R.depth_doubt(r, X[m][::7]))), off=[round(v, 3) for v in r["off"]], apart=round(float(r["apart"]), 1), angle=[round(v, 1) for v in r["angle"]],
                disagree=off / both if both else None, known=bool(r.get("known")), views=len(views), relief=float(np.ptp(np.percentile(z[m], [5, 95]))), step=step,
                each=[dict(number=k, share=float((pieces == k).mean()), far=float(np.median(z[pieces == k]))) for k in range(1, min(len(order), 12) + 1)])
+    rep["no"] = refused(rep)
     rep["words"] = words(rep)
     return Form(carried_on(1 / fine, m), carried_on(1 / broad, m), here, P.focal, tuple(P.centre), tuple(P.size), step, pieces, rep)
+
+
+def refused(r):
+    """Why this form must not go on the wall; empty when it may."""
+    say = []
+    if max(r["off"]) > 1.2:
+        say.append(f"the scans do not fit together ({max(r['off']):.1f} photo pixels off). Something moved between them, or the lenses are not those of this projector and webcam: scan again.")
+    if (r["disagree"] or 0) > 0.35:
+        say.append(f"the scans disagree in {r['disagree']:.0%} of what both saw. Something moved between them: scan again.")
+    return say
 
 
 def words(r):
