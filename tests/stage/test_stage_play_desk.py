@@ -94,6 +94,18 @@ def test_on_a_mapped_room_the_output_pass_gets_it(eng):
     assert eng.mapping.dark is True
 
 
+def test_with_the_neon_look_on_its_own_lines_answer(eng):
+    map_test_room(eng)
+    eng.go(dict(cmd="set", path="comp/room_on", value=1.0), dict(cmd="set", path="comp/room_kind", value=6), F("set", scene=PEEK), F("wall", unit="now"))
+    wait(eng, lambda: eng.mapping.room.scenes)
+    told = []
+    was = eng.mapping.room.touches.touched
+    eng.mapping.room.touches.touched = lambda *a, **k: (told.append(a), was(*a, **k))[1]
+    wait(eng, lambda: told)
+    touch, answer = told[0]
+    assert touch.how == "brush" and answer == "own" and all(s.marks == () for s, _ in eng.mapping.room.scenes) and errors(eng) == []
+
+
 def test_undo_redo_own_scenes_and_the_file(eng, tmp_path):
     a = eng.figures.scene
     eng.go(F("set", scene=PEEK, g="drag"), F("set", scene=dict(PEEK, name="Two"), g="drag"))

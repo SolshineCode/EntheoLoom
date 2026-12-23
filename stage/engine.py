@@ -1169,7 +1169,17 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _figures_out(self):
         """The scenes that play now, for the pass that draws them on the mapped wall, with what guards the picture: master, blackout, their layers."""
-        self.mapping.room.scenes = [(d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
+        room = self.mapping.room
+        looks = room.on and int(round(room.values["room_kind"])) in (2, 6)      # the block wall and the neon lines answer with their own light (stage.mapping.touches)
+        if looks:
+            from .mapping.touches import ANSWERS, Touch
+            for l in self._plan.get("layers", ()):
+                for d in l["draws"]:
+                    if "figures" in d and d["figures"]["mapped"] and l["opacity"] * d["opacity"] > 0.01:
+                        for t in d["figures"]["show"].marks:
+                            if t.age == 0.0 and t.answer in ANSWERS:
+                                room.touches.touched(Touch(t.thing, t.x, t.y, t.how if t.how in ("knock", "drum", "land", "pluck", "brush") else "knock", t.much, t.who), t.answer)
+        self.mapping.room.scenes = [(d["figures"]["show"]._replace(marks=()) if looks else d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
                                     for l in self._plan.get("layers", ()) for d in l["draws"] if "figures" in d and d["figures"]["mapped"]]
         if self.transport.figures_wishes:
             self.transport.figures_wishes = []
