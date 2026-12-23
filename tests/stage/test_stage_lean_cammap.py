@@ -224,3 +224,13 @@ def test_the_show_and_its_clips_make_room_for_the_scan():
     assert m.stopped(plan) == dict(master=1.0, layers=[], preview=[], comp_fx=[]) and m.stopped(plan) and freed == [1]
     busy[0] = False
     assert m.stopped(plan) is None and plan["layers"]
+
+
+def test_a_scan_that_finds_nothing_locks_the_camera_too(rig, monkeypatch):
+    from stage.rig import find
+    monkeypatch.setattr(find, "propose", lambda r, lens: [])
+    rig.do("allow", on=True, agree=True)
+    rig.do("scan", agree=True)
+    assert rig.auto.phase == "failed" and not rig.auto.permit.on and rig.auto.have_scan
+    rig.do("discard")
+    assert not (rig.folder / "scan").exists()

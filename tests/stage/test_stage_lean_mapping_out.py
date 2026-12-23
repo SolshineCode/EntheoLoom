@@ -121,3 +121,13 @@ def test_the_setting_is_remembered_and_sent_by_command(tmp_path):
     s = Settings(tmp_path / "settings.json")
     s.update(lean_map=dict(size="854x480", ladder=True))
     assert Settings(tmp_path / "settings.json").get("lean_map") == dict(size="854x480", ladder=True)
+
+
+def test_a_scan_teaches_the_ladder_nothing():
+    w = World(scanning=lambda: w.busy_scan)
+    w.busy_scan = True
+    w.m.stopped(plan())
+    w.gap = 0.05
+    assert w.run(40, dict(layers=[], comp_fx=[])) == [0]
+    w.busy_scan, w.gap = False, 1 / 30
+    assert w.m.stopped(plan()) is None and w.run(20) == [0]

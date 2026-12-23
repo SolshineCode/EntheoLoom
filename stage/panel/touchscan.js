@@ -7,7 +7,7 @@ import { S, on } from './state.js';
 
 const LET_GO_S = 10;                       // the tablet's own camera must not shake when the scan starts
 const COLOURS = ['#ff40b3', '#1ad9ff', '#ffcc1a', '#59ff59', '#a666ff', '#ff7326', '#338cff', '#d9ff33'];
-const A = { data: null, rev: -1, busy: false, agreed: false, camera: '', photo: null, photoOf: '', sig: '', count: null };
+const A = { data: null, rev: -1, asked: null, busy: false, agreed: false, camera: '', photo: null, photoOf: '', sig: '', count: null };
 let box = null, notice = null;
 const send = (op, more) => cmd(Object.assign({ cmd: 'automap', op }, more || {}));
 const live = () => (S.live && S.live.mapping && S.live.mapping.auto) || null;
@@ -49,7 +49,7 @@ export function paintScan() {
   if (!box || !box.isConnected) return;
   const a = live();
   if (!a) { box.replaceChildren(para('Not available here.', 'tm-dim')); return; }
-  if (a.rev !== A.rev) { fetchScan(); return; }
+  if (a.rev !== A.rev && a.rev !== A.asked) { A.asked = a.rev; fetchScan(); }        // once for each live packet that says something is new
   if (!A.data) return;
   const d = A.data, working = a.running && ['scan', 'check', 'drift'].includes(a.running);
   const sig = JSON.stringify([d.rev, a.permit && a.permit.on, A.agreed, A.photo, A.count, a.running, a.preview, a.phase]);
@@ -62,6 +62,7 @@ export function paintScan() {
 function pageStart(d, a) {
   const locked = !!(a.permit && !a.permit.on), out = [];
   if (d.words) out.push(para(d.words));
+  if (a.permit && d.have_scan) out.push(h('div', { class: 'tm-row' }, big('Delete the last scan and its photo', () => send('discard'), 'danger')));
   if (locked) {
     const tick = h('input', { type: 'checkbox', id: 'tm-agree' });
     const allow = big('Allow camera for mapping', () => send('allow', { on: true, agree: true }), 'primary', { 'data-ui': 'tm.allow' });

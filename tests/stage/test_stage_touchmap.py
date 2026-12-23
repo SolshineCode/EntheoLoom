@@ -289,3 +289,25 @@ def test_one_tap_plays_a_show_and_a_scan_stops_it(tablet):
     button(page, "Allow camera for mapping").tap()
     button(page, "Scan the wall").tap()
     assert wait_for(lambda: m.automap.working() or m.automap.phase == "review", 25) and not m.showpilot.on and not bad, bad
+
+
+def test_a_browser_that_goes_away_leaves_nothing_on_the_wall(tablet):
+    page, m, _, bad = tablet()
+    page.locator("#tm-agree").check()
+    button(page, "Allow camera for mapping").tap()
+    assert wait_for(lambda: m.automap.permit.on and m.mapping.packet()["outline"])
+    page.goto("about:blank")
+    assert wait_for(lambda: not m.mapping.packet()["outline"] and not m.automap.permit.on) and not bad
+
+
+def test_the_scan_card_does_not_hammer_the_server(tablet):
+    page, m, _, bad = tablet()
+    page.wait_for_timeout(1000)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/automap" in r.url else None)
+    end = time.time() + 3
+    while time.time() < end:                                    # the revision moves with every camera picture
+        with m.automap.lock:
+            m.automap._changed()
+        page.wait_for_timeout(20)
+    assert 3 <= len(asked) <= 40, len(asked)

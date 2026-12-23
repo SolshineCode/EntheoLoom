@@ -231,10 +231,9 @@ class LeanAutoMap(AM.AutoMap):
 
     def _job_scan(self, size, camera):
         super()._job_scan(size, camera)
-        if self.phase == "review":                               # it is done: the camera is not needed any more
-            with self.lock:
-                self._forbid()
-                self._changed()
+        with self.lock:                                          # it is done, whatever it found: the camera is locked again
+            self._forbid()
+            self._changed()
 
     def _job_cameras(self):
         super()._job_cameras()

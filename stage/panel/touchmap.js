@@ -2,7 +2,7 @@
 // It sends the same `surf` commands as the Mapping view (stage/mapping) and keeps no state of its own that matters: the engine
 // saves the mapping. Opened from the phone page ("MAP THE WALL") or with ?map=1 in the address.
 import { h, btn } from './ui.js';
-import { cmd, sender, getJson, newGesture, BULK_TIMEOUT_MS } from './api.js';
+import { cmd, sender, getJson, newGesture, lastWords, BULK_TIMEOUT_MS } from './api.js';
 import { S, on, pushNotice } from './state.js';
 import { scanCard, paintScan, scanClosed } from './touchscan.js';
 
@@ -21,7 +21,6 @@ let point = null;                         // {i, m}: the corner the arrows move;
 let step = 5, slow = false, drawing = null, drag = null, local = null, localUntil = 0;
 let localSel = null, localSelAt = 0;
 const curveOf = new Map();
-let aidsWere = null;
 
 const svg = (tag, attrs, ...kids) => {
   const e = document.createElementNS(SVGNS, tag);
@@ -59,8 +58,6 @@ export function openTouchMap() {
   if (!root) build();
   document.body.append(root);
   document.body.classList.add('tm-open');
-  const m = S.live && S.live.mapping;
-  aidsWere = { outline: !!(m && m.outline) };
   surf('outline', { on: true });           // the wall shows each outline with its number while it is being fitted
   fetchNow(true);
   onLive();
@@ -71,7 +68,7 @@ export function closeTouchMap() {
   if (!open) return;
   open = false;
   drawing = null; drag = null;
-  surf('outline', { on: aidsWere.outline });
+  surf('outline', { on: false });
   if (S.live && S.live.mapping && S.live.mapping.grid) surf('grid', { on: false });
   scanClosed();
   root.remove();
@@ -422,5 +419,12 @@ function paintScreens() {
 
 export function initTouchMap() {
   on('live', onLive);
+  // The tab is closed or reloaded with the page open: the outlines must not stay on the wall, nor the camera allowed.
+  window.addEventListener('pagehide', () => {
+    if (!open) return;
+    const a = S.live && S.live.mapping && S.live.mapping.auto, list_ = [{ cmd: 'surf', op: 'outline', on: false }];
+    if (a && a.permit) list_.push({ cmd: 'automap', op: 'allow', on: false });
+    lastWords(list_);
+  });
   if (new URLSearchParams(window.location.search).get('map') === '1') openTouchMap();
 }

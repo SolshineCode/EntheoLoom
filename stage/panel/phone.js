@@ -533,6 +533,9 @@ function buildPhoneUi(root) {
   });
 
   // Hardly any loops yet (a new tablet package holds three test loops): offer the free ones.
+  // Left on when a browser went away in the middle of mapping: one tap clears the wall.
+  const linesBtn = btn('Outlines are on the wall. Switch them off', () => cmd({ cmd: 'surf', op: 'outline', on: false }), 'phone-btn', { hidden: true, 'data-ui': 'phone.outline' });
+  on('live', (l) => { linesBtn.hidden = !(l && l.mapping && l.mapping.outline); });
   const loopsWords = h('span', { class: 'dim', role: 'status', text: 'Only a few loops are here. The free starter loops need the internet once.' });
   const loopsBtn = btn('Get the starter loops', async () => {
     loopsBtn.disabled = true;
@@ -559,7 +562,7 @@ function buildPhoneUi(root) {
     const playing = !!(l && l.showpilot && l.showpilot.on), t = playing ? 'STOP THE SHOW' : 'PLAY A SHOW';
     if (playBtn.textContent !== t) { playBtn.textContent = t; playBtn.classList.toggle('on', playing); playBtn.setAttribute('aria-pressed', String(playing)); }
   });
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, h('div', { class: 'phone-row phone-two' }, playBtn, mapBtn), loopsCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, h('div', { class: 'phone-row phone-two' }, playBtn, mapBtn), linesBtn, loopsCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';

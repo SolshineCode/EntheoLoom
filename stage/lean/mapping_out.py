@@ -146,6 +146,9 @@ class LeanMapping:
     def frame(self, seconds, visible=True):
         if not self.on or not self.ladder:
             return
+        if self._stopped:                                        # a scan: the show is not drawn, nothing can be learned from it
+            self._gaps = []
+            return
         t = self.now()
         if not visible or seconds > 1.0 or self.loading():
             self._gaps, self._quiet_until = [], t + (START_S if self.loading() else 1.0)

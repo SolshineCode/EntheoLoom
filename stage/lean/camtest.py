@@ -8,6 +8,7 @@ keep them. Only numbers are written down; a camera's name is not (it can hold a 
 Every changing picture goes through stage.rig.light: slow fades, at most two changes a second."""
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -32,12 +33,26 @@ def choose(names):
     return next((i for i, n in enumerate(names) if facing(n) == "rear"), 0 if names else None)
 
 
-def sizes(index, opener=None, now=time.perf_counter, seconds=2.0):
+def stop_box(on_stop):
+    """A box on the tablet's own screen that ends the camera part at once: there may be no Esc key."""
+    if sys.platform != "win32":
+        return
+
+    def show():
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, "The camera is on and the projector shows slowly changing stripes.\n\nTap OK to stop at once.",
+                                         "EntheoLoom speed test: STOP", 0x30 | 0x40000)      # warning sign, always on top
+        on_stop()
+    threading.Thread(target=show, name="speed-test-stop", daemon=True).start()
+
+
+def sizes(index, opener=None, now=time.perf_counter, seconds=2.0, guard=lambda: None):
     """For each size asked for: the size that came, and pictures a second."""
     if opener is None:
-        from ..sources.camera import cv2_opener as opener
+        from .cammap import opener                               # as the mapping scan opens it
     out = []
     for size in SIZES:
+        guard()
         try:
             cap = opener(index, size, 30)
         except Exception:                                        # noqa: BLE001  drivers raise all sorts of things
@@ -174,22 +189,29 @@ def main(argv=None):
         return 1
     from ..rig import devices as D
     from ..rig.room import Clock, Stop
+    from . import orphan
+    from .cammap import opener
     from .speedstages import _esc_down
+    asked = threading.Event()
+    orphan.watch(asked.set, c["tmp"])
     camera = display = None
     t0 = time.monotonic()
 
     def guard():
         if _esc_down():
             raise Stop("asked", "Esc was pressed")
+        if asked.is_set():
+            raise Stop("asked", "it was stopped by hand")
         if time.monotonic() - t0 > LIMIT_S:
             raise Stop("time", "the camera part took too long")
     try:
-        say(dict(what="sizes", camera=c["side"], list=sizes(c["index"])))
+        stop_box(asked.set)
+        say(dict(what="sizes", camera=c["side"], list=sizes(c["index"], guard=guard)))
         clock = Clock()
         display = D.ProjectorWindow(None, clock)                 # Stop with words when there is no second screen
         taps = tap_window(display.glfw)
         display.glfw.make_context_current(display.win)
-        camera = Half(D.WebCamera(c["index"], "camera", SCAN_SIZE, clock=clock))
+        camera = Half(D.WebCamera(c["index"], "camera", SCAN_SIZE, clock=clock, opener=opener))
         measure(display, camera, clock, say, c.get("keep"), guard)
         say(dict(what="touch", taps=taps["taps"] if taps else None, projector_alive=display.alive()))
     except Stop as ex:

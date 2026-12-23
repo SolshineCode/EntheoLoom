@@ -326,10 +326,11 @@ def main(argv=None):
         out.write(json.dumps(row) + "\n")
     from .. import app, cpu_speed
     from ..render.compositor import _GpuTimer
-    from . import machine
+    from . import machine, orphan
     host = Host(c["ids"], c["hidden"])
     director = Director(host, plan(room_look(), c["quick"]), say)
     taps = Taps(time.perf_counter)
+    orphan.watch(lambda: director.stop("asked"), c["tmp"])
 
     class Window(app.GlfwWindow):
         def should_close(self):

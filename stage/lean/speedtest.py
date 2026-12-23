@@ -24,12 +24,12 @@ EntheoLoom speed test
 =====================
 It shows moving patterns on the projector (or on this screen when there is none) for about ten minutes and times them.
 Leave the computer alone meanwhile, and close other programs. Plug it into the mains.
-To end it early press Esc, or tap the picture twice quickly.
+To end it early press Esc, tap the picture twice quickly, or close this window.
 """
 CAMERA = """
 Part 2, optional: the camera. It would open this computer's camera for a few minutes and show slowly changing black and white
 stripes on the projector (soft fades, at most two changes a second). People who are sensitive to changing light should not
-watch. The pictures stay in memory and are thrown away; only numbers are kept. It needs a projector as a second screen.
+watch. A box on this screen stops it at once. The pictures stay in memory and are thrown away; only numbers are kept. It needs a projector as a second screen.
 Test the camera too?"""
 WHY = dict(asked="It was ended early with Esc or two taps.", hot="It ended itself: the processor got too hot and was slowed down.", slow="It ended itself: even the lightest task was far too slow.",
            load="It ended itself: the test loops did not load in time.", error="Stage could not go on.", done="")
@@ -95,8 +95,7 @@ def clean(words):
     """Words from an error without folders, and without the user's and the computer's name."""
     import getpass
     import socket
-    words = re.sub(r"[A-Za-z]:[\\/][^\s'\"]*|(?<!\w)/(?:home|Users)/\S+", "(a file)", str(words))
-    names = []
+    words, names = str(words), []
     for fn in (getpass.getuser, socket.gethostname, lambda: Path.home().name):
         try:
             names.append(fn())
@@ -105,7 +104,8 @@ def clean(words):
     for n in names:
         if n and len(n) > 2:
             words = re.sub(re.escape(n), "(name)", words, flags=re.I)
-    return words[:300]
+    # a path may hold spaces: everything from the drive letter to the closing quote or the end of the line goes
+    return re.sub(r"[A-Za-z]:[\\/][^'\"\n]*|(?<!\w)/(?:home|Users)/[^'\"\n]*", "(a file)", words)[:300]
 
 
 def sentence(r):
@@ -263,23 +263,32 @@ def desktop():
     return Path.home()
 
 
-def _worker(module, config, tmp, show=lambda row: None):
-    """One part in a process of its own. Its rows are shown as they come. Returns the exit code."""
+def _worker(module, config, tmp, show=lambda row: None, stall=240.0, limit=1500.0):
+    """One part in a process of its own. Its rows are shown as they come. Returns the exit code, None when Ctrl C ended it, "stuck"
+    when nothing came for `stall` seconds or it took longer than `limit`. It ends by itself when this window is closed (orphan.py)."""
+    config = dict(config, tmp=str(tmp))
     cfg, out = tmp / f"{module.rsplit('.', 1)[1]}.json", Path(config["out"])
     cfg.write_text(json.dumps(config), encoding="utf-8")
     seen = len(_rows(out))
     with open(tmp / "worker.log", "ab") as log:
-        p = subprocess.Popen([sys.executable, "-u", "-m", module, str(cfg)], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+        p = subprocess.Popen([sys.executable, "-u", "-m", module, str(cfg)], cwd=str(Path(__file__).resolve().parents[2]), stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                              env=dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        t0 = heard = time.monotonic()
         try:
             while True:
                 code = p.poll()
                 rows = _rows(out)
                 for r in rows[seen:]:
                     show(r)
+                now = time.monotonic()
+                heard = now if len(rows) > seen else heard
                 seen = len(rows)
                 if code is not None:
                     return code
+                if now - heard > stall or now - t0 > limit:
+                    p.kill()
+                    p.wait(15)
+                    return "stuck"
                 time.sleep(0.3)
         except KeyboardInterrupt:
             p.terminate()
@@ -323,6 +332,17 @@ def main(argv=None):
     tmp = Path(tempfile.mkdtemp(prefix="entheoloom_speed_"))
     out = tmp / "rows.jsonl"
 
+    def save(text):
+        """The file's place: the desktop, or where Windows lets us (it can protect the desktop)."""
+        for p in (target, Path.home() / target.name, Path(__file__).resolve().parents[2] / target.name, Path(tempfile.gettempdir()) / target.name):
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, encoding="utf-8")
+                return p
+            except OSError:
+                pass
+        return None
+
     def add(row):
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
@@ -335,9 +355,12 @@ def main(argv=None):
             ids = patterns.make_library(tmp / "library", **shape)
             print("Part 1: about ten minutes. The picture appears in a moment.\n", flush=True)
             code = _worker("stage.lean.speedstages", dict(out=str(out), ids=ids, library=str(tmp / "library"), state=str(tmp / "state"), hidden=a.hidden, quick=a.quick), tmp, _show)
-            if code:
+            if code == "stuck":
+                add(dict(kind="error", words="part 1 did not answer any more and was ended"))
+            elif code:
                 add(dict(kind="error", words=f"part 1 ended with code {code}: {clean(_why_failed(tmp))}"))
             if want["camera"] and code is not None:
+                save(report(_rows(out)))                         # whatever the camera's driver does, part 1 is safe
                 print("\nPart 2: the camera. Darken the room if you can. Stripes appear on the projector.\n", flush=True)
                 shutil.rmtree(tmp / "library", ignore_errors=True)
                 from .camtest import facing
@@ -348,24 +371,26 @@ def main(argv=None):
                     keep = target.with_suffix("")
                     keep.mkdir(parents=True, exist_ok=True)
                 i = want["which"] or 0
-                code = _worker("stage.lean.camtest", dict(out=str(out), index=i, side=facing(names[i]) if i < len(names) else "unknown side", keep=str(keep) if keep else None), tmp, _show)
-                if code:
+                code = _worker("stage.lean.camtest", dict(out=str(out), index=i, side=facing(names[i]) if i < len(names) else "unknown side", keep=str(keep) if keep else None), tmp, _show, limit=660.0)
+                if code == "stuck":
+                    add(dict(kind="camera", what="stopped", why="stuck", words="the camera or its driver did not answer any more"))
+                elif code:
                     add(dict(kind="camera", what="stopped", why="error", words=f"part 2 ended with code {code}"))
         except KeyboardInterrupt:
             add(dict(kind="end", why="asked"))
         except (OSError, MemoryError, ImportError) as ex:
             add(dict(kind="error", words=f"{type(ex).__name__}: {ex}"))
         text = report(_rows(out))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        print("\n" + text)
+        target = save(text)
     finally:
         for _ in range(5):                                       # Windows holds files of a process that has just ended
             shutil.rmtree(tmp, ignore_errors=True)
             if not tmp.exists():
                 break
             time.sleep(0.5)
-    print("\n" + text)
-    print(f"Done. The result is in this file, please send it back:\n  {target}")
+    print(f"Done. The result is in this file, please send it back:\n  {target}" if target else
+          "Done, but no file could be written. Please copy the text above, or take a picture of it.")
     return 0 if any(r.startswith("PART 1") for r in text.splitlines()) else 1
 
 

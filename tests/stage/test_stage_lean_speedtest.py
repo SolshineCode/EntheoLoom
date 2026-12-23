@@ -279,3 +279,59 @@ def test_the_command_is_there_and_refuses_while_stage_plays(monkeypatch, capsys)
     assert "speed-test" in cli.COMMANDS
     monkeypatch.setattr(cli, "_running", lambda state: (dict(pid=1), True))
     assert T.main([]) == 1 and "close" in capsys.readouterr().out.lower()
+
+
+# ------------------------------------------------------------------ when things go wrong
+
+def test_a_name_with_a_space_does_not_get_through(monkeypatch):
+    monkeypatch.setattr(getpass, "getuser", lambda: "John Smith")
+    for words in ("cannot open 'C:\\Users\\John Smith\\Downloads\\x.mov' now", "no C:\\Users\\John Smith\\a b\\x.mov", "John Smith's file"):
+        assert "smith" not in T.clean(words).lower() and "x.mov" not in T.clean(words)
+    monkeypatch.setattr(getpass, "getuser", lambda: "jsmith")
+    assert "smith" not in T.clean("cannot open 'C:\\Users\\John Smith\\x.mov'").lower()
+
+
+def test_a_worker_that_hangs_is_ended(tmp_path, monkeypatch):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "__init__.py").write_text("")
+    (tmp_path / "x" / "hang.py").write_text("import time\ntime.sleep(60)\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    assert T._worker("x.hang", dict(out=str(tmp_path / "rows")), tmp_path, stall=1.0) == "stuck"
+
+
+def test_a_worker_whose_window_was_closed_ends_and_clears_up(tmp_path):
+    import io
+    from stage.lean import orphan
+    folder = tmp_path / "tmp"
+    folder.mkdir()
+    (folder / "loop.mov").write_bytes(b"x")
+    told = []
+    orphan.watch(lambda: told.append("stop"), folder, stream=io.BytesIO(b""), grace=0.05, leave=told.append).join(5)
+    assert told == ["stop", 1] and not folder.exists()
+
+
+def test_part_one_is_safe_and_a_protected_desktop_is_no_loss(tmp_path, monkeypatch, capsys):
+    from entheoloom import cli
+    ran = []
+
+    def worker(module, config, tmp, show=None, **kw):
+        ran.append(module)
+        if module.endswith("speedstages"):
+            with open(config["out"], "a", encoding="utf-8") as f:
+                for r in rows():
+                    f.write(json.dumps(r) + "\n")
+            return 0
+        return "stuck"
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(cli, "_running", lambda state: (None, False))
+    monkeypatch.setattr(patterns, "make_library", lambda *a, **k: ["a", "b", "c"])
+    monkeypatch.setattr(T, "_worker", worker)
+    monkeypatch.setattr(T, "questions", lambda: dict(camera=True, keep=False, which=0))
+    monkeypatch.setattr(T, "_cameras", lambda: [])
+    monkeypatch.setattr(Path, "home", lambda: home)
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    assert T.main(["--out", str(blocked / "result.txt")]) == 0
+    text = (home / "result.txt").read_text("utf-8")
+    assert len(ran) == 2 and "PART 1" in text and "did not answer any more" in text and "30 fps held" in capsys.readouterr().out
