@@ -28,6 +28,7 @@ class Field(NamedTuple):
     key: bytes
     counts: tuple              # how many surfaces of each kind
     kinds: tuple               # ((surface id, "thing" | "wall"), ...)
+    ways: object = None        # float32 (h, w, 4), the inside of the things: see stage.mapping.ways
     spots: tuple = ()          # ((surface id, ((u, v, half width, number 0..1), ...)), ...): see places
 
 
@@ -224,14 +225,14 @@ class NearField:
         self._last = None                                             # the worker's: the last field, when only the eyes change
         self.last = None                                             # what was asked for last, whatever became of it
 
-    def want(self, sset, wide=0.0, most=12):
-        """`wide`: the largest eye in output px; 0: none are needed."""
+    def want(self, sset, wide=0.0, most=12, inside=False):
+        """`wide`: the largest eye in output px; 0: none are needed. `inside`: the things' insides are needed."""
         wide = round(wide / 4.0) * 4.0
-        rev = (id(sset), sset.rev, sset.output, wide, most)
+        rev = (id(sset), sset.rev, sset.output, wide, most, inside)
         if rev == self.asked:
             return
         self.asked = rev
-        key = (key_of(sset), wide, most)
+        key = (key_of(sset), wide, most, inside)
         with self.lock:
             if key == self.last:
                 return                                                # only a colour or a name changed
@@ -253,11 +254,14 @@ class NearField:
                     self._busy = False
                     return
             try:
-                shape, wide, most = key
+                shape, wide, most, inside = key
                 sset = from_key(shape)
                 parts = rings(sset)
                 same = self._last if self._last is not None and self._last.key == shape else None
                 f = same if same is not None else build(sset.output, parts, shape)
+                if inside and f.ways is None:
+                    from . import ways as Y
+                    f = f._replace(ways=Y.build(sset.output, parts))
                 f = f._replace(spots=places(sset, parts, wide, most) if wide > 0 else ())
                 self._last = f
             except Exception as ex:                                   # noqa: BLE001  a look must never take the show down

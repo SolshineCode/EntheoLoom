@@ -1022,7 +1022,7 @@ where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cu
 Light Stage draws by itself on the surfaces, made from the mapping's shapes: first of all lines that flow round the outlines. Its controls are
 composition parameters, `comp/room_on` (0, the default: nothing is computed, compiled or drawn), `room_kind` (0 lines, 1 eyes: what `auto` walls show), `room_strength`, `room_speed`, `room_size`,
 `room_width`, `room_fine`, `room_wave`, `room_hue`, `room_range`, `room_film`, `room_edge`, `room_music`, `room_from`, `room_count`, `room_blink`,
-`room_watch`, `room_x`, `room_y`, `room_mix`: ranges and meanings
+`room_watch`, `room_x`, `room_y`, `room_things`, `room_tint`, `room_walls`, `room_mix`: ranges and meanings
 in `room.CONTROLS`, the one list the model, the panel (`room_words.js`), MIDI and the Assistant use. Unlike master and the macros a `set` of
 them is an undo step. Which surface shows it is the surface's `look`; `auto` gives it to walls (a surface most of whose area does not lie on
 others) and leaves the film on things.
@@ -1033,6 +1033,10 @@ picture, so `engine._room_frame` hands it what guards that picture: master, blac
 while the flash limiter is in force, at most 2 bands a second past any spot and slow following of the music. The limiter itself does not see
 it. The preview, recordings and Spout show the program picture without it. **Eyes**: the worker also packs whole eyes into each surface's own upright square, clear of what lies on it (`nearfield.places`, up to 12, the
 biggest first; needs cv2), and the surface gets them as uniforms with the watched point (`State.watch`, one for the output) in the same square.
+**Looks for things** (`room_things`, or a surface's `look`: `run`, `veins`, `scales`, `stripes`, `contours`, `fill`, `each`): `stage/mapping/ways.py` works out,
+in the same worker and only when asked for, a half-size picture of each thing's inside (float32: the way from its lowest point through the thing, along and
+across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the wide parts left by a morphological opening, stems the rest. While
+`room_things` is on, `room_walls` dims what walls show. Without cv2, or until the picture is ready, things show the film.
 Another look joins with a value in `room.LOOKS` and a branch in
 `room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 

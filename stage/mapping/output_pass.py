@@ -264,6 +264,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
         self.aids_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=AIDS_FS)
@@ -322,6 +323,7 @@ class OutputView:
         if self._near_tex is not None:
             self._near_tex[0].release()
             self._near_tex = None
+        self._load_ways(None)
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -355,7 +357,8 @@ class OutputView:
             self._near = _near.NearField()
         v = self.store.room.values
         eyes = v["room_kind"] > 0.5 or any(s.get("look") == "eyes" for s in sset.surfaces)
-        self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES)
+        inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
+        self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
         f = self._near.ready()
         if f is not None:
             h, w = f.near.shape[:2]
@@ -371,16 +374,33 @@ class OutputView:
                 tex = self._near_tex[0]
                 tex.write(data)
             self._near_tex = (tex, f)
+            self._load_ways(f.ways)
         if self._near_tex is None:
             return None
         tex, f = self._near_tex
         kinds = dict(f.kinds)
-        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"]) for s in sset.enabled()}
+        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"], v["room_things"]) for s in sset.enabled()}
+        if self._ways_tex is None:                         # not ready, no things, or no OpenCV: they keep the film
+            looks = {k: 0 if x > 3 else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen))
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
-        return dict(_room.uniforms(self.store.room, f.counts), tex=tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+        return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
+                    tex=tex, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+
+    def _load_ways(self, a):
+        t = self._ways_tex
+        if t is not None and (a is None or t.size != (a.shape[1], a.shape[0])):
+            t.release()
+            t = None
+        if a is not None:
+            if t is None:
+                t = self.ctx.texture((a.shape[1], a.shape[0]), 4, a.tobytes(), dtype="f4")
+                t.filter, t.repeat_x, t.repeat_y = (moderngl.LINEAR, moderngl.LINEAR), False, False
+            else:
+                t.write(a.tobytes())
+        self._ways_tex = t
 
     def _draw_set(self, o):
         return o.set if o.set.surfaces else self._full_set(o.size)

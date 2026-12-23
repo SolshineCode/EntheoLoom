@@ -258,3 +258,58 @@ def test_the_watched_point_glides_jumps_with_the_music_or_stays_where_it_is_set(
     hits = path(8, loud=lambda t: 1.0 if t % 1.0 < 0.1 else 0.0, room_watch=0.5)
     ends = hits[50::60]
     assert hits.min() >= 0 and hits.max() <= 1 and (np.abs(np.diff(ends, axis=0)).max(1) > 0.02).sum() >= 4
+
+
+# ------------------------------------------------------------------ looks for the inside of a thing
+
+def _plant():
+    """A stem that bends to the right, with a leaf at its end: the way through it is longer than the way through the air."""
+    return [[(100, 190), (100, 60), (180, 60), (190, 40), (230, 30), (280, 45), (290, 65), (230, 90), (190, 80), (180, 68), (108, 68), (108, 190)]]
+
+
+def test_the_way_goes_through_the_thing_and_a_leaf_has_a_base_and_a_tip():
+    pytest.importorskip("cv2")
+    from stage.mapping import ways as Y
+    a = Y.build((320, 200), ((1, "wall", [box(0, 0, 320, 200)]), (2, "thing", _plant())))[::-1]
+    at = lambda x, y: a[y // 2, x // 2]
+    foot, bend, base, tip = at(104, 186), at(104, 70), at(200, 64), at(282, 60)
+    assert foot[0] < 12 and abs(bend[0] - 118) < 14 and abs(tip[0] - 300) < 30, "up the stem, round the corner, out to the tip"
+    assert foot[3] == bend[3] == 0 and base[3] == tip[3] == 1 and 0 <= base[1] < 0.25 and 0.85 < tip[1] <= 1.02 and abs(tip[2]) < 0.1
+    assert at(230, 40)[2] * at(230, 82)[2] < 0 and a[:, :40].max() == 0, "the two sides differ, and beside the thing there is nothing"
+
+
+def test_without_things_or_opencv_there_is_no_inside(monkeypatch):
+    from stage.mapping import ways as Y
+    assert Y.build((320, 200), ((1, "wall", [box(0, 0, 320, 200)]),)) is None
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    assert Y.build((320, 200), ((2, "thing", _plant()),)) is None
+
+
+THING = dict(corners=box(100, 30, 290, 190), role="object", cut=dict(rings=_plant()))
+
+
+@pytest.mark.parametrize("look", ["run", "veins", "scales", "stripes", "contours", "fill", "each"])
+def test_every_look_for_a_thing_lights_it_and_nothing_beside_it_and_goes_dark(ctx, look):
+    pytest.importorskip("cv2")
+    show = Show(ctx, store(dict(WALL, look="film"), dict(THING, look=look)))
+    plain = show.frame()
+    a = show.frame(values=dict(ON, room_size=30.0))
+    m = np.zeros((SIZE[1], SIZE[0]), np.uint8)
+    import cv2
+    cv2.fillPoly(m, [np.array(_plant()[0], np.int32)], 1)
+    inner, outer = cv2.erode(m, np.ones((3, 3))) > 0, cv2.dilate(m, np.ones((5, 5))) == 0
+    assert show.out.gate.error == "" and (a[outer] == plain[outer]).all()
+    assert a[inner][:, 1].mean() > 12 and a[inner].std() > 6 and a[inner][:, 1].mean() > a[inner][:, 2].mean(), "it is drawn, not flat, and green rather than blue"
+    show.st.dark = True
+    assert show.frame(dark=True).max() == 0
+
+
+def test_things_keep_the_film_until_asked(ctx):
+    pytest.importorskip("cv2")
+    show = Show(ctx, store(WALL, THING))
+    at = lambda **v: show.frame(values=dict(ON, **v))[64, 240]
+    assert (at() == 100).all() and show.out._ways_tex is None, "and nothing is worked out for it"
+    assert not (at(room_things=1.0) == 100).all() and (at(room_things=0.0) == 100).all()
+    wall = lambda **v: show.frame(values=dict(ON, **v))[100:180, 20:90].mean()
+    full, back = wall(room_walls=0.3), wall(room_things=1.0, room_walls=0.3)
+    assert abs(back / full - 0.3) < 0.02 and abs(wall(room_things=1.0, room_walls=1.0) / full - 1) < 0.01, "the walls step back beside them"

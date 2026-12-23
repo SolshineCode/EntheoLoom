@@ -20,7 +20,11 @@ export const ROOM = {
   room_watch: ['What they watch', '0 a wandering point, 0.5 a point that jumps with the music, 1 the point set below.'],
   room_x: ['Watch left to right', 'Where the eyes look across the picture.'],
   room_y: ['Watch bottom to top', 'Where the eyes look up the picture.'],
+  room_things: ['Looks on the things', '0 the things keep the film, 1 every leaf and object gets a look of its own.'],
+  room_tint: ['Colour of the things', 'Where in the rainbow their looks begin; 0.67 is the yellow-green real leaves throw back best.'],
+  room_walls: ['Walls beside the things', 'How bright the walls stay while the things have looks: leaves and cloth throw back far less light.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
-export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', both: 'Film with lines round it' };
+export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', both: 'Film with lines round it',
+  run: 'Light that runs through it', veins: 'Veins', scales: 'Scales', stripes: 'Stripes', contours: 'Contour lines', fill: 'Filling with water', each: 'Another one on every leaf' };
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);

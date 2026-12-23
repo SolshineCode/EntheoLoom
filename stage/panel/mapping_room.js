@@ -8,7 +8,7 @@ import { makeControl } from './control.js';
 import { nfold } from './clip_opts.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
-const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_film', 'room_edge', 'room_from', 'room_mix'];
+const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {
@@ -20,7 +20,7 @@ function control(name) {
 }
 export const roomOn = () => (baseOf('comp/room_on') || 0) > 0.002;
 
-let switchBtn = null, kindBtns = [];
+let switchBtn = null, kindBtns = [], thingsBtn = null;
 export function paintRoom() {
   if (!switchBtn) return;
   const on = roomOn();
@@ -28,6 +28,9 @@ export function paintRoom() {
   switchBtn.classList.toggle('on', on);
   switchBtn.setAttribute('aria-pressed', String(on));
   const eyes = (baseOf('comp/room_kind') || 0) > 0.5;
+  const things = (baseOf('comp/room_things') || 0) > 0.5;
+  thingsBtn.classList.toggle('on', things);
+  thingsBtn.setAttribute('aria-pressed', String(things));
   kindBtns.forEach((b, i) => { b.classList.toggle('on', eyes === (i === 1)); b.setAttribute('aria-pressed', String(eyes === (i === 1))); });
 }
 
@@ -37,9 +40,11 @@ export function roomCard() {
   switchBtn = sw;
   kindBtns = ['Lines', 'Eyes'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
     { 'aria-label': 'Room shows ' + text.toLowerCase(), title: i ? 'Eyes open wherever one fits whole, and all of them watch the same moving point.' : 'Bands of colour that flow round the outlines.' }));
+  thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
+    { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   paintRoom();
   return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
-    h('div', { class: 'row-inline' }, sw, kindBtns, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
+    h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
     h('p', { class: 'dim hint', text: 'It is drawn on the projector only: the preview and recordings show the film without it.' }));

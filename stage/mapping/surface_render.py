@@ -40,7 +40,7 @@ from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
-CUT_UNIT, NEAR_UNIT = 8, 9
+CUT_UNIT, NEAR_UNIT, WAYS_UNIT = 8, 9, 10
 
 VS = """
 #version 330
@@ -196,7 +196,7 @@ void main(){
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
 #ifdef ROOM
-  col = look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
+  col = look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
 #endif
   col *= brightness;
 
@@ -468,8 +468,13 @@ class SurfaceRenderer:
         prog["nearK"].value, prog["outK"].value = (1.0 / fb[0], 1.0 / fb[1]), r["output"][0] / fb[0]
         for k in ("ra", "rb", "rc", "rd"):
             prog[k].value = r[k]
+        if it["id"] in r["walls"]:                       # the walls step back while the things have looks
+            prog["ra"].value = (*r["ra"][:2], r["ra"][2] * r["step_back"], r["ra"][3])
         e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
-        prog["eyeN"].value = 0
+        prog["ways"].value, prog["tint"].value = WAYS_UNIT, r["tint"]
+        if r.get("ways") is not None:
+            r["ways"].use(WAYS_UNIT)
+        prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)
         if e is not None:
             prog["eyes"].write(np.asarray(e["eyes"], "f4").tobytes())
             prog["eyeN"].value, prog["watch"].value = e["eyeN"], e["watch"]

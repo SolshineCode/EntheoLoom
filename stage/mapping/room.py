@@ -4,10 +4,13 @@
 between them threads of light, and all of them watch the same moving point. Others join in LOOKS, KINDS and a branch of GLSL; they share the
 controls below and the choice each surface has:
 
-    surface["look"]    auto (the default)   walls show the room look (`room_kind`), things that lie on them keep the show's film
+    surface["look"]    auto (the default)   walls show the room look (`room_kind`), things that lie on them keep the show's film, or show
+                                            a look of their own with `room_things`
                        film                 always the show
                        lines, eyes          that look instead of the show
                        both                 the show, with lines round the outlines
+                       run, veins, scales, stripes, contours, fill      looks made for the inside of a thing (stage.mapping.ways)
+                       each                 another one of these on every leaf, the film and an eye among them
 
 The controls belong to the show (comp/room_...: saved, undone, on MIDI, followed by sound sources like any other); the choice per surface
 belongs to the mapping. With `room_on` at 0, its default, nothing of this is computed, compiled or drawn.
@@ -16,7 +19,8 @@ It is drawn after the show's picture, so what guards that picture is applied her
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
 
-LOOKS = ("auto", "film", "lines", "eyes", "both")
+LOOKS = ("auto", "film", "lines", "eyes", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
+INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
 KINDS = ("lines", "eyes")
 MOST_EYES = 12                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
@@ -42,6 +46,9 @@ CONTROLS = (
     ("room_watch",    0.0, 1.0, 0.0, "What they watch", "0 a wandering point, 0.5 a point that jumps with the music, 1 the point set by the next two"),
     ("room_x",        0.0, 1.0, 0.5, "Watch left to right", "where the eyes look across the picture"),
     ("room_y",        0.0, 1.0, 0.5, "Watch bottom to top", "where the eyes look up the picture"),
+    ("room_things",   0.0, 1.0, 0.0, "Looks on the things", "0 things keep the film, 1 every leaf and object gets a look of its own"),
+    ("room_tint",     0.0, 1.0, 0.67, "Colour of the things", "where in the rainbow their looks begin; 0.67 the yellow-green that real leaves throw back best"),
+    ("room_walls",    0.0, 1.0, 0.3, "Walls beside the things", "how bright the walls stay while the things have looks: leaves and cloth throw back far less light"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
 )
 NAMES = tuple(c[0] for c in CONTROLS)
@@ -51,12 +58,15 @@ FINE = 3                       # fine lines to a band
 RISE_S, FALL_S, CALM_S = 0.15, 0.6, 1.2
 
 
-def shown(surface, kind, room_kind=0.0):
-    """1 lines, 2 lines round the show, 3 eyes, 0 the show alone, for a surface that is a "wall" or a "thing"."""
+def shown(surface, kind, room_kind=0.0, things=0.0):
+    """1 lines, 2 lines round the show, 3 eyes, 4 and more a look for insides, 0 the show alone, for a surface that is a "wall" or a "thing"."""
     look = surface.get("look", "auto")
     if look == "auto":
-        return (3 if room_kind > 0.5 else 1) if kind == "wall" and surface["content"] == "main" else 0
-    return dict(film=0, lines=1, both=2, eyes=3)[look]
+        if surface["content"] != "main":
+            return 0
+        eyes = room_kind > 0.5
+        return (3 if eyes else 1) if kind == "wall" else (3 if eyes else INSIDE["each"]) if things > 0.5 else 0
+    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3)[look]
 
 
 class State:
@@ -117,7 +127,9 @@ UNIFORMS = """
 uniform sampler2D near;                   // stage.mapping.nearfield: output px to the things' outlines, to the walls' borders
 uniform vec2 nearK;                       // window pixel -> 0..1 of that picture
 uniform float outK;                       // output px per window px
-uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes
+uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
+uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
+uniform float tint;                       // the hue the looks of the things begin with
 uniform vec4 eyes[12]; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
 uniform vec4 re;                          // its width / height, its height in window pixels, blinking, threads
 uniform vec2 watch;                       // the point they look at, on that square
@@ -261,6 +273,87 @@ vec3 room_look(vec2 p, vec3 film){
   vec3 with = look == 2 ? 1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c) : mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, on);
 }
+// ---- the inside of a thing
+vec3 r_pure(float h){ vec3 c = r_hue(h); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
+vec3 r_cells(vec2 q){                                                          // a scale's number, the way to its rim, its height in the row
+  float row = floor(q.y), best = 9.0; vec3 r = vec3(0.0);
+  for (int k = 1; k >= -1; k--) {                                             // rows lie over each other like tiles, tips towards the leaf's tip
+    float y = row + float(k), x = q.x + 0.5 * mod(y, 2.0);
+    vec2 c = vec2(floor(x) + 0.5, y), d = vec2(x - c.x, q.y - y);
+    float rim = 0.62 - length(vec2(d.x * 1.12, d.y * (d.y > 0.0 ? 0.62 : 1.0)));
+    if (rim > 0.0 && float(-k) < best) { best = float(-k); r = vec3(r_hash(c + 3.7), rim, d.y); }
+  }
+  return r;
+}
+vec3 thing_look(vec2 p, vec3 film){
+  vec2 uv = p * nearK, size = vec2(textureSize(ways, 0));
+  vec4 g = texture(ways, uv);
+  int number = int(texelFetch(ways, ivec2(uv * size), 0).a + 0.5);
+  if (g.r <= 0.0 && number == 0) return film;                                  // not worked out here (no OpenCV)
+  float inn = texture(near, uv).r, way = g.r, a = g.g, b = g.b, ab = abs(b), T = rb.y, loud = ra.w, id = float(number);
+  float cell = max(rb.z * 0.30, 6.0), px = outK;                               // output px: one scale; one window pixel
+  float da = clamp(fwidth(a), 1e-4, 0.03), db = clamp(fwidth(b), 1e-4, 0.03);
+  int kind = look == 12 ? (number * 5 + 1) % 8 : look - 4;                      // on neighbouring leaves never the same
+  vec3 A = r_pure(tint), B = r_pure(tint + 0.15), W = mix(vec3(1.0), B, 0.22);  // the colour, a warmer one, nearly white
+  float edge = 0.8 * smoothstep(6.5, 1.5, inn), body = 0.45 + 0.55 * smoothstep(0.0, 16.0, inn);   // round towards the edge
+  // light leaves the foot, climbs the stem and runs out to the tip
+  float ph = fract(way / (rb.z * 5.0) - T * 0.24), head = smoothstep(1.0, 0.975, ph), pulse = (pow(ph, 7.0) + 0.7 * pow(ph, 60.0)) * head;
+  vec3 run = mix(A, W, pow(ph, 24.0)) * pulse * (1.5 + loud);
+  vec3 c;
+  if (number == 0 || kind == 0) {
+    // fibres that follow the way, and sparks carried along them
+    float across_ = number == 0 ? inn * 0.16 : b * 34.0 + 1.6 * sin(a * 7.0 + id);
+    float fib = r_noise(vec2(across_, way * 0.012 - T * 0.10)), fib2 = r_noise(vec2(across_ * 2.3 + 9.0, way * 0.020 - T * 0.35));
+    float strand = smoothstep(0.35, 0.85, fib), spark = pow(fib2, 6.0) * 2.2;
+    c = A * (0.13 + 0.42 * strand) * body + mix(A, W, 0.6) * spark * (0.5 + strand) + run * (0.55 + 0.75 * strand) + edge * B * (0.30 + 0.8 * pulse);
+  } else if (kind == 1) {                                                      // veins: a midrib, side veins that leave it forwards, a net between them
+    float bent = a - ab * (1.0 - 0.75 * ab), n = 8.0;
+    float v = abs(fract(bent * n + 0.25 * step(0.0, b)) - 0.5) / n;             // the two sides do not meet
+    float thin = mix(0.0075, 0.0015, smoothstep(0.0, 0.42, ab)), side = smoothstep(thin + 1.4 * da, thin * 0.3, v) * smoothstep(0.0, 0.03, a);
+    float ribw = mix(0.018, 0.003, clamp(a, 0.0, 1.0)), rib = smoothstep(ribw + 1.2 * db, ribw * 0.4, ab);
+    float net = smoothstep(0.10, 0.0, abs(r_soft(vec2(bent * 46.0, b * 38.0) + id * 7.0) - 0.5)) * 0.20 * rc.x;
+    float go = pow(0.5 + 0.5 * cos(6.2832 * (0.55 * a + 1.1 * ab - T * 0.20 + id * 0.17)), 5.0);      // light runs out through them
+    float lit = max(rib, side);
+    c = A * body * (0.13 + 0.22 * go) + net * A * (0.6 + go) + lit * mix(B * 0.55, W * 1.5, go) + edge * B * 0.35;
+  } else if (kind == 2) {                                                      // scales, each a little dome, a wave of light over them
+    vec3 s = r_cells(vec2(p.x, p.y) * outK / cell);
+    float wv = pow(0.5 + 0.5 * sin(way * 0.030 - T * 1.5 + s.x * 1.1), 3.0), dome = smoothstep(0.0, 0.42, s.y);
+    c = mix(A * 0.16, mix(A, B, s.x), 0.18 + 0.82 * wv) * (0.30 + 0.85 * dome) * smoothstep(0.0, 0.05 + 1.5 * px / cell, s.y);
+    c += W * 0.55 * wv * smoothstep(0.16, 0.05, abs(s.z - 0.10) + 0.6 * max(0.35 - s.y, 0.0)) + edge * B * 0.25;
+  } else if (kind == 3) {                                                      // stripes that flow with the leaf, as on a cat
+    float n1 = r_soft(vec2(way * 0.012 + id * 5.0, b * 5.0 + T * 0.05)), n2 = r_noise(vec2(way * 0.05, b * 16.0 + id));
+    float s = way / (rb.z * 0.55) + (n1 - 0.5) * 3.4 + 0.35 * n2 - 1.6 * ab - T * 0.22, w = clamp(fwidth(s), 1e-4, 0.3);
+    float band = abs(fract(s) - 0.5) * 2.0, on = smoothstep(0.52 - w, 0.60 + w, band + 0.10 * (n2 - 0.5));
+    c = mix(A * 0.05, mix(A, B, smoothstep(0.55, 1.0, band)) * (0.72 + 0.40 * band), on) * body + W * 0.30 * on * smoothstep(0.88, 1.0, band) + edge * A * 0.2;
+  } else if (kind == 4) {                                                      // the film, upright on the leaf
+    vec3 f = texture(scene, clamp(vec2(0.5 + b * 0.9, a), 0.0, 1.0)).rgb;
+    c = pow(f, vec3(0.75)) * mix(vec3(1.0), A * 1.2 + 0.35, 0.5) * 1.5 + A * 0.05 + edge * (B * 0.6 + run);
+  } else if (kind == 5) {                                                      // contour lines that wander inwards
+    float s = inn / max(rb.z * 0.17, 5.0) + T * 0.35 + 0.25 * r_soft(p * outK / 60.0 + id), w = clamp(fwidth(s), 1e-4, 0.4);
+    float band = abs(fract(s) - 0.5) * 2.0, line = smoothstep(0.40 - w, 0.62 + w, band), go = pow(0.5 + 0.5 * cos(atan(b, a - 0.5) - T * 0.9 + inn * 0.02), 4.0);
+    c = line * mix(A * 0.75, mix(B, W, go), 0.25 + 0.75 * go) * (0.75 + 0.6 * go) + A * 0.06 + edge * W * (0.25 + 0.9 * go);
+  } else if (kind == 6) {                                                      // one eye along the leaf
+    vec2 e = vec2(a - 0.5, -b) / 0.44;                                          // half its width in leaf lengths
+    vec2 to = vec2(sin(T * 0.43 + id), 0.7 * sin(T * 0.31 + 2.0 * id));
+    float beat = fract(T * 0.05 + id * 0.37), blink = re.z <= 0.0 ? 1.0 : smoothstep(0.0, 1.0, abs(beat - 0.5) * 36.0 - 0.1);
+    vec4 k = r_eye(e, to, mix(0.03, 0.96, blink), fract(id * 0.37), max(da, db) / 0.44, A, B, vec4(0.0));
+    k.rgb *= mix(vec3(1.0), 1.5 * W, smoothstep(0.36, 0.40, length(e - to * vec2(0.27, 0.13))));      // on a dark leaf the white must carry
+    float ring = 0.5 + 0.5 * sin(length(e * vec2(0.8, 1.25)) * 16.0 - T * 1.4);
+    c = mix(A * (0.07 + 0.16 * ring * ring) * body + edge * B * 0.35, k.rgb * mix(vec3(1.0), B, 0.25), k.a);
+  } else {                                                                     // filling up: a level of water that rises and falls
+    float lv = 0.5 - 0.60 * cos(T * 0.42 + id * 1.1), s = a + 0.014 * sin(b * 24.0 + T * 2.2) + 0.008 * sin(b * 41.0 - T * 1.7) - lv;
+    float under = smoothstep(da, -da, s);
+    vec2 k = p * outK / (0.8 * max(rb.z, 20.0));
+    float ca = 1.0 - abs(2.0 * r_soft(k + 0.6 * r_noise(k * 0.8 + T * 0.21) + vec2(T * 0.10, -T * 0.07)) - 1.0);           // light through moving water
+    vec3 wet = mix(A * 0.34, B * 0.80, smoothstep(-0.75, 0.0, s)) * (0.45 + 0.65 * ca) + mix(A, W, 0.45) * pow(ca, 9.0) * 0.95;
+    c = mix(A * 0.06, wet * body, under) + exp(-abs(s) / max(0.010, da)) * W * 1.1 + exp(-abs(s) * 14.0) * B * 0.18 + edge * A * 0.35;
+  }
+  c *= ra.y * (0.95 + 0.45 * loud);
+  c = 1.0 - exp(-max(c, 0.0) * 1.55);
+  c = max(c + (r_hash(p + fract(T) * 61.0) - 0.5) / 255.0, 0.0) * ra.z;
+  vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
+  return mix(film, with, ra.x);
+}
 """
 
 
@@ -283,4 +376,5 @@ def uniforms(state, counts):
         way = min(way, 0.5)
     return dict(ra=(v["room_on"], v["room_strength"], state.level, state.loud * v["room_music"]),
                 rb=(state.phase, state.t, max(v["room_size"], 1.0), v["room_width"]),
-                rc=(v["room_fine"], v["room_wave"], v["room_hue"], v["room_range"]), rd=(v["room_film"], v["room_edge"], way, v["room_mix"]))
+                rc=(v["room_fine"], v["room_wave"], v["room_hue"], v["room_range"]), rd=(v["room_film"], v["room_edge"], way, v["room_mix"]),
+                tint=v["room_tint"], blink=v["room_blink"])

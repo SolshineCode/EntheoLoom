@@ -816,6 +816,11 @@ have mapped. Without a mapping they flow from the border of the picture.
   between them. They all watch the same point. Under **EYES**: how many, how often they blink, and what they watch (a wandering point, a
   point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. Finding
   the places needs OpenCV (`opencv-python`); without it only the threads are drawn.
+- **On things too** gives every leaf and object a look of its own: light that runs from the foot to the tip, veins, scales, stripes, contour
+  lines, water that rises, the film, or an eye. With **Eyes** on, the things get eyes as well. For one surface, choose a look under **Room
+  look** in its settings. The walls step back meanwhile, because leaves and cloth throw back far less light: **Walls beside the things**
+  under **MORE** sets how far. **Colour of the things** starts at the yellow-green that real leaves show best. This needs OpenCV; without
+  it the things keep the film.
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
 
