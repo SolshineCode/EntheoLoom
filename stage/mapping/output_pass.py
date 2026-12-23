@@ -271,6 +271,7 @@ class OutputView:
         self.aids = _out.Aids()
         self.gate = S.OutputGate()
         self.t = 0.0
+        self.limit = None                                  # Lean Mode: the mapped picture is drawn within this size, then stretched once
         self._full = None                                  # (size, SurfaceSet): the implicit full-frame surface
         self._wrapped = None                               # an external texture this view made (for_window)
         self._cross = None                                 # the crosshair aid's last points (kept while it fades out)
@@ -351,9 +352,10 @@ class OutputView:
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
-            if blend_on:
-                tex, fbo = self._mapped_target(fw, fh)
-                self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
+            size = _out.bounded(self.limit, fw, fh) if self.limit else (fw, fh)
+            if blend_on or size != (fw, fh):
+                tex, fbo = self._mapped_target(*size, smooth=size != (fw, fh))
+                self.surf.render(draw_set, self.program_tex, fbo, size, self.t)
                 self._blend(tex, target, fw, fh, blend_uniforms(o, fw, fh))
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
@@ -379,7 +381,7 @@ class OutputView:
             self._full = (tuple(size), st)
         return self._full[1]
 
-    def _mapped_target(self, fw, fh):
+    def _mapped_target(self, fw, fh, smooth=False):
         if self.mapped is None or self.mapped[0] != (fw, fh):
             tex = self.ctx.texture((fw, fh), 4)            # the new one first: a failure leaves the old one usable
             try:
@@ -393,6 +395,9 @@ class OutputView:
             if old is not None:
                 old[2].release()
                 old[1].release()
+        want = moderngl.LINEAR if smooth else moderngl.NEAREST
+        if self.mapped[1].filter != (want, want):
+            self.mapped[1].filter = (want, want)
         return self.mapped[1], self.mapped[2]
 
     def _safe_aids(self, target, fw, fh, levels, sset):

@@ -8,7 +8,8 @@ the program folder is replaced by every update, so what belongs to the person li
     %LOCALAPPDATA%\\EntheoLoom\\state      settings, shows, recordings, the session log
     %LOCALAPPDATA%\\EntheoLoom\\logs       what the program said while it ran
 
-ENTHEOLOOM_DATA names another folder (the installed program only). `prepare()` also puts the bundled ffmpeg first on
+ENTHEOLOOM_DATA names another folder (the installed program only). In the tablet package `installed.json` says `data`, a folder
+beside the program, so it shares nothing with another EntheoLoom on the same computer. `prepare()` also puts the bundled ffmpeg first on
 this process's PATH, where every part of the program looks for it; the system's PATH is never changed.
 """
 import json
@@ -35,6 +36,9 @@ def data() -> Path:
     named = os.environ.get("ENTHEOLOOM_DATA")
     if named:
         return Path(named)
+    own = (installed() or {}).get("data")                    # the tablet package: beside the program, never in the person's profile
+    if isinstance(own, str) and own:
+        return (ROOT / own).resolve()
     local = os.environ.get("LOCALAPPDATA")
     return (Path(local) if local else Path.home() / "AppData" / "Local") / "EntheoLoom"
 

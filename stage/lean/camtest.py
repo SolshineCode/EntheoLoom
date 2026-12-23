@@ -76,7 +76,7 @@ class Half:
         if k == 1:
             return f
         h, w = self.size[1] * k, self.size[0] * k
-        small = f.img[:h, :w].reshape(self.size[1], k, self.size[0], k, -1).mean(axis=(1, 3))
+        small = f.img[:h, :w].reshape(self.size[1], k, self.size[0], k, *f.img.shape[2:]).mean(axis=(1, 3))
         return f._replace(img=np.rint(small).astype(np.uint8))
 
     def lock(self):
@@ -108,7 +108,7 @@ def measure(display, camera, clock, say, keep=None, guard=None):
     """Settings, delay, noise and one scan. `say` gets {what, ...numbers}. A Stop is told and ends it; nothing raises for a bad room."""
     from ..rig import find, lens, light as L, scan as SC
     from ..rig.capture import Shooter
-    from ..rig.room import Stop
+    from ..rig.room import Stop, grey
     from . import machine
     display = Counted(display)
     cam = Shooter(L.Light(display, clock), camera, clock, average=2, guard=guard)
@@ -116,7 +116,7 @@ def measure(display, camera, clock, say, keep=None, guard=None):
         say(dict(what="settings", size=list(camera.size), **camera.lock()))
         cam.light.black()
         cam.look(0.8)
-        dark = np.stack([camera.read().img.astype(np.float32).mean(axis=2) for _ in range(12)])
+        dark = np.stack([grey(camera.read().img) for _ in range(12)])
         say(dict(what="noise", levels=round(float(dark.std(axis=0).mean()), 2), black=round(float(dark.mean()), 1)))
         del dark
         say(dict(what="delay", seconds=round(cam.measure_delay(), 3), camera_fps=round(1 / cam.frame_s, 1)))

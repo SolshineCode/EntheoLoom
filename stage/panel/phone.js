@@ -11,6 +11,7 @@ import { confirmDialog } from './dialog.js';
 import { addSetupCard, closeSetup } from './setup.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
+import { openTouchMap, initTouchMap } from './touchmap.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -64,6 +65,7 @@ export function initPhone(root) {
   rootEl = root;
   rateHz = parseTelemetryRate(window.location ? window.location.search : '', 4);
   const initial = detectInitialPhoneMode();
+  initTouchMap();
   setPhoneMode(initial, false);
 
   // Desktop Setup card: lets a desktop operator toggle the projector QR overlay, rotate the token, or switch to Phone view.
@@ -109,13 +111,14 @@ export function initPhone(root) {
           },
         });
       }, 'danger');
+      const mapBtn = btn('Map by touch', () => { closeSetup(); openTouchMap(); }, '', { title: 'The mapping page for a touch screen: one finger, large corners.' });
       const phoneBtn = btn('Open Phone view', () => { closeSetup(); setPhoneMode(true, true); }, '');
       fetchCard();
       return h('section', { class: 'setup-card', 'aria-label': 'Phone and pairing' },
         h('h3', { text: 'Phone & Pairing' }),
         h('div', { class: 'setup-line' }, cardQrBtn, h('span', { text: 'Show pairing QR code on projector output (Q key also toggles it)' })),
         cardInfo,
-        h('div', { class: 'setup-line' }, phoneBtn, rotBtn));
+        h('div', { class: 'setup-line' }, phoneBtn, mapBtn, rotBtn));
     },
     paint() {},
     closed() { cardInfo = null; cardQrBtn = null; },
@@ -528,7 +531,8 @@ function buildPhoneUi(root) {
     }
   });
 
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  const mapBtn = btn('MAP THE WALL', openTouchMap, 'phone-btn phone-map', { 'data-ui': 'phone.map', title: 'Fit the picture onto walls, doors and boxes by touch.' });
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, mapBtn, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';

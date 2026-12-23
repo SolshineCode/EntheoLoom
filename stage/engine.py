@@ -268,6 +268,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gate = None
         self.lean_gl_audit = None
         self.lean_memory = None
+        self.lean_map = None                                   # how mapping keeps up in Lean Mode (stage.lean.mapping_out)
         # the session log (stage.obs.SessionLog), attached by the app (attach_obs); None: nothing is logged, at no cost
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
@@ -2428,6 +2429,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.lean_gate = gate if gate is not None else CapabilityGate(selection.profile, probe=selection.probe)
         self.lean_gl_audit = gl_audit
         self.lean_memory = memory_watchdog
+        if self.lean_active:                                   # a camera only behind the person's own switch, and a scan a tablet can afford
+            from .lean.cammap import LeanAutoMap
+            self.automap = LeanAutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         self._publish_live()
 
     def lean_packet(self):
@@ -2442,7 +2446,10 @@ class Engine(TimelineMixin, LooksMixin):
                 mem = self.lean_memory.sample()
             except Exception:
                 mem = None
-        return self.lean_gate.packet(selection=self.lean_selection, memory=mem)
+        p = self.lean_gate.packet(selection=self.lean_selection, memory=mem)
+        if self.lean_map is not None:
+            p["mapping"] = self.lean_map.packet()
+        return p
 
     def lean_catalog(self):
         """Full Lean capability gate catalog for GET /api/lean (any thread)."""
@@ -2582,7 +2589,7 @@ class Engine(TimelineMixin, LooksMixin):
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match", "reactivity")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "lean_map", "tempo_match", "reactivity")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -2606,6 +2613,10 @@ class Engine(TimelineMixin, LooksMixin):
             clean["flash_limit_auto"] = c["flash_limit_auto"]
         if "lean" in c:
             clean["lean"] = c["lean"]
+        if "lean_map" in c:                                        # {size?, ladder?}: the ones named change
+            if not isinstance(c["lean_map"], dict) or not c["lean_map"]:
+                raise ValueError("lean_map must name size or ladder")
+            clean["lean_map"] = {**(self.settings.get("lean_map") or {}), **c["lean_map"]}
         if "tempo_match" in c:
             clean["tempo_match"] = _tmatch.parse_mode(c["tempo_match"])
         if "reactivity" in c:
@@ -2613,6 +2624,8 @@ class Engine(TimelineMixin, LooksMixin):
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
+        if "lean_map" in clean and self.lean_map is not None:
+            self.lean_map.configure(clean["lean_map"])
         if "tempo_match" in clean:
             self.tempo_match = clean["tempo_match"]
             self._audio_tempo = None

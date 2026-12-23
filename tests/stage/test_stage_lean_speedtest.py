@@ -38,7 +38,8 @@ def test_three_of_them_fill_the_clip_memory_as_the_starter_loops_did():
 
 def test_the_plan_covers_what_was_asked_in_about_ten_minutes():
     plan = D.plan(room=True)
-    have = {(s["size"], s["loops"], s["mapping"]) for s in plan}
+    have = {(s["size"], s["loops"], s["mapping"]) for s in plan if s["draw"] == "full"}
+    assert {(s["size"], s["mapping"]) for s in plan if s["draw"] == "960x540"} >= {(z, m) for z in ((1280, 720), (1920, 1080)) for m in ("flat4", "flat12", "curved4", "cutout")}
     for loops in (1, 2, 3):
         for m in ("none", "flat1", "flat4", "flat12", "curved1", "curved4", "cutout"):
             assert ((854, 480), loops, m) in have
@@ -47,7 +48,7 @@ def test_the_plan_covers_what_was_asked_in_about_ten_minutes():
             assert (size, 3, m) in have
     assert any(s["mapping"] == "room" for s in plan) and not any(s["mapping"] == "room" for s in D.plan(room=False))
     total = sum(s["settle"] + s["measure"] for s in plan)
-    assert 480 <= total <= 660 and all(s["measure"] >= 8 and s["settle"] >= 2.5 for s in plan)
+    assert 480 <= total <= 690 and all(s["measure"] >= 8 and s["settle"] >= 2.5 for s in plan)
     assert plan[-1]["measure"] >= 60, "the last one is long: that is where heat shows"
 
 

@@ -13,7 +13,7 @@ import sys
 import time
 
 LOOPS = dict(loops=3, size=(1280, 720), count=144, fps=30)      # 200 MB of clip memory: what the tablet held before
-SMALL, SIZES = (854, 480), ((1280, 720), (1920, 1080))
+SMALL, SIZES, BOUND = (854, 480), ((1280, 720), (1920, 1080)), "960x540"
 TARGET = 30
 LATE_S = 1.5 / TARGET
 HELD_FPS, HELD_LATE = 0.97 * TARGET, 0.02
@@ -26,11 +26,12 @@ WORDS = dict(none="no mapping", flat1="1 flat surface", flat4="4 flat surfaces",
 
 
 def plan(room, quick=False):
-    """[{size, loops, mapping, settle, measure, vsync}], light before heavy. About nine minutes."""
+    """[{size, loops, mapping, draw, settle, measure, vsync}], light before heavy. About ten minutes. `draw` is how the mapped picture is
+    drawn: "full" (every surface at the window's size) or a size of stage.lean.mapping_out (smaller, then stretched once)."""
     out = []
 
-    def add(size, loops, mapping, settle, measure, vsync=False):
-        out.append(dict(size=size, loops=loops, mapping=mapping, settle=0.4 if quick else settle, measure=0.8 if quick else measure, vsync=vsync))
+    def add(size, loops, mapping, settle, measure, vsync=False, draw="full"):
+        out.append(dict(size=size, loops=loops, mapping=mapping, draw=draw, settle=0.4 if quick else settle, measure=0.8 if quick else measure, vsync=vsync))
     kinds = ("none", "flat1", "flat4", "cutout", "flat12", "curved1", "curved4")
     for loops in (1, 2, 3):
         for m in kinds:
@@ -38,14 +39,17 @@ def plan(room, quick=False):
     if room:
         add(SMALL, 3, "room", 3.0, 9.0)
     for size in SIZES:
-        for m in ("none", "flat4", "cutout", "flat12", "curved4") + (("room",) if room else ()):
-            add(size, 3, m, 3.5, 10.0)
-    add(SIZES[0], 3, "flat4", 3.0, 90.0, vsync=True)
+        add(size, 3, "none", 3.0, 8.0)
+        for draw in (BOUND, "full"):
+            for m in ("flat4", "cutout", "flat12", "curved4") + (("room",) if room else ()):
+                add(size, 3, m, 3.0, 8.0, draw=draw)
+    add(SIZES[1], 3, "flat4", 3.0, 80.0, vsync=True, draw=BOUND)
     return out
 
 
 def words(s):
-    return f"{s['loops']} loop{'s' if s['loops'] != 1 else ''}, {WORDS[s['mapping']]}, picture {s['size'][0]} x {s['size'][1]}"
+    small = f", surfaces drawn at {s['draw'].replace('x', ' x ')}" if s.get("draw", "full") != "full" else ""
+    return f"{s['loops']} loop{'s' if s['loops'] != 1 else ''}, {WORDS[s['mapping']]}, picture {s['size'][0]} x {s['size'][1]}{small}"
 
 
 def mapping_commands(kind, size):
@@ -182,7 +186,7 @@ class Director:
         if s["size"][0] > self.host.screen[0] or s["size"][1] > self.host.screen[1]:
             return "the screen is smaller than this"
         for c in self.cuts:
-            if s["size"][0] >= c["size"][0] and s["loops"] >= c["loops"] and WEIGHT[s["mapping"]] >= WEIGHT[c["mapping"]]:
+            if (c["mapping"] == "none" or s["draw"] in (c["draw"], "full")) and s["size"][0] >= c["size"][0] and s["loops"] >= c["loops"] and WEIGHT[s["mapping"]] >= WEIGHT[c["mapping"]]:
                 return "left out: a lighter one was already far too slow"
         return None
 
@@ -206,7 +210,7 @@ class Director:
 
     @staticmethod
     def _row(s, **kw):
-        return dict(kind="stage", size=list(s["size"]), loops=s["loops"], mapping=s["mapping"], long=s["measure"] >= 60, **kw)
+        return dict(kind="stage", size=list(s["size"]), loops=s["loops"], mapping=s["mapping"], draw=s["draw"], long=s["measure"] >= 60, **kw)
 
     def _over(self, cut=False):
         s, g = self.stage, self.gaps or self.recent
@@ -271,6 +275,8 @@ class Host:
         g.set_window_size(w, *size)
 
     def setup(self, stage):
+        if self.engine.lean_map is not None:                    # what is measured must not change by itself meanwhile
+            self.engine.lean_map.configure(dict(size=stage["draw"], ladder=False))
         self.window.glfw.swap_interval(1 if stage["vsync"] and not self.hidden else 0)
         on = self._playing_layers()
         self.todo = [dict(cmd="launch_cell", deck=0, layer=k, column=0, unit="now") if k < stage["loops"] else dict(cmd="stop_layer", layer=k, unit="now", transition=dict(kind="cut"))

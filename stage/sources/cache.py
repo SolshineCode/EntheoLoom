@@ -143,6 +143,9 @@ class SourceCache:
             return SourceStatus("failed", bad, detail="not a valid live source")
         return None
 
+    def clear(self):
+        self.clips.clear()
+
     def forget_failed(self):
         self.clips.forget_failed()
         with self._lock:

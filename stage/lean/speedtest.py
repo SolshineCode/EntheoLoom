@@ -70,7 +70,7 @@ def questions(ask=ask, cameras=_cameras):
     from .camtest import choose
     names = cameras()
     keep = ask("\nKeep the scan's photos in a folder beside the result? They show the room.")
-    return dict(camera=True, keep=bool(keep), which=choose(names) if names else 0, count=len(names))
+    return dict(camera=True, keep=bool(keep), which=choose(names) if names else 0)
 
 
 # ---------------------------------------------------------------------------------------------- the text file
@@ -111,7 +111,7 @@ def clean(words):
 def sentence(r):
     s = D.words(r)
     if r.get("long"):
-        s += ", one and a half minutes without a pause"
+        s += ", for more than a minute without a pause"
     if r.get("skipped"):
         return f"{s}: not measured ({r['skipped']})."
     if r.get("note"):
@@ -126,6 +126,23 @@ def sentence(r):
     return f"{s}: 30 fps not held ({r['fps']:.0f} fps)."
 
 
+def verdict(stages):
+    """In two or three sentences: what to play on this computer."""
+    got = [r for r in stages if r.get("held") and not r.get("long")]
+    if not stages or not any(r.get("held") is not None for r in stages):
+        return []
+    out = ["", "IN SHORT"]
+    if not got:
+        return out + ["Not even the lightest task held 30 pictures a second here."]
+    for size in dict.fromkeys(tuple(r["size"]) for r in stages if not r.get("skipped")):
+        for draw in dict.fromkeys(r.get("draw", "full") for r in stages if tuple(r["size"]) == size):
+            best = max((r for r in got if tuple(r["size"]) == size and r.get("draw", "full") == draw and r["mapping"] != "none"),
+                       key=lambda r: (D.WEIGHT[r["mapping"]], r["loops"]), default=None)
+            how = f"projector picture {size[0]} x {size[1]}" + (f", surfaces drawn at {draw.replace('x', ' x ')}" if draw != "full" else ", surfaces drawn as large as the picture" if size != D.SMALL else "")
+            out.append(f"{how}: " + (f"the most that held was {D.WORDS[best['mapping']]} with {best['loops']} loop{'s' if best['loops'] > 1 else ''}." if best else "no mapping held 30 pictures a second."))
+    return out
+
+
 def _table(rows):
     head = ("size", "loops", "mapping", "fps", "late%", "frame", "f95", "work", "w95", "gpu", "g95", "MB", "clipMB", "cpu%", "all%", "clock%", "min%")
     lines = [head]
@@ -136,7 +153,7 @@ def _table(rows):
         def n(key, k=1.0, d=1):
             v = r.get(key)
             return "-" if v is None else f"{v * k:.{d}f}"
-        lines.append((f"{r['size'][0]}x{r['size'][1]}", str(r["loops"]), r["mapping"] + ("*" if r.get("long") else ""), n("fps"), n("late", 100), n("frame_mean"), n("frame_p95"), n("work_mean"), n("work_p95"),
+        lines.append((f"{r['size'][0]}x{r['size'][1]}", str(r["loops"]), r["mapping"] + (" small" if r.get("draw", "full") != "full" else "") + ("*" if r.get("long") else ""), n("fps"), n("late", 100), n("frame_mean"), n("frame_p95"), n("work_mean"), n("work_p95"),
                       n("gpu_mean"), n("gpu_p95"), n("rss_mb", d=0), n("clips_mb", d=0), n("cpu", 100, 0), n("cpu_all", 100, 0), n("clock_mean", 100, 0), n("clock_min", 100, 0)))
     wide = [max(len(x[i]) for x in lines) for i in range(len(head))]
     return ["  ".join(v.rjust(w) if i != 2 else v.ljust(w) for i, (v, w) in enumerate(zip(x, wide))).rstrip() for x in lines]
@@ -208,10 +225,12 @@ def report(rows):
     out += [f"Problem: {e}" for e in errors]
     if stages:
         out += ["", "PART 1. WHAT IT CAN PLAY (three loops of 1280 x 720 are in memory all the time)", ""] + [sentence(r) for r in stages]
+    out += verdict(stages)
     out += ["", "PART 2 (CAMERA): " + ("NOT ASKED FOR" if not camera else "WHAT THE CAMERA CAN DO")] + ([""] + _camera(camera) if camera else [])
     if stages:
         out += ["", "NUMBERS", "frame: ms from picture to picture. work: ms of it that were needed. gpu: ms on the graphics chip. f95, w95, g95: 95 of 100 are below this.",
                 "MB: memory. clipMB: clips on the graphics chip. cpu%: this program, all%: everything. clock%: processor speed, 100 is its nominal speed; min%: lowest seen.",
+                "small: the surfaces were drawn at 960 x 540 and stretched once, as EntheoLoom does by itself in Lean Mode. "
                 "* the long stage, which also waits for the screen. " + (f"Loading took {loaded} s." if loaded is not None else ""), ""] + _table(stages)
     return "\n".join(out) + "\n"
 

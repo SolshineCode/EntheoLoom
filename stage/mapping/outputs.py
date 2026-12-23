@@ -89,6 +89,15 @@ def blend_active(blend):
     return any(b["width"] > 0.0 or b["lift"] > 0.0 for b in blend.values())
 
 
+def bounded(limit, fw, fh):
+    """The size to draw a mapped picture at for a window of fw x fh: inside `limit` (w, h), with the window's shape. The
+    window's own size when there is no limit or it is larger. Used in Lean Mode (stage.lean.mapping_out)."""
+    if not limit or fw <= 0 or fh <= 0:
+        return fw, fh
+    k = min(limit[0] / fw, limit[1] / fh)
+    return (fw, fh) if k >= 1.0 else (max(2, round(fw * k)), max(2, round(fh * k)))
+
+
 # ---------------------------------------------------------------------------------------------- calibration aids
 
 class AidFader:
