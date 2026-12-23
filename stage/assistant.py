@@ -169,7 +169,7 @@ COMMANDS = {
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "livehands": _e("transport", "a camera sees a person's hands, the drawn ones follow; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
-                    "column}; ask true asks for the camera, only a person starts it", "", "ask mode mudra trigger record play on", adjust=False),
+                    "column}; ask true asks for the camera", "", "ask mode mudra trigger record play on", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -1326,7 +1326,7 @@ def build_manual():
             spec = dict(_dr.default_spec(k))
         common = {"kind", "mode", "amount", "depth", "lo", "hi", "curve", "invert", "enabled"}
         own = [f for f in spec if f not in common]
-        extra = {"audio": " sources: " + ", ".join(_dr.AUDIO_SOURCES) + " (voice = singing or speech heard; room.* = movement seen by a camera source, 0 without one)", "trigger": " sources: " + ", ".join(_dr.TRIGGER_SOURCES),
+        extra = {"audio": " sources: " + _row(_dr.AUDIO_SOURCES) + " (voice: heard; room.*: movement a camera source sees)", "trigger": " sources: " + _row(_dr.TRIGGER_SOURCES),
                  "lfo": " shapes: " + ", ".join(_dr.LFO_SHAPES), "macro": f" (dials 0..{_dr.MACROS - 1})",
                  "transition": " source layer|comp (column launch); shape ramp|peak; 0 when idle",
                  "breath": " a weighted follower for slow music: sources as audio; never twitches; drift keeps it moving in silence"}.get(k, "")
@@ -1430,6 +1430,22 @@ def _library_pick(sample, request, n=LIBRARY_LINES):
         ids = {c["id"] for c in picked}
         picked += [c for c in clips if c["id"] not in ids][:n - len(picked)]
     return picked
+
+
+def _row(names):
+    """Many names in few letters: those that begin alike up to their . or _ (hand.left_x, hand.left_y) say it once: hand.left_ + x y."""
+    out, k = [], 0
+    names = list(names)
+    while k < len(names):
+        head = re.match(r".*[._]|band(?=\d$)", names[k])
+        n = k + 1
+        while head and n < len(names) and names[n].startswith(head[0]) and not re.search(r"[._]", names[n][len(head[0]):]):
+            n += 1
+        if n - k < 3:
+            n = k + 1
+        out.append(names[k] if n == k + 1 else head[0] + " + " + " ".join(x[len(head[0]):] for x in names[k:n]))
+        k = n
+    return ", ".join(out)
 
 
 def _objects_line(live):

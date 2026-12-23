@@ -1545,6 +1545,10 @@ class Handler(BaseHTTPRequestHandler):
                 if rec is None or rec["id"] in m.no_thumbs:
                     raise Reply(404, "not found")
                 return self.send(200, "image/png", png(rec["hue"]), {"Cache-Control": "private, max-age=3600"})
+            if path == "/monitor/figures.jpg":                        # drawn by tools/figures_tab.py, when somebody wants real pictures
+                m.figures.watch()
+                if getattr(m, "figures_jpg", None):
+                    return self.send(200, "image/jpeg", m.figures_jpg)
             if path.startswith("/monitor/"):
                 if not m.monitors or path[9:] not in ("output.jpg", "preview.jpg"):
                     raise Reply(404, "not found")

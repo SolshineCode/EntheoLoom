@@ -152,8 +152,8 @@ control and the hint bar at the bottom of the screen says what it does.
 
 ![The whole panel](img/walkthrough_panel.jpg)
 
-**The tabs along the top.** **Stage** is the page to perform on. The others are for one job each: **Timeline**, **Mapping**, **Library** (the browser with
-room to look), **AI** (the Assistant, and who changed what), **Sound & MIDI**, and **Setup**. Alt+1 to Alt+7 switch between them. Each tab has an
+**The tabs along the top.** **Stage** is the page to perform on. The others are for one job each: **Timeline**, **Mapping**, [**Figures**](FIGURES.md), **Library** (the browser with
+room to look), **AI** (the Assistant, and who changed what), **Sound & MIDI**, and **Setup**. Alt+1 to Alt+8 switch between them. Each tab has an
 address of its own (`#mapping`), and a reload opens the tab you were on. [Where everything is](PANEL_MAP.md) lists every place.
 
 **Always there, whatever the tab.** At the top right: **who plays** (you, or the AI, with **TAKE OVER**), tempo and TAP, pause, **Master**, **FREEZE** and
@@ -1376,7 +1376,7 @@ those that change cells or columns do nothing. On a Mac, use Ctrl: the panel ign
 
 | Key | What it does |
 |---|---|
-| Alt+1 to Alt+7 | The tabs: Stage, Timeline, Mapping, Library, AI, Sound & MIDI, Setup |
+| Alt+1 to Alt+8 | The tabs: Stage, Timeline, Mapping, Figures, Library, AI, Sound & MIDI, Setup |
 | Space | GO, on the Launch on timing |
 | Shift+Space | NOW: launch at once |
 | Esc | Close what is open, or leave AI, Sound & MIDI or Setup; else cancel the cue |

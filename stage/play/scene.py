@@ -180,7 +180,8 @@ def sentence(scene, r):
         out += [("", " "), ("to", target_words(r["to"]))]
     out += [("", " for "), ("beats", beats_words(r["beats"]))]
     if a.touches:
-        out += [("", ", and "), ("answer", ANSWER_WORDS[r["answer"]])]
+        said = ANSWER_WORDS[r["answer"]]
+        out += [("", ", and "), ("answer", said if a.target else said.replace("over it", "over the wall").replace("it ", "the wall "))]
     return out + [("", ".")]
 
 

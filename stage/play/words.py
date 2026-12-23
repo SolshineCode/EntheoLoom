@@ -33,8 +33,8 @@ MORE = dict(
     whirl=("whirl up from", "whirl round", "whirls round", "whirl", "whirls", "spiral up from", "spirals up from"),
 )
 FIGURES = dict(fairy=("fairies",), wisp=("light", "little light", "small light", "glow", "firefly", "wisps", "lights"), model=("model",), hands=("hands", "a pair of hands", "both hands", "pair of hands"), hand=("neon hand",))
-ANSWERS = ((r"(?:the )?(?:ripples?|rings?|waves?)(?: run(?:s)?(?: over it| out)?| spread)?|it ripples", "ripple"), (r"(?:it |the \w+ )?(?:trembles?|shakes?|shivers?|quivers?)", "tremble"), (r"(?:it |the \w+ )?(?:glows?|lights? up|shines?)", "glow"),
-           (r"(?:sparks?|sparkles?)(?: fly| flies| jump)?|it (?:sparks|sparkles)", "sparks"), (r"nothing(?: else)?(?: happens)?|no answer", "none"), (r"it answers(?: in its own way)?", "own"))
+ANSWERS = ((r"(?:the )?(?:ripples?|rings?|waves?)(?: run(?:s)?(?: over it| over the \w+| out)?| spread)?|it ripples", "ripple"), (r"(?:it |the \w+ )?(?:trembles?|shakes?|shivers?|quivers?)", "tremble"), (r"(?:it |the \w+ )?(?:glows?|lights? up|shines?)", "glow"),
+           (r"(?:sparks?|sparkles?)(?: fly| flies| jump)?|it (?:sparks|sparkles)", "sparks"), (r"nothing(?: else)?(?: happens)?|no answer", "none"), (r"(?:it|the \w+) answers(?: in its own way)?", "own"))
 PICK = dict(big="largest", bigger="largest", biggest="largest", large="largest", largest="largest", next="next", nearest="nearest", closest="nearest", same="same", every="next", each="next")
 SMALL = frozenset("the a an any some another its their this that of to let make have please little and should shall may will then it she he they her him them".split())
 

@@ -69,7 +69,7 @@ body:not([data-tab="figures"]) #page-figures { display: none; }
 @media (max-width: 1100px) {
   body[data-tab="figures"] #page-figures { display: flex; flex-direction: column; }
   .gal { order: -1; flex: none; } .rtools { flex-direction: row; } #page-figures .sendrow { position: sticky; bottom: 44px; z-index: 4; padding: 4px 0; background: var(--bg); } .go2 { flex: 3 1 260px; }
-  .picwrap { flex: none; height: min(62vh, calc((100vw - 28px) / 1.55)); }
+  .picwrap { flex: none; height: min(52vh, calc((100vw - 28px) / 1.55)); }
   .figrules { overflow: visible; }
 }
 @media (max-width: 720px) {

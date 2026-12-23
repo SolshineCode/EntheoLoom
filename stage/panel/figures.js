@@ -81,12 +81,16 @@ function sceneCard(title, sub, img, go, extra) {
     img ? h('img', { src: img, alt: '', width: 84, height: 53, loading: 'lazy' }) : null, h('span', {}, h('b', {}, title), h('small', {}, sub))), extra || null);
 }
 
+let gallery = '';                                            // what the row shows: built anew only when that changes, so its moving pictures run on
 function paintGallery() {
+  const now = JSON.stringify([D.catalogue.figures.map((f) => [f.kind, f.heavy]), D.own, D.scene.figures.map((f) => [f.id, f.kind])]);
+  if (now === gallery) return;
+  gallery = now;
   const ready = Object.entries(D.catalogue.ready).map(([k, r]) => sceneCard(r.name, r.rules + ' rules', pic('ready', k), () => { who = null; menu = null; word = null; send('ready', { name: k }); }));
   const own = D.own.map((n) => sceneCard(n, 'yours', null, () => { who = null; menu = null; word = null; send('load', { name: n }); },
     btn('✕', () => confirmDialog({ title: 'Delete the scene “' + n + '”?', lines: ['Cells that hold a copy of it keep it.'], ok: 'Delete', onOk: () => send('forget', { name: n }) }), 'mini', { title: 'Delete this saved scene', 'aria-label': 'Delete ' + n })));
   el.figs.replaceChildren(...D.catalogue.figures.map(card));
-  el.ready.replaceChildren(...own, ...ready, h('button', { type: 'button', class: 'btn', title: 'Start with an empty scene. Undo brings back what you had.', onclick: () => { who = null; menu = null; send('new'); } }, 'Empty scene'));
+  el.ready.replaceChildren(h('button', { type: 'button', class: 'btn', title: 'Start with an empty scene. Undo brings back what you had.', onclick: () => { who = null; menu = null; send('new'); } }, 'Empty scene'), ...own, ...ready);
 }
 
 // ------------------------------------------------------------------ middle: the room
@@ -142,11 +146,15 @@ const WHENS = [['Every beat', { on: 'beats', every: 1 }], ['Every bar', { on: 'b
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const chip = (label, isOn, go, title) => h('button', { type: 'button', class: 'word' + (isOn ? ' on' : ''), 'aria-pressed': String(!!isOn), title: title || label, onclick: go }, label);
 
+let menuSig = '';
 function paintMenu() {
   const t = menu && thing(menu.n);
   el.menu.hidden = !t;
   el.page.classList.toggle('choosing', !!t);
-  if (!t) { el.menu.replaceChildren(); return; }
+  if (!t) { el.menu.replaceChildren(); menuSig = ''; return; }
+  const now = JSON.stringify([t.n, t.named, t.name, who, D.scene.figures, menu.rule, menu.rule && rule(menu.rule)]);
+  if (now === menuSig) return;
+  menuSig = now;
   el.menu.classList.toggle('left', t.at[0] > 0.5);
   const F = D.scene.figures;
   const f = figure(who) || F[0];
@@ -173,7 +181,7 @@ function paintMenu() {
   can.sort((a, b) => fits(b, t.kind) - fits(a, t.kind));
   kids.push(h('div', { class: 'acts' }, can.map((k) => {
     const a = D.catalogue.acts[k];
-    return h('button', { type: 'button', class: 'actb' + (r && r.act === k ? ' on' : ''), 'data-act': k, title: a.label + ' ' + label, onclick: () => putRule(f, t, k) }, h('img', { src: pic('act', k), alt: '', width: 72, height: 54, loading: 'lazy' }), a.label);
+    return h('button', { type: 'button', class: 'actb' + (r && r.act === k ? ' on' : ''), 'data-act': k, title: a.label + ' ' + label, onclick: () => putRule(f, t, k) }, h('img', { src: pic('act', k), alt: '', width: 72, height: 54 }), a.label);
   })));
   if (r) {
     kids.push(h('div', { class: 'chips when' }, h('span', { class: 'dim' }, 'When?'), [2, 3, 6, 9, 11].map((i) => chip(WHENS[i][0], same(r.when, WHENS[i][1]), () => setRule(r.id, { when: WHENS[i][1] }))),

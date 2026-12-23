@@ -136,7 +136,7 @@ const showKey = (e) => !e.ctrlKey && (e.key === ' ' || blackoutKey(e) || /^[tTrR
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && dialogOpen()) { e.preventDefault(); closeDialog(); return; }       // also while a dialog's text field has the focus
-  if (!modalOpen() && tabKey(e)) { e.preventDefault(); return; }          // Alt+1 to Alt+7: the tabs, also from a text field
+  if (!modalOpen() && tabKey(e)) { e.preventDefault(); return; }          // Alt+1 to Alt+8: the tabs, also from a text field
   if (e.altKey || e.metaKey) return;
   if (helpOpen()) { if (helpKey(e)) e.preventDefault(); return; }
   // a focused dropdown takes its own keys (letters pick an entry), but never Space or Shift+B: those stay GO and BLACKOUT

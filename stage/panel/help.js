@@ -268,7 +268,7 @@ const KEYS = [
   ['Space', 'GO: launch what is cued on the beat chosen in Launch on'], ['Esc', 'cancel the cue, or close a menu'], ['T', 'tap the tempo'], ['R', 'resync: this moment is beat 1'],
   ['Tab', 'flip ADJUST between LIVE and NEXT'], ['1 to 9', 'cue column 1 to 9'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+C / Ctrl+V', 'copy / paste the selected cell'],
   ['Ctrl+X', 'cut the selected cell'], ['Ctrl+S', 'save the show'], ['Shift+B', 'BLACKOUT / RESTORE'], ['Shift+Space', 'GO NOW: launch at once, whatever Launch on says'], ['Delete', 'clear the selected cell or cells'], ['Shift + tap', 'pick several cells'],
-  ['Alt+1 to Alt+7', 'the tabs along the top'], ['G / M', 'to the timeline and back (G), to projection mapping and back (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'],
+  ['Alt+1 to Alt+8', 'the tabs along the top'], ['G / M', 'to the timeline and back (G), to projection mapping and back (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'],
   ['V', 'FLY: fly the playing 3D model by hand, on / off'], ['W A S D, Q E', 'while FLY is on: forward, left, back, right, down, up'], ['Arrows or J L K I', 'while FLY is on: look or turn'],
   ['Shift / Z', 'while FLY is on: hold for fast / slow'], ['Space, R, C', 'while FLY is on: stop, put back, switch between camera and model'], ['?', 'this quick start'],
 ];

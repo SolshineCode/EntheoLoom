@@ -104,16 +104,17 @@ def test_every_word_of_a_sentence_can_be_changed_and_undone(open_tab, server):
 
 def test_rules_are_switched_off_copied_removed_and_a_figure_goes_with_its_rules(open_tab, server):
     page = open_tab()
+    many = len(scene(server)["rules"])
     more = ".rule[data-rule=r1] [aria-label='More for this rule']"
     page.click(more)
     page.click(".popover >> text=Switch off")
     until(page, server, lambda s: s["rules"][0].get("off"))
     page.click(more)
     page.click(".popover >> text=Copy")
-    until(page, server, lambda s: len(s["rules"]) == 3)
+    until(page, server, lambda s: len(s["rules"]) == many + 1)
     page.click(more)
     page.click(".popover >> text=Remove")
-    until(page, server, lambda s: len(s["rules"]) == 2)
+    until(page, server, lambda s: len(s["rules"]) == many)
     page.click(".moreb")
     page.locator(".morebox input[aria-label=Size]").fill("2")
     until(page, server, lambda s: s["figures"][0]["size"] == 2)

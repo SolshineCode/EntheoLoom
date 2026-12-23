@@ -1,6 +1,6 @@
 # Where everything is in the control panel
 
-The panel has seven tabs along the top. **Stage** is the page to perform on; the others are for one job each. Nothing of the panel as it
+The panel has eight tabs along the top. **Stage** is the page to perform on; the others are for one job each. Nothing of the panel as it
 was before the tabs is gone: `tests/stage/panel_controls_before_tabs.json` lists its 448 controls (recorded screen by screen), and
 `tests/stage/test_stage_panel_tabs.py` fails when one of them can no longer be found.
 
@@ -8,7 +8,7 @@ was before the tabs is gone: `tests/stage/panel_controls_before_tabs.json` lists
 
 | Where | What |
 |---|---|
-| Top left | the tabs. **Alt+1** to **Alt+7**, or the arrow keys when a tab has the focus. **G** goes to the timeline and back, **M** to mapping and back |
+| Top left | the tabs. **Alt+1** to **Alt+8**, or the arrow keys when a tab has the focus. **G** goes to the timeline and back, **M** to mapping and back |
 | Top right | **who plays** (you, the AI, a playlist) with **TAKE OVER** / **HAND BACK**, tempo and **TAP**, pause the beat, **master**, **FREEZE**, **BLACKOUT**. Always at the same place |
 | Bottom | the hint line, the **MIDI** lamp, **Undo** / **Redo**, the show's name with **Save**, **Load**, **New**, **?** (quick start and keys), **REC VIDEO** and its settings (record) |
 
@@ -16,7 +16,7 @@ was before the tabs is gone: `tests/stage/panel_controls_before_tabs.json` lists
 do nothing on AI, Sound & MIDI and Setup, where the grid is out of sight.
 
 The tab is part of the address (`…/#mapping`): it can be linked, it survives a reload, and the browser's Back goes to the tab before.
-Names: `#stage`, `#timeline`, `#mapping`, `#library`, `#ai`, `#sound`, `#setup`.
+Names: `#stage`, `#timeline`, `#mapping`, `#figures`, `#library`, `#ai`, `#sound`, `#setup`.
 
 ## Tab by tab
 
@@ -25,6 +25,7 @@ Names: `#stage`, `#timeline`, `#mapping`, `#library`, `#ai`, `#sound`, `#setup`.
 | **Stage** | the clip grid with its layer strips; the **AI lane**; the bar with decks, RESYNC, nudge, half and double tempo, the phrase strip, Launch on, Transition, ADJUST LIVE / NEXT, the A / B crossfader, Dials and the sound meters; OUTPUT and PREVIEW with FLY, GO, NOW, CANCEL, Output effects and Text; the Layer and the Clip panel; the browser (Library, Effects, Sources, Looks) |
 | **Timeline** | the same, with the timeline in place of the grid |
 | **Mapping** | projection mapping, as large as the window allows, beside the monitors and GO |
+| **Figures** | [figures that play with your mapped room](FIGURES.md): the room to tap in, figures and scenes under it, the rules as sentences at the right, **Put it on the wall**. Ctrl+Z, Ctrl+Y and the digits belong to the scene here |
 | **Library** | the browser large, beside the grid, the Layer and the Clip panel |
 | **AI** | the AI lane, the **Assistant**, the three ways to share the show, the Theme show, **Who changed what** |
 | **Sound & MIDI** | the eight dials, large meters, the sound input and the sidechain input, controllers and MIDI learning |

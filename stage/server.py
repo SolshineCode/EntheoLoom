@@ -999,6 +999,8 @@ class StageServer:
 
     def monitor(self, name):
         m = _MONITOR.match(name)
+        if name == "figures.jpg" and getattr(self.engine, "figures", None) is not None:
+            self.engine.figures.watch()                                # somebody looks: the working scene goes on playing
         fn = getattr(self.engine, "monitor_jpeg", None)
         if m is None or fn is None:
             raise _Reply(404, "not found")

@@ -197,7 +197,9 @@ class Player:
             self._move(o, beat, dt, touches, things)
             out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size * scale, o.f["hue"], o.f["look"],
                              Doing(o.rule["id"], o.rule["act"], o.spot.n if o.spot is not None else None, o.start, o.rule["beats"], o.rule["answer"]) if o.act is not None else None))
-        for kind in {o.f["kind"] for o in self.ones.values()}:
+        kinds = {o.f["kind"] for o in self.ones.values()}
+        self.troupes = {k: t for k, t in self.troupes.items() if k in kinds}      # who left the scene is gone with everything of theirs
+        for kind in sorted(kinds):
             spec = figures.ALL[kind]
             if spec.troupe is not None:
                 if kind not in self.troupes:
