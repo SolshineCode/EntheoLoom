@@ -323,7 +323,7 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
 > **Not released yet.** The setup file is built and tried out on GitHub's build machines, but there is no download for
 > everyone so far. Until there is, use the steps [from the source](#from-the-source) below.
 
-1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 1 GB of free
+1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 500 MB of free
    space (and about 1.8 GB more for the free loops) and a graphics card with a current driver. You do not need
    administrator rights, Python or ffmpeg: what the program needs is in the file.
 2. Windows will probably say **"Windows protected your PC"**. That is because the file is not signed: a signature costs

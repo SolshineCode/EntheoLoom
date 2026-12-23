@@ -16,7 +16,7 @@ Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline),
 > **Not released yet.** There is no public download of the setup file so far. Until there is, install
 > [from the source](#from-the-source).
 
-You need 64-bit Windows 10 or 11, a graphics card with a current driver, and about 1 GB of free space (about 1.8 GB more
+You need 64-bit Windows 10 or 11, a graphics card with a current driver, and about 500 MB of free space (about 1.8 GB more
 for the free loops).
 
 1. Download `EntheoLoom-Setup-<version>.exe` from the
