@@ -89,6 +89,9 @@ fleet of them: **[connect your agent](docs/AGENTS.md)**. Contributions toward th
 directions of your own: they are merged when they fit the vision and its principles (the performer stays in
 charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
 
+**Planned, not built:** you say "make me a show for this room", and an agent looks at the wall, maps it, tries one thing at a time, and makes looks and films for it to your music. You allow each
+kind of step, you can stop it at any moment, and one fader says how much it may do by itself. [The design, with sketches](docs/AGENTS.md#an-agent-that-works-the-room-design-not-built-yet).
+
 ## What is in the box
 
 | Part | Folder | What it does |
@@ -141,7 +144,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
-  hold-to-play triggers. An optional per-layer autopilot that is off at every start.
+  hold-to-play triggers. An optional per-layer autopilot (a playlist, no AI) that is off at every start.
 - **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
   energy of the music and hands the controls back the moment you touch one. It needs no AI service.
 - **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.

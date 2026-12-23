@@ -23,7 +23,7 @@ If you want the limits to hold against a confused or misled agent:
 - run the agent on another machine than the one that runs Stage and the MCP server, and give it only the MCP
   address (`--http`, see below).
 
-A scoped agent token, checked by Stage itself, is planned. Until it exists, treat the limits as a guard against
+A scoped agent token, checked by Stage itself, is planned ([how](#who-is-asking-a-key-of-its-own)). Until it exists, treat the limits as a guard against
 mistakes made through the tools, not as a wall around an agent that has the run of your computer.
 
 ## Start it
@@ -453,6 +453,215 @@ to 2 before trying another loop; `edges` and `glow` add lit outlines.
 A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` when the picture matters); pick one
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and
 why. The human GOes, edits, or ignores it. Several agents can propose side by side on different layers or columns.
+
+## AUTO PILOT, CO-PILOT and FULL SHOW: what they really do
+
+The panel has three buttons side by side. They are not three strengths of one thing, and one of them is no AI at all:
+
+| Today | What it really does | On the wall without you? | When you touch a control |
+|---|---|---|---|
+| **AUTO PILOT** | a playlist: a layer goes to its next, previous, a random or its first clip after so many loops or bars, as you set it. No AI and no listening | yes | goes on; a clip you launch counts |
+| **CO-PILOT** | listens, and cues one idea per phrase into PREVIEW, with a reason. GO takes it | never | your cue stays, its idea waits |
+| **FULL SHOW** | listens, chooses scenes from your grid (from the library when the grid is sparse) and launches them on the phrase; between scenes it moves opacities and effects a little and flies 3D models | yes | pauses altogether until **Hand back**, or after the bars you set |
+| **Theme show** (inside Full show) | plans chapters from what you have and lets the Full show play them in order | yes | as Full show |
+| **Assistant** | answers; its modes are Coach, Suggest and Do. It can repeat a wish every few bars | in Do | the repeating stops |
+
+They overlap in two places: Full show and CO-PILOT choose with the same rules (CO-PILOT waits while Full show plays), and AUTO PILOT and Full show may both launch on a layer.
+
+The steps for each are in the walkthrough: [AUTO PILOT](WALKTHROUGH.md#24-clip-autopilot), [CO-PILOT](WALKTHROUGH.md#18-play-with-a-co-pilot), [FULL SHOW](WALKTHROUGH.md#19-full-show).
+
+## An agent that works the room (design, not built yet)
+
+> **Planned.** Nothing in this section exists yet. It says what will be built, in which order, and which rules the program itself will keep.
+> Until a stage of it is marked *built*, an agent has only the tools listed [above](#the-tools).
+>
+> It also builds on three things that are not in this version yet: one map from several scans, the room look (light that follows the outlines of real things), and a measured
+> 3D model of the room with export for Blender. They are in work as pull requests of their own (stage 0 below).
+
+The aim: a person says "make me a show for this room", and an agent does what a patient technician does. It looks at the wall, maps it, tries one thing at
+a time, keeps what is better, composes to the music and shows the result. The person answers a few plain questions, and can stop it at any moment.
+
+### Who is asking: a key of its own
+
+Today an agent uses the panel's own key, so Stage cannot tell it from you ([see above](#what-the-limits-cover-and-what-they-do-not)). A "yes" that only the
+MCP server checks would be worth little. So this comes first:
+
+- **Agent keys.** You make one in Setup, with a name ("Claude on the laptop"), and can withdraw it. Stage knows every request made with it as that
+  agent's. The built-in assistant, the co-pilot and the Full show are known by name as well.
+- **An agent key can ask, never answer.** The answers below are accepted only from the panel, the phone page or the output window's keys.
+- **The old way stays.** An MCP server started with the panel key works as today, but the room tools refuse to run on it.
+- *Limit:* an agent with a shell on the same computer can still look for the panel key. No rule inside Stage can stop that. Run such an agent without
+  shell and file access, or on another computer.
+
+### What needs your yes
+
+One place in Stage, the **permission desk**, holds these. An agent asks with a reason; a card appears in the panel and on the phone; you answer
+**Yes, for this session**, **Just once**, or **No**. Nothing is remembered after Stage closes.
+
+| Permission | Covers | What Stage does itself |
+|---|---|---|
+| Webcam | photos of the wall, scans, recording | a red **WEBCAM** sign in the panel and on the phone while the camera is open |
+| Stripes on the wall | check, scan, drift, still pattern | the warning about flashing first, then a ten second countdown on the wall; stops when something moves in the picture |
+| Photos to an online model | each picture that shows the room, to the agent named on the card | see below |
+| Sound aloud | playing a track through the speakers | a **SOUND** sign; never louder than the level you set |
+| Long render | anything expected to take over two minutes | shows the expected time, the disk space and what it slows down |
+| Panel on the network | opening the panel to other devices | says who could then reach it; closes again with the session |
+
+A missing yes is not an error. The tool answers `needs_yes` with the question to ask, and the agent goes on with what it can do.
+
+**What always wins:** BLACKOUT, **Stop agents**, and your hand.
+
+- **Stop agents** is a button in the panel and on the phone. It ends every job, takes back every yes, puts the wall back to the show (or black) and mutes agents until you
+  let them in again.
+- **BLACKOUT** ends anything of an agent's that is on the wall. No tool can lift it.
+- **Your hand:** when you move a control, agents keep off it until you hand it back, and the running round is put back and closed. They ask before they go on.
+
+### How much it may do by itself: one fader (proposal, to be chosen)
+
+**Proposed, not built, and not decided.** One fader, **AI CONTROL**, with six positions, beside [the three buttons](#auto-pilot-co-pilot-and-full-show-what-they-really-do). What divides them is one question: *what may reach the wall without your GO?*
+
+| Position | Reaches the wall without you | Waits for your GO | Today's button |
+|---|---|---|---|
+| **Off** | nothing. The Assistant still answers questions | everything | |
+| **Suggests** | nothing | scenes, and pictures of room looks | CO-PILOT |
+| **Fine-tunes** | small moves of what is on: opacity, amount, colour, a model's camera | anything new on the wall | new: today only inside Full show |
+| **Chooses** | scenes and looks you already have | new material | FULL SHOW |
+| **Builds** | the same; and it prepares: a chapter plan, a model, a film, a better map | the first time each new thing is shown | Theme show, in part |
+| **Runs the show** | all of it, from the first scene to the last | nothing more | new |
+
+One line under the fader always says in plain words what it may do now. A lamp shows AUTO PILOT beside it, because a playlist is not AI: the fader neither starts nor stops it.
+
+- **The buttons stay as they are.** CO-PILOT pressed: the fader shows *Suggests*. FULL SHOW pressed: *Chooses*. The fader at these positions presses them for you. Every setting they have stays in
+  its place, and somebody who never touches the fader notices nothing: until then no rule of it applies, and an agent's present rights are as they were.
+- **Once used, it is a ceiling** for the co-pilot, the Full show, the Assistant and every agent with a key of its own. An agent may do what its grants *and* the fader allow. It can ask you to
+  raise the fader, and can lower it, never raise it.
+- **Within a position** it is continuous where that means something. *Suggests*: an idea every 32 to every 4 bars. *Fine-tunes*: how far and how often, up to the limits the Full show keeps today
+  (opacity never below 60 %, no strobe or invert). *Chooses*: scenes every 32 to every 4 bars, and from one layer to several. *Builds* and *Runs*: how many rounds and how much it changes in each. Calm, flow or peak remains your own choice: taste is not an amount.
+- **Up is slow, down is at once.** A new position counts when the fader has rested in it for a second, so sweeping past does nothing. Raising it to *Builds* or *Runs the show* asks once per session. Downwards, waiting launches of the
+  AI are taken back in the same moment, and what it had varied goes back to your values.
+- **Your hand takes that control back**, and only that one: it is listed under **Yours** until you press **Hand back**. A clip you launch makes that layer yours. Everything else goes on. The Full show started with its own button
+  pauses altogether, as today.
+- **MIDI and phone:** the fader can be learned like any other, with soft takeover, so a hardware fader standing high does not jump it up. It is on the phone page. No sound, macro, timeline or script can drive it.
+- **Saved with a show.** Loading never raises it: the lower of the two counts, and a line offers "This show was saved with *Chooses*. Raise it?"
+- **It never says yes for you.** Webcam, stripes, sound, photos to an online model, long renders and the network keep their own yes, shown under the fader. BLACKOUT and **Stop agents** always win. The flash limiter stays opt-in; from *Fine-tunes* upwards the
+  setting *Also limit while an automatic performer plays* counts it as one.
+- **Lean Mode:** positions that cannot work are greyed, with the reason.
+
+![Sketch A: one fader with six positions, a sentence that says what it may do, controls that are yours, and the permissions](img/ai_control_sketch_a.jpg)
+
+*Sketch A: one fader. A sketch, not a screenshot: nothing of it is built.*
+
+**Areas, folded away by default:** picture; colour and effects; room and objects; timing with the music; new material. The main fader is the ceiling, and an area can be lower, never higher. So "down" always means down for everything. "Only
+colours, please" is the main fader at *Chooses* and the other areas at *Off*, and a click on an area's name does just that. An area only offers positions that mean something in it: *New material* has no *Fine-tunes*.
+*Timing* is when things change and how long a change takes. The tempo itself is never touched.
+
+![Sketch B: the same card with five area faders under the main one, each stopped at the main fader's height](img/ai_control_sketch_b.jpg)
+
+*Sketch B: the same with the areas unfolded. A sketch, not a screenshot.*
+
+**Still open:** A alone, or A with B behind the fold. Suggested: build A first and B after a few evenings with it. B is most useful for *room and objects* and *new material*, which an agent cannot do yet, and five more faders are easily too many
+in a dark room. *Not known yet:* whether six positions are too many. *Builds* and *Runs the show* could be one; trying it with somebody who has not read this will tell.
+
+### Room photos
+
+- They stay on this computer, in the session folder, cropped to the projection. Agents get a picture's number, never its place on the disk.
+- Stage cannot know where an agent's model runs. So **every agent counts as online** until you mark its key as *runs on this computer*. The assistant's back
+  ends are known: the command line tools are online, the local model is not.
+- Without that yes an online agent gets **numbers and words only**. You are offered the local model instead.
+- A photo in which something moved is not handed on. That is no promise that nobody is in a picture: the card says so.
+
+### The tools
+
+Eight tools, offered only when the agent key has the room grant, so other agents see no change. Each takes an action and a few typed values, and answers in the same form:
+
+```
+{ok, what, numbers, checked: [...], not_checked: [...], pictures: [number], undo: step or null, next: "what would help"}
+```
+
+`not_checked` is filled in by the program and never by the agent: "nobody has looked at the photo", "no second scan", "sound not heard".
+
+| Tool | Actions | Notes |
+|---|---|---|
+| `room_ask` | what is allowed, ask for a permission | never grants anything |
+| `room_job` | list, state, stop | everything long is a job with progress, the time left and a stop; one at a time uses the projector, one the graphics card |
+| `room_see` | photo, output, try, model, numbers | *photo*: the wall now. *output*: what the projector is being sent, with the mapping. *try*: the same for settings that are not on the wall yet, drawn off screen. *model*: the 3D room from any side |
+| `room_map` | check, scan, merge, model, drift, correct, unseen, name, role, around, apply | says in plain words where to put the camera next. Proposals until `apply` |
+| `room_round` | begin, change, measure, keep, undo, end, log | see below |
+| `room_look` | list, set, describe | room look, eyes, a look for each object, 3D models at a place in the room; with ranges and what is on now |
+| `room_film` | beats, plan, models, test, check, render, import, play, record | see below |
+| `room_show` | start, answer, state, stop | the guided flow |
+
+**The co-pilot rule still holds.** The room look will be drawn on the wall and not in PREVIEW, so `room_see` *try* is its preview: an agent shows you that picture, and putting it on the wall
+needs your GO or the live grant (and, once the [fader](#how-much-it-may-do-by-itself-one-fader-proposal-to-be-chosen) is in use, a position that allows it).
+
+**Reused, not rebuilt:** `automap` with its proposals, progress and one undo step; `stage.rig` for check, scan and drift, and, when stage 0 is merged, for one map from
+several scans, unseen areas, phone photos and the 3D room; the assistant's allowlist and validators; the session log; the Lean gate. Raw `surf` and `automap` commands stay off every allowlist: the
+tools call the same code behind the permission desk.
+
+### Improving in rounds
+
+1. `begin` with a goal ("no light beside the plants"), a time limit (30 minutes unless you say otherwise) and what may be changed. Stage remembers everything as it stands.
+2. `change` takes **one** change and the reason. A second one is refused until the first is kept or undone.
+3. `measure` fades over, waits for the camera to settle, photographs with fixed exposure and compares with the round before, using a white patch that never changes as the reference.
+   If the camera or the projector moved, it says so and gives no verdict.
+4. `keep` needs a measurement, and one sentence about what the agent saw. Without a look at the picture the log says **not looked at**.
+5. Two rounds in a row without progress end the goal. So do the time limit, a person moving in the picture, your hand and the stop button.
+
+Numbers it can use: light beside a thing, share of a thing that is lit, how far edges are off, drift, contrast, burnt-out share, changes in brightness a second, frame rate.
+A better number with an uglier picture is not an improvement: the photo decides, and the person's word over both.
+
+### Films for the room
+
+- **Music:** tempo, beats, bars, kicks, snares, loudness and likely drops from a file you choose. A person confirms the drop.
+- **A plan, not a program** (suggested, still open). A film is a described scene: chapters on bars, models with place, size, material and movement, lights, and which real walls and things catch light and
+  throw shadows. Stage's own script builds it in Blender. **An agent cannot hand over Python**: a script would have the run of your computer. A film you wrote yourself you
+  can still render yourself and import.
+- **Models** come from the library or from [Sculta](https://github.com/wrong-nebula/sculta) where it is installed. Only finished `.glb` files are taken, checked as any other.
+- **Test first.** `render` is refused until test frames of every chapter exist and have been looked at. It runs in pieces that can be stopped and taken up
+  again, at low priority, and pauses while a show is playing.
+- **Check before playing.** Flashes a second, black or frozen frames, jumps in brightness, length and size. `play` is refused without this check of that very
+  file. If it flashes more than three times a second, you are asked. The flash limiter stays as you set it; nothing here switches it on.
+- **Record** films the wall without sound and puts the music under it afterwards.
+- Blender and Sculta are optional. Without them these actions say what is missing, and the rest works.
+
+### Make me a show for this room
+
+`room_show` asks only what it cannot find out: *May I use the webcam and show stripes? Is anyone here sensitive to flashing light? Which music? Calm, flowing or wild? How long do I have?
+What must stay dark?* Then it goes on by itself: check, scan, name the things, two or three looks to choose from as pictures, rounds until the time is up, a set
+of scenes on the music's phrases, a rehearsal, and a summary of what was done and what was not checked. The order is a program, so it works with the local
+model or with none; a stronger model chooses and describes better. Each step can be skipped or done by hand, and it can be left and taken up again.
+
+### Undo and the log
+
+- Every action is one step. `undo` goes back a step, or to where the agent began, for the mapping, the looks, the cells and the settings of the room.
+- What cannot be undone is said beforehand: a photo that was sent, a sound that was heard.
+- The log keeps, for each step: who, why, the change, numbers before and after, kept or not, whether the picture was looked at, and every yes and no. You can read it in the panel; an agent
+  can read it and never change it.
+
+### Lean Mode
+
+The gate decides as it does now. Off in Lean Mode: webcam, scans, rounds with photos, renders. Still there: looks in their simple form, playing a film that is
+light enough, numbers, and `room_show` with a map that already exists.
+
+### Build order
+
+Each stage is a pull request of its own, tested in the simulated room first, and useful by itself. A stage is not *built* until its tests pass, and it says what has met a real wall.
+
+| | Stage | Done when |
+|---|---|---|
+| 0 | In work as pull requests: a BLACKOUT that is always fully black, one map from several scans and the room look, the room in 3D with films for it | merged |
+| 1 | **Agent keys, the permission desk, Stop agents, jobs, the log.** No new powers | with an agent key no request, however made, can give a yes, lift BLACKOUT or go on after a stop: tested against every route of the server |
+| 1b | **The AI CONTROL fader** (sketch A or B, still open), on top of the co-pilot and the Full show as they are | every position is tested for what must *not* reach the wall; with the fader never touched, everything behaves exactly as before |
+| 2 | **See**: `room_ask`, `room_job`, `room_see` | an agent describes a simulated wall; an online one gets no room picture without a yes |
+| 3 | **Map**: `room_map`, and scans that stop when somebody moves | an agent maps the simulated room from two places by its own advice, and `undo` leaves nothing behind |
+| 4 | **Look and rounds**: `room_look`, `room_round` | from a map with a fault put in on purpose, an agent finds it, mends it and logs it; one that makes things worse is put back |
+| 5 | **The assistant, co-pilot and Full show** use the same tools | "make the leaves glow" works in plain words, also with the local model; the Full show chooses looks that suit the music, never the webcam |
+| 6 | **Films**: beats, plan, test, render, check, play, record; warning when the room has changed | a short film for the simulated room, made from a sentence, passes its own check and lands within a pixel |
+| 7 | **Make me a show for this room**, the room as a 3D view in the panel, and 3D models standing in it | somebody who has never used EntheoLoom gets from a dark wall to a show by answering questions |
+| 8 | **Panel on the network** by request | opens after a yes, closes with the session, tested from a second device |
+
+Stage 1 is the one that everything rests on, and it changes nothing you can see until an agent asks for something. After stages 3, 4, 6 and 7 one evening with a real
+projector is needed: a simulated room does not show what a real one does, such as a webcam that creeps, or somebody walking in during a scan.
 
 ## Many screens: fleets
 
