@@ -141,7 +141,7 @@ function roomBlock(d) {
   agree.addEventListener('change', () => { more.disabled = !agree.checked; });
   return h('details', { class: 'auto-more', open: '' }, h('summary', { text: 'The whole room (' + d.scans + ' scan' + (d.scans === 1 ? '' : 's') + ')' }),
     h('p', { text: 'For a room with walls, a ceiling and things in it. Scan, move only the webcam to the other side, scan again. Two or three places are enough. Then put them together: walls end in clean corners, and leaves and other things are found by their shadows.' }),
-    h('label', { class: 'auto-agree', for: 'auto-agree-more' }, agree, h('span', { text: 'The warning above still holds: nobody here is sensitive to flashing light or stripes, and the webcam may take pictures.' })),
+    h('label', { class: 'auto-agree', for: 'auto-agree-more' }, agree, h('span', { text: 'The warning above still holds: no one here is sensitive to flashing light or stripes, and the webcam may take pictures.' })),
     h('div', { class: 'row-inline' }, more, btn('Put the room together', () => send('room'), d.scans > 1 ? 'primary' : '', { title: 'Uses the kept scans; no pattern is shown. It takes a minute or two and changes nothing until you accept.' })),
     r && r.unseen > 0.002 ? h('p', { class: 'auto-fix', text: 'Red in the picture: ' + (r.unseen * 100).toFixed(1) + '% that no scan has seen. It is treated as wall. A scan from the other side of what stands there would settle it.' }) : null);
 }

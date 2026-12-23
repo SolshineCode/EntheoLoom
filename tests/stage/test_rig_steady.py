@@ -186,3 +186,23 @@ def test_a_camera_that_creeps_while_it_warms_up_is_followed(capsys):
     with capsys.disabled():
         print(f"\n  still camera {calm[0]:.3f} px; crept {went:.2f} photo px over the scan and followed: {e:.3f} px")
     assert 0.15 < went < 0.5 and e < calm[0] + 0.08 and s["steady"]["shift"] < 0.12
+
+
+@pytest.mark.parametrize("when", [0.06, 0.3, 0.6, 0.9, 0.99])
+@pytest.mark.parametrize("far", [0.6, 3.0])
+def test_a_knock_is_never_taken_for_creep(when, far):
+    """At any moment of the scan: the photos stay as they are, so that the check at the end sees the step and the scan is repeated."""
+    import cv2
+    from stage.rig.steady import wander
+    rnd = np.random.default_rng(3)
+    base = cv2.GaussianBlur(rnd.uniform(0, 255, (180, 320)).astype(np.float32), (0, 0), 3) * 3 % 255
+    base = cv2.GaussianBlur(base, (0, 0), 1.5)
+    at = np.linspace(0, 1, 22)
+    move = lambda dx: cv2.warpAffine(base, np.float32([[1, 0, dx], [0, 1, 0]]), (320, 180), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    knocked = [(t, move(0.0 if t < when else far)) for t in at]
+    photos = [p for _, p in knocked]
+    out, crept = wander(photos, list(at), knocked, move(far))
+    assert crept == (0.0, 0.0) and all(a is b for a, b in zip(out, photos))
+    slow = [(t, move(0.4 * t)) for t in at]
+    _, crept = wander([p for _, p in slow], list(at), slow, move(0.4))
+    assert abs(crept[0] + 0.4) < 0.05, "and creep is still followed"

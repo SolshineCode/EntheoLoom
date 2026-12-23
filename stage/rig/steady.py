@@ -51,6 +51,10 @@ def wander(photos, times, whites, reference):
         fits.append(c)
     where = lambda t: np.array([np.polyval(c, (t - mid) / wide) for c in fits])
     first = where(min(times))
+    # creep is slow and smooth and ends where the last photo is; a knock is a step: that is for `compare` to find, and never smoothed over
+    off = np.hypot(*(np.array([where(t) for t in at]) - s).T)
+    if np.mean(off > 0.2) > 0.12 or np.hypot(*where(max(times))) > 0.25:
+        return photos, (0.0, 0.0)
     if max(np.abs(where(t)).max() for t in times) < 0.06 or np.hypot(*first) > 6.0:
         return photos, (0.0, 0.0)                                       # nothing to speak of, or a knock and no creep
     out = []
