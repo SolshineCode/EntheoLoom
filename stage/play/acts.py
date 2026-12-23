@@ -19,14 +19,15 @@ class Act(NamedTuple):
     beats: float
     touches: tuple             # ((u, how, much), ...): when it touches its thing
     only: tuple                # figures that can do it; () all
+    then: str = ""             # what the show does with it, on the wall only: "next" launches the next column behind a wall of blocks (engine._figures_out)
 
 
 ALL = {}
 
 
-def act(name, label, words, likes=("any",), beats=4.0, touches=(), only=(), target=True):
+def act(name, label, words, likes=("any",), beats=4.0, touches=(), only=(), target=True, then=""):
     def put(fn):
-        ALL[name] = Act(fn, label, words, target, tuple(likes), float(beats), tuple(touches), tuple(only))
+        ALL[name] = Act(fn, label, words, target, tuple(likes), float(beats), tuple(touches), tuple(only), then)
         return fn
     return put
 
@@ -104,6 +105,13 @@ def push(u, a, s, big):
     strain = 0.05 * math.sin(50 * u) * hump(u, 0.10, 0.16, 0.25, 0.4)
     return At(s.tx + strain * big, s.ty, -1.3 + 2.3 * come, 0.25 * math.sin(6 * u) * come, 0.0, 0.0, 0.75 + 0.45 * come, pose="push", much=come, light=0.4 + 0.6 * come, front=True,
               shown=ramp(u, 0.10, 0.18) * (1 - ramp(u, 0.92, 1.0)))
+
+
+@act("through", "Break through onto the next scene", "breaks through onto the next scene from", ("wall", "cloth"), 8, ((0.10, "press", 1.0), (0.40, "knock", 1.0)), then="next")
+def through(u, a, s, big):
+    at = push(min(u, 0.80), a, s, big)
+    k = ramp(u, 0.42, 0.80)                                            # it comes on until it is all there is, and is gone with the old scene
+    return at._replace(out=at.out + 1.6 * k, size=at.size * (1 + 1.6 * k), roll=0.10 * math.sin(9 * u) * k, light=1.0, shown=at.shown * (1 - ramp(u, 0.86, 1.0)) if u > 0.5 else at.shown)
 
 
 @act("look", "Look at the audience", "looks at the audience", beats=4, target=False)

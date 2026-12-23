@@ -114,7 +114,7 @@ class _One:
 class Player:
     def __init__(self, scene):
         self.scene, self.clock, self.ones, self.turns, self.map = None, None, {}, {}, None
-        self.marks, self.troupes = [], {}
+        self.marks, self.troupes, self.wishes = [], {}, []                # wishes: what the acts that began now ask of the show
         self.load(scene)
 
     def load(self, scene):
@@ -152,12 +152,15 @@ class Player:
                 return False
             s, o.last = spot(things, t, seed), t.n
         self.turns[rule["id"]] = turn + 1
+        if a.then:
+            self.wishes.append(a.then)
         o.act, o.rule, o.spot, o.start, o.frm, o.told, o.life = a, rule, s, beat, o.at, 0, 0.0
         return True
 
     def frame(self, beat, dt, sig=None, things=None, events=(), bar=moments.BARS, phrase=moments.PHRASE, scale=1.0, space=None):
         """scale: how large all figures are, against their own size. space: stage.mapping.facing.Space, for figures with a body in the room (hands)."""
         c = self.clock
+        self.wishes = []
         if things is None:                                             # not yet: nothing has begun, "at the start" is still to come
             return Frame((), (), (), ())
         jumped = c.beat is not None and (beat < c.beat - 1e-3 or beat > c.beat + 8)
@@ -228,11 +231,13 @@ class Player:
             at, k = o.act.fn(u, o.frm, o.spot, o.big), ease((beat - o.start) / min(1.0, 0.25 * long_))
             at = mix(o.frm, at, k) if k < 1 else at                    # it takes over from where the figure is
             W, H = things.output
-            r = 0.7 * o.big * at.size                                  # nobody leaves the picture
-            at = at._replace(x=min(max(at.x, r - 1), 1 - r), y=min(max(at.y, r - H / W), H / W - r))
-            dx, dy = at.x - o.at.x, at.y - o.at.y
+            r, tall = 0.7 * o.big * at.size, H / W                     # nobody leaves the picture
+            x, y = min(max(at.x, r - 1), 1 - r), min(max(at.y, r - tall), tall - r)
+            dx, dy = x - o.at.x, y - o.at.y
             much = FASTEST * dt / max(math.hypot(dx, dy), 1e-9)
-            o.at = at if much >= 1 or dt <= 0 else at._replace(x=o.at.x + dx * much, y=o.at.y + dy * much)
+            if much < 1 and dt > 0:
+                x, y = o.at.x + dx * much, o.at.y + dy * much
+            o.at = at if x == at.x and y == at.y else at._replace(x=x, y=y)
             self._touch(o, u, touches, things)
             return
         k = math.exp(-dt / 0.6)                                        # alive while it waits: it hovers, and every turn it still had dies away

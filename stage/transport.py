@@ -221,6 +221,7 @@ class Transport:
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
+        self.figures_wishes = []         # what acts of playing scenes ask of the show ("next"); the engine takes them
         self.figures_room, self.figures_events = None, ()    # scenes of figures (stage.play): fn() -> (things, space, mapped), set by the engine; what happened this frame
         self._figures_cued, self._dt, self._ticks = {}, 0.0, 0
         self._warm_texts = (None, [])
@@ -1087,6 +1088,8 @@ class Transport:
                 out[-1]["text"] = self._text_draw(play, slot, out[-1]["gen"], sig)
             if slot.clip_id == _figures.CLIP_ID:
                 play.figures = self._figures_step(play.figures, slot, out[-1], dt, sig, self.figures_events)
+                if play is st.cur and play.figures is not None and opacity > 0.01:
+                    self.figures_wishes += play.figures.wishes
             chain = _morph.members(slot)
             if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
                 out[-1]["morph"] = dict(models=chain)

@@ -21,6 +21,7 @@ MORE = dict(
     circle=("fly round", "fly around", "flies around", "circle round", "circle around", "circles around", "circle", "circles", "dance around", "dances around", "dance round", "dances round"),
     knock=("knock on", "knock at", "knocks at", "knock", "knocks", "tap on", "taps on", "bump against", "bumps against"),
     push=("push out of", "come out of", "comes out of", "break out of", "breaks out of", "emerge from", "emerges from", "appear from", "appears from"),
+    through=("break through onto the next scene from", "break through", "breaks through", "breaks through onto the next scene", "bring the next scene", "brings the next scene"),
     look=("look at us", "looks at us", "look at the audience", "look at me", "looks at me", "look at people", "looks at people", "look at the crowd", "looks at the crowd"),
     gone=("vanish", "vanishes", "go away", "goes away", "disappear", "disappears"),
     wave=("wave at us", "waves at us", "wave at the audience", "waves at the audience", "wave", "waves", "greet the audience", "greets the audience"),

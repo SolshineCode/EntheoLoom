@@ -11,11 +11,22 @@ F.ACTS.setdefault("told", lambda u, frm, to, seed=0: to)               # an act 
 POSE = dict(hover="hover", fly="fly", peek="peek", hide="hide", sit="sit", look="wave", knock="wave", push="hover", wave="wave", sleep="sleep", whirl="fly")
 
 
+class _Life(F.Life):
+    def _from(self, n, X, Y):
+        """How far a place is from one thing, px. Read from the picture of the things, which is quicker by far than going round its outline and exact enough to say who is free of it."""
+        w, h = self.output
+        i, j = min(max(int(X), 0), w - 1), min(max(int(Y), 0), h - 1)
+        if int(self.cover.label[j, i]) == n:
+            return float(self.cover.dist[j, i])
+        x0, y0, x1, y1 = self.cover.things.all[n - 1].box if 0 < n <= len(self.cover.things.all) else (X, Y, X, Y)
+        return max(math.hypot(max(x0 - X, X - x1, 0.0), max(y0 - Y, Y - y1, 0.0)), float(self.cover.dist[j, i]))
+
+
 class Troupe:
     """The bodies of all fairies of one scene. No graphics."""
 
     def __init__(self, seed):
-        self.life, self.who = F.Life(seed), {}
+        self.life, self.who = _Life(seed), {}
         self.life.values, self._up = dict(F.DEFAULTS), None
 
     def step(self, drawn, room, dt, sig, space=None, beat=0.0):

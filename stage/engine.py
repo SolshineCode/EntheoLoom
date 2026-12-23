@@ -1161,7 +1161,28 @@ class Engine(TimelineMixin, LooksMixin):
         """The scenes that play now, for the pass that draws them on the mapped wall, with what guards the picture: master, blackout, their layers."""
         self.mapping.room.scenes = [(d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
                                     for l in self._plan.get("layers", ()) for d in l["draws"] if "figures" in d and d["figures"]["mapped"]]
+        if self.transport.figures_wishes:
+            self.transport.figures_wishes = []
+            self._figures_next()
         self.figures.publish()
+
+    def _figures_next(self):
+        """A figure breaks through: the next column that has clips comes, behind a wall of blocks. The layers of figures and titles stay (`ignore_column`)."""
+        d, playing = self.comp.deck, collections.Counter()
+        for i, layer in enumerate(self.comp.layers):
+            st = self.transport._layers.get(layer.uid)
+            if st is not None and st.cur is not None and st.cur.deck == d and not layer.ignore_column:
+                playing[st.cur.column] += 1
+        cells = {}
+        for (l, c), s in self.comp.decks[d].slots.items():
+            if not self.comp.layers[l].ignore_column and not self.comp.layers[l].fx_layer:
+                cells.setdefault(c, []).append(l)
+        now = playing.most_common(1)[0][0] if playing else -1
+        after = sorted(cells, key=lambda c: (c <= now, c))
+        if not after or after[0] == now:
+            return
+        for l in cells[after[0]]:
+            self._cmd_launch_cell(0, dict(cmd="launch_cell", deck=d, layer=l, column=after[0], unit="now", transition=dict(kind="blocks", beats=8)), None)
 
     def _guard(self, label, fn, *args):
         """Run one step of the frame; an exception becomes an error line (one per distinct message) and the frame goes on."""

@@ -81,7 +81,15 @@ def _at(things, x, y):
 
 
 def spot(things, t, seed=0.0):
-    """A Thing as a Spot. seed 0..1: which of the good places."""
+    """A Thing as a Spot. seed 0..1: which of the good places; there are 24 of them, each worked out once for a room."""
+    k = int(seed * 24)
+    got = things.spots.get((t.n, k))
+    if got is None:
+        got = things.spots[t.n, k] = _spot(things, t, (k + 0.5) / 24)
+    return got
+
+
+def _spot(things, t, seed):
     W, H = things.output
     half = W / 2.0
     X, Y = lambda px: px / half - 1.0, lambda py: (H / 2.0 - py) / half

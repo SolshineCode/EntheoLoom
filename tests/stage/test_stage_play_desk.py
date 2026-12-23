@@ -159,6 +159,34 @@ def test_an_ai_that_may_still_gives_way_to_the_person(eng):
     assert d.scene["name"] == "One"
 
 
+def test_a_figure_breaks_through_onto_the_next_scene(eng):
+    for c in (0, 2):
+        eng.go(dict(cmd="slot_from_generator", deck=0, layer=0, column=c, generator="solid"))
+    eng.go(dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), F("new"), F("say", text="only when I tell it to a wisp breaks through onto the next scene from the biggest wall"), F("wall", unit="now"))
+    assert errors(eng) == []
+    wait(eng, lambda: shown(eng))
+    eng.go(F("fire", rule="r1"), frames=30)
+    assert eng.transport.wall is None                                          # tried in the preview: the show stays
+    eng.go(F("fire", rule="r1", where="wall"), frames=30)
+    assert eng.transport.wall is not None and errors(eng) == []
+    eng.go(frames=600)
+    playing = eng.live()["transport"]["playing"]
+    assert playing["0"]["cell"] == [0, 2] and len(shown(eng)) == 1              # the next column that has clips; the scene itself plays on
+
+
+def test_hands_touch_with_their_fingertips_and_the_scene_hears_of_it(eng):
+    eng.go(F("new"), F("say", text="Only when I tell it to a pair of hands knocks on the biggest wall for 4 bars and it glows"), F("wall", unit="now"))
+    assert errors(eng) == []
+    wait(eng, lambda: shown(eng))
+    eng.go(frames=120)
+    eng.go(F("fire", rule="r1", where="wall"))
+    seen = []
+    for _ in range(240):
+        eng.go(frames=1)
+        seen += [m for m in shown(eng)[0]["show"].marks if m.age == 0.0]
+    assert seen and all(m.how == "knock" and m.answer == "glow" and 0 < m.x < 1 for m in seen)
+
+
 def test_said_changed_and_dropped_in_words(eng):
     d = eng.figures
     eng.go(F("new"), F("say", text="Make a fairy hide behind the big plant whenever the bass drops"))

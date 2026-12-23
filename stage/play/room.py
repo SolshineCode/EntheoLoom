@@ -20,7 +20,7 @@ class Room:
         self.all = tuple(x._replace(hides=x.n in hiding) for x in t.all)
         self.items = tuple(x for x in self.all if x.hides or x in t.items)
         self.walls = tuple(x for x in self.all if x not in self.items)
-        self.things = t
+        self.things, self.spots = t, {}
         self.order = np.array([-1] + [x.order for x in self.all] + [-1] * (255 - len(self.all)))      # by number; what is not there counts as far behind
 
     def at(self, x, y):

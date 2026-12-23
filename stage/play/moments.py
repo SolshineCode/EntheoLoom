@@ -90,7 +90,7 @@ class Clock:
         if beat < self.was - 1e-3 or beat > self.was + 8:                # the music was set back, or far on: nothing in between is made up for
             self.was = beat - 1e-6
             self.last = {k: min(v, beat - 99) for k, v in self.last.items()}
-        self.bar, self.phrase, self.events = bar, phrase, tuple(events)
+        self.bar, self.phrase, self.events, self.lines = bar, phrase, tuple(events), {}
         for k in ("kick", "snare"):
             v = get(k)
             self.on[k] = v > 0.5 and not self.high[k]
@@ -111,7 +111,10 @@ class Clock:
 
     def _line(self, every):
         """Whether a multiple of `every` beats lies in this frame."""
-        return math.floor(self.beat / every + 1e-6) > math.floor(self.was / every + (0 if self.first else 1e-6))
+        got = self.lines.get(every)
+        if got is None:
+            got = self.lines[every] = math.floor(self.beat / every + 1e-6) > math.floor(self.was / every + (0 if self.first else 1e-6))
+        return got
 
     def due(self, w, rule, ended=()):
         on, n = w["on"], w.get("every", 1)
