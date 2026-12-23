@@ -14,6 +14,8 @@ from fractions import Fraction
 MAX_INDEX = 256 * 1024 * 1024                    # bytes of `moov` read into memory
 MAX_SAMPLES = 10_000_000
 MAX_EDITS = 4096
+CONVERT = "convert it once: ffmpeg -i old.mov -c copy -movflags +faststart new.mov"
+FRAGMENTED = "a fragmented file; " + CONVERT
 NAMES = {"avc1": "h264", "avc3": "h264", "hvc1": "hevc", "hev1": "hevc", "mp4v": "mpeg4", "jpeg": "mjpeg", "av01": "av1", "vp09": "vp9", "apch": "prores",
          "apcn": "prores", "apcs": "prores", "apco": "prores", "ap4h": "prores", "ap4x": "prores", "rle ": "qtrle", "png ": "png",
          "Hap1": "hap", "Hap5": "hap", "HapY": "hap", "HapA": "hap", "HapM": "hap"}
@@ -188,15 +190,15 @@ class Movie:
                 return f.read(size - skip)
             fragmented |= kind == b"moof"
             at += size
-        raise ValueError("a fragmented file" if fragmented else "not a QuickTime or MP4 file, or it is cut off")
+        raise ValueError(FRAGMENTED if fragmented else "not a QuickTime or MP4 file, or it is cut off")
 
     def _parse(self, buf):
         whole = (0, len(buf))
         kinds = {k for k, _a, _b in _boxes(buf, *whole)}
         if b"cmov" in kinds:
-            raise ValueError("its index is compressed")
+            raise ValueError("its index is compressed; " + CONVERT)
         if b"mvex" in kinds:
-            raise ValueError("a fragmented file")
+            raise ValueError(FRAGMENTED)
         box = _find(buf, *whole, b"mvhd")
         movie_scale = struct.unpack_from(">I", buf, box[0] + (20 if buf[box[0]] == 1 else 12))[0] if box else 0
         for kind, a, b in _boxes(buf, *whole):

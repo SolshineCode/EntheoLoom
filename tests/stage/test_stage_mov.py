@@ -4,13 +4,16 @@ import hashlib
 import os
 import random
 import struct
+import subprocess
 import sys
+import zlib
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from loopkit import encode as lk_encode  # noqa: E402
 from stage.decode import hap  # noqa: E402
 from stage.decode.mov import Movie  # noqa: E402
 
@@ -159,6 +162,31 @@ def test_what_it_cannot_read_is_said(tmp_path, make, word):
     p.write_bytes(make(movie(frames_of(5))))
     with pytest.raises(ValueError, match=word):
         hap.open_hap(p)
+
+
+FF = lk_encode.find_ffmpeg()
+
+
+@pytest.mark.skipif(not FF.path, reason="needs ffmpeg")
+@pytest.mark.parametrize("kind", ["fragmented", "compressed"])
+def test_a_refused_file_plays_after_the_conversion_the_message_names(tmp_path, kind):
+    good, odd, new = tmp_path / "good.mov", tmp_path / "old.mov", tmp_path / "new.mov"
+    good.write_bytes(movie(frames_of(13)))
+    if kind == "fragmented":
+        subprocess.run([FF.path, "-v", "error", "-i", str(good), "-c", "copy", "-movflags", "+frag_keyframe+empty_moov", str(odd)], check=True)
+    else:
+        whole = good.read_bytes()
+        at = whole.index(b"moov") - 4                                      # the index is the last box
+        odd.write_bytes(whole[:at] + box(b"moov", box(b"cmov", box(b"dcom", b"zlib"), box(b"cmvd", u32(len(whole) - at), zlib.compress(whole[at:])))))
+    assert by_av(odd)["packets"] == by_us(good)["packets"]                  # FFmpeg reads it: it is a sound file
+    with pytest.raises(ValueError, match=kind) as refused:
+        hap.open_hap(odd)
+    words = str(refused.value).split("convert it once: ")[1].rstrip(")").split()
+    assert words[0] == "ffmpeg"
+    subprocess.run([FF.path, *words[1:]], cwd=tmp_path, check=True, capture_output=True)
+    assert by_us(new)["packets"] == by_us(good)["packets"] and len(list(hap.open_hap(new).iter_frames())) == 13
+    for page in ("README.md", "docs/TROUBLESHOOTING.md"):
+        assert " ".join(words) in (Path(__file__).resolve().parents[2] / page).read_text("utf-8")
 
 
 def test_a_file_cut_off_in_the_pictures_never_gives_a_wrong_frame(tmp_path):

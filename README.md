@@ -89,6 +89,9 @@ fleet of them: **[connect your agent](docs/AGENTS.md)**. Contributions toward th
 directions of your own: they are merged when they fit the vision and its principles (the performer stays in
 charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
 
+**Planned, not built:** you say "make me a show for this room", and an agent looks at the wall, maps it, tries one thing at a time, and makes looks and films for it to your music. You allow each
+kind of step, you can stop it at any moment, and one fader says how much it may do by itself. [The design, with sketches](docs/AGENTS.md#an-agent-that-works-the-room-design-not-built-yet).
+
 ## What is in the box
 
 | Part | Folder | What it does |
@@ -141,7 +144,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
-  hold-to-play triggers. An optional per-layer autopilot that is off at every start.
+  hold-to-play triggers. An optional per-layer autopilot (a playlist, no AI) that is off at every start.
 - **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
   energy of the music and hands the controls back the moment you touch one. It needs no AI service.
 - **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.
@@ -617,6 +620,9 @@ weights here are a later retrain with club-style synthetic data added; that page
   AMD or Intel graphics, on Windows 10 or by somebody who has never used VJ software. It is not signed, so Windows
   warns about it. On a laptop with two graphics chips setup asks Windows for the faster one (a box you can untick); that this
   works has not been checked on such a laptop yet.
+- **Hap clips with a fragmented or compressed index are refused**, though earlier versions played them. EntheoLoom never makes
+  such files. Convert one with `ffmpeg -i old.mov -c copy -movflags +faststart new.mov` (nothing is re-encoded): see
+  [Troubleshooting](docs/TROUBLESHOOTING.md#a-fragmented-file-or-its-index-is-compressed).
 - **Choosing the screen in the panel** has been tried with one display and simulated ones, not with a projector.
 - **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
   Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
