@@ -686,6 +686,18 @@ def test_h6_a_slow_drip_client_is_cut_off_by_a_deadline_for_the_whole_request(ri
         srv.stop()
 
 
+@pytest.mark.parametrize("path, code", [("/api/live", 405), ("/api/nothing", 404), ("/", 405)])
+def test_a_refused_post_with_a_body_still_gets_its_answer(rig, path, code):
+    """Closing with an unread body resets the connection, and a client that has not read the answer by then never sees it."""
+    import socket
+    with socket.create_connection(("127.0.0.1", rig.port), timeout=5) as s:
+        s.sendall(f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{rig.port}\r\nX-Token: {TOKEN}\r\nContent-Length: 2\r\n\r\n".encode())
+        time.sleep(0.03)                                            # the body in a packet of its own, as urllib and browsers send it
+        s.sendall(b"{}")
+        time.sleep(0.4)
+        assert f" {code} ".encode() in s.recv(65536).split(b"\r\n")[0]
+
+
 def test_h6_an_unauthenticated_post_is_answered_without_draining_megabytes(rig):
     import socket
     s = socket.create_connection(("127.0.0.1", rig.port))
