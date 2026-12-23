@@ -38,9 +38,38 @@ SCENES = {
 PART = dict(base="Calm", accent="Light", hands="Hands Alone")
 
 
-def recipes(name, size, bpm=120.0, beats=None, private=False):
-    """[(part, BakeRecipe), ...] of one scene in one size."""
-    s = SCENES[name]
+LOOK = "look"                  # the name of a scene made of the Room look as it is set now
+NOT_KEPT = ("room_on", "room_kind", "room_px", "room_py", "room_mix", "room_film", "room_rise_s", "room_rise_hold", "room_rise_again")      # these belong to the show or to its wall
+
+
+def of_look(look):
+    """The scene for the Room look of a show: {room_...: number, model}. It stands in our own room, not in the one that was mapped. ValueError for looks that only
+    exist on mapped things."""
+    from ..mapping.room import KINDS, clean_look
+    look = clean_look(look)
+    kind = KINDS[int(round(look.get("room_kind", 0.0)))]
+    values = {k: round(v, 4) for k, v in look.items() if k not in NOT_KEPT and k not in ("model", "room_colours")}
+    if kind == "neon":
+        return dict(title="Neon Look", beats=16, scene=dict(scene="hands", values=values), tags=("neon", "depth", "3d", "look"), parts=("base", "accent", "hands") if values.get("room_hands", 0) >= 0.5 else ("base", "accent"))
+    if kind != "blocks":
+        raise ValueError(f"the look '{kind}' flows round the outlines of the mapped things, so without them there is nothing to draw. Blocks and neon can be harvested")
+    shape = int(round(values.get("room_shape", 0.0)))
+    model = look.get("model", "") if shape == 2 else ""
+    if shape == 3 or shape == 2 and not model:
+        values["room_shape"] = 0.0                                         # the show's picture is not there in a bake
+    return dict(_blocks("Block Look", "corner", tags=("look",)), scene=dict(scene="blocks", room="corner", model=model, colours=round(look.get("room_colours", 0.0), 4), values=values))
+
+
+def _scene(name, look):
+    return of_look(look) if name == LOOK else SCENES[name]
+
+
+def recipes(name, size, bpm=120.0, beats=None, private=False, look=None):
+    """[(part, BakeRecipe), ...] of one scene in one size. `look`: for the scene LOOK."""
+    s = _scene(name, look)
+    model = s["scene"].get("model", "")
+    own = model in ("", JAGUAR)
+    credits = (CREDIT,) if own else (CREDIT, dict(name=model.replace("_", " "), role="3D model from the library; its licence is not known here, look it up before you share this", licence="unknown"))
     (w, h), fps = SIZES[size]
     out = []
     parts = ("whole",) + (s["parts"] if size == "small" else tuple(p for p in s["parts"] if p == "hands"))
@@ -49,30 +78,30 @@ def recipes(name, size, bpm=120.0, beats=None, private=False):
         alpha = params["scene"] == "wipe" or part == "hands"
         title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
-                                       tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=(CREDIT,), licence=CREDIT["licence"], commercial=True,
+                                       tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=credits, licence=CREDIT["licence"] if own else "unknown", commercial=own,
                                        private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{END[size]}")))
     return out
 
 
-def the_set(name, clips, bpm=120.0, beats=None, private=False):
+def the_set(name, clips, bpm=120.0, beats=None, private=False, look=None):
     """The set for a small scene from {part: clip id}, or None when it is a single clip."""
-    s = SCENES[name]
+    s = _scene(name, look)
     if not s["parts"]:
         return None
     layers = [dict(role="base", clip_id=clips["base"], blend="alpha", opacity=1.0), dict(role="accent", clip_id=clips["accent"], blend="add", opacity=1.0, listens=LS.KICK)]
     if "hands" in clips:
         layers.append(dict(role="hands", clip_id=clips["hands"], blend="alpha", opacity=1.0))
-    return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}", name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
+    return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}" + (f"-{clips['base'][:6]}" if name == LOOK else ""), name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
-def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None, keep=None, seconds=None):
+def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None, keep=None, seconds=None, look=None):
     """Bakes what is missing of one scene into a library and writes its set. Gives {(size, part): slug}. `only`: parts to make. `keep`, `seconds`: draw in pieces (stage.bake.runner.render_scene); runner.Unfinished says that there is more to do."""
     from loopkit import library as L
     from .library_entry import find_existing_by_key
     got, root = {}, Path(library_root)
     for size in sizes:
         ids = {}
-        for part, rec in recipes(name, size, bpm, beats, private):
+        for part, rec in recipes(name, size, bpm, beats, private, look):
             if only and part not in only:
                 continue
             slug = find_existing_by_key(root, rec.recipe_key())
@@ -89,5 +118,5 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
             got[(size, part)] = slug
             ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)
         if size == "small" and {"base", "accent"} <= set(ids) and not any({x["clip_id"] for x in d["layers"]} >= {ids["base"], ids["accent"]} for d in LS.listed(root)):
-            say(f"set: {LS.write(root, the_set(name, ids, bpm, beats, private))}")
+            say(f"set: {LS.write(root, the_set(name, ids, bpm, beats, private, look))}")
     return got

@@ -183,3 +183,12 @@ def test_browser_a_layer_chooses_the_brick_wall(browser, fresh):  # noqa: F811
     box.locator("select").first.select_option("fade")
     page.wait_for_function("document.querySelector('[data-ui=\"layerpanel.brick_wall\"]').hidden")
     page.close()
+
+
+def test_browser_the_look_that_is_set_can_be_harvested_as_a_loop(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    card = page.get_by_role("region", name="Room look", exact=True)
+    card.get_by_label("Tempo of the loop").fill("174")
+    card.get_by_label("Length of the loop").select_option("32")
+    card.get_by_role("button", name="Harvest this look as a loop").click()
+    assert tw(lambda: mock.bake["scene"] == "look" and mock.bake["active"]) and tw(lambda: "Harvesting" in card.inner_text()) and not bad, bad

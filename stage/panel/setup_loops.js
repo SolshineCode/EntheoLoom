@@ -15,8 +15,8 @@ async function load() {
     btn(d.name, () => { cmd({ cmd: 'loopset', id: d.id }); closeSetup(); }, 'primary', { disabled: !!d.missing, title: d.missing ? 'Some of its clips are not in the library.' : 'Puts its clips into the first empty column, on their layers, and starts them.' }),
     h('span', { class: 'dim', text: d.bpm + ' BPM, ' + d.beats + ' beats, ' + d.layers.length + ' layers' + (d.missing ? ', clips are missing' : '') }))) : [h('p', { class: 'dim', text: 'No sets yet. Harvest a scene below, or get them with the starter loops.' })]));
   const prev = C.scene;
-  C.pick.replaceChildren(...C.data.scenes.map((s) => h('option', { value: s.id, text: s.title + ' (' + s.beats + ' beats)' })));
-  if (prev) C.pick.value = prev;
+  C.pick.replaceChildren(h('option', { value: 'look', text: 'The Room look as it is set now (blocks or neon)' }), ...C.data.scenes.map((s) => h('option', { value: s.id, text: s.title + ' (' + s.beats + ' beats)' })));
+  C.pick.value = prev || (C.data.scenes[0] || { id: 'look' }).id;
 }
 
 addSetupCard({

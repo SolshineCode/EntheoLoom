@@ -1436,7 +1436,8 @@ def run(args, backend):
         stack.append(("server", server.stop, True))
         if hasattr(engine, "bake_command"):                        # scenes as loops, drawn beside the show (stage.bake.job)
             from .bake.job import HarvestJob
-            harvest = HarvestJob(library_root, busy=getattr(engine, "_performing", lambda: ""), lean=lambda: bool(getattr(engine, "lean_active", False)), after=getattr(server, "start_rescan", lambda: None))
+            harvest = HarvestJob(library_root, busy=getattr(engine, "_performing", lambda: ""), lean=lambda: bool(getattr(engine, "lean_active", False)), after=getattr(server, "start_rescan", lambda: None),
+                                 look=getattr(engine, "room_look_now", dict))
             engine.bake_command, engine.bake_state = harvest.command, harvest.state
             stack.append(("harvest", harvest.close, True))
         server.welcome = welcome_mod.Welcome(new)

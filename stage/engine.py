@@ -386,6 +386,12 @@ class Engine(TimelineMixin, LooksMixin):
         """Only reached when a set could not be put in place; what went well arrived as ordinary commands."""
         raise ValueError(c.get("error") or "the set could not be loaded")
 
+    def room_look_now(self):
+        """The Room look as its controls stand, for harvesting: {room_...: number, model}, without the place it is seen from."""
+        from .mapping import room as R
+        d = {k: self.comp.bank.base(k) for k in R.NAMES if k not in R.PLACE}
+        return dict(d, model=self.mapping.room.model) if self.mapping.room.model else d
+
     def list_loopsets(self):
         """Any thread: the sets of loops in the library, with how many of their clips are missing. Never raises."""
         from . import loopsets as LS

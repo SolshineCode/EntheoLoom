@@ -76,3 +76,39 @@ def test_a_set_goes_into_the_grid_as_ordinary_commands(tmp_path):
         assert got == [dict(cmd="loopset", steps=0, error="no such set")]
     finally:
         e.close()
+
+
+LOOK = dict(room_kind=2.0, room_shape=2.0, room_block=0.03, room_ripple=0.8, room_px=0.4, room_film=1.0, room_colours=1.0, model="jaguar_painted")
+
+
+def test_the_look_that_is_set_becomes_a_scene_in_a_room_of_our_own():
+    (part, rec), *more = H.recipes("look", "small", 140.0, 8, look=LOOK)
+    p = rec.params
+    assert part == "whole" and [m[0] for m in more] == ["base", "accent"] and (rec.bpm, rec.beats) == (140.0, 8)
+    assert p["scene"] == "blocks" and p["room"] == "corner" and p["model"] == "jaguar_painted" and p["values"]["room_block"] == 0.03
+    assert not {"room_px", "room_film", "room_kind", "model"} & set(p["values"]) and rec.commercial and rec.licence == "CC BY-SA 4.0"
+    s = cli._rec.scene_of(p, 8, 140.0)
+    assert s.controls((852, 480))["room_ripple"] == 0.8
+    other = H.recipes("look", "small", look=dict(LOOK, model="a_scan"))[0][1]
+    assert other.licence == "unknown" and not other.commercial and "a scan" in other.credits[1]["name"], "nobody shares a stranger's model by accident"
+    assert H.recipes("look", "small", look=dict(LOOK, room_shape=3.0))[0][1].params["model"] == ""
+    assert [n for n, _ in H.recipes("look", "small", look=dict(room_kind=6.0, room_hands=2.0))] == ["whole", "base", "accent", "hands"]
+
+
+@pytest.mark.parametrize("kind", [0, 1, 3, 4, 5])
+def test_looks_that_need_the_mapped_things_say_so(kind, tmp_path):
+    j = J.HarvestJob(tmp_path, look=lambda: dict(room_kind=float(kind)), popen=lambda *a, **k: pytest.fail("nothing may start"))
+    with pytest.raises(ValueError, match="mapped things"):
+        j.command(cli.validate_cmd(dict(cmd="bake", op="harvest", scene="look")))
+    assert not j.state()["active"]
+
+
+def test_the_engine_gives_the_look_without_its_place(tmp_path):
+    from stage.engine import Engine
+    from stage.mapping import room as R
+    e = Engine(tmp_path / "lib", tmp_path / "state")
+    try:
+        d = e.room_look_now()
+        assert not set(R.PLACE) & set(d) and set(R.NAMES) - set(R.PLACE) == set(d) and R.clean_look(d)
+    finally:
+        e.close()

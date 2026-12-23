@@ -4,7 +4,7 @@ import { h, btn } from './ui.js';
 import { cmd, sender, newGesture, getJson } from './api.js';
 import { M } from './mapping_state.js';
 import { seenPhoto } from './seen_photo.js';
-import { baseOf, paramInfo } from './state.js';
+import { S, baseOf, paramInfo } from './state.js';
 import { ROOM, roomLabel } from './room_words.js';
 import { makeControl } from './control.js';
 import { nfold } from './clip_opts.js';
@@ -43,6 +43,7 @@ export function paintRoom() {
   switchBtn.classList.toggle('on', on);
   switchBtn.setAttribute('aria-pressed', String(on));
   const kind = Math.round(baseOf('comp/room_kind') || 0);
+  if (harvestWords) harvestWords.textContent = (S.live && S.live.bake && S.live.bake.words) || '';
   const things = (baseOf('comp/room_things') || 0) > 0.5;
   thingsBtn.classList.toggle('on', things);
   thingsBtn.setAttribute('aria-pressed', String(things));
@@ -80,6 +81,19 @@ function changeRow() {
   return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_change' }, h('span', { class: 'clabel', text: 'Next look' }), pick, go);
 }
 
+// The look as it stands, drawn as a loop into the library (command `bake`, stage/bake/job.py). It stands in a room of our own there, not in the mapped one.
+let harvestWords = null;
+function harvestRow() {
+  const bpm = h('input', { type: 'number', class: 'num', min: 60, max: 200, step: 1, value: Math.round((S.live && S.live.clock && S.live.clock.bpm) || 120), 'aria-label': 'Tempo of the loop' });
+  const beats = h('select', { class: 'sel', 'aria-label': 'Length of the loop' }, [8, 16, 32].map((n) => h('option', { value: n, text: n + ' beats' })));
+  beats.value = '16';
+  harvestWords = h('span', { class: 'dim hint', role: 'status', text: '' });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_harvest' },
+    btn('Harvest this look as a loop', () => cmd({ cmd: 'bake', op: 'harvest', scene: 'look', bpm: Math.min(200, Math.max(60, Number(bpm.value) || 120)), beats: Number(beats.value) }), 'small',
+      { title: 'Draws blocks or neon, as set here, as a small loop into the library, with a set whose light follows the bass. It takes minutes and shares the graphics card, so not during a show. The loop shows a room of its own, not yours.' }),
+    bpm, h('span', { class: 'dim', text: 'BPM' }), beats, harvestWords);
+}
+
 export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
@@ -91,7 +105,7 @@ export function roomCard() {
   paintRoom();
   return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    changeRow(), harvestRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),

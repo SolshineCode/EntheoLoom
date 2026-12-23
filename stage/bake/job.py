@@ -2,6 +2,7 @@
 
 It still shares the graphics card. So it does not start while a show performs, unless the person says `anyway`, and never in Lean Mode: a small tablet would take
 hours; harvest on a larger computer and take the clips along (docs/LEAN_BAKE.md)."""
+import json
 import os
 import re
 import subprocess
@@ -13,8 +14,8 @@ LINE = re.compile(r"^([a-z0-9-]+): (\d+) pictures")
 
 
 class HarvestJob:
-    def __init__(self, library_root, busy=lambda: "", lean=lambda: False, after=lambda: None, popen=subprocess.Popen):
-        self.library_root, self.busy, self.lean, self.after, self.popen = Path(library_root), busy, lean, after, popen
+    def __init__(self, library_root, busy=lambda: "", lean=lambda: False, after=lambda: None, popen=subprocess.Popen, look=lambda: {}):
+        self.library_root, self.busy, self.lean, self.after, self.popen, self.look = Path(library_root), busy, lean, after, popen, look
         self.lock, self.p = threading.Lock(), None
         self._s = dict(active=False, scene="", words="", made=[], failed=False)
 
@@ -31,19 +32,23 @@ class HarvestJob:
             return
         if c["op"] != "harvest":
             raise ValueError("here only harvest and cancel; the rest is `entheoloom bake` in a terminal")
-        from .harvest import SCENES
+        from .harvest import LOOK, SCENES, of_look
         if self.lean():
             raise ValueError("harvesting needs a stronger graphics card than this Lean Mode computer has: do it on another one and copy the clips")
         why = self.busy()
         if why and not c.get("anyway"):
             raise ValueError(f"not now: {why}. Harvesting shares the graphics card and could make the show stutter")
+        look = self.look() if c["scene"] == LOOK else None
+        title = (SCENES[c["scene"]] if look is None else of_look(look))["title"]
         with self.lock:
             if self._s["active"]:
                 raise ValueError("a harvest is running already")
-            self._s = dict(active=True, scene=c["scene"], words=f"Harvesting: {SCENES[c['scene']]['title']}", made=[], failed=False)
+            self._s = dict(active=True, scene=c["scene"], words=f"Harvesting: {title}", made=[], failed=False)
         a = [sys.executable, "-u", "-m", "stage.bake", "scene", c["scene"], "--library", str(self.library_root), "--size", c["size"], "--bpm", str(c["bpm"])]
         if c.get("beats"):
             a += ["--beats", str(c["beats"])]
+        if look is not None:
+            a += ["--look", json.dumps(look)]
         threading.Thread(target=self._run, args=(a,), name="stage-harvest", daemon=True).start()
 
     def _run(self, a):
@@ -75,9 +80,9 @@ class HarvestJob:
 
 def clean(c):
     """The fields of {"cmd": "bake", "op": "harvest"}."""
-    from .harvest import SCENES
-    if c.get("scene") not in SCENES:
-        raise ValueError(f"no such scene; known: {', '.join(SCENES)}")
+    from .harvest import LOOK, SCENES
+    if c.get("scene") not in SCENES and c.get("scene") != LOOK:
+        raise ValueError(f"no such scene; known: {LOOK} (the Room look as it is set now), {', '.join(SCENES)}")
     size, bpm, beats = c.get("size", "small"), c.get("bpm", 120), c.get("beats")
     if size not in ("small", "hd", "full"):
         raise ValueError("size must be small, hd or full")

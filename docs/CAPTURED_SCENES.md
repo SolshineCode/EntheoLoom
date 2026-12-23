@@ -19,6 +19,9 @@ without projection mapping, in normal Stage and in Lean Mode. Nothing measured i
   and starts it. A set changes how its layers mix, for every clip on those layers.
 - **Harvest a scene** in the same place draws one into your library, at a tempo and size you choose. It takes minutes and shares the graphics card with the
   show. It is refused while a show performs, and in Lean Mode.
+- **Your own Room look**: set BLOCKS or NEON as you like them in the Mapping view, then press **Harvest this look as a loop**. The loop shows your look in a neutral
+  room of ours; your mapping is not in it. The other looks flow round the outlines of mapped things, so they cannot be harvested without them. If your look holds a 3D
+  model of somebody else, its licence is written down as unknown: look it up before you share the loop.
 - **In a terminal:** `entheoloom bake scene` lists them; `entheoloom bake scene blocks-corner --size small --bpm 140`.
 - **AI agents** have the tool `stage_loops` (list, load, harvest); the assistant has the commands `loopset` and `bake`.
 
