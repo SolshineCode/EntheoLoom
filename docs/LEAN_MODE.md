@@ -116,7 +116,7 @@ What this single command does:
 | `--host 0.0.0.0` | `127.0.0.1` | Bind the panel to LAN interfaces so a phone can connect. |
 | `--no-browser` | off | Do not launch a local browser window. |
 | `--headless` | off | Projector-only shorthand: `--host 0.0.0.0` (unless `--host` given), `--no-browser`, `--no-midi`, fullscreen on projector. |
-| `--qr-overlay` | off | Display the phone pairing QR overlay on the projector at startup (`Q` or phone hides it). |
+| `--qr-overlay` | off | Display the phone pairing QR overlay on the projector at startup (`Q` or phone hides it). Hidden while BLACKOUT is on. |
 | `--no-qr` | off | Do not print the QR code in the terminal. |
 
 ### Baking, decimation, and Lean Pack

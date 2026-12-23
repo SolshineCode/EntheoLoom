@@ -46,6 +46,7 @@ p { margin: 0; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sub { font-size: 11px; color: var(--dim); letter-spacing: .06em; margin-top: 6px; }
 .hint { font-size: 11px; }
+.dark-note { margin: 4px 0; color: #ffb4a8; font-size: 12px; }
 .row-inline { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ph { margin: 0 0 8px; padding: 6px 8px; font-size: 13px; background: var(--raised); border-radius: 4px; border: 1px solid transparent; }
 .ph.layer { background: #5a2a52; color: #ffe6fa; }

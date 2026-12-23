@@ -1950,7 +1950,7 @@ def test_the_anchor_agent_is_off_unless_asked_for_and_test_runs_never_have_an_ag
 
 @pytest.mark.parametrize("overlay", [False, True])
 @pytest.mark.parametrize("help_on", [False, True])
-def test_a_blackout_takes_the_fly_sign_and_leaves_the_operators_help_and_qr_code_alone(fakes, monkeypatch, overlay, help_on):
+def test_nothing_the_loop_draws_over_the_picture_is_lit_in_a_blackout_and_it_all_comes_back(fakes, monkeypatch, overlay, help_on):
     frames = []
 
     class E(ScriptedEngine):
@@ -1979,7 +1979,7 @@ def test_a_blackout_takes_the_fly_sign_and_leaves_the_operators_help_and_qr_code
     monkeypatch.setattr(app.StageServer, "phone_url", "http://here/", raising=False)
     assert run_loop(fakes, monkeypatch, E, B(fakes, closes_after=6)) == 0
     qr = ["qr"] if overlay else []
-    lit, dark = (["help"] + qr, ["help"] + qr) if help_on else (["sign"] + qr, qr)
+    lit, dark = (["help"] if help_on else ["sign"]) + qr, []
     assert frames[:6] == [lit, lit, dark, dark, lit, lit]
 
 
@@ -2003,3 +2003,31 @@ def test_a_picture_held_by_freeze_is_never_shown_in_a_blackout(fakes, monkeypatc
     assert run_loop(fakes, monkeypatch, E, B(fakes, closes_after=8)) == 0
     dark = log[log.index("released"):]
     assert "asked" in log[:log.index("released")] and "asked" not in dark and dark.count("live") >= 3
+
+
+def test_in_a_blackout_the_last_thing_before_the_swap_is_black_and_the_terminal_says_where_the_qr_code_went(fakes, monkeypatch, capsys):
+    order = []
+
+    class E(ScriptedEngine):
+        def safety_state(self):
+            return dict(blackout=self.n in (1, 2, 5), blackout_restore=None, frozen=False)
+
+    class B(FakeBackend):
+        def open_window(self, args):
+            w = super().open_window(args)
+            swap = w.swap
+            w.swap = lambda: (order.append("swap"), swap())[1]
+            return w
+
+        def make_pipeline(self, window, args, resolve_path):
+            p = super().make_pipeline(window, args, resolve_path)
+            p.black_out = lambda: order.append("black")
+            p.draw_qr = lambda fw, fh, key, make: order.append("qr")
+            return p
+    monkeypatch.setattr(app.StageServer, "display_host", "here", raising=False)
+    monkeypatch.setattr(app.StageServer, "phone_url", "http://here/", raising=False)
+    fakes.args_audio.qr_overlay = True
+    assert run_loop(fakes, monkeypatch, E, B(fakes, closes_after=7)) == 0       # it starts in the dark
+    assert order[:12] == ["black", "swap", "black", "swap", "qr", "swap", "qr", "swap", "black", "swap", "qr", "swap"]
+    out = capsys.readouterr()
+    assert (out.out + out.err).count("pairing QR code is hidden while BLACKOUT is on") == 2, "once for each blackout, not every frame"

@@ -619,7 +619,8 @@ On **OUTPUT**, a red bar appears when:
 
 - **"MASTER is at 0: the audience sees nothing."** Press **Raise master** on the bar. The Master fader also gets a red
   outline while it is down.
-- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**.
+- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**. BLACKOUT is truly black: the test grid, outlines, test pictures, the
+  key help and the pairing QR code are hidden too, and appear again when it ends.
 - A clip plays on a layer that does not show, for example "Tunnel Gates plays on Layer 2, which is at 0% opacity: it
   does not show."
 
@@ -687,7 +688,7 @@ top: **Draw earlier** and **Draw later** change the order.
 | Setting | What it does |
 |---|---|
 | Name | The name on the list and on the outlines. |
-| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. |
+| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. Edge glow and Colour follow the Master fader, like the picture. |
 | Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
 | Shape | **Four corners** or **Polygon**. |
 | Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
