@@ -7,13 +7,19 @@ import { h, btn } from './ui.js';
 import { S, on, emit } from './state.js';
 import { TL_RULES, TL_TIPS } from './timeline_tips.js';
 import { getJson } from './api.js';
+import { currentTab, setTab } from './tabs.js';
 
 // ---------------------------------------------------------------- the tooltip table
 // [selector, text, hotkey (text, or a function of the element), label]. `label` (optional) must equal the element's label.
 const RULES = [
   ['#monitors', 'Monitors: OUTPUT is what the audience sees, PREVIEW is what is cued. GO sends the cue to the output.'],
   ['#grid', 'Clip grid: each row is a layer, each column is a scene. Tap a clip to cue it (tap it again to un-cue it), Alt-tap a clip to cue only that clip (every other layer stops on GO), tap a number to cue a whole column, then press GO.'],
-  ['#midbar', 'Deck, tempo and sound bar: decks, tempo, when launches happen, sound meters, crossfader, master and show files.'],
+  ['#midbar', 'Deck and launch bar: decks, the beat, when launches happen, ADJUST, the A / B crossfader and the sound meters.'],
+  ['#ailane', 'The AI lane: the three autopilot modes, what the AI is doing now, what comes next, and who made the last change.'],
+  ['#page-ai', 'AI: the Assistant, the ways to share the show with an AI, and who changed what.'],
+  ['#page-sound', 'Sound & MIDI: what Stage hears, the eight dials and the controllers.'],
+  ['#page-setup', 'Setup: outputs, lights, OSC, phone, the flash limiter, the senses and the session log.'],
+  ['#topbar', 'The tabs, who is playing, tempo, master, FREEZE and BLACKOUT. The same on every tab.'],
   ['#layerpanel', 'Layer panel: the settings and effects of the selected layer.'],
   ['#clippanel', 'Clip panel: the controls, onset actions and effects of the selected clip.'],
   ['#browser', 'Browser: your loops (Library), effects you can add (Effects) and live sources (Sources).'],
@@ -45,19 +51,19 @@ const RULES = [
   ['.btn.black', 'BLACKOUT: the picture goes dark at once. Press again (RESTORE) to bring it back to the level it had.'],
   ['.showname', 'The name of the show that is open. A star means unsaved changes.'],
   ['.show', 'Show files: Save keeps this show, Load opens a saved one, New starts an empty one.'],
-  ['#midbar .btn', 'TAP: tap along with the music to set the tempo. Four or more taps work best.', 'T', 'TAP'],
-  ['#midbar .btn', 'RESYNC: make this moment beat 1 of the phrase, without changing the tempo.', 'R', 'RESYNC'],
-  ['#midbar .btn', 'Nudge earlier: hold to shift the beat a little earlier.', null, 'Nudge earlier'],
-  ['#midbar .btn', 'Nudge later: hold to shift the beat a little later.', null, 'Nudge later'],
-  ['#midbar .btn', 'Half the tempo.', null, 'Half tempo'],
-  ['#midbar .btn', 'Double the tempo.', null, 'Double tempo'],
-  ['#midbar .btn', 'Undo the last change. You can undo many steps.', 'Ctrl+Z', 'Undo'],
-  ['#midbar .btn', 'Redo what you just undid.', 'Ctrl+Y', 'Redo'],
-  ['#midbar .btn', 'Save the show with a name.', null, 'Save'],
-  ['#midbar .btn', 'Open a saved show. Asks first, because the open show is replaced.', null, 'Load'],
-  ['#midbar .btn', 'Start a new, empty show. Asks first.', null, 'New'],
-  ['#midbar .btn', 'Quick start: six short steps to your first show, and the keyboard shortcuts.', '?', 'Quick start'],
-  ['#midbar .btn.tab, .decks .tab', 'Show this deck. Double-tap or hold to rename it.'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'TAP: tap along with the music to set the tempo. Four or more taps work best.', 'T', 'TAP'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'RESYNC: make this moment beat 1 of the phrase, without changing the tempo.', 'R', 'RESYNC'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Nudge earlier: hold to shift the beat a little earlier.', null, 'Nudge earlier'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Nudge later: hold to shift the beat a little later.', null, 'Nudge later'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Half the tempo.', null, 'Half tempo'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Double the tempo.', null, 'Double tempo'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Undo the last change. You can undo many steps.', 'Ctrl+Z', 'Undo'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Redo what you just undid.', 'Ctrl+Y', 'Redo'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Save the show with a name.', null, 'Save'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Open a saved show. Asks first, because the open show is replaced.', null, 'Load'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Start a new, empty show. Asks first.', null, 'New'],
+  ['.midbar .btn, .vital .btn, .filebar .btn', 'Quick start: six short steps to your first show, and the keyboard shortcuts.', '?', 'Quick start'],
+  ['.decks .tab', 'Show this deck. Double-tap or hold to rename it.'],
   ['.decks .inedit', 'Type the new deck name, then press Enter. Escape cancels.'],
   ['.strip .inedit', 'Type the new layer name, then press Enter. Escape cancels.'],
   ['.fx-head .toggle', 'Switch this effect on or off. Its settings stay.'],
@@ -246,23 +252,23 @@ function showHint(el) {
 const SEEN = 'stage.quickstart.seen';
 const STEPS = [
   { title: 'Put a clip on the grid', tab: 'lib', target: ['#browser'],
-    text: 'Find a loop in the Library (bottom right) and drag it onto a cell of the grid, or tap the loop and then tap a cell. No loops yet? Press Add video or image.' },
+    text: 'Find a loop in the Library (bottom right on Stage, or the Library tab) and drag it onto a cell of the grid, or tap the loop and then tap a cell. No loops yet? Press Add video or image.' },
   { title: 'Cue it, then press GO', target: ['.gorow'],
     text: 'Tap a clip, or a column number, to cue it. It appears in PREVIEW and nothing changes for the audience. Press GO (or Space) and it goes live on the beat.' },
-  { title: 'Tap the tempo', target: ['#midbar .tempo', '#midbar .tapgrp'],
+  { title: 'Tap the tempo', target: ['.vital .tempo', '[data-ui="midbar.tap"]'],
     text: 'Tap TAP (or the T key) along with the music so Stage knows the beat. RESYNC makes this moment beat 1. Launches wait for the next beat, bar or phrase.' },
   { title: 'Add an effect', tab: 'fx', target: ['#browser'],
     text: 'In the Effects tab, tap + Layer or + Clip next to an effect, or drag it onto the Layer or Clip panel. Use + FX layer in the grid for an effect that changes everything below it.' },
   { title: 'Make a control follow the sound', target: ['#clippanel'],
     text: 'Every slider has a Sound button. Press it and add a source, such as a Sound band or a Hit on the kick. The slider then moves with the music.' },
-  { title: 'Save the show', target: ['#midbar .show'],
+  { title: 'Save the show', target: ['.filebar .show'],
     text: 'Press Save and type a name. Stage also keeps its own backup while you work. Load opens a saved show and New starts an empty one, and both ask first.' },
 ];
 const KEYS = [
   ['Space', 'GO: launch what is cued on the beat chosen in Launch on'], ['Esc', 'cancel the cue, or close a menu'], ['T', 'tap the tempo'], ['R', 'resync: this moment is beat 1'],
   ['Tab', 'flip ADJUST between LIVE and NEXT'], ['1 to 9', 'cue column 1 to 9'], ['Ctrl+Z / Ctrl+Y', 'undo / redo'], ['Ctrl+C / Ctrl+V', 'copy / paste the selected cell'],
   ['Ctrl+X', 'cut the selected cell'], ['Ctrl+S', 'save the show'], ['Shift+B', 'BLACKOUT / RESTORE'], ['Shift+Space', 'GO NOW: launch at once, whatever Launch on says'], ['Delete', 'clear the selected cell or cells'], ['Shift + tap', 'pick several cells'],
-  ['G / M', 'switch the grid area between the grid, the timeline (G) and projection mapping (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'],
+  ['Alt+1 to Alt+7', 'the tabs along the top'], ['G / M', 'to the timeline and back (G), to projection mapping and back (M)'], ['Drag a cell', 'move it (Ctrl copies, Alt swaps)'], ['Enter', 'cue the focused cell'], ['F2', 'rename the focused layer'], ['N / X', 'co-pilot: next idea / skip it (while an idea is shown)'],
   ['V', 'FLY: fly the playing 3D model by hand, on / off'], ['W A S D, Q E', 'while FLY is on: forward, left, back, right, down, up'], ['Arrows or J L K I', 'while FLY is on: look or turn'],
   ['Shift / Z', 'while FLY is on: hold for fast / slow'], ['Space, R, C', 'while FLY is on: stop, put back, switch between camera and model'], ['?', 'this quick start'],
 ];
@@ -330,6 +336,7 @@ function draw() {
         btn('Keyboard shortcuts', () => { keysView = true; draw(); }),
         btn('First steps', () => { closeHelp(); emit('welcome'); }, '', { title: 'Choose the screen, get the starter loops, play a show.' }),
         btn('Close', closeHelp, step === STEPS.length - 1 ? 'primary' : '')));
+    if (currentTab() !== 'stage') setTab('stage');               // the steps point at things on Stage
     if (s.tab) emit('tab', s.tab);
   }
   requestAnimationFrame(() => { place(); });

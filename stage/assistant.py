@@ -213,6 +213,7 @@ COMMANDS = {
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
+    "focus_chart": _e("settings", "the chart to focus a projector's lens by, over the output", "on", "output kind", allow=False, why="it covers what the audience sees: only the operator puts it up"),
     "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
@@ -468,20 +469,20 @@ def effect_meaning(kind):
 # top-level id with no dot is the id of an element in index.html. A dotted id names a part of that region; the panel
 # highlights it through an element with data-ui="<id>" (or, until it has one, the whole region before the dot).
 UI_MAP = {
-    "monitors": dict(label="Monitors", where="top left", what="the Output and Preview pictures, and the GO button with its countdown", find="Monitors"),
-    "monitors.go": dict(label="GO", where="top left, under the monitors", what="launches what is cued, on the Launch on boundary", find="aria-label': 'Go'"),
-    "grid": dict(label="Clip grid", where="top right", what="the clips: one row per layer, one column per scene; tap a cell to edit it, tap a column number to cue the column", find="Clip grid"),
+    "monitors": dict(label="Monitors", where="Stage tab, left", what="the Output and Preview pictures, and the GO button with its countdown", find="Monitors"),
+    "monitors.go": dict(label="GO", where="under the monitors", what="launches what is cued, on the Launch on boundary", find="aria-label': 'Go'"),
+    "grid": dict(label="Clip grid", where="Stage tab, top", what="the clips: one row per layer, one column per scene; tap a cell to edit it, tap a column number to cue the column", find="Clip grid"),
     "grid.column_head": dict(label="Column number", where="top of each grid column", what="cues that whole column in the preview", find="Cue column"),
     "grid.add_layer": dict(label="+ Layer", where="grid, top left corner", what="adds a layer", find="Add a layer"),
     "grid.add_column": dict(label="+", where="grid, end of the column numbers", what="adds a column", find="Add a column"),
     "grid.stop_layer": dict(label="X", where="grid, left of each row", what="stops that layer", find="Stop layer"),
-    "midbar": dict(label="Middle bar", where="between the grid and the panels", what="decks, tempo, launch settings, sound meters, crossfader, master, blackout, undo, show save/load", find="Deck, tempo and crossfader"),
-    "midbar.showpilot": dict(label="FULL SHOW", where="middle bar, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
-    "midbar.copilot": dict(label="CO-PILOT", where="middle bar, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
-    "monitors.copilot": dict(label="Co-pilot suggests", where="bottom of the PREVIEW monitor", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),
+    "midbar": dict(label="Middle bar", where="Stage tab, under the grid", what="decks, beat, launch settings, crossfader, sound meters", find="Deck, launch and crossfader"),
+    "midbar.showpilot": dict(label="FULL SHOW", where="AI lane under the grid, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
+    "midbar.copilot": dict(label="CO-PILOT", where="AI lane under the grid, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
+    "monitors.copilot": dict(label="Co-pilot suggests", where="AI lane under the grid", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),
     "midbar.decks": dict(label="Deck tabs", where="middle bar, left", what="pages of the grid; Edit renames, + adds a deck", find="Add a deck"),
-    "midbar.tempo": dict(label="BPM", where="middle bar", what="the tempo; tap it to type a value", find="Tempo, tap to type a value"),
-    "midbar.tap": dict(label="TAP", where="middle bar, next to BPM", what="tap along with the music to set the tempo", find="'TAP'"),
+    "midbar.tempo": dict(label="BPM", where="top bar, on every tab", what="the tempo; tap it to type a value", find="Tempo, tap to type a value"),
+    "midbar.tap": dict(label="TAP", where="top bar, next to BPM", what="tap along with the music to set the tempo", find="'TAP'"),
     "midbar.resync": dict(label="RESYNC", where="middle bar", what="makes this moment beat 1 of the phrase", find="RESYNC"),
     "midbar.nudge": dict(label="- and +", where="middle bar", what="hold to nudge the beat earlier or later", find="Nudge earlier"),
     "midbar.half_double": dict(label="half and 2x", where="middle bar", what="halve or double the tempo", find="Half tempo"),
@@ -489,11 +490,11 @@ UI_MAP = {
     "midbar.transition": dict(label="Transition", where="middle bar", what="the transition used by the next launch (or each layer's own)", find="clabel', text: 'Transition'"),
     "midbar.meters": dict(label="Sound meters", where="middle bar", what="level, low, mid, high and the kick/snare/hat dots", find="Sound meters"),
     "midbar.crossfader": dict(label="A / B", where="middle bar, faders", what="the crossfader between layers on side a and side b", find="comp/crossfade"),
-    "midbar.master": dict(label="Master", where="middle bar, faders", what="overall brightness of the output", find="comp/master"),
-    "midbar.blackout": dict(label="BLACKOUT", where="middle bar", what="cuts the output to black at once", find="BLACKOUT"),
-    "midbar.undo": dict(label="Undo / Redo", where="middle bar", what="steps back and forward through edits", find="'Undo'"),
-    "midbar.show": dict(label="Save / Load / New", where="middle bar, right", what="show files", find="btn('Save'"),
-    "layerpanel": dict(label="Layer panel", where="bottom left", what="the selected layer: name, blend, crossfader side, opacity, transition, selection, effects", find="Layer panel"),
+    "midbar.master": dict(label="Master", where="top bar, on every tab", what="overall brightness of the output", find="comp/master"),
+    "midbar.blackout": dict(label="BLACKOUT", where="top bar, right end, on every tab", what="cuts the output to black at once", find="BLACKOUT"),
+    "midbar.undo": dict(label="Undo / Redo", where="bottom line", what="steps back and forward through edits", find="'Undo'"),
+    "midbar.show": dict(label="Save / Load / New", where="bottom line, right", what="show files", find="btn('Save'"),
+    "layerpanel": dict(label="Layer panel", where="Stage tab, bottom", what="the selected layer: name, blend, crossfader side, opacity, transition, selection, effects", find="Layer panel"),
     "layerpanel.blend": dict(label="Blend", where="Layer panel", what="how the layer mixes with those below it", find="clabel', text: 'Blend'"),
     "layerpanel.opacity": dict(label="Opacity", where="Layer panel", what="how visible the layer is", find="label: 'Opacity'"),
     "layerpanel.transition": dict(label="Transition into this layer", where="Layer panel", what="the layer's own transition: style, length, softness, centre", find="TRANSITION INTO THIS LAYER"),
@@ -504,7 +505,7 @@ UI_MAP = {
     "clippanel.actions": dict(label="On a hit", where="Clip panel", what="jump, restart or reverse the clip on a kick, snare, hat, beat or bar", find="ON A HIT"),
     "clippanel.effects": dict(label="Clip effects", where="Clip panel, bottom", what="effects on this clip only", find="CLIP EFFECTS"),
     "control.sound": dict(label="Sound button", where="beside every control", what="opens the drivers: make the control follow the sound or the beat", find="Sound for"),
-    "browser": dict(label="Browser", where="bottom right", what="tabs: Library (loops), Effects, Sources", find="Browser"),
+    "browser": dict(label="Browser", where="bottom right", what="tabs: Library (loops), Effects, Sources, Looks; also large on the Library tab", find="Browser"),
     "browser.library": dict(label="Library tab", where="Browser", what="search loops, drag one onto a grid cell", find="'Library'"),
     "browser.effects": dict(label="Effects tab", where="Browser", what="add an effect to the selected layer or clip", find="'Effects'"),
     "browser.search": dict(label="Search loops", where="Library tab", what="find loops by name or tag", find="Search loops"),
@@ -1282,7 +1283,7 @@ def build_manual():
         add(f"- {uid} ({e['label']}, {e['where']}): {e['what']}")
     add("")
     add("## EXAMPLES")
-    add('Coach: {"mode":"coach","say":"The tempo is the big number in the middle bar.","steps":["Tap TAP in time with the music","Or tap the BPM number and type one"],"commands":[],"highlight":["midbar.tempo","midbar.tap"]}')
+    add('Coach: {"mode":"coach","say":"The tempo is the big number in the top bar.","steps":["Tap TAP in time with the music","Or tap the BPM number and type one"],"commands":[],"highlight":["midbar.tempo","midbar.tap"]}')
     add('Suggest: {"mode":"suggest","say":"Adds a glow on layer 2 that jumps on the kick.","steps":["Add the glow","Make its amount follow the kick"],"commands":[{"cmd":"fx_add","target":"layer/1","type":"glow"},{"cmd":"driver_add","path":"layer/1/fx/0/amount","spec":{"kind":"trigger","source":"kick","mode":"add","amount":0.5}}],"highlight":["layerpanel.effects"]}')
     return "\n".join(L) + "\n"
 

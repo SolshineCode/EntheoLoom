@@ -1,36 +1,36 @@
-// The Setup sheet: a full-height overlay like the MIDI sheet, opened from the button under GO. Cards: the output flash limiter
+// The Setup page (the Setup tab), built when the tab is opened and taken away when it is left. Cards: the output flash limiter
 // switch (settings.flash_limit) and its optional auto setting (settings.flash_limit_auto), the senses (settings.senses: voice, lyrics, room, raised hands), and the cards other modules add with addSetupCard (outputs and OSC: setup_outputs.js).
-import { h, btn, closePopover } from './ui.js';
+import { h, btn } from './ui.js';
 import { cmd } from './api.js';
 import { S, on } from './state.js';
-import { showRow } from './outfx.js';
+import { setTab, backTab, onTab, focusTab, currentTab } from './tabs.js';
 
-let overlay = null, body = null, openBtn = null;
+let overlay = null, body = null, host = null;
 const cards = [];          // {build(): element, paint(live)} in the order they were added
 export const setupOpen = () => !!overlay;
 
 export function addSetupCard(card) { cards.push(card); }
 
-export function closeSetup() {
+export const openSetup = () => setTab('setup');
+export const closeSetup = () => { if (overlay) { backTab(); focusTab(currentTab()); } };
+
+function unmount() {
   if (!overlay) return;
   overlay.remove();
   overlay = null; body = null;
   for (const c of cards) if (c.closed) c.closed();
-  if (openBtn && openBtn.isConnected) openBtn.focus();
 }
 
-export function openSetup() {
+function mount() {
   if (overlay) return;
-  closePopover();
-  const done = btn('Done', closeSetup, 'primary', { 'aria-label': 'Done', title: 'Close Setup. Every change is already applied and saved.' });
+  const done = btn('Done', closeSetup, 'primary', { 'aria-label': 'Done', title: 'Go back to the page you came from. Every change is already applied and saved.' });
   body = h('div', { class: 'setup-body' }, [...cards].sort((a, b) => (a.order || 9) - (b.order || 9)).map((c) => c.build()));
-  const sheet = h('div', { class: 'setup-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Setup', tabindex: -1 },
+  const sheet = h('div', { class: 'setup-sheet', role: 'region', 'aria-label': 'Setup', tabindex: -1 },
     h('div', { class: 'setup-head' }, h('h2', { text: 'Setup' }), done), body);
   overlay = h('div', { class: 'setup-overlay' }, sheet);
-  overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) closeSetup(); });
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSetup(); } });
-  document.body.appendChild(overlay);
-  sheet.focus();                              // not on a button: a stray Space must not press Done
+  host.appendChild(overlay);
+  sheet.focus({ preventScroll: true });                              // not on a button: a stray Space must not press Done
   paint();
 }
 
@@ -156,9 +156,8 @@ addSetupCard({
   closed() { sense.btns = {}; sense.status = null; sense.lines = null; },
 });
 
-export function initSetup() {
-  openBtn = btn('Setup', () => (overlay ? closeSetup() : openSetup()), 'setup-btn', { 'data-ui': 'setup.open', 'aria-label': 'Setup',
-    title: 'Setup: projectors and output windows, OSC, the flash limiter and the senses (voice, room).' });
-  showRow().appendChild(openBtn);
+export function initSetup(page) {
+  host = page;
+  onTab('setup', (v) => (v ? mount() : unmount()));
   on('live', paint);
 }

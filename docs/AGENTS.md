@@ -197,7 +197,7 @@ comes up as it flies, so a far lane is safe; look (`stage_look`) to see where it
 the json format; refreshed twice a second); a scene's source in `shape-forge/scenes/` says where its details are. With `fly_speed`
 0, `along` alone places the camera: step it by less than 0.5 at a time (it goes the short way round).
 
-The built-in Assistant (browser, **Assistant** tab) knows the same controls: ask for "a slow flight over the face,
+The built-in Assistant (the **AI** tab of the panel) knows the same controls: ask for "a slow flight over the face,
 then circle the hands". The Full show and the co-pilot launch clips and ride effects; they do **not** fly the camera.
 
 ## When a human flies by hand

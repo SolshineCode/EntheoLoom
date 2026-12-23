@@ -42,6 +42,8 @@ from . import anchors as _anchors
 from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
+from . import changes as _changes
+from . import focuschart as _focus
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
@@ -69,7 +71,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -265,6 +267,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        self.focus = self.mapping.focus = _focus.FocusChart()      # the chart to turn a projector's lens by: never saved, off at every start
         from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
         self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
@@ -277,6 +280,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
+        self.changes = _changes.Changes()          # the last few changes and who made them, for the panel (stage.changes)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
         self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
@@ -341,10 +345,9 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
-                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
-                # with or without a log
-                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
-                    self._who[cid] = (source, who)
+                # who sent it: for the live packet's `changes`, the session log, and for `anchors`, whose rules depend on
+                # the sender (stage.anchor_desk), with or without a log
+                self._who[cid] = (source, who)
                 if self.obs is not None:
                     if sent is not cmd:
                         self._sent[cid] = sent
@@ -961,9 +964,6 @@ class Engine(TimelineMixin, LooksMixin):
                         direction=dict(sp._direction) if (sp.ai and sp._direction) else None)
         if self.copilot.on or self._obs_cp is not None:
             self._obs_copilot(ob, None)
-        log = getattr(self.transport, "auto_log", None)
-        while log:
-            ob.emit("autopilot", _AUTOPILOT, **log.popleft())
         fn = self.recorder_timing
         if fn is not None or self._obs_rec is not None:
             try:
@@ -979,6 +979,15 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_rec_t0 = ob.now() - ago
                     ob.rec_started(name, ago=ago, fps=tm.get("fps"), source=tm.get("source"))
                 self._obs_rec = name
+
+    def _auto_log_frame(self, ob):
+        """The clip autopilot's launches: for the panel's `changes`, and for the session log when there is one."""
+        log = getattr(self.transport, "auto_log", None)
+        while log:
+            e = log.popleft()
+            self.changes.note("autopilot", None, dict(cmd="launch_cell", deck=e["deck"], layer=e["layer"], column=e["to"], unit="now"), True, self._now())
+            if ob is not None:
+                ob.emit("autopilot", _AUTOPILOT, **e)
 
     def _obs_copilot(self, ob, who):
         """What became of the co-pilot's idea: offered, taken, skipped, let go (it expired or was replaced), edited (the
@@ -1057,6 +1066,8 @@ class Engine(TimelineMixin, LooksMixin):
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
+            if who is not None and not isinstance(cmd, _Loaded):
+                self._guard("changes", self.changes.note, who[0], who[1], sent if isinstance(sent, dict) else cmd, failed is None, t)
             if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
                 pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
             elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
@@ -1127,6 +1138,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("copilot", self._copilot_frame, st, sig)
             if ob is not None:
                 self._guard("obs", self._obs_frame, ob, st)
+            self._guard("autopilot", self._auto_log_frame, ob)
         try:                                             # the last word on the plan, after the Full show and the co-pilot:
             dark = self.safety_state()["blackout"]
             self.mapping.dark = dark                     # ...and the object calibration's crosshairs go dark with it
@@ -1510,6 +1522,10 @@ class Engine(TimelineMixin, LooksMixin):
 
     _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_place = _cmd_output_add
 
+    def _cmd_focus_chart(self, cid, c, ts):
+        """{on, output?, kind?}: the focus chart on one output or on all of them (stage.focuschart). Not an edit of the show."""
+        self.focus.command(c, len(self.outputs.config()))
+
     def _cmd_spout_out(self, cid, c, ts):
         """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
         self.spout_out.command(c)
@@ -1826,7 +1842,7 @@ class Engine(TimelineMixin, LooksMixin):
 
     # ---- Full show (stage.showpilot)
     def _cmd_showpilot(self, cid, c, ts):
-        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?}: the Full show. Off at every start and after
+        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?, pause?}: the Full show. Off at every start and after
         a show load; never saved. Switching it off puts back the values it was varying that are still its own. While it is
         paused only `resume: true` (or a bare `on: true`) hands back: a setting change does not."""
         was = self.showpilot.on
@@ -2449,6 +2465,7 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception as ex:
                 failed = f"{c.get('cmd')}: {ex}"
                 self._err(0, "copilot", failed, logged=self.obs is not None)
+            self._guard("changes", self.changes.note, "copilot", None, c, failed is None, self._now())
             if self.obs is not None:
                 self._obs_cmd(self.obs, 0, c, ("copilot", None), failed, None, None)
         if self.copilot.proposal is not None:
@@ -2870,6 +2887,7 @@ class Engine(TimelineMixin, LooksMixin):
             failed = ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"
             self._err(0, name if isinstance(name, str) else "?", failed, logged=self.obs is not None)
         self._cur_who = None
+        self._guard("changes", self.changes.note, "midi", None, cmd, failed is None, self._now())
         ob = self.obs
         if ob is not None:
             self._obs_cmd(ob, 0, cmd, _MIDI, failed, None, None)
@@ -3248,7 +3266,7 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
-            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))), changes=self.changes.packet(self._now()),
             obs=self.obs.brief() if self.obs is not None else None,
             output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
@@ -3258,7 +3276,7 @@ class Engine(TimelineMixin, LooksMixin):
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
-            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
@@ -3284,6 +3302,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, 
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a projector by (stage.focuschart)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
