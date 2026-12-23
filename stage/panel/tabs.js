@@ -57,6 +57,7 @@ export function setTab(name, how = 'push') {
     const url = window.location.pathname + window.location.search + '#' + name;
     try { window.history[how === 'push' ? 'pushState' : 'replaceState'](null, '', url); } catch { /* a frame that may not */ }
   }
+  document.body.scrollTop = document.documentElement.scrollTop = 0;       // a narrow window scrolls the page: a tab starts at its top
   run(name, true);
   emit('maintab', name);
 }

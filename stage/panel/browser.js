@@ -31,7 +31,7 @@ export function initBrowser(root) {
   panes.fx = effectsPane();
   panes.src = sourcesPane();
   panes.looks = looksPane();                 // saved looks (looks.js)
-  root.append(bar, panes.lib, panes.fx, panes.src, panes.ast, panes.looks);
+  root.append(bar, panes.lib, panes.fx, panes.src, panes.looks);
   show('lib');
   loadTags();
   search();

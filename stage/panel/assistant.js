@@ -1,4 +1,4 @@
-// The Assistant tab of the browser: an off state with the privacy notice, then (when on) mode, target, a text box, the answers
+// The Assistant, on the AI tab: an off state with the privacy notice, then (when on) mode, target, a text box, the answers
 // with their steps and commands, Apply buttons, and a STOP button while an autopilot runs. Everything the AI says is shown
 // with textContent only. GET /api/assistant is polled once a second, only while the tab is open or a request is thinking.
 import { h, btn, makeSelect } from './ui.js';

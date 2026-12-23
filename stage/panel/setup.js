@@ -30,7 +30,7 @@ function mount() {
   overlay = h('div', { class: 'setup-overlay' }, sheet);
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSetup(); } });
   host.appendChild(overlay);
-  sheet.focus();                              // not on a button: a stray Space must not press Done
+  sheet.focus({ preventScroll: true });                              // not on a button: a stray Space must not press Done
   paint();
 }
 

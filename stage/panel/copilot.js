@@ -1,6 +1,6 @@
-// CO-PILOT: AI proposals in PREVIEW (DESIGN.md "Co-pilot (proposals in PREVIEW)"). A button in the middle bar next to
+// CO-PILOT: AI proposals in PREVIEW (DESIGN.md "Co-pilot (proposals in PREVIEW)"). A button in the AI lane next to
 // AUTO PILOT / FULL SHOW opens a popover (On / Off, how often, who proposes, when an idea expires, a status line). While it
-// is on, the co-pilot cues an idea into PREVIEW once per phrase; the PREVIEW monitor shows a labelled bar
+// is on, the co-pilot cues an idea into PREVIEW once per phrase; the AI lane shows a labelled bar
 // "Co-pilot suggests: ..." with Take (GO), Skip and Next idea. GO is the normal GO; keep playing and the idea expires.
 // Keys: N next idea, X skip (only while an idea is shown). label and why are plain text: textContent only.
 import { h, btn, makeSelect, popover } from './ui.js';
@@ -139,8 +139,7 @@ export function copilotButton() {
   return cpBtn;
 }
 
-// ---------------------------------------------------------------- the PREVIEW monitor's bar
-// Sits at the bottom of the PREVIEW picture (the darkness warning sits at the top: both can show).
+// ---------------------------------------------------------------- the idea, in the AI lane (ai_view.js)
 export function copilotBar() {
   barText = h('span', { class: 'cpb-text' });
   barWhy = h('span', { class: 'cpb-why' });

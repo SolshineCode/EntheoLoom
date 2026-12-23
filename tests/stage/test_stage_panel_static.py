@@ -2136,7 +2136,7 @@ def open_assistant(browser, fresh, **mock_attrs):
     for k, v in mock_attrs.items():
         setattr(d["mock"].assistant, k, v)
     page, bad = open_panel(browser, d["url"])
-    page.locator("#browser .tabs3").get_by_role("tab", name="Assistant").click()
+    page.locator("#tabs").get_by_role("tab", name="AI").click()
     page.wait_for_selector(".ast")
     return d, page, bad
 
@@ -2268,7 +2268,7 @@ def test_assistant_polls_only_while_open_or_thinking(browser, fresh):
     assert mock.hits["/api/assistant"] == n1, "no polling while another tab is open and nothing is thinking"
     # a request that is thinking keeps polling even when the tab is closed
     mock.assistant.think_s = 2.5
-    page.locator("#browser .tabs3").get_by_role("tab", name="Assistant").click()
+    page.locator("#tabs").get_by_role("tab", name="AI").click()
     page.locator("select.ast-mode").select_option("suggest")
     page.locator(".ast-text").fill("another")
     page.locator(".ast-text").press("Enter")
@@ -3393,7 +3393,7 @@ def test_browser_a_look_dragged_onto_a_cell_or_a_layer_strip_is_applied_there(br
 
 
 def midi_open(page):
-    page.locator("#midbar .midi-btn").click()
+    page.locator(".filebar .midi-btn").click()
     page.wait_for_selector(".midi-sheet")
 
 
@@ -3402,7 +3402,7 @@ def test_browser_midi_sheet_ports_setup_by_touching_learn_edit_and_unbind(browse
     mock = d["mock"]
     mock.midi_backend.add_port(APC)
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_selector("#midbar .midi-btn.connected", timeout=8000)           # the dot: a controller is connected
+    page.wait_for_selector(".filebar .midi-btn.connected", timeout=8000)           # the dot: a controller is connected
     n0 = len(mock.log)
     midi_open(page)
     port = page.locator(".midi-port").first
@@ -3542,11 +3542,11 @@ def test_browser_midi_button_shows_the_last_message_and_the_adjust_warning(brows
     mock = d["mock"]
     mock.midi_backend.add_port(APC)
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_selector("#midbar .midi-btn.connected", timeout=8000)
+    page.wait_for_selector(".filebar .midi-btn.connected", timeout=8000)
     mock.midi_backend.emit(APC, "cc", 0, 77, 99)
-    page.wait_for_selector("#midbar .midi-last:not([hidden])", timeout=5000)
-    assert "77" in page.locator("#midbar .midi-last").inner_text()
-    page.wait_for_selector("#midbar .midi-last", state="hidden", timeout=6000)          # only briefly
+    page.wait_for_selector(".filebar .midi-last:not([hidden])", timeout=5000)
+    assert "77" in page.locator(".filebar .midi-last").inner_text()
+    page.wait_for_selector(".filebar .midi-last", state="hidden", timeout=6000)          # only briefly
     # the controller's LIVE / NEXT and the panel's are separate: say so when they differ
     assert page.locator("#adjust .midi-adj-warn").count() == 0 or not page.locator("#adjust .midi-adj-warn").is_visible()
     mock.midi.adjust = "next"
@@ -3567,14 +3567,14 @@ def test_browser_looks_tab_and_midi_button_keep_the_one_screen_layout(browser, f
     page, bad = open_panel(browser, d["url"])
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.wait_for_timeout(300)
-    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 5
+    assert page.locator("#browser .tabs3").get_by_role("tab").count() == 4
     for tab in ("Looks", "Library"):
         page.locator("#browser .tabs3").get_by_role("tab", name=tab).click()
         page.wait_for_timeout(150)
         r = page.evaluate("""() => {
             const box = (s) => { const e = document.querySelector(s).getBoundingClientRect(); return [e.left, e.top, e.right, e.bottom]; };
             return {scrollH: document.documentElement.scrollHeight, scrollW: document.documentElement.scrollWidth, h: window.innerHeight, w: window.innerWidth,
-                    mid: box('#midbar'), midi: box('#midbar .midi-btn'),
+                    mid: box('#midbar'), midi: box('.filebar .midi-btn'),
                     boxes: Object.fromEntries(['#monitors', '#grid', '#midbar', '#layerpanel', '#clippanel', '#browser', '#hint'].map((s) => [s, box(s)]))};
         }""")
         assert r["scrollH"] <= r["h"] + 1 and r["scrollW"] <= r["w"] + 1, r
@@ -4144,7 +4144,7 @@ def test_browser_midi_learn_from_the_buttons_right_click_and_the_sound_sheet(bro
     mock = d["mock"]
     mock.midi_backend.add_port(APC)
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_selector("#midbar .midi-btn.connected", timeout=8000)
+    page.wait_for_selector(".filebar .midi-btn.connected", timeout=8000)
     n0 = len(mock.log)
     # GO is learnable by right-click, and the right-click does not launch anything
     page.locator("button.go").click(button="right")
@@ -4322,13 +4322,13 @@ def test_browser_mapping_is_the_third_view_of_the_switch_and_fits_one_screen(bro
     page, bad = open_panel(browser, d["url"])
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.wait_for_timeout(300)
-    assert page.locator(".viewsw [data-view]").all_inner_texts() == ["GRID", "TIMELINE", "MAPPING"]
+    assert page.locator(".viewsw [data-view]").all_inner_texts() == ["Stage", "Timeline", "Mapping"]
     tl_check_one_screen(page, "grid")
     assert page.locator("#mappane").is_hidden() and page.locator("#bottom").is_visible()
     assert not [u for u in mock.hits if u in ("/api/mapping",)], "nothing is asked for while the view is not open"
     map_open(page, key=True)                                           # the key M
     assert page.locator("#gridpane").is_hidden() and page.locator("#tlpane").is_hidden()
-    assert page.locator('.viewsw [data-view="mapping"]').get_attribute("aria-pressed") == "true"
+    assert page.locator('.viewsw [data-view="mapping"]').get_attribute("aria-selected") == "true"
     assert "Mapping belongs to this room, not to the show: it is saved separately" in page.locator(".map-banner").inner_text()
     page.wait_for_timeout(300)
     tl_check_one_screen(page, "mapping")
@@ -4986,15 +4986,15 @@ def test_browser_layer_options_autopilot_switch_and_column_launch_step(browser, 
     mock.submit(dict(cmd="layer_set", layer=0, blend="screen"))
     page.wait_for_selector('.p-layer [data-path="layer/0/key_threshold"]', state="hidden", timeout=8000)
     # the global AUTOPILOT switch: off at the start, lit while on
-    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    ap = page.locator('button[data-ui="midbar.autopilot"]')
     assert ap.get_attribute("aria-pressed") == "false"
     n2 = len(mock.log)
     ap.click()
     assert wait_for(lambda: [c for c in sent(mock, "autopilot", n2) if c.get("on") is True])
-    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"].on[aria-pressed="true"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.autopilot"].on[aria-pressed="true"]', timeout=5000)
     ap.click()
     assert wait_for(lambda: [c for c in sent(mock, "autopilot", n2) if c.get("on") is False])
-    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
     # a column's own launch step, from its header menu; LIVE only, so never adjust: next
     n3 = len(mock.log)
     page.locator(".colhead").nth(1).click(button="right")
@@ -5424,8 +5424,8 @@ def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"], size=size)
-    tap = page.locator('#midbar [data-ui="midbar.tap"]')
-    pause = page.locator('#midbar button[data-ui="midbar.pause"]')
+    tap = page.locator('[data-ui="midbar.tap"]')
+    pause = page.locator('button[data-ui="midbar.pause"]')
     tb, pb = tap.bounding_box(), pause.bounding_box()
     assert abs(tb["y"] - pb["y"]) < 4 and 0 < pb["x"] - (tb["x"] + tb["width"]) < 12, (tb, pb)       # right after TAP
     assert pb["width"] >= 34 and pb["height"] >= 34
@@ -5433,15 +5433,15 @@ def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
     n0 = len(mock.log)
     pause.click()
     assert wait_for(lambda: sent(mock, "tempo_pause", n0))
-    page.wait_for_selector('#midbar button[data-ui="midbar.pause"].on[aria-label="Resume the beat"]', timeout=5000)
-    page.wait_for_selector("#midbar .tempo.paused", timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.pause"].on[aria-label="Resume the beat"]', timeout=5000)
+    page.wait_for_selector(".vital .tempo.paused", timeout=5000)
     b0 = mock.beat
     page.wait_for_timeout(400)
     assert mock.beat == b0, "the mock's beat holds while paused"
     pause.click()
     assert wait_for(lambda: sent(mock, "tempo_resume", n0))
-    page.wait_for_selector('#midbar button[data-ui="midbar.pause"]:not(.on)[aria-label="Pause the beat"]', timeout=5000)
-    page.wait_for_selector("#midbar .tempo:not(.paused)", timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.pause"]:not(.on)[aria-label="Pause the beat"]', timeout=5000)
+    page.wait_for_selector(".vital .tempo:not(.paused)", timeout=5000)
     r = page.evaluate("""() => { const m = document.querySelector('#midbar'); return { h: m.getBoundingClientRect().height, over: m.scrollWidth - m.clientWidth }; }""")
     assert r["h"] <= 112 and r["over"] <= 1, r
     assert not bad, bad
@@ -5453,7 +5453,7 @@ def test_browser_setup_sheet_flash_limiter_is_not_forced_by_a_pilot_unless_the_a
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
     page.locator('button[data-ui="setup.open"]').click()
-    sheet = page.locator(".setup-sheet[role=dialog]")
+    sheet = page.locator(".setup-sheet[role=region]")
     sheet.wait_for()
     note = sheet.locator(".flash-forced")
     auto = sheet.locator('button[aria-label="Flash limiter for automatic performers"]')
@@ -5485,7 +5485,7 @@ def test_browser_setup_sheet_flash_limiter_switch(browser, fresh):
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
     page.locator('button[data-ui="setup.open"]').click()
-    sheet = page.locator(".setup-sheet[role=dialog]")
+    sheet = page.locator(".setup-sheet[role=region]")
     sheet.wait_for()
     sw = sheet.locator('button[aria-label="Flash limiter"]')
     assert sw.get_attribute("aria-pressed") == "false"
@@ -6072,13 +6072,13 @@ def test_browser_two_quick_taps_on_autopilot_turn_it_on_then_off(browser, fresh)
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
-    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    ap = page.locator('button[data-ui="midbar.autopilot"]')
     n0 = len(mock.log)
     ap.click()
     ap.click()                                                     # before the live packet that says "on" can arrive
     assert wait_for(lambda: len(sent(mock, "autopilot", n0)) >= 2)
     assert [c.get("on") for c in sent(mock, "autopilot", n0)][:2] == [True, False]
-    page.wait_for_selector('#midbar button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.autopilot"][aria-pressed="false"]', timeout=5000)
 # ---------------------------------------------------------------- the Full show (DESIGN.md "Full show (show pilot)")
 
 def test_full_show_panel_static():
@@ -6112,8 +6112,8 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"], size=(1280, 720))
-    fs = page.locator('#midbar button[data-ui="midbar.showpilot"]')
-    ap = page.locator('#midbar button[data-ui="midbar.autopilot"]')
+    fs = page.locator('button[data-ui="midbar.showpilot"]')
+    ap = page.locator('button[data-ui="midbar.autopilot"]')
     assert fs.is_visible() and ap.is_visible() and fs.get_attribute("aria-pressed") == "false"
     assert "whole set" in (fs.get_attribute("title") or "")
     fs.click()
@@ -6126,7 +6126,7 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     assert wait_for(lambda: mock.showpilot.on)
     page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Full show: flow')", timeout=8000)
     page.wait_for_function("/next scene in \d+ bars?, energy \d\.\d\d/.test(document.querySelector('.sp-status').textContent)", timeout=8000)
-    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"].on[aria-pressed="true"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.showpilot"].on[aria-pressed="true"]', timeout=5000)
     assert ap.get_attribute("aria-pressed") == "false"              # the per-layer autopilot is a separate switch
     pop.get_by_role("button", name="Peak").click()
     assert wait_for(lambda: mock.showpilot.style == "peak")
@@ -6147,7 +6147,7 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     post(d["port"], "/api/cmd", [dict(cmd="set", path="layer/0/opacity", value=0.7)])
     page.wait_for_function("document.querySelector('.sp-status').textContent.startsWith('Paused: you took the controls')", timeout=8000)
     assert "16 bars" in pop.locator(".sp-status").inner_text()
-    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"].paused', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.showpilot"].paused', timeout=5000)
     assert pop.get_by_role("button", name="Start or stop the full show").inner_text() == "Hand back"
     pop.get_by_role("button", name="Calm").click()                  # a setting change while paused does not hand back
     assert wait_for(lambda: mock.showpilot.style == "calm")
@@ -6165,7 +6165,7 @@ def test_browser_full_show_popover_start_style_pause_and_hand_back(browser, fres
     pop.get_by_role("button", name="Start or stop the full show").click()
     assert wait_for(lambda: [c for c in sent(mock, "showpilot", n1) if c.get("on") is False])
     assert wait_for(lambda: not mock.showpilot.on)
-    page.wait_for_selector('#midbar button[data-ui="midbar.showpilot"][aria-pressed="false"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.showpilot"][aria-pressed="false"]', timeout=5000)
     # every control in the popover has a tooltip
     bare = page.evaluate("""() => [...document.querySelectorAll('.sp-pop button, .sp-pop input, .sp-pop select')]
         .filter((e) => !(e.closest('[title]') && e.closest('[title]').getAttribute('title').trim())).map((e) => e.outerHTML.slice(0, 60))""")
@@ -6353,9 +6353,9 @@ def test_browser_copilot_proposes_in_preview_skip_next_and_take(browser, fresh):
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"], size=(1280, 720))
-    cpb = page.locator('#midbar button[data-ui="midbar.copilot"]')
+    cpb = page.locator('button[data-ui="midbar.copilot"]')
     assert cpb.is_visible() and cpb.get_attribute("aria-pressed") == "false"
-    assert page.locator('#midbar button[data-ui="midbar.showpilot"]').is_visible()
+    assert page.locator('button[data-ui="midbar.showpilot"]').is_visible()
     assert "PREVIEW" in (cpb.get_attribute("title") or "")
     cpb.click()
     pop = page.locator(".cp-pop")
@@ -6365,7 +6365,7 @@ def test_browser_copilot_proposes_in_preview_skip_next_and_take(browser, fresh):
     pop.get_by_label("Idea expires").select_option("16")
     pop.get_by_role("button", name="Switch the co-pilot on or off").click()
     assert wait_for(lambda: mock.copilot.on and mock.copilot.every_bars == 4 and mock.copilot.expire_bars == 16)
-    page.wait_for_selector('#midbar button[data-ui="midbar.copilot"].on[aria-pressed="true"]', timeout=5000)
+    page.wait_for_selector('button[data-ui="midbar.copilot"].on[aria-pressed="true"]', timeout=5000)
     page.keyboard.press("Escape")
     bar = page.locator('[data-ui="monitors.copilot"]')
     bar.wait_for(state="visible", timeout=12000)
@@ -6407,7 +6407,7 @@ def test_browser_show_keys_keep_their_meaning_while_a_menu_is_open(browser, fres
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
-    page.locator('#midbar button[data-ui="midbar.copilot"]').click()
+    page.locator('button[data-ui="midbar.copilot"]').click()
     pop = page.locator(".cp-pop")
     pop.wait_for()
     pop.get_by_label("Propose an idea").select_option("4")
@@ -6436,7 +6436,7 @@ def test_browser_show_keys_keep_their_meaning_while_a_menu_is_open(browser, fres
     assert wait_for(lambda: sent(mock, "blackout", n0))
     # Full show: Start keeps the focus too; Space must not stop it again
     page.keyboard.press("Escape")
-    page.locator('#midbar button[data-ui="midbar.showpilot"]').click()
+    page.locator('button[data-ui="midbar.showpilot"]').click()
     page.locator(".sp-pop").get_by_role("button", name="Start or stop the full show").click()
     assert wait_for(lambda: sent(mock, "showpilot", n0))
     n1 = len(mock.log)
@@ -6499,7 +6499,7 @@ def test_browser_pilot_buttons_are_touch_targets(browser, fresh, size):
     """Review 3: AUTO PILOT, FULL SHOW and CO-PILOT are each at least 40 px tall, do not overlap, and the bar still fits."""
     d = fresh()
     page, bad = open_panel(browser, d["url"], size=size)
-    r = page.evaluate("""() => { const b = (s) => { const e = document.querySelector('#midbar button[data-ui="midbar.' + s + '"]').getBoundingClientRect(); return [e.left, e.top, e.right, e.bottom]; };
+    r = page.evaluate("""() => { const b = (s) => { const e = document.querySelector('button[data-ui="midbar.' + s + '"]').getBoundingClientRect(); return [e.left, e.top, e.right, e.bottom]; };
         const m = document.querySelector('#midbar');
         return { ap: b('autopilot'), sp: b('showpilot'), cp: b('copilot'), h: m.getBoundingClientRect().height, over: m.scrollWidth - m.clientWidth,
                  pageW: document.documentElement.scrollWidth, pageH: document.documentElement.scrollHeight, w: window.innerWidth, ht: window.innerHeight,
@@ -6538,7 +6538,7 @@ def test_browser_touch_hold_on_go_is_go_now_only(browser, fresh):
     gos = sent(mock, "go", n0)
     assert len(gos) == 1 and gos[0].get("unit") == "now", gos
     assert page.locator(".popover").count() == 0, "holding GO also opened the MIDI menu"
-    page.evaluate(TOUCH_HOLD, ["#midbar [data-ui='midbar.tap']", 800])      # TAP has no hold of its own: MIDI learn stays
+    page.evaluate(TOUCH_HOLD, ["[data-ui='midbar.tap']", 800])      # TAP has no hold of its own: MIDI learn stays
     page.wait_for_selector(".midi-menu")
     page.keyboard.press("Escape")
     page.locator("button.go").click(button="right")
@@ -6726,7 +6726,7 @@ def test_browser_review_minor_fixes_darkness_and_full_show_fields(browser, fresh
     page, bad = open_panel(browser, d["url"])
     page.wait_for_selector('[data-ui="monitors.warn_output"]:not([hidden])', timeout=6000)
     assert "0% opacity" in page.locator('[data-ui="monitors.warn_output"]').inner_text()
-    page.locator('#midbar button[data-ui="midbar.showpilot"]').click()
+    page.locator('button[data-ui="midbar.showpilot"]').click()
     n0 = len(mock.log)
     page.locator(".sp-pop .sp-style[data-style='peak']").click()
     assert wait_for(lambda: sent(mock, "showpilot", n0))
@@ -6797,7 +6797,7 @@ def test_browser_copilot_local_model_says_what_to_run_when_the_model_is_missing(
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"], size=(1280, 720))
-    page.locator('#midbar button[data-ui="midbar.copilot"]').click()
+    page.locator('button[data-ui="midbar.copilot"]').click()
     pop = page.locator(".cp-pop")
     pop.wait_for()
     note = pop.locator('[data-ui="midbar.copilot_local"]')

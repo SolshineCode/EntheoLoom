@@ -6,7 +6,7 @@ export const TL_RULES = [
   ['#tlpane', 'Timeline: layers as tracks against bars and beats. Scroll sideways with the wheel, zoom with Ctrl and the wheel or the + and - buttons.'],
   ['.tl-b[data-act="play"]', 'PLAY: start the arrangement from the playhead. Clips and cues become ordinary launches on the beat.', 'P'],
   ['.tl-b[data-act="stop"]', 'STOP: pause the arrangement where it is. The layers keep playing what they play.', 'P'],
-  ['.tl-b[data-act="rec"]', 'REC MOVES: while it is on and the timeline plays, clips you launch and controls you move are written into the arrangement. It does not record video: that is REC VIDEO in the middle bar.'],
+  ['.tl-b[data-act="rec"]', 'REC MOVES: while it is on and the timeline plays, clips you launch and controls you move are written into the arrangement. It does not record video: that is REC VIDEO at the bottom right.'],
   ['.tl-b[data-act="loop"]', 'LOOP: repeat the picked range (drag across the ruler to pick one). Press again to switch the loop off.'],
   ['.tl-b[data-act="follow"]', 'FOLLOW: keep the playhead in view while the arrangement plays.'],
   ['.tl-b[data-act="undo"]', 'Undo the last arrangement edit. This undo is only for the timeline.', 'Ctrl+Z'],

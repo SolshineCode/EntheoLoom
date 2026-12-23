@@ -1,4 +1,4 @@
-// MIDI in the panel: the MIDI button in the middle bar, the full-height MIDI sheet (ports, touch to assign, the bindings table,
+// MIDI in the panel: the MIDI button in the footer, the MIDI screen of the Sound & MIDI tab (ports, touch to assign, the bindings table,
 // actions to learn, settings, the generic default), "Learn MIDI" from any control or button, the learn banner, and the warning
 // next to ADJUST when the controller's LIVE / NEXT is not the panel's.
 import { h, btn, makeSelect, popover, closePopover, isDirty } from './ui.js';
@@ -221,7 +221,7 @@ function mount() {
   portSig = tableSig = setupSig = '';
   host.appendChild(overlay);
   sheet.tabIndex = -1;
-  sheet.focus();                              // not on a button: a stray Space must not press Done
+  sheet.focus({ preventScroll: true });                              // not on a button: a stray Space must not press Done
   renderSheet();
   fetchApi();
   M.poll = setInterval(fetchApi, 2000);

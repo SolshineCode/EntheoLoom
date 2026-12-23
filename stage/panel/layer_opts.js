@@ -1,5 +1,5 @@
 // Layer launch options (Ignore column, Fader start, the layer's autopilot), the luma key sliders shown only for the key
-// blends, the global AUTOPILOT switch in the middle bar, and a column's own launch step in its header menu.
+// blends, the global AUTOPILOT switch (AI lane), and a column's own launch step in its header menu.
 // DESIGN.md "Clip and layer launch options" sections 2, 7 and 8, and "Renderer additions" (blends).
 import { h, btn, makeSelect, bind, closePopover } from './ui.js';
 import { cmd } from './api.js';
@@ -25,7 +25,7 @@ export function layerOptions(i) {
   const action = makeSelect(Object.entries(AUTO_LABEL).map(([k, v]) => [k, k === 'off' ? 'Off (stays on its clip)' : 'Then: ' + v.toLowerCase()]), ap().action,
     (v) => set({ autopilot: { action: v } }));
   action.el.setAttribute('aria-label', 'Autopilot, this layer');
-  action.el.title = 'Autopilot for this layer: while AUTOPILOT is on in the middle bar, it launches the next, previous, a random or the first clip of this row when the playing one has run its time.';
+  action.el.title = 'Autopilot for this layer: while AUTO PILOT is on in the AI lane, it launches the next, previous, a random or the first clip of this row when the playing one has run its time.';
   const after = h('input', { type: 'number', class: 'num', min: 1, max: 256, step: 1, 'aria-label': 'Autopilot after, this layer', title: 'After how many loops or bars the autopilot moves on (1 to 256).' });
   after.addEventListener('change', () => { const v = Math.round(Number(after.value)); if (after.value.trim() !== '' && v >= 1 && v <= 256) set({ autopilot: { after: v } }); });
   const unit = makeSelect([['loops', 'loops of the clip'], ['bars', 'bars of music']], ap().unit, (v) => set({ autopilot: { unit: v } }));

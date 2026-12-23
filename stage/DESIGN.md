@@ -2,8 +2,8 @@
 
 Stage is the live performance program: pick loops from the library, layer them, attach effects, make any
 control follow the sound, cue columns ahead and fire them on the beat, send the result to the projectors.
-Screen layout: the "show screen" wireframe (monitors left, clip grid top right, middle bar with decks / tempo /
-crossfader, then Layer panel, Clip panel and a Library / Effects / Sources browser).
+Screen layout: tabs along the top; the first, Stage, is laid out like a clip launcher (grid, AI lane, bar, then monitors, Layer panel, Clip
+panel and browser). See "Tabs, the AI lane and who changed what", and `docs/PANEL_MAP.md` for every place.
 
 Stage is a new program. It imports `loopkit` (the loop library contract) and nothing from the existing engine.
 Pieces copied from the engine carry a header line naming the source file and date.
@@ -363,10 +363,28 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 
 ### `stage/panel/` (browser, no build step)
 
-Plain HTML, CSS and JavaScript modules served as static files. Layout: the "show screen" wireframe. The panel
+Plain HTML, CSS and JavaScript modules served as static files. Layout: the tabs of the next section. The panel
 polls `/api/live` about 15 times a second, takes fader positions from `values`, refetches `/api/structure` when the revision changes, and sends
 commands in small batches (a fader drag sends at most 30 commands a second, the latest value winning, all
 with one gesture id `g` so the drag is one undo step).
+
+### Tabs, the AI lane and who changed what (`tabs.js`, `tabs.css`, `ai_view.js`, `ai_state.js`, `sound_page.js`)
+
+- **One page, seven layouts.** The regions (`#monitors`, `#grid`, `#midbar`, `#layerpanel`, `#clippanel`, `#browser`, ...) are built once. `tabs.js` puts the
+  tab's name on the body (`data-tab`), and `tabs.css` says per tab which regions show and where (named grid areas). A region is never built twice,
+  so there is one BLACKOUT button, one master, one set of MIDI targets. A new tab is a line in `TABS` and a block in `tabs.css`.
+- `setTab(name)` is the only way to change it. The address (`#mapping`) wins over the last tab of this browser (`localStorage` `stage.tab`); a tab
+  the person chose is a new history entry. `setView` (the keys G and M) and the tabs follow each other. `onTab(name, fn)` tells a page when it opens and closes:
+  Setup and the MIDI screen are built when their tab opens and taken away when it is left, as their sheets were.
+- **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
+- **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
+- **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
+  show pauses as if a control had been touched, with nothing moved; `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
+  off (HAND BACK in the same browser switches it on again) and stops a repeating Assistant.
+- **Who changed what** (`stage/changes.py`): the live packet's `changes` is the last six, oldest first: `{n, by, name, cmd, ok, ago}`; `by` is `you | ai | playlist | other`, from
+  the same source words as the session log, never a guess. `cmd` holds addresses, switches and numbers, no free text. A drag is one entry. The panel keeps the last 60 it has seen.
+- **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
+- Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
 
 ### Importing videos (`stage/importer.py`, the two library import routes)
 
@@ -589,8 +607,8 @@ not counted).
 ## Timeline view (arrangements)
 
 Requested 2026-12-06. The grid is for playing by hand; the timeline is for arranging: the same layers shown as
-horizontal tracks against bars, with things placed on them. The panel's top-right region switches between
-GRID and TIMELINE; everything else (monitors, middle bar, panels, browser) stays.
+horizontal tracks against bars, with things placed on them. The Stage and Timeline tabs are the same page
+with one or the other in the big region; everything else (monitors, middle bar, panels, browser) stays.
 
 What can be placed (`stage/timeline.py`, pure Python):
 
@@ -1728,7 +1746,7 @@ time limit. The direction changes only the effective style and the favoured word
 (never `ai`); an answer that switches it on is rejected unless the operator's own request asks for the full show or the show pilot
 (`assistant.asks_for_showpilot`), as for the autopilot.
 
-**Panel.** A FULL SHOW button under AUTO PILOT at the end of the middle bar's first row (the two share the room of one button,
+**Panel.** A FULL SHOW button beside AUTO PILOT in the AI lane (the two share the room of one button,
 so the bar keeps two rows at 1280 x 720; `data-ui="midbar.showpilot"`, `showpilot.js`): lit orange while it plays, outlined orange
 while paused. It opens a popover: Start / Stop (Hand back while paused), Style (Calm, Flow, Peak), Change
 (every 4, 8, 16, 32 bars), After you touch (never, 8, 16, 32 quiet bars), "Let the AI set direction", and a status line ("Full show:
@@ -1971,7 +1989,7 @@ taking one puts it back to `every_bars`. Next idea counts in `nexts`, not as ign
 rejected unless the operator's own request asks for the co-pilot (`assistant.asks_for_copilot`, the word "co-pilot" / "copilot").
 The manual grew to about 30.7 KB: the second size test now uses the same 31,000 limit as the first.
 
-**Panel.** A CO-PILOT button beside AUTO PILOT / FULL SHOW in the middle bar (`data-ui="midbar.copilot"`; the three share the room
+**Panel.** A CO-PILOT button beside AUTO PILOT / FULL SHOW in the AI lane (`data-ui="midbar.copilot"`; the three share the room
 of about one and a half buttons, the layout tests at 1280 x 720 and 1440 x 900 still pass), lit blue while on, with a white
 underline while an idea is shown. Its popover: Switch on / off, Propose (every 4, 8, 16, 32 bars), From (Pilot, AI, Both), Expires
 (after 2, 4, 8, 16 bars), the keys, and a status line ("Co-pilot: idea in PREVIEW: GO takes it. Taken 2, ignored 1."). A change sends
