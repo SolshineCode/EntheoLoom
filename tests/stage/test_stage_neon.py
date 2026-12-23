@@ -328,16 +328,27 @@ def test_a_face_stays_readable_from_the_viewers_place_through_its_whole_swing():
         space, worst = st.space((1920, 1080)), 0.0
         for t in np.linspace(0, 60, 400):
             s = N.settings(dict(st.values, room_shape=2.0, room_px=0.4, room_py=0.2, room_turn=0.5), N.Sweeps(), t, space, model="x")
-            at, wall, size, turned, front, across = s["place"]
-            m = space.model(at, wall, size, dict(F.DEFAULT), turned, front, across)
+            at, wall, size, clock, front, across = s["place"]
+            m = space.model(at, wall, size, dict(F.DEFAULT), F.swing(*clock), front, across)
             worst = max(worst, F.readable(m[:3, 2], at, space.eye))
         assert 20 < worst <= F.SWING + 0.5
 
 
-def test_a_record_beside_a_model_says_which_way_it_faces(tmp_path):
+def test_a_record_beside_a_model_counts_wherever_it_is_drawn(tmp_path):
+    from stage import meshes
+    from test_stage_meshes import glb
+    data = glb([(np.float32([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 2]]), np.array([[0, 1, 2], [3, 4, 5]]), 4)])
+    (tmp_path / "a.glb").write_bytes(data)
+    plain = meshes.load_glb(tmp_path / "a.glb")
     (tmp_path / "a.json").write_text('{"facing": {"front": [0, -2, 0], "up": [0, 0, 1], "swing": 10}}')
+    turned = meshes.load_glb(tmp_path / "a.glb")
+    m = F.own(F.written(tmp_path / "a.glb"))
+    assert np.allclose(m @ [0, -1, 0], [0, 0, 1]) and np.allclose(m @ [0, 0, 1], [0, 1, 0])
+    assert np.allclose(turned.positions, plain.positions @ m.T, atol=1e-6) and np.allclose(turned.normals, plain.normals @ m.T, atol=1e-6)
     r = F.record(tmp_path / "a.glb")
-    assert r["front"] == (0.0, -1.0, 0.0) and r["swing"] == 10 and np.allclose(F.own(r) @ [0, -1, 0], [0, 0, 1]) and np.allclose(F.own(r) @ [0, 0, 1], [0, 1, 0])
+    assert r["front"] == (0.0, 0.0, 1.0) and r["swing"] == 10, "it is not turned twice"
+    (tmp_path / "a.json").write_text("not a record")
+    assert np.allclose(meshes.load_glb(tmp_path / "a.glb").positions, plain.positions)
     assert F.record(tmp_path / "none.glb") == F.DEFAULT
     lying = np.random.default_rng(1).uniform(-1, 1, (300, 3)) * (1, 0.1, 1)
     assert np.allclose(F.own(F.record(tmp_path / "none.glb", lying)) @ [0, 1, 0], [0, 0, 1])

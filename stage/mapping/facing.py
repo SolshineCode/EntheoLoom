@@ -49,13 +49,30 @@ def clean(raw):
     return out
 
 
-def record(model_path, positions=None):
-    """What is known of a model file; a guess from its form where nothing is written down."""
+def written(model_path):
+    """The record beside a model file; None when there is none, or it cannot be read."""
     try:
         with open(model_path.with_suffix(".json"), encoding="utf-8") as f:
             return clean(json.load(f)["facing"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
+        return None
+
+
+def upright(model_path, positions, normals):
+    """(positions, normals) as the record says they stand: front +z, up +y. stage.meshes.load_glb asks this for every model, so a record counts wherever a model is drawn: in
+    the room, in the block wall, as a clip. Without a record nothing is touched."""
+    r = written(model_path)
+    if r is None:
+        return positions, normals
+    m = own(r).T.astype(np.float32)
+    return positions @ m, normals @ m
+
+
+def record(model_path, positions=None):
+    """How a model that `load_glb` has read stands and moves: its pose and swing. Without a record: a guess from its form."""
+    r = written(model_path)
+    if r is not None:
+        return dict(r, front=DEFAULT["front"], up=DEFAULT["up"])         # it has been set upright already
     r = dict(DEFAULT)
     if positions is not None and len(positions):
         size = np.ptp(np.asarray(positions, float).reshape(-1, 3), axis=0)

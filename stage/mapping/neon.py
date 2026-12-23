@@ -690,8 +690,9 @@ class Neon:
         ctx.enable(self.mgl.DEPTH_TEST)
         try:
             if model:
-                at, wall, radius, turned, front, across = s["place"]
-                m = space.model(at, wall, radius, self.models.facing if self.models else DEFAULT, turned, front, across)
+                at, wall, radius, clock, front, across = s["place"]
+                rec = self.models.facing if self.models else DEFAULT
+                m = space.model(at, wall, radius, rec, swing(*clock, rec["swing"]), front, across)
                 self._through(self.mesh[0], self.solid, space, size, (at, radius), place=m.T, rings=s["rings"][0])
             from .hands import LONG
             reach = [(m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))) for _, m in s["bodies"]]
@@ -771,5 +772,5 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
     return dict(lift=v["room_lift"], line=(gap, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0),
                 rings=(0.5 * width / (gap * 1.5) * v["room_big"], 9.5 / gap),      # rings of a model stand about as far apart as the lines; a hand has about five to a finger
                 beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
-                space=space, lamp=lamp, model=model, place=(stands, wall, radius, swing(t, v["room_turn"]), math.pi * v["room_front"], v["room_across"]),
+                space=space, lamp=lamp, model=model, place=(stands, wall, radius, (t, v["room_turn"]), math.pi * v["room_front"], v["room_across"]),
                 bodies=bodies, palms=palms, cast=cast, **{"from": (x, y)})
