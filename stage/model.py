@@ -43,9 +43,10 @@ KINDS = ("loop", "long")        # a clip's kind: a beat loop, or a long clip (a 
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
 TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
-               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d")
-# The last four (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
+               "hollow3d", "flat3d", "pivot3d", "nest3d", "smoke3d", "mercury3d", "blocks")
+# Those that end in 3d (stage.morph.KINDS) re-form one 3D model into the next when both clips are 3D models (DESIGN.md "3D morphs");
 # between anything else they are a fade.
+# blocks (stage.walltrans): a wall of blocks covers the old scene block by block and breaks open on the next one.
 TRANSITION_UNITS = ("beats", "seconds")
 ACTION_ON = ("kick", "snare", "hat", "onset", "beat", "bar")
 ACTION_DO = ("jump", "restart", "reverse", "random")  # jump: move the playhead `beats`; random: to a random beat
@@ -160,10 +161,11 @@ def clean_transition(raw):
     kind = _choice(raw.get("kind"), TRANSITIONS, "transition")
     # unit "beats" (default: the length follows the tempo) or "seconds" (tempo independent, as Arena measures it).
     # Both lengths are kept so switching the unit back and forth loses nothing.
-    return dict(kind=kind, beats=_num(raw.get("beats", 0), 0, 64, "transition beats"),
+    more = dict(back=_bool(raw.get("back", False), "transition back")) if kind == "blocks" else {}      # played the other way round
+    return dict(more, kind=kind, beats=_num(raw.get("beats", 0), 0, 64, "transition beats"),
                 unit=_choice(raw.get("unit", "beats"), TRANSITION_UNITS, "transition unit"),
                 seconds=_num(raw.get("seconds", 1.0), 0, 60, "transition seconds"),
-                soft=_num(raw.get("soft", {"aperture": 0.35, "soup": 0.3}.get(kind, 0.05)), 0, 1, "transition softness"),
+                soft=_num(raw.get("soft", {"aperture": 0.35, "soup": 0.3, "blocks": 0.35}.get(kind, 0.05)), 0, 1, "transition softness"),
                 x=_num(raw.get("x", 0.0), -1, 1, "transition centre x"), y=_num(raw.get("y", 0.0), -1, 1, "transition centre y"))
 
 
