@@ -7,8 +7,8 @@ flat wall is needed. Stage's looks `lamp`, `waves` and `crystals` (stage.mapping
 
 A projector pixel lights one spot only, so one distance a pixel says everything the projector can reach. Distances are in units of the thing's own middle distance.
 
-What is filled: gaps between measured spots, and small holes that lie wholly inside one surface. Never a gap through which something further back was measured, and
-never anything past an edge. Where two scans disagree (a leaf that moved) the answer with more spots stays and the edge there is made soft."""
+What is filled: gaps between measured spots, small holes, and the gaps between leaves: with a rough depth, from what is round them. Never a gap through which something
+further back was measured, and never anything past the outer edge. Where two scans disagree (a leaf that moved) the answer with more spots stays and the edge there is made soft."""
 import json
 from typing import NamedTuple
 
@@ -21,7 +21,7 @@ STRAY = 0.03                   # share of the distance: a spot this far from all
 JUMP = 0.025                   # neighbours further apart than this are two surfaces: nothing is smoothed across
 APART = 0.12                   # and this far apart they are two things
 LEAST = 60                     # cells: smaller groups of spots are dropped
-HOLE = 0.002                   # share of the picture: larger holes stay holes
+GAP = 0.02                     # of the picture's width: gaps up to twice this wide, with the thing on both sides, are filled roughly (the insides of a bush)
 FLAT_LEAST, FLAT_ROUGH = 0.10, 0.004      # a flat wall: this large a share of the picture, and this even
 REST = 0.03                    # walls are left out only when this much else remains
 
@@ -237,6 +237,32 @@ def _walls(r, z, step):
     return out
 
 
+def _solid(z):
+    """Without the crumbs: where only single spots were measured here and there (far off to the side, on something dark) the depth is not to be trusted."""
+    import cv2
+    m = (z > 0).astype(np.uint8)
+    core = np.zeros_like(m)
+    for a in ((0, 0), (0, 1), (1, 0), (1, 1)):                         # cells that belong to some full square of four
+        core |= cv2.dilate(cv2.erode(m, np.ones((2, 2), np.uint8), anchor=a, borderValue=1), np.ones((2, 2), np.uint8), anchor=(1 - a[0], 1 - a[1]))
+    # and where neighbours jump to and fro at random: a slope is even and a leaf is smooth, however many leaves there are
+    rough, asked = np.zeros(z.shape, np.float32), np.zeros(z.shape, np.float32)
+    for dy, dx in ((0, 1), (1, 0)):
+        a, b = _shift(z, -dy, -dx, 0.0), _shift(z, dy, dx, 0.0)
+        k = (z > 0) & (a > 0) & (b > 0)
+        asked, rough = asked + k, rough + (k & (np.abs(a - 2 * z + b) > 0.008 * z))
+    wild = cv2.blur(rough, (9, 9)) > 0.45 * np.maximum(cv2.blur(asked, (9, 9)), 0.15)
+    return np.where(core.astype(bool) & (cv2.blur(core.astype(np.float32), (7, 7)) > 0.22) & ~wild & (m > 0), z, 0.0)
+
+
+def _gaps(z, other, reach):
+    """Cells without an answer that have the thing on both sides, closer than twice `reach` cells, and through which nothing else was seen."""
+    import cv2
+    n = max(int(round(reach)), 1)
+    m = np.pad((z > 0).astype(np.uint8), n + 1)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * n + 1, 2 * n + 1))
+    return (cv2.morphologyEx(m, cv2.MORPH_CLOSE, disc)[n + 1:-n - 1, n + 1:-n - 1] > 0) & (z <= 0) & ~other
+
+
 def _holes(z, other):
     """Small holes wholly inside one surface, through which nothing else was seen."""
     import cv2
@@ -245,7 +271,7 @@ def _holes(z, other):
     out = np.zeros(z.shape, bool)
     for k in range(1, n):
         x0, y0, w, h, area = stats[k]
-        if area > max(HOLE * z.size, 30) or x0 == 0 or y0 == 0 or x0 + w >= cols or y0 + h >= rows:
+        if area > max(0.002 * z.size, 30) or x0 == 0 or y0 == 0 or x0 + w >= cols or y0 + h >= rows:
             continue
         s = np.s_[y0 - 1:y0 + h + 1, x0 - 1:x0 + w + 1]
         hole = lab[s] == k
@@ -255,8 +281,9 @@ def _holes(z, other):
     return out
 
 
-def build(r, views, walls=False, only=None, step=None):
-    """The form from scans whose lenses are known (`lenses`). walls: keep large flat walls and the ground too. only: numbers of the pieces to keep."""
+def build(r, views, walls=False, only=None, step=None, gap=GAP):
+    """The form from scans whose lenses are known (`lenses`). walls: keep large flat walls and the ground too. only: numbers of the pieces to keep. gap: how wide
+    a gap is filled roughly, in parts of the picture's width; 0: none."""
     import cv2
     P, step = r["projector"], step or _step(views)
     cols, rows = int(np.ceil(P.size[0] / step)), int(np.ceil(P.size[1] / step))
@@ -278,7 +305,7 @@ def build(r, views, walls=False, only=None, step=None):
         if v.get("moved") is not None:                                  # what one scan itself saw moving (stage.rig.quick)
             m = v["moved"] & v["ok"]
             loose |= np.bincount(cell(v["px"][m], v["py"][m]), minlength=n) > 0
-    z, loose = z.reshape(shape), loose.reshape(shape)
+    z, loose = _solid(z.reshape(shape)), loose.reshape(shape)
     if (z > 0).sum() < LEAST:
         raise R.TooLittle("Hardly anything was measured. Is the thing lit, in the webcam's view, and light enough to throw the projector's light back?")
     seen, left_out = z > 0, 0.0
@@ -300,13 +327,14 @@ def build(r, views, walls=False, only=None, step=None):
         raise ValueError(f"there is no piece {', '.join(map(str, only))}: this scan has 1 to {len(order)}")
     other = seen & ~kept
     z = _closed(np.where(kept, z, 0.0), other)
-    filled = _holes(z, other)
+    near = cv2.dilate(other.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    filled = _holes(z, other) | (_gaps(z, near, gap * cols) if gap else False)
     m = (z > 0) | filled
     z = np.where(z > 0, z, carried_on(z, z > 0))
     unit = float(np.median(z[m]))
     z = z / unit
     w = np.where(m, 1 / np.maximum(z, 1e-6), 1.0)
-    fine = np.clip(_fitted(w, m, _square(2), 0.012, 0.6), 0.2, 5)
+    fine = np.clip(_fitted(_fitted(w, m, _square(2), 0.02, 0.6), m, _square(2), 0.012, 0.6), 0.2, 5)
     broad = np.clip(_fitted(_fitted(fine, m, _square(3, 2), 0.05, 0.6), m, _square(3, 2), 0.05, 0.6), 0.2, 5)
     # the edge: just inside what was measured, and wide where things moved
     hard = np.clip(2.2 * cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.8) - 1.0, 0, 1)
@@ -341,7 +369,7 @@ def words(r):
     elif r["loose"] > 0.03:
         say.append(f"{r['loose']:.0%} of it moved during the scan: its edges are soft.")
     if r["filled"] > 0.10:
-        say.append(f"{r['filled']:.0%} was filled in from its surroundings: dark or wet spots gave no answer.")
+        say.append(f"{r['filled']:.0%} was filled in roughly from its surroundings (between leaves, on dark or wet spots).")
     return say
 
 

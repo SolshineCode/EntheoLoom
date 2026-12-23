@@ -98,6 +98,7 @@ def parser():
     f.add_argument("--places", type=int, default=2, choices=(1, 2, 3, 4), help="from how many places the webcam looks (default 2; 1 needs --lens)")
     f.add_argument("--lens", metavar="ROOM.JSON", help="the lenses of an earlier measurement with the same projector and webcam: then one scan is enough")
     f.add_argument("--only", metavar="1,3", help="use only these pieces (their numbers are in form.png)")
+    f.add_argument("--gap", type=float, default=0.02, help="how wide the gaps between leaves are that get light too, in parts of the picture's width (default 0.02; 0: none, 0.05: a thin bush becomes one shape)")
     f.add_argument("--walls", action="store_true", help="keep flat walls and the ground too")
     f.add_argument("--out", help="folder for form.npz and form.png (default: a new one in the session)")
     f.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give the form to Stage (its state folder; default stage_state). A running Stage shows it at once")
@@ -494,7 +495,7 @@ def do_form(args):
     print("Working out the form (10 to 30 seconds).", flush=True)
     try:
         r = FO.lenses([v for _, v in got], known, say=lambda t: print("... " + t, flush=True))
-        f = FO.build(r, [v for _, v in got], walls=args.walls, only=only)
+        f = FO.build(r, [v for _, v in got], walls=args.walls, only=only, gap=min(max(args.gap, 0.0), 0.1))
     except F.TooLittle as ex:
         print(f"No form: {ex}\nThe scans are kept. To try again with them: entheoloom rig form {folders}")
         return 1

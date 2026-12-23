@@ -332,8 +332,8 @@ def allowed_commands():
 _MEAN = {
     **{c[0]: c[5] for c in _room.CONTROLS},
     "gen:text.repeat": "start again when done",
-    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
-    "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
+    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, below 0 backwards",
+    "scrub": "playhead position through the clip", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
     "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
     "crossfade": "A/B crossfader, 0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
