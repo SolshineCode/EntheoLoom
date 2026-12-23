@@ -128,6 +128,7 @@ class Director:
                 self.say(dict(kind="loaded", seconds=round(t - self.t0, 1)))
                 self._next(t)
             elif t - self.t0 > LOAD_S:
+                self.say(dict(kind="error", words=f"after {LOAD_S:.0f} s the loops were not in the graphics memory: {getattr(self.host, 'loading', lambda: '')()}"))
                 self.stop("load")
             return bool(self.why)
         s, at = self.stage, t - self.began
@@ -266,6 +267,12 @@ class Host:
             return False
         st = self.pipe.cache.stats()
         return st["clips"] >= len(self.ids) and st["loading"] == 0 and self._playing() == len(self.ids)
+
+    def loading(self):
+        if self.pipe is None:
+            return "nothing to draw with"
+        st = self.pipe.cache.stats()
+        return f"{st['clips']} there, {st['loading']} on their way, {st['failed']} failed, {self._playing()} playing"
 
     def _playing(self):
         return sum(1 for v in self.engine.transport.state()["playing"].values() if v)

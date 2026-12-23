@@ -75,7 +75,8 @@ def main():
     for n in ("opengl32.dll", "libgallium_wgl.dll"):
         shutil.copyfile(a.mesa / n, top / "program" / "python" / n)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "PIP", "GITHUB_", "RUNNER_", "ACTIONS_"))}
-    env.update(PATH=rf"{os.environ['SystemRoot']}\System32;{os.environ['SystemRoot']}", GALLIUM_DRIVER="llvmpipe", LP_NUM_THREADS="4")
+    # PyOpenGL looks for OpenGL along PATH: here it must meet Mesa as well, on a real computer it finds the one of Windows
+    env.update(PATH=rf"{top}\program\python;{os.environ['SystemRoot']}\System32;{os.environ['SystemRoot']}", GALLIUM_DRIVER="llvmpipe", LP_NUM_THREADS="4")
     mine = top / "my files"
 
     def start(cmd, *args, log):
@@ -157,7 +158,8 @@ def page(url, shots, live):
         n = wait(lambda: sum(1 for v in (live()["transport"].get("playing") or {}).values() if v), 90)
         pg.wait_for_timeout(3000)
         pg.screenshot(path=str(shots / "tablet-show.png"))
-        check("one tap plays a show with the test loops", n, n)
+        loaded = wait(lambda: live()["health"]["cache"]["clips"], 30)
+        check("one tap plays a show with the test loops", n and loaded, f"{n} playing, {loaded} in the graphics memory")
         b.close()
 
 
