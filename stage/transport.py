@@ -14,7 +14,8 @@ every other control come from the slot's bank, so sound can drive them; onset ac
 reverse, random) act on the playhead directly.
 
 A launch goes through the layer's transition: cut, fade, iris (the new clip opens from the centre outward
-over the old one) or aperture (a soft opening that also fades in).
+over the old one), aperture (a soft opening that also fades in) or blocks (stage.walltrans: a wall that closes over the old scene and
+breaks open on the new one, one wall for all layers), among others.
 
 Playing clips are tracked by the layer's uid and the slot's uid and looked up in the model every frame, so
 moving layers, removing a column, undo, or replacing a playing slot never leaves the transport holding something
@@ -45,6 +46,7 @@ from . import morph as _morph
 from . import scene_physics as _scene
 from . import tempomatch as _tm
 from . import text as _text
+from . import walltrans as _wt
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -219,6 +221,9 @@ class Transport:
         self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
         self._warm_texts = (None, [])
         self._layers = {}                # layer uid -> _LayerState
+        self.wall = None                 # the running `blocks` transition (stage.walltrans.Run), one for all layers
+        self.wall_shows = False          # the living wall is on the output already (the engine says so)
+        self.wall_done = False           # the last run ended with a wall that was there before: the engine takes it away
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
         self._pending = []               # launches: dict(target, unit, cells {layer uid: _Cell | None}, transition, column)
@@ -663,6 +668,7 @@ class Transport:
             v = _num(clock.get(k), None)
             if v is not None:
                 sig[k] = v
+        self._wall_step(dt, dbeat)
         prog = {}
         for layer in self.comp.layers:                                      # transitions first: drivers can read their progress
             st = self._layers.setdefault(layer.uid, _LayerState())
@@ -704,7 +710,7 @@ class Transport:
             layers.append(dict(layer=i, uid=layer.uid, fx_layer=layer.fx_layer, blend=layer.blend, opacity=opacity, values=lv,
                                selection=self._selection(layer.selection, dt, lsig),
                                effects=self._effects(layer.effects, dt, lsig), draws=draws))
-        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], room={k: v for k, v in comp_vals.items() if k.startswith("room_")}, layers=layers, preview=self._preview(index_of, sig),
+        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], wall=self.wall.frame() if self.wall is not None else None, room={k: v for k, v in comp_vals.items() if k.startswith("room_")}, layers=layers, preview=self._preview(index_of, sig),
                     text_warm=self._text_warm(),
                     comp_fx=self._effects(getattr(self.comp, "effects", []), dt, sig),      # the composition's effect chain
                     audio=dict(level=_num(sig.get("level"), 0.0),                          # for the spectrum generator
@@ -880,16 +886,69 @@ class Transport:
         tr = dict(transition or layer.transition)
         tr["sec"] = tr.get("unit") == "seconds"
         tr["len"] = float(tr.get("seconds", 0.0)) if tr["sec"] else float(tr["beats"])
+        if tr["kind"] == "blocks" and tr["len"] > 0.0 and not (new is None and st.cur is None and st.out is None):
+            self._wall_play(st, new, tr, late)
+            return
+        if st.tr is not None and st.tr["kind"] == "blocks" and self._wall_mix(st) < 0.5:
+            st.cur = st.out                                                 # what is seen is still the old clip: go on from there
         if tr["kind"] == "cut" or tr["len"] <= 0.0 or (new is None and st.cur is None):
             st.cur, st.out, st.tr = new, None, None
         else:
             tr["t"], tr["fresh"] = (late * 60.0 / self.bpm if tr["sec"] else late), True
             st.out, st.cur, st.tr = st.cur, new, tr
 
+    def _wall_mix(self, st):
+        """How far this layer has changed behind the wall. A layer launched after the change waits until the wall has closed again."""
+        return self.wall.mix if self.wall is not None and st.tr.get("armed") else 0.0
+
+    def _wall_play(self, st, new, tr, late):
+        """Make `new` the layer's clip behind the wall: the running one (made to close again when it has opened), or a new one."""
+        if self.wall is None:
+            self.wall = _wt.Run(tr["len"], tr["sec"], tr.get("back", False), self.wall_shows,
+                                late * 60.0 / self.bpm if tr["sec"] else late, tr["soft"], tr["x"], tr["y"])
+        run = self.wall
+        if st.tr is not None and st.tr["kind"] == "blocks":
+            if 0.0 < self._wall_mix(st) < 1.0:                              # just changing: this one is next
+                st.tr["next"], run.dir = (new, tr), 1
+                return
+            if self._same_play(new, st.out):                                # the old one again: as if nothing had been launched
+                st.cur, st.out, st.tr = st.out, None, None
+                return
+            st.cur = new
+        else:
+            st.out, st.cur, st.tr = st.cur, new, dict(tr, armed=run.mix <= 0.0, fresh=False)
+        run.dir = 1 if st.tr["armed"] else -1
+
+    @staticmethod
+    def _same_play(a, b):
+        if a is None or b is None:
+            return a is b
+        return (a.deck, a.column, a.uid) == (b.deck, b.column, b.uid) and a.slot is b.slot
+
+    def _wall_step(self, dt, dbeat):
+        """Once a frame: the wall moves on, and layers whose scenes have changed let go of the old one."""
+        run = self.wall
+        if run is None:
+            return
+        run.step(dt, dbeat)
+        mine = [st for st in self._layers.values() if st.tr is not None and st.tr["kind"] == "blocks"]
+        if run.mix <= 0.0:
+            for st in mine:
+                st.tr["armed"] = True
+            run.dir = 1 if mine else -1                                     # nobody waits for the change any more: the blocks leave as they came
+        elif run.mix >= 1.0:
+            for st in mine:
+                if st.tr["armed"]:
+                    then, st.out, st.tr = st.tr.get("next"), None, None
+                    if then is not None:
+                        self._wall_play(st, *then, 0.0)
+        if run.over:
+            self.wall, self.wall_done = None, run.shows and run.dir > 0
+
     @staticmethod
     def _tr_step(st, dt, dbeat):
         """Advance the layer's running transition by one frame (once per frame, before anything reads its progress)."""
-        if st.tr is None:
+        if st.tr is None or st.tr["kind"] == "blocks":                      # blocks: _wall_step
             return
         if st.tr.pop("fresh", False):                                       # the launch frame already holds the time since the line
             pass
@@ -898,11 +957,12 @@ class Transport:
         if st.tr["t"] >= st.tr["len"] - EPS:
             st.out, st.tr = None, None
 
-    @staticmethod
-    def _tr_progress(st):
+    def _tr_progress(self, st):
         """0..1 through the running transition, or None when none runs."""
         if st.tr is None:
             return None
+        if st.tr["kind"] == "blocks":
+            return self.wall.p if self.wall is not None else 1.0
         return min(max(st.tr["t"] / st.tr["len"], 0.0), 1.0) if st.tr["len"] > 0.0 else 1.0
 
     def _layer_draws(self, st, layer, index, dt, dbeat, jumped, sig):
@@ -940,7 +1000,9 @@ class Transport:
             opacity, reveal = vals["opacity"], None
             if kind is not None:
                 closing = st.cur is None                                    # a stop: the old clip closes instead
-                if kind == "fade":
+                if kind == "blocks":                                        # behind the wall, while it is whole
+                    opacity *= self._wall_mix(st) if incoming else 1.0 - self._wall_mix(st)
+                elif kind == "fade":
                     opacity *= p if incoming else 1.0 - p
                 elif incoming or closing:
                     reveal = dict(kind="iris" if kind == "aperture" else kind, progress=p if incoming else 1.0 - p,

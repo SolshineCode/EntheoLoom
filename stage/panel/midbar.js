@@ -103,7 +103,7 @@ export function initMidbar(root) {
     emit('ui');
   });
   const trOpts = () => [['layer', 'Layer default'], ...LISTS.transitions.map((k) => [k, TRANSITION_LABEL[k] || k])];
-  const tr = makeSelect(trOpts(), S.ui.trKind, (v) => { S.ui.trKind = v; trbLabel(); emit('ui'); });
+  const tr = makeSelect(trOpts(), S.ui.trKind, (v) => { S.ui.trKind = v; if (v === 'blocks' && S.ui.trBeats < 4) { S.ui.trBeats = 8; trb.set(8); } trbLabel(); emit('ui'); });
   const fillOptions = (el, pairs) => { const v = el.value; el.replaceChildren(...pairs.map(([val, lab]) => h('option', { value: String(val), text: lab }))); el.value = v; };
   on('meta', () => { fillOptions(unit.el, LISTS.units); fillOptions(tr.el, trOpts()); });
   const trbWrap = h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: 'For' }));

@@ -62,7 +62,7 @@ HEAVY_GENERATORS = frozenset((
 ))
 
 # Transitions that degrade to crossfade (`fade`) in Lean Mode:
-DEGRADED_TRANSITIONS = frozenset(("morph", "soup", "dive"))
+DEGRADED_TRANSITIONS = frozenset(("morph", "soup", "dive", "blocks"))
 
 # Max triangle count above which decimation is refused even if model_decimate_on_load is True (avoids RAM spike on 4 GB):
 MAX_DECIMATE_SOURCE_TRIANGLES = 400_000

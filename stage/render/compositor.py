@@ -402,6 +402,7 @@ class Compositor:
         self._blocked_effects = frozenset()
         self._blocked_generators = frozenset()
         self._degraded_transitions = {}
+        self._wallover, self.wall_room = None, None    # the `blocks` transition; the engine's Room look state (stage.mapping.room), whose controls it takes
         self._relief_skins_enabled = True
         self._depth_disabled = False
         self._disable_gpu_timer = False
@@ -659,6 +660,9 @@ class Compositor:
         if self._released:
             return
         self._released = True
+        if self._wallover is not None:
+            self._wallover.release()
+            self._wallover = None
         self._models.release()
         self._text.release()
         for s in self._state.values():
@@ -801,6 +805,18 @@ class Compositor:
                     out_tex = tg.tex["L%d" % ci]
             except Exception as e:
                 self._skip("comp_fx_error")
+                self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
+        wall = plan.get("wall")                      # the `blocks` transition covers the finished mix, unless the measured walls show it
+        if wall is not None and not wall.get("room") and name == "output" and not self._degraded_transitions:
+            try:
+                if self._wallover is None:
+                    from .wallover import WallOver
+                    self._wallover = WallOver(self.ctx, self.models_dir)
+                to = next(k for k in ("L0", "L1") if tg.tex[k] is not out_tex)
+                self._wallover.draw(out_tex, tg.fbo[to], tg.size, plan, fs["dt"], self.wall_room)
+                out_tex = tg.tex[to]
+            except Exception as e:                   # the scenes still change, without the wall
+                self._skip("wall_error")
                 self._last_error = "".join(traceback.format_exception_only(type(e), e)).strip()
         hold, held = 0.0, None
         try:

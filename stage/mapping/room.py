@@ -68,6 +68,9 @@ CONTROLS = (
     ("room_px",      -1.0, 1.0, 0.2, "Shape left or right", "where the shape is"),
     ("room_py",      -1.0, 1.0, 0.0, "Shape low or high", "where the shape is"),
     ("room_turn",    -1.0, 1.0, 0.45, "Turning", "how fast a 3D model turns: up to half it swings to and fro, beyond that it goes round"),
+    ("room_rise_s",   0.5, 30.0, 6.0, "Rise time", "seconds a rise takes to come up, and to sink again"),
+    ("room_rise_hold", 0.0, 60.0, 4.0, "Rise stays", "seconds the shape stays out in a rise"),
+    ("room_rise_again", 0.0, 1.0, 0.0, "Rise again", "0 a rise happens once, 1 again and again"),
     ("room_ripple",   0.0, 1.0, 0.35, "Ripples", "waves that run through the blocks all the time"),
     ("room_seen",     0.0, 1.0, 0.0, "Seen from", "0 the projector's place, 1 the chosen place, 0.5 halfway between"),
     ("room_vx",      -1.5, 1.5, 0.0, "Place to the right", "of the projector's lens, in distances to the back wall; below 0 to its left"),
@@ -109,11 +112,18 @@ class State:
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
         self.sweeps = _neon.Sweeps()
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
+        self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
+        self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
     def on(self):
-        return self.values["room_on"] > 0.002 and self.lean != "off"
+        return (self.values["room_on"] > 0.002 or self.in_room) and self.lean != "off"
+
+    @property
+    def in_room(self):
+        """A `blocks` transition runs on the mapped walls."""
+        return self.run is not None and bool(self.run.get("room")) and not self.lean
 
     def geometry(self, size):
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
@@ -131,14 +141,16 @@ class State:
             self._geometry = ((stamp, size), g)
         return self._geometry[1]
 
-    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None):
+    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None, wall=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
         for k in NAMES:
             v = values.get(k)
             if isinstance(v, (int, float)) and math.isfinite(v):
                 self.values[k] = float(v)
         self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
-        self.dt = 0.0
+        self.dt, self.run = 0.0, wall
+        if self.values["room_on"] <= 0.002:
+            self.gone, self.rise, self._rise, self._again = False, 1.0, None, False
         if frozen:
             return
         dt = min(max(float(dt), 0.0), 0.25)
@@ -147,6 +159,8 @@ class State:
         self.loud += (loud - self.loud) * (1.0 - math.exp(-dt / slow))
         self.dt = dt
         if self.values["room_on"] > 0.002:
+            self._rising(dt)
+        if self.values["room_on"] > 0.002 or wall is not None:
             if self._beat is None:
                 from .blocks import Beat
                 self._beat = Beat()
@@ -161,6 +175,36 @@ class State:
         self.phase = (self.phase + dt * speed) % 65536.0
         self.t = (self.t + dt * min(1.0, 0.25 + 3.0 * abs(speed))) % 65536.0
 
+
+    def raise_(self, do):
+        """go: the shape sinks if it stands out, comes up, stays, and sinks again (again and again with `room_rise_again`); stop: back to standing out."""
+        self._rise = dict(part="sink" if self.rise > 0.01 else "up", t=0.0, first=self.rise) if do == "go" else dict(part="back", t=0.0, first=self.rise) if self.rise < 1.0 else None
+
+    def _rising(self, dt):
+        """One step of a rise: smooth at every end, whatever is changed meanwhile."""
+        again = self.values["room_rise_again"] > 0.5
+        if again != self._again:                                          # the control alone can start it and end it, so MIDI, sound and agents can too
+            self._again = again
+            if self._rise is None or not again:
+                self.raise_("go" if again else "stop")
+        r = self._rise
+        if r is None:
+            return
+        up, hold = max(self.values["room_rise_s"], 0.2), self.values["room_rise_hold"]
+        long = dict(up=up, hold=hold, sink=up * (1.0 if r["first"] >= 1.0 else max(r["first"], 0.1)), back=up * max(1.0 - r["first"], 0.1), rest=0.25 * up)[r["part"]]
+        r["t"] += dt
+        k = min(r["t"] / long, 1.0) if long > 0 else 1.0
+        k = k * k * (3.0 - 2.0 * k)
+        self.rise = dict(up=k, hold=1.0, sink=r["first"] * (1.0 - k), back=r["first"] + (1.0 - r["first"]) * k, rest=0.0)[r["part"]]
+        if r["t"] < long:
+            return
+        done = r.setdefault("done", False)
+        if r["part"] == "back":
+            self._rise = None
+        elif r["part"] == "sink" and done and self.values["room_rise_again"] <= 0.5:
+            self._rise = None                                             # it stays flat until the next one
+        else:
+            self._rise = dict(part=dict(sink="rest", rest="up", up="hold", hold="sink")[r["part"]], t=0.0, first=1.0 if r["part"] == "hold" else self.rise, done=done or r["part"] == "hold")
 
     def _look(self, dt, loud):
         """The one point every eye follows: it glides, and after a jump it arrives in about a third of a second."""
@@ -185,6 +229,8 @@ uniform sampler2D near;                   // stage.mapping.nearfield: output px 
 uniform vec2 nearK;                       // window pixel -> 0..1 of that picture
 uniform float outK;                       // output px per window px
 uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
+uniform float wallOver, wallLight;        // the `blocks` transition over whatever this surface shows; the master
+uniform sampler2D wallover;               // the transition's wall, over any look
 uniform sampler2D wallpic;                // stage.mapping.blocks: the living wall; stage.mapping.forms: a look on the measured form
 uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
 uniform float tint;                       // the hue the looks of the things begin with
@@ -421,6 +467,10 @@ vec3 thing_look(vec2 p, vec3 film){
   c = max(c + (r_hash(p + fract(T) * 61.0) - 0.5) / 255.0, 0.0) * ra.z;
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
+}
+vec3 room_wall(vec2 p, vec3 behind){                                            // the wall while blocks come or go: light, and what it hides
+  vec2 uv = p * nearK; vec4 c = texture(wallover, uv);
+  return mix(behind, c.rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * wallLight + behind * (1.0 - c.a), wallOver);
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output
   vec2 uv = p * nearK;

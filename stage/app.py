@@ -1327,6 +1327,7 @@ def run(args, backend):
         stack.append(("renderer", pipeline.release, False))
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
+            pipeline.comp.wall_room = getattr(getattr(engine, "mapping", None), "room", None)
         _quiet(lambda: isf_live.attach(engine, pipeline, analyzer, _say), warn, "ISF shaders")
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)

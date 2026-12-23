@@ -481,6 +481,9 @@ class MappingStore:
         if op == "wall" and "hold" in v:
             self.seen.hold(v["hold"])
             return False
+        if op == "wall" and "rise" in v:
+            self.room.raise_(v["rise"])
+            return False
         if op == "wall":
             if self.room.model == v["model"]:
                 return False

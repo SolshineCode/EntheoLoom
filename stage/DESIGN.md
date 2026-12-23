@@ -1092,6 +1092,15 @@ them as instanced triangles with 4 samples; for the lamp each pixel asks the eig
 
 `quick.scan`: `Steady` is a `Shooter` that never throws a photo away; stripes are compared with the middle of white and black, not their inverse (25 pictures instead of 44). `moved` marks photo pixels whose white changed, or whose opposite waves do not add up. `sim_yard.Yard` is the simulated trunk, bush and rock.
 
+**The `blocks` transition** (`stage/walltrans.py`, `blocks._Trans`, `render/wallover.py`). One `Run` for all layers, owned by the transport; its `phase` runs 0..1: every block has landed at `SWEEP` 0.30, the scenes change between `SWAP` 0.38 and 0.48,
+the first block leaves at `BREAK` 0.50. Layers launched with it cross over behind the whole wall only (`_wall_mix`). A launch after the change turns the run round until the wall is whole again; the old clip again before it takes the wall off. The plan carries
+`wall {phase, shows, soft, x, y, dir, room}`. `room` true: the output pass lays the wall over the mapped walls (`room_wall` in the surface shader; look 13's margin, `store.dark` and the master hold). Else the compositor lays it over the finished mix, before the
+flash limiter. `Flights` gives each block its landing and leaving phase; those that sit in the wall are drawn by the ray walk (missing ones are marked -9 in the heights), those on their way are instanced boxes with the same `stone()`, so nothing changes at the
+hand-over. Their shadows come from a depth picture of the first lamp. The texture is premultiplied: its alpha says how much of the scene is hidden or in shadow.
+
+`State.raise_` (`surf` op `wall`, `rise`: `go` | `stop`; or `room_rise_again` alone) scales `room_depth` smoothly. Cost at 1920 x 1080 on a GTX 1650 Ti Max-Q with nothing else on the card: the wall 7 ms, the transition 9 ms at most. The second sample of a pixel is
+taken only where the first ones differ from their neighbours.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail

@@ -1544,8 +1544,28 @@ class Engine(TimelineMixin, LooksMixin):
         limiter's calm reach it here and not through the picture."""
         safe = self.safety_state()
         self.mapping.limited = self.flash_limit_in_force()
-        self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+        room, wall = self.mapping.room, self._plan.get("wall")
+        if wall is not None:
+            wall["room"] = self._wall_in_room(wall)
+        self.transport.wall_shows = self._wall_shows()
+        room.soon = wall is not None or any(l.transition.get("kind") == "blocks" for l in self.comp.layers)
+        if self.transport.wall_done:                       # the wall that was there broke away: the look that drew it goes off with it
+            self.transport.wall_done, room.gone = False, True
+            self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
+        room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
+
+    def _wall_shows(self):
+        """Is the living wall on the projector now?"""
+        r = self.mapping.room
+        return r.on and not r.lean and not r.gone and r.values["room_on"] > 0.5 and int(r.values["room_kind"] + 0.5) == 2
+
+    def _wall_in_room(self, wall):
+        """Does the `blocks` transition run on the mapped walls (the room is measured, or the wall was there), or over the whole picture?"""
+        o, r = self.mapping.output(None), self.mapping.room
+        if r.lean:
+            return False
+        return wall["shows"] or (any(s["content"] == "main" and s.get("role") not in ("cloth", "object") for s in o.set.enabled()) and r.geometry(tuple(o.size)).measured)
 
     def _lights_frame(self):
         """What the lights follow besides the picture: references only, their own thread does the work."""

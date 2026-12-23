@@ -12,6 +12,11 @@ import { nfold } from './clip_opts.js';
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
 const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
+const RISE = ['room_rise_s', 'room_rise_hold', 'room_rise_again'];
+// Looks that worked on a real wall. They set everything but the model, the place where people sit and the switch.
+const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0.018, room_big: 0.32, room_px: 0.17, room_py: 0.03, room_depth: 0.22, room_gap: 0.06, room_metal: 0,
+  room_turn: 0.2, room_ripple: 0.1, room_light_x: 0.3, room_light_y: 0.45, room_light2: 0.35, room_music: 0.3 };
+const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_y', 'room_hand_life'];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
@@ -52,6 +57,19 @@ function modelPick() {
   return h('label', { class: 'fld' }, h('span', { class: 'clabel', text: '3D model' }), sel);
 }
 
+function readyLooks() {
+  const set = (colours) => { const g = newGesture(); const all = Object.assign({}, WALL_LOOK, { room_colours: colours });
+    for (const [k, value] of Object.entries(all)) cmd({ cmd: 'set', path: 'comp/' + k, value, g }); };
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.wall_ready' }, h('span', { class: 'clabel', text: 'Ready looks' }),
+    READY.map(([text, colours, title]) => btn(text, () => set(colours), 'small', { 'aria-label': 'Wall look ' + text.toLowerCase(), title: title + ' Undo takes it back.' })));
+}
+function riseButtons() {
+  const go = (rise) => () => cmd({ cmd: 'surf', op: 'wall', rise });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.wall_rise' }, h('span', { class: 'clabel', text: 'Rise' }),
+    btn('Rise now', go('go'), 'small', { title: 'The shape comes slowly out of the flat wall, stays, and sinks again. If it stands out already it sinks first.' }),
+    btn('Stand out', go('stop'), 'small', { title: 'End the rise: the shape comes out and stays.' }));
+}
+
 export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
@@ -64,7 +82,7 @@ export function roomCard() {
   return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
-    nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), ...BLOCKS.map(control)]),
+    nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),

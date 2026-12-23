@@ -119,3 +119,45 @@ def test_browser_what_a_surface_is_and_what_lies_round_it(browser, fresh):  # no
     assert tw(lambda: page.get_by_label("Border brightness").is_hidden()) and "isolated" in page.locator(".msurf.on .msurf-tags").inner_text()
     assert not bad, bad
     page.close()
+
+
+def test_browser_ready_looks_the_rise_and_the_brick_wall_as_a_transition(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    base = lambda n: mock.comp.bank.base(n)
+    card = page.get_by_role("region", name="Room look", exact=True)
+    card.get_by_text("BLOCKS", exact=True).click()
+    page.get_by_role("button", name="Wall look pixel art", exact=True).click()
+    assert tw(lambda: base("room_colours") == 1 and base("room_kind") == 2 and base("room_block") == 0.018 and base("room_music") == 0.3)
+    page.get_by_role("button", name="Wall look one stone", exact=True).click()
+    assert tw(lambda: base("room_colours") == 0 and base("room_stand") == 0.85)
+    n = len(mock.log)
+    page.get_by_role("button", name="Rise now", exact=True).click()
+    page.get_by_role("button", name="Stand out", exact=True).click()
+    assert tw(lambda: [c.get("rise") for c in mock.log[n:] if c["cmd"] == "surf"] == ["go", "stop"])
+    page.evaluate("document.querySelector('[data-ui=\"layerpanel.transition\"]').scrollIntoView()") if page.locator('[data-ui="layerpanel.transition"]').count() else None
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_layer_chooses_the_brick_wall(browser, fresh):  # noqa: F811
+    d = fresh()
+    mock = d["mock"]
+    page = browser.new_page(viewport=dict(width=1440, height=900))
+    page.goto(d["url"])
+    page.wait_for_selector(".cell")
+    mock.submit(dict(cmd="select", layer=0, cell=None))
+    fold = page.locator('[data-ui="layerpanel.transition"]')
+    fold.click()
+    box = page.locator('details[data-fold="transition"]')
+    box.locator("select").first.select_option("blocks")
+    tr = lambda: mock.comp.layers[0].transition
+    assert tw(lambda: tr()["kind"] == "blocks" and tr()["beats"] == 8 and tr()["back"] is False)
+    wall = page.locator('[data-ui="layerpanel.brick_wall"]')
+    wall.get_by_role("button", name="Backwards", exact=True).click()
+    assert tw(lambda: tr()["back"] is True)
+    wall.get_by_role("button", name="In seconds", exact=True).click()
+    assert tw(lambda: tr()["unit"] == "seconds")
+    page.wait_for_function("!document.querySelector('[data-ui=\"layerpanel.brick_wall\"] input').closest('[hidden]')")
+    box.locator("select").first.select_option("fade")
+    page.wait_for_function("document.querySelector('[data-ui=\"layerpanel.brick_wall\"]').hidden")
+    page.close()

@@ -460,6 +460,9 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
         if "hold" in c:                                   # keep the picture that is on the wall now, for a photo of it (stage.mapping.seen)
             out["hold"] = _flag(c["hold"], "hold")
             return out
+        if "rise" in c:                                   # the shape comes up, stays and sinks (stage.mapping.room.State.raise_)
+            out["rise"] = _choice(c["rise"], ("go", "stop"), "rise")
+            return out
         v = c.get("model")
         if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
             raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
