@@ -5616,8 +5616,11 @@ def test_browser_setup_sheet_lights_card(browser, fresh):
     # a strip has pixels and a line, and no strobe is ever set by itself
     card.get_by_label("Fixture type").select_option("strip")
     n0 = len(mock.log)
+    page.evaluate("""() => { window.__ev = []; for (const k of ['pointerdown','pointerup','click','focusin','focusout','scroll','change']) document.addEventListener(k, (e) => window.__ev.push([Math.round(performance.now()), k, e.target.getAttribute ? (e.target.getAttribute('aria-label') || e.target.className || e.target.tagName) : 'doc', e.clientX, e.clientY]), true);
+      new MutationObserver((l) => window.__ev.push([Math.round(performance.now()), 'dom', l.map((m) => m.target.className + '').join('|').slice(0, 90)])).observe(document.body, {childList: true, subtree: true}); }""")
+    box0 = card.get_by_label("Add fixture").bounding_box()
     card.get_by_label("Add fixture").click()
-    assert wait_for(lambda: len(api()["fixtures"]) == 4), (sent(mock, "lights", n0), mock.live["errors"][-2:], page.locator(".toast").all_inner_texts())
+    assert wait_for(lambda: len(api()["fixtures"]) == 4), (box0, card.get_by_label("Add fixture").bounding_box(), [e for e in page.evaluate("window.__ev") if e[1] != 'dom' or 'dim' not in e[2]][:60], sent(mock, "lights", n0), mock.live["errors"][-2:], page.locator(".toast").all_inner_texts())
     try:
         page.wait_for_selector(".lt-tile canvas.lt-pixels", timeout=15000)
     except Exception:
