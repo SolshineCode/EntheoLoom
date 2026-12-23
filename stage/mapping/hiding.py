@@ -18,6 +18,7 @@ from typing import NamedTuple
 CHOICES = ("auto", "behind", "front", "off")
 MARGIN = 1.6                   # output px beside an edge that stay dark
 NOWHERE = 255                  # the number for what lies beside every surface
+GAP = 0.003                    # an opening smaller than this share of the largest one is no opening: slits between boards, holes that a scan left
 NEAR = 7                       # px: nearer than this the distance is worked out exactly
 
 
@@ -135,6 +136,10 @@ def build(things, choices=None):
     of = np.zeros(int(lab.max()) + 1, np.uint8)
     of[lab[hidden]] = on[hidden]
     label = np.where(hidden, on, of[lab])
+    _, part, stats, _ = cv2.connectedComponentsWithStats((~hidden).astype(np.uint8), connectivity=4)
+    small = stats[:, 4] < GAP * max(int(stats[1:, 4].max()) if len(stats) > 1 else 0, 1)
+    small[0] = False
+    hidden = hidden | small[part]
     dist = np.where(hidden, 0.5 - cv2.distanceTransform(hidden.astype(np.uint8), cv2.DIST_L2, 5), out - 0.5).astype(np.float32)
     near = np.abs(dist) < NEAR
     if hides:

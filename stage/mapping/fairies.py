@@ -206,7 +206,7 @@ def rest(u, frm, to, seed=0):
 def peek(u, frm, to, seed=0):
     """First the eyes come over the edge, then the whole head; it looks to both sides and at the audience, and is gone again."""
     s, a = frm.size, lean(to)
-    k = 0.50 * _s(u, 0.02, 0.13) + 0.50 * _s(u, 0.26, 0.36) - _s(u, 0.88, 0.99)
+    k = 0.50 * _s(u, 0.06, 0.16) + 0.50 * _s(u, 0.26, 0.36) - _s(u, 0.88, 0.99)
     reach = -0.34 + k * (0.34 + 0.115)                                                # of the head's middle from the edge
     side = 0.03 * math.sin(u * 9 + seed) * s * k
     hx, hy = to.x + to.nx * reach * s - to.ny * side, to.y + to.ny * reach * s + to.nx * side
@@ -220,7 +220,7 @@ def peek(u, frm, to, seed=0):
 def caught(u, frm, to, seed=0):
     """It looks out and away, sees that it is seen, stands stock-still, is gone at once; then only the eyes come back."""
     s, a = frm.size, lean(to)
-    k = _s(u, 0.02, 0.24) - _s(u, 0.50, 0.535) + 0.42 * _s(u, 0.68, 0.78) - 0.42 * _s(u, 0.93, 0.99)
+    k = _s(u, 0.08, 0.28) - _s(u, 0.50, 0.535) + 0.42 * _s(u, 0.68, 0.78) - 0.42 * _s(u, 0.93, 0.99)
     reach = -0.34 + k * (0.34 + 0.115)
     hx, hy = to.x + to.nx * reach * s, to.y + to.ny * reach * s
     side = 1 if to.nx >= 0 else -1
@@ -749,7 +749,7 @@ class Life:
             long_ = sum(l[1] for l in way)
             la += way + [("hover", 1.4, None, 5)]
             last = (at[0] - 0.6 * a.size, at[1])
-            lb += [("follow", long_ + 0.5, a, 0), ("fly", 0.6, last, 1), ("wait", 0.4, last, 1)]
+            lb += [("follow", long_ + 0.5, a, 0), ("fly", 0.6, last, 1), ("hover", 2.0, None, 5)]
             ends = {id(a): at, id(b): last}
         else:
             for f, side, q, legs in ways:
@@ -894,7 +894,8 @@ class Life:
             return
         a, b, half = (f.at.x, f.at.y), _goal(to, f.size), self.output[0] / 2
         need = 0.62 * f.size * half
-        if self.dist(*a)[0] < need or self.dist(*b)[0] < need:
+        here = ((f.X - half) / half, (self.output[1] / 2 - f.Y) / half)      # where it is drawn is a little behind where it wants to be
+        if min(self.dist(*q)[0] for q in (a, b, here)) < need:
             return
         for k in range(1, 20):
             d, n = self.dist(*curve(k / 20, a, b, seed))
@@ -949,7 +950,7 @@ class Life:
         if f.front and name not in ("land", "sit", "sleep") and self._from(f.front, f.X, f.Y) > 0.52 * S:
             f.front = 0                                                # free of it again
         ease = lambda v, g, s: v + (g - v) * (1 - math.exp(-dt / s))
-        f.shown = ease(f.shown, a.shown, 0.10)
+        f.shown = ease(f.shown, a.shown, 0.035 if a.shown > f.shown else 0.10)      # it is all there before anything of it is seen
         f.light = ease(f.light, a.light * (0.85 + 0.35 * self.quick * self.values["fairy_music"]), 0.8 if self._calm else 0.22)
         f.clear = ease(f.clear, 1.0 if f.front or name in ("land", "sit", "sleep") or d > 0.45 * S and name not in ("hide", "slip_out", "peek", "caught", "rest") else 0.0, 0.25)
         f.sway = [ease(f.sway[0], min(max(-f.vx / S * 0.030, -0.09), 0.09), 0.16), ease(f.sway[1], min(max(f.vy / S * 0.022, -0.06), 0.08), 0.16)]

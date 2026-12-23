@@ -530,7 +530,7 @@ function buildPhoneUi(root) {
       pairInfo,
       snapBtn,
       snapImg));
-  sysAcc.querySelector('summary').after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
+  sysAcc.querySelector('summary')?.after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
   sysAcc.addEventListener('toggle', () => {
     if (sysAcc.open) {
       refreshPairing();
