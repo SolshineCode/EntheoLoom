@@ -11,6 +11,7 @@
     python -m stage.rig photo a.jpg b.jpg              read such photos: do they fit the scan, and what do they add?
 
     python -m stage.rig merge RUN RUN... --out m.json  scans from several camera positions as one map of the room
+    python -m stage.rig room RUN RUN... --out FOLDER   the same scans as a room in 3D: lenses, walls, points, and how far to trust them
     python -m stage.rig show m.json                    put such a map on the wall, photograph it and check it
 
 Add --sim uneven (or flat, ledge) to do any of it in a simulated room: no projector, no camera.
@@ -80,6 +81,12 @@ def parser():
     g = sub.add_parser("merge", help="one map from scans taken from several camera positions")
     g.add_argument("scan", nargs="+", help="folders of finished scans, the NEWEST FIRST: things are put where it has them, and its camera decides what looks upright")
     g.add_argument("--out", required=True, help="the map file to write (.json); a picture of it is put beside it")
+    r = sub.add_parser("room", help="the room in 3D from scans made at two or more places, the projector not moved in between")
+    r.add_argument("scan", nargs="+", help="folders of finished scans")
+    r.add_argument("--out", required=True, help="a new folder for the model; it shows the room, so it stays private like the scans")
+    r.add_argument("--not-square", action="store_true", help="never take walls to be at right angles, even when they nearly are")
+    r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
+                   help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
     w.add_argument("map")
     w.add_argument("--against", help="folder of a scan from where the camera stands now (default: the session's latest)")
@@ -341,6 +348,30 @@ def _with_unseen(img, gone):
     return img
 
 
+def do_room(args):
+    from . import roomfit as F, scan as SC
+    out, tape = Path(args.out), []
+    if (out / "room.json").exists():
+        raise ValueError(f"there is a room model in {out} already: choose another folder")
+    for text in args.tape:
+        try:
+            x1, y1, x2, y2, m = (float(v) for v in text.split(","))
+        except ValueError:
+            raise ValueError(f"--tape takes X1,Y1,X2,Y2,METRES, not '{text}'") from None
+        tape.append(((x1, y1), (x2, y2), m))
+    folders = [Path(f) for f in args.scan]
+    views = [SC.with_photo(SC.load(f), f) for f in folders]
+    try:
+        m = F.measure(views, square=not args.not_square, tape=tape, say=lambda s: print("... " + s, flush=True))
+    except F.TooLittle as ex:
+        print(f"No room model: {ex}")
+        return 1
+    d = F.save(m, out)
+    print("\n".join(m["words"]))
+    print(f"{len(m['cloud']['X'])} points, {len(m['parts'])} flat parts. Model {d['id']} in {out}")
+    return 0
+
+
 def do_merge(args):
     import cv2
 
@@ -446,8 +477,8 @@ def main(argv=None):
             return do_black(args)
         if args.do == "pattern":
             return do_pattern(args)
-        if args.do in ("photo", "merge", "show"):
-            return dict(photo=do_photo, merge=do_merge, show=do_show)[args.do](args)
+        if args.do in ("photo", "merge", "show", "room"):
+            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room)[args.do](args)
         s = open_session(args)
         if args.do == "status":
             print(N.table(s))
