@@ -79,8 +79,12 @@ def test_what_each_surface_is_for_them():
     assert at(H.build(th, {2: "off"}), 350, 250) == (True, 255) and at(H.build(th, {1: "off"}), 200, 300) == (True, 255)
     alone = H.build(T.find(of(cloth).output().set))
     assert not at(alone, 700, 300)[0] and at(alone, 200, 300) == (True, 255), "a cloth alone is flown over"
-    none = H.build(T.find(of().output().set)) if False else H.build(T.find(of(dict(corners=FS.box(0, 0, *SIZE))).output().set))
-    assert (none.dist > 0).mean() > 0.99
+    from stage.mapping import surfaces as S
+    for one_ in (of(dict(corners=FS.box(0, 0, *SIZE))).output().set, S.SurfaceSet(SIZE)):
+        assert (H.build(T.find(one_)).dist > 0).mean() > 0.99, "one plain surface, and none at all"
+    pot, before = dict(role="object", corners=FS.box(300, 200, 500, 400)), dict(role="object", corners=FS.box(400, 250, 600, 350))
+    c = H.build(T.find(of(wall, pot, before).output().set), {3: "front"})
+    assert np.allclose(c.dist[300, 390:410], np.arange(390, 410) + 0.5 - 400, atol=0.05), "where one that they pass lies before one that hides them, its outline is the edge"
 
 
 def test_two_walls_that_nearly_meet_are_flown_over_as_one():
@@ -257,6 +261,72 @@ def test_what_makes_no_sense_is_refused_with_a_reason(room):
     assert not s.on
 
 
+def test_two_wishes_at_once_and_one_just_after_switching_off(room):
+    v = {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 5.0}
+    for pair in (("hide", "peek"), ("whirl", "peek"), ("wave", "peek"), ("peek", "peek")):
+        s = live(room, 14, seed=2, fairy_count=5.0, fairy_shy=0.0)
+        was = {f.num: (f.X, f.Y) for f in s.life.all if f.shown > 0.05 and f.doing != "rest"}
+        for w, at in zip(pair, ("Leaf 1", "pot")):
+            s.ask(w, at if w == "peek" else None)
+        s.frame(v, 1 / 60, things=room, output=SIZE)
+        now = {f.num: (f.X, f.Y) for f in s.life.all}
+        assert all(math.hypot(now[k][0] - x, now[k][1] - y) < 20 for k, (x, y) in was.items() if k in now) and set(was) <= set(now), pair
+        if pair == ("peek", "peek"):
+            assert sum(f.wished for f in s.life.all) == 2
+    for seed in range(4):
+        s = live(room, 6, seed=seed)
+        off = dict(v, fairy_on=0.0)
+        for _ in range(2):
+            s.frame(off, 1 / 60, things=room, output=SIZE)
+        s.ask("peek", "pot")
+        seen = 0
+        for _ in range(240):
+            s.frame(off, 1 / 60, things=room, output=SIZE)
+            seen += any(f.wished and f.doing == "peek" and f.shown > 0.5 for f in s.life.all)
+        assert seen > 60
+
+
+def test_a_wish_never_waits_for_ever(room):
+    s, v = F.State(1, threaded=False), dict(F.DEFAULTS)
+    s.ask("peek", when="bar")
+    for _ in range(int(10 * (F.PATIENCE + 1))):
+        s.frame(v, 0.1, things=room, output=SIZE, beat=5.0)            # the tempo is held
+    assert not s.wishes
+    s.ask("peek")
+    for _ in range(int(10 * (F.PATIENCE + 1))):
+        s.frame(v, 0.1, things=None, output=SIZE)                      # nothing can be worked out
+    assert not s.wishes and not s.on
+
+
+def test_a_freeze_holds_everything_and_a_blackout_is_still_black(room):
+    s = live(room, 9, fairy_count=5.0, fairy_shy=0.0)
+    a, dots = s.picture(SIZE)
+    s.ask("hide")
+    for _ in range(30):
+        s.frame({**F.DEFAULTS, "fairy_on": 0.0, "fairy_light": 0.1, "fairy_look": 2.0}, 1 / 60, things=room, output=SIZE, level=0.2, frozen=True)
+    b, after = s.picture(SIZE)
+    assert s.level == 1.0 and dots.made == after.made and dots.now == after.now and np.allclose(a[:, F.D.BONE:], b[:, F.D.BONE:]) and np.allclose(a[:, 6], b[:, 6])
+    s.frame({}, 1 / 60, things=room, output=SIZE, frozen=True, dark=True)
+    assert s.level == 0.0
+
+
+def test_the_mapping_is_pulled_about_while_they_fly():
+    s, kinds = F.State(4, threaded=False), [FS.things(SIZE), FS.things(SIZE, plant=False), T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=FS.ring_box(CIRCLE), cut=dict(rings=[CIRCLE]))).output().set)]
+    v = {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 5.0}
+    for i in range(40):
+        th = kinds[i % 3]
+        th = T.Things(th.items, th.walls, th.label, th.dist, th.output)      # as if somebody dragged a corner
+        for _ in range(12):
+            s.frame(v, 1 / 60, things=th, output=SIZE)
+    big = FS.things((1920, 1080))
+    was = {f.num: (f.X, f.Y) for f in s.life.all}
+    s.frame(v, 1 / 60, things=big, output=(1920, 1080))
+    assert all(math.hypot(f.X - 2 * was[f.num][0], f.Y - 2 * was[f.num][1]) < 40 for f in s.life.all if f.num in was and f.shown > 0.05), "another size of picture: nobody slides across it"
+    s.covers.error, s.covers.ready, s.covers.want = "broken", (None, None), lambda *a: (None, None)
+    s.frame(v, 1 / 60, things=big, output=(1920, 1080))
+    assert not s.life.all, "with no edges known nothing is drawn"
+
+
 def test_the_acts_begin_where_the_last_one_ended():
     c = H.build(FS.things(SIZE))
     s = [x for x in F.spots(c) if x.n != 255 and x.ny > 0][0]
@@ -388,6 +458,16 @@ def test_blackout_and_master_reach_them_and_errors_never_break_the_picture(ctx, 
     st.fairies.level = 1.0
     st.fairies.life.picture = lambda *a: 1 / 0
     assert shot() == 0 and "ZeroDivision" in mo._fairy_said
+    tries = []
+    del st.fairies.life.picture
+    for part in mo._fairy:
+        part.release()
+    mo._fairy, was, D.Painter.__init__ = None, D.Painter.__init__, lambda *a: tries.append(1) or 1 / 0
+    try:
+        shot(), shot(), shot()
+    finally:
+        D.Painter.__init__ = was
+    assert len(tries) == 1, "a card that refuses the programs is asked once"
     mo.release()
 
 

@@ -378,7 +378,7 @@ class OutputView:
 
     def _fairies_on(self):
         s = getattr(self.store, "fairies", None)
-        return s is not None and s.on and self.owner is self
+        return s is not None and s.showing and self.owner is self
 
     def _room(self, sset, size=None):
         """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
@@ -555,7 +555,7 @@ class OutputView:
     def _fairies(self, target, fw, fh, o):
         """Small ones that live behind the mapped things, over whatever is shown (stage.mapping.fairies). On the main window's output, whose things they know. Never the reason for a broken frame."""
         s = getattr(self.store, "fairies", None)
-        if s is None or not s.on or s.level <= DARK or self.owner is not self or getattr(self.store, "dark", False):
+        if s is None or not s.showing or self._fairy == () or s.level <= DARK or self.owner is not self or getattr(self.store, "dark", False):
             return
         try:
             got = s.picture(tuple(o.size))
@@ -563,6 +563,7 @@ class OutputView:
                 return
             if self._fairy is None:
                 from . import fairy_draw, hiding
+                self._fairy = ()                             # a card that refuses their programs is not asked again in every frame
                 veil = hiding.Veil(self.ctx)
                 self._fairy = (veil, fairy_draw.Painter(self.ctx, veil))
             self._fairy[0].load(s.life.cover)

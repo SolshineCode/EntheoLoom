@@ -70,7 +70,8 @@ def _exact(dist, where, rings):
         a, d = pts[j], pts[after[j]] - pts[j]
         t = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-9), 0, 1)
         best = np.minimum(best, np.hypot(*(q - a - d * t[:, None]).T))
-    dist[ys, xs] = np.copysign(np.minimum(best, NEAR + 1.0), np.where(dist[ys, xs] < 0, -1.0, 1.0))
+    old = dist[ys, xs]                                                # an outline that is no edge here (one thing before another) does not count
+    dist[ys, xs] = np.where(np.abs(best - np.abs(old)) < 1.6, np.copysign(best, np.where(old < 0, -1.0, 1.0)), old)
 
 
 def _fill(rings, shape):
@@ -118,6 +119,7 @@ def build(things, choices=None):
         else:
             on[here] = 0
             covered |= here
+            hides += t.rings                                          # where it lies over one that hides, its outline is the edge
     seams = seams.astype(bool) | covered | (on > 0)
     for t in things.walls:
         if t.n in off:
@@ -143,31 +145,31 @@ def build(things, choices=None):
 
 
 class Covers:
-    """Works out the newest cover in a thread; `now` is the last one that is ready, `none` until then."""
+    """Works out the newest cover in a thread. `want` gives (the last one that is ready, what `also` made of it): (None, None) until then, and when the newest mapping cannot be worked out."""
 
     def __init__(self, threaded=True, also=None):
         """also: a function of the Cover, worked out with it (stage.mapping.fairies: the places to hide)."""
         self.threaded, self.also, self.lock = threaded, also, threading.Lock()
-        self.now, self.more, self.error = None, None, ""
+        self.ready, self.error = (None, None), ""
         self._asked, self._next, self._busy = None, None, False
 
     def want(self, things, choices):
         if things is None:
-            return self.now
+            return self.ready
         ask = (id(things), tuple(sorted(choices.items())))
         if ask == self._asked:
-            return self.now
+            return self.ready
         self._asked = ask
         with self.lock:
             self._next = (things, dict(choices))
             if self._busy:
-                return self.now
+                return self.ready
             self._busy = True
         if self.threaded:
             threading.Thread(target=self._work, name="hiding", daemon=True).start()
         else:
             self._work()
-        return self.now
+        return self.ready
 
     def _work(self):
         while True:
@@ -178,10 +180,9 @@ class Covers:
                     return
             try:
                 c = build(*job)
-                more = self.also(c) if self.also else None
-                self.more, self.now, self.error = more, c, ""
+                self.ready, self.error = (c, self.also(c) if self.also else None), ""
             except Exception as ex:                                    # noqa: BLE001  without OpenCV, or a broken shape: nobody comes out
-                self.error = f"{type(ex).__name__}: {ex}"[:200]
+                self.ready, self.error = (None, None), f"{type(ex).__name__}: {ex}"[:200]
 
 
 GLSL = """

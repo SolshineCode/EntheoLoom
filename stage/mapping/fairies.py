@@ -38,6 +38,7 @@ MOST = 10                      # the wanted ones, and some that were asked for
 WHEN = ("now", "beat", "bar", "4bars", "phrase")
 WISHES = ("peek", "caught", "cross", "wave", "land", "sleep", "chase", "hands", "whisper", "whirl", "hide")
 GAMES = ("chase", "hands", "whisper")
+PATIENCE = 40.0                # seconds a wish waits at most
 HEAD = 0.37                    # from the hip to the middle of the head, in heights
 COVERED = 0.27                 # how much room behind a thing a crouching figure needs to every side, in heights
 CELL = 4
@@ -418,6 +419,7 @@ class Fairy:
         self.shown, self.light, self.wings, self.phase, self.blink = 0.0, 0.0, 0.0, rng.uniform(0, 9), rng.uniform(1, 4)
         self.trace = collections.deque(maxlen=70)                      # (when, x, y) of late: for one that follows it
         self.finger = -1                                               # the fingertip of the neon hands it stands on
+        self.wished = False                                            # somebody asked for what it does now
         self.leaving, self.tint = False, (1.0, 1.0, 1.0)
 
     @property
@@ -426,11 +428,11 @@ class Fairy:
 
     @property
     def hidden(self):
-        return self.leg is None or self.leg[0] == "rest"
+        return self.shown < 0.05 if self.leg is None else self.leg[0] == "rest"
 
     @property
     def doing(self):
-        return self.leg[0] if self.leg else "rest"
+        return self.leg[0] if self.leg else "rest" if self.shown < 0.05 else "turns"      # between two acts
 
 
 class Life:
@@ -449,6 +451,13 @@ class Life:
     # ---------------- places
     def places(self, cover, more):
         """A new mapping. Whoever is hidden looks for a new place unseen; whoever is out goes on and makes for one that is there."""
+        if self.cover is not None and cover.output != self.output:      # another size of picture: where they are goes along
+            kx, ky = cover.output[0] / self.output[0], cover.output[1] / self.output[1]
+            for f in self.all:
+                f.X, f.Y, f.vx, f.vy = f.X * kx, f.Y * ky, f.vx * kx, f.vy * ky
+            self._last = -9.0
+            self.sparks[:, 10] = -99.0
+        self._outs.clear()
         self.cover, self.output = cover, cover.output
         self.spots, self.seats, self.air = more["spots"], more["seats"], more["air"]
         for f in self.all:
@@ -482,7 +491,7 @@ class Life:
 
     def lookouts(self, size):
         """For every spot, 0..5: does the thing still hide hip and legs while the head looks out into the open? Worked out once for a size."""
-        key = (id(self.spots), round(size, 3))
+        key = round(size, 3)
         if key not in self._outs:
             if len(self._outs) > 24:
                 self._outs.clear()
@@ -632,25 +641,28 @@ class Life:
                 self._flee(f)
             return self.all[0] if self.all else None
         if wish in GAMES:
-            while sum(f.at is not None and not f.front and not f.leaving and f.doing in ("hover", "fly", "rest") for f in self.all) < 2 and len(self.all) < MOST:
+            while sum(f.at is not None and not f.front and not f.leaving and not f.wished and f.doing in ("hover", "fly", "rest") for f in self.all) < 2 and len(self.all) < MOST:
                 g = self._new(guest=True)
                 self._put(g, self.choose(g, n=n, peeks=True) or self.choose(g, peeks=True))
                 g.leg, g.frm, g.t = ("rest", 1.0, g.spot, 0), g.at, 0.0
-            return self._two(wish)
+            f = self._two(wish)
+            for g in self.all:
+                g.wished = g.wished or f is not None and any(l[0] in (*GAMES, "follow") for l in g.legs)
+            return f
         if wish == "whirl":
             return self._whirl() or self.perform("cross")              # one alone cannot
-        out = [f for f in self.all if not f.hidden and f.doing in ("hover", "fly") and not f.leaving]
+        out = [f for f in self.all if not f.hidden and f.doing in ("hover", "fly") and not f.leaving and not f.wished]
         if wish in ("wave", "land", "sleep") and out and n is None and wish == "wave":
             f = out[0]
+            f.wished = True
             self._go(f, [("hover", 2.6, None, 5)] + self._home(f, (f.at.x, f.at.y)))
             return f
-        f = next((f for f in self.all if f.hidden and f.at is not None), None)
+        f = next((f for f in self.all if f.hidden and f.at is not None and not f.leaving and not f.wished), None)
         if f is None:
             if len(self.all) >= MOST:
-                f = min(self.all, key=lambda g: g.doing in ("peek", "land", "sit"))
-                self._flee(f)
-                return f
+                return None
             f = self._new(guest=True)
+        f.wished = True
         s = self.choose(f, n=n, peeks=True) or self.choose(f, peeks=True)
         if n is not None and s is not None and self.lookouts(f.size)[self.spots.index(s)] < 4:         # nobody could be seen there: the next edge that is good for it
             s = self.choose(f, (s.x, s.y), peeks=True)
@@ -704,7 +716,7 @@ class Life:
 
     def _two(self, game, a=None):
         """Two play with each other: those that are out, or two that come out for it."""
-        ok = lambda f: f.at is not None and not f.front and not f.leaving and f.doing in ("hover", "fly", "rest")
+        ok = lambda f: f.at is not None and not f.front and not f.leaving and not f.wished and f.doing in ("hover", "fly", "rest")
         some = sorted((f for f in self.all if ok(f) and f is not a), key=lambda f: (f.hidden, self.rng.random()))
         pair = ([a] if a is not None else []) + some
         if len(pair) < 2:
@@ -838,6 +850,7 @@ class Life:
     def _begin(self, f):
         """The next act of its plan; when that has run out, a new plan."""
         if not f.legs:
+            f.wished = False
             if f.spot is None or f.at is None or f.hidden:
                 s = self.choose(f, peeks=True, last=f.spot)
                 if f.at is None or f.hidden and f.shown < 0.05:
@@ -1033,37 +1046,57 @@ class State:
         self.life = Life(seed)
         self.covers = Covers(threaded, also=places)
         self.level, self.neon, self.lean, self.hot = 1.0, False, "", False
-        self.wishes, self._beat, self._up, self._bar = [], None, None, 4
-        self._drawn = None
+        self.wishes, self._beat, self._up, self._bar, self._phrase = [], None, None, 4, 16
+        self._held, self._finder = 1.0, None
 
     @property
     def on(self):
-        """Is there anything to work out or draw?"""
-        return not self.lean and (self.values["fairy_on"] > 0.02 or bool(self.life.all) or bool(self.wishes) or self.hot)
+        """Is there anything to work out?"""
+        return self.showing or not self.lean and bool(self.wishes)
 
-    def frame(self, values, dt, things=None, choices=None, sig=None, space=None, output=None, neon=False, level=1.0, dark=False, frozen=False, limiter=False, beat=None, bar=4, away=(0.0, 0.0), tips=None):
+    @property
+    def showing(self):
+        """Is there anything to draw?"""
+        return not self.lean and (self.values["fairy_on"] > 0.02 or bool(self.life.all) or self.hot)
+
+    def things(self, room, sset):
+        """The mapping's things: from the finder everybody shares; without any surface from one of our own, because others then look at another set."""
+        if sset.surfaces:
+            return room.things.want(sset)
+        if self._finder is None:
+            from .things import Finder
+            self._finder = Finder()
+        return self._finder.want(sset)
+
+    def frame(self, values, dt, things=None, choices=None, sig=None, space=None, output=None, neon=False, level=1.0, dark=False, frozen=False, limiter=False, beat=None, bar=4, phrase=None, away=(0.0, 0.0), tips=None):
         """Once a frame, by the engine. things: what the shared finder has, a function that gives it; it is asked only while there are fairies."""
+        if frozen:                                                     # a freeze holds all of the picture, its brightness too; a blackout is still black
+            self.level, self._beat = 0.0 if dark else self._held, beat
+            return
         for k in NAMES:
             x = values.get(k)
             if isinstance(x, (int, float)) and math.isfinite(x):
                 self.values[k] = float(x)
-        self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
+        self._held = min(max(float(level), 0.0), 1.0)
+        self.level = 0.0 if dark else self._held
         self.neon = self.values["fairy_look"] > 1.5 or self.values["fairy_look"] < 0.5 and neon
         self._bar = max(int(bar or 4), 1)
+        self._phrase = max(int(phrase or 4 * self._bar), 1)
         if not self.on:
             self._beat = beat
             return
         got = things() if callable(things) else things
-        cover = self.covers.want(got, choices or {})
+        cover, more = self.covers.want(got, choices or {})
         if cover is not None and cover is not self.life.cover:
-            self.life.places(cover, self.covers.more)
+            self.life.places(cover, more)
+        elif cover is None and self.covers.error:                       # nobody knows the edges any more: nothing may be drawn over them
+            self.life.cover = None
+        space = space() if callable(space) else space
         if space is not None and output is not None and (self._up is None or self._up[0] is not space or self._up[1] != tuple(output)):
             self._up = (space, tuple(output), Upright(space, output))
         self.life.away, self.life.tips, self.life.neon = away, tips, self.neon
-        self._due(beat)
+        self._due(beat, dt)
         self._beat = beat
-        if frozen:
-            return
         self.life.frame(min(max(float(dt), 0.0), 0.1), self.values, sig, limiter)
         self.hot = self.life.glitter
 
@@ -1086,24 +1119,29 @@ class State:
                     raise ValueError(f"no thing here is called {str(what)[:40]!r}: " + (", ".join(t.name or str(t.id) for t in things.items[:20]) or "nothing is mapped that could hide a fairy"))
         if len(self.wishes) >= 8:
             raise ValueError("eight wishes wait already")
-        self.wishes.append(dict(act=act, at=at, to=to, when=when, since=None))
+        self.wishes.append(dict(act=act, at=at, to=to, when=when, since=None, age=0.0))
 
     @staticmethod
     def _n(things, what):
         t = things.named(what)
         return t.n if t is not None and t.hides else None
 
-    def _due(self, beat):
-        """Wishes whose moment has come. Without a beat clock they come at once; a wish made before the mapping is worked out waits for it."""
-        if not self.wishes or self.life.cover is None:
+    def _due(self, beat, dt):
+        """Wishes whose moment has come. Without a beat clock, or with one that stands still, they come anyway; a wish made before the mapping is worked out waits for it, but not for ever."""
+        for w in self.wishes:
+            w["age"] += dt
+        if not self.wishes:
+            return
+        if self.life.cover is None:
+            self.wishes = [w for w in self.wishes if w["age"] < PATIENCE]
             return
         self.life.values = self.values
         rest_ = []
         for w in self.wishes:
-            long_ = dict(now=0, beat=1, bar=self._bar, phrase=8 * self._bar).get(w["when"], 4 * self._bar)
+            long_ = dict(now=0, beat=1, bar=self._bar, phrase=self._phrase).get(w["when"], 4 * self._bar)
             if w["since"] is None:
                 w["since"] = beat
-            if long_ and beat is not None and math.floor(beat / long_) == math.floor(w["since"] / long_):
+            if long_ and beat is not None and math.floor(beat / long_) == math.floor(w["since"] / long_) and w["age"] < PATIENCE:
                 rest_.append(w)
                 continue
             things = self.life.cover.things

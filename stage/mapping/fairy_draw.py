@@ -166,6 +166,8 @@ for _k, _v in dict(ROW_=ROW, CAPS=CAPS, PETALS=PETALS, WINGS=WINGS, GHOSTS=GHOST
 
 # ------------------------------------------------------------------ drawing
 
+EASE = "float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }\n"      # smoothstep, but either end may be the larger one
+
 FIGURE = """
 uniform sampler2D body;                // a row for each figure, see BONES
 const int CAPS = %d, PETALS = %d, WINGS = %d, GHOSTS = %d, SKIRT = %d, LAST = %d;
@@ -177,7 +179,7 @@ float wing(vec2 q, float low, out float vein){
   float u = clamp(q.x, 0.0, 1.0), c = mix(0.20 * u * u, -0.10 * u * u, low), w = mix(0.33, 0.40, low) * pow(u, 0.62) * pow(max(1.0 - u, 0.0), 0.42);
   float e = w - abs(q.y - c), v = (q.y - c) / max(w, 1e-3);
   float a = abs(v - 0.55 * sin(u * 2.6)), b = abs(v + 0.30 + 0.35 * u), d = abs(v + 0.02 - 0.2 * u);
-  vein = max(max(exp(-a * a * 90.0), exp(-b * b * 90.0)), exp(-d * d * 120.0)) * smoothstep(0.02, 0.2, u) * smoothstep(1.0, 0.8, u);
+  vein = max(max(exp(-a * a * 90.0), exp(-b * b * 90.0)), exp(-d * d * 120.0)) * ease(0.02, 0.2, u) * ease(1.0, 0.8, u);
   return q.x < 0.0 ? -length(q) : e;
 }
 // p: in heights from the hip, y up. aa: one pixel in heights. style: 0 soft light, 1 neon lines. Light with how much it hides, premultiplied
@@ -192,14 +194,14 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     vec4 root = bit(k0 + w * (1 + GHOSTS), row);
     for (int j = 0; j < GHOSTS; j++) {
       vec4 e = bit(k0 + w * (1 + GHOSTS) + 1 + j, row);
-      float det = e.x * e.w - e.y * e.z, thin = smoothstep(0.012, 0.085, abs(det));
+      float det = e.x * e.w - e.y * e.z, thin = ease(0.012, 0.085, abs(det));
       if (abs(det) < 1e-4) continue;
       vec2 r = p - root.xy, q = vec2(r.x * e.w - r.y * e.z, e.x * r.y - e.y * r.x) / det;
       if (q.x < -0.05 || q.x > 0.995 || abs(q.y) > 0.75) continue;
-      float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = smoothstep(-unit, unit, in_) * thin / float(GHOSTS);      // spread evenly over a beat, five of them flicker least
+      float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = ease(-unit, unit, in_) * thin / float(GHOSTS);      // spread evenly over a beat, five of them flicker least
       float rim = exp(-max(in_, 0.0) / (0.030 + unit)) , u = clamp(q.x, 0.0, 1.0);
-      vec3 tint = mix(C[4], mix(vec3(1.0, 0.94, 0.80), C[4].gbr, 0.55), smoothstep(0.25, 1.0, u + 0.25 * q.y));
-      vec3 soft = tint * (0.30 + (0.42 * rim + 0.34 * vein) * smoothstep(0.10, 0.45, u)), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
+      vec3 tint = mix(C[4], mix(vec3(1.0, 0.94, 0.80), C[4].gbr, 0.55), ease(0.25, 1.0, u + 0.25 * q.y));
+      vec3 soft = tint * (0.30 + (0.42 * rim + 0.34 * vein) * ease(0.10, 0.45, u)), line = glow * (1.25 * ease(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
       wc += mix(soft, line, style) * on; wa += mix(0.34 + 0.40 * rim, 0.30, style) * on;
     }
   }
@@ -221,11 +223,11 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     if (k == 13) {                     // the head: hair down to the brow, a face that looks where the head is turned
       vec2 f2 = (p - face.zw) / 0.074; vec3 m = vec3(f2, sqrt(max(1.0 - dot(f2, f2), 0.0))); m = m.z > 0.0 ? m : vec3(normalize(f2), 0.0);
       vec3 q = vec3(dot(bit(LAST - 8, row).xyz, m), dot(bit(LAST - 7, row).xyz, m), dot(bit(LAST - 6, row).xyz, m));
-      float ea = aa / 0.07, hair = smoothstep(-ea, ea, max(q.y - 0.52 + 0.55 * q.x * q.x - 0.10 * q.x, -q.z - 0.02 + 0.3 * q.y));
+      float ea = aa / 0.07, hair = ease(-ea, ea, max(q.y - 0.52 + 0.55 * q.x * q.x - 0.10 * q.x, -q.z - 0.02 + 0.3 * q.y));
       vec2 eye = vec2(abs(q.x) - 0.36, q.y + 0.06);
-      float lid = mix(1.0, 0.18, face.x), dark = smoothstep(1.0 + 2.0 * ea, 1.0 - 2.0 * ea, length(eye / vec2(0.145, 0.215 * lid))) * step(0.0, q.z);
-      float glint = smoothstep(0.075 + ea, 0.0, length(eye - vec2(-0.03, 0.09))) * (1.0 - face.x);
-      float mouth = smoothstep(0.055 + ea, 0.0, abs(q.y + 0.50 - 0.75 * face.y * q.x * q.x)) * smoothstep(0.30, 0.18, abs(q.x)) * step(0.0, q.z);
+      float lid = mix(1.0, 0.18, face.x), dark = ease(1.0 + 2.0 * ea, 1.0 - 2.0 * ea, length(eye / vec2(0.145, 0.215 * lid))) * step(0.0, q.z);
+      float glint = ease(0.075 + ea, 0.0, length(eye - vec2(-0.03, 0.09))) * (1.0 - face.x);
+      float mouth = ease(0.055 + ea, 0.0, abs(q.y + 0.50 - 0.75 * face.y * q.x * q.x)) * ease(0.30, 0.18, abs(q.x)) * step(0.0, q.z);
       float cheek = exp(-dot(vec2(abs(q.x) - 0.52, q.y + 0.27), vec2(abs(q.x) - 0.52, q.y + 0.27)) * 18.0);
       c = mix(c, vec3(1.0, 0.50, 0.42), 0.55 * cheek);
       c = mix(c, vec3(0.10, 0.04, 0.08), dark); c = mix(c, vec3(1.0), 0.9 * glint * dark); c = mix(c, vec3(0.80, 0.22, 0.24), 0.8 * mouth);
@@ -233,7 +235,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     }
     if (kind == 3 || k == 13) c *= 0.92 + 0.16 * sin((d.x + d.y * 0.4) * 160.0) * float(kind == 3);
     float lit = 0.66 + 0.42 * max(dot(n, L), 0.0) + 0.45 * pow(1.0 - n.z, 3.0);
-    float on = clamp(e / aa + 0.5, 0.0, 1.0) * smoothstep(-0.006, 0.006, zz - z);
+    float on = clamp(e / aa + 0.5, 0.0, 1.0) * ease(-0.006, 0.006, zz - z);
     col = mix(col, c * lit, on); z = mix(z, zz, on);
     int G = GROUP[k]; if (e > g[G]) g[G] = e; gz[G] = max(gz[G], zz);
   }
@@ -246,20 +248,20 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     float e = t < 0.0 ? w - length(vec2(across, t * len)) : t > 1.0 ? -length(vec2(across, (t - 1.0) * len)) : w - abs(across); all_ = max(all_, e);
     if (e < -aa) continue;
     float s = clamp(across / max(w, 1e-3), -1.0, 1.0), zz = mix(a.z, b.z, T) + 0.016 * (1.0 - s * s) + (k < SKIRT ? 0.022 * T : 0.02);
-    vec3 c = mix(C[0] * (0.70 + 0.35 * T), C[1], smoothstep(0.45, 1.0, T)); c = b.w > 1.5 ? mix(C[1], C[0], T * 0.5) : c;
-    float back = smoothstep(-0.03, 0.05, zz);                                    // the far side of a skirt is in its own shade
-    c *= (0.72 + 0.34 * (1.0 - s * s) - 0.16 * s) * mix(0.45, 1.0, back) + 0.30 * smoothstep(0.012 + aa, 0.0, abs(across)) * smoothstep(1.0, 0.6, T);
-    float on = clamp(e / aa + 0.5, 0.0, 1.0) * smoothstep(-0.006, 0.006, zz - z);
-    col = mix(col, c, on); lines = mix(lines, smoothstep(lw + 0.7 * aa, lw * 0.5, abs(e)), on); z = mix(z, zz, on);
+    vec3 c = mix(C[0] * (0.70 + 0.35 * T), C[1], ease(0.45, 1.0, T)); c = b.w > 1.5 ? mix(C[1], C[0], T * 0.5) : c;
+    float back = ease(-0.03, 0.05, zz);                                    // the far side of a skirt is in its own shade
+    c *= (0.72 + 0.34 * (1.0 - s * s) - 0.16 * s) * mix(0.45, 1.0, back) + 0.30 * ease(0.012 + aa, 0.0, abs(across)) * ease(1.0, 0.6, T);
+    float on = clamp(e / aa + 0.5, 0.0, 1.0) * ease(-0.006, 0.006, zz - z);
+    col = mix(col, c, on); lines = mix(lines, ease(lw + 0.7 * aa, lw * 0.5, abs(e)), on); z = mix(z, zz, on);
   }
   float A = clamp(all_ / aa + 0.5, 0.0, 1.0);
   if (style > 0.001) {                                                           // neon: the outline of each part, dark inside, so that it stands before what is behind
     float l = lines;
-    for (int i = 0; i < 7; i++) if (gz[i] > z - 0.012) l = max(l, smoothstep(lw + 0.7 * aa, lw * 0.5, abs(g[i])));
-    l = max(l, smoothstep(lw + 0.7 * aa, lw * 0.5, abs(all_)) );
+    for (int i = 0; i < 7; i++) if (gz[i] > z - 0.012) l = max(l, ease(lw + 0.7 * aa, lw * 0.5, abs(g[i])));
+    l = max(l, ease(lw + 0.7 * aa, lw * 0.5, abs(all_)) );
     float rim = clamp(1.0 - all_ / 0.02, 0.0, 1.0);
     vec3 nl = glow * (0.10 + 0.25 * rim) + mix(glow, vec3(1.0), 0.45) * l * 1.35;
-    float dots = smoothstep(0.35, 0.10, dot(col, vec3(0.33))) * step(gz[1], z + 0.004) * step(0.0, g[1]) * smoothstep(0.06, 0.0, z - gz[1]);      // the eyes stay
+    float dots = ease(0.35, 0.10, dot(col, vec3(0.33))) * step(gz[1], z + 0.004) * step(0.0, g[1]) * ease(0.06, 0.0, z - gz[1]);      // the eyes stay
     nl += dots * vec3(1.0) * 0.9 * (1.0 - face.x);
     col = mix(col, nl, style); A = max(A, clamp((all_ + lw) / aa + 0.5, 0.0, 1.0) * style * l);
   }
@@ -288,16 +290,16 @@ void main(){ int row = int(more.z + 0.5); vec2 lo = vec2(9.0), hi = vec2(-9.0); 
       for (int i = 0; i < 4; i++) { vec2 q = r + (i < 2 ? 1.0 : 0.45) * e.xy + (i == 0 ? 0.28 : i == 1 ? -0.16 : i == 2 ? 0.30 : -0.30) * e.zw; lo = min(lo, q); hi = max(hi, q); } } }
   p = mix(lo - 0.055, hi + 0.055, vec2(gl_VertexID & 1, gl_VertexID >> 1)); vec2 q = at + vec2(dot(J.xy, p), dot(J.zw, p));
   m = more; c = tint; unit = 1.0 / sqrt(max(abs(J.x * J.w - J.y * J.z), 1e-6)); gl_Position = vec4(q.x / out_.x * 2.0 - 1.0, 1.0 - q.y / out_.y * 2.0, 0.0, 1.0); }""" % (CAPS, PETALS, WINGS, GHOSTS)
-_FIG_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; uniform float px_; out vec4 o;\n" + VEIL + FIGURE + """
+_FIG_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; uniform float px_; out vec4 o;\n" + VEIL + EASE + FIGURE + """
 void main(){ float v = veil(m.y); if (v <= 0.0) discard; vec4 f = figure(p, unit * px_, int(m.z + 0.5), m.w, c.rgb);
   vec3 l = f.rgb * 1.14; l = min(l, 0.8 + 0.2 * (1.0 - exp(-max(l - 0.8, 0.0) * 5.0)));          // bright, its colours kept
   o = vec4(l * m.x, f.a * min(m.x * 1.5, 1.0)) * v; }"""
-_HALO_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; out vec4 o;\n" + VEIL + """
+_HALO_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; out vec4 o;\n" + VEIL + EASE + """
 void main(){ // the light it throws on the wall round it; close by, the picture steps back so that it can be seen on any film
   float r = length(p), c_unit = 1.0 / max(unit, 1e-5); if (r > 1.0) discard; vec2 d = veil_at(); float fade = (1.0 - r) * (1.0 - r);
   float wall = veil(0.0), g = exp(-r * r * 11.0) * 0.62 + 0.42 * fade * fade;
   // a leaf's rim answers when the light stands free beside or before it (c.a), never while it comes from behind
-  float rim = wall < 1.0 && d.y < 254.5 ? c.a * (0.75 * exp(-max(-d.x, 0.0) / 5.0) + 0.45 * exp(-max(-d.x, 0.0) / (0.10 * c_unit))) * smoothstep(1.5, -1.5, d.x) * smoothstep(0.0, 0.75, 1.0 - r) * 1.35 : 0.0;
+  float rim = wall < 1.0 && d.y < 254.5 ? c.a * (0.75 * exp(-max(-d.x, 0.0) / 5.0) + 0.45 * exp(-max(-d.x, 0.0) / (0.10 * c_unit))) * ease(0.5, -1.5, d.x) * ease(0.0, 0.75, 1.0 - r) * 1.35 : 0.0;
   vec3 l = c.rgb * (g * wall * m.x * 0.66 + rim * min(m.x, 1.0));
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   o = vec4(max(l + grain / 255.0 * step(0.003, l.g), 0.0), m.w * m.x * wall * exp(-r * r * 20.0)); }"""
@@ -307,8 +309,8 @@ uniform vec2 out_; uniform vec2 now; out vec2 p; flat out float front; flat out 
 void main(){ float t = now.x - go.z, age = t / go.w; front = at.w; c = vec4(tint.rgb, 0.0); gl_Position = vec4(2.0, 2.0, 0.0, 1.0); if (age < 0.0 || age >= 1.0) return;
   c.a = tint.a * now.y * min(age * 9.0, 1.0) * pow(1.0 - age, 1.4); float k = (1.0 - exp(-1.6 * t)) / 1.6;               // it slows down, and sinks like dust
   p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec2 q = at.xy + go.xy * k + vec2(0.0, 16.0 * (t - k)) + p * at.z * 3.0; gl_Position = vec4(q.x / out_.x * 2.0 - 1.0, 1.0 - q.y / out_.y * 2.0, 0.0, 1.0); }"""
-_DOT_FS = "#version 330\nin vec2 p; flat in float front; flat in vec4 c; out vec4 o;\n" + VEIL + """
-void main(){ float r = length(p) * 3.0, v = veil(front), core = smoothstep(1.0, 0.35, r), glow = exp(-r * 1.9) - exp(-5.7);
+_DOT_FS = "#version 330\nin vec2 p; flat in float front; flat in vec4 c; out vec4 o;\n" + VEIL + EASE + """
+void main(){ float r = length(p) * 3.0, v = veil(front), core = ease(1.0, 0.35, r), glow = exp(-r * 1.9) - exp(-5.7);
   float ray = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 4.5) + exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 4.5);
   o = vec4((mix(c.rgb, vec3(1.0), 0.6) * core + c.rgb * max(glow, 0.0) * 0.8 + c.rgb * ray * 0.35 * step(r, 3.0)) * c.a * v, 0.0); }"""
 
