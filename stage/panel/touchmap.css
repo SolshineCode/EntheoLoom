@@ -43,6 +43,8 @@ body.tm-open { overflow: hidden; }
 .tm-amount span { display: block; color: var(--dim); margin-bottom: 4px; }
 .tm-amount input[type=range] { width: 100%; height: 48px; }
 .tm-select { width: 100%; min-height: 48px; font-size: 16px; }
+.tm-agree { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 8px; }
+.tm-agree input { width: 28px; height: 28px; flex: none; }
 .tm-bar { height: 10px; border-radius: 5px; background: var(--raised); overflow: hidden; margin: 8px 0; }
 .tm-bar i { display: block; height: 100%; width: 0; background: var(--blue); }
 .tm-photo { display: block; width: 100%; border-radius: 6px; margin-bottom: 8px; }

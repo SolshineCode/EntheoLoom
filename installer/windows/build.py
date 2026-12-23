@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -150,6 +151,25 @@ def tidy(prog, exe):
                     str(py / "Lib"), str(prog / "app")], check=False, stdout=subprocess.DEVNULL)
 
 
+def tablet_zip(prog, note, out):
+    """The same program as a zip for a small tablet: unpack and start, nothing is installed. Its library and settings stay beside it
+    (`data` in installed.json), so an EntheoLoom that is already on the computer is not touched."""
+    top = "EntheoLoom-Tablet"
+    path = out / f"EntheoLoom-Tablet-{note['version']}.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for p in sorted((HERE / "tablet").rglob("*")):
+            if p.is_file():
+                z.write(p, f"{top}/{p.relative_to(HERE / 'tablet').as_posix()}")
+        for p in sorted(prog.rglob("*")):
+            rel = p.relative_to(prog).as_posix()
+            if p.is_file() and rel != "app/installed.json":
+                z.write(p, f"{top}/program/{rel}")
+        z.writestr(f"{top}/program/app/installed.json", json.dumps(dict(note, data="../../my files"), indent=1))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    (out / (path.name + ".sha256")).write_text(f"{digest}  {path.name}\n", encoding="ascii")
+    say(f"{path.name}: {path.stat().st_size / 1e6:.0f} MB, SHA-256 {digest}")
+
+
 def size_mb(folder):
     return sum(p.stat().st_size for p in Path(folder).rglob("*") if p.is_file()) / 1e6
 
@@ -177,12 +197,13 @@ def main(argv=None):
     put_app(prog, dict(version=version, commit=commit, ffmpeg="../ffmpeg/bin"))
     packages = put_licences(prog, licences)
     tidy(prog, exe)
-    (prog / "app" / "installed.json").write_text(json.dumps(dict(
-        version=version, commit=commit, ffmpeg="../ffmpeg/bin", python=pins["python"]["version"], ffmpeg_version=ffmpeg,
-        packages=packages), indent=1), encoding="utf-8")
+    note = dict(version=version, commit=commit, ffmpeg="../ffmpeg/bin", python=pins["python"]["version"], ffmpeg_version=ffmpeg, packages=packages)
+    (prog / "app" / "installed.json").write_text(json.dumps(note, indent=1), encoding="utf-8")
     if check_dlls.main([str(prog)]):
         raise SystemExit("a DLL is missing: the program would not start on a new PC")
     say(f"program folder: {size_mb(prog):.0f} MB (python {size_mb(prog / 'python'):.0f}, ffmpeg {size_mb(prog / 'ffmpeg'):.0f}, app {size_mb(prog / 'app'):.0f})")
+
+    tablet_zip(prog, note, out)
 
     inno = work / "inno"
     subprocess.run([str(fetch(pins["innosetup"], downloads)), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/NOICONS", f"/DIR={inno}"], check=True)

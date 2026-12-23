@@ -11,6 +11,7 @@ import { confirmDialog } from './dialog.js';
 import { addSetupCard, closeSetup } from './setup.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
+import { starterManifest, startStarter, sizeText } from './browser.js';
 import { openTouchMap, initTouchMap } from './touchmap.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
@@ -531,8 +532,28 @@ function buildPhoneUi(root) {
     }
   });
 
+  // Hardly any loops yet (a new tablet package holds three test loops): offer the free ones.
+  const loopsWords = h('span', { class: 'dim', role: 'status', text: 'Only a few loops are here. The free starter loops need the internet once.' });
+  const loopsBtn = btn('Get the starter loops', async () => {
+    loopsBtn.disabled = true;
+    try {
+      const i = await starterManifest();
+      if (!i.missing) { loopsWords.textContent = 'You have the starter loops.'; return; }
+      if (i.free_mb !== null && i.free_mb < i.need_mb) { loopsWords.textContent = 'They need ' + sizeText(i.need_mb) + ' free, and ' + sizeText(i.free_mb) + ' is left.'; loopsBtn.disabled = false; return; }
+      await startStarter();
+    } catch { loopsWords.textContent = 'They could not be reached. Is there internet? Then try again.'; loopsBtn.disabled = false; }
+  }, 'phone-btn', { 'data-ui': 'phone.loops' });
+  const loopsCard = h('section', { class: 'phone-card', hidden: true, 'aria-label': 'Loops' }, h('div', { class: 'phone-row' }, loopsBtn), loopsWords);
+  getJson('/api/library?limit=1').then((r) => { loopsCard.hidden = (r.total || 0) > 3; }, () => {});
+  on('starter', (s) => {
+    if (!s || loopsCard.hidden) return;
+    if (s.state === 'running') loopsWords.textContent = 'Getting the loops: ' + sizeText(s.got_mb || 0) + (s.mb ? ' of ' + sizeText(s.mb) : '');
+    else if (s.state === 'done') loopsWords.textContent = 'The loops are here. "Start Full Show" under Theme & Show plays them.';
+    else if (s.state === 'failed') { loopsWords.textContent = 'The download stopped. What has arrived is kept; try again.'; loopsBtn.disabled = false; }
+  });
+
   const mapBtn = btn('MAP THE WALL', openTouchMap, 'phone-btn phone-map', { 'data-ui': 'phone.map', title: 'Fit the picture onto walls, doors and boxes by touch.' });
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, mapBtn, flyAcc, themeAcc, tempoAcc, sysAcc);
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, loopsCard, mapBtn, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';

@@ -68,7 +68,7 @@ function pageStart(d, a) {
     tick.checked = A.agreed; allow.disabled = !A.agreed;
     tick.addEventListener('change', () => { A.agreed = tick.checked; allow.disabled = !A.agreed; });
     out.push(para('The camera is locked in Lean Mode. You can allow it for mapping, until the scan is done or for ten minutes. It never stays allowed after a restart.'),
-      warnLight(), warnPhotos(), h('label', { class: 'tm-row', for: 'tm-agree' }, tick, h('span', { text: 'Nobody here is sensitive to changing light, and the camera may take pictures.' })), row(allow));
+      warnLight(), warnPhotos(), h('label', { class: 'tm-agree', for: 'tm-agree' }, tick, h('span', { text: 'Nobody here is sensitive to changing light, and the camera may take pictures.' })), row(allow));
     return out;
   }
   if (!d.words || d.phase !== 'failed') out.push(para('The camera must see the whole projected picture from a little to the side, and nothing may move. Room as dark as you can. The show stops during the scan, about a minute.'));
