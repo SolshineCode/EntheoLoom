@@ -24,7 +24,8 @@ const packet = () => (S.live && S.live.livehands) || null;
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 const lab = (t, el) => h('label', { class: 'fld inline' }, h('span', { class: 'clabel', text: t }), el);
 const press = (b, v) => { b.setAttribute('aria-pressed', String(!!v)); b.classList.toggle('on', !!v); };
-const say = (w) => (w && w.seen ? (NAME[w.gesture] || 'between two gestures') : 'not seen');
+const say = (w) => (w && w.seen ? (NAME[w.gesture] || 'unsure') : 'not seen');
+const SUMS = { open: 'Open hand', fist: 'Fist', touch: 'Thumb and fingertip touch', 'one finger': 'One finger alone' };
 
 let V = null, camera = null;          // V: the view's parts while it is on the page; camera: the number chosen here, or null: as Stage remembers it
 
@@ -69,9 +70,18 @@ function build() {
   v.rec = btn('Record', () => ((packet() || {}).recording ? hands({ record: false }) : hands({ record: v.name.value.trim() || 'movement ' + (((packet() || {}).moves || []).length + 1) })), '',
     { 'data-ui': 'hands.record', title: 'Keeps what your hands do, as numbers and not as a picture, up to a minute.' });
   v.moves = h('ul', { class: 'hands-list', 'aria-label': 'Recorded movements' });
+  v.check = btn('Check my hands', () => hands({ check: 'start' }), '', { 'data-ui': 'hands.check', title: 'About two and a half minutes: Stage says what to show and counts how often it reads it right. Numbers only, no picture is kept.' });
+  v.short = btn('Only my reference', () => hands({ check: 'short' }), '', { title: 'About one minute: an open hand, a fist and the four touches of each hand, to learn what yours look like.' });
+  v.use = btn('Use these hands as the reference', () => hands({ reference: 'use' }), 'primary', { 'data-ui': 'hands.use', title: 'From now on fists and touches are judged by what yours looked like in the check.' });
+  v.forget = btn('Forget my reference', () => hands({ reference: 'forget' }), '', { title: 'Judge by the built-in hand again.' });
+  v.sums = h('table', { class: 'hands-sums', hidden: true, 'data-ui': 'hands.sums' });
+  v.refs = h('p', { class: 'dim' });
+  v.stopCheck = btn('Stop', () => hands({ check: 'stop' }), '', { 'aria-label': 'Stop the check' });
+  v.guide = h('div', { class: 'hands-guide', hidden: true, role: 'status', 'data-ui': 'hands.guide' }, v.guideN = h('span', {}), v.guideSay = h('strong', {}), v.guideNow = h('span', {}), v.stopCheck);
   v.main = h('div', { class: 'hands-grid' },
-    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.canvas,
-      h('label', { class: 'hands-check' }, v.pic, h('span', { text: 'Show the camera picture behind the points (only in this browser, on this computer)' })), v.seen),
+    h('div', { class: 'hands-col' }, h('div', { class: 'setup-line' }, v.power, lab('Camera', v.cam.el), again), v.status, v.guide, v.canvas,
+      h('label', { class: 'hands-check' }, v.pic, h('span', { text: 'Show the camera picture behind the points (only in this browser, on this computer)' })), v.seen,
+      h('h4', { text: 'How well does it read my hands?' }), h('div', { class: 'setup-line' }, v.check, v.short), v.sums, h('div', { class: 'setup-line' }, v.use, v.forget), v.refs),
     h('div', { class: 'hands-col' },
       h('div', { class: 'row-inline', role: 'group', 'aria-label': 'What the drawn hands do', 'data-ui': 'hands.mode' }, v.modes), v.hidden,
       h('div', { class: 'setup-line' }, v.mirror, lab('Follow', v.follow.el), v.push), v.smooth.el, v.reach.el,
@@ -181,6 +191,24 @@ function paint() {
   v.modes.forEach((b) => press(b, b.dataset.mode === p.mode));
   press(v.mirror, p.mirror); press(v.push, p.push_casts);
   v.follow.set(p.follow); v.smooth.set(p.smoothing); v.reach.set(p.reach);
+  const c = p.check;
+  v.guide.hidden = !c;
+  if (c) {
+    setText(v.guideN, c.step + ' of ' + c.of); setText(v.guideSay, c.say); setText(v.guideNow, c.hold ? 'Hold it' : 'Get ready: ' + Math.ceil(c.ready_in));
+    v.guide.classList.toggle('hold', c.hold);
+  }
+  v.check.disabled = v.short.disabled = !p.on || !!c;
+  v.use.hidden = !p.checked;
+  const mine = Object.entries(p.reference || {}).filter(([, l]) => l.length);
+  v.forget.hidden = !mine.length;
+  setText(v.refs, mine.length ? 'Judged by your own hands: ' + mine.map(([s, l]) => s + ' (' + l.join(', ') + ')').join('; ') + '.' : 'Judged by the built-in hand. When a gesture is not clear, Stage says unsure and does nothing.');
+  const sums = JSON.stringify(p.checked || null);
+  if (sums !== v.sumsSig) {
+    v.sumsSig = sums; v.sums.hidden = !p.checked;
+    const pc = (y) => (y === null || y === undefined ? '-' : Math.round(y * 100) + '%');
+    v.sums.replaceChildren(h('tr', {}, ['Shown', 'Read right', 'Unsure', 'Wrong', 'Hand found'].map((t) => h('th', { text: t }))),
+      ...Object.entries(p.checked || {}).map(([k, r]) => { const dim = k.endsWith(' in dim light'), n = dim ? k.slice(0, -13) : k; return h('tr', {}, h('td', { text: (SUMS[n] || n) + (dim ? ', dim light' : '') }), [r.right, r.unsure, r.wrong, r.found].map((y) => h('td', { text: pc(y) }))); }));
+  }
   const x = (S.live && S.live.values) || {};
   v.hidden.hidden = x['comp/room_on'] > 0.01 && Math.round(x['comp/room_kind']) === 6 && x['comp/room_hands'] >= 0.5;
   v.seen.forEach((el) => { const s = el.dataset.hand; setText(el, (s === 'left' ? 'Left hand: ' : 'Right hand: ') + (p.on ? say(p.hands[s]) : 'camera off')); });

@@ -17,3 +17,10 @@
 .hands-lamp { width: 12px; height: 12px; border-radius: 50%; background: var(--orange); flex: none; }
 .hands-sign.asks .hands-lamp { background: var(--blue); }
 body:has(.hands-sign:not([hidden])) :is(.app, .setup-body, .page) { padding-bottom: 64px; }      /* nothing lies under the sign for good */
+.hands-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px; border: 2px solid var(--line2); border-radius: 6px; font-size: 16px; }
+.hands-guide strong { flex: 1 1 100%; order: -1; font-size: 26px; line-height: 1.2; }          /* read from where the camera sees both hands */
+.hands-guide.hold { border-color: var(--ok); }
+.hands-guide .btn { margin-left: auto; }
+.hands-sums { border-collapse: collapse; font-size: 12px; }
+.hands-sums th, .hands-sums td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.hands-sums th:first-child, .hands-sums td:first-child { text-align: left; }

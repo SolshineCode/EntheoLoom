@@ -86,8 +86,39 @@ def _begin(d):
     return np.clip(out, LOW, HIGH)
 
 
-def fit(points, side="right", last=None, rounds=5):
-    """points: (21, 3) in cm, x right, y up, z to the camera. last: the pose (17) found in the picture before, a good place to begin."""
+_TRY = np.zeros((6, 17))                              # nothing; the first, second, third joint of every digit at once (no digit moves another one's); the spread; the opposition
+for _k in range(3):
+    _TRY[1 + _k, _k:15:3] = STEP
+_TRY[4, 15] = _TRY[5, 16] = STEP
+_WHO = np.arange(5)
+
+
+def _slope(x, want, hold, ask):
+    """(what is missing (49,), how each of the 17 numbers changes it (49, 17)): the directions of the 15 bones, and the four gaps to the thumb."""
+    j = joints(x + _TRY)
+    d = _unit(np.diff(j, axis=2)) * WEIGHT[None, None, :, None]
+    tip = j[:, :, 3]
+    way = tip[0, 1:] - tip[0, 0]
+    far = np.maximum(np.linalg.norm(way, axis=1), 1e-6)
+    u, pull = way / far[:, None], 1.6 * hold
+    r = np.r_[(d[0] - want * WEIGHT[None, :, None]).reshape(-1), pull * (far - ask)]
+    bone, end = (d[1:] - d[0]) / STEP, (tip[1:] - tip[0]) / STEP      # (5 tries, 5 digits, ...)
+    jac = np.zeros((49, 17))
+    dig = jac[:45].reshape(5, 9, 17)
+    for k in range(3):
+        dig[_WHO, :, 3 * _WHO + k] = bone[k].reshape(5, 9)
+        jac[45 + _WHO[:4], 3 * _WHO[1:] + k] = pull * (u * end[k, 1:]).sum(1)
+        jac[45:, k] = -pull * (u @ end[k, 0])
+    dig[:, :, 15] = bone[3].reshape(5, 9)
+    dig[0, :, 16] = bone[4, 0].reshape(9)
+    jac[45:, 15] = pull * ((u * end[3, 1:]).sum(1) - u @ end[3, 0])
+    jac[45:, 16] = -pull * (u @ end[4, 0])
+    return r, jac
+
+
+def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
+    """points: (21, 3) in cm, x right, y up, z to the camera. last: the pose (17) found in the picture before, a good place to begin. closed, touching: (4,) 0..1, what several signs
+    together say of each finger (stage.livehands.signs); without them only the gaps between the points count."""
     p = np.asarray(points, float) * (-1.0 if side == "left" else 1.0, 1.0, 1.0)
     turn, scale, _ = palm(p)
     scale = max(scale, 1e-6)
@@ -95,28 +126,26 @@ def fit(points, side="right", last=None, rounds=5):
     chain = q[1:].reshape(5, 4, 3)
     want = _unit(np.diff(chain, axis=1))
     gaps = np.linalg.norm(q[list(TIPS[1:])] - q[4], axis=1)
-    hold = np.array([1.0 - _soft((g - NEAR) / (APART - NEAR)) for g in gaps])
+    hold = np.array([1.0 - _soft((g - NEAR) / (APART - NEAR)) for g in gaps]) if touching is None else np.array([_soft((t - 0.40) / 0.30) for t in touching])
     x = _begin(want)
     if last is not None:                                              # the better of the two beginnings
         two = joints(np.stack([x, last]))
         off = ((_unit(np.diff(two, axis=2)) - want) ** 2).sum((1, 2, 3))
         x = np.array(last, float) if off[1] < off[0] else x
     ask = np.where(gaps < NEAR, TOUCH, np.maximum(gaps - NEAR + TOUCH, TOUCH))
+    if touching is not None:
+        ask = TOUCH + (ask - TOUCH) * (1 - hold)
 
-    def miss(j):
-        bone = ((_unit(np.diff(j, axis=2)) - want) * WEIGHT[None, None, :, None]).reshape(len(j), -1)
-        tip = j[:, :, 3]
-        way = tip[:, 1:] - tip[:, :1]
-        far = np.linalg.norm(way, axis=2)
-        return np.c_[bone, 1.6 * hold * (far - ask)]
-
-    rounds += 4 * bool((hold > 0.02).any())
+    rounds += 3 * bool((hold > 0.02).any())
     for _ in range(rounds):
-        tried = np.r_[x[None], x[None] + STEP * np.eye(17)]
-        r = miss(joints(tried))
-        jac = (r[1:] - r[0]).T / STEP
-        a = jac.T @ jac + 0.012 * np.eye(17)
-        x = np.clip(x - np.clip(np.linalg.solve(a, jac.T @ r[0]), -0.35, 0.35), LOW, HIGH)
+        r, jac = _slope(x, want, hold, ask)
+        old, x = x, np.clip(x - np.clip(np.linalg.solve(jac.T @ jac + 0.012 * np.eye(17), jac.T @ r), -0.35, 0.35), LOW, HIGH)
+        if np.abs(x - old).max() < 0.012:                             # a hand that is followed gets here in two or three
+            break
+    if closed is not None:                                            # a finger that is surely closed is drawn closed, also where its points were guessed badly
+        for i in range(4):
+            k = _soft((closed[i] - 0.60) / 0.30) * (1 - hold[i])
+            x[3 * i + 3:3 * i + 6] = np.maximum(x[3 * i + 3:3 * i + 6], k * 0.92 + (1 - k) * x[3 * i + 3:3 * i + 6])
     got = joints(x)
     cos = np.clip((_unit(np.diff(got, axis=2))[0] * want).sum(-1), -1, 1)
     j = x[:15].reshape(5, 3)

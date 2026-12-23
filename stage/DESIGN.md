@@ -3630,3 +3630,37 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
+
+## Live hands (`stage/livehands/`, 2026-12-23)
+
+A person's two hands, seen by a camera, move the hands that `stage/mapping/hands.py` draws. User's guide: `docs/LIVE_HANDS.md`. Package map: the docstring of
+`stage/livehands/__init__.py`. Not made in Lean Mode; the engine, the settings and the server work without the folder.
+
+**The way of a picture.** `camera.Camera` (its own thread) or a `CameraSource` that plays the same camera gives a picture to `desk.LiveHands`, which keeps only the newest one. The hands'
+thread takes it: `track.Tracker` finds up to two hands (21 points each, in space and in the picture), `signs.Judge` says for each finger how closed it is and whether it touches the thumb,
+`retarget.fit` finds the drawn hand's pose, one-euro filters calm it. The render thread calls `LiveHands.frame(dt)` once a frame, which eases between readings, and `Hands.live` asks
+`LiveHands.live(n)`. `drive.py` is the only file that knows the 25 numbers, `arm` and `whole` of "THE ONE WAY IN" in `stage/mapping/hands.py`.
+
+**The networks.** `hand_landmarker.task` holds two TFLite networks. OpenCV's `dnn` runs both, so `mediapipe` is needed only for `tools/eval/livehands_compare.py`. The palm network
+runs while fewer than two hands are followed, at most every 0.35 s when one is; a followed hand's square comes from its points in the picture before. On a slow computer (two hands
+over 40 ms) the hands are taken in turns, one a picture, so that every reading is fresh. The file is pinned by size and SHA-256 in `model.py` and `installer/windows/pins.json` (a test keeps them equal).
+
+**Retargeting.** Directions of bones, not places: Gauss-Newton over 17 numbers (15 joints, spread, opposition) with a warm start from the last picture; a touching pair of tips adds the
+condition that the drawn tips meet. Everything is clamped to what the drawn hand can do. A left hand is mirrored first. The palm's direction goes into `whole`; `arm()` finds
+a forearm for which the wrist bends little.
+
+**Gestures.** `gesture.fits` gives each shape the value of its worst part; a shape needs 0.56 and 0.12 more than the next one, else it is `unsure`, which never starts anything.
+`check.Check` is the guided series; `signs.References.learn` takes a person's own open hand, fist and touches from it, and refuses what makes no sense.
+
+**The command** `livehands`: {on, camera, mode: free|follow|mudra, mirror, follow: both|left|right, smoothing, reach, push_casts, mudra, trigger: {gesture, hand, do:
+column|next|look|cast|none, column, transition, look, to}, record: name|false, play: name|"", delete, ask, check: start|short|stop, reference: use|forget}. Checked whole before anything changes.
+`on: true` and `camera` only from the panel or the keyboard. From an agent or the Assistant only on: false, mode, mudra, trigger, record, play and ask, and of these none that would take the
+hands away while a person's hands hold them. Settings keep everything but `on`. The live packet's `livehands` is words and numbers. A trigger's commands are submitted with
+source `hands`, which counts as a human (`obs.HUMAN_VIA`) and pauses the Full show like any other hand on the grid.
+
+**Routes.** `/api/livehands/cameras`, `/view` (points), `/picture` (JPEG, kept only while somebody looks): this computer only, and never for a request with `X-Agent`.
+
+**Signals.** `hand.<left|right>_<x|y|open|pinch|speed|near>` and `hand.seen`, 0..1, among the audio sources of the drivers.
+
+**In the panel** `hands_view.js` builds one view: into `#page-hands` where the page has that region (the panel with tabs: one row in `TABS`, one `<section id="page-hands" class="page">`),
+else as a card in Setup. The sign on every page is its own.

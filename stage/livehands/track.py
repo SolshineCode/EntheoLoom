@@ -7,6 +7,7 @@ The model file (stage.livehands.model) holds two networks. The first looks at th
 points, whether there is a hand at all, and which. While a hand is followed its square comes from its points in the picture before, so the first network rests; with fewer than two
 hands it looks again now and then. The numbers in here (anchors, how a square is laid) are the ones the networks were trained with, from MediaPipe's published graphs (Apache-2.0)."""
 import math
+import time
 import zipfile
 from dataclasses import dataclass
 from io import BytesIO
@@ -15,6 +16,7 @@ import numpy as np
 
 HANDS = 2
 SURE = 0.5                     # a palm, or a hand in its square, less likely than this does not count
+SLOW, QUICK = 0.040, 0.024      # seconds for a picture with two hands: slower than this and they are taken in turns; quicker (for one) and both again
 LOOK_EVERY = 0.35              # seconds: how often the whole picture is searched while one hand is followed
 DARK, DIM = 28.0, 60.0         # 0..255, the brightest tenth of the picture: too dark to follow a hand; and poor
 WRIST, INDEX, MIDDLE, RING, LITTLE = 0, 5, 9, 13, 17
@@ -27,6 +29,7 @@ class Hand:
     picture: np.ndarray        # (21, 2) the same points in the picture, 0..1, y down
     size: float                # how large it is in the picture: picture heights a cm
     score: float               # how sure it is, 0..1
+    flat: np.ndarray = None    # (21, 2) cm: the points as the picture shows them, x right, y up; no depth is guessed in them
 
 
 def anchors():
@@ -81,20 +84,36 @@ class Tracker:
             self.palms, self.marks = (cv.dnn.readNetFromTFLite(np.frombuffer(z.read(n), np.uint8)) for n in ("hand_detector.tflite", "hand_landmarks_detector.tflite"))
         self.anchors = anchors()
         self.squares, self.looked, self.bright = [], -math.inf, 0.0
+        self.turns, self._took, self._clock = False, 0.0, time.perf_counter      # on a busy computer: one hand a picture, so that each reading is fresh
 
     def forget(self):
         self.squares, self.looked = [], -math.inf
 
     def see(self, bgr, t=0.0):
-        """The hands in a picture (h, w, 3, uint8) taken at t seconds."""
+        """The hands in a picture (h, w, 3, uint8) taken at t seconds. In `turns` only one of two followed hands is in it; the other one comes with the next picture."""
+        begin, both = self._clock(), len(self.squares) == HANDS
+        out = self._see(bgr, t)
+        if both and len(self.squares) == HANDS:
+            took = self._clock() - begin
+            self._took += (took - self._took) * (0.15 if self._took else 1.0)
+            if self._took > SLOW and not self.turns:
+                self.turns, self._took = True, self._took / 2
+            elif self._took < QUICK / 2 and self.turns:
+                self.turns, self._took = False, self._took * 2
+        return out
+
+    def _see(self, bgr, t):
         self.bright = light(bgr)
         if self.bright < DIM:                                         # a dark venue: lift it before the networks look, no more than the noise allows
             bgr = self.cv.convertScaleAbs(bgr, alpha=min(110.0 / max(self.bright, 1.0), 4.0))
         squares = list(self.squares)
         if len(squares) < HANDS and (not squares or not 0 <= t - self.looked < LOOK_EVERY):
             self.looked = t
-            squares += self._palms(bgr)
+            squares += [(*s, None) for s in self._palms(bgr)]
         out, kept, h = [], [], bgr.shape[0]
+        if self.turns and len(squares) == HANDS:
+            other, squares = squares[1], squares[:1]
+            kept.append(other)                                        # it is first in the next picture
         for sq in squares:
             if len(out) == HANDS:
                 break
@@ -104,15 +123,16 @@ class Tracker:
             if got is None:
                 continue
             nxt = from_points(got[0])
+            right = got[2] if sq[4] is None else sq[4] + 0.2 * (got[2] - sq[4])      # which hand it is: weighed over many pictures, for it cannot change
             if any(math.hypot(nxt[0] - k[0], nxt[1] - k[1]) < 0.35 * k[2] for k in kept) or not 0.02 * h < nxt[2] < 4 * h:
                 continue
-            kept.append(nxt)
-            out.append(self._hand(bgr, *got))
+            kept.append((*nxt, right))
+            out.append((len(kept) - 1, self._hand(bgr, *got)))
         self.squares = kept
-        if len(out) == 2 and out[0].side == out[1].side:               # a person has one of each: the less sure one is the other
-            a, b = sorted(out, key=lambda x: -x.score)
-            b.side = "left" if a.side == "right" else "right"
-        return out
+        rights = [k[4] if k[4] is not None else 0.5 for k in kept]
+        for i, hand in out:
+            hand.side = "right" if (rights[i] > 0.5 if len(kept) == 1 else rights[i] >= rights[1 - i] and (i == 0 or rights[0] != rights[1])) else "left"      # a person has one of each
+        return [hand for _, hand in out]
 
     def _palms(self, bgr):
         cv, (h, w) = self.cv, bgr.shape[:2]
@@ -166,4 +186,5 @@ class Tracker:
         pts = q * np.array([100.0, -100.0, -100.0])
         a, b = at[:, :2] - at[:, :2].mean(0), (q[:, :2] - q[:, :2].mean(0)) * 100.0
         size = float((a * b).sum() / max((b * b).sum(), 1e-9)) / h
-        return Hand("right" if right > 0.5 else "left", pts, at[:, :2] / (w, h), max(size, 1e-6), score)
+        size = max(size, 1e-6)
+        return Hand("right" if right > 0.5 else "left", pts, at[:, :2] / (w, h), size, score, a * (1.0, -1.0) / (h * size))

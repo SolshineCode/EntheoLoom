@@ -3315,7 +3315,7 @@ def _hands_missing(lean):
 
 def _hands_without(lean):
     seen = dict(seen=False)                          # as stage.livehands.desk.without: written out here, so that a program without that folder works
-    return dict(available=False, on=False, status=_hands_missing(lean), hands=dict(left=dict(seen), right=dict(seen)), triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None)
+    return dict(available=False, on=False, status=_hands_missing(lean), hands=dict(left=dict(seen), right=dict(seen)), triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None, check=None, checked=None, reference={})
 
 
 def _load_model(models_dir, model):

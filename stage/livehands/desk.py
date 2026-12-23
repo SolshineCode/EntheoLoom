@@ -23,7 +23,9 @@ import numpy as np
 
 from ..drivers import HAND_SOURCES as SOURCES
 from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R
+from .check import Check
 from .forms import form
+from .signs import Judge, References
 from .smooth import OneEuro, upright
 
 SIDES = ("left", "right")
@@ -33,10 +35,10 @@ DO = ("column", "next", "look", "cast", "none")
 TRANSITIONS = G.TRANSITIONS
 AI = ("agent", "assistant", "mcp")
 PERSON = ("panel", "keyboard")
-KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "mudra", "trigger", "record", "play", "delete", "ask")
+KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "mudra", "trigger", "record", "play", "delete", "ask", "check", "reference")
 AI_KEYS = ("on", "mode", "mudra", "trigger", "record", "play", "ask")
-KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "triggers")      # remembered in settings.json; that it was on never is
-DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, triggers=[])
+KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "triggers", "references")      # remembered in settings.json; that it was on never is
+DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, triggers=[], references={})
 ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST = 0.28                    # seconds without a reading that a hand rides out before it lets go
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
@@ -118,6 +120,10 @@ def clean(c):
             out[k] = clean_trigger(v)
         elif k == "record":
             out[k] = v if v is False else _moves.clean_name(v)
+        elif k == "check":
+            out[k] = _choice(k, v, ("start", "short", "stop"))
+        elif k == "reference":
+            out[k] = _choice(k, v, ("use", "forget"))
         else:
             out[k] = "" if k == "play" and v in ("", None) else _moves.clean_name(v)
     return out
@@ -125,10 +131,12 @@ def clean(c):
 
 def clean_kept(v):
     """The settings entry; what is broken falls back to its default."""
-    out = dict(DEFAULTS, triggers=[])
+    out = dict(DEFAULTS, triggers=[], references={})
     if not isinstance(v, dict):
         return out
-    for k in KEPT[:-1]:
+    r = v.get("references")
+    out["references"] = {s: References.read(r[s]).numbers() for s in SIDES if isinstance(r, dict) and isinstance(r.get(s), dict)}
+    for k in KEPT[:-2]:
         try:
             if k in v:
                 out.update(clean({k: v[k]}))
@@ -150,7 +158,8 @@ class _Person:
     def __init__(self, side):
         self.side = side
         self.f = {k: OneEuro() for k in ("pose", "turn", "at", "size")}
-        self.steady, self.push = G.Steady(), G.Push()
+        self.steady, self.push, self.judge = G.Steady(), G.Push(), Judge()
+        self.name, self.sure = G.UNSURE, 0.0                           # what this very reading looks like; `gesture` is what has been held
         self.t, self.row, self.near, self.home = -math.inf, None, 0.0, None
         self.fit, self.points, self.gesture, self.speed, self.at, self.score = None, None, "", 0.0, (0.5, 0.5), 0.0
         self.last_pose = None
@@ -166,8 +175,10 @@ class _Person:
         if t - self.t > 0.5:
             for f in self.f.values():
                 f.reset()
-            self.last_pose, self.push, self.speed = None, G.Push(), 0.0
-        fit = R.fit(hand.points, self.side, self.last_pose)
+            self.last_pose, self.push, self.speed, self.steady, self.gesture = None, G.Push(), 0.0, G.Steady(), ""      # it comes back as a new hand: what it showed before is over
+            self.judge.reset()
+        closed, touch = self.judge(hand.points, hand.flat, t)
+        fit = R.fit(hand.points, self.side, self.last_pose, closed=closed, touching=touch)
         self.last_pose = fit.pose
         pose = self.f["pose"](fit.pose, t)
         turn = upright(self.f["turn"](fit.turn.reshape(-1), t).reshape(3, 3))
@@ -182,10 +193,13 @@ class _Person:
         self.speed += ((float(np.linalg.norm(at - old)) / dt if 0 < dt < 0.5 else 0.0) - self.speed) * 0.4
         self.at, self.fit, self.points, self.score = (float(at[0]), float(at[1])), fit, hand.picture, hand.score
         self.near += (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - self.near) * 0.5
-        self.gesture = self.steady(G.shape(fit, self.steady.now), t)
+        thumb = R._unit(hand.points[4] - hand.points[2])              # a thumb up is straight, points up, and stands clear of the fist
+        thumb_up = R._soft((float(fit.gaps.min()) - 3.5) / 2.0) * R._soft((float(thumb[1]) - 0.4) / 0.3) * R._soft((0.55 - float(fit.curl[0])) / 0.25)
+        self.name, self.sure = G.shape(closed, touch, thumb_up, self.steady.now)
+        self.gesture = self.steady(self.name, t)
         self.row = np.r_[pose, turn.reshape(-1), self.place(reach)]
         self.t = t
-        return self.push(hand.size, fit.turn, fit.curl, t)
+        return self.push(hand.size, fit.turn, closed, t)
 
     def place(self, reach):
         """(outwards, up) in half widths of the wall's picture. A person's right hand is at the left of a camera's picture; in a mirror it is at the right, so `outwards` is the same
@@ -233,6 +247,8 @@ class LiveHands:
         self.on, self.error, self.asked = False, "", None
         self.people = {s: _Person(s) for s in SIDES}
         self._tune()
+        self._refer()
+        self.check, self.checked = None, None                          # the guided check that runs; what the last one found
         self.drawn, self._else = (_Drawn(), _Drawn()), [None, None]
         self.playing, self._move, self._play_t, self._play_hold = "", None, 0.0, 0.0
         self.mudra, self._mudra_hold, self._mudra_row = "", 0.0, None
@@ -299,6 +315,9 @@ class LiveHands:
             for h in hands:
                 if self.people[h.side].take(h, t, self.c["reach"]):
                     self.pushes.append(h.side)
+            if self.check is not None:
+                self.check.add(t, {h.side: dict(name=p.name, sure=round(p.sure, 3), closed=p.judge.closed, touch=p.judge.touch, signs=p.judge.signs, points=h.points, flat=h.flat, bright=bright)
+                                   for h in hands for p in [self.people[h.side]]})
         if self._now() - self._wanted < 2.0:
             f = max(1, bgr.shape[1] // 320)
             self._small = np.ascontiguousarray(bgr[::f, ::f])
@@ -337,12 +356,16 @@ class LiveHands:
             raise ValueError(f"livehands: at most {TRIGGERS_MAX} gestures can do something: take one away first")
         if v.get("record") and not (self.on or v.get("on")):
             raise ValueError("switch the hands' camera on first: a movement is recorded from your hands")
+        if v.get("check") in ("start", "short") and not (self.on or v.get("on")):
+            raise ValueError("switch the hands' camera on first: the check looks at your hands")
+        if v.get("reference") == "use" and self.checked is None:
+            raise ValueError("there is no finished check to take the reference from")
         if v.get("record") is False and self.recorder is None:
             raise ValueError("nothing is being recorded")
         for k in ("play", "delete"):
             if v.get(k) and v[k] not in self.names:
                 raise ValueError(f"there is no movement called {v[k]}")
-        for k in KEPT[:-1]:
+        for k in KEPT[:-2]:
             if k in v:
                 self.c[k] = v[k]
         if "smoothing" in v:
@@ -365,6 +388,13 @@ class LiveHands:
             self._play(v["play"])
         if "delete" in v:
             self._forget_move(v["delete"])
+        if "check" in v:
+            self.check = None
+            if v["check"] != "stop":
+                self.checked, self.check = None, Check("reference" if v["check"] == "short" else None)
+                self.check.begin(self._now())
+        if "reference" in v:
+            self._reference(v["reference"] == "use")
 
     def _without(self, t):
         return [x for x in self.c["triggers"] if (x["gesture"], x["hand"]) != (t["gesture"], t["hand"])]
@@ -373,12 +403,48 @@ class LiveHands:
         for p in self.people.values():
             p.tune(self.c["smoothing"])
 
+    def _refer(self):
+        """How each hand is judged: by the person's own open hand, fist and touches where they have shown them. One hand stands in for the other."""
+        r = self.c["references"]
+        for s, p in self.people.items():
+            p.judge.ref = References.read(r.get(s) or r.get(SIDES[1 - SIDES.index(s)]) or {})
+
+    def _reference(self, use):
+        r = {}
+        for s in SIDES if use else ():
+            ref = References()
+            if ref.learn(self.checked["references"].get(s, {})):
+                r[s] = ref.numbers()
+        if use and not r:
+            raise ValueError("the check did not see an open hand, a fist or a touch clearly enough: do it once more with more light")
+        with self._lock:
+            self.c["references"] = r
+            self._refer()
+        self._keep({k: self.c[k] for k in KEPT})
+
+    def _check_over(self):
+        """The render thread: the series is through. Its numbers go into the state folder; its pictures were never kept."""
+        c, self.check = self.check, None
+        self.checked = dict(result=c.result(), references={s: c.references(s) for s in SIDES}, file="")
+        name = time.strftime("%Y%m%d-%H%M%S") + ".json"
+
+        def save():
+            import json
+            try:
+                folder = Path(self.state_dir) / "hand_checks"
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text(json.dumps(c.file(), separators=(",", ":")), "utf-8")
+                self.checked["file"] = name
+            except OSError as ex:
+                self.error = str(ex)[:200]
+        self._job(save)
+
     def _switch(self, on):
         self.asked = None
         if not on:
             if self.recorder is not None:
                 self._record(False, quiet=True)
-            self.on, self._box, self._small, self.light, self.rate = False, None, None, "", 0.0
+            self.on, self._box, self._small, self.light, self.rate, self.check = False, None, None, "", 0.0, None
             self.camera.stop()
             return
         self.error, self.on = "", True
@@ -451,6 +517,12 @@ class LiveHands:
         if self.on and self.readings != self._drawn_n:
             self._drawn_n = self.readings
             self._delays.append((now - self._read_t) * 1000)
+        if self.check is not None:                                     # while it runs a gesture does nothing
+            with self._lock:
+                self.check.step(now)
+            if self.check.over:
+                self._check_over()
+            pushed, people = [], {s: (*v[:3], "") for s, v in people.items()}
         begun = self._begun(people, seen, pushed, now)
         if frozen:
             return begun
@@ -547,16 +619,15 @@ class LiveHands:
             return out
         now = self._now()
         with self._lock:
-            now_ = [(s, p.fit, now - p.t, p.at, p.speed, p.near) for s, p in self.people.items()]
-        for s, fit, age, at, speed, near in now_:
+            now_ = [(s, p.fit, p.judge, now - p.t, p.at, p.speed, p.near) for s, p in self.people.items()]
+        for s, fit, judge, age, at, speed, near in now_:
             k = 1.0 if age < LOST else math.exp(-(age - LOST) / 0.25) if age < 3 else 0.0
             if fit is None or k == 0:
                 continue
             if age < LOST:
                 out["hand.seen"] = 1.0
             x = 1 - at[0] if self.c["mirror"] else at[0]
-            pinch = 1.0 - (float(fit.gaps[0]) - R.NEAR) / 4.0
-            for name, v in (("x", x), ("y", 1 - at[1]), ("open", 1 - float(fit.curl[1:].mean())), ("pinch", pinch), ("speed", speed / 1.5), ("near", near)):
+            for name, v in (("x", x), ("y", 1 - at[1]), ("open", 1 - float(judge.closed.mean())), ("pinch", judge.touch[0]), ("speed", speed / 1.5), ("near", near)):
                 out[f"hand.{s}_{name}"] = k * min(max(float(v), 0.0), 1.0)
         return out
 
@@ -572,12 +643,12 @@ class LiveHands:
         p, now = self.people[s], self._now()
         if not self.on or now - p.t > LOST:
             return dict(seen=False)
-        c, turn = p.fit.curl, p.fit.turn
+        c, turn = np.r_[p.fit.curl[0], p.judge.closed], p.fit.turn
         x = 1 - p.at[0] if self.c["mirror"] else p.at[0]
         share = lambda v: round(float(min(max(v, 0.0), 1.0)), 2)
-        return dict(seen=True, gesture=p.gesture or "in between", mudra=p.gesture if p.gesture in G.MUDRAS else None, open=share(1 - c[1:].mean()),
+        return dict(seen=True, gesture=p.gesture or G.UNSURE, mudra=p.gesture if p.gesture in G.MUDRAS else None, open=share(1 - c[1:].mean()),
                     fingers={k: "open" if v < G.STRAIGHT else "closed" if v > G.BENT else "half" for k, v in zip(("thumb", "index", "middle", "ring", "little"), c)},
-                    height=share(1 - p.at[1]), across=share(x), speed=share(p.speed / 1.5), near=share(p.near), sure=share(p.score),
+                    height=share(1 - p.at[1]), across=share(x), speed=share(p.speed / 1.5), near=share(p.near), sure=share(p.sure),
                     palm="towards the camera" if turn[2, 2] < -0.5 else "away from the camera" if turn[2, 2] > 0.5 else "up" if turn[1, 2] < -0.5 else "down" if turn[1, 2] > 0.5 else "sideways")
 
     def status(self):
@@ -601,6 +672,7 @@ class LiveHands:
                     readings_per_s=round(self.rate, 1) if self.on else 0.0, delay_ms=round(d[len(d) // 2]) if d and self.on else None,
                     mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"],
                     hands={s: self._words(s) for s in SIDES}, person_has_hands=self.held_by_person(), mudra=self.mudra or None, playing=self.playing or None, moves=list(self.names),
+                    check=self.check.packet(now) if self.check is not None else None, checked=self.checked["result"]["sums"] if self.checked is not None else None, reference={s: list(r["own"]) for s, r in c["references"].items()},
                     recording=dict(name=self.record_name, seconds=round(self.recorder.seconds, 1)) if self.recorder is not None else None,
                     triggers=[dict(t, says=self.says(t)) for t in c["triggers"]],
                     recent=[dict(hand=r["hand"], gesture=r["gesture"], did=r["did"], ago=round(now - r["t"], 1)) for r in list(self.recent) if now - r["t"] < 60],
@@ -632,7 +704,7 @@ class LiveHands:
 
 def without(reason):
     """The packet of a Stage that has no Live hands (Lean Mode, or an engine by itself)."""
-    return dict(available=False, on=False, status=reason, hands={s: dict(seen=False) for s in SIDES}, triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None)
+    return dict(available=False, on=False, status=reason, hands={s: dict(seen=False) for s in SIDES}, triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None, check=None, checked=None, reference={})
 
 
 LEAN = "Live hands needs the full program: Lean Mode leaves it out."

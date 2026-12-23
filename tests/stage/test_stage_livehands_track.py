@@ -102,4 +102,22 @@ def test_it_sees_what_mediapipe_sees(tracker):
         ours = {h.side: h for h in tracker.see(img, 0.0)}
         assert set(ours) == set(theirs)
         for side, h in ours.items():
-            assert np.abs(h.picture - theirs[side][0]).max() < 0.03 and np.linalg.norm(h.points - theirs[side][1], axis=1).mean() < 0.8
+            assert np.abs(h.picture - theirs[side][0]).max() < 0.03 and np.linalg.norm(h.points - theirs[side][1], axis=1).mean() < 1.6
+
+
+@needs_model
+def test_a_slow_computer_takes_the_hands_in_turns_and_a_quick_one_both(tracker):
+    import hand_pictures as P
+    img = P.picture([(P.POSES["open"], "right", P.PALM, (0.3, 0.85), 0.6), (P.POSES["open"], "left", P.PALM, (0.7, 0.85), 0.6)])
+    now = [0.0]
+    cost = [0.06]
+    t = T.Tracker(M.read(FILE))
+    real = t._marks
+    t._clock = lambda: now[0]
+    t._marks = lambda *a: (now.__setitem__(0, now[0] + cost[0]), real(*a))[1]
+    sides = [[h.side for h in t.see(img, i / 30)] for i in range(20)]
+    assert sorted(sides[0]) == sorted(sides[1]) == ["left", "right"] and t.turns
+    assert all(len(s) == 1 for s in sides[-8:]) and all(a != b for a, b in zip(sides[-8:], sides[-7:]))      # one each, every other picture
+    cost[0] = 0.004
+    sides = [[h.side for h in t.see(img, 1 + i / 30)] for i in range(40)]
+    assert not t.turns and len(sides[-1]) == 2

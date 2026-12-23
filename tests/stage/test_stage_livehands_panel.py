@@ -122,3 +122,20 @@ def test_the_view_fits_a_narrow_window(browser, fresh):  # noqa: F811
     assert page.evaluate("(() => { const e = document.querySelector('.hands-view'); return e.scrollWidth <= e.clientWidth + 1; })()")
     assert not bad
     page.close()
+
+
+def test_the_guided_check_says_what_to_show_and_shows_its_numbers(view, monkeypatch):
+    from stage.livehands import check
+    page, mock, _, _ = view
+    for k, v in (("READY", 0.5), ("SHOW", 0.6), ("FIRST", 0.2)):
+        monkeypatch.setattr(check, k, v)
+    assert page.locator('[data-ui="hands.check"]').is_disabled()
+    page.locator('[data-ui="hands.on"]').click()
+    page.wait_for_function("!document.querySelector('[data-ui=\"hands.check\"]').disabled")
+    page.get_by_role("button", name="Only my reference").click()
+    page.wait_for_selector('[data-ui="hands.guide"]:not([hidden])')
+    page.wait_for_function("document.querySelector('[data-ui=\"hands.guide\"]').textContent.includes('Right hand: open')")
+    page.wait_for_selector('[data-ui="hands.sums"]:not([hidden])', timeout=60000)
+    text = page.locator('[data-ui="hands.sums"]').inner_text()
+    assert "Fist" in text and "Thumb and fingertip touch" in text and "%" in text
+    assert page.locator('[data-ui="hands.use"]').is_visible() and mock.livehands.check is None

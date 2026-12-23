@@ -167,8 +167,9 @@ def test_gestures_have_names(rig, pose, name, side):
 @pytest.mark.parametrize("name", list(G.MUDRAS))
 def test_every_mudra_is_what_it_is_called(name):
     assert set(FORMS) == set(G.MUDRAS)
-    f = R.fit(person(form(name)))
-    assert G.shape(f) == name, f.gaps
+    from stage.livehands import signs
+    c, t = signs.judge(*signs.measure(person(form(name))), signs.References())
+    assert G.shape(c, t)[0] == name, (c, t)
     tip = R.joints(form(name))[0, :, 3]
     for i in range(1, 5):
         gap = np.linalg.norm(tip[i] - tip[0])

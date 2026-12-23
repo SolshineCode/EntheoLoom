@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests" / "stage")]
 
 import hand_pictures as P  # noqa: E402
-from stage.livehands import gesture as G, model as M, retarget as R, track as T  # noqa: E402
+from stage.livehands import gesture as G, model as M, retarget as R, signs as S, track as T  # noqa: E402
 
 VIEWS = {"facing": P.turn(), "aside 35": P.turn(0, 35, 0), "aside 65": P.turn(0, 65, 0), "edge on 85": P.turn(0, 85, 0), "leaning at the camera 45": P.turn(45), "back of the hand": P.turn(0, 180, 0), "turned 60": P.turn(0, 0, 60)}
 LIGHT = {"good light": (1.0, 2.0), "dim, noisy": (0.3, 6.0), "very dim, noisy": (0.13, 7.0)}
@@ -48,17 +48,18 @@ def main(argv=None):
                 true /= np.linalg.norm(true, axis=-1, keepdims=True)
                 row = dict(light=lname, view=vname, pose=pname, side=side)
                 r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img[:, :, ::-1])))
-                theirs = [(h[0].category_name.lower(), np.array([[p.x, -p.y, -p.z] for p in b]) * 100, np.array([[p.x, p.y] for p in c]) * (640, 360)) for h, b, c in zip(r.handedness, r.hand_world_landmarks, r.hand_landmarks)]
+                theirs = [(h[0].category_name.lower(), np.array([[p.x, -p.y, -p.z] for p in b]) * 100, np.array([[p.x, p.y] for p in c]) * (640, 360), None) for h, b, c in zip(r.handedness, r.hand_world_landmarks, r.hand_landmarks)]
                 ours.forget()
-                mine = [(h.side, h.points, h.picture * (640, 360)) for h in ours.see(img, 0.0)]
+                mine = [(h.side, h.points, h.picture * (640, 360), h.flat) for h in ours.see(img, 0.0)]
                 for who, got in (("mediapipe", theirs), ("ours", mine)):
                     if not got:
                         row[who] = None
                         continue
-                    f = R.fit(got[0][1], side)
+                    closed, touch = S.judge(*S.measure(got[0][1], got[0][3]), S.References())
+                    f = R.fit(got[0][1], side, closed=closed, touching=touch)
                     j = np.diff(R.joints(f.pose)[0], axis=1)
                     j /= np.linalg.norm(j, axis=-1, keepdims=True)
-                    row[who] = dict(side=got[0][0] == side, bones=float(np.degrees(np.arccos(np.clip((j * true).sum(-1), -1, 1))).mean()), palm=angle(f.turn, turn), shape=G.shape(f) or "-")
+                    row[who] = dict(side=got[0][0] == side, bones=float(np.degrees(np.arccos(np.clip((j * true).sum(-1), -1, 1))).mean()), palm=angle(f.turn, turn), shape=G.shape(closed, touch)[0])
                 if theirs and mine:
                     row["apart_px"] = float(np.linalg.norm(theirs[0][2] - mine[0][2], axis=1).mean())
                 row["right_shape"] = truth_shape[pname]
@@ -71,8 +72,9 @@ def main(argv=None):
             f = lambda who, what: [r[who][what] for r in rs if r[who]]
             med = lambda x: f"{np.median(x):5.1f}" if len(x) else "    -"
             named = lambda who: sum(r[who] is not None and r[who]["shape"] == r["right_shape"] for r in rs if r["right_shape"])
+            wrong = lambda who: sum(r[who] is not None and r[who]["shape"] not in (r["right_shape"], G.UNSURE) for r in rs if r["right_shape"])
             print(f"{k:26s} {len(rs):8d} | {len(f('mediapipe', 'side')):4d} {len(f('ours', 'side')):4d}    | {sum(f('mediapipe', 'side')):4d} {sum(f('ours', 'side')):4d} | {med(f('mediapipe', 'bones'))} {med(f('ours', 'bones'))}"
-                  f"        | {med(f('mediapipe', 'palm'))} {med(f('ours', 'palm'))}       | {named('mediapipe'):3d} {named('ours'):3d} of {sum(bool(r['right_shape']) for r in rs):3d}    | {med([r['apart_px'] for r in rs if 'apart_px' in r])}")
+                  f"        | {med(f('mediapipe', 'palm'))} {med(f('ours', 'palm'))}       | {named('mediapipe'):3d} {named('ours'):3d} (wrong {wrong('mediapipe'):2d} {wrong('ours'):2d}) of {sum(bool(r['right_shape']) for r in rs):3d}    | {med([r['apart_px'] for r in rs if 'apart_px' in r])}")
     for key in ("light", "view", "pose"):
         table(key)
     if a.json:
