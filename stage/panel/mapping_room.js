@@ -18,7 +18,7 @@ const WALL_LOOK = { room_kind: 2, room_shape: 2, room_stand: 0.85, room_block: 0
   room_turn: 0.2, room_ripple: 0.1, room_light_x: 0.3, room_light_y: 0.45, room_light2: 0.35, room_music: 0.3 };
 const READY = [['One stone', 0, 'The model in the same stone as the wall: only light and shadow show it.'], ['Pixel art', 1, 'Every block takes the model\'s own colour, and glowing parts glow. For a model that has colours.']];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
-const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift'];
+const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift', 'room_true'];
 const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life'];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],

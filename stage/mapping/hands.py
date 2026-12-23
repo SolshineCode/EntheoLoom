@@ -7,12 +7,32 @@ matrices, which the card bends it with. In cm: a right hand, the wrist at the or
     bones      the 17 matrices of a pose
     Hands      what they do, set once a frame. Each hand has its own time, so a pair is alike but never the same. They come out of the wall towards the viewer, drift, let waves run through their
                fingers, gather, and cast on strong beats: the wrist lifts until the palm faces the viewer, the fingers fan open one after the other, and neon's front leaves from the palms.
-               Every number follows its goal on a spring, the outer joints later than the inner ones, so nothing jumps and nothing moves in one piece."""
+               Every number follows its goal on a spring, the outer joints later than the inner ones, so nothing jumps and nothing moves in one piece.
+
+THE ONE WAY IN (version 1; this layout is kept). Mudras, a person's own hands seen by a camera, and whatever comes later, say what a hand shall do in the same way:
+
+    Hands.live = None, or a callable live(n), asked once per hand and frame (n: 0 the hand at the left of the picture, 1 the right one). It gives None (free movement) or
+                 (goal, hold, arm) or (goal, hold, arm, whole)
+    goal         24 numbers, or 25:
+                   0-14   the joints, three to a digit from the root outwards, the thumb first, then index to little finger: 0 straight .. 1 closed
+                   15     spread 0..1    16  the wrist's lift, radians, + the back of the hand towards the arm    17  its lean, radians, + towards the little finger's side
+                   18     how far it has come in, 0 in the wall .. 1    19  pushed forwards, 0..1    20  to the right    21  up (small wishes: hundredths of the picture)
+                   22     roll of the arm, times ROLL radians, not limited    23  turn, times TURN degrees outwards
+                   24     the thumb set against the fingers, 0 beside the palm .. 1 before it (left out: 0)
+    hold         0 free .. 1 exactly that; eased by the caller. The springs get stiffer with it, by 1 + 4 * hold
+    arm          (pitch, yaw, x, y): radians added to the arm's rise and to its turn outwards; half widths of the picture added to where it leaves the wall, x to the right, y up
+    whole        None, or (yaw, pitch, roll, x, y, out): the hand itself as the viewer sees it, whatever the wrist does. yaw outwards, pitch 0 the fingers at the viewer, back up ..
+                 pi / 2 fingers up, palm at the viewer; roll about the fingers, + the back outwards. x, y: where the wrist is, half widths from the middle; out: how far it stands
+                 out of the wall, in hand lengths
+    Hands.cast() from outside goes through neon.Sweeps.cast(): the front leaves with it.
+    The picture's edge holds for all of them: a hand that would be cut off is moved, and shrunk if that is not enough."""
 import functools
 import math
 from pathlib import Path
 
 import numpy as np
+
+from .facing import cross, pixels
 
 CONTROLS = (
     ("room_hands",      0.0, 2.0, 0.0, "Hands", "0 none, 1 one hand, 2 a pair; they come out of the wall and reach at the viewer's place"),
@@ -23,6 +43,7 @@ CONTROLS = (
     ("room_hand_turn",  0.0, 1.0, 0.0, "Hands turned", "0 they reach at the viewer, 1 along the wall"),
     ("room_hand_life",  0.0, 1.0, 0.6, "Liveliness", "how much they move by themselves, and how strongly they cast"),
 )
+ROLL, TURN = 0.16, 7.0         # what a step of a goal's roll and turn is: radians, degrees
 ARM_END = -26.0                # cm: where the skin of the forearm ends; it is drawn out to ARM_FAR, past the edge of the picture
 ARM_FAR = -75.0
 LONG = 19.5                    # cm from the wrist to the longest fingertip
@@ -75,8 +96,8 @@ _MORE = np.radians([d["more"] for d in DIGITS])
 
 
 def bones(poses):
-    """(hands, 17, 4, 4) for poses (hands, 18): 15 joints (0 straight .. 1 closed; three to a digit, the thumb first), spread 0..1, the wrist's lift and its lean to the side in
-    radians. The forearm stays where it is. All hands at once: this runs in every frame."""
+    """(hands, 17, 4, 4) for poses (hands, 19; the last may be left out): 15 joints (0 straight .. 1 closed; three to a digit, the thumb first), spread 0..1, the wrist's lift and its lean to the side in
+    radians, the thumb's opposition 0..1. The forearm stays where it is. All hands at once: this runs in every frame."""
     q = np.atleast_2d(poses)
     n = len(q)
     j, spread = q[:, :15].reshape(n, 5, 3), q[:, 15:16]
@@ -84,7 +105,7 @@ def bones(poses):
     a[:, 0:2] = q[:, 16:18]
     a[:, 2:3] = 0.30 * (spread - 0.35)
     a[:, 3:7] = _MORE * (spread - 0.25) * (1 - 0.6 * np.maximum(j[:, 1:, 0], 0))
-    a[:, 7] = 0.55 * j[:, 0, 0]
+    a[:, 7] = 0.55 * j[:, 0, 0] - (1.15 * q[:, 18] if q.shape[1] > 18 else 0.0)
     a[:, 8], a[:, 9:13] = -0.45 * j[:, 0, 0], 0.22 - 1.45 * j[:, 1:, 0]
     a[:, 13], a[:, 14:18] = 0.10 - 0.85 * j[:, 0, 1], -0.03 - 1.70 * j[:, 1:, 1]
     a[:, 18], a[:, 19:23] = 0.22 - 1.25 * j[:, 0, 2], 0.05 - 1.15 * j[:, 1:, 2]
@@ -106,6 +127,16 @@ def bones(poses):
     return out
 
 
+# the places on a hand that must stay in the picture: (bone, where, how thick it is there), in cm
+_KEYS = [(4, THUMB["tip"], 0.6), (3, THUMB["joint"], 0.9), (2, THUMB["knuckle"], 1.1), (0, (-1.6, 1.0, 0.0), 1.2), (0, (2.4, 1.2, -0.3), 1.3)]
+for _k, _d in enumerate(DIGITS):
+    _l = np.cumsum(_d["bones"])
+    _KEYS += [(7 + 3 * _k, _d["root"] + _d["ahead"] * _l[2], 0.5), (6 + 3 * _k, _d["root"] + _d["ahead"] * _l[1], 0.7), (5 + 3 * _k, _d["root"] + _d["ahead"] * _l[0], 0.8), (0, _d["root"], 1.0)]
+_KB, _KP, _KR = np.array([k[0] for k in _KEYS]), np.array([[*k[1], 1.0] for k in _KEYS], float), np.array([k[2] for k in _KEYS])
+CALM = 0.16                                          # half widths of the picture: how far a hand may have to give way between its rest and a cast
+EDGE = 0.012                                         # share of the picture that stays free at its rim
+
+
 def _soft(x):
     x = min(max(x, 0.0), 1.0)
     return x * x * (3 - 2 * x)
@@ -116,18 +147,24 @@ GATHER = np.array([0.62, 0.50, 0.57, 0.62, 0.66])
 OPEN = np.array([0.02, 0.04, 0.02, 0.05, 0.10])
 
 
+def _posed(x):
+    """What `bones` needs of a goal's numbers."""
+    return np.append(x[:18], x[24])
+
+
 class _One:
     """One hand: its pose, and where it is. n: 0 the left of the picture, 1 the right."""
-    STIFF = np.concatenate([np.tile([13.0, 10.0, 8.0], 5), [9.0, 8.0, 6.0], [2.4, 11.0, 3.0, 3.0, 3.5, 3.0]])
+    STIFF = np.concatenate([np.tile([13.0, 10.0, 8.0], 5), [9.0, 8.0, 6.0], [2.4, 11.0, 3.0, 3.0, 3.5, 3.0, 9.0]])
 
     def __init__(self, n):
-        self.n, self.x, self.speed = n, np.zeros(24), np.zeros(24)        # 18 of the pose; come in, push, right, up, roll, turn
+        self.n, self.x, self.speed = n, np.zeros(25), np.zeros(25)        # a goal's numbers, where they are now
+        self.hold, self.arm, self.whole = 0.0, (0.0,) * 4, None
         self.x[:15] = np.repeat(REST, 3)
         self.x[15:18] = 0.4, -0.35, 0.0
 
     @property
     def pose(self):
-        return self.x[:18]
+        return _posed(self.x)
 
     def goal(self, t, since, want, life, loud, bass):
         n = self.n
@@ -135,7 +172,7 @@ class _One:
         s = since - (0.05 if n else 0.0)
         gather = 0.85 * _soft((s - 1.0) / 2.2) * (0.35 + 0.65 * math.sin(0.23 * t + n) ** 2)
         base = REST + (GATHER - REST) * gather
-        g = np.empty(24)
+        g = np.zeros(25)
         roll = (t * 0.16) % 1.0 * 2.6                                      # now and then the fingers close and open one after the other, from the little one
         amount = 0.09 + 0.15 * life
         fan = 0.0
@@ -153,13 +190,27 @@ class _One:
         g[16] += (1.35 - g[16]) * fan
         g[17] = 0.10 * math.sin(0.61 * t + 1.0) * (0.4 + life)
         push = math.exp(-max(s, 0.0) / 0.40) * (0.4 + 0.6 * life)
-        g[18:] = (1.0 if want else 0.0, push, life * (0.6 * math.sin(0.37 * t) + 0.3 * math.sin(0.83 * t)), life * (0.6 * math.sin(0.49 * t + 2.0) + 0.25 * math.sin(1.13 * t)) + 0.25 * bass,
+        g[18:24] = (1.0 if want else 0.0, push, life * (0.6 * math.sin(0.37 * t) + 0.3 * math.sin(0.83 * t)), life * (0.6 * math.sin(0.49 * t + 2.0) + 0.25 * math.sin(1.13 * t)) + 0.25 * bass,
                   life * math.sin(0.41 * t + 0.8), life * math.sin(0.29 * t))
         return g
 
-    def frame(self, goal, dt, calm):
-        stiff = self.STIFF * (0.4 if calm else 1.0)
-        n = max(1, math.ceil(dt / 0.012))
+    def frame(self, goal, dt, calm, said=None):
+        """said: what `live` gave for this hand."""
+        self.hold = 0.0
+        if said is not None:
+            told, hold, arm, *whole = said
+            told = np.asarray(told, float)
+            if told.shape in ((24,), (25,)) and np.isfinite(told).all():
+                self.hold = hold = min(max(float(hold), 0.0), 1.0)
+                come = goal[18]
+                goal = goal + hold * (np.append(told, np.zeros(25 - len(told))) - goal)
+                goal[18] *= come                                          # Hands at 0 sends them away, whoever holds them
+                self.arm = tuple(float(a) * hold for a in arm)
+                self.whole = tuple(float(a) for a in whole[0]) if whole and whole[0] is not None else None
+        if self.hold == 0.0:
+            self.arm, self.whole = (0.0,) * 4, None
+        stiff = self.STIFF * (0.4 if calm else 1.0) * (1 + 4 * self.hold)
+        n = max(1, math.ceil(dt * float(stiff.max()) / 0.16))
         for _ in range(n):                                                # small steps: a spring that can neither ring nor run away
             self.speed += (stiff * stiff * (goal - self.x) - 2 * stiff * self.speed) * (dt / n)
             self.x += self.speed * (dt / n)
@@ -170,6 +221,8 @@ class _One:
 class Hands:
     def __init__(self):
         self.each, self.t, self.since, self.shown, self.v = (_One(0), _One(1)), 0.0, 9.0, 0, None
+        self.live = None                                                  # see the top of this file
+        self._fit, self._asked, self._to, self._search = None, None, None, None               # how the pair is moved and shrunk to stay in the picture: now, what for, where that goes
 
     def cast(self):
         self.since = 0.0
@@ -190,41 +243,66 @@ class Hands:
             for o in self.each:
                 o.x[18:], o.speed[:] = 0, 0
             return
+        self.life = life
         self.t += dt * (0.55 + 0.75 * life) * (0.5 if calm else 1.0)
         self.since += dt
         for o in self.each:
-            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm)
+            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, self.live(o.n) if self.live is not None else None)
 
     def charge(self):
         """0..1: light that gathers in the palms before a cast and leaves with it."""
         return min(1.0, 0.85 * _soft((self.since - 1.0) / 2.2) + math.exp(-self.since / 0.16))
 
-    def _place(self, o, space, middle):
+    def _place(self, o, space, middle, scale=1.0, x=None):
         """4 x 4 from a hand's cm to the world. It comes out of the wall beside `middle` (half widths of the picture, y up) and reaches at the viewer, spread outwards; its shape is that of a
         right hand, thumb inwards, for the one at the left; the other is its mirror image."""
-        v, (come, push, across, up, roll, turn) = self.v, o.x[18:]
+        v, (come, push, across, up, roll, turn) = self.v, (o.x if x is None else x)[18:24]
+        lift_, turn_, dx, dy = o.arm if x is None else (0.0,) * 4
+        x_free = x is None
         side = 1.0 if o.n else -1.0
         apart = v["room_hand_apart"] if self.shown == 2 else 0.6 * v["room_hand_apart"]
-        root, wall = space.wall_at(middle[0] + side * apart + 0.03 * across * side, middle[1] + v["room_hand_y"] + 0.04 * up)
-        long_ = v["room_hand_big"] * space.half(root)
+        _, wall = space.wall_at(middle[0] + side * apart, middle[1] + v["room_hand_y"])      # it keeps its wall, however it drifts
+        root, _ = space.wall_at(middle[0] + side * apart + 0.03 * across * side + dx, middle[1] + v["room_hand_y"] + 0.04 * up + dy, only=wall)
+        long_ = scale * v["room_hand_big"] * space.half(root)
         far = float(np.linalg.norm(space.eye - root))
         out = min(long_ * (0.10 + 1.0 * v["room_hand_reach"]), max(0.72 * far - 1.05 * long_, 0.02 * far))      # never into the viewer's face
         right, high, front = space.looks(root, "viewer", wall)
-        yaw = math.radians(30 + 48 * v["room_hand_turn"] + 7 * turn - 24 * min(max(push, 0.0), 1.0))
-        pitch = math.radians(8 + 6 * up)                                 # the arm rises out of the wall, the hand falls from the wrist
-        ahead = math.cos(pitch) * (math.cos(yaw) * front + side * math.sin(yaw) * right) + math.sin(pitch) * high
+        yaw = math.radians(30 + 48 * v["room_hand_turn"] + TURN * turn - 24 * min(max(push, 0.0), 1.0)) + turn_
+        pitch = math.radians(8 + 6 * up) + lift_                                 # the arm rises out of the wall, the hand falls from the wrist
+        along = lambda yaw: math.cos(pitch) * (math.cos(yaw) * front + side * math.sin(yaw) * right) + math.sin(pitch) * high
+        others = [(w[0], w[1]) for i, w in enumerate(space.g.walls) if i != wall]
+        room = lambda d: min([float((root + d * (out + long_ * k) - p) @ n) for n, p in others for k in (0.0, 1.0)], default=9.0) - 0.30 * long_
+        a, b = room(along(yaw)), room(along(-0.35))
+        if a < 0 < b - a:                                                 # near a corner it would reach into the next wall: it turns inwards, as far as it must and as far as that helps
+            yaw += (-0.35 - yaw) * min(-a / (b - a), 1.0) * _soft((b - a) / (0.25 * long_))
+        ahead = along(yaw)
         back = high - (high @ ahead) * ahead
         back /= np.linalg.norm(back)
-        out_ = np.cross(ahead, back)                                      # to the right of somebody who looks along the arm
-        lean = 0.22 + 0.16 * roll                                         # the little finger's side hangs lower
+        out_ = cross(ahead, back)                                      # to the right of somebody who looks along the arm
+        lean = 0.22 + ROLL * roll                                         # the little finger's side hangs lower
         outer = out_ if out_ @ (side * right) > 0 else -out_
         back = math.cos(lean) * back + math.sin(lean) * outer
-        x = np.cross(ahead, back)
+        x = cross(ahead, back)
         x = x if x @ outer > 0 else -x                                    # the thumb (-x) is inside
         k = long_ / LONG
         m = np.eye(4)
         m[:3, :3] = np.stack([x, ahead, back], 1) * k
         m[:3, 3] = root + ahead * (out - (1 - come) * (out + 1.2 * long_)) + (front * 0.10 * long_ * push)
+        for n, p in others if come > 0.5 else ():                         # and what is still missing it moves aside
+            clear = min(float((m[:3, 3] + ahead * long_ * k - p) @ n) for k in (0.0, 1.0)) - 0.28 * long_
+            m[:3, 3] -= np.asarray(n) * min(clear, 0.0) * min(2 * come - 1, 1.0)
+        if x_whole := (o.whole if x_free else None):                      # the hand itself is told where it is and which way it looks: the arm follows
+            y_, p_, r_, wx, wy, off = x_whole
+            root, _ = space.wall_at(middle[0] + wx, middle[1] + wy)
+            right, high, front = space.looks(root, "viewer", wall)
+            out_ = side * right
+            f, s_ = math.cos(y_) * front + math.sin(y_) * out_, math.cos(y_) * out_ - math.sin(y_) * front
+            d, b = math.cos(p_) * f + math.sin(p_) * high, math.cos(p_) * high - math.sin(p_) * f
+            to = np.stack([math.cos(r_) * s_ - math.sin(r_) * b, d, math.cos(r_) * b + math.sin(r_) * s_], 1) @ bones(np.append(np.zeros(16), o.x[16:18]))[0, 0, :3, :3].T
+            u, _, w = np.linalg.svd(m[:3, :3] / k * (1 - o.hold) + to * o.hold)
+            m[:3, :3] = u @ w * k
+            at = root + front * long_ * off
+            m[:3, 3] += (at - (1 - come) * (at - m[:3, 3] + d * long_) - m[:3, 3]) * o.hold
         return m
 
     def bodies(self, space, middle=(0.0, 0.0)):
@@ -232,7 +310,88 @@ class Hands:
         if not self.on:
             return []
         drawn = self._drawn()
-        return [(b, self._place(o, space, middle)) for o, b in zip(drawn, bones(np.stack([o.pose for o in drawn])))]
+        *base, scale = self._fitted(space, middle)
+        out = []
+        for o, b in zip(drawn, bones(np.stack([o.pose for o in drawn]))):
+            m = self._place(o, space, middle, scale=scale)
+            half = space.half(m[:3, 3])
+            m[:3, 3] += half * min(max(2 * o.x[18] - 1, 0.0), 1.0) * (base[2 * o.n] * space.right + base[2 * o.n + 1] * space.over)
+            for _ in range(8 if o.x[18] > 0.9 else 0):                    # whatever it does just now: no finger leaves the picture
+                gone = self._outside(space, b, m)[0]
+                if abs(gone[0]) + abs(gone[1]) < 0.005:                    # (well inside the free rim)
+                    break
+                m[:3, 3] += (0.7 * half) * (gone[0] * space.right + gone[1] * space.over)      # what is near moves further in the picture than the hand does
+            out.append((b, m))
+        return out
+
+    @staticmethod
+    def _outside(space, b, m):
+        """(how far a hand has to go to be in the picture again, in half widths, x to the right and y up; by how much it is too large)."""
+        at = (np.einsum("kij,kj->ki", b[_KB], _KP) @ m.T)[:, :3]
+        p = pixels(space, at)
+        thick = _KR * float(np.linalg.norm(m[:3, 1])) * space.g.focal / np.maximum(at[:, 2], 0.05) * 1.1      # seen from the projector, nearly
+        r = thick[:, None] / np.array(space.g.size, float)
+        lo, hi, room = (p - r).min(0), (p + r).max(0), 1.0 - 2 * EDGE
+        go = np.where(hi - lo > room, 0.5 - 0.5 * (lo + hi), np.maximum(EDGE - lo, 0) - np.maximum(hi - (1 - EDGE), 0))
+        return np.array([2 * go[0], -2 * go[1] * space.g.size[1] / space.g.size[0]]), float(max((hi - lo).max() / room, 1.0))
+
+    def _fitted(self, space, middle):
+        """(x, y of the left one, of the right one, size): where the hands stand and how much they are shrunk so that whole ones find room in the projected picture in all they do. It is worked out when a wish or the room changes,
+        and followed gently; that no finger leaves the picture is seen to in every frame, by moving."""
+        key = (id(space), self.shown, *np.round((*middle, *self.v.values(), self.life), 3))
+        if key != self._asked and self._search is None:
+            self._asked, self._search = key, self._searching(space, middle)
+        early = max(o.x[18] for o in self._drawn()) < 0.35                # still in the wall: nobody sees them
+        for _ in range(1 if self._to is not None or early else 99):       # one step a frame, so that no frame pays for all of it
+            if self._search is None:
+                break
+            got = next(self._search, None)
+            if got is None:
+                self._search = None
+            else:
+                self._to = got
+        if self._to is None:
+            return np.append(np.zeros(4), 0.5)
+        self._fit = self._to if self._fit is None or early else self._fit + (self._to - self._fit) * 0.06
+        return self._fit
+
+    def _searching(self, space, middle):
+        """The answer for `_fitted`, a step at a time: halving between too large and small enough."""
+        todo, drawn = [], self._drawn()
+        for o in drawn:
+            looks = [o.goal(t, s, 1, self.life, 0.6, b) for t, s, b in ((0.0, 0.25, 0.0), (3.1, 0.3, 0.8), (1.0, 3.6, 0.0))]
+            todo += [(o, b, x) for b, x in zip(bones(np.stack([_posed(x) for x in looks])), looks)]
+
+        def tried(k):
+            """Whether hands of k times the size find room, and the place for each that suits its rest and its casts alike."""
+            span = {o.n: [] for o in drawn}
+            for o, b, x in todo:
+                gone, big = self._outside(space, b, self._place(o, space, middle, scale=k, x=x))
+                if big > 1.0:
+                    return False, np.zeros(4)
+                span[o.n].append(0.8 * gone)
+            at, calm = np.zeros((2, 2)), True
+            for n, v in span.items():
+                lo, hi = np.min(v, axis=0), np.max(v, axis=0)
+                at[n], calm = 0.5 * (lo + hi), calm and (hi - lo).max() <= CALM      # else it would have to be moved to and fro in every cast
+            return bool(calm), at.ravel()
+        ok, at = tried(1.0)
+        if ok:
+            yield np.append(at, 1.0)
+            return
+        lo, hi, best = 0.3, 1.0, np.append(np.zeros(4), 0.3)
+        for _ in range(6):
+            if self._to is None:
+                yield best
+            else:
+                yield self._to                                             # until it is settled they stay as they are
+            k = 0.5 * (lo + hi)
+            ok, at = tried(k)
+            if ok:
+                lo, best = k, np.append(at, k)
+            else:
+                hi = k
+        yield best
 
 
 def palms(bodies, space):
