@@ -226,7 +226,8 @@ function choices(r) {
       [g('My open hand', 'open', 'any'), g('My fist', 'fist', 'any'), g('I point', 'point', 'any'), g('I pinch', 'pinch', 'any')]].flat();
   }
   if (f === 'who') return D.scene.figures.map((x) => chip(figName(x), x.id === r.who, () => { word = null; setRule(id, { who: x.id, act: spec(x.kind).acts.includes(r.act) ? r.act : spec(x.kind).acts[0] }); }));
-  if (f === 'act') return spec(figure(r.who).kind).acts.map((k) => chip(c.acts[k].label, k === r.act, () => { word = null; setRule(id, { act: k, beats: c.acts[k].beats }); setTimeout(() => send('fire', { rule: id }), 40); }));
+  if (f === 'act') return spec(figure(r.who).kind).acts.map((k, i, all) => [c.acts[k].group && c.acts[k].group !== c.acts[all[i - 1]].group ? h('p', { class: 'dim full' }, c.acts[k].group) : null,
+    chip(c.acts[k].label.replace('Hold the mudra ', ''), k === r.act, () => { word = null; setRule(id, { act: k, beats: c.acts[k].beats }); setTimeout(() => send('fire', { rule: id }), 40); }, c.acts[k].label)]).flat();
   if (f === 'to') {
     const here = [...new Set(things().map((t) => t.kind))];
     const say = { any: 'Any ', largest: 'The biggest ', next: 'The next ', nearest: 'The nearest ' };

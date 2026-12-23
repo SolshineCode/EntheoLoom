@@ -1172,6 +1172,20 @@ def _reason(ex):
     return " ".join(str(getattr(ex, "strerror", None) or ex).split())[:80]
 
 
+def attach_hands(engine, state_dir, lean, stack):
+    """Live hands (stage.livehands): off until a person switches it on; not made at all in Lean Mode. Returns the desk, or None."""
+    if lean or getattr(engine, "attach_livehands", None) is None:
+        return None
+    from .livehands.desk import LiveHands
+    from .sources.camera import CameraSource
+    desk = LiveHands(state_dir, kept=engine.settings.get("livehands"), job=engine._post_job, log=lambda m: engine._err(0, "livehands", m), keep=lambda d: engine.settings.update(livehands=d))
+    stack.append(("live hands", desk.close, True))
+    CameraSource.hands = desk.camera
+    stack.append(("hands camera", lambda: setattr(CameraSource, "hands", None), True))      # a later Stage in this process starts clean
+    engine.attach_livehands(desk)
+    return desk
+
+
 def run(args, backend):
     """Open everything, run the frame loop, release everything. Returns the exit code (0, or 1 after a failure)."""
     library_root = Path(args.library)
@@ -1256,6 +1270,7 @@ def run(args, backend):
             CameraSource.room = senses.room
             stack.append(("room", lambda: setattr(CameraSource, "room", None), True))   # a later Stage in this process starts clean
             _quiet(lambda: attach_senses(senses), warn, "senses")
+        _quiet(lambda: attach_hands(engine, args.state, lean_prof.active, stack), warn, "live hands")
         def _select_audio(inp, c):
             dev, kind = c["device"], c.get("kind")
             if lean_prof.active and not lean_prof.microphone_allowed:

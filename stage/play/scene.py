@@ -171,7 +171,11 @@ def beats_words(b):
 def sentence(scene, r):
     f = next(f for f in scene["figures"] if f["id"] == r["who"])
     a = acts.ALL[r["act"]]
-    out = [("when", moments.words(r["when"], scene)), ("", " "), ("who", ("" if f.get("name") else "the ") + figure_name(f)), ("", " "), ("act", a.words)]
+    does = a.words
+    if figures.ALL[f["kind"]].many:                                    # "two hands knock on", not "knocks on"
+        verb, _, rest = does.partition(" ")
+        does = (verb[:-2] if verb.endswith("sses") else verb[:-1]) + (" " + rest if rest else "")
+    out = [("when", moments.words(r["when"], scene)), ("", " "), ("who", ("" if f.get("name") else "the ") + figure_name(f)), ("", " "), ("act", does)]
     if a.target:
         out += [("", " "), ("to", target_words(r["to"]))]
     out += [("", " for "), ("beats", beats_words(r["beats"]))]

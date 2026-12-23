@@ -19,15 +19,16 @@ class Act(NamedTuple):
     beats: float
     touches: tuple             # ((u, how, much), ...): when it touches its thing
     only: tuple                # figures that can do it; () all
+    group: str = ""            # under this heading in lists, after the others
     then: str = ""             # what the show does with it, on the wall only: "next" launches the next column behind a wall of blocks (engine._figures_out)
 
 
 ALL = {}
 
 
-def act(name, label, words, likes=("any",), beats=4.0, touches=(), only=(), target=True, then=""):
+def act(name, label, words, likes=("any",), beats=4.0, touches=(), only=(), target=True, then="", group=""):
     def put(fn):
-        ALL[name] = Act(fn, label, words, target, tuple(likes), float(beats), tuple(touches), tuple(only), then)
+        ALL[name] = Act(fn, label, words, target, tuple(likes), float(beats), tuple(touches), tuple(only), group, then)
         return fn
     return put
 

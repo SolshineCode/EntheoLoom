@@ -61,7 +61,7 @@ _ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "ro
                          *(c[0] for c in _room._play.CONTROLS)))      # hand play: the command hands_play says it all
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
-          "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
+          "numbers and in words what your hands show) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
           "under your own login. Lyric lines are sent only if the senses setting share_lyrics is on (it is off unless you "
           "switch it on). Sound and camera pictures are never sent. Nothing is sent while it is off. With the tool "
           "\"Local model\" nothing is sent anywhere: the model runs on this computer (set it up with: entheoloom model). "
@@ -168,6 +168,8 @@ COMMANDS = {
                 adjust=False),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
+    "livehands": _e("transport", "a camera sees a person's hands, the drawn ones follow; RULE: only when asked. mode free follow mudra; trigger {gesture, do: column next look cast none, "
+                    "column}; ask true asks for the camera, only a person starts it", "", "ask mode mudra trigger record play on", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
     "copilot_next": _e("transport", "another co-pilot idea now", adjust=False),
     "half": _e("clock", "halve the tempo"),
@@ -321,6 +323,19 @@ def fly_needs_ask(c):
     if c.get("on") is False:
         return False
     return not (c.get("stop") is True and set(c) <= {"cmd", "stop", "g"})        # (`g`, a gesture id, changes nothing)
+
+
+_HANDS_WORDS = re.compile(r"\bhands\b(?![\s_-]on)|\bgestures?\b|\bmudras?\b|\b(?:my|left|right|each|one) hand\b|\bfists?\b|\bpalms?\b", re.I)
+
+
+def asks_for_hands(text):
+    """True when the operator's own words are about hands or gestures (the only time the assistant may change what they do)."""
+    return isinstance(text, str) and bool(_HANDS_WORDS.search(text))
+
+
+def hands_needs_ask(c):
+    """Is this a `livehands` command that needs the operator's ask? All of them, except asking for the camera."""
+    return isinstance(c, dict) and c.get("cmd") == "livehands" and not (c.get("ask") is True and set(c) <= {"cmd", "ask", "g"})
 
 
 def handlers():
@@ -828,6 +843,17 @@ def _field_check(cmd, key, v):
     if cmd == "showpilot":
         try:
             return _sp.clean_field(key, v)
+        except ValueError as ex:
+            raise _Bad(str(ex)) from None
+    if cmd == "livehands":                               # stage.livehands.desk knows its fields; what only a person may do is refused here already
+        if key == "on" and v is not False:
+            raise _Bad("only a person switches the hands' camera on, in the Hands tab: ask for it with ask true")
+        try:
+            from .livehands.desk import clean as _hands_clean
+        except ImportError:
+            raise _Bad("Live hands is not part of this program") from None
+        try:
+            return _hands_clean({key: v})[key]
         except ValueError as ex:
             raise _Bad(str(ex)) from None
     if cmd == "theme":
@@ -1370,6 +1396,25 @@ def _fx_text(owner_path, effects, values, drivers_out, detail):
     return " ".join(out) if out else "none"
 
 
+def _hands_line(live):
+    """HANDS: what a camera sees of a person's hands, in words (stage.livehands); [] while nothing of it is on."""
+    p = _as_dict(live.get("livehands"))
+    if not p.get("available") or not (p.get("on") or p.get("mudra") or p.get("playing") or p.get("triggers")):
+        return []
+    said = []
+    for s in ("left", "right"):
+        h = _as_dict(_as_dict(p.get("hands")).get(s))
+        if h.get("seen"):
+            said.append(f"{s} {h.get('gesture')}, height {_num(h.get('height'), 2)}, speed {_num(h.get('speed'), 2)}")
+    out = "HANDS camera " + ("on" if p.get("on") else "off") + f", mode {p.get('mode')}: " + ("; ".join(said) or "no hand seen")
+    if p.get("person_has_hands"):
+        out += ". A person's hands move the drawn ones now: leave mode, mudra and play alone"
+    out += "".join(f". {k} {p[k]}" for k in ("mudra", "playing") if p.get(k))
+    if p.get("triggers"):
+        out += ". Gestures: " + "; ".join(f"{t.get('gesture')} ({t.get('hand')}) {t.get('says')}" for t in p["triggers"] if isinstance(t, dict))
+    return [out + (f". Movements: {', '.join(p['moves'][:8])}" if p.get("moves") else "")]
+
+
 def _library_pick(sample, request, n=LIBRARY_LINES):
     clips = [c for c in (sample if isinstance(sample, list) else []) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     words = [w for w in re.findall(r"[a-z0-9]+", str(request or "").lower()) if len(w) >= 3 and w not in
@@ -1438,6 +1483,7 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         room = _as_dict(live.get("room"))
         if room.get("on") is True:
             lines.append("ROOM (camera) " + " ".join(f"{w} {_num(room.get(k, 0), 2)}" for k, w in (("motion", "movement"), ("crowd", "crowd"))))
+        lines.extend(_hands_line(live))
         lines.extend(_objects_line(live))
         fig = _as_dict(live.get("figures")).get("lines")
         if isinstance(fig, list) and fig:
@@ -1924,6 +1970,8 @@ class Assistant:
                     raise _Bad("the Full show is switched on only when your request asks for it")
                 if fly_needs_ask(c) and not asks_for_fly(entry.get("text", "")):
                     raise _Bad("flying by hand is switched on, moved or set up only when your request asks for it")
+                if hands_needs_ask(c) and not asks_for_hands(entry.get("text", "")):
+                    raise _Bad("what the hands do is changed only when your request is about hands or gestures")
                 if c.get("cmd") == "copilot" and c.get("on") is True and not asks_for_copilot(entry.get("text", "")):
                     raise _Bad("the co-pilot is switched on only when your request asks for it")
                 if theme_needs_ask(c) and not asks_for_theme(entry.get("text", "")):
@@ -1981,6 +2029,9 @@ class Assistant:
         cmd = c["cmd"]
         if cmd in ("look_apply", "preset_apply"):
             return self._screen_look(c, scratch)
+        if cmd == "livehands" and (c.get("trigger") or {}).get("do") == "look":      # a gesture that applies a look: the look must pass as if it were applied now
+            t = c["trigger"]
+            return self._screen_look(dict(cmd="look_apply", id=t["look"], to=t["to"]), copy.deepcopy(scratch))
         if cmd == "slot_from_source":
             row = self._live_sources().get(c["source_id"])
             if row is None:

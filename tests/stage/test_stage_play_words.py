@@ -83,7 +83,7 @@ def test_what_the_panel_says_is_read_back_as_the_same_rule():
 
 def test_the_manual_is_short_and_knows_everything():
     m = manual()
-    assert len(m) < 3500 and all(a.label.lower() in m for a in acts.ALL.values()) and all(f.label.lower() in m for f in figures.ALL.values())
+    assert len(m) < 4500 and all(a.label.lower().split()[-1] in m for a in acts.ALL.values()) and all(f.label.lower() in m for f in figures.ALL.values())
     assert set(moments.ALL) and "after rule" in m
 
 

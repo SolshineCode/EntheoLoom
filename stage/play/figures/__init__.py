@@ -20,6 +20,7 @@ class Figure(NamedTuple):
     troupe: object = None      # a body that follows by itself: troupe(seed) has step(drawn, room, dt, signals, space, beat), called once a frame for all of its kind (figures/fairy.py). With
     #                            `own_touches` it says itself what was touched: step gives them (figures/hands.py)
     painter: object = None     # ... and its drawing: painter(ctx, veil) has draw(troupe, drawn, space, output, size), over what is there; and release()
+    many: bool = False         # "two hands knock", not "knocks"
     can: tuple = ()            # the only acts it can do; () all that are not somebody else's
 
 

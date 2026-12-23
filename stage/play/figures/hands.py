@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ...mapping import hands as H, handplay as P, neon as N
+from ...mapping import hands as H, handplay as P, mudras as M, neon as N
 from ...mapping.hiding import GLSL
 from .. import acts
 from ..at import colour
@@ -56,7 +56,8 @@ class Troupe:
         self.room.values.update(room_on=1.0, room_kind=6.0, room_play=1.0, room_hands=2.0 if pair else 1.0)
         self.play, self.space, self.bodies, self.hue, self.look = _Play(self.room, seed), None, [], [0.5, 0.5], "neon"
         self.spb, self.was, self.greet, self.doing = 0.5, None, 0.0, None
-        self.hands.live = self._live
+        self.hands.live, self.mudras = self._live, M.Player()
+        self.hands.show = self.mudras.tell
 
     def _live(self, n):
         """Greeting: an open palm that sways."""
@@ -100,6 +101,10 @@ class Troupe:
                     on = room.top(x * room.output[0], y * room.output[1]) or (w[0] if w else None)
                     if on is not None:
                         extra.append(SimpleNamespace(thing=on.id, x=x, y=y, how="cast", much=1.0))
+        held = d.doing.act[6:] if d.doing is not None and d.doing.act.startswith("mudra_") else None
+        if (held,) != self.mudras.names and (held or self.mudras.names):    # calmly in, whole, calmly out
+            self.mudras.play([held] if held else [])
+        self.mudras.frame(dt)
         waving = d.doing is not None and d.doing.act == "wave"
         self.greet += ((1.0 if waving else 0.0) - self.greet) * (1 - math.exp(-dt / 0.25))
         play.frame(dt, dict(at=beat, spb=self.spb))
@@ -174,7 +179,7 @@ class Painter:
 
 BIG = 0.30
 CAN = ("knock", "stroke", "press", "drum", "pinch", "draw", "hold", "wave", "cast")
-add(Figure("hands", "Two hands", "a pair of hands that come out of the wall and take turns; their fingertips land exactly on things", ("neon", "solid"), 0.5, BIG, None, cost=3.0, troupe=lambda seed: Troupe(seed, True), painter=Painter, can=CAN + ("throw",)))
+add(Figure("hands", "Two hands", "a pair of hands that come out of the wall and take turns; their fingertips land exactly on things", ("neon", "solid"), 0.5, BIG, None, cost=3.0, troupe=lambda seed: Troupe(seed, True), painter=Painter, can=CAN + ("throw",) + tuple(f"mudra_{k}" for k in M.MUDRAS), many=True))
 add(Figure("hand", "Hand", "one hand that comes out of the wall and reaches at the audience", ("neon", "solid"), 0.88, BIG, None, cost=2.0, troupe=lambda seed: Troupe(seed, False), painter=Painter, can=CAN))
 
 _still = lambda u, a, s, big: a                                        # where the hand goes is handplay's matter
@@ -184,4 +189,6 @@ for _name, _label, _words, _likes, _beats, _how in (
         ("pinch", "Pull a line out of", "pulls a line out of", ("wall", "cloth"), 8, "pinch"), ("draw", "Draw light on", "draws light on", ("wall", "ceiling", "cloth"), 8, "draw"), ("hold", "Hold", "holds", ("pot", "thing"), 12, "hold"),
         ("throw", "Throw a ball of light past", "throws a ball of light past", ("leaf", "plant", "pot", "wall"), 12, "knock")):
     acts.act(_name, _label, _words, _likes, _beats, ((_TOLD, _how, 1.0),), _BOTH)(_still)
+for _k, _m in M.MUDRAS.items():                                        # gestures of living religions: held long and whole, never as a quick effect (docs/MUDRAS.md)
+    acts.act(f"mudra_{_k}", f"Hold the mudra {_m.label}", f"holds the mudra {_m.label}", beats=16, only=("hands",), target=False, group="Mudras")(_still)
 acts.act("cast", "Cast light", "casts light", beats=4, touches=((_TOLD, "cast", 1.0),), only=_BOTH, target=False)(_still)

@@ -390,7 +390,7 @@ class Desk:
     def catalogue(self):
         return dict(
             figures=[dict(kind=k, label=f.label, says=f.says, looks=list(f.looks), hue=f.hue, model=f.model, heavy=self.heavy(f), acts=list(acts.of(k))) for k, f in figures.ALL.items()],
-            acts={k: dict(label=a.label, words=a.words, target=a.target, likes=list(a.likes), beats=a.beats, touches=bool(a.touches)) for k, a in acts.ALL.items()},
+            acts={k: dict(label=a.label, words=a.words, target=a.target, likes=list(a.likes), beats=a.beats, touches=bool(a.touches), group=a.group) for k, a in acts.ALL.items()},
             when=list(moments.ALL), kinds=Sc.KIND_WORDS, picks=list(Sc.PICKS), answers=Sc.ANSWER_WORDS,
             ready={k: dict(name=s["name"], rules=len(s["rules"]), figures=[f["kind"] for f in s["figures"]]) for k, s in Sc.READY.items()},
             most=dict(figures=Sc.MOST_FIGURES, rules=Sc.MOST_RULES))

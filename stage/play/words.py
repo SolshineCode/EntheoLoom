@@ -164,7 +164,7 @@ def _one(text, scene, names, models):
     known = [(p, k) for k, a in acts.ALL.items() for p in {a.words, a.label.lower(), *MORE.get(k, ())}]
     hit = _find(s, known)
     if hit is None:
-        raise NotUnderstood(f"“{text.strip()}”: what shall it do? It can: " + ", ".join(sorted(a.label.lower() for a in acts.ALL.values())))
+        raise NotUnderstood(f"“{text.strip()}”: what shall it do? It can: " + _list(acts.ALL.values()))
     who, said = _who(s[:hit[0]], scene, models)
     if who is None:
         strange = " ".join(w for w in _words(s[:hit[0]]) if w not in SMALL)
@@ -172,7 +172,7 @@ def _one(text, scene, names, models):
     act, kind = hit[2], next(f["kind"] for f in scene["figures"] if f["id"] == who)
     can = acts.of(kind)
     if act not in can:
-        raise NotUnderstood(f"the {figures.ALL[kind].label.lower()} cannot {acts.ALL[act].label.lower()}; it can: " + ", ".join(sorted(a.label.lower() for a in can.values())))
+        raise NotUnderstood(f"the {figures.ALL[kind].label.lower()} cannot {acts.ALL[act].label.lower()}; it can: " + _list(can.values()))
     rule = dict(when=when or (dict(on="after", rule=scene["rules"][-1]["id"]) if then else dict(on="bars", every=4)), who=who, act=act)
     if acts.ALL[act].target:
         to, left = _target(s[hit[1]:], names)
@@ -200,9 +200,18 @@ def say(text, scene, names=(), models=()):
     return Sc.clean(out)
 
 
+def _list(some):
+    """Labels in a row; of a group that begins alike the beginning only once: hold the mudra gyan / prana / ..."""
+    out = [a.label.lower() for a in some if not a.group]
+    for g in dict.fromkeys(a.group for a in some if a.group):
+        mine = [a.label.lower() for a in some if a.group == g]
+        out.append(" / ".join([mine[0]] + [x.rsplit(" ", 1)[1] for x in mine[1:]]))
+    return ", ".join(out)
+
+
 def manual():
     """What can be said, in one page: for the tools of AI helpers, made from the program itself."""
-    fig = "; ".join(f"{f.label.lower()} ({f.says}; can: {', '.join(a.label.lower() for a in acts.of(k).values())})" for k, f in figures.ALL.items())
+    fig = "; ".join(f"{f.label.lower()} ({f.says}; can: {_list(acts.of(k).values())})" for k, f in figures.ALL.items())
     return ("A scene is some figures and rules. A rule is one sentence: WHEN the WHO DOES WHAT to WHICH THING for HOW LONG, and the ANSWER of the thing. Example: \"When the bass drops the fairy hides behind the biggest plant for 2 bars, and it trembles.\"\n"
             f"FIGURES: {fig}. A 3D model is named by its name.\n"
             "WHEN: every beat | every 4 bars | every phrase | on each kick | on each snare | when the bass drops | when it gets loud | when it gets quiet | now and then | at the start | when I press 3 | when I open my hand / make a fist / point / pinch | after rule 2 | only when I tell it to | "

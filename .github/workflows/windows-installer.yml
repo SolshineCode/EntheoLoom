@@ -17,6 +17,7 @@ on:
       - "stage/starter_job.py"
       - "stage/panel/welcome.js"
       - "stage/decode/**"
+      - "stage/livehands/**"
       - "tests/installer/**"
       - "tests/stage/test_stage_welcome_panel.py"
 

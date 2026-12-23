@@ -112,6 +112,9 @@ const TABLE = {
   copilot: (c) => (c.on === true ? 'Switch the co-pilot on' + (c.every_bars ? ', an idea every ' + num(c.every_bars) + ' bars' : '') : 'Switch the co-pilot off'),
   copilot_skip: () => 'Skip the idea the co-pilot cued',
   copilot_next: () => 'Ask the co-pilot for another idea',
+  livehands: (c) => (c.ask ? 'Ask you to switch the hands\' camera on' : c.trigger ? (c.trigger.do === 'none' ? 'The gesture ' + c.trigger.gesture + ' does nothing any more' : 'When you show ' + c.trigger.gesture + ': ' + (c.trigger.do === 'column' ? 'column ' + (Number(c.trigger.column) + 1) : c.trigger.do === 'next' ? 'the next column' : c.trigger.do === 'cast' ? 'cast' : 'the look ' + c.trigger.look))
+    : c.mode ? 'Drawn hands: ' + ({ free: 'free', follow: 'follow yours', mudra: 'hold your mudra' }[c.mode] || c.mode) : c.mudra !== undefined ? (c.mudra ? 'Drawn hands hold the mudra ' + c.mudra : 'Let go of the mudra')
+      : c.play !== undefined ? (c.play ? 'Play the movement ' + c.play : 'Stop the movement') : c.record !== undefined ? (c.record ? 'Record your hands as ' + c.record : 'Stop recording your hands') : 'Switch the hands\' camera off'),
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
   theme: (c) => ({ plan: 'Make a storyboard for the theme ' + q(c.theme) + (c.chapters ? ' in ' + num(c.chapters) + ' chapters' : '') + (c.planner === 'model' ? ', asking the local model' : ''),

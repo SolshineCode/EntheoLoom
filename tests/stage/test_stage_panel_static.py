@@ -117,6 +117,7 @@ def contract_commands():
              "lights",                            # "Lights"
              "mudra",                             # "Mudras"
              "humanfly",                          # "Hands-on flying"
+             "livehands",                         # "Live hands"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
              "fairy",                             # "Fairies"

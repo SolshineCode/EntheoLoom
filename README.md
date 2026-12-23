@@ -170,6 +170,9 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   18 and 9 of 16. These tests say it follows requests, not that it has a DJ's taste.
   [The numbers and their limits](docs/WALKTHROUGH.md#how-well-the-local-model-does); the scripts and the raw results
   are in `tools/eval/` and [docs/research/local_model_eval](docs/research/local_model_eval/README.md).
+- **Live hands**: a webcam sees your own two hands and the neon hands on the wall do what yours do, down to a mudra's
+  touching fingertips. A gesture can start a column, a look or a cast, and any control can follow a hand. The camera is on
+  only while you say so, and its pictures never leave this computer. [How to](docs/LIVE_HANDS.md).
 - **Senses**: Stage can hear a voice in the music, and read movement from a camera that is playing, as sources any
   control can follow. Lyrics to text and raised hands are experimental and off by default.
 - **3D morphs**: one 3D model re-forms into another. It is not a fade: the first form bends, opens and closes into

@@ -166,6 +166,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
 | **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **Live hands** | **OFF** | `unavailable` | Not made at all in Lean Mode: no camera, no model file, no networks. A Lean Pack holds clips and models only; the view says "Live hands needs the full program". |
 | **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | Webcams are never opened in Lean Mode. Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---

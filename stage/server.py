@@ -1166,6 +1166,33 @@ class StageServer:
         self._take_photo(h, self.engine.mapping.seen)
         return self._json(dict(ok=True))
 
+    # ---- Live hands (stage.livehands). The packet is in /api/live; these are the cameras to choose from, and the live view. The view, points and picture, is for a browser on this
+    # computer only: not for a phone or another computer, and not for an AI agent
+    def _hands(self, h):
+        desk = getattr(self.engine, "livehands", None)
+        if desk is None:
+            raise _Reply(404, "Live hands is not available in this run")
+        if h.headers.get("X-Agent") or h.headers.get("X-Stage-Client") != "panel":
+            raise _Reply(403, "the hands' camera belongs to the person, in the panel: an agent reads the words in stage_hands")
+        if str(h.client_address[0]) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            raise _Reply(403, "the camera picture stays on the computer that runs Stage")
+        return desk
+
+    def r_hands_cameras(self, h, q, body):
+        self._hands(h)
+        from .livehands.camera import names
+        return self._json(dict(cameras=[dict(number=i, name=n[:120]) for i, n in names()]))      # opens none
+
+    def r_hands_view(self, h, q, body):
+        status, ctype, data, _ = self._json(self._hands(h).view())
+        return status, ctype, data, {"Cache-Control": "no-store"}
+
+    def r_hands_picture(self, h, q, body):
+        data = self._hands(h).picture()
+        if not data:
+            raise _Reply(404, "no picture")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):
         fn = getattr(self.engine, "mapping_api", None)
@@ -1420,7 +1447,7 @@ class StageServer:
                 "/api/pairing/rotate": ("POST", self.r_pairing_rotate)}
 
     def routes(self):
-        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
+        return {**self._obs_routes(), **self._look_routes(), **self._assistant_routes(), **self._recording_routes(), **self._midi_routes(), **self._audio_routes(), **self._source_routes(), **self._pairing_routes(), "/api/livehands/cameras": ("GET", self.r_hands_cameras), "/api/livehands/view": ("GET", self.r_hands_view), "/api/livehands/picture": ("GET", self.r_hands_picture), "/api/meta": ("GET", self.r_meta), "/api/lean": ("GET", self.r_lean), "/api/structure": ("GET", self.r_structure),
                 "/api/live": ("GET", self.r_live), "/api/timeline": ("GET", self.r_timeline), "/api/cmd": ("POST", self.r_cmd),
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
