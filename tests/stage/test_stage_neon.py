@@ -293,7 +293,7 @@ def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
     assert np.abs(np.diff(a, axis=0)).max() < 0.25 and np.abs(np.diff(a, 2, axis=0)).max() < 0.08, "they move and never snap"
     assert a[..., 19].max() > 0.4 and a[..., 16].max() > 0.6 and a[..., 16].min() < -0.4, "a cast lifts the palms; else they hang"
     late = a[200:]
-    assert np.abs(late[:, 0] - late[:, 1]).max(1).min() > 0.02, "never quite alike"
+    assert np.abs(late[:, 0] - late[:, 1]).max() < 1e-6, "a pair is mirrored"
     assert np.abs(np.diff(late, axis=0)).max((1, 2)).min() > 1e-4, "never still"
     n = len(s.fronts)
     s._since = 9.0
@@ -312,7 +312,10 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
     s, _ = moving(6, room_hand_life=0.0, room_sweep=0.0)
     for b, m in s.hands.bodies(space):
         ahead = m[:3, 1] / np.linalg.norm(m[:3, 1])
-        assert F.readable(ahead, m[:3, 3], space.eye) < 45, "they reach at the viewer, spread a little outwards"
+        assert 25 < F.readable(ahead, m[:3, 3], space.eye) < 62, "they reach at the viewer, far enough outwards for the forearm to be seen"
+        assert Hd.openings([(b, m)], space), "and there is a place where they come out"
+        c = Hd.openings([(b, m)], space)[0][0][:3]
+        assert np.linalg.norm(m[:3, 3] - c) > 0.45 * Hd.LONG * np.linalg.norm(m[:3, 1]), "at least a palm's length of forearm stands out of the wall"
         near = space.nearness(0)
         wrist, tip = (near @ m @ b[k] @ np.array([*at, 1.0]) for k, at in ((0, (0, 0, 0)), (10, Hd.DIGITS[1]["root"] + Hd.DIGITS[1]["ahead"] * 11)))
         assert 0.15 < tip < wrist < 1.0, "the fingertips are nearest to the viewer, and never in their face"
@@ -366,7 +369,7 @@ def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wi
             if was is not None:
                 jumps = max(jumps, np.abs(np.array(at) - was).max())
             was = np.array(at)
-        assert jumps < 0.07, "and it is kept in without a jerk"
+        assert jumps < 0.115 * v["room_hand_big"], "and it is kept in without a jerk, for a hand of its size"
 
 
 def test_the_one_way_in_holds_a_hand_and_lets_go():
@@ -483,3 +486,48 @@ def test_whoever_steers_the_show_reads_which_way_things_face_and_can_set_it():
     for path in ("room_front", "room_across", "room_hand_turn", "room_seen", "room_vx"):
         A.check_command(dict(cmd="set", path=f"comp/{path}", value=0.1))
     assert "Faces and hands look at the audience" in A.build_manual()
+
+
+@pytest.mark.parametrize("room", ["flat", "corner"])
+def test_the_arms_keep_their_place_in_the_wall_and_the_hands_do_not_tremble(room):
+    s, space = N.Sweeps(), F.Space(rooms()[room], (0.05, 0.1, -0.1))
+    v, was, seen, step = {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.8, "room_hand_big": 0.62}, None, [], []
+    for k in range(60 * 20):
+        s.frame(v, dict(level=0.6, low=0.7 * float(k % 30 < 8), kick=float(k % 30 < 4)), 1 / 60)
+        bodies = s.hands.bodies(space)
+        if k < 150:
+            continue
+        now = [o[0][:3] for o in Hd.openings(bodies, space)], [m[:3, 3].copy() for _, m in bodies]
+        assert len(now[0]) == 2, "both come out of a wall"
+        if was is not None:
+            seen.append(max(np.linalg.norm(a - b) for a, b in zip(now[0], was[0])))
+            step.append(np.concatenate([a - b for a, b in zip(now[1], was[1])]))
+        was = now
+    assert max(seen) < 0.012, "the sleeve stays where it is while the hand moves"
+    turned = [a @ b < 0 and min(np.linalg.norm(a), np.linalg.norm(b)) > 0.01 for a, b in zip(step, step[1:])]
+    assert sum(turned) == 0, "no hand jumps to and fro from frame to frame"
+    assert s.hands._fit[3] >= 0.8, "and they are not shrunk away"
+
+
+def test_the_skins_are_whole_and_exchangeable():
+    on, cuts = Hd.arcs()
+    p = Hd.skin()[0]
+    assert len(on) == len(p) and np.isfinite(on).all() and 0 <= on[:, 1].min() and on[:, 1].max() <= 1
+    region = np.floor(on[:, 0] / 32)
+    assert set(region.astype(int)) == set(range(7)) and (np.diff(cuts, axis=1) > 0).all()
+    inside = on[:, 0] - 32 * region
+    assert inside.min() > 1 and inside.max() < 31, "no value runs into the next region"
+    assert Hd.CUTS * len(cuts) == 70, "as the shader has it"
+
+
+def test_a_shape_between_two_hands_leaves_them_their_room():
+    s, v = N.Sweeps(), {**R.DEFAULTS, "room_hands": 2.0, "room_shape": 2.0, "room_big": 0.6}
+    st = R.State()
+    for _ in range(240):
+        s.frame(v, {}, 1 / 60)
+    space = st.space((1920, 1080))
+    got = N.settings(v, s, 0.0, space, model="x", hands=s.hands)
+    at, _, radius = got["place"][:3]
+    assert radius <= 0.201 * space.half(space.wall_at(v["room_px"], v["room_py"])[0])
+    for o in Hd.openings(got["bodies"], space):
+        assert np.linalg.norm(o[0][:3] - space.wall_at(v["room_px"], v["room_py"])[0]) > radius, "they come out beside it"

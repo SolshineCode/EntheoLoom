@@ -82,7 +82,8 @@ const FALLBACK_PARAMS = {
     ['room_hand_apart', 0, 1, 0.32],
     ['room_hand_y', -1, 1, 0],
     ['room_hand_turn', 0, 1, 0],
-    ['room_hand_life', 0, 1, 0.6]],
+    ['room_hand_life', 0, 1, 0.6],
+    ['room_hand_skin', 0, 2, 0]],
   layer: [['opacity', 0, 1, 1]],
   clip: [['speed', -4, 4, 1], ['scrub', 0, 1, 0, 'wrap'], ['opacity', 0, 1, 1], ['scale', 0.1, 4, 1], ['x', -1, 1, 0], ['y', -1, 1, 0], ['rotate', 0, 1, 0, 'wrap']],
 };
