@@ -22,9 +22,8 @@ licence text is installed in the folder `licences` of the program. The source co
 |---|---|---|
 | EntheoLoom itself | AGPL-3.0-or-later; the drum weights in `stage/models` CC BY-NC-SA 4.0 | installed as readable source, and https://github.com/SolshineCode/EntheoLoom at the commit named in `app/installed.json` |
 | CPython 3.11 (python-build-standalone build), with OpenSSL 3, SQLite, libffi, zlib, bzip2, xz, expat | PSF-2.0 and the licences in its LICENSE.txt; OpenSSL Apache-2.0 | https://www.python.org/downloads/source/ and https://github.com/astral-sh/python-build-standalone (release 20261215) |
-| FFmpeg 8.1.2 (`ffmpeg.exe`, `ffprobe.exe` and its libraries), the gyan.dev "full" shared build, with x264, x265 and the other libraries its README lists | **GPL-3.0**, because it is built with GPL parts. A separate program that EntheoLoom starts | FFmpeg: https://github.com/FFmpeg/FFmpeg/commit/38b88335f9 and https://ffmpeg.org/releases/. Build and library versions: https://www.gyan.dev/ffmpeg/builds/ and the installed README |
-| PyAV (`av`) with its own FFmpeg libraries, including x264 and x265 | PyAV BSD-3-Clause; the FFmpeg libraries in it are under the **GPL** | https://github.com/PyAV-Org/PyAV and https://github.com/PyAV-Org/pyav-ffmpeg |
-| opencv-python (cameras, and the webcam scan of the mapping) with its FFmpeg library | Apache-2.0; the FFmpeg library LGPL-2.1; others in its LICENSE-3RD-PARTY.txt | https://github.com/opencv/opencv-python |
+| FFmpeg 8.1.3 (`ffmpeg.exe`, `ffprobe.exe` and its libraries), built by this project with x264, libvpx, dav1d, snappy, zlib and NVIDIA's nv-codec-headers, and the runtimes of GCC and mingw-w64. A separate program that EntheoLoom starts | **GPL-2.0-or-later**, because of x264. libvpx BSD-3-Clause, dav1d BSD-2-Clause, snappy BSD-3-Clause, zlib Zlib, nv-codec-headers MIT, GCC runtime GPL-3.0 with the runtime exception, mingw-w64 runtime its own permissive terms | `EntheoLoom-Setup-sources.zip`, published with the setup file: every archive it was built from, and the build script (`installer/windows/ffmpeg/build.sh`) |
+| opencv-python (cameras, and the webcam scan of the mapping), without its FFmpeg library, which is left out | Apache-2.0; others in its LICENSE-3RD-PARTY.txt | https://github.com/opencv/opencv-python |
 | numpy with OpenBLAS and the GCC runtime | BSD-3-Clause and the licences in its LICENSE.txt | https://github.com/numpy/numpy |
 | glfw (pyGLFW) and GLFW | MIT / zlib | https://github.com/FlorianRhiem/pyGLFW, https://github.com/glfw/glfw |
 | SpoutGL and Spout | BSD-3-Clause / BSD-2-Clause | https://github.com/jlai/Python-SpoutGL, https://github.com/leadedge/Spout2 |
@@ -32,11 +31,9 @@ licence text is installed in the folder `licences` of the program. The source co
 | Pillow, PyOpenGL, SoundCard, python-snappy, pycparser, packaging | MIT-CMU, BSD, BSD, BSD, BSD, Apache-2.0 or BSD-2-Clause | their pages on https://pypi.org |
 | Microsoft Visual C++ runtime files (`vcruntime140*.dll`, `msvcp140.dll`, `msvcr120.dll`), as they come with CPython, numpy and glfw | Microsoft's redistributable terms | not open source; redistribution with a program is allowed |
 
-If you pass the setup file on, pass on these notices with it, and keep the source code above available to the people you
-give it to. The GPL asks that of everyone who distributes FFmpeg builds like this one. `installer/windows/sources.py`
-collects a copy of it (`EntheoLoom-Setup-sources.zip`), to be published next to every released setup file: FFmpeg, x264
-and x265 for both builds, and everything else inside PyAV's. It does not hold the other libraries of the gyan.dev build,
-whose exact versions are in the installed `licences/ffmpeg/README.txt`. The setup program itself is
+If you pass the setup file on, pass on these notices and `EntheoLoom-Setup-sources.zip` with it: the GPL asks everyone who
+distributes FFmpeg and x264 to offer the source they were built from. The workflow that builds the setup file makes that archive from
+the very files it built ffmpeg from. The setup program itself is
 made with Inno Setup by Jordan Russell and Martijn Laan (https://jrsoftware.org/files/is/license.txt).
 
 ## Packages
@@ -51,7 +48,7 @@ the current terms before you redistribute anything.
 | glfw (pyGLFW) and GLFW | windows and input | MIT / zlib |
 | numpy | arrays, the drum classifier | BSD-3-Clause |
 | Pillow | images | MIT-CMU (HPND) |
-| PyAV (`av`) | reading and writing video | BSD-3-Clause |
+| PyAV (`av`) (tests and two drawing tools only) | FFmpeg's own reader, to compare Stage's with | BSD-3-Clause; its wheels contain FFmpeg under the GPL |
 | python-snappy | Hap frame decompression | BSD-3-Clause |
 | PyOpenGL | compressed texture uploads | BSD-style |
 | SoundCard | loopback and microphone capture | BSD-3-Clause |
@@ -64,7 +61,7 @@ the current terms before you redistribute anything.
 
 ## External programs
 
-- **FFmpeg** (LGPL or GPL depending on the build; the one in the Windows setup file is GPL-3.0) is called as a separate program for encoding. EntheoLoom needs a
+- **FFmpeg** (LGPL or GPL depending on the build; the one in the Windows setup file is GPL-2.0-or-later) is called as a separate program for encoding. EntheoLoom needs a
   build that includes the Hap encoder.
 
 ## Formats

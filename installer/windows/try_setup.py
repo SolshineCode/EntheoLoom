@@ -245,8 +245,10 @@ def without_graphics():
     check("doctor misses nothing but OpenGL", rows and bad in ([], ["OpenGL 3.3"]), bad or "nothing missing")
     ff = rows.get("ffmpeg with Hap", {})
     check("the ffmpeg it uses is the bundled one, with Hap", ff.get("ok") and str(APP).lower() in ff["detail"].lower(), ff.get("detail"))
-    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, av, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
+    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
     check("every bundled package loads", r.returncode == 0, (r.stdout + r.stderr).strip()[-300:])
+    stray = [p.name for p in APP.rglob("*.dll") if any(w in p.name.lower() for w in ("avcodec", "videoio_ffmpeg", "x265")) and p.parent != APP / "ffmpeg" / "bin"]
+    check("there is one ffmpeg and no other copy of it", not stray, stray)
     gl = bool(rows.get("OpenGL 3.3", {}).get("ok"))
     if not gl:
         r = launcher(timeout=300)
@@ -261,8 +263,10 @@ def without_graphics():
 def import_a_video(shots):
     print("\n--- a video becomes a loop (bundled ffmpeg)")
     vid = shots / "in.mp4"
-    run([APP / "ffmpeg" / "bin" / "ffmpeg.exe", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=6",
-         "-pix_fmt", "yuv420p", vid])
+    pics = b"".join(bytes((x * 3 + i * 4) % 256 if c == 0 else (y * 2 + i * (c + 1)) % 256 for y in range(90) for x in range(160) for c in range(3))
+                    for i in range(90))
+    subprocess.run([str(APP / "ffmpeg" / "bin" / "ffmpeg.exe"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "160x90", "-r", "15", "-i", "-",
+                    "-vf", "scale=640:360", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vid)], input=pics, env=clean_env(), check=True)
     r = ours("import", vid, "--bpm", "120", "--beats", "4", "--name", "colour bars", "--max-clips", "1")
     clips = json.loads(ours("library", "--json").stdout or "{}").get("clips", [])
     check("import works from an ordinary video", r.returncode == 0 and clips, [c["name"] for c in clips] or (r.stdout + r.stderr)[-300:])

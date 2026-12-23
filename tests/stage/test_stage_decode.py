@@ -422,42 +422,26 @@ def test_loader_partial_progress_and_close_is_safe():
     assert ld.poll("late") is None
 
 
-# ------------------------------------------------------------------- hostile and mismatched headers (fake PyAV)
-class _Pkt:
-    def __init__(self, data):
-        self._d, self.size = data, len(data)
+# ------------------------------------------------------------------- hostile and mismatched headers (a fake file)
+class _FakeMovie:
+    """Just enough of a stage.decode.mov.Movie for open_hap / iter_frames. `demuxed` records whether packets were read."""
 
-    def __bytes__(self):
-        return self._d
-
-
-class _FakeContainer:
-    """Just enough of an av container for open_hap / iter_frames. `demuxed` records whether packets were read."""
-
-    def __init__(self, width, height, declared, packets, name="hap"):
-        cc = type("CC", (), {"name": name, "width": width, "height": height})()
-        stream = type("S", (), {"codec_context": cc, "frames": declared, "average_rate": Fraction(24),
-                                "base_rate": Fraction(24)})()
-        self.streams = type("SS", (), {"video": [stream]})()
+    def __init__(self, width, height, declared, packets, codec="hap"):
+        self.codec, self.width, self.height, self.declared, self.rate = codec, width, height, declared, Fraction(24)
         self._packets, self.demuxed = packets, False
 
-    def demux(self, stream):
+    def packets(self, start=0):
         self.demuxed = True
-        for p in self._packets:
-            yield _Pkt(p)
-
-    def close(self):
-        pass
+        yield from self._packets[start:]
 
 
-def fake_av(monkeypatch, width, height, declared, n_packets, fmt="hap", packets=None):
-    import av
+def fake_movie(monkeypatch, width, height, declared, n_packets, fmt="hap", packets=None):
     if packets is None:
         raw = raw_dxt(width, height, fmt) if width * height <= 4096 else b"\0" * 64
         tex = {"hap": 0xB, "hap_alpha": 0xE, "hap_q": 0xF}[fmt]
         packets = [sec(0xA0 | tex, raw)] * n_packets
-    box = _FakeContainer(width, height, declared, packets)
-    monkeypatch.setattr(av, "open", lambda p: box)
+    box = _FakeMovie(width, height, declared, packets)
+    monkeypatch.setattr(hap, "Movie", lambda p: box)
     return box
 
 
@@ -470,21 +454,21 @@ def anyfile(tmp_path):
 
 @pytest.mark.parametrize("w,h", [(16384, 16384), (8196, 8), (8, 9000), (10, 8), (8, 6)])
 def test_hostile_dimensions_rejected_before_any_decoding(monkeypatch, anyfile, w, h):
-    box = fake_av(monkeypatch, w, h, 4, 4)
+    box = fake_movie(monkeypatch, w, h, 4, 4)
     with pytest.raises(ValueError, match=rf"{w}x{h}"):
         hap.open_hap(anyfile)
     assert not box.demuxed
 
 
 def test_too_many_declared_frames_rejected(monkeypatch, anyfile):
-    box = fake_av(monkeypatch, 8, 8, 100_001, 2)
+    box = fake_movie(monkeypatch, 8, 8, 100_001, 2)
     with pytest.raises(ValueError, match="100001"):
         hap.open_hap(anyfile)
     assert not box.demuxed
 
 
 def test_total_size_limit_names_the_numbers(monkeypatch, anyfile):
-    fake_av(monkeypatch, 64, 32, 5, 5)
+    fake_movie(monkeypatch, 64, 32, 5, 5)
     r = hap.open_hap(anyfile, max_total_bytes=5 * 1024)
     assert r.frames == 5
     with pytest.raises(ValueError, match=r"5120.*5 frames|5 frames.*5120|limit of 5119"):
@@ -493,20 +477,20 @@ def test_total_size_limit_names_the_numbers(monkeypatch, anyfile):
 
 def test_open_reads_one_packet_when_the_count_is_declared(monkeypatch, anyfile):
     reads = []
-    box = fake_av(monkeypatch, 8, 8, 5, 5)
-    real = box.demux
+    box = fake_movie(monkeypatch, 8, 8, 5, 5)
+    real = box.packets
 
-    def counting(stream):
-        for p in real(stream):
+    def counting(start=0):
+        for p in real(start):
             reads.append(1)
             yield p
-    box.demux = counting
+    box.packets = counting
     r = hap.open_hap(anyfile)
     assert r.frames == 5 and len(reads) <= 1       # no pass over the whole file before the first frame
 
 
 def test_more_packets_than_declared_uses_the_declared_count_and_warns(monkeypatch, anyfile):
-    fake_av(monkeypatch, 8, 8, 3, 5)
+    fake_movie(monkeypatch, 8, 8, 3, 5)
     r = hap.open_hap(anyfile)
     assert r.frames == 3 and r.warning is None
     assert len(list(r.iter_frames())) == 3
@@ -514,7 +498,7 @@ def test_more_packets_than_declared_uses_the_declared_count_and_warns(monkeypatc
 
 
 def test_fewer_packets_than_declared_reports_the_true_count_and_warns(monkeypatch, anyfile):
-    fake_av(monkeypatch, 8, 8, 9, 4)
+    fake_movie(monkeypatch, 8, 8, 9, 4)
     r = hap.open_hap(anyfile)
     assert r.frames == 9
     assert len(list(r.iter_frames())) == 4
@@ -522,27 +506,27 @@ def test_fewer_packets_than_declared_reports_the_true_count_and_warns(monkeypatc
 
 
 def test_matching_count_has_no_warning(monkeypatch, anyfile):
-    fake_av(monkeypatch, 8, 8, 4, 4)
+    fake_movie(monkeypatch, 8, 8, 4, 4)
     r = hap.open_hap(anyfile)
     assert len(list(r.iter_frames())) == 4 and r.warning is None and r.actual_frames == 4
 
 
 def test_unknown_count_is_found_by_counting_packets(monkeypatch, anyfile):
-    fake_av(monkeypatch, 8, 8, 0, 4)
+    fake_movie(monkeypatch, 8, 8, 0, 4)
     r = hap.open_hap(anyfile)
     assert r.frames == 4 and r.warning is None
 
 
 def test_packets_beyond_the_cap_are_cut_with_a_warning(monkeypatch, anyfile):
     monkeypatch.setattr(hap, "MAX_FRAMES", 4)
-    fake_av(monkeypatch, 8, 8, 0, 7)
+    fake_movie(monkeypatch, 8, 8, 0, 7)
     r = hap.open_hap(anyfile)
     assert r.frames == 4 and r.warning
     assert len(list(r.iter_frames())) == 4
 
 
 def test_every_frame_is_checked_against_the_declared_size(monkeypatch, anyfile):
-    fake_av(monkeypatch, 8, 8, 2, 2)
+    fake_movie(monkeypatch, 8, 8, 2, 2)
     r = hap.open_hap(anyfile)
     monkeypatch.setattr(hap, "parse_frame", lambda pkt, w, h: ("hap", b"\0" * 7))
     with pytest.raises(ValueError, match="expected 32"):
@@ -687,17 +671,16 @@ def test_oversized_decode_tables_rejected_before_they_are_expanded():           
 
 
 def test_reader_revalidates_the_file_when_it_is_reopened(monkeypatch, anyfile):    # M7
-    import av
-    fake_av(monkeypatch, 16, 8, 3, 3)
+    fake_movie(monkeypatch, 16, 8, 3, 3)
     r = hap.open_hap(anyfile)
-    box = fake_av(monkeypatch, 16, 8, 3, 3)
-    box.streams = type("SS", (), {"video": []})()                                   # replaced by audio only
+    box = fake_movie(monkeypatch, 16, 8, 3, 3)
+    box.codec = None                                   # replaced by audio only
     with pytest.raises(ValueError):
         list(r.iter_frames())
-    fake_av(monkeypatch, 8, 16, 3, 3)                                                # transposed, same byte size
+    fake_movie(monkeypatch, 8, 16, 3, 3)                                                # transposed, same byte size
     with pytest.raises(ValueError, match="(?i)8x16|changed"):
         list(r.iter_frames())
-    fake_av(monkeypatch, 16, 8, 3, 3)
+    fake_movie(monkeypatch, 16, 8, 3, 3)
     assert len(list(r.iter_frames())) == 3
 
 
