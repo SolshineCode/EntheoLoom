@@ -44,6 +44,7 @@ from stage import effects as _fx  # noqa: E402
 from stage import model as _md  # noqa: E402
 from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
 from stage.mapping.multiout import OUTPUT_CMDS, OutputsControl  # noqa: E402     the engine's output windows door (pure)
+from stage.placement import Placer  # noqa: E402     choosing the screen (pure: no window here)
 from stage.spout_out import SpoutControl  # noqa: E402     the Spout output's setting and live packet (pure Python)
 from stage import osc as _osc  # noqa: E402     OSC settings and the live packet's `osc` key (standard library only)
 from stage.pairing import PairingState  # noqa: E402     phone pairing state (standard library only)
@@ -126,6 +127,33 @@ class _DevSettings:
         self.data.update(json.loads(json.dumps(kw)))
 
 
+class DevWindow:
+    """What stage.placement asks of the output window, with two made-up screens (a test sets `infos` and calls `changed`)."""
+
+    def __init__(self):
+        self.infos = [("Generic PnP Monitor", 1920, 1080, 0, 0), ("EPSON EB-W06", 1280, 800, 1920, 0)]
+        self.at, self.changed, self.shown = None, lambda: None, 0
+
+    def displays(self):
+        return list(self.infos)
+
+    def on_displays(self, fn):
+        self.changed = fn
+
+    def on_display(self):
+        return self.at
+
+    def geometry(self):
+        return None if self.at else dict(x=60, y=60, w=1280, h=720)
+
+    def place(self, index, geometry=None):
+        self.at = None if index is None else self.infos[index]
+
+    def numbers(self):
+        self.shown += 1
+        return types.SimpleNamespace(poll=lambda: 0)
+
+
 class Mock(TimelineMixin, LooksMidiMixin):
     """The fake engine: a real Composition and Transport, a wall-clock beat clock and made-up sound.
 
@@ -179,7 +207,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
+        self.starter_free_mb = 90000.0                     # the free disk space the manifest check reports
+        self.starter_stop = False                          # POST .../cancel
         self.starter = self.starter_blank("idle")
+        self.welcome_pending = False                       # GET /api/welcome (stage/welcome.py): True = a new installation
         self.no_thumbs = set()                     # clip ids whose thumbnail answers 404 (a thumbnail not generated yet)
         for layer, col, ci in [(0, 0, 8), (0, 1, 1), (0, 2, 8), (1, 0, 2), (1, 2, 5), (2, 1, 3), (2, 3, 4), (3, 2, 9)]:
             self.comp.apply(dict(cmd="slot_set", deck=0, layer=layer, column=col, clip=self.slot_clip(self.clips[ci])))
@@ -228,6 +259,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
         self.dev_settings = _DevSettings()
         self.outputs = OutputsControl(self.dev_settings, self.mapping, program_size=(1280, 720))
+        self.dev_window = DevWindow()                            # the real stage.placement over a window that is only numbers
+        self.outputs.placer = Placer(self.dev_window, self.outputs, self.dev_settings, spawn=self.dev_window.numbers, panel_on=lambda infos: 0)
         self.osc_in_state, self.osc_out_state = {}, {}
         from stage.lights import LightsControl                  # the real patch and look, but no socket is ever opened here
         self.lights = LightsControl(self.dev_settings, network=False)
@@ -337,7 +370,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.log.append(c)
             if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
                 self.who[self.ids] = who
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -1025,7 +1058,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps(self.outputs.packet())), spout_out=self.spout_out.packet(),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet())
         self.live.update(self.lm_live())
@@ -1108,13 +1141,16 @@ class Mock(TimelineMixin, LooksMidiMixin):
     @staticmethod
     def starter_blank(state):
         return dict(state=state, done=0, total=0, current=None, installed=[], skipped=[], failed=[], licence=None,
-                    licence_url=None, mb=None, error=None, offline=False)
+                    licence_url=None, mb=None, error=None, offline=False, reason=None, got_mb=0.0, ready=0)
 
     def starter_manifest(self):
         if self.starter_offline:
             raise Reply(502, "could not reach the starter pack")
+        have = {c["slug"] for c in self.clips}
+        n = sum(f"starter-loop-{i + 1:02d}-8b" not in have for i in range(self.starter_n))
         return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
-                    licence_url="https://creativecommons.org/licenses/by-sa/4.0/")
+                    licence_url="https://creativecommons.org/licenses/by-sa/4.0/", missing=n, missing_mb=round(n * 20.6, 3),
+                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb)
 
     def starter_json(self):
         with self.lock:
@@ -1125,16 +1161,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if self.starter["state"] == "running":
                 raise Reply(409, "the starter loops are already downloading")
             self.starter = self.starter_blank("running")
+            self.starter_stop = False
 
         def work():
             if self.starter_offline:
                 time.sleep(self.starter_step)
                 with self.lock:
-                    self.starter.update(state="failed", error="could not reach the starter pack", offline=True)
+                    self.starter.update(state="failed", error="could not reach the starter pack", offline=True, reason="offline")
                 return
             info = self.starter_manifest()
             with self.lock:
-                self.starter.update(total=info["clips"], mb=info["mb"], licence=info["licence"], licence_url=info["licence_url"])
+                self.starter.update(total=info["clips"], mb=info["missing_mb"], licence=info["licence"], licence_url=info["licence_url"])
             have = {c["slug"] for c in self.clips}
             for i in range(info["clips"]):
                 slug = f"starter-loop-{i + 1:02d}-8b"
@@ -1145,6 +1182,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 with self.lock:
                     self.starter.update(current=slug, done=i)
                 time.sleep(self.starter_step)
+                if self.starter_stop:
+                    with self.lock:
+                        self.starter.update(state="cancelled", reason="cancelled", current=None)
+                    return
                 with self.lock:
                     n = len(self.clips)
                     self.clips.append(dict(id=f"clip{n:02d}-{slug}", slug=slug, video=f"{slug}/{slug}.mov", thumbnail=f"{slug}/thumb.jpg", width=1920,
@@ -1152,6 +1193,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                                            codec="hap", tags=["starter"], user_tags=[], palette=["#112233"], source="loopstudio", source_name=None,
                                            stars=0, color="none", missing=False, mtime=6000.0 + n, hue=(n * 47) % 360))
                     self.starter["installed"].append(slug)
+                    got = len(self.starter["installed"])
+                    self.starter.update(got_mb=round(got * 20.6, 3), ready=got if got >= 4 else 0)
             with self.lock:
                 self.starter.update(state="done", current=None, done=info["clips"])
         threading.Thread(target=work, daemon=True).start()
@@ -1608,6 +1651,8 @@ class Handler(BaseHTTPRequestHandler):
                     except Reply as r:
                         return self.js(dict(error=r.message, offline=True), r.status)
                 return self.js(m.starter_json())
+            if method == "GET" and path == "/api/welcome":
+                return self.js(dict(pending=m.welcome_pending))
             if method == "GET" and path == "/api/library/status":
                 return self.js(dict(m.scan))
             if method == "POST":
@@ -1708,6 +1753,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
                     m.starter_start()
+                    return self.js(dict(ok=True))
+                if path == "/api/library/starter/cancel":
+                    m.starter_stop = True
+                    return self.js(dict(ok=True))
+                if path == "/api/welcome/done":
+                    m.welcome_pending = False
                     return self.js(dict(ok=True))
                 if path == "/api/library/rescan":
                     m.start_scan()

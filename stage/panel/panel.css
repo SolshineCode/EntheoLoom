@@ -506,3 +506,22 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .vision-menu { display: flex; flex-direction: column; gap: 8px; max-width: 320px; }
 .vision-menu .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .vision-status { margin: 4px 0; }
+
+/* first steps (welcome.js): below the toasts, so a refusal is seen */
+.wl-overlay { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .72); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.wl { width: min(640px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 2px solid var(--blue); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px; outline: none; font-size: 15px; line-height: 1.5; }
+.wl h2 { margin: 0; font-size: 22px; line-height: 1.25; outline: none; }
+.wl-slot { min-height: 220px; }
+.wl-body { display: flex; flex-direction: column; gap: 12px; }
+.wl .btn { font-size: 15px; min-height: 44px; }
+.wl-big { font-size: 18px; font-weight: 600; }
+.wl-ok { color: var(--ok); font-weight: 600; }
+.wl-note { border: 1px solid var(--orange); border-radius: 6px; padding: 8px 10px; }
+.wl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--raised); border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px; }
+.wl-row > div { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.imp-bar.wl-bar { height: 14px; width: 100%; flex: none; }
+.wl .btn.wl-play { font-size: 20px; min-height: 64px; align-self: stretch; }
+.wl-foot { border-top: 1px solid var(--line); padding-top: 12px; }
+.wl-gap { flex: 1; }
+@media (max-width: 480px) { .wl-overlay { padding: 0; } .wl { height: 100%; border-radius: 0; border-width: 0; padding: 14px; } .wl-slot { flex: 1 0 auto; } .wl-row .btn { width: 100%; } }

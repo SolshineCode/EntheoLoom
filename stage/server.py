@@ -219,6 +219,7 @@ class StageServer:
                  on_imported=None, assistant=None, starter_url=None, pairing=None, on_token_rotated=None):
         self.starter_url = starter_url or _starter.DEFAULT_URL   # the starter pack's manifest (a local one in tests)
         self._starter = None
+        self.welcome = None                               # a stage.welcome.Welcome, set by the app
         self.assistant = assistant                        # a stage.assistant.Assistant, or None (the routes then answer 404)
         self.engine, self.library, self.panel_dir = engine, library, Path(panel_dir)
         self.host, self.port = host, int(port)
@@ -815,6 +816,19 @@ class StageServer:
             raise _Reply(409, str(ex)) from None
         return self._json(dict(ok=True))
 
+    def r_starter_cancel(self, h, q, body):
+        self._starter_job().cancel()
+        return self._json(dict(ok=True))
+
+    # ---- the first steps screen (stage.welcome): shown by itself only while `pending`
+    def r_welcome(self, h, q, body):
+        return self._json(dict(pending=self.welcome is not None and self.welcome.pending))
+
+    def r_welcome_done(self, h, q, body):
+        if self.welcome is not None:
+            self.welcome.done()
+        return self._json(dict(ok=True))
+
     # ---- vision events of clips already in the library (stage.visionjobs): the same runner the `vision` control command uses
     def _vision(self):
         fn = getattr(self.engine, "_vision_jobs", None)
@@ -1356,7 +1370,9 @@ class StageServer:
                 "/api/library/vision/clear": ("POST", self.r_vision_clear),
                 "/api/library/vision/beatmap": ("GET", self.r_vision_beatmap), "/api/library/vision/beatmap/edit": ("POST", self.r_vision_beatmap),
                 "/api/library/vision/restore": ("POST", self.r_vision_restore), "/api/library/vision/strip": ("GET", self.r_vision_strip), "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
-                "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start)}
+                "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start),
+                "/api/library/starter/cancel": ("POST", self.r_starter_cancel),
+                "/api/welcome": ("GET", self.r_welcome), "/api/welcome/done": ("POST", self.r_welcome_done)}
 
 
 class _Handler(BaseHTTPRequestHandler):
