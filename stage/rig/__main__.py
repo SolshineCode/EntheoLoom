@@ -78,7 +78,7 @@ def parser():
     o.add_argument("file", nargs="+")
     o.add_argument("--size", help="the projector's resolution, like 1920x1080 (default: as in the session's latest scan)")
     g = sub.add_parser("merge", help="one map from scans taken from several camera positions")
-    g.add_argument("scan", nargs="+", help="folders of finished scans; the first one's camera decides what looks upright")
+    g.add_argument("scan", nargs="+", help="folders of finished scans, the NEWEST FIRST: things are put where it has them, and its camera decides what looks upright")
     g.add_argument("--out", required=True, help="the map file to write (.json); a picture of it is put beside it")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
     w.add_argument("map")
@@ -331,6 +331,16 @@ def do_photo(args):
     return 1 if bad else 0
 
 
+def _with_unseen(img, gone):
+    """Hatched in red."""
+    import numpy as np
+    img = img.copy()
+    y, x = np.indices(gone.shape)
+    lines = ((x + y) // 4) % 2 == 0
+    img[gone & lines] = (255, 40, 40)
+    return img
+
+
 def do_merge(args):
     import cv2
 
@@ -339,7 +349,7 @@ def do_merge(args):
     if out.suffix.lower() != ".json":
         raise ValueError("--out must end in .json")
     try:
-        scans = [SC.completed(SC.load(Path(f))) for f in args.scan]
+        scans = [SC.with_photo(SC.completed(SC.load(Path(f))), Path(f)) for f in args.scan]
     except (OSError, KeyError) as ex:
         raise ValueError(f"not a finished scan: {ex}") from None
     for f, s in zip(args.scan[1:], scans[1:]):
@@ -357,8 +367,14 @@ def do_merge(args):
         print(f"  wall: {m.mean():.1%} of the picture, flat to {w['worst']:.1f} photo pixels")
     for t in more["things"]:
         print(f"  {t['name']}, in front: {t['area']:.2%}")
+    gone = more["unseen"]
+    if gone.mean() > 0.0005:
+        import numpy as np
+        ys, xs = np.nonzero(gone)
+        print(f"  Not seen by any camera: {gone.mean():.1%} of the picture, most of it near ({int(np.median(xs))}, {int(np.median(ys))}). It is treated as wall. "
+              "A scan or a photo from another side would settle it (red in the picture).")
     out.write_text(json.dumps(dict(size=list(scans[0]["size"]), surfaces=surf), indent=1), encoding="utf-8")
-    cv2.imwrite(str(out.with_suffix(".png")), MS.colours(surf, scans[0]["size"])[..., ::-1])
+    cv2.imwrite(str(out.with_suffix(".png")), _with_unseen(MS.colours(surf, scans[0]["size"]), gone)[..., ::-1])
     print(f"Written: {out} and {out.with_suffix('.png')}")
     return 0
 

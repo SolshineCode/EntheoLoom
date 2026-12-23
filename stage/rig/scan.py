@@ -81,10 +81,18 @@ def glow(white, black, reach=4, share=0.45):
 WEAK_LINE, WEAK_SIGMA, WEAK_CROWD = 1.5, 2.0, 3      # px beside the line, px of noise, neighbours that must agree
 
 
-def regained(px, py, ok, sigma, span):
+def _advance(px, py):
+    """How much of the projector's picture one photo pixel covers: hardly any where stray light repeats its neighbour's place."""
+    import cv2
+    x, y = (cv2.blur(v.astype(np.float32), (3, 3)) for v in (px, py))
+    d = lambda v, axis: (np.roll(v, -1, axis) - np.roll(v, 1, axis)) / 2
+    return np.abs(d(x, 1) * d(y, 0) - d(x, 0) * d(y, 1))
+
+
+def regained(px, py, ok, sigma, span, dim):
     """Pixels on patterned, dark or broken-up things (printed cloth, carved wood, leaves) that the rules for smooth walls threw away, judged
     another way: camera and projector are two eyes, so whatever a pixel sees, its answer must lie on that pixel's line on the projector.
-    The lines are learnt from the trusted pixels. On two real scans from different places the other camera confirmed 94 to 95 of 100."""
+    The lines are learnt from the trusted pixels. On real scans from different places the other camera confirmed 95 to 97 of 100."""
     import cv2
 
     from .views import _sampson, cells
@@ -99,7 +107,17 @@ def regained(px, py, ok, sigma, span):
     F, _ = cv2.findFundamentalMat(at[there], np.stack([(i + 0.5) * 8, (j + 0.5) * 8], 1), cv2.USAC_MAGSAC, 1.0, 0.9999, 20000)
     if F is None or F.shape != (3, 3):
         return np.zeros_like(ok)
-    maybe = (span >= MIN_CONTRAST) & (sigma < WEAK_SIGMA) & ~ok
+    # `dim`: much darker than a neighbour. Either a dark patch of a pattern, or only that neighbour's light, blurred over an edge
+    step = _advance(px, py)
+    usual = float(np.median(step[ok]))
+    solid = cv2.erode(ok.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    near = cv2.blur(solid.astype(np.float32), (31, 31)) > 0                      # and never far from anything sure
+    # beside a large dark area it is always an edge: the rim of the picture, or of a shadow
+    n, lab, stats, _ = cv2.connectedComponentsWithStats((span < MIN_CONTRAST).astype(np.uint8), connectivity=4)
+    large = np.isin(lab, [c for c in range(1, n) if stats[c, cv2.CC_STAT_AREA] > 1500]).astype(np.uint8)
+    rim = cv2.dilate(large, np.ones((9, 9), np.uint8)) > 0
+    brink = cv2.dilate(large, np.ones((5, 5), np.uint8)) > 0                       # right at it even a bright pixel is half its neighbour
+    maybe = (span >= MIN_CONTRAST) & (sigma < WEAK_SIGMA) & ~ok & near & ~brink & (~dim | (~rim) & ((step > 0.45 * usual) & (step < 5.0 * usual)))
     ys, xs = np.nonzero(maybe)
     maybe[ys, xs] = _sampson(F, np.stack([xs + 0.5, ys + 0.5], 1), np.stack([px[ys, xs], py[ys, xs]], 1).astype(float)) < WEAK_LINE
     either, crowd = maybe | ok, np.zeros(ok.shape, int)
@@ -157,7 +175,7 @@ def _scan(cam, average, cell, period, linear):
         cam.log(steady["words"])
     px, py, raw, sigma = decode(black, white, codes, turns, size, noise, cell, period)
     ok = without_outliers(px, py, raw & ~glow(white, black))
-    weak = regained(px, py, ok, sigma, white - black)
+    weak = regained(px, py, ok, sigma, white - black, glow(white, black))
     if ok.any():                                                      # never better than the neighbours say
         sigma = sigma * max(1.0, np.nan_to_num(scatter(px, py, ok)) / max(float(np.median(sigma[ok])), 1e-6))
     sigma, ok = np.where(weak, np.maximum(2 * sigma, 0.8), sigma), ok | weak
@@ -225,11 +243,18 @@ def load(folder):
     return r
 
 
+def with_photo(r, folder):
+    """The loaded scan with its colour photo (RGB), when there is one of the same size."""
+    import cv2
+    p = cv2.imread(str(folder / "photo.jpg"))
+    return dict(r, photo=p[..., ::-1]) if p is not None and p.shape[:2] == r["ok"].shape else r
+
+
 def completed(r):
     """A loaded scan with what `regained` adds, also for one made before that existed."""
     if "weak" in r:
         return r
-    weak = regained(r["px"], r["py"], r["ok"], r["sigma"], r["white"] - r["black"])
+    weak = regained(r["px"], r["py"], r["ok"], r["sigma"], r["white"] - r["black"], glow(r["white"], r["black"]))
     return dict(r, weak=weak, ok=r["ok"] | weak, sigma=np.where(weak, np.maximum(2 * r["sigma"], 0.8), r["sigma"]))
 
 

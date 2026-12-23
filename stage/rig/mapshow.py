@@ -55,6 +55,19 @@ def _area(s, size):
     return K.raster(dict(rings=_lines(s)), size, size)[::-1] > 127
 
 
+def _edged(got, off, wide=61):
+    """Light that falls where it should not, without what a lit wall throws back into the room: that lies smoothly over everything, while
+    light that misses its surface has an edge."""
+    import cv2
+    m = off.astype(np.float32)
+    n = cv2.blur(m, (wide, wide))
+    smooth = cv2.blur(np.minimum(got, 2.0).astype(np.float32) * m, (wide, wide)) / np.maximum(n, 1e-3)
+    # once more without what stands out, so that a real spill does not hide itself in its own surroundings
+    calm = m * (got < 1.5 * smooth + 0.05)
+    n = cv2.blur(calm, (wide, wide))
+    return got - np.where(n > 0.02, cv2.blur(got.astype(np.float32) * calm, (wide, wide)) / np.maximum(n, 1e-3), smooth)
+
+
 def score(photo, dark, scan, surface, over=()):
     """dict(hit, spill, cells) of one surface shown alone in white. `over`: the surfaces lying on it, which count for neither."""
     import cv2
@@ -75,7 +88,7 @@ def score(photo, dark, scan, surface, over=()):
         return dict(hit=None, spill=None, photo_px=int(here.sum()))
     # how bright the surface is where it is lit: from the brightest pixels, half as many as it should have, wherever they are
     usual = max(float(np.median(np.partition(got[ok], -max(int(here.sum()) // 2, 1))[-max(int(here.sum()) // 2, 1):])), 0.05)
-    return dict(hit=round(float((got[here] > LIT * usual).mean()), 4), spill=round(float((got[off] > NOT * usual).mean()), 4) if off.any() else 0.0,
+    return dict(hit=round(float((got[here] > LIT * usual).mean()), 4), spill=round(float((_edged(got, off)[off] > NOT * usual).mean()), 4) if off.any() else 0.0,
                 photo_px=int(here.sum()), strength=round(usual, 3))
 
 

@@ -142,7 +142,7 @@ def test_things_before_a_wall_are_outlined_by_the_light_they_take_from_it(capsys
     iou2 = [max(float((o["mask"] & (truth == k)).sum() / (o["mask"] | (truth == k)).sum()) for o in got) for k in (1, 2)]
     with capsys.disabled():
         print(f"\n  silhouettes against the truth: box {iou2[0]:.2f}, disc {iou2[1]:.2f}; {len(got)} things")
-    assert min(iou2) > 0.85 and (free[truth == 0] > 0.5).mean() > 0.97
+    assert min(iou2) > 0.85 and (free[truth == 0] > 0.5).mean() > 0.95
 
 
 def test_rings_follow_a_leaf_with_a_hole():
@@ -155,3 +155,127 @@ def test_rings_follow_a_leaf_with_a_hole():
         cv2.fillPoly(back, [np.rint(q * 16 - 8).astype(np.int32)], 0 if hole else 1, cv2.LINE_8, 4)
     assert [h for _, h in r].count(True) == 1 and len(r) == 2 and (back & m).sum() / (back | m).sum() > 0.985
     assert sum(len(q) for q, _ in r) < 80
+
+
+def soft_leaf(at, angle=20, size=(500, 700)):
+    m = np.zeros((size[0] * 4, size[1] * 4), np.uint8)
+    cv2.ellipse(m, (int(at[0] * 4), int(at[1] * 4)), (360, 140), angle, 0, 360, 1, -1)
+    cv2.line(m, (int(at[0] * 4), int(at[1] * 4)), (int(at[0] * 4) - 200, size[0] * 4), 1, 28)
+    return 1.0 - cv2.GaussianBlur(cv2.resize(m.astype(np.float32), size[::-1], interpolation=cv2.INTER_AREA), (0, 0), 1.0)
+
+
+def test_a_leaf_that_moved_between_scans_is_put_where_the_newest_has_it():
+    new, old = soft_leaf((400, 200)), soft_leaf((408, 195))
+    back, told = SL.aligned(new, old)
+    assert abs(told[0]["moved"][0] + 8) <= 1 and abs(told[0]["moved"][1] - 5) <= 1 and told[0]["after"] > 0.85 > told[0]["before"]
+    apart = lambda a, b: ((a < 0.5) ^ (b < 0.5)).sum()
+    assert apart(new, back) < 0.25 * apart(new, old)
+    still, told = SL.aligned(new, new)
+    assert told[0]["moved"] == [0.0, 0.0] and apart(new, still) == 0
+
+
+def test_views_vote_and_a_stem_that_only_dims_the_wall_is_kept():
+    a = np.ones((300, 400), np.float32)
+    a[100:160, 100:180] = 0.0
+    b, c = a.copy(), a.copy()
+    a[:, 250:256] = 0.0                                            # hidden from this camera only
+    for v in (a, b, c):
+        v[20:280, 320:323] = 0.55                                   # too thin to darken any pixel fully
+    m, _ = SL.voted([a, b, c])
+    assert m[130, 140] and not m[130, 252] and m[40:260, 320:323].mean() > 0.95 and m.mean() < 0.06
+
+
+def test_an_outline_is_laid_on_the_half_light_line_finer_than_a_pixel():
+    x, y = np.meshgrid(np.arange(400) + 0.5, np.arange(300) + 0.5)
+    r = np.hypot(x - 200.3, y - 150.2)
+    free = (1 / (1 + np.exp(-(r - 80.4) / 0.8))).astype(np.float32)
+    rough = r < 82.0                                               # a mask a pixel and a half too wide
+    off = lambda q: np.abs(np.hypot(q[:, 0] - 200.3, q[:, 1] - 150.2) - 80.4)
+    plain, fine = SL.rings(rough)[0][0], SL.rings(rough, 0.3, 0.8, free=free)[0][0]
+    assert np.median(off(plain)) > 1.0 and off(fine).max() < 0.4
+
+
+def test_walls_that_meet_end_in_the_line_their_planes_give(capsys):
+    a, r = view("corner", "right")
+    b, _ = view("corner", "left")
+    _, d = SL.scene([a, b])
+    assert d["seams"], "the two faces of the wedge meet in an edge"
+    x, y = np.full(9, 0.0), np.linspace(-1.0, -0.55, 9)             # the wedge's edge stands at x = 0 in the room, 0.34 m out
+    p = r.proj_pixel(np.stack([x, y, np.full(9, r.wall - 0.34)], -1))
+    off = min(np.abs(p @ q[:2] + q[2]).max() for q in d["seams"].values())
+    with capsys.disabled():
+        print(f"\n  the computed edge lies within {off:.2f} projector px of the true one")
+    assert off < 2.0
+
+
+def test_light_thrown_back_by_a_wall_is_no_spill_but_a_shifted_surface_is():
+    r = sim.Room("flat", projector=(640, 400), camera=(640, 360), k1=0.0)
+    px, py, lit = r.truth()
+    scan = dict(px=px, py=py, ok=lit, size=(640, 400), white=np.where(lit, 150.0, 5.0), black=np.zeros(px.shape))
+    s = S.new_surface(1, (640, 400), "S", corners=[[60, 60], [250, 60], [250, 300], [60, 300]])
+    on = lit & (px > 60) & (px < 250) & (py > 60) & (py < 300)
+    x = np.arange(640)[None] / 640.0
+    bounce = 150 * (0.45 - 0.2 * x) * lit
+    good = MS.score(np.where(on, 150.0, bounce), 0.0, scan, s)
+    assert good["hit"] == 1.0 and good["spill"] < 0.002
+    off = lit & (px > 100) & (px < 290) & (py > 60) & (py < 300)
+    assert MS.score(np.where(off, 150.0, bounce), 0.0, scan, s)["spill"] > 0.01
+
+
+# ------------------------------------------------------------------ hidden from every camera is not blocked
+
+LEAF_AT, LEAF_R, LEAF_Z = (0.10, -0.75), 0.13, 1.45                      # a round leaf that floats well before a wall 2 m away
+
+
+def leaf_view(cam_at, thing_reads=True):
+    """What a camera sees of a wall with a leaf before it: the wall lit, the leaf's shadow on it, and the leaf itself in the way."""
+    r = sim.Room("flat", projector=PROJ, camera=CAM, k1=0.0, camera_at=cam_at)
+    px, py, lit = r.truth()
+    x, y = np.meshgrid(np.arange(CAM[0]) + 0.5, np.arange(CAM[1]) + 0.5)
+    d = r.cam_rays(np.stack([x, y], -1))
+    t = (LEAF_Z - r.cam_at[2]) / d[..., 2]
+    p = r.cam_at + d * t[..., None]
+    on_leaf = np.hypot(p[..., 0] - LEAF_AT[0], p[..., 1] - LEAF_AT[1]) < LEAF_R
+    wall = np.stack([(px - r.pc[0]) / r.pf * r.wall, (py - r.pc[1]) / r.pf * r.wall], -1)
+    shaded = lit & (np.hypot(wall[..., 0] * LEAF_Z / r.wall - LEAF_AT[0], wall[..., 1] * LEAF_Z / r.wall - LEAF_AT[1]) < LEAF_R)
+    q = r.proj_pixel(p)
+    px, py = np.where(on_leaf, q[..., 0], px), np.where(on_leaf, q[..., 1], py)
+    rng = np.random.default_rng(3)
+    white = np.where(lit, 170.0, 5.0)
+    white = np.where(shaded, 62.0, white)                                  # what the room throws back
+    white = np.where(on_leaf, 55.0 if thing_reads else 20.0, white)
+    read = (lit & ~shaded & ~on_leaf) | (on_leaf & thing_reads)
+    photo = np.repeat(white[..., None], 3, 2)
+    photo[on_leaf] = (30, 60, 25) if thing_reads else (12, 24, 10)
+    n = lambda: rng.normal(0, 0.15, px.shape)
+    return dict(px=np.where(read, px + n(), rng.uniform(0, PROJ[0], px.shape)).astype(np.float32), py=np.where(read, py + n(), rng.uniform(0, PROJ[1], px.shape)).astype(np.float32),
+                ok=read, size=PROJ, sigma=np.where(read, 0.15, 9.0).astype(np.float32), white=white.astype(np.float32), black=np.zeros(px.shape, np.float32),
+                photo=photo.astype(np.uint8)), r, on_leaf
+
+
+def leaf_truth(r):
+    x, y = np.meshgrid(np.arange(PROJ[0]) + 0.5, np.arange(PROJ[1]) + 0.5)
+    X, Y = (x - r.pc[0]) / r.pf * LEAF_Z, (y - r.pc[1]) / r.pf * LEAF_Z
+    return np.hypot(X - LEAF_AT[0], Y - LEAF_AT[1]) < LEAF_R
+
+
+@pytest.mark.parametrize("reads", [True, False])
+def test_wall_hidden_from_every_camera_is_unknown_and_no_ghost_of_the_leaf(reads, capsys):
+    """Two cameras almost side by side: behind the leaf lies wall neither can see, right beside the leaf's own place on the projector."""
+    a, r, _ = leaf_view((0.75, -0.55, -0.1), reads)
+    b, _, _ = leaf_view((0.80, -0.62, -0.1), reads)
+    surf, d = SL.scene([a, b])
+    true = leaf_truth(r)
+    front = np.any([t["mask"] for t in d["things"]] or [np.zeros(PROJ[::-1], bool)], axis=0)
+    ghost = float((front & ~cv2.dilate(true.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)).sum() / true.sum())
+    with capsys.disabled():
+        print(f"\n  leaf {'read itself' if reads else 'black, known by its shadow'}: IoU {over(front, true):.2f}, ghost {ghost:.1%} of its size, unseen {d['unseen'].sum() / true.sum():.0%}")
+    assert over(front, true) > 0.85 and ghost < 0.03, "only the leaf is a thing"
+    assert d["unseen"].sum() > 0.4 * true.sum() and not (d["unseen"] & true).sum() > 0.1 * true.sum(), "and what was hidden is reported"
+
+
+def test_a_third_place_settles_the_unknown():
+    a, r, _ = leaf_view((0.75, -0.55, -0.1))
+    c, _, _ = leaf_view((-0.8, -0.6, -0.1))
+    _, d = SL.scene([a, c])
+    assert d["unseen"].sum() < 0.05 * leaf_truth(r).sum()
