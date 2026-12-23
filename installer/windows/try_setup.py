@@ -71,9 +71,9 @@ def launcher(*args, timeout=90):
     return run([PYW, "-I", "-m", "entheoloom.launcher", *args], timeout=timeout, cwd=str(APP / "app"))
 
 
-def setup(exe, log):
+def setup(exe, log, *more):
     t = time.time()
-    r = run([exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}"], timeout=1200)
+    r = run([exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}", *more], timeout=1200)
     return r.returncode, time.time() - t
 
 
@@ -100,6 +100,18 @@ def registered(root):
 def user_environment():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
         return {n: v for n, v, _ in (winreg.EnumValue(k, i) for i in range(winreg.QueryInfoKey(k)[1]))}
+
+
+def graphics_choice(value=None):
+    """What Windows is told about which graphics chip our python.exe gets, or None. `value` sets it, as Windows Settings does."""
+    key = r"Software\Microsoft\DirectX\UserGpuPreferences"
+    try:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+            if value:
+                winreg.SetValueEx(k, str(PY), 0, winreg.REG_SZ, value)
+            return winreg.QueryValueEx(k, str(PY))[0]
+    except OSError:
+        return None
 
 
 def windows():
@@ -232,6 +244,7 @@ def install(exe, shots):
     check("Start menu and desktop entries are there", all((MENU / f"{n}.lnk").exists() for n in names) and DESK.exists())
     check("it is registered for this user only", registered(winreg.HKEY_CURRENT_USER) and not registered(winreg.HKEY_LOCAL_MACHINE))
     check("the user's PATH and environment are as before", user_environment() == before)
+    check("Windows is asked for the faster graphics chip, for this program only", graphics_choice() == "GpuPreference=2;", graphics_choice())
     lic = APP / "licences"
     check("the licence texts are there", (lic / "ffmpeg" / "LICENSE.txt").is_file() and (lic / "EntheoLoom-LICENSE.txt").is_file(),
           ", ".join(sorted(p.name for p in lic.iterdir())))
@@ -245,8 +258,10 @@ def without_graphics():
     check("doctor misses nothing but OpenGL", rows and bad in ([], ["OpenGL 3.3"]), bad or "nothing missing")
     ff = rows.get("ffmpeg with Hap", {})
     check("the ffmpeg it uses is the bundled one, with Hap", ff.get("ok") and str(APP).lower() in ff["detail"].lower(), ff.get("detail"))
-    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, av, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
+    r = run([PY, "-c", "import moderngl, glfw, numpy, PIL.Image, snappy, OpenGL.GL, soundcard, mido, rtmidi, SpoutGL, cv2, sys; print(sys.version)"])
     check("every bundled package loads", r.returncode == 0, (r.stdout + r.stderr).strip()[-300:])
+    stray = [p.name for p in APP.rglob("*.dll") if any(w in p.name.lower() for w in ("avcodec", "videoio_ffmpeg", "x265")) and p.parent != APP / "ffmpeg" / "bin"]
+    check("there is one ffmpeg and no other copy of it", not stray, stray)
     gl = bool(rows.get("OpenGL 3.3", {}).get("ok"))
     if not gl:
         r = launcher(timeout=300)
@@ -261,8 +276,10 @@ def without_graphics():
 def import_a_video(shots):
     print("\n--- a video becomes a loop (bundled ffmpeg)")
     vid = shots / "in.mp4"
-    run([APP / "ffmpeg" / "bin" / "ffmpeg.exe", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=6",
-         "-pix_fmt", "yuv420p", vid])
+    pics = b"".join(bytes((x * 3 + i * 4) % 256 if c == 0 else (y * 2 + i * (c + 1)) % 256 for y in range(90) for x in range(160) for c in range(3))
+                    for i in range(90))
+    subprocess.run([str(APP / "ffmpeg" / "bin" / "ffmpeg.exe"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "160x90", "-r", "15", "-i", "-",
+                    "-vf", "scale=640:360", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vid)], input=pics, env=clean_env(), check=True)
     r = ours("import", vid, "--bpm", "120", "--beats", "4", "--name", "colour bars", "--max-clips", "1")
     clips = json.loads(ours("library", "--json").stdout or "{}").get("clips", [])
     check("import works from an ordinary video", r.returncode == 0 and clips, [c["name"] for c in clips] or (r.stdout + r.stderr)[-300:])
@@ -395,6 +412,11 @@ def update(exe, shots, gl, mesa):
     code, secs = setup(exe, shots / "setup-2.log")
     check("the update ends well", code == 0, f"exit {code}, {secs:.0f} s")
     check("the running show was closed first", not note(), note())
+    setup(exe, shots / "setup-2b.log", "/MERGETASKS=!fastgraphics")
+    check("unticked, the graphics choice is taken back", graphics_choice() is None, graphics_choice())
+    graphics_choice("GpuPreference=1;")
+    setup(exe, shots / "setup-2c.log", "/MERGETASKS=fastgraphics")
+    check("a choice made in Windows Settings is left alone", graphics_choice() == "GpuPreference=1;", graphics_choice())
     check("old program files are gone", not old.exists() and not (APP / "python" / "opengl32.dll").exists())
     check("the person's loops are unchanged", loops and digest(DATA / "library" / "clips") == loops, f"{len(loops)} files")
     if not gl:
@@ -416,6 +438,7 @@ def uninstall_silently():
     run([uninstaller(), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
     gone = wait(lambda: not APP.exists(), 90)
     check("the program folder is gone", gone, [str(p) for p in APP.rglob("*")][:8] if APP.exists() else "")
+    check("the graphics choice is gone", graphics_choice() is None, graphics_choice())
     check("its entries are gone", not MENU.exists() and not DESK.exists() and not registered(winreg.HKEY_CURRENT_USER))
     check("the person's files are all there, unchanged", kept and digest(DATA) == kept, f"{len(kept)} files")
 

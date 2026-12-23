@@ -489,7 +489,7 @@ def _version_of(dist):
         return None
 
 
-REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"), ("av", "av"),
+REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"),
             ("snappy", "python-snappy"), ("OpenGL", "PyOpenGL"), ("soundcard", "SoundCard"))
 OPTIONAL = (("mido", "mido", "MIDI controllers"), ("rtmidi", "python-rtmidi", "MIDI controllers"),
             ("SpoutGL", "SpoutGL", "Spout sources and output (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
