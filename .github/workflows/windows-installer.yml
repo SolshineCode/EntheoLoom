@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/windows-installer.yml"
+      - ".github/workflows/ffmpeg-build.yml"
       - "installer/**"
       - "entheoloom/**"
       - "stage/app.py"
@@ -15,6 +16,7 @@ on:
       - "stage/welcome.py"
       - "stage/starter_job.py"
       - "stage/panel/welcome.js"
+      - "stage/decode/**"
       - "tests/installer/**"
       - "tests/stage/test_stage_welcome_panel.py"
 
@@ -26,15 +28,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ffmpeg from pinned sources, and those sources as the artifact EntheoLoom-Setup-sources, to go next to a released setup file
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg-build.yml
+
   build:
+    needs: ffmpeg
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ffmpeg-small
+          path: ffmpeg-small
       - name: Build the setup file
-        run: python installer/windows/build.py
+        run: python installer/windows/build.py --ffmpeg ffmpeg-small
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: EntheoLoom-Setup
@@ -49,23 +60,6 @@ jobs:
           name: try-setup
           path: installer/windows/try_setup.py
           retention-days: 7
-
-  # A copy of the FFmpeg source code, to go next to a released setup file. Only when somebody starts the workflow by hand.
-  sources:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 installer/windows/sources.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: EntheoLoom-Setup-sources
-          path: dist/EntheoLoom-Setup-sources.zip
-          compression-level: 0
-          if-no-files-found: error
 
   # A machine that never saw the repository: no checkout, a PATH without Python, git and ffmpeg, no Visual C++ runtime.
   # It has no graphics card either, so Mesa's software OpenGL stands in for one after the first checks.
@@ -165,7 +159,8 @@ jobs:
         run: >
           .venv\Scripts\python -m pytest -q tests/installer tests/entheoloom tests/stage/test_stage_welcome_panel.py
           tests/stage/test_stage_welcome.py tests/stage/test_stage_placement.py tests/stage/test_stage_starter.py
-          tests/stage/test_stage_multiout.py tests/stage/test_stage_server.py tests/stage/test_stage_panel_static.py
+          tests/stage/test_stage_multiout.py tests/stage/test_stage_mov.py tests/stage/test_stage_decode.py
+          tests/loopkit/test_ffmpeg_needs.py tests/stage/test_stage_server.py tests/stage/test_stage_panel_static.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:

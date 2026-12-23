@@ -335,7 +335,7 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
 > **Not released yet.** The setup file is built and tried out on GitHub's build machines, but there is no download for
 > everyone so far. Until there is, use the steps [from the source](#from-the-source) below.
 
-1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 1 GB of free
+1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 500 MB of free
    space (and about 1.8 GB more for the free loops) and a graphics card with a current driver. You do not need
    administrator rights, Python or ffmpeg: what the program needs is in the file.
 2. Windows will probably say **"Windows protected your PC"**. That is because the file is not signed: a signature costs
@@ -627,8 +627,11 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 - **The setup file has only been tried on build machines**, with software graphics, never on a real person's new PC, on
   AMD or Intel graphics, on Windows 10 or by somebody who has never used VJ software. It is not signed, so Windows
-  warns about it. On a laptop with two graphics chips Windows may give it the slower one: set
-  `%LOCALAPPDATA%\Programs\EntheoLoom\python\python.exe` to High performance in Windows Settings > Display > Graphics.
+  warns about it. On a laptop with two graphics chips setup asks Windows for the faster one (a box you can untick); that this
+  works has not been checked on such a laptop yet.
+- **Hap clips with a fragmented or compressed index are refused**, though earlier versions played them. EntheoLoom never makes
+  such files. Convert one with `ffmpeg -i old.mov -c copy -movflags +faststart new.mov` (nothing is re-encoded): see
+  [Troubleshooting](docs/TROUBLESHOOTING.md#a-fragmented-file-or-its-index-is-compressed).
 - **Choosing the screen in the panel** has been tried with one display and simulated ones, not with a projector.
 - **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
   Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.

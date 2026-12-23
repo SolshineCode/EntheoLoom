@@ -1,7 +1,7 @@
 # The packages inside the installed Windows program: exact versions, exact files. pip refuses anything else
 # (--require-hashes --no-deps --only-binary :all:). Each line is the CPython 3.11 / win_amd64 (or any-platform) wheel on PyPI.
 # Left out on purpose, because they serve a terminal or need more setup: mcp, pywinpty, onnxruntime, torch, transformers,
-# imageio-ffmpeg (a full ffmpeg is bundled) and the test tools. Stage reports those features as not available.
+# imageio-ffmpeg and av (ffmpeg is bundled, and Stage reads clips by itself) and the test tools. Stage reports those features as not available.
 moderngl==5.13.0 \
     --hash=sha256:d3a03b3d085b4493707507feb2aa82ce4ef06263223008e1414e13833dd3b02b
 glcontext==3.1.0 \
@@ -12,8 +12,6 @@ numpy==2.4.6 \
     --hash=sha256:1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147
 pillow==13.0.0 \
     --hash=sha256:d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3
-av==18.1.1 \
-    --hash=sha256:2f93f859e0705abe2958889ef08699db44a3ff11964e1bbe2a6beb95a680e248
 python-snappy==0.7.3 \
     --hash=sha256:074c0636cfcd97e7251330f428064050ac81a52c62ed884fc2ddebbb60ed7f50
 cramjam==2.15.0 \

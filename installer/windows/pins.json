@@ -4,11 +4,6 @@
     "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
     "sha256": "6d08094757f2f7a0dc7bd6f64bdbd4cab2210c4ba203344cd496b1d506c0379e"
   },
-  "ffmpeg": {
-    "version": "8.1.2",
-    "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-full_build-shared.zip",
-    "sha256": "274923c68904a9b76c73b908f57923dafba81155856cd742138515ded570d066"
-  },
   "innosetup": {
     "version": "6.7.4",
     "url": "https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe",

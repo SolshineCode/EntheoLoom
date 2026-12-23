@@ -1,0 +1,39 @@
+# Builds the small ffmpeg of the Windows setup file from pinned sources, and packs exactly those sources to be published
+# beside it. Called by the other two workflows. Results are artifacts only.
+name: Small ffmpeg
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm meson ninja-build cmake pkg-config make
+      - name: Fetch and check the sources
+        run: python3 installer/windows/sources.py --out dist --keep archives
+      - name: Build
+        run: bash installer/windows/ffmpeg/build.sh archives small
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ffmpeg-small
+          path: small
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: EntheoLoom-Setup-sources
+          path: dist/EntheoLoom-Setup-sources.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

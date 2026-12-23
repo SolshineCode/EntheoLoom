@@ -3,6 +3,9 @@
 ; an update replaces the program folder, and the uninstaller asks before it touches anything else.
 
 #define Data "{localappdata}\EntheoLoom"
+; where Windows Settings > Display > Graphics keeps its choice for each program, for this user only
+#define GpuKey "Software\Microsoft\DirectX\UserGpuPreferences"
+#define GpuFast "GpuPreference=2;"
 
 [Setup]
 AppId={{9E0B6B0C-3C1D-4C52-9C0E-6E3B7C5F2A41}
@@ -42,6 +45,7 @@ FinishedLabel=EntheoLoom is ready. You find it in the Start menu.%n%nThe first t
 
 [Tasks]
 Name: "desktopicon"; Description: "Put an EntheoLoom icon on the desktop"
+Name: "fastgraphics"; Description: "On a laptop with two graphics chips, use the faster one for EntheoLoom (uses more battery)"
 
 [InstallDelete]
 ; an update must not leave old program files between the new ones
@@ -55,6 +59,10 @@ Name: "{#Data}"; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#Program}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Registry]
+; only for this program's own python.exe, and never over a choice the person made in Windows Settings; the uninstaller takes it away
+Root: HKCU; Subkey: "{#GpuKey}"; ValueType: string; ValueName: "{app}\python\python.exe"; ValueData: "{#GpuFast}"; Flags: createvalueifdoesntexist uninsdeletevalue; Tasks: fastgraphics
 
 [Icons]
 Name: "{group}\EntheoLoom"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I -m entheoloom.launcher"; WorkingDir: "{app}\app"; IconFilename: "{app}\entheoloom.ico"; Comment: "Live visuals that follow the music"
@@ -111,6 +119,17 @@ begin
   Result := CloseRunning();
   if (not Result) and (not UninstallSilent()) then
     MsgBox('EntheoLoom is still open. Close it (Start menu, Close EntheoLoom) and uninstall again.', mbInformation, MB_OK);
+end;
+
+{ Unticked in an update: the choice an earlier setup made is taken back. One the person made in Windows Settings stays. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Value, Exe: String;
+begin
+  Exe := ExpandConstant('{app}\python\python.exe');
+  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('fastgraphics') then
+    if RegQueryStringValue(HKEY_CURRENT_USER, '{#GpuKey}', Exe, Value) and (Value = '{#GpuFast}') then
+      RegDeleteValue(HKEY_CURRENT_USER, '{#GpuKey}', Exe);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
