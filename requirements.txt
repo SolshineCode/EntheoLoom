@@ -31,6 +31,6 @@ onnxruntime>=1.17          # "Voice" as a sound source (CPU)
 # transformers>=4.45
 
 # ---- tests
-av>=14                     # PyAV: the tests compare Stage's own clip reader with FFmpeg's; two drawing tools use it too
+av>=14                     # PyAV: the tests compare Stage's own clip reader with FFmpeg's; nothing else uses it
 pytest>=8
 playwright>=1.40           # panel browser tests use your installed Chrome
