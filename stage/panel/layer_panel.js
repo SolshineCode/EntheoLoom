@@ -99,7 +99,7 @@ export function initLayerPanel(root) {
     const secs = btn('In seconds', () => sendTr({ unit: local.unit === 'seconds' ? 'beats' : 'seconds' }, newGesture()), 'small', { title: 'Count the length in seconds instead of beats.' });
     const secLen = plainSlider({ label: 'Length (seconds)', lo: 0, hi: 60, value: local.seconds || 1, format: (v) => v.toFixed(1), onInput: (v, g) => sendTr({ seconds: v }, g) });
     const wallBox = h('div', { 'data-ui': 'layerpanel.brick_wall' }, h('div', { class: 'row-inline' }, back, secs), secLen.el,
-      h('p', { class: 'dim hint', text: 'Blocks cover the old scene one by one, a shape pushes out if one is chosen, then the wall breaks open and the next scene is behind it. Its look: Mapping, Room look, BLOCKS. The centre counts when no shape is chosen. In beats, it breaks open exactly halfway.' }));
+      h('p', { class: 'dim hint', text: 'Blocks cover the old scene one by one, a shape pushes out if one is chosen, then the wall breaks open and the next scene is behind it. Its look: Mapping, Room look, BLOCKS. The centre counts when no shape is chosen. In beats, it breaks open exactly halfway. On measured walls only the projector shows the wall: the preview and recordings show a short fade.' }));
     bind(wallBox, () => { const L = layerView(i); if (!L) return; const t = performance.now() - editAt > 800 ? L.transition : local; wallBox.hidden = t.kind !== 'blocks';
       for (const [b, on] of [[back, !!t.back], [secs, t.unit === 'seconds']]) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
       secLen.el.hidden = t.unit !== 'seconds'; secLen.set(t.seconds || 1); });
