@@ -775,6 +775,7 @@ class MappingOutput(OutputView):
             target.use()
         except Exception:
             pass
+        store.room.after()
         return mode
 
     def redraw(self, target, fw, fh, dt):
@@ -816,6 +817,7 @@ class MappingOutput(OutputView):
             target.use()
         except Exception:
             pass
+        store.room.after()
         return mode
 
     def _extra_set(self, k):
