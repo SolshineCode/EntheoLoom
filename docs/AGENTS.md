@@ -495,7 +495,65 @@ A missing yes is not an error. The tool answers `needs_yes` with the question to
 - **Stop agents** is a button in the panel and on the phone. It ends every job, takes back every yes, puts the wall back to the show (or black) and mutes agents until you
   let them in again.
 - **BLACKOUT** ends anything of an agent's that is on the wall. No tool can lift it.
-- **Your hand:** when you move a control, agents keep off it, and the running round is put back and closed. They ask before they go on.
+- **Your hand:** when you move a control, agents keep off it until you hand it back, and the running round is put back and closed. They ask before they go on.
+
+### How much it may do by itself: one fader (proposal, to be chosen)
+
+**What the buttons do today.** They are not three strengths of one thing:
+
+| Today | What it really does | On the wall without you? | When you touch a control |
+|---|---|---|---|
+| **AUTO PILOT** | a playlist: a layer goes to its next, previous, a random or its first clip after so many loops or bars, as you set it. No AI and no listening | yes | goes on; a clip you launch counts |
+| **CO-PILOT** | listens, and cues one idea per phrase into PREVIEW, with a reason. GO takes it | never | your cue stays, its idea waits |
+| **FULL SHOW** | listens, chooses scenes from your grid (from the library when the grid is sparse) and launches them on the phrase; between scenes it moves opacities and effects a little and flies 3D models | yes | pauses altogether until **Hand back**, or after the bars you set |
+| **Theme show** (inside Full show) | plans chapters from what you have and lets the Full show play them in order | yes | as Full show |
+| **Assistant** | answers; its modes are Coach, Suggest and Do. It can repeat a wish every few bars | in Do | the repeating stops |
+
+They overlap in two places: Full show and CO-PILOT choose with the same rules (CO-PILOT waits while Full show plays), and AUTO PILOT and Full show may both launch on a layer.
+
+**The proposal.** One fader, **AI CONTROL**, with six positions. What divides them is one question: *what may reach the wall without your GO?*
+
+| Position | Reaches the wall without you | Waits for your GO | Today's button |
+|---|---|---|---|
+| **Off** | nothing. The Assistant still answers questions | everything | |
+| **Suggests** | nothing | scenes, and pictures of room looks | CO-PILOT |
+| **Fine-tunes** | small moves of what is on: opacity, amount, colour, a model's camera | anything new on the wall | new: today only inside Full show |
+| **Chooses** | scenes and looks you already have | new material | FULL SHOW |
+| **Builds** | the same; and it prepares: a chapter plan, a model, a film, a better map | the first time each new thing is shown | Theme show, in part |
+| **Runs the show** | all of it, from the first scene to the last | nothing more | new |
+
+One line under the fader always says in plain words what it may do now. A lamp shows AUTO PILOT beside it, because a playlist is not AI: the fader neither starts nor stops it.
+
+- **The buttons stay as they are.** CO-PILOT pressed: the fader shows *Suggests*. FULL SHOW pressed: *Chooses*. The fader at these positions presses them for you. Every setting they have stays in
+  its place, and somebody who never touches the fader notices nothing: until then no rule of it applies, and an agent's present rights are as they were.
+- **Once used, it is a ceiling** for the co-pilot, the Full show, the Assistant and every agent with a key of its own. An agent may do what its grants *and* the fader allow. It can ask you to
+  raise the fader, and can lower it, never raise it.
+- **Within a position** it is continuous where that means something. *Suggests*: an idea every 32 to every 4 bars. *Fine-tunes*: how far and how often, up to the limits the Full show keeps today
+  (opacity never below 60 %, no strobe or invert). *Chooses*: scenes every 32 to every 4 bars, and from one layer to several. *Builds* and *Runs*: how many rounds and how much it changes in each. Calm, flow or peak remains your own choice: taste is not an amount.
+- **Up is slow, down is at once.** A new position counts when the fader has rested in it for a second, so sweeping past does nothing. Raising it to *Builds* or *Runs the show* asks once per session. Downwards, waiting launches of the
+  AI are taken back in the same moment, and what it had varied goes back to your values.
+- **Your hand takes that control back**, and only that one: it is listed under **Yours** until you press **Hand back**. A clip you launch makes that layer yours. Everything else goes on. The Full show started with its own button
+  pauses altogether, as today.
+- **MIDI and phone:** the fader can be learned like any other, with soft takeover, so a hardware fader standing high does not jump it up. It is on the phone page. No sound, macro, timeline or script can drive it.
+- **Saved with a show.** Loading never raises it: the lower of the two counts, and a line offers "This show was saved with *Chooses*. Raise it?"
+- **It never says yes for you.** Webcam, stripes, sound, photos to an online model, long renders and the network keep their own yes, shown under the fader. BLACKOUT and **Stop agents** always win. The flash limiter stays opt-in; from *Fine-tunes* upwards the
+  setting *Also limit while an automatic performer plays* counts it as one.
+- **Lean Mode:** positions that cannot work are greyed, with the reason.
+
+![Sketch A: one fader with six positions, a sentence that says what it may do, controls that are yours, and the permissions](img/ai_control_sketch_a.jpg)
+
+*Sketch A: one fader. A drawing, not the program.*
+
+**Areas, folded away by default:** picture; colour and effects; room and objects; timing with the music; new material. The main fader is the ceiling, and an area can be lower, never higher. So "down" always means down for everything. "Only
+colours, please" is the main fader at *Chooses* and the other areas at *Off*, and a click on an area's name does just that. An area only offers positions that mean something in it: *New material* has no *Fine-tunes*.
+*Timing* is when things change and how long a change takes. The tempo itself is never touched.
+
+![Sketch B: the same card with five area faders under the main one, each stopped at the main fader's height](img/ai_control_sketch_b.jpg)
+
+*Sketch B: the same with the areas unfolded. A drawing, not the program.*
+
+**To choose:** A alone, or A with B behind the fold. Recommended: build A first and B after a few evenings with it. B is most useful for *room and objects* and *new material*, which an agent cannot do yet, and five more faders are easily too many
+in a dark room. *Not known yet:* whether six positions are too many. *Builds* and *Runs the show* could be one; trying it with somebody who has not read this will tell.
 
 ### Room photos
 
@@ -527,7 +585,7 @@ Eight tools, offered only when the agent key has the room grant, so other agents
 | `room_show` | start, answer, state, stop | the guided flow |
 
 **The co-pilot rule still holds.** The room look is drawn on the wall and not in PREVIEW, so `room_see` *try* is its preview: an agent shows you that picture, and putting it on the wall
-needs your GO or the live grant.
+needs your GO or the live grant (and, once the [fader](#how-much-it-may-do-by-itself-one-fader-proposal-to-be-chosen) is in use, a position that allows it).
 
 **Reused, not rebuilt:** `automap` with its proposals, progress and one undo step; `stage.rig` for check, scan, drift, merge, unseen areas, phone photos and
 the 3D room; the assistant's allowlist and validators; the session log; the Lean gate. Raw `surf` and `automap` commands stay off every allowlist: the
@@ -586,6 +644,7 @@ Each stage is a pull request of its own, tested in the simulated room first, and
 |---|---|---|
 | 0 | The open pull requests: BLACKOUT, one map and Room look, the room in 3D | merged |
 | 1 | **Agent keys, the permission desk, Stop agents, jobs, the log.** No new powers | with an agent key no request, however made, can give a yes, lift BLACKOUT or go on after a stop: tested against every route of the server |
+| 1b | **The AI CONTROL fader** (sketch A), on top of the co-pilot and the Full show as they are; the areas (sketch B) later | every position is tested for what must *not* reach the wall; with the fader never touched, everything behaves exactly as before |
 | 2 | **See**: `room_ask`, `room_job`, `room_see` | an agent describes a simulated wall; an online one gets no room picture without a yes |
 | 3 | **Map**: `room_map`, and scans that stop when somebody moves | an agent maps the simulated room from two places by its own advice, and `undo` leaves nothing behind |
 | 4 | **Look and rounds**: `room_look`, `room_round` | from a map with a fault put in on purpose, an agent finds it, mends it and logs it; one that makes things worse is put back |

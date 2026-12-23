@@ -92,7 +92,8 @@ Make every possibility reachable by an agent as cleanly as by a hand.
   *Started (December 2026):* the **co-pilot** proposes one look per phrase into PREVIEW, labelled with who made it and
   why; GO takes it, Skip or Next idea answer it, playing on lets it expire, and it never overwrites the human's cue.
 - **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and
-  effects, I keep the scenes"), shown clearly in the panel.
+  effects, I keep the scenes"), shown clearly in the panel. *Proposed, not built:* [one AI CONTROL fader](AGENTS.md#how-much-it-may-do-by-itself-one-fader-proposal-to-be-chosen),
+  from *Off* to *Runs the show*, with areas behind a fold.
 - **An agent that works the room:** looks at the wall, maps it, improves it in rounds, composes to the music and makes films for it, each step allowed by a person
   and open to be stopped or undone. *Designed, not built:* [how, and in which order](AGENTS.md#an-agent-that-works-the-room-design-not-built-yet).
 
