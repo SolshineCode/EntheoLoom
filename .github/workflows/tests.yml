@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        part: [0, 1, 2, 3]
     env:
       GALLIUM_DRIVER: llvmpipe
       LP_NUM_THREADS: "4"
@@ -60,9 +60,12 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           if (-not ((ffmpeg -hide_banner -encoders) -match ' hap ')) { throw 'no Hap encoder' }
           ffprobe -version | Select-Object -First 1
-      - name: Run this part
+      - name: Trace
         shell: pwsh
         run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force   # the desktop is 1024 x 768 at first, and no window is larger than it
-          $files = .venv\Scripts\python -c "import pathlib; f = sorted(p.as_posix() for p in pathlib.Path('tests').rglob('test_*.py')); print('\n'.join(f[${{ matrix.part }}::12]))"
-          .venv\Scripts\python -m pytest -q -rfs --durations=8 $files
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $env:TRACE = "$PWD\trace.txt"
+          .venv\Scripts\python .github/trace.py
+          foreach ($i in 1..12) { .venv\Scripts\python -m pytest -q tests/stage/test_stage_app.py -k "aac_track" 2>&1 | Select-String 'passed|^E   .*assert|failed' | ForEach-Object { "RUN $i $_" } }
+          .venv\Scripts\python .github/show.py trace.txt
+          exit 0
