@@ -56,7 +56,7 @@ export function setPhoneMode(on_, updateUrl = false) {
   if (updateUrl) setUrlPhoneParam(active);
   if (active && rootEl) {
     if (!built) {
-      buildPhoneUi(rootEl);
+      rootEl.prepend(buildPhoneUi(rootEl));          // BLACKOUT, FREEZE and who plays, before everything else
       built = true;
     } else if (repaintPhone) {
       repaintPhone();
@@ -523,6 +523,7 @@ function buildPhoneUi(root) {
   const sysAcc = h('details', { class: 'phone-acc' },
     h('summary', { text: 'Status, Telemetry & Pairing' }),
     h('div', { class: 'phone-acc-body' },
+      focusRow('phone'),                            // held in the hand while standing at the lens
       statusDetail,
       leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
@@ -530,7 +531,6 @@ function buildPhoneUi(root) {
       pairInfo,
       snapBtn,
       snapImg));
-  sysAcc.querySelector('summary').after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
   sysAcc.addEventListener('toggle', () => {
     if (sysAcc.open) {
       refreshPairing();
@@ -539,7 +539,6 @@ function buildPhoneUi(root) {
   });
 
   root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
-  root.prepend(panicBar);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';
@@ -786,4 +785,5 @@ function buildPhoneUi(root) {
   on('live', paintLive);
   on('conn', paintConn);
   repaintPhone();
+  return panicBar;
 }
