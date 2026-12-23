@@ -213,6 +213,11 @@ def test_by_keyboard_alone(new):
     page, m, bad = new()
     inside = "document.querySelector('.wl').contains(document.activeElement)"
     n0 = len(m.log)
+    page.locator(".wl").get_by_role("button", name="Show the numbers").focus()     # the list is drawn anew under the focus
+    m.dev_window.infos = m.dev_window.infos + [("Sony", 1280, 720, 3200, 0)]
+    m.dev_window.changed()
+    has(page, "3 screens")
+    assert page.evaluate("document.activeElement.textContent") == "Show the numbers"
     for _ in range(12):                                                          # Tab goes round inside the card
         page.keyboard.press("Tab")
         assert page.evaluate(inside)

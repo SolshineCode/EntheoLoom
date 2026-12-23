@@ -25,6 +25,13 @@ function screenStep() {
   const count = h('strong');
   let sig = null, wasTrying = null, kept = false;
   send('look');
+  // Drawing again replaces the buttons: the one that had the focus keeps it, and it never falls to the page behind.
+  function redraw(p) {
+    const at = document.activeElement, name = body.contains(at) ? at.textContent : null;
+    draw(p);
+    if (name !== null && !(p && p.trying)) { const same = [...body.querySelectorAll('button')].find((b) => b.textContent === name); if (same) same.focus(); }
+    focusCard();
+  }
   function draw(p) {
     const t = p && p.trying, many = p && p.displays.length > 1;
     if (!p) {
@@ -70,7 +77,7 @@ function screenStep() {
       if (t && !wasTrying) kept = false;
       const s = JSON.stringify(p && [p.displays, p.on, p.panel, p.went_back, t && [t.display]]) + kept;
       if (t) say(count, t.left_s + (t.left_s === 1 ? ' second' : ' seconds'));
-      if (s !== sig) { sig = s; draw(p); if (wasTrying && !t) focusCard(); }
+      if (s !== sig) { sig = s; redraw(p); }
       wasTrying = !!t;
     },
   };
@@ -149,15 +156,19 @@ function playStep() {
   }, 'primary wl-play');
   const body = h('div', { class: 'wl-body' }, h('p', { text: 'Play some music on this computer, then press the button. EntheoLoom listens, chooses the loops and changes them with the music, all by itself.' }),
     go, status, note);
+  let onSince = null;
   return {
     title: 'Play a show', el: body, next: () => true,
     paint() {
       const p = S.live && S.live.showpilot, on_ = !!(p && p.on), a = S.live && S.live.audio && S.live.audio.input;
-      const paused = on_ && p.paused_by_operator, empty = on_ && /^nothing to play/.test(p.reason || '');
+      const paused = on_ && p.paused_by_operator, tr = S.live && S.live.transport;
+      const plays = !!(tr && tr.playing && Object.values(tr.playing).some(Boolean));
+      if (!on_) onSince = null; else if (onSince === null) onSince = performance.now();
+      const empty = on_ && !plays && performance.now() - onSince > 6000 && /^nothing to play/.test(p.reason || '');       // the first seconds it still looks
       say(go, !on_ ? 'Play a show' : paused ? 'Go on playing' : 'Stop the show');
       go.classList.toggle('primary', !on_ || paused);
       const where = place() && place().on !== null ? 'on ' + screenName(place().on) : 'in the window called "Stage output"';
-      say(status, !on_ ? '' : empty ? 'There are no loops to play yet. Press Back and download them first.' : paused ? statusText(p) : 'Playing. Look at the picture ' + where + '.');
+      say(status, !on_ ? '' : empty ? 'There are no loops to play yet. Press Back and download them first.' : paused ? statusText(p) : plays ? 'Playing. Look at the picture ' + where + '.' : 'Starting. The first picture comes in a few seconds, ' + where + '.');
       say(note, a && (a.ok === false || a.kind === 'none') ? 'EntheoLoom hears no sound, so the picture will change slowly and not follow the music. Check that this computer can play sound.'
         : on_ ? 'The FULL SHOW button in the middle of the page starts and stops it at any time. BLACKOUT makes the picture dark at once.' : '');
     },

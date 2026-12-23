@@ -1262,3 +1262,16 @@ def test_drops_are_at_least_eight_bars_apart():
         if m.feed_beat(0.7 if kick else 0.4, 1 if kick else 0)["drop"]:
             drops.append(beat)
     assert drops and all(b - a >= 32 for a, b in zip(drops, drops[1:])), drops
+
+
+def test_loops_that_turn_up_a_moment_later_are_played_on_the_next_bar_not_a_scene_later():
+    """The library is read in the background when the Full show is switched on: on an empty grid the first look finds
+    nothing. A new installation then showed black for up to a minute."""
+    p = sp.ShowPilot(seed=1)
+    p.configure(dict(on=True))
+    st = state(library=[])
+    s = Sim(p, st).run(1, audio=quiet)
+    assert not s.gos() and "nothing to play" in p.reason
+    st["library"] = [lib_rec(i, ["calm"]) for i in range(3)]
+    s.run(3, audio=quiet)
+    assert any(c["cmd"] == "slot_from_library" for _b, cmds in s.log for c in cmds) and s.gos(), p.reason
