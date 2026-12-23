@@ -629,7 +629,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if rec is None:
                 raise ValueError("no such clip")
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=self.slot_clip(rec))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
@@ -755,13 +755,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if getattr(sid, "kind", None) == "camera":       # a camera in the grid: the room sensing has something to see
                 self.room_on = True
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=reg.clip_dict(c["source_id"]))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
         elif name == "slot_from_generator":             # as stage/engine.py: a slot_set whose clip is the generator's clip dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=_fx.gen_clip(c.get("generator")))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
@@ -772,7 +772,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 raise ValueError(f"slot_from_model: no model {mid[6:]!r} (no {mid[6:]}.glb in the models folder)")
             from stage.meshes import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=clip_dict(mid))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
@@ -1546,9 +1546,18 @@ class Handler(BaseHTTPRequestHandler):
                 rev, text = m.automap.api()
                 return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
             if method == "GET" and path == "/api/automap/photo.jpg":
-                if m.automap.photo() is None:
+                which = parse_qs(urlsplit(self.path).query).get("i", ["0"])[0]
+                data = m.automap.photo(-1 if which == "room" else int(which))
+                if data is None:
                     raise Reply(404, "no scan yet")
-                return self.send(200, "image/jpeg", m.automap.photo())
+                return self.send(200, "image/jpeg", data)
+            if method == "POST" and path == "/api/automap/view":        # as stage/server.py
+                data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                try:
+                    m.automap.add_photo(data)
+                except ValueError as ex:
+                    return self.send(422, "application/json", json.dumps(dict(error=str(ex))).encode())
+                return self.js(dict(ok=True))
             if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
                 if path == "/api/objscan":
                     return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))

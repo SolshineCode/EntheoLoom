@@ -92,9 +92,10 @@ class LeanMapping:
     """The render thread asks `plan(plan)` before drawing, gives `frame(seconds, visible)` after it and sets `limit()` on the mapping
     output. `packet()` is what the panel and the phone show."""
 
-    def __init__(self, fps=30, setting=None, now=time.monotonic, mapped=lambda: False, loading=lambda: False, scanning=lambda: False, free=lambda: None, log=lambda m: None):
+    def __init__(self, fps=30, setting=None, now=time.monotonic, mapped=lambda: False, loading=lambda: False, scanning=lambda: False, free=lambda: None, log=lambda m: None, room=None):
         self.fps, self.now, self.mapped, self.loading, self.log = float(fps), now, mapped, loading, log
         self.scanning, self.free, self._stopped = scanning, free, False
+        self.room, self._room_lean = room, getattr(room, "lean", "")      # the room look (stage.mapping.room) counts as a look
         self.size, self.ladder = "auto", True
         self.level, self.calm, self.on = 0, CALM_S, False
         self._gaps, self._cost, self._raised = [], (0, 0, 0), None
@@ -129,10 +130,16 @@ class LeanMapping:
         on = bool(self.mapped())
         if on != self.on:
             self.on, self.calm, self._raised = on, CALM_S, None
+            if self.room is not None:
+                self.room.lean = self._room_lean
             self._start(0)
         if not on:
             return plan
         self._cost = _cost(plan)
+        if self.room is not None:
+            lit = self.room.values["room_on"] > 0.002 and self._room_lean != "off"
+            self._cost = (self._cost[0], self._cost[1] + lit, self._cost[2])
+            self.room.lean = "off" if self.level >= 2 else self._room_lean
         return thinner(plan, min(self.level, 4))
 
     def limit(self):

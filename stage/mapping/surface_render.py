@@ -26,15 +26,21 @@ the first curved surface is drawn; without one, nothing here differs from before
 """
 import functools
 import math
+import pickle
+import threading
 
 import moderngl
 import numpy as np
 
+from . import cutout as K
+from . import nearfield as N
+from . import room as R
 from . import surfaces as S
 from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
+CUT_UNIT, NEAR_UNIT, WAYS_UNIT = 8, 9, 10
 
 VS = """
 #version 330
@@ -52,6 +58,8 @@ uniform int content;            // 0 main, 1 solid, 2 edge glow only, 3 black
 uniform vec3 color;
 uniform float level;            // the show's master: the picture has it already, a plain colour and the edge glow do not
 uniform float opacity, brightness, feather, glow, lineW, perim, time;
+uniform float boost;            // 1: as it is; more lifts the dark parts and never clips the bright ones, for a surface that throws back little
+uniform float inset;            // pixels the shape is drawn smaller, all round
 uniform int mode;               // 0 the surface's picture, 1 the find-it overlay only (outline, number, grid)
 uniform float ovlA;             // overlay fade level 0..1
 uniform float sgrid;            // overlay: 8 x 8 grid inside the surface
@@ -64,6 +72,12 @@ uniform ivec2 org;
 uniform int bent;               // 1: the place picture also says which place of the program picture is shown
 uniform float asp;              // the surface's width / height (the test grid's squares)
 #endif
+#ifdef CUT
+uniform sampler2D cutm;         // stage.mapping.cutout: how much of each pixel is inside, and how far inside it lies (px)
+uniform ivec2 cutO, cutS;       // where that picture lies in the window, and its size
+#endif
+#ifdef ROOM
+%(ROOM)s#endif
 out vec4 f;
 float lineAA(float d, float w){ return 1.0 - smoothstep(w, w + 1.5, d); }
 void main(){
@@ -100,7 +114,16 @@ void main(){
   }
   float inside = -s * sqrt(d);                      // pixels in from the edge
 #endif
+  inside -= inset;
   float cov = clamp(inside + 0.5, 0.0, 1.0);        // 1 px anti-aliased hard edge: whole pixels inside are exactly 1
+#ifdef CUT
+  ivec2 cp = ivec2(p) - cutO;
+  if (any(lessThan(cp, ivec2(0))) || any(greaterThanEqual(cp, cutS))) discard;
+  vec2 hole = texelFetch(cutm, cp, 0).rg;
+  inside = min(inside, hole.g - inset);             // the light at the edge and the soft edge follow the free shape
+  cov = min(cov, inset > 0.0 ? clamp(hole.g - inset + 0.5, 0.0, 1.0) : hole.r);
+  dv = 1e8;                                         // and it has no corners
+#endif
   if (cov <= 0.0) discard;                          // nothing outside a surface is ever lit
 
   if (mode == 1) {                                  // find-it overlay: lines over the finished picture
@@ -174,6 +197,10 @@ void main(){
   vec2 uv = q.xy / q.z;
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color * level : vec3(0.0));
+#ifdef ROOM
+  col = look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
+#endif
+  if (boost > 1.0) col = 1.0 - pow(1.0 - clamp(col, 0.0, 1.0), vec3(boost));
   col *= brightness;
 
   if (glow > 0.0) {
@@ -198,8 +225,36 @@ void main(){
   }
   f = vec4(col * a * opacity, a * opacity);
 }
-""" % dict(MAXP=MAXP)
+""" % dict(MAXP=MAXP, ROOM=R.UNIFORMS + R.GLSL)
+HALO_VS = """
+#version 330
+uniform vec4 box;
+void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = vec4(mix(box.xy, box.zw, p), 0.0, 1.0); }
+"""
+HALO_FS = """
+#version 330
+uniform sampler2D cutm; uniform ivec2 cutO; uniform int dark; uniform float width; uniform vec3 light;
+out vec4 f;
+void main(){
+  float d = -texelFetch(cutm, ivec2(gl_FragCoord.xy) - cutO, 0).g;         // pixels outside the shape
+  if (dark == 1) {                                                          // nothing lit beside the thing: black, and soft only at the far side
+    float a = 1.0 - smoothstep(width - 0.75, width + 1.25, d);
+    f = vec4(0.0, 0.0, 0.0, a);
+  } else {                                                                  // a border: brightest at the edge, falling off softly, added to what is there
+    float x = clamp(d / width, 0.0, 1.0), a = (1.0 - x) * (1.0 - x) * (1.0 + 0.5 * x);
+    // light fades in tiny steps over many pixels: a grain of less than one step keeps bands out of it
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    f = vec4(max(light * a + n / 255.0 * step(0.002, a), 0.0), 0.0);
+  }
+}
+"""
 FS_WARP = FS.replace("#version 330\n", "#version 330\n#define WARP\n", 1)
+
+
+def _variant(curved, cut, room):
+    """The shader's text for a surface with a grid, a cut-out, a room look: each only what it needs."""
+    more = ("#define CUT\n" if cut else "") + ("#define ROOM\n" if room else "")
+    return (FS_WARP if curved else FS).replace("#version 330\n", "#version 330\n" + more, 1)
 
 
 @functools.lru_cache(maxsize=4)
@@ -228,6 +283,60 @@ def label_image(text, color, height=56):
     return img
 
 
+def shape_picture(rings, output, fb, pad):
+    """((h, w, 2) float16: covered share and signed distance in px, rows from the bottom, its lower left corner in the window), only as large as
+    needed; None when nothing of it can be seen."""
+    if not rings:
+        return None
+    x0, y0, x1, y1 = K.box(dict(rings=rings))
+    kx, ky = fb[0] / output[0], fb[1] / output[1]
+    a, b = max(int(math.floor(x0 * kx)) - pad, -pad), max(int(math.floor(y0 * ky)) - pad, -pad)
+    w, h = min(int(math.ceil(x1 * kx)) + pad, fb[0] + pad) - a, min(int(math.ceil(y1 * ky)) + pad, fb[1] + pad) - b
+    if w <= 0 or h <= 0:
+        return None
+    cover = K.raster(dict(rings=[[((x * kx - a), (y * ky - b)) for x, y in r] for r in rings]), (w, h), (w, h))
+    return np.dstack([cover.astype(np.float32) / 255.0, np.clip(K.signed(cover), -1000, 1000)]).astype("f2"), (a, fb[1] - b - h)
+
+
+class Shapes:
+    """Works out shape pictures beside the show: always the newest wanted of each surface, one after the other."""
+
+    def __init__(self):
+        self.lock, self.todo, self.done, self.busy = threading.Lock(), {}, [], False
+        self.asked = {}                                                # surface id -> the key last asked for
+
+    def want(self, sid, key, rings):
+        with self.lock:
+            if self.asked.get(sid) == key:
+                return
+            self.asked[sid] = key
+            self.todo[sid] = (key, pickle.loads(key[0]))                # its own copy: the mapping goes on changing
+            if self.busy:
+                return
+            self.busy = True
+        threading.Thread(target=self._work, name="shapes", daemon=True).start()
+
+    def _work(self):
+        while True:
+            with self.lock:
+                if not self.todo:
+                    self.busy = False
+                    return
+                sid = next(iter(self.todo))
+                key, rings = self.todo.pop(sid)
+            try:
+                made = shape_picture(rings, *key[1:])
+            except Exception:                                          # noqa: BLE001  the last shape stays
+                continue
+            with self.lock:
+                self.done.append((sid, key, made))
+
+    def take(self):
+        with self.lock:
+            out, self.done = self.done, []
+        return out
+
+
 class SurfaceRenderer:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -235,8 +344,12 @@ class SurfaceRenderer:
         self.vbo = ctx.buffer(reserve=S.MAX_SURFACES * 4 * 2 * 4, dynamic=True)
         self.vao = ctx.vertex_array(self.prog, [(self.vbo, "2f", "in_pos")])
         self.maps, self.warp_prog, self.warp_vao = None, None, None      # made with the first curved surface
+        self.cuts, self._more = {}, {}                   # surface id -> (key, texture); the programs with a cut-out or a room look
+        self.later, self.shapes = False, Shapes()        # True in a running show: new shapes are worked out beside it
+        self.steady = False                              # the flash limiter is in force: nothing may make its picture's changes larger
+        self.halo, self.level = None, 1.0                # the program for what lies round a surface; how bright light of our own may be (master)
+        self.room = None                                 # this frame's room look: dict(ra, rb, rc, rd, tex, output, looks {id: 1 | 2})
         self.warp_error = ""                             # why a curved surface is drawn as its plain quad ("" = it is not)
-        self.level = 1.0                                 # the show's master, for light that is not in its picture
         self._key, self._items = None, []
         self._labels = {}                                # surface id -> (key, texture, (w, h))
         self._blank = ctx.texture((1, 1), 4, bytes(4))
@@ -244,7 +357,10 @@ class SurfaceRenderer:
 
     def _prepare(self, sset, fb):
         key = (sset, sset.rev, fb, sset.output, sset.frame_aspect)
-        if key == self._key:
+        fresh = [d for d in self.shapes.take() if self.shapes.asked.get(d[0]) == d[1]]
+        for d in fresh:
+            self._shape_ready(*d)
+        if key == self._key and not fresh:
             return self._items
         items = sset.render_items(*fb)[:S.MAX_SURFACES]
         verts = np.zeros((S.MAX_SURFACES, 4, 2), dtype="f4")
@@ -258,6 +374,9 @@ class SurfaceRenderer:
             cx, cy = s["corners"][0]
             it["corner0"] = (cx * fb[0] / sset.output[0], fb[1] - cy * fb[1] / sset.output[1])
             it["geo"] = self._curved(it, sset, fb) if "warp" in it else None
+            shape = self._cut(it, sset, fb) if "cut" in it or "surround" in it else None
+            it["waits"] = "cut" in it and shape is None      # its shape is not ready: better nothing than a whole square
+            it["hole"], it["round"] = shape if "cut" in it else None, shape if "surround" in it else None
             x0, y0, x1, y1 = it["box"]
             nx0, ny0, nx1, ny1 = x0 / fb[0] * 2 - 1, y0 / fb[1] * 2 - 1, x1 / fb[0] * 2 - 1, y1 / fb[1] * 2 - 1
             verts[k] = [(nx0, ny0), (nx1, ny0), (nx0, ny1), (nx1, ny1)]
@@ -291,8 +410,84 @@ class SurfaceRenderer:
                   L_bytes=np.array([[1, 0, 0], [0, -1, 1], [0, 0, 1]], dtype="f8").T.astype("f4").tobytes())
         return geo
 
+    def _cut(self, it, sset, fb):
+        """The picture of a free shape, or of the ground round a surface: (texture, its place in the window), or None while there is none yet.
+        With `later` set (a show is running) it is worked out in a thread, and the last one is drawn until the new one is ready."""
+        s = sset.get(it["id"])
+        pad = int(math.ceil(it["surround"][1])) + 4 if "surround" in it else 2
+        rings = it["cut"]["rings"] if "cut" in it else N.outline(sset, s)
+        key = (pickle.dumps(rings, 4), sset.output, fb, pad)
+        have = self.cuts.get(it["id"])
+        if have is None or have[0] != key:
+            if self.later:
+                self.shapes.want(it["id"], key, rings)
+                return have and have[1:]
+            self._shape_ready(it["id"], key, shape_picture(rings, sset.output, fb, pad))
+            have = self.cuts.get(it["id"])
+        return have and have[1:]
+
+    def _shape_ready(self, sid, key, made):
+        old = self.cuts.pop(sid, None)
+        if old is not None:
+            old[1].release()
+        if made is not None:
+            both, org = made
+            tex = self.ctx.texture((both.shape[1], both.shape[0]), 2, both.tobytes(), dtype="f2")
+            tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self.cuts[sid] = (key, tex, org)
+
+    def _ground(self, it, fb, level):
+        """What is drawn just outside a surface, on what lies behind it, before the surface itself."""
+        tex, org = it["round"]
+        if self.halo is None:
+            prog = self.ctx.program(vertex_shader=HALO_VS, fragment_shader=HALO_FS)
+            self.halo = (prog, self.ctx.vertex_array(prog, []))
+        prog, vao = self.halo
+        mode, width, bright = it["surround"]
+        x0, y0 = org[0] / fb[0] * 2 - 1, org[1] / fb[1] * 2 - 1
+        prog["box"].value = (x0, y0, x0 + tex.size[0] / fb[0] * 2, y0 + tex.size[1] / fb[1] * 2)
+        tex.use(CUT_UNIT)
+        prog["cutm"].value, prog["cutO"].value = CUT_UNIT, org
+        prog["dark"].value, prog["width"].value = int(mode == "isolated"), width
+        prog["light"].value = tuple(c * bright * it["brightness"] * it["opacity"] * level for c in it["color"])
+        vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+        self.draw_calls += 1
+
+    def _program(self, it, plain=False):
+        """(program, vertex array) for a surface this frame; made the first time that kind is drawn."""
+        key = (bool(it["geo"]), bool(it["hole"]), not plain and self.room is not None and it["id"] in self.room["looks"])
+        if key == (False, False, False):
+            return self.prog, self.vao
+        if key == (True, False, False):
+            return self.warp_prog, self.warp_vao
+        if key not in self._more:
+            prog = self.ctx.program(vertex_shader=VS, fragment_shader=_variant(*key))
+            self._more[key] = (prog, self.ctx.vertex_array(prog, [(self.vbo, "2f", "in_pos")]))
+        return self._more[key]
+
+    def _room_uniforms(self, it, prog, fb):
+        r = self.room
+        r["tex"].use(NEAR_UNIT)
+        prog["near"].value, prog["look"].value = NEAR_UNIT, r["looks"][it["id"]]
+        prog["nearK"].value, prog["outK"].value = (1.0 / fb[0], 1.0 / fb[1]), r["output"][0] / fb[0]
+        for k in ("ra", "rb", "rc", "rd"):
+            prog[k].value = r[k]
+        if it["id"] in r["walls"]:                       # the walls step back while the things have looks
+            prog["ra"].value = (*r["ra"][:2], r["ra"][2] * r["step_back"], r["ra"][3])
+        e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
+        prog["ways"].value, prog["tint"].value = WAYS_UNIT, r["tint"]
+        if r.get("ways") is not None:
+            r["ways"].use(WAYS_UNIT)
+        prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)
+        if e is not None:
+            prog["eyes"].write(np.asarray(e["eyes"], "f4").tobytes())
+            prog["eyeN"].value, prog["watch"].value, prog["grand"].value = e["eyeN"], e["watch"], e["grand"]
+            prog["re"].value = (e["re"][0], e["re"][1] * fb[1] / r["output"][1], e["re"][2], e["re"][3])
+
     def _prune(self, alive):
         """Release the name tags of surfaces that no longer exist."""
+        for sid in [k for k in self.cuts if k not in alive]:
+            self.cuts.pop(sid)[1].release()
         for sid in [k for k in self._labels if k not in alive]:
             self._labels.pop(sid)[1].release()
 
@@ -310,10 +505,15 @@ class SurfaceRenderer:
             have = self._labels[it["id"]] = (key, tex, img.size)
         return have
 
-    def _common(self, it):
+    def _common(self, it, plain=False):
         """Set what every mode needs; returns the program and vertex array this surface is drawn with."""
         geo = it["geo"]
-        prog, vao = (self.warp_prog, self.warp_vao) if geo else (self.prog, self.vao)
+        prog, vao = self._program(it, plain)
+        prog["inset"].value = 0.0 if plain else it["inset"]
+        prog["boost"].value = 1.0 if plain or self.steady else it["boost"]
+        if it["hole"]:
+            it["hole"][0].use(CUT_UNIT)
+            prog["cutm"].value, prog["cutO"].value, prog["cutS"].value = CUT_UNIT, it["hole"][1], it["hole"][0].size
         prog["M"].write(it["M_bytes"])
         prog["Lm"].write(it["L_bytes"])
         if geo:
@@ -330,9 +530,9 @@ class SurfaceRenderer:
         prog["sel"].value = 1.0 if it["selected"] else 0.0
         return prog, vao
 
-    def _progs(self, items):
-        """The programs these items use: (plain, curved) or one of them."""
-        return ([self.prog] if any(not it["geo"] for it in items) else []) + ([self.warp_prog] if any(it["geo"] for it in items) else [])
+    def _progs(self, items, plain=False):
+        """The programs these items use, each once."""
+        return list({id(p): p for p in (self._program(it, plain)[0] for it in items)}.values())
 
     def render(self, sset, scene, target, fb, t=0.0, clear=True):
         """Draw every enabled surface of `sset` into `target` (cleared to black first). Returns the number drawn."""
@@ -358,7 +558,13 @@ class SurfaceRenderer:
                 prog["labelBox"].value = (0.0, 0.0, 0.0, 0.0)
             self.draw_calls = 0
             for k, it in enumerate(items):
+                if it["waits"]:
+                    continue
+                if it["round"]:
+                    self._ground(it, fb, self.level)
                 prog, vao = self._common(it)
+                if self.room is not None and it["id"] in self.room["looks"]:
+                    self._room_uniforms(it, prog, fb)
                 prog["content"].value = it["content"]
                 prog["opacity"].value = it["opacity"]
                 prog["brightness"].value = it["brightness"]
@@ -392,14 +598,14 @@ class SurfaceRenderer:
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            for prog in self._progs(items):
+            for prog in self._progs(items, True):
                 prog["label"].value = LABEL_UNIT
                 prog["scene"].value = SCENE_UNIT
                 prog["mode"].value = 1
                 prog["ovlA"].value = float(min(max(level, 0.0), 1.0))
                 prog["sgrid"].value = 1.0 if surface_grid else 0.0
             for k, it in enumerate(items):
-                prog, vao = self._common(it)
+                prog, vao = self._common(it, True)
                 _, tex, (lw, lh) = self._label(it, order.get(it["id"], k))
                 h = min(40.0, max(14.0, 0.2 * math.sqrt(it["area"])))
                 w = h * lw / lh
@@ -409,7 +615,7 @@ class SurfaceRenderer:
         finally:
             ctx.disable(moderngl.BLEND)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
-            for prog in self._progs(items):
+            for prog in self._progs(items, True):
                 prog["mode"].value = 0
         return len(items)
 
@@ -432,20 +638,34 @@ class SurfaceRenderer:
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            self.warp_prog["mode"].value = mode
-            self.warp_prog["ovlA"].value = float(min(level, 1.0))
+            for prog in self._progs([it for _, it in curved], True):
+                prog["mode"].value = mode
+                prog["ovlA"].value = float(min(level, 1.0))
+                prog["scene"].value = SCENE_UNIT
             for k, it in curved:
-                self._common(it)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
+                self._common(it, True)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
         finally:
             ctx.disable(moderngl.BLEND)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
-            self.warp_prog["mode"].value = 0
+            for prog in self._progs([it for _, it in curved], True):
+                prog["mode"].value = 0
         return len(curved)
 
     def release(self):
         for _, tex, _ in self._labels.values():
             tex.release()
         self._labels.clear()
+        for _, tex, _ in self.cuts.values():
+            tex.release()
+        if self.halo is not None:
+            self.halo[1].release()
+            self.halo[0].release()
+            self.halo = None
+        self.cuts.clear()
+        for prog, vao in self._more.values():
+            vao.release()
+            prog.release()
+        self._more.clear()
         if self.maps is not None:
             self.maps.release()
         for obj in (o for o in (self.warp_vao, self.warp_prog) if o is not None):

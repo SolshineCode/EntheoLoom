@@ -22,7 +22,7 @@ HOT_SHARE, HOT_S = 0.55, 20.0                                   # the processor 
 LOAD_S = 120.0
 WEIGHT = dict(none=0, flat1=1, flat4=2, cutout=2, flat12=3, curved1=3, curved4=4, room=5)
 WORDS = dict(none="no mapping", flat1="1 flat surface", flat4="4 flat surfaces", flat12="12 flat surfaces", curved1="1 curved surface",
-             curved4="4 curved surfaces", cutout="a cut-out outline and soft edges", room="4 flat surfaces with the room's lines")
+             curved4="4 curved surfaces", cutout="a cut-out outline and soft edges", room="4 flat surfaces with the simple room look")
 
 
 def plan(room, quick=False):

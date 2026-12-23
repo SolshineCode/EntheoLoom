@@ -785,6 +785,7 @@ class GlfwPipeline:
         for o in store.outputs:
             o.set.frame_aspect = program_size[0] / program_size[1]
         self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
+        self.mapping.surf.later = True                      # a new shape is worked out beside the show
         self.mapping_display = display
 
     def set_flash_limit(self, on):
@@ -1353,6 +1354,8 @@ def run(args, backend):
                 engine.outputs.program_size = tuple(psize)
             if lean_prof.active and getattr(pipeline, "mapping", None) is not None:
                 _quiet(lambda: _attach_lean_map(engine, pipeline, lean_prof), warn, "lean mapping")
+            if lean_prof.active and getattr(store, "room", None) is not None:
+                store.room.lean = {"off": "off", "cheap-only": "simple"}.get(lean_prof.post_fx_mode, "")
         control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
         if control is not None:
             apply_spout_flags(control, args, lean_gate)
@@ -1637,7 +1640,8 @@ def _attach_lean_map(engine, pipeline, profile):
         return bool(o.set.surfaces) or blend_active(o.blend)
     engine.lean_map = LeanMapping(profile.fps_cap or 30, engine.settings.get("lean_map"), mapped=mapped,
                                   loading=lambda: pipeline.cache.stats()["loading"] > 0, log=_say,
-                                  scanning=lambda: getattr(engine.automap, "working", bool)(), free=pipeline.cache.clear)
+                                  scanning=lambda: getattr(engine.automap, "working", bool)(), free=pipeline.cache.clear,
+                                  room=getattr(store, "room", None))
 
 
 def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None, placer=None):

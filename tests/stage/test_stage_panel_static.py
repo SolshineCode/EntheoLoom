@@ -2489,6 +2489,47 @@ def test_browser_timeline_adds_blocks_from_the_library(browser, fresh):
     page.close()
 
 
+SLOW_GRID = """() => { const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o);
+    if (String(u).includes('/api/structure')) await new Promise((k) => setTimeout(k, 700)); return r; }; }"""      # the panel learns late what the grid holds
+
+
+def test_browser_timeline_two_quick_adds_take_two_cells(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = tl_page(browser, d)
+    page.evaluate(SLOW_GRID)
+    n0 = len(mock.log)
+    for clip, beat in (("clip00-neon-city", 4.3), ("clip04-fern-spiral", 12.0)):
+        x, y = lane_xy(page, beat, 3)
+        drag_to(page.locator(f'.lcard[data-id="{clip}"]'), page.locator('.tl-lane[data-l="3"]'), clientX=x, clientY=y)
+    assert tw(lambda: len(sent(mock, "tl_add", n0)) == 2)
+    a, b = sent(mock, "tl_add", n0)
+    slots = mock.comp.decks[0].slots
+    assert slots[(3, 0)].clip_id == "clip00-neon-city" and slots[(3, 1)].clip_id == "clip04-fern-spiral"
+    assert (a["slot"], b["slot"]) == (slot_uid(mock, 3, 0), slot_uid(mock, 3, 1)) and a["g"] != b["g"]
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_timeline_add_never_replaces_a_clip_the_panel_has_not_seen_yet(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = tl_page(browser, d)
+    page.evaluate(SLOW_GRID)
+    n0 = len(mock.log)
+    x, y = lane_xy(page, 28.0, 2)
+    for c in range(8):                                                 # another device fills the layer now
+        if (2, c) not in mock.comp.decks[0].slots:
+            post(d["port"], "/api/cmd", [dict(cmd="slot_set", deck=0, layer=2, column=c, clip=mock.slot_clip(mock.clips[9]))])
+    assert tw(lambda: all((2, c) in mock.comp.decks[0].slots for c in range(8)))
+    before = {c: mock.comp.decks[0].slots[(2, c)].clip_id for c in range(8)}
+    drag_to(page.locator('.lcard[data-id="clip05-star-gate"]'), page.locator('.tl-lane[data-l="2"]'), clientX=x, clientY=y)
+    add = tl_wait_cmd(mock, "tl_add", n0, kind="block")
+    assert {c: mock.comp.decks[0].slots[(2, c)].clip_id for c in range(8)} == before
+    assert mock.comp.decks[0].columns == 9 and add["slot"] == slot_uid(mock, 2, 8)
+    page.close()
+
+
 def test_browser_timeline_move_resize_delete_duplicate(browser, fresh):
     d = fresh()
     mock = d["mock"]
@@ -5106,7 +5147,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     n0 = len(mock.log)
     page.locator('.genrow[data-gen="noise"]').click()
     assert wait_for(lambda: sent(mock, "slot_from_generator", n0))
-    assert sent(mock, "slot_from_generator", n0)[0] == {"cmd": "slot_from_generator", "deck": 0, "layer": 3, "column": 0, "generator": "noise"}
+    assert sent(mock, "slot_from_generator", n0)[0] == {"cmd": "slot_from_generator", "deck": 0, "layer": 3, "column": 0, "generator": "noise", "only_empty": True}
     assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "gen:noise")
     page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
     # the Clip panel: GENERATOR and its own controls, each with a Sound button
@@ -5146,7 +5187,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()
     assert wait_for(lambda: sent(mock, "slot_from_model", n0))
-    assert sent(mock, "slot_from_model", n0)[0] == {"cmd": "slot_from_model", "deck": 0, "layer": 3, "column": 0, "model": "lattice"}
+    assert sent(mock, "slot_from_model", n0)[0] == {"cmd": "slot_from_model", "deck": 0, "layer": 3, "column": 0, "model": "lattice", "only_empty": True}
     assert wait_for(lambda: slot_of(mock, 3, 0) is not None and slot_of(mock, 3, 0).clip_id == "model:lattice")
     tag = page.wait_for_selector('.cell[data-l="3"][data-c="0"] .gentag', timeout=8000)
     assert tag.inner_text() == "3D"

@@ -7,6 +7,12 @@
     python -m stage.rig add flatten --set cols=10 --set rows=6 --why "..."     queue another experiment, also while it runs
     python -m stage.rig stop                           end the run soon, black
     python -m stage.rig devices                        list displays and cameras; opens neither
+    python -m stage.rig pattern                        a still pattern to photograph with a phone from anywhere (Esc ends it)
+    python -m stage.rig photo a.jpg b.jpg              read such photos: do they fit the scan, and what do they add?
+
+    python -m stage.rig merge RUN RUN... --out m.json  scans from several camera positions as one map of the room
+    python -m stage.rig room RUN RUN... --out FOLDER   the same scans as a room in 3D: lenses, walls, points, and how far to trust them
+    python -m stage.rig show m.json                    put such a map on the wall, photograph it and check it
 
 Add --sim uneven (or flat, ledge) to do any of it in a simulated room: no projector, no camera.
 The same commands work as `entheoloom rig ...`.
@@ -65,6 +71,27 @@ def parser():
     v.add_argument("--next", default="", help="what to change next")
     v.add_argument("--by", default="")
     sub.add_parser("devices", help="list displays and cameras")
+    k = sub.add_parser("pattern", help="show the still pattern for photos from other places, until Esc")
+    k.add_argument("--display", help="the projector: number or part of its name (see: devices)")
+    k.add_argument("--fine", action="store_true", help="smaller squares, for thin things; needs a sharp photo from close by")
+    k.add_argument("--off", help=argparse.SUPPRESS)
+    o = common(sub.add_parser("photo", help="read photos of the still pattern"), False)
+    o.add_argument("file", nargs="+")
+    o.add_argument("--size", help="the projector's resolution, like 1920x1080 (default: as in the session's latest scan)")
+    g = sub.add_parser("merge", help="one map from scans taken from several camera positions")
+    g.add_argument("scan", nargs="+", help="folders of finished scans, the NEWEST FIRST: things are put where it has them, and its camera decides what looks upright")
+    g.add_argument("--out", required=True, help="the map file to write (.json); a picture of it is put beside it")
+    r = sub.add_parser("room", help="the room in 3D from scans made at two or more places, the projector not moved in between")
+    r.add_argument("scan", nargs="+", help="folders of finished scans")
+    r.add_argument("--out", required=True, help="a new folder for the model; it shows the room, so it stays private like the scans")
+    r.add_argument("--not-square", action="store_true", help="never take walls to be at right angles, even when they nearly are")
+    r.add_argument("--export", action="store_true", help="also write room.glb and room_blender.py, for films made from the projector's place")
+    r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
+                   help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
+    w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
+    w.add_argument("map")
+    w.add_argument("--against", help="folder of a scan from where the camera stands now (default: the session's latest)")
+    w.add_argument("--hold", type=float, default=15.0, help="seconds the coloured map stays on the wall")
     b = sub.add_parser("black", help=argparse.SUPPRESS)
     b.add_argument("--display")
     b.add_argument("--off")
@@ -157,7 +184,9 @@ def _seconds(args):
         raise ValueError("say when to stop: --until 06:30 or --hours 6")
     s = N.seconds_until(args.until) if args.until else args.hours * 3600.0
     if not 0 < s <= N.MAX_HOURS * 3600:
-        raise ValueError(f"a run lasts at most {N.MAX_HOURS:.0f} hours")
+        latest = time.strftime("%H:%M", time.localtime(time.time() + N.MAX_HOURS * 3600 - 60))
+        raise ValueError(f"a run lasts at most {N.MAX_HOURS:.0f} hours, and {f'until {args.until} it is' if args.until else 'that is'} {s / 3600:.1f}. "
+                         f"The latest time you can give now is {latest}: --until {latest}")
     return s
 
 
@@ -253,6 +282,172 @@ def do_black(args):
     return 0
 
 
+def do_pattern(args):
+    """The still pattern on the projector, faded in, until Esc or until the file --off appears."""
+    from . import devices as D, markers as MK
+    w = D.ProjectorWindow(args.display)
+    off = Path(args.off) if args.off else None
+    try:
+        light = Light(w, w.clock)
+        light.show(MK.pattern(w.size, "small" if args.fine else "large"))
+        print("The pattern is on the projector. Photograph it from any other place, without flash. Esc in its window ends it.")
+        while not w.glfw.window_should_close(w.win) and w.glfw.get_key(w.win, w.glfw.KEY_ESCAPE) != w.glfw.PRESS and not (off and off.exists()):
+            w._draw(1.0)
+            time.sleep(0.05)
+    finally:
+        w.close()
+    return 0
+
+
+def do_photo(args):
+    """Read photos of the pattern beside the session's latest scan. Kept: the picture's pixels (nothing the phone wrote) and its map."""
+    from . import markers as MK, photos as PH, scan as SC, views as V
+    s = open_session(args, new=args.session is None and SE.newest(SE.default_home()) is None)
+    scans = sorted(p.parent for p in s.folder.glob("runs/*/decode.npz"))
+    scan = SC.load(scans[-1]) if scans else None
+    size = tuple(int(v) for v in args.size.lower().split("x")) if args.size else scan["size"] if scan else None
+    if size is None or len(size) != 2:
+        raise ValueError("there is no scan in this session: say the projector's resolution, like --size 1920x1080")
+    views, bad = [scan] if scan is not None and tuple(scan["size"]) == size else [], 0
+    names = [f"the scan {scans[-1].name}"] if views else []
+    print("\n".join(names + [V.coverage(views)["words"]]) if views else "No scan at this resolution to compare with.")
+    for f in args.file:
+        try:
+            img = PH.load(Path(f).read_bytes())
+            got = MK.read(img, size)
+        except (OSError, ValueError) as ex:
+            print(f"{Path(f).name}: {ex}")
+            bad += 1
+            continue
+        v = MK.view(got, img)
+        checks = [V.compare(o, v) for o in views]
+        print(f"{Path(f).name}: {len(got.ids)} of {got.layout.count} squares, {got.dropped} thrown out.")
+        for n, c in zip(names, checks):
+            print(f"  beside {n}: {c['words']}")
+        if any(c["verdict"] == "other" for c in checks):
+            print("  Not used.")
+            bad += 1
+            continue
+        folder = s.numbered("photo")
+        PH.keep(v["photo"], folder / "photo.jpg")
+        import numpy as np
+        np.savez_compressed(folder / "decode.npz", px=v["px"], py=v["py"], ok=v["ok"], size=np.array(size, np.int32))
+        views.append(v)
+        names.append(f"photo {folder.name}")
+    if views:
+        print("All together: " + V.coverage(views)["words"])
+    return 1 if bad else 0
+
+
+def _with_unseen(img, gone):
+    """Hatched in red."""
+    import numpy as np
+    img = img.copy()
+    y, x = np.indices(gone.shape)
+    lines = ((x + y) // 4) % 2 == 0
+    img[gone & lines] = (255, 40, 40)
+    return img
+
+
+def do_room(args):
+    from . import roomfit as F, scan as SC
+    out, tape = Path(args.out), []
+    if (out / "room.json").exists():
+        raise ValueError(f"there is a room model in {out} already: choose another folder")
+    for text in args.tape:
+        try:
+            x1, y1, x2, y2, m = (float(v) for v in text.split(","))
+        except ValueError:
+            raise ValueError(f"--tape takes X1,Y1,X2,Y2,METRES, not '{text}'") from None
+        tape.append(((x1, y1), (x2, y2), m))
+    folders = [Path(f) for f in args.scan]
+    views = [SC.with_photo(SC.load(f), f) for f in folders]
+    try:
+        m = F.measure(views, square=not args.not_square, tape=tape, say=lambda s: print("... " + s, flush=True))
+    except F.TooLittle as ex:
+        print(f"No room model: {ex}")
+        return 1
+    d = F.save(m, out)
+    m["id"] = d["id"]
+    if args.export:
+        from . import roomout as O
+        O.export(m, out)
+    print("\n".join(m["words"]))
+    if args.export:
+        print("room.glb and room_blender.py show your room to whoever gets them. Films made with them fit only while nothing is moved.")
+    print(f"{len(m['cloud']['X'])} points, {len(m['parts'])} flat parts. Model {d['id']} in {out}")
+    return 0
+
+
+def do_merge(args):
+    import cv2
+
+    from . import mapshow as MS, scan as SC, silhouettes as SL, views as V
+    out = Path(args.out)
+    if out.suffix.lower() != ".json":
+        raise ValueError("--out must end in .json")
+    try:
+        scans = [SC.with_photo(SC.completed(SC.load(Path(f))), Path(f)) for f in args.scan]
+    except (OSError, KeyError) as ex:
+        raise ValueError(f"not a finished scan: {ex}") from None
+    for f, s in zip(args.scan[1:], scans[1:]):
+        if s["size"] != scans[0]["size"]:
+            raise ValueError(f"{f} was made at another projector resolution")
+        c = V.compare(scans[0], s)
+        print(f"{f}: {c['words']}")
+        if c["verdict"] == "other":
+            raise ValueError("these scans do not belong together: the projector or the things moved in between")
+    print(V.coverage(scans)["words"])
+    surf, more = SL.scene(scans)
+    if not surf:
+        raise ValueError("nothing flat was found in these scans")
+    for w, m, role in zip(more["walls"], more["areas"], more["roles"]):
+        print(f"  {role}: {m.mean():.1%} of the picture, flat to {w['worst']:.1f} photo pixels")
+    for t in more["things"]:
+        print(f"  {t['name']}, in front: {t['area']:.2%}")
+    gone = more["unseen"]
+    if gone.mean() > 0.0005:
+        import numpy as np
+        ys, xs = np.nonzero(gone)
+        print(f"  Not seen by any camera: {gone.mean():.1%} of the picture, most of it near ({int(np.median(xs))}, {int(np.median(ys))}). It is treated as wall. "
+              "A scan or a photo from another side would settle it (red in the picture).")
+    out.write_text(json.dumps(dict(size=list(scans[0]["size"]), surfaces=surf), indent=1), encoding="utf-8")
+    cv2.imwrite(str(out.with_suffix(".png")), _with_unseen(MS.colours(surf, scans[0]["size"]), gone)[..., ::-1])
+    print(f"Written: {out} and {out.with_suffix('.png')}")
+    return 0
+
+
+def do_show(args):
+    from . import mapshow as MS, scan as SC
+    surf, size = MS.load(args.map)
+    if args.sim and not args.session:
+        raise ValueError("a simulated room needs --session FOLDER: its made-up photos must not land among real ones")
+    if not agree(args):
+        return 2
+    s = open_session(args)
+    runs = sorted(p.parent for p in s.folder.glob("runs/*/decode.npz"))
+    use = Path(args.against) if args.against else runs[-1] if runs else None
+    scan = SC.load(use) if use else None
+    display, camera, clock, draw = devices(args)
+    try:
+        if tuple(display.size) != size:
+            raise ValueError(f"the map is for {size[0]} x {size[1]}, the projector runs at {display.size[0]} x {display.size[1]}")
+        cam = Shooter(Light(display, clock), camera, clock, log=print)
+        camera.lock()
+        cam.measure_delay()
+        cam.expose()
+        if scan is not None and (scan["size"] != size or scan["ok"].shape != tuple(camera.size)[::-1]):
+            print("The scan is of another size: photographs only, no check.")
+            scan = None
+        folder = s.numbered("map")
+        MS.show(cam, draw, surf, folder, scan, args.hold)
+    finally:
+        camera.close()
+        display.close()
+    print(f"Photos and report: {folder}")
+    return 0
+
+
 def do_devices(args):
     import glfw
 
@@ -287,6 +482,10 @@ def main(argv=None):
             return do_devices(args)
         if args.do == "black":
             return do_black(args)
+        if args.do == "pattern":
+            return do_pattern(args)
+        if args.do in ("photo", "merge", "show", "room"):
+            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room)[args.do](args)
         s = open_session(args)
         if args.do == "status":
             print(N.table(s))

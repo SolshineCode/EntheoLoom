@@ -38,7 +38,7 @@ projector's own.
 When more than 15 % of the pictures of the last four seconds come late, one thing is turned down, in this order:
 
 1. the looks that cost most
-2. all looks (effects)
+2. all looks (effects, and the room look)
 3. the third layer
 4. the second layer
 5. the mapped picture at 854 x 480
@@ -60,7 +60,7 @@ and photographs them at about 640 x 360. It puts up with slowly drifting light. 
 error), the next scan goes on where it was, as long as the camera is still allowed and nothing has moved. It suggests outlines for walls and flat things; nothing is used until
 you say so. Photos stay on the computer, and **Throw away** deletes the one that is kept.
 
-Not in it: following a camera that creeps during the scan, several scans in one map, and the 3D room model.
+Not in it: taking out a camera's slow creep during the scan, which the big scan can (a scan that moved is repeated).
 
 **No camera found?** Mapping by hand does not need one. Check Windows Settings > Privacy > Camera, then the Device Manager. For Dell's
 tablets of this family people report three different cures: the maker's chipset driver [1], the camera driver from the support page of

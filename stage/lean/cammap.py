@@ -84,19 +84,11 @@ def lean_devices(wall, size, stopped, camera):
 
 # ---------------------------------------------------------------------------------------------- the scan
 
-def _even(new, old, lit):
-    """`new` as bright as `old` over the lit part: a lamp or a camera that drifts changes everything alike."""
-    import numpy as np
-    a, b = float(np.median(new[lit])), float(np.median(old[lit]))
-    c, d = float(np.median(new[~lit])) if (~lit).any() else 0.0, float(np.median(old[~lit])) if (~lit).any() else 0.0
-    k = min(max((b - d) / max(a - c, 1.0), 0.6), 1.6)
-    return (new - c) * k + d
-
-
-def _same_place(new, old, lit, noise):
-    """Is this the same view as before, whatever the brightness? The share of the lit part that differs."""
-    import numpy as np
-    return float((np.abs(_even(new, old, lit) - old) > max(9.0, 8 * noise))[lit].mean()) < 0.03
+def _same_place(new, old, lit):
+    """(is this the same view as before, whatever the brightness, and what differs in words)."""
+    from ..rig.steady import compare
+    c = compare(old, new, lit)
+    return c["ok"], c["words"]
 
 
 def scan(cam, half=None, tries=2, average=2):
@@ -124,6 +116,7 @@ def _scan(cam, half, average):
 
     from ..rig import light as L
     from ..rig import scan as SC
+    from ..rig.aim import direct
     from ..rig.room import Stop
     clock, size = cam.clock, cam.light.size
     cell = 32 if size[0] > 1000 else 16
@@ -136,9 +129,8 @@ def _scan(cam, half, average):
     lit = (white - black) >= SC.MIN_CONTRAST
     if lit.mean() < 0.01:
         raise Stop("unusable", "the camera sees almost nothing of the projector's light: is it pointing at the picture, and is the room dark?")
-    noise = cam.noise / np.sqrt(average)
     old = half.get("start")
-    if old is not None and (old[0].shape != white.shape or half.get("size") != size or not _same_place(white, old[0], old[2], noise)):
+    if old is not None and (old[0].shape != white.shape or half.get("size") != size or not _same_place(white, old[0], old[2])[0]):
         half.clear()
         cam.log("the camera or the projector has moved since: starting from the beginning")
         old = None
@@ -162,15 +154,19 @@ def _scan(cam, half, average):
     again = cam.photo(L.flat(size, 255), average)
     cam.light.black()
     noise = cam.noise / np.sqrt(average)
-    if not _same_place(again, white, lit, noise):
+    same, words = _same_place(again, white, lit)
+    if words:
+        cam.log(words)
+    if not same:
         return None
     codes = {k: v for k, v in done.items() if len(k) == 2}
     turns = {(axis, k): done[("wave", axis, k)] if k < 2 else np.float32(0) for axis in "xy" for k in range(4)}
     px, py, raw, sigma = SC.decode(black, white, codes, turns, size, noise, cell, period)
     ok = SC.without_outliers(px, py, raw & ~SC.glow(white, black))
-    return dict(px=px, py=py, ok=ok, sigma=sigma.astype(np.float32), white=white, black=black, photo=photo, size=tuple(size), seconds=clock.now() - t0,
+    own = direct(np.hypot(turns[("x", 0)], turns[("x", 1)]), white - black, SC.MIN_CONTRAST)      # lit by the projector itself, not by a wall beside it
+    return dict(px=px, py=py, ok=ok, direct=own, sigma=sigma.astype(np.float32), white=white, black=black, photo=photo, size=tuple(size), seconds=clock.now() - t0,
                 discarded=cam.discarded - thrown, noise=float(noise), outliers=int((raw & ~ok).sum()), lit=float(lit.mean()),
-                trusted=float(ok.sum() / max(lit.sum(), 1)), why=SC.words(ok, lit, white, black, sigma))
+                trusted=float((ok & own).sum() / max(own.sum(), 1)), why=SC.words(ok, own, white, black, sigma))
 
 
 # ---------------------------------------------------------------------------------------------- behind the switch
@@ -229,8 +225,8 @@ class LeanAutoMap(AM.AutoMap):
             self._half = {}
         return scan(cam, self._half)
 
-    def _job_scan(self, size, camera):
-        super()._job_scan(size, camera)
+    def _job_scan(self, size, camera, more=False):
+        super()._job_scan(size, camera, more)
         with self.lock:                                          # it is done, whatever it found: the camera is locked again
             self._forbid()
             self._changed()
@@ -246,7 +242,9 @@ class LeanAutoMap(AM.AutoMap):
         """Throwing the result away deletes the scan and its photo too."""
         super()._do_discard(v)
         import shutil
-        shutil.rmtree(self.folder / "scan", ignore_errors=True)
+        for name in ("scan", "scans", "photos"):
+            shutil.rmtree(self.folder / name, ignore_errors=True)
+        self.scans, self.photos, self.room_info = [], [], None
         self.scan, self.have_scan, self.scan_id, self._photo = None, False, "", None
 
     def packet(self):

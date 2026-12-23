@@ -166,7 +166,7 @@ function wireCloud() {
     }
     if (!best || !O.pts) return;
     const p = O.pts.points[best.i].map((v) => round(v, 5));
-    if (O.scanOn && O.scan) { O.waiting = p; O.scanNote = 'Now tap the same spot in the photo.'; paintObject(); return; }
+    if (O.scanOn && O.scan) { O.waiting = p; O.scanNote = 'Now tap the same spot in the photo.'; paintObject(); el.photo.scrollIntoView({ block: 'nearest' }); return; }
     send('point_add', { p });
   };
   c.addEventListener('pointerup', end);

@@ -265,7 +265,9 @@ Commands (`{"cmd": name, ...}`):
 - clock: `tap`, `resync`, `nudge {rate}`, `bpm {value}` (20..500), `half`, `double`, `tempo_pause`, `tempo_resume`;
 - `slot_from_library {deck, layer, column, clip_id}`: `submit` (the HTTP thread) looks the clip up in the library,
   rewrites the command into a `slot_set` with the clip dict and remembers the video path in `clip_paths`; a clip that
-  is not found stays a `slot_from_library` and is rejected on the render thread. The render thread never reads SQLite;
+  is not found stays a `slot_from_library` and is rejected on the render thread. The render thread never reads SQLite.
+  With `only_empty: true` (also on `slot_from_source`, `slot_from_generator`, `slot_from_model`) a cell that holds
+  another clip by now is left alone and the command is refused; the panel sends it where it picked a cell it saw empty;
 - show files: `show_save {name}`, `show_load {name}`, `show_new` (files in `<state_dir>/shows/<slug>.json`, at most
   4 MB, atomic writes; the composition also autosaves to `<state_dir>/autosave.json` at most every 5 s after a
   change and is restored at start). `show_load` is read, parsed and validated on the worker thread, which also fills
@@ -979,7 +981,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `rename` | `id`, `name` (1..40) | |
 | `move` | `id`, `to` (0..63) | draw order |
 | `select` | `id` | not an undo step |
-| `set` | `id` and at least one of: `enabled` (bool), `opacity` 0..1, `brightness` 0..1, `glow` 0..1, `feather` 0..200 px, `content`, `shape` (quad, poly), `src` (full, rect, span), `rect` [x, y, w, h] (x, y 0..0.98; w, h 0.02..1, cut to the frame), `color` [r, g, b] 0..1 | numbers are clamped, not refused. `content: "glow"` with glow 0 sets glow 1; `shape: "poly"` with no mask uses the corners |
+| `set` | `id` and at least one of: `enabled` (bool), `opacity` 0..1, `brightness` 0..1, `glow` 0..1, `feather` 0..200 px, `content`, `look` (auto, film, lines, both: what it shows of the room look, below), `shape` (quad, poly), `src` (full, rect, span), `rect` [x, y, w, h] (x, y 0..0.98; w, h 0.02..1, cut to the frame), `color` [r, g, b] 0..1 | numbers are clamped, not refused. `content: "glow"` with glow 0 sets glow 1; `shape: "poly"` with no mask uses the corners |
 | `move_corner` | `id`, `i`, `x`, `y`, `m?` | absolute position (px) |
 | `nudge` | `id`, `i`, `dx`, `dy`, `m?` | relative (px, fractions allowed) |
 | `corners` | `id`, `pts` (4 x [x, y]) | all four at once |
@@ -987,6 +989,7 @@ an edit that changes nothing is not an error and is not an undo step.
 | `mask` | `id`, `pts` (3..8 x [x, y]) | sets the mask, shape becomes poly |
 | `mask_add` | `id`, `i?` | splits edge `i` of the mask (default: the longest); starts from the corners |
 | `mask_del` | `id`, `i` | a mask keeps at least 3 points |
+| `cut` | `id`, `do`: `move` (`r`, `i`, `x`, `y`), `add` (`r`, `i`), `del` (`r`, `i`), `ring_del` (`r`), `on` (`on` bool) | edits a surface's free cut-out (`stage/mapping/cutout.py`): closed curves `r` of projector pixels, a curve inside another is a hole; at most 48 curves and 1500 points. It comes with `replace`, e.g. from `rig merge` |
 | `square` | `id`, `level?` (bool) | the nearest rectangle (same centre, area, aspect, tilt; `level` also removes the tilt) |
 | `angle` | `id`, `i` (0..3), `deg` (1..179) | corner `i` slides until its interior angle is `deg` |
 | `edge` | `id`, `i` (0..3), `len` (>= 4 px) | edge `i` (0 top, 1 right, 2 bottom, 3 left) keeps its start corner |
@@ -1036,6 +1039,38 @@ The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays th
 `warp`), `warp_edit.py` its commands, `stage/panel/mapping_layers.js` the Curve tools card. For such surfaces `geometry` also sends
 where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cut_points`; `handles` for the selected surface;
 `stretch` and `stretch_at` while `heat` is on), so the panel needs no second copy of that maths.
+
+### The room look (`stage/mapping/room.py`, `nearfield.py`)
+
+Light Stage draws by itself on the surfaces, made from the mapping's shapes: first of all lines that flow round the outlines. Its controls are
+composition parameters, `comp/room_on` (0, the default: nothing is computed, compiled or drawn), `room_kind` (0 lines, 1 eyes: what `auto` walls show), `room_strength`, `room_speed`, `room_size`,
+`room_width`, `room_fine`, `room_wave`, `room_hue`, `room_range`, `room_film`, `room_edge`, `room_music`, `room_from`, `room_count`, `room_blink`,
+`room_watch`, `room_x`, `room_y`, `room_things`, `room_tint`, `room_walls`, `room_mix`: ranges and meanings
+in `room.CONTROLS`, the one list the model, the panel (`room_words.js`), MIDI and the Assistant use. Unlike master and the macros a `set` of
+them is an undo step. Which surface shows it is the surface's `look`; `auto` gives it to walls (a surface most of whose area does not lie on
+others) and leaves the film on things.
+
+It is a variant of the surface shader (`ROOM`), fed with one picture of distances to the outlines (half size, two channels: things, walls'
+borders), worked out in a worker thread when a shape changes; until it is ready the surfaces show the film. It comes after the show's
+picture, so `engine._room_frame` hands it what guards that picture: master, blackout (level 0), freeze (its clock stops, in every window) and,
+while the flash limiter is in force, at most 2 bands a second past any spot and slow following of the music. The limiter itself does not see
+it. The preview, recordings and Spout show the program picture without it. **Eyes**: the worker also packs whole eyes into each surface's own upright square, clear of what lies on it (`nearfield.places`, up to 12, the
+biggest first; needs cv2), and the surface gets them as uniforms with the watched point (`State.watch`, one for the output) in the same square.
+**Looks for things** (`room_things`, or a surface's `look`: `run`, `veins`, `scales`, `stripes`, `contours`, `fill`, `each`): `stage/mapping/ways.py` works out,
+in the same worker and only when asked for, a half-size picture of each thing's inside (float32: the way from its lowest point through the thing, along and
+across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the wide parts left by a morphological opening, stems the rest. While
+`room_things` is on, `room_walls` dims what walls show. Without cv2, or until the picture is ready, things show the film.
+Another look joins with a value in `room.LOOKS` and a branch in
+`room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
+
+### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
+
+`roomfit.solve` takes scans from several webcam places. Every projector pixel is a ray, and all webcams that see its light must agree how far along it lands: a
+bundle adjustment over two focal lengths, the projector's principal row, one bend per webcam, the webcams' poses and one depth per 24 px cell (eliminated in
+each step; plain numpy). It starts from the lenses that make each view's epipolar geometry that of a real camera. `_doubt` leaves out parts of the picture in turn, which also
+shows what the model cannot explain. It raises `TooLittle` for one view, one flat wall, or webcams under `APART` degrees apart. `measure` adds flat parts, square walls, points
+and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
+picture at the projector pixel's own place.
 
 ### `GET /api/mapping?rev=N`
 
@@ -1100,7 +1135,8 @@ PROJECTOR, NEXT TEXTURE / NEXT CLIP, SAVE (Stage autosaves), and the AUTO MAP ca
 Lessons from the real-wall tests (`docs/IMPROVEMENTS.md`, 2026-11-26), to put in hints and defaults:
 
 - **Balance surfaces by material.** Under locked camera exposure the root needed drywall about 0.65 to 0.75, wood 0.8 to 2.0, dark
-  cloth and foliage 1.0 to 2.0. Stage caps brightness at 1.0 (a gain above 1 would let mapping amplify flicker past the limiter), so
+  cloth and foliage 1.0 to 2.0. Stage caps brightness at 1.0 (a gain above 1 would let mapping amplify flicker past the limiter); a surface's
+  `boost` (1 to 4, default 1: `1 - (1 - c) ** boost`) lifts a dark one instead and is not used while the flash limiter is in force. Else
   keep the ratios instead: the darkest material at 1.0, white drywall around 0.35. Say so next to the slider. Never judge
   brightness under auto exposure.
 - **The edge glow reads as a hard white wireframe even at 0.05 to 0.1 and doubles up on shared seams** (backlog E4): keep it at 0

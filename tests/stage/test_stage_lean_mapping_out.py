@@ -131,3 +131,16 @@ def test_a_scan_teaches_the_ladder_nothing():
     assert w.run(40, dict(layers=[], comp_fx=[])) == [0]
     w.busy_scan, w.gap = False, 1 / 30
     assert w.m.stopped(plan()) is None and w.run(20) == [0]
+
+
+def test_the_room_look_goes_with_the_looks_and_comes_back():
+    from types import SimpleNamespace
+    room = SimpleNamespace(lean="simple", values=dict(room_on=1.0))
+    w = World(room=room)
+    p = plan(layers=1, heavy=False)
+    p["layers"][0]["draws"][0]["effects"] = []
+    w.run(30, p, cost=lambda m: 0.05 if room.lean != "off" else 1 / 30)
+    assert w.m.level == 2 and room.lean == "off"
+    w.mapped = False
+    w.m.plan(p)
+    assert room.lean == "simple"

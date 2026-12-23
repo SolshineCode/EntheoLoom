@@ -372,7 +372,7 @@ class Engine(TimelineMixin, LooksMixin):
                     self.clip_paths[clip_id] = str(rec.video)
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=rec.slot_clip(), _as="slot_from_library")
-            for k in ("g", "target", "adjust"):                  # the gesture id and the LIVE / NEXT choice carry over
+            for k in ("g", "target", "adjust", "only_empty"):                  # the gesture id and the LIVE / NEXT choice carry over
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -402,7 +402,7 @@ class Engine(TimelineMixin, LooksMixin):
             from .sources import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=clip_dict(sid), _as="slot_from_source")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -417,7 +417,7 @@ class Engine(TimelineMixin, LooksMixin):
             from .effects import gen_clip
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=gen_clip(c.get("generator")), _as="slot_from_generator")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -444,7 +444,7 @@ class Engine(TimelineMixin, LooksMixin):
                 return c
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=clip_dict(mid), _as="slot_from_model")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -1130,6 +1130,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+        self._guard("room look", self._room_frame, dt, sig)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
@@ -1534,6 +1535,14 @@ class Engine(TimelineMixin, LooksMixin):
         if self.lights is None:
             raise ValueError("lights: not available here")
         self.lights.command(c)
+
+    def _room_frame(self, dt, sig):
+        """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
+        limiter's calm reach it here and not through the picture."""
+        safe = self.safety_state()
+        self.mapping.limited = self.flash_limit_in_force()
+        self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0)
 
     def _lights_frame(self):
         """What the lights follow besides the picture: references only, their own thread does the work."""

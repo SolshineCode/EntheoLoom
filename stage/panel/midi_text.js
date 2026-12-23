@@ -1,6 +1,7 @@
 // Plain words for MIDI sources and targets. Pure functions (no DOM), so they can be tested alone.
 // A target this table does not know is shown as it is, so nothing is ever hidden from the person.
 import { pathWords } from './assistant_text.js';
+import { roomLabel } from './room_words.js';
 
 const n1 = (s) => Number(s) + 1;
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -32,6 +33,7 @@ export function targetWords(t) {
   if (m) return 'Macro ' + n1(m[1]);
   if (t === 'comp/master') return 'Master';
   if (t === 'comp/crossfade') return 'Crossfader (A / B)';
+  if ((m = /^comp\/(room_\w+)$/.exec(t)) && roomLabel(m[1])) return roomLabel(m[1]);
   if ((m = /^layer\/(\d+)\/opacity$/.exec(t))) return 'Layer ' + n1(m[1]) + ' opacity';
   if ((m = /^cue_column:(\d+)$/.exec(t))) return 'Cue column ' + n1(m[1]);
   if ((m = /^launch_cell:(\d+):(\d+)$/.exec(t))) return 'Launch the clip on layer ' + n1(m[1]) + ', column ' + n1(m[2]);

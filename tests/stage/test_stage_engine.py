@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from loopkit import library as lk_lib  # noqa: E402
 from loopkit import sidecar as lk_sc  # noqa: E402
+from stage.mapping.room import NAMES as ROOM  # noqa: E402
 from stage import engine as se  # noqa: E402
 from stage import library as sl  # noqa: E402
 from stage.clock import Clock  # noqa: E402
@@ -685,7 +686,7 @@ def test_live_values_cover_comp_layers_and_the_selected_layer_and_clip(env):
         return out
     settle(env)
     c = json.loads(env.structure()[1])["comp"]
-    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"layer/{i}/opacity" for i in range(4)}
+    want = ({"comp/master", "comp/crossfade"} | {f"comp/macro{i}" for i in range(8)} | {f"comp/{n}" for n in ROOM} | {f"layer/{i}/opacity" for i in range(4)}
             | paths("layer/1", c["layers"][1]) | paths("clip/0/1/3", c["decks"][0]["slots"]["1:3"]))
     assert set(env.live()["values"]) == want
     v = env.live()["values"]
@@ -2331,6 +2332,13 @@ def test_slot_from_generator_fills_the_slot_with_a_generator_and_keeps_it_out_of
     assert not [k for k in env.clip_paths if k.startswith("gen:")]
 
 
+def test_only_empty_reaches_the_slot_through_the_lookup(env):
+    send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=2, generator="noise", only_empty=True))
+    assert errors(env) == []
+    send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=2, generator="solid", only_empty=True))
+    assert "filled a moment ago" in errors(env)[-1]["error"] and comp(env)["decks"][0]["slots"]["1:2"]["clip"]["id"] == "gen:noise"
+
+
 @pytest.mark.parametrize("bad", ["nope", 7, None, "gen:noise", ""])
 def test_slot_from_generator_rejects_an_unknown_generator_by_name(env, bad):
     (i,) = send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=3, generator=bad))
@@ -2664,3 +2672,14 @@ def test_a_blackout_with_the_master_at_0_is_never_saved(env):
     send(env, dict(cmd="blackout", op="off"), dict(cmd="show_new"))
     load(env, "dark")
     assert master(env) == 0.0 and env.live()["safety"]["blackout"] is False and env.mapping.dark is False
+
+
+@pytest.mark.parametrize("level", [1.0, 0.0])
+def test_the_room_look_goes_out_with_every_blackout_and_comes_back(env, level):
+    room = env.mapping.room
+    send(env, dict(cmd="set", path="comp/room_on", value=1.0), dict(cmd="set", path="comp/master", value=level), dict(cmd="freeze", op="on"))
+    assert room.level == level
+    send(env, dict(cmd="blackout", op="on"), dict(cmd="freeze", op="on"))      # both at once, over a held picture
+    assert room.level == 0.0 and env.mapping.dark is True
+    send(env, dict(cmd="blackout", op="off"))
+    assert room.level == level and env.mapping.dark is False and errors(env) == []
