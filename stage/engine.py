@@ -42,6 +42,7 @@ from . import anchors as _anchors
 from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
+from . import changes as _changes
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
@@ -272,6 +273,7 @@ class Engine(TimelineMixin, LooksMixin):
         self.obs = None
         self._who = {}                             # queued command id -> (source, who) for the log (under _lock)
         self._sent = {}                            # ... -> the command as it was sent, when submit() rewrote it (slot_from_*)
+        self.changes = _changes.Changes()          # the last few changes and who made them, for the panel (stage.changes)
         self._obs_cp_by = None                     # who sent the last GO or co-pilot command while an idea was offered
         self.flight = _flight.FlightPilot()        # the Full show flies playing 3D models (stage.flightpilot)
         self.humanfly = _humanfly.HumanFly()       # a human flies the playing 3D model by hand (stage.humanfly)
@@ -336,10 +338,9 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
-                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
-                # with or without a log
-                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
-                    self._who[cid] = (source, who)
+                # who sent it: for the live packet's `changes`, the session log, and for `anchors`, whose rules depend on
+                # the sender (stage.anchor_desk), with or without a log
+                self._who[cid] = (source, who)
                 if self.obs is not None:
                     if sent is not cmd:
                         self._sent[cid] = sent
@@ -956,9 +957,6 @@ class Engine(TimelineMixin, LooksMixin):
                         direction=dict(sp._direction) if (sp.ai and sp._direction) else None)
         if self.copilot.on or self._obs_cp is not None:
             self._obs_copilot(ob, None)
-        log = getattr(self.transport, "auto_log", None)
-        while log:
-            ob.emit("autopilot", _AUTOPILOT, **log.popleft())
         fn = self.recorder_timing
         if fn is not None or self._obs_rec is not None:
             try:
@@ -974,6 +972,15 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_rec_t0 = ob.now() - ago
                     ob.rec_started(name, ago=ago, fps=tm.get("fps"), source=tm.get("source"))
                 self._obs_rec = name
+
+    def _auto_log_frame(self, ob):
+        """The clip autopilot's launches: for the panel's `changes`, and for the session log when there is one."""
+        log = getattr(self.transport, "auto_log", None)
+        while log:
+            e = log.popleft()
+            self.changes.note("autopilot", None, dict(cmd="launch_cell", deck=e["deck"], layer=e["layer"], column=e["to"], unit="now"), True, self._now())
+            if ob is not None:
+                ob.emit("autopilot", _AUTOPILOT, **e)
 
     def _obs_copilot(self, ob, who):
         """What became of the co-pilot's idea: offered, taken, skipped, let go (it expired or was replaced), edited (the
@@ -1052,6 +1059,8 @@ class Engine(TimelineMixin, LooksMixin):
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
                 self._err(cid, label if isinstance(label, str) else "?", failed, logged=True)
             self._cur_who = None
+            if who is not None and not isinstance(cmd, _Loaded):
+                self._guard("changes", self.changes.note, who[0], who[1], sent if isinstance(sent, dict) else cmd, failed is None, t)
             if name == "humanfly" and failed is None and _HF_KEYS_ONLY.issuperset(cmd):
                 pass                                     # held keys (many a second): `took` / `released` say it (stage.humanfly)
             elif ob is not None and not isinstance(cmd, _Loaded):   # the session log: what, who, and whether it was applied
@@ -1122,6 +1131,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("copilot", self._copilot_frame, st, sig)
             if ob is not None:
                 self._guard("obs", self._obs_frame, ob, st)
+            self._guard("autopilot", self._auto_log_frame, ob)
         try:                                             # the last word on the plan, after the Full show and the co-pilot:
             dark = self.safety_state()["blackout"]
             self.mapping.dark = dark                     # ...and the object calibration's crosshairs go dark with it
@@ -2390,6 +2400,7 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception as ex:
                 failed = f"{c.get('cmd')}: {ex}"
                 self._err(0, "copilot", failed, logged=self.obs is not None)
+            self._guard("changes", self.changes.note, "copilot", None, c, failed is None, self._now())
             if self.obs is not None:
                 self._obs_cmd(self.obs, 0, c, ("copilot", None), failed, None, None)
         if self.copilot.proposal is not None:
@@ -3189,7 +3200,7 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
-            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
+            autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))), changes=self.changes.packet(self._now()),
             obs=self.obs.brief() if self.obs is not None else None,
             output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
