@@ -322,6 +322,24 @@ def test_the_co_pilots_idea_has_buttons_a_finger_can_hit_and_marks_the_preview(b
     page.close()
 
 
+@pytest.mark.parametrize("size", [(1600, 1000), (1366, 768), (1280, 720)])
+def test_no_sound_does_not_push_the_bar_into_a_second_row_and_no_page_says_null(browser, fresh, size):  # noqa: F811
+    d = fresh()
+    page, bad = open_panel(browser, d["url"], size=size)
+    high = "document.querySelector('#midbar').getBoundingClientRect().height"
+    before = page.evaluate(high)
+    d["mock"].silent = True
+    page.wait_for_selector(".nosound", state="visible")
+    assert page.evaluate(high) == before <= 60
+    for name in TABS:
+        go(page, name)
+        page.wait_for_timeout(300)
+        assert page.evaluate("""() => { const w = document.createTreeWalker(document.body, 4), out = [];
+            while (w.nextNode()) if (/^(null|undefined|NaN)$/.test(w.currentNode.data.trim())) out.push(w.currentNode.parentElement.className); return out; }""") == [], name
+    assert not bad, bad
+    page.close()
+
+
 def test_done_and_escape_on_a_page_go_back_to_where_you_were(browser, fresh):  # noqa: F811
     d = fresh()
     page, bad = open_panel(browser, d["url"])

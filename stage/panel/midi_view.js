@@ -424,7 +424,7 @@ function renderGeneric() {
   zones.generic.replaceChildren(
     h('h3', { text: 'A controller Stage does not know' }),
     h('p', { text: 'With no setup: knobs 1 to 8 are layer opacities, knob 7 is master, pads launch clips row by row.' }),
-    order ? h('p', { class: 'dim', text: 'Set up by touching goes in this order. Knobs and faders: ' + order + '. Pads and buttons: ' + pads + (pads ? ', then' : '') + ' the clips row by row.' }) : null);
+    order ? h('p', { class: 'dim', text: 'Set up by touching goes in this order. Knobs and faders: ' + order + '. Pads and buttons: ' + pads + (pads ? ', then' : '') + ' the clips row by row.' }) : '');
 }
 
 // ---- what changes on every packet
