@@ -83,7 +83,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_fly", "stage_hands", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -165,6 +165,9 @@ def discover_local(state_dir, token, name="local"):
 
 
 # ------------------------------------------------------------------------------------------------ palette
+HANDS_ACTIONS = ("state", "ask", "off", "mode", "mudra", "gesture", "record", "stop_record", "play", "stop")      # stage_hands (stage.livehands)
+
+
 def palette_from_image(data, n=5):
     """Dominant colours of an image (bytes of a JPEG or PNG): {colors: [{hex, share}], brightness, warmth}, largest share
     first. Cheap (the picture is shrunk to 64 px first). None when Pillow is missing or the bytes are not an image."""
@@ -391,6 +394,11 @@ class Hub:
             if set(c) == {"cmd", "stop"} and c["stop"] is True:
                 return c                                                 # so is stopping a move where it is
             self._need_live(s, "humanfly (it moves the output at once and changes what the operator's keys do)")
+            return c
+        if name == "livehands":                                          # a person's own hands (stage.livehands): asking for the camera is always allowed
+            if set(c) == {"cmd", "ask"}:
+                return c
+            self._need_live(s, "livehands (it changes the drawn hands, and what a person's gestures do, at once)")
             return c
         if name == "slot_from_source":
             self._screen_source(s, c)
@@ -659,6 +667,10 @@ class Hub:
         hf = live.get("humanfly") or {}                # hands-on flying (stage.humanfly): while a human has the controls, leave that model's camera and pose alone
         out["fly_by_hand"] = dict(on=bool(hf.get("on")), mode=hf.get("mode") or "camera", human_has_controls=bool(hf.get("active")),
                                   target=hf.get("target"), idle_s=hf.get("idle_s"))
+        lh = live.get("livehands") or {}               # a person's hands seen by a camera (stage.livehands): words and numbers, never a picture
+        if lh.get("available"):
+            out["hands"] = dict(camera_on=bool(lh.get("on")), mode=lh.get("mode"), person_has_hands=bool(lh.get("person_has_hands")),
+                                **{k: (h.get("gesture") if (h := (lh.get("hands") or {}).get(k) or {}).get("seen") else None) for k in ("left", "right")})
         flying = (live.get("health") or {}).get("flying")
         if flying:                                   # models being flown through: where in the segment the camera is (0..1)
             out["flying"] = flying
@@ -922,6 +934,51 @@ class Hub:
                      for_s=float(seconds), fast=bool(fast), slow=bool(slow))
             if mode is not None:
                 c["mode"] = mode
+        text, failed = self.run(s, [c])
+        return self._finish(text, failed)
+
+    @staticmethod
+    def _hands_text(s, p):
+        """What Live hands sees and does, as text."""
+        if not p.get("available"):
+            return f"stage {s.name}: {p.get('status') or 'Live hands is not available'}"
+        out = [f"stage {s.name}: camera {'on' if p.get('on') else 'off (only a person switches it on; action ask asks for it)'}. {p.get('status')}",
+               f"mode {p.get('mode')}" + (f", mudra held: {p['mudra']}" if p.get("mudra") else "") + (f", plays the movement {p['playing']}" if p.get("playing") else "")
+               + (", A PERSON'S HANDS MOVE THE DRAWN ONES NOW: mode, mudra, play, stop and off are refused" if p.get("person_has_hands") else "")]
+        for k in ("left", "right"):
+            h = (p.get("hands") or {}).get(k) or {}
+            out.append(f"{k} hand: " + (f"{h['gesture']}; open {h['open']}, height {h['height']}, across {h['across']} (0 left .. 1 right), speed {h['speed']}, palm {h['palm']}; fingers "
+                                        + ", ".join(f"{f} {v}" for f, v in h["fingers"].items()) if h.get("seen") else "not seen"))
+        for r in p.get("recent") or ():
+            out.append(f"{r['ago']} s ago: {r['hand']} {r['gesture']}" + (f" -> {r['did']}" if r.get("did") else ""))
+        out.append("gestures that do something: " + ("; ".join(f"{t['gesture']} ({t['hand']} hand) -> {t['says']}" for t in p.get("triggers") or ()) or "none"))
+        out.append("recorded movements: " + (", ".join(p.get("moves") or ()) or "none") + (f"; recording {p['recording']['name']}, {p['recording']['seconds']} s" if p.get("recording") else ""))
+        return "\n".join(out)
+
+    def tool_hands(self, stage=None, action="state", mode=None, mudra=None, gesture=None, hand="any", do=None, column=None, transition=None, look=None, to=None, name=None):
+        self.caller(tool="stage_hands")
+        s = self.stage(stage)
+        if action not in HANDS_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(HANDS_ACTIONS))
+        if action == "state":
+            return self._hands_text(s, self.live(s).get("livehands") or {})
+        need = dict(mode=("mode", mode), mudra=("mudra", mudra), gesture=("gesture and do", gesture and do), record=("name", name), play=("name", name)).get(action)
+        if need is not None and not need[1]:
+            raise StageError(f"action {action} needs {need[0]}")
+        c = dict(cmd="livehands")
+        if action == "ask":
+            c["ask"] = True
+        elif action == "off":
+            c["on"] = False
+        elif action == "gesture":
+            t = dict(gesture=gesture, hand=hand, do=do, column=column, transition=transition, look=look, to=to)
+            c["trigger"] = {k: v for k, v in t.items() if v is not None}
+        elif action == "stop_record":
+            c["record"] = False
+        elif action == "stop":
+            c.update(play="", mudra="")
+        else:
+            c[action] = dict(mode=mode, mudra=mudra, record=name, play=name)[action]
         text, failed = self.run(s, [c])
         return self._finish(text, failed)
 
@@ -1268,6 +1325,8 @@ def build_server(hub, name="entheoloom-stage"):
         except Exception as ex:                      # never crash the server: report it to the agent
             raise ToolError(f"{type(ex).__name__}: {str(ex)[:200]}") from None
 
+    from .livehands.desk import TRANSITIONS
+    from .livehands.gesture import GESTURES, MUDRAS, WORDS
     StageName = Annotated[Optional[str], Field(description="Stage name from stage_list; default: the first stage.")]
     Target = Annotated[Literal["next", "live"], Field(description="next (default): edit what GO will launch, the output does not "
                                                                   "move. live: change the output now (only if this stage allows it).")]
@@ -1376,6 +1435,32 @@ def build_server(hub, name="entheoloom-stage"):
         allowed; the rest moves the output at once and changes what the operator's keys do, so it needs a live-allowed
         stage. `move` flies for `seconds` and then comes to rest; the Full show's camera waits `idle_s` after the last move."""
         return guard(hub.tool_fly, stage, action, mode, x, y, z, look_x, look_y, seconds, fast, slow, idle_s, ctx=ctx)
+
+    @server.tool()
+    def stage_hands(action: Annotated[Literal[HANDS_ACTIONS], Field(description="state, ask, off, mode, mudra, gesture, record, stop_record, play or stop.")],
+                    stage: StageName = None,
+                    mode: Annotated[Optional[Literal["free", "follow", "mudra"]], Field(description="mode: free (the drawn hands move by themselves; gestures still count), follow (they do what the person's hands do) or mudra (they follow in place, and hold the clean form of the last mudra shown).")] = None,
+                    mudra: Annotated[Optional[Literal[tuple(MUDRAS)]], Field(description="mudra: the drawn hands hold this one, without a camera, until stop. " + "; ".join(f"{k}: {v}" for k, v in WORDS.items()) + ".")] = None,
+                    gesture: Annotated[Optional[Literal[GESTURES]], Field(description="gesture: what the person will show. push is a fast push of the open palm at the camera.")] = None,
+                    hand: Annotated[Literal["any", "left", "right"], Field(description="gesture: whose hand, the person's own left or right.")] = "any",
+                    do: Annotated[Optional[Literal["column", "next", "look", "cast", "none"]], Field(description="gesture: column launches `column`; next launches the next column that has clips; look puts a saved look on `to`; cast sends the hands' light wave out; none takes the gesture's action away.")] = None,
+                    column: Annotated[Optional[int], Field(ge=0, description="gesture, do column: the column, from 0.")] = None,
+                    transition: Annotated[Optional[Literal[TRANSITIONS]], Field(description="gesture, do column or next: how it comes on.")] = None,
+                    look: Annotated[Optional[str], Field(description="gesture, do look: the look's id.")] = None,
+                    to: Annotated[Optional[str], Field(description="gesture, do look: layer/<n> or clip/<deck>/<layer>/<column>.")] = None,
+                    name: Annotated[Optional[str], Field(description="record: a name for the movement; play: which one, as a loop.")] = None,
+                    ctx: Ctx = None):
+        """Live hands: a camera sees a person's two hands, and the hands drawn on the wall do the same. `state` tells you in
+        words and numbers what is seen (open, fist, point, two, horns, thumb up, pinch, a mudra, a push; height, speed), what
+        each gesture does and which movements are recorded; you never get a picture. You cannot switch the camera on: `ask`
+        puts a question on the panel, and the person presses the button (then read `state` again; do not ask repeatedly).
+        `gesture` sets what happens when the person shows a gesture; it stays set, is listed in the panel, and one gesture
+        does one thing. Set only what the person asked for, and tell them what you set. `record` ... `stop_record` keeps what
+        their hands do; `play` repeats it as a loop and `mudra` holds one, both without a camera; `stop` ends both. The
+        person's hands go first: while they move the drawn ones (person_has_hands), mode, mudra, play, stop and off are
+        refused; do not retry, wait. The drawn hands are only visible with comp/room_on 1, comp/room_kind 6 and
+        comp/room_hands 1 or 2. state and ask are always allowed; the rest needs a live-allowed stage."""
+        return guard(hub.tool_hands, stage, action, mode, mudra, gesture, hand, do, column, transition, look, to, name, ctx=ctx)
 
     @server.tool()
     def stage_theme(action: Annotated[Literal[THEME_ACTIONS], Field(description="state, plan, set, start, stop, skip, back, hold, release, reorder or record.")],
