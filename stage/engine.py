@@ -257,6 +257,8 @@ class Engine(TimelineMixin, LooksMixin):
         from .mapping.outputs import MappingStore
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
                                     now=now, log=lambda m: self._err(0, "surf", m))
+        self.mapping.models_dir = self.models_dir
+        self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
@@ -1541,7 +1543,7 @@ class Engine(TimelineMixin, LooksMixin):
         safe = self.safety_state()
         self.mapping.limited = self.flash_limit_in_force()
         self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
-                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0)
+                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
 
     def _lights_frame(self):
         """What the lights follow besides the picture: references only, their own thread does the work."""

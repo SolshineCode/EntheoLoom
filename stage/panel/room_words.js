@@ -2,7 +2,7 @@
 // name: [label, what it does] as in room.py CONTROLS
 export const ROOM = {
   room_on: ['Room look', 'Fades the look that flows round the mapped shapes in (1) and out (0).'],
-  room_kind: ['Lines or eyes', '0 flowing lines, 1 eyes.'],
+  room_kind: ['Lines, eyes or blocks', '0 flowing lines, 1 eyes, 2 the wall as blocks that push out.'],
   room_strength: ['Brightness', 'How bright it is.'],
   room_speed: ['Speed', 'Bands a second that pass a spot; below 0 they flow towards the outlines.'],
   room_size: ['Spacing', 'Projector pixels from band to band. An eye is up to 3.4 times as wide.'],
@@ -23,8 +23,25 @@ export const ROOM = {
   room_things: ['Looks on the things', '0 the things keep the film, 1 every leaf and object gets a look of its own.'],
   room_tint: ['Colour of the things', 'Where in the rainbow their looks begin; 0.67 is the yellow-green real leaves throw back best.'],
   room_walls: ['Walls beside the things', 'How bright the walls stay while the things have looks: leaves and cloth throw back far less light.'],
+  room_block: ['Block size', 'A block\'s width, in distances to the back wall.'],
+  room_depth: ['How far they push', 'In distances to the back wall. Small holds for everybody in the room; large is right from one place only.'],
+  room_gap: ['Gaps', 'The dark joint between blocks, as a share of a block.'],
+  room_metal: ['Stone or metal', '0 rough stone, 1 brushed metal.'],
+  room_light_x: ['Lamp left or right', 'Where the first lamp stands beside the wall; the second stands across from it.'],
+  room_light_y: ['Lamp low or high', 'How high the first lamp stands.'],
+  room_light2: ['Second lamp', 'The light from the other side.'],
+  room_shape: ['What pushes them', '0 ripples alone, 1 an eye, 2 a 3D model, 3 the show\'s picture.'],
+  room_big: ['Size of the shape', 'Half its width as the viewer sees it; 1 is a very wide view.'],
+  room_px: ['Shape left or right', 'Where the shape is.'],
+  room_py: ['Shape low or high', 'Where the shape is.'],
+  room_turn: ['Turning', 'How fast a 3D model turns: up to half it swings to and fro, beyond that it goes round.'],
+  room_ripple: ['Ripples', 'Waves that run through the blocks all the time.'],
+  room_seen: ['Seen from', '0 the projector\'s place, 1 the chosen place, 0.5 halfway between.'],
+  room_vx: ['Place to the right', 'Of the projector\'s lens, in distances to the back wall; below 0 to its left.'],
+  room_vy: ['Place above', 'The projector\'s lens; below 0 under it.'],
+  room_vz: ['Place in front', 'Of the projector\'s lens, towards the wall; below 0 behind it.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
-export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', both: 'Film with lines round it',
+export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', both: 'Film with lines round it',
   run: 'Light that runs through it', veins: 'Veins', scales: 'Scales', stripes: 'Stripes', contours: 'Contour lines', fill: 'Filling with water', each: 'Another one on every leaf' };
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);

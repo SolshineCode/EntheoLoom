@@ -7,7 +7,7 @@ controls below and the choice each surface has:
     surface["look"]    auto (the default)   walls show the room look (`room_kind`), things that lie on them keep the show's film, or show
                                             a look of their own with `room_things`
                        film                 always the show
-                       lines, eyes          that look instead of the show
+                       lines, eyes, blocks  that look instead of the show
                        both                 the show, with lines round the outlines
                        run, veins, scales, stripes, contours, fill      looks made for the inside of a thing (stage.mapping.ways)
                        each                 another one of these on every leaf, the film and an eye among them
@@ -19,16 +19,17 @@ It is drawn after the show's picture, so what guards that picture is applied her
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
 
-LOOKS = ("auto", "film", "lines", "eyes", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
+LOOKS = ("auto", "film", "lines", "eyes", "blocks", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
-KINDS = ("lines", "eyes")
+KINDS = ("lines", "eyes", "blocks")
+BLOCKS = 13                    # the shader's number for the living wall (stage.mapping.blocks)
 MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 
 #        name        lo   hi   default  label              meaning
 CONTROLS = (
     ("room_on",       0.0, 1.0, 0.0, "Room look", "fades the look that flows round the mapped shapes in (1) and out (0)"),
-    ("room_kind",     0.0, 1.0, 0.0, "Lines or eyes", "0 flowing lines, 1 eyes"),
+    ("room_kind",     0.0, 2.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out"),
     ("room_strength", 0.0, 2.0, 1.0, "Brightness", "how bright it is"),
     ("room_speed",   -1.0, 1.0, 0.24, "Speed", "bands a second that pass a spot; below 0 they flow towards the outlines"),
     ("room_size",    10.0, 300.0, 57.0, "Spacing", "projector pixels from band to band; an eye is up to 3.4 times as wide"),
@@ -49,6 +50,23 @@ CONTROLS = (
     ("room_things",   0.0, 1.0, 0.0, "Looks on the things", "0 things keep the film, 1 every leaf and object gets a look of its own"),
     ("room_tint",     0.0, 1.0, 0.67, "Colour of the things", "where in the rainbow their looks begin; 0.67 the yellow-green that real leaves throw back best"),
     ("room_walls",    0.0, 1.0, 0.3, "Walls beside the things", "how bright the walls stay while the things have looks: leaves and cloth throw back far less light"),
+    ("room_block",    0.015, 0.15, 0.036, "Block size", "a block's width, in distances to the back wall"),
+    ("room_depth",    0.0, 0.16, 0.055, "How far they push", "in distances to the back wall. Small holds for everybody in the room; large is right from one place only"),
+    ("room_gap",      0.0, 0.4, 0.09, "Gaps", "the dark joint between blocks, as a share of a block"),
+    ("room_metal",    0.0, 1.0, 0.0, "Stone or metal", "0 rough stone, 1 brushed metal"),
+    ("room_light_x", -1.0, 1.0, 0.8, "Lamp left or right", "where the first lamp stands beside the wall; the second stands across from it"),
+    ("room_light_y", -1.0, 1.0, 0.55, "Lamp low or high", "how high the first lamp stands"),
+    ("room_light2",   0.0, 1.0, 0.4, "Second lamp", "the light from the other side"),
+    ("room_shape",    0.0, 3.0, 0.0, "What pushes them", "0 ripples alone, 1 an eye, 2 a 3D model, 3 the show's picture"),
+    ("room_big",      0.1, 1.2, 0.42, "Size of the shape", "half its width as the viewer sees it; 1 is a very wide view"),
+    ("room_px",      -1.0, 1.0, 0.0, "Shape left or right", "where the shape is"),
+    ("room_py",      -1.0, 1.0, 0.0, "Shape low or high", "where the shape is"),
+    ("room_turn",    -1.0, 1.0, 0.45, "Turning", "how fast a 3D model turns: up to half it swings to and fro, beyond that it goes round"),
+    ("room_ripple",   0.0, 1.0, 0.35, "Ripples", "waves that run through the blocks all the time"),
+    ("room_seen",     0.0, 1.0, 0.0, "Seen from", "0 the projector's place, 1 the chosen place, 0.5 halfway between"),
+    ("room_vx",      -1.5, 1.5, 0.0, "Place to the right", "of the projector's lens, in distances to the back wall; below 0 to its left"),
+    ("room_vy",      -1.5, 1.5, 0.0, "Place above", "the projector's lens; below 0 under it"),
+    ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
 )
 NAMES = tuple(c[0] for c in CONTROLS)
@@ -64,9 +82,9 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
     if look == "auto":
         if surface["content"] != "main":
             return 0
-        eyes = room_kind > 0.5
-        return (3 if eyes else 1) if kind == "wall" else (3 if eyes else INSIDE["each"]) if things > 0.5 else 0
-    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3)[look]
+        k = int(room_kind + 0.5)
+        return (1, 3, BLOCKS)[k] if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
+    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS)[look]
 
 
 class State:
@@ -77,25 +95,50 @@ class State:
         self.level = 1.0                                              # master, and 0 in a blackout
         self.phase, self.t, self.loud = 0.0, 0.0, 0.0
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
+        self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
+        self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
     def on(self):
         return self.values["room_on"] > 0.002 and self.lean != "off"
 
-    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0):
+    def geometry(self, size):
+        """The measured room, or one flat wall when there is none. Read again when the file changes."""
+        from . import blocks as B
+        stamp = None
+        try:
+            stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
+        except OSError:
+            pass
+        if self._geometry is None or self._geometry[0] != (stamp, size):
+            try:
+                g = B.load(self.room_file) if stamp is not None else B.flat(size)
+            except (ValueError, KeyError, OSError, TypeError):         # a broken file: as without one
+                g = B.flat(size)
+            self._geometry = ((stamp, size), g)
+        return self._geometry[1]
+
+    def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
         for k in NAMES:
             v = values.get(k)
             if isinstance(v, (int, float)) and math.isfinite(v):
                 self.values[k] = float(v)
         self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
+        self.dt = 0.0
         if frozen:
             return
         dt = min(max(float(dt), 0.0), 0.25)
         loud = min(max(float(loud), 0.0), 1.0)
         slow = (CALM_S if limiter else RISE_S) if loud > self.loud else (CALM_S if limiter else FALL_S)
         self.loud += (loud - self.loud) * (1.0 - math.exp(-dt / slow))
+        self.dt = dt
+        if self.values["room_on"] > 0.002:
+            if self._beat is None:
+                from .blocks import Beat
+                self._beat = Beat()
+            self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if limiter:
@@ -128,6 +171,7 @@ uniform sampler2D near;                   // stage.mapping.nearfield: output px 
 uniform vec2 nearK;                       // window pixel -> 0..1 of that picture
 uniform float outK;                       // output px per window px
 uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
+uniform sampler2D wallpic;                // stage.mapping.blocks: the living wall
 uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
 uniform float tint;                       // the hue the looks of the things begin with
 uniform vec4 eyes[28]; uniform float grand; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
@@ -361,6 +405,12 @@ vec3 thing_look(vec2 p, vec3 film){
   c *= ra.y * (0.95 + 0.45 * loud);
   c = 1.0 - exp(-max(c, 0.0) * 1.55);
   c = max(c + (r_hash(p + fract(T) * 61.0) - 0.5) / 255.0, 0.0) * ra.z;
+  vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
+  return mix(film, with, ra.x);
+}
+vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output
+  vec2 uv = p * nearK;
+  vec3 c = texture(wallpic, uv).rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * ra.z;                  // the usual dark margin round real things
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
 }

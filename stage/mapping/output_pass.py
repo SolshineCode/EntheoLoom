@@ -268,6 +268,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
@@ -329,6 +330,9 @@ class OutputView:
             self._near_tex[0].release()
             self._near_tex = None
         self._load_ways(None)
+        if self._blocks is not None:
+            self._blocks.release()
+            self._blocks = None
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -353,7 +357,7 @@ class OutputView:
         r = getattr(self.store, "room", None)
         return r is not None and r.on
 
-    def _room(self, sset):
+    def _room(self, sset, size=None):
         """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
         ready the surfaces show the picture as they would without it."""
         if not self._room_on():
@@ -361,7 +365,7 @@ class OutputView:
         if self._near is None:
             self._near = _near.NearField()
         v = self.store.room.values
-        eyes = v["room_kind"] > 0.5 or any(s.get("look") == "eyes" for s in sset.surfaces)
+        eyes = int(v["room_kind"] + 0.5) == 1 or any(s.get("look") == "eyes" for s in sset.surfaces)
         inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
         self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
         f = self._near.ready()
@@ -386,13 +390,28 @@ class OutputView:
         kinds = dict(f.kinds)
         looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"], v["room_things"]) for s in sset.enabled()}
         if self._ways_tex is None:                         # not ready, no things, or no OpenCV: they keep the film
-            looks = {k: 0 if x > 3 else x for k, x in looks.items()}
+            looks = {k: 0 if 3 < x < _room.BLOCKS else x for k, x in looks.items()}
+        wall = self._living_wall(size) if _room.BLOCKS in looks.values() else None
+        if wall is None:                                   # not on this output: the film
+            looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
-                    tex=tex, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+                    tex=tex, wall=wall, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+
+    def _living_wall(self, size):
+        """The texture with the blocks for this window, or None: they are drawn for the projector whose room was measured, the main one, and not in Lean Mode."""
+        r = self.store.room
+        if size is None or self.owner is not self or r.lean:
+            return None
+        from . import blocks as B
+        if self._blocks is None:
+            self._blocks = B.Blocks(self.ctx, getattr(self.store, "models_dir", None))
+        g = r.geometry(tuple(self.output().size))
+        s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays)
+        return self._blocks.draw(g, size, s, self.program_tex)
 
     def _load_ways(self, a):
         t = self._ways_tex
@@ -423,7 +442,7 @@ class OutputView:
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
-            self.surf.room = self._room(draw_set)
+            self.surf.room = self._room(draw_set, (int(fw), int(fh)))
             self.surf.steady = bool(getattr(self.store, "limited", False))
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)

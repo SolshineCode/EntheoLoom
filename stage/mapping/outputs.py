@@ -340,6 +340,8 @@ class MappingStore:
             if raw["outputs"] and not outs:
                 raise ValueError("no usable output")
             self.outputs = outs
+            if isinstance(raw.get("wall_model"), str):
+                self.room.model = raw["wall_model"][:64]
             for item in raw["warps"][:MAX_WARPS] if isinstance(raw.get("warps"), list) else ():
                 try:
                     self.warps[S._name(item["name"])] = _warp.clean(item["warp"])
@@ -474,6 +476,11 @@ class MappingStore:
         v = S.validate_cmd(c)
         o = self.output(v.get("output"))
         op = v["op"]
+        if op == "wall":
+            if self.room.model == v["model"]:
+                return False
+            self.room.model = v["model"]
+            return self._edited()
         if op in ("grid", "heat"):
             return self._aid(**{op: v["on"]})
         if op in S.NAMED_OPS:
@@ -611,6 +618,8 @@ class MappingStore:
         d = dict(version=FILE_VERSION, outputs=[o.to_dict() for o in self.outputs])
         if self.warps:                                       # only when there are any: a file without stays as it always was
             d["warps"] = [dict(name=n, warp=w) for n, w in self.warps.items()]
+        if self.room.model:
+            d["wall_model"] = self.room.model
         return d
 
     def file_text(self):
@@ -723,7 +732,7 @@ class MappingStore:
                 str(k): dict(v, **self._more_of(o, o.set.get(k))) for k, v in o.set.describe_all().items()}, span_box=list(o.set.span_box()))
             outs.append(d)
         return dict(revision=self.revision, program=list(self.program_size), active=self.active,
-                    window=list(self.window) if self.window else None, aids=dict(self.aids), warps=list(self.warps), copied=self.clip is not None,
+                    window=list(self.window) if self.window else None, aids=dict(self.aids), warps=list(self.warps), wall_model=self.room.model, copied=self.clip is not None,
                     outputs=outs, saved=self.saved_state(), status=self.status, limits=limits(),
                     objcal=self.objcal.api_session())
 

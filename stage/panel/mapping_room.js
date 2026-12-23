@@ -1,7 +1,8 @@
 // The room look: light that flows round the outlines of whatever is mapped (stage/mapping/room.py). Its controls belong to the show
 // (comp/room_...); which surface shows it is a choice of each surface (surf set look).
 import { h, btn } from './ui.js';
-import { sender, newGesture } from './api.js';
+import { cmd, sender, newGesture, getJson } from './api.js';
+import { M } from './mapping_state.js';
 import { baseOf, paramInfo } from './state.js';
 import { ROOM, roomLabel } from './room_words.js';
 import { makeControl } from './control.js';
@@ -9,6 +10,8 @@ import { nfold } from './clip_opts.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
+const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
+const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {
@@ -27,25 +30,37 @@ export function paintRoom() {
   switchBtn.textContent = on ? 'On' : 'Off';
   switchBtn.classList.toggle('on', on);
   switchBtn.setAttribute('aria-pressed', String(on));
-  const eyes = (baseOf('comp/room_kind') || 0) > 0.5;
+  const kind = Math.round(baseOf('comp/room_kind') || 0);
   const things = (baseOf('comp/room_things') || 0) > 0.5;
   thingsBtn.classList.toggle('on', things);
   thingsBtn.setAttribute('aria-pressed', String(things));
-  kindBtns.forEach((b, i) => { b.classList.toggle('on', eyes === (i === 1)); b.setAttribute('aria-pressed', String(eyes === (i === 1))); });
+  kindBtns.forEach((b, i) => { b.classList.toggle('on', kind === i); b.setAttribute('aria-pressed', String(kind === i)); });
+}
+
+// Which 3D model pushes the blocks. The list is read when the card is made.
+function modelPick() {
+  const sel = h('select', { class: 'sel', 'aria-label': 'Model that pushes the blocks', title: 'A 3D model from the library: its height pushes the blocks out.' }, h('option', { value: '', text: 'No model' }));
+  sel.addEventListener('change', () => { cmd({ cmd: 'surf', op: 'wall', model: sel.value }); if (sel.value) sender.sendNow({ cmd: 'set', path: 'comp/room_shape', value: 2, g: newGesture() }); });
+  getJson('/api/models').then((r) => { for (const m of (r && r.models) || []) { const n = String(m.name || m.id || '').replace(/^model:/, ''); if (n) sel.appendChild(h('option', { value: n, text: n.replace(/_/g, ' ') })); }
+    sel.value = (M.data && M.data.wall_model) || ''; }).catch(() => {});
+  return h('label', { class: 'fld' }, h('span', { class: 'clabel', text: '3D model' }), sel);
 }
 
 export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
   switchBtn = sw;
-  kindBtns = ['Lines', 'Eyes'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
-    { 'aria-label': 'Room shows ' + text.toLowerCase(), title: i ? 'Eyes open wherever one fits whole, and all of them watch the same moving point.' : 'Bands of colour that flow round the outlines.' }));
+  kindBtns = ['Lines', 'Eyes', 'Blocks'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
+    { 'aria-label': 'Room shows ' + text.toLowerCase(), title: ['Bands of colour that flow round the outlines.', 'Eyes open wherever one fits whole, and all of them watch the same moving point.', 'The walls become blocks that push out into the room, lit from the side.'][i] }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   paintRoom();
   return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), ...BLOCKS.map(control)]),
+    nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [...SEEN.map(control),
+      h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
     h('p', { class: 'dim hint', text: 'It is drawn on the projector only: the preview and recordings show the film without it.' }));
 }

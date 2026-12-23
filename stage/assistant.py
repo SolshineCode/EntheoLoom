@@ -56,6 +56,8 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
+_ROOM_PANEL = frozenset(("room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
+                         "room_walls", "room_blink", "room_mix"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
@@ -1184,9 +1186,10 @@ def build_manual():
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "
         "size, width, radius = extent, count = copies, spread = how far apart, seed = layout, opacity = how visible.")
     add("comp: " + "; ".join(_fmt_param(p, "comp") for p in _md.COMP_PARAMS if not p.name.startswith(("macro", "room_"))) + "; macro0..macro7 0..1 (=0): " + meaning("macro0"))
-    odd = [c for c in _room.CONTROLS if c[2] != 1.0 or c[1] < 0]
-    add("comp/room_on: lines (room_kind 1: eyes) on walls; room_" + " ".join(f"{c[0][5:]} {c[1]:g}..{c[2]:g}" for c in odd) + " "
-        + " ".join(c[0][5:] for c in _room.CONTROLS[1:] if c not in odd))
+    ranges = {}
+    for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
+        ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
+    add("comp/room_on: lines (room_kind 1: eyes, 2: blocks) on walls; room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

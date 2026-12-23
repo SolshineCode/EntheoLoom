@@ -430,7 +430,7 @@ _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
             "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
-STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
+STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat", "wall")
 NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
 OPS = EDIT_OPS + STORE_OPS + NAMED_OPS
 BIG = 1e5
@@ -455,6 +455,12 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
         out["output"] = _int(c["output"], 0, MAX_OUTPUTS - 1, "output")
     wide = (BIG / (1 + OVERSCAN), BIG / (1 + OVERSCAN))     # _pt clamps to +-1.5x this: just "finite and sane"
     if op in ("undo", "redo"):
+        return out
+    if op == "wall":                                      # which 3D model pushes the living wall ("" for none)
+        v = c.get("model")
+        if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
+            raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
+        out["model"] = v
         return out
     if op in ("grid", "heat"):
         out["on"] = _flag(c.get("on"), "on")

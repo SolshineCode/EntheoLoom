@@ -241,6 +241,7 @@ def test_what_each_surface_shows_when_the_look_is_eyes():
     s = dict(S.new_surface(1, SIZE))
     kinds = lambda look: [R.shown(dict(s, look=look), k, kind) for k in ("wall", "thing") for kind in (0.0, 1.0)]
     assert [kinds(x) for x in ("auto", "film", "lines", "eyes", "both")] == [[1, 3, 0, 0], [0] * 4, [1] * 4, [3] * 4, [2] * 4]
+    assert R.shown(dict(s, look="auto"), "wall", 2.0) == R.shown(dict(s, look="blocks"), "thing") == R.BLOCKS and R.shown(dict(s, look="auto"), "thing", 2.0) == 0
 
 
 def test_the_watched_point_glides_jumps_with_the_music_or_stays_where_it_is_set():
