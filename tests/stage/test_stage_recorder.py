@@ -371,11 +371,46 @@ def test_av_sync_through_the_analyser_tap_over_10_minutes_with_drift_and_a_gap(d
     assert abs((sink.n - sink.silence) - an.fed) < 0.6 * sr   # and the rest is the captured sound
 
 
+@pytest.mark.parametrize("late", [0.0, 0.03, 0.09, 0.18])
+@pytest.mark.parametrize("after_a_gap", [False, True], ids=["at the start", "after a gap"])
+def test_a_first_block_handed_over_late_does_not_play_the_music_sharp(late, after_a_gap):
+    """A busy computer hands the first block over late and the next ones in a burst. Lined up on that first block, all that
+    follows seems early: it was squeezed by 3 percent, half a semitone, for a second and more."""
+    sr, blk = 48000, 480
+    got = []
+
+    class Sink(rec.CountSink):
+        def write(self, a):
+            super().write(a)
+            got.append(np.asarray(a)[:, 0])
+
+        def write_silence(self, n):
+            super().write_silence(n)
+            got.append(np.zeros(n))
+    a = rec.AudioSync(0.0, Sink(), sr=sr)
+    tone = np.sin(2 * np.pi * 440 * np.arange(4 * sr) / sr).astype("f4")
+    begins = [0] + ([2 * sr] if after_a_gap else [])
+    for i in range(0, 4 * sr, blk):
+        if after_a_gap and sr <= i < 2 * sr:
+            continue                                                  # the device was away for a second
+        held_up = max(b / sr + late for b in begins if b <= i)        # nothing is handed over before this moment
+        t = max((i + blk) / sr, held_up + blk / sr)
+        a.push(np.stack([tone[i:i + blk]] * 2, 1), t)
+        a.tick(t)
+    a.finish(4 * sr)
+    x = np.concatenate(got)[:4 * sr]
+    assert len(x) == 4 * sr
+    for s in range(0, 4 * sr, sr // 2):
+        if not (after_a_gap and sr // 2 < s < 2 * sr):
+            assert np.abs(x[s:s + sr // 2] - tone[s:s + sr // 2]).max() < 1e-3, f"in its place, at its pitch, {s / sr} s in"
+
+
 def test_audio_sync_trims_audio_from_before_the_start():
     sink = rec.CountSink()
     a = rec.AudioSync(10.0, sink, sr=48000)
     a.push(np.ones((4800, 2), dtype="f4"), 10.05)        # covers 9.95 .. 10.05: only the last 50 ms counts
-    assert abs(sink.n - 2400) <= 1
+    a.tick(10.26)                                         # (the first moments are held until it is clear where they belong)
+    assert abs(sink.n - 2400) <= 1 and sink.silence == 0
 
 
 def test_audio_sync_fills_silence_when_no_device_at_all():

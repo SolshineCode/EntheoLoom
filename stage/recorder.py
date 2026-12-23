@@ -579,16 +579,34 @@ class AudioSync:
 
     d = (t_arrival - t0) * sr - (pos + n) is how far the stream would be behind real time after this block. Delays
     only ever add to d, so the minimum of d over a one-second window is the honest clock error; it is steered to zero
-    a few samples per block (device clock drift, ~100 ppm, is corrected long before it adds up to a frame). The first
-    block (and the first one after a fill) is aligned exactly. A device gap (d above `gap` s, or nothing at all for
-    `gap` s, seen by tick) becomes silence."""
+    a few samples per block (device clock drift, ~100 ppm, is corrected long before it adds up to a frame). At the
+    start, and after a fill, the first `hold` s of blocks are kept back and placed exactly by the one that came with the
+    least delay: a busy computer may hand the very first one over late, and lined up on that one all the others seem
+    early and were squeezed, half a semitone sharp, until it was made up. A device gap (d above `gap` s, or nothing at
+    all for `gap` s, seen by tick) becomes silence."""
 
-    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, step=16):
+    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, step=16, hold=0.2):
         self.t0, self.sink, self.sr = t0, sink, sr
         self.gap, self.soft, self.step = gap * sr, soft * sr, step
         self.pos, self.align = 0, True
         self.m_cur, self.m_win, self.win_t = math.inf, None, None
         self.silence = 0
+        self.hold, self.held, self.held_n, self.held_t, self.first = hold, [], 0, 0.0, math.inf
+
+    def _place(self, t):
+        """Write what was held back: its first sample goes where the least delayed block says."""
+        if not self.held:
+            return
+        a, k = np.concatenate(self.held), int(round(self.first)) - self.pos
+        self.held, self.held_n, self.first = [], 0, math.inf
+        if k > 0:
+            self._silence(k)
+        a = a[max(0, -k):]                                 # from before the start, or already covered
+        if len(a):
+            self.sink.write(a)
+            self.pos += len(a)
+            self.align = False
+            self.m_cur, self.m_win, self.win_t = math.inf, None, t
 
     def _silence(self, n):
         n = int(n)
@@ -602,45 +620,49 @@ class AudioSync:
         n = len(a)
         if n == 0:
             return
+        if self.held and t - self.held_t >= self.hold:
+            self._place(t)
         d = (t - self.t0) * self.sr - (self.pos + n)
         if self.align or d > self.gap:
-            if d >= 0:
-                self._silence(round(d))
-            else:
-                k = int(round(-d))
-                if k >= n:
-                    return                                 # all of it is from before the start / already covered
-                a = a[k:]
-            self.align = False
-            self.m_cur, self.m_win, self.win_t = math.inf, None, t
-        else:
-            self.m_cur = min(self.m_cur, d)
-            if self.win_t is None:
-                self.win_t = t
-            if t - self.win_t >= 1.0:
-                self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
-            if self.m_win is not None and abs(self.m_win) > self.soft:
-                k = int(min(self.step, abs(self.m_win), max(1, len(a) // 8)))
-                if self.m_win > 0:                         # behind: stretch this block by k samples
-                    a = resample(a, len(a) + k)
-                    self.m_win -= k
-                    self.m_cur -= k
-                else:                                      # ahead (device clock fast): squeeze it by k
-                    a = resample(a, len(a) - k)
-                    self.m_win += k
-                    self.m_cur += k
+            self.align = True
+            if not self.held:
+                self.held_t = t
+            self.held.append(a)
+            self.held_n += n
+            self.first = min(self.first, (t - self.t0) * self.sr - self.held_n)
+            return
+        self.m_cur = min(self.m_cur, d)
+        if self.win_t is None:
+            self.win_t = t
+        if t - self.win_t >= 1.0:
+            self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
+        if self.m_win is not None and abs(self.m_win) > self.soft:
+            k = int(min(self.step, abs(self.m_win), max(1, len(a) // 8)))
+            if self.m_win > 0:                         # behind: stretch this block by k samples
+                a = resample(a, len(a) + k)
+                self.m_win -= k
+                self.m_cur -= k
+            else:                                      # ahead (device clock fast): squeeze it by k
+                a = resample(a, len(a) - k)
+                self.m_win += k
+                self.m_cur += k
         if len(a):
             self.sink.write(a)
             self.pos += len(a)
 
     def tick(self, now):
         """No audio at all for a while (device unplugged, nothing captured): keep the timeline moving with silence."""
+        if self.held:
+            if now - self.held_t < self.hold:
+                return
+            self._place(now)
         behind = (now - self.t0) * self.sr - self.pos
         if behind > self.gap * 1.2:
             self._silence(behind - 0.1 * self.sr)
             self.align = True
 
     def finish(self, n_total):
+        self._place(0.0)
         if self.pos < n_total:
             self._silence(n_total - self.pos)
         elif self.pos > n_total:
