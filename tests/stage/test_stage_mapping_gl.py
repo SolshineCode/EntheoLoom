@@ -791,3 +791,33 @@ def test_a_second_window_shows_the_crosshair_only_on_its_own_output(ctx, cache):
     finally:
         for o in (owner, view, f):
             o.release()
+
+
+# ------------------------------------------------------------------ BLACKOUT
+
+@pytest.mark.parametrize("what", ["solid", "glow", "blend"])
+def test_blackout_reaches_what_mapping_lights_by_itself(ctx, cache, what):
+    """A plain colour, a lit edge and the black lifted by an edge blend are not part of the show's picture, which is all that master = 0
+    darkens. While the engine's BLACKOUT is on (store.dark) none of them may be lit; afterwards everything is as before."""
+    comp, st, fb = Compositor(ctx, cache, size=(PW, PH)), mstore(), window(ctx)
+    mo = MappingOutput(ctx, st)
+    if what == "blend":
+        st.command(cmd("blend", edge="left", width=0.2, lift=0.2))
+    else:
+        st.command(cmd("add"))
+        st.command(cmd("set", id=1, content=what, color=[1, 1, 1], glow=1.0))
+    dark = dict(plan_pat(), master=0.0)
+    try:
+        mo.render(comp, dark, fb, OW, OH, 1 / 60)
+        lit = rd(fb)
+        assert lit.max() > 0.15, "the fault: light although the show is dark"
+        st.dark = True
+        for _ in range(3):
+            assert mo.render(comp, dark, fb, OW, OH, 1 / 60) == "mapped"
+            assert rd(fb).max() == 0.0
+        st.dark = False
+        mo.render(comp, dark, fb, OW, OH, 1 / 60)
+        assert abs(rd(fb) - lit).max() < 0.05
+    finally:
+        for o in (comp, mo, fb):
+            o.release()
