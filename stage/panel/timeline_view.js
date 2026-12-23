@@ -1408,25 +1408,38 @@ async function ensureSlot(layerUid, clipId, g) {
   const found = findClipSlot(li, clipId);
   if (found) return found.uid;
   const deck = S.comp.deck;
-  let col = firstEmpty(S.comp.decks[deck], li);
-  if (col < 0) {
-    const want = S.comp.decks[deck].columns + 1;
-    cmd({ cmd: 'column_add', deck, g });
-    await waitStructure(() => S.comp.decks[deck].columns >= want);
+  for (let i = 0; i < 5; i++) {
     li = layerIndexOf(layerUid);
-    col = firstEmpty(S.comp.decks[deck], li);
-    if (col < 0) throw new Error('no free cell');
+    if (li < 0) throw new Error('that layer is gone');
+    let col = firstEmpty(S.comp.decks[deck], li);
+    if (col < 0) {
+      const want = S.comp.decks[deck].columns + 1;
+      cmd({ cmd: 'column_add', deck, g });
+      await waitStructure(() => S.comp.decks[deck].columns >= want);
+      li = layerIndexOf(layerUid);
+      col = firstEmpty(S.comp.decks[deck], li);
+      if (col < 0) continue;
+    }
+    cmd({ cmd: 'slot_from_library', deck, layer: li, column: col, clip_id: clipId, only_empty: true, g });
+    const at = () => { const l2 = layerIndexOf(layerUid); return l2 >= 0 ? S.comp.decks[deck].slots[slotKey(l2, col)] : null; };
+    await waitStructure(() => !!at());
+    const s = at();
+    if (s.clip.id === clipId) return s.uid;                 // else another panel filled that cell first: take the next one
   }
-  cmd({ cmd: 'slot_from_library', deck, layer: li, column: col, clip_id: clipId, g });
-  await waitStructure(() => { const l2 = layerIndexOf(layerUid); const s = l2 >= 0 && S.comp.decks[deck].slots[slotKey(l2, col)]; return !!s && s.clip.id === clipId; });
-  return S.comp.decks[deck].slots[slotKey(layerIndexOf(layerUid), col)].uid;
+  throw new Error('no free cell');
 }
 
-async function placeClip(clipId, layerUid, beat) {
-  const li0 = layerIndexOf(layerUid);
-  if (li0 < 0) return;
+// One after the other: a second clip dropped quickly must see the cell the first one took.
+let placing = Promise.resolve();
+function placeClip(clipId, layerUid, beat) {
+  const li = layerIndexOf(layerUid);
+  if (li < 0) return;
+  const remove = placingGhost(li, beat);
+  placing = placing.then(() => placeOne(clipId, layerUid, beat, remove));
+}
+
+async function placeOne(clipId, layerUid, beat, remove) {
   const g = newGesture();
-  const remove = placingGhost(li0, beat);
   try {
     const uid = await ensureSlot(layerUid, clipId, g);
     const hit = slotIndex().get(uid) || (T.slotRev = -2, slotIndex().get(uid));

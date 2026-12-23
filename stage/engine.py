@@ -371,7 +371,7 @@ class Engine(TimelineMixin, LooksMixin):
                     self.clip_paths[clip_id] = str(rec.video)
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=rec.slot_clip(), _as="slot_from_library")
-            for k in ("g", "target", "adjust"):                  # the gesture id and the LIVE / NEXT choice carry over
+            for k in ("g", "target", "adjust", "only_empty"):                  # the gesture id and the LIVE / NEXT choice carry over
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -401,7 +401,7 @@ class Engine(TimelineMixin, LooksMixin):
             from .sources import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=clip_dict(sid), _as="slot_from_source")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -416,7 +416,7 @@ class Engine(TimelineMixin, LooksMixin):
             from .effects import gen_clip
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=gen_clip(c.get("generator")), _as="slot_from_generator")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
@@ -443,7 +443,7 @@ class Engine(TimelineMixin, LooksMixin):
                 return c
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
                        clip=clip_dict(mid), _as="slot_from_model")
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             return cmd
