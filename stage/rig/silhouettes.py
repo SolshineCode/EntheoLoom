@@ -310,7 +310,19 @@ def voted(free):
     long_ = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
     keep = (top > 0.32) & (long_ > 30) & (stats[:, cv2.CC_STAT_AREA] < 9 * long_)
     keep[0] = False
-    return solid | keep[lab], s
+    solid = solid | keep[lab]
+    # and the other way round: a hole in a leaf too small to be seen fully lit is a spot of light inside the dark
+    light = 1.0 - np.max(dark, axis=0) if len(dark) > 1 else 1.0 - s
+    light = np.maximum(light, 1.0 - cv2.GaussianBlur(s, (0, 0), 0.8))
+    spot = light - cv2.morphologyEx(cv2.copyMakeBorder(light, 8, 8, 8, 8, cv2.BORDER_REPLICATE), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))[8:-8, 8:-8]
+    n, lab, stats, _ = cv2.connectedComponentsWithStats((spot > 0.2).astype(np.uint8), connectivity=8)
+    top = np.zeros(n)
+    np.maximum.at(top, lab.ravel(), spot.ravel())
+    inside = cv2.erode(solid.astype(np.uint8), np.ones((3, 3), np.uint8), borderValue=1) > 0
+    within = np.bincount(lab.ravel(), (inside & (lab > 0)).ravel(), n) / np.maximum(stats[:, cv2.CC_STAT_AREA], 1)
+    hole = (top > 0.35) & (within > 0.3) & (stats[:, cv2.CC_STAT_AREA] >= 12) & (stats[:, cv2.CC_STAT_AREA] < 500)
+    hole[0] = False
+    return solid & ~hole[lab], s
 
 
 def _line_between(Ha, Hb):
@@ -491,7 +503,7 @@ def flats_in(view, lens, blocked, cell):
     return [t for t in P.joined(P.planes(g, tol=0.9, most=8, least=0.02), g) if t["share"] > 0.004]
 
 
-def objects(blocked, small=(), cell=8, picture=None, least=LEAST, most=24):
+def objects(blocked, small=(), cell=8, picture=None, least=LEAST, most=24, unseen=None):
     """The things in front, one mask each. `small`: flat parts that are no wall (a box, a picture): each grows from its cells to the nearest
     edge in the picture (see picture_of)."""
     import cv2
@@ -532,14 +544,17 @@ def objects(blocked, small=(), cell=8, picture=None, least=LEAST, most=24):
                 out.append(dict(mask=m, flat=True))
                 rest &= ~m
     # a body (furniture) is thick: it is taken from the leaves and stems that touch it
-    thick = cv2.morphologyEx(cv2.copyMakeBorder(rest.astype(np.uint8), 80, 80, 80, 80, cv2.BORDER_REPLICATE), cv2.MORPH_OPEN,
+    # (what nobody saw inside it, and the flat things on it, do not make it thin)
+    full = rest | np.any([o["mask"] for o in out] or [np.zeros_like(rest)], axis=0) | (unseen if unseen is not None else False)
+    thick = cv2.morphologyEx(cv2.copyMakeBorder(full.astype(np.uint8), 80, 80, 80, 80, cv2.BORDER_REPLICATE), cv2.MORPH_OPEN,
                              cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101)))[80:-80, 80:-80]
     n, lab, stats, _ = cv2.connectedComponentsWithStats(thick, connectivity=8)
     for c in range(1, n):
         if stats[c, cv2.CC_STAT_AREA] > 0.01 * rest.size:
             m = cv2.dilate((lab == c).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61))).astype(bool) & rest
-            out.append(dict(mask=m, flat=False))
-            rest &= ~m
+            if m.sum() > 4 * least:
+                out.append(dict(mask=m, flat=False))
+                rest &= ~m
     n, lab, stats, _ = cv2.connectedComponentsWithStats(rest.astype(np.uint8), connectivity=8)
     for c in sorted(range(1, n), key=lambda c: -stats[c, cv2.CC_STAT_AREA]):
         x, y, bw, bh, a = stats[c]
@@ -602,7 +617,7 @@ def rings(mask, fine=1.0, soft=1.5, least=60, free=None):
     found, tree = cv2.findContours(up.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     out = []
     for c, t in zip(found, tree[0] if tree is not None else ()):
-        if cv2.contourArea(c) < least:
+        if cv2.contourArea(c) < (least if t[3] < 0 else min(least, 20)):              # a small hole counts: light through it falls on the wall
             continue
         q = c[:, 0].astype(float) - (pad - 0.5)
         if free is not None:
@@ -738,6 +753,6 @@ def scene(views, lenses=None, front=0):
     blocked, unseen = proven(blocked, proof)
     unseen[:6], unseen[-6:], unseen[:, :6], unseen[:, -6:] = False, False, False, False
     areas, lines = grounds(which, walls, g, _brightest(seen, len(walls)), blocked)
-    things = objects(blocked, flats_in(views[0], lenses and lenses[0], blocked, g["cell"]), g["cell"], picture_of(views[0], size))
+    things = objects(blocked, flats_in(views[0], lenses and lenses[0], blocked, g["cell"]), g["cell"], picture_of(views[0], size), unseen=unseen)
     what = roles(walls, areas, lines, seen)
     return surfaces(walls, areas, things, size, front, _calm(np.where(unseen, 1.0, np.minimum(free[0], 1.0))), what), dict(roles=what, walls=walls, areas=areas, things=things, free=1.0 - strength, which=which, moves=moves, seams=lines, unseen=unseen)
