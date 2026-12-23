@@ -1617,27 +1617,42 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
     import signal
     import numpy as np
     from PIL import Image
-    try:
-        gl_ctx = moderngl.create_standalone_context(require=330)
-    except Exception as ex:                                              # noqa: BLE001
-        pytest.skip(f"no OpenGL context for the sender: {ex}")
     name = f"StageE2E-{os.getpid()}"
     colour = (200, 60, 30)
-    snd = SpoutGL.SpoutSender()
-    snd.setSenderName(name)
-    tex = gl_ctx.texture((64, 36), 4)
     pic = np.zeros((36, 64, 4), np.uint8)
     pic[..., :3], pic[..., 3] = colour, 255
 
-    def send():
-        tex.write(np.ascontiguousarray(pic[::-1]).tobytes())
-        ok = snd.sendTexture(tex.glo, 0x0DE1, 64, 36, True, 0)
-        gl_ctx.finish()
-        return ok
-    stop_send, proc = threading.Event(), None
+    stop_send, proc, first, began = threading.Event(), None, [], threading.Event()
+
+    def pump():                                                          # a sender keeps sending, as a real one does: its OpenGL is
+        try:                                                             # this thread's own (another thread's draws nothing)
+            gl_ctx = moderngl.create_standalone_context(require=330)
+        except Exception as ex:                                          # noqa: BLE001
+            first.append(f"no OpenGL context for the sender: {ex}")
+            began.set()
+            return
+        snd = SpoutGL.SpoutSender()
+        snd.setSenderName(name)
+        tex = gl_ctx.texture((64, 36), 4)
+        try:
+            while not stop_send.is_set():
+                tex.write(np.ascontiguousarray(pic[::-1]).tobytes())
+                ok = snd.sendTexture(tex.glo, 0x0DE1, 64, 36, True, 0)
+                gl_ctx.finish()
+                if not began.is_set():
+                    first.append("" if ok else "SpoutGL could not send from a standalone context here")
+                    began.set()
+                stop_send.wait(1 / 30)
+        finally:
+            began.set()
+            snd.releaseSender()
+            gl_ctx.release()
+    pumper = threading.Thread(target=pump, daemon=True)
     try:
-        if not send():
-            pytest.skip("SpoutGL could not send from a standalone context here")
+        pumper.start()
+        assert began.wait(30) and first, "the sender did not start"
+        if first[0]:
+            pytest.skip(first[0])
         lib = tmp_path / "library"
         (lib / "clips").mkdir(parents=True)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
@@ -1647,15 +1662,6 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         lines = []
         reader = threading.Thread(target=lambda: [lines.append(l.rstrip("\n")) for l in proc.stdout], daemon=True)
         reader.start()
-
-        def pump():                                                      # a sender keeps sending, as a real one does
-            while not stop_send.is_set():
-                try:
-                    send()
-                except Exception:                                        # noqa: BLE001
-                    return
-                stop_send.wait(1 / 30)
-        pumper = threading.Thread(target=pump, daemon=True)
 
         def wait_for(fn, what, timeout=60.0):
             end = time.time() + timeout
@@ -1690,7 +1696,6 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
             st, data = call("GET", path)
             assert st == 200, (path, st, data[:200])
             return json.loads(data)
-        pumper.start()
         sid = f"live:spout:{name}"
         listed = None
         end = time.time() + 15
@@ -1729,11 +1734,8 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait(timeout=10)
-        try:
-            snd.releaseSender()
-        except Exception:                                                # noqa: BLE001
-            pass
-        gl_ctx.release()
+        if pumper.is_alive():
+            pumper.join(timeout=5)
 
 
 def test_a_setting_reaches_the_renderer_once_per_change():
