@@ -288,6 +288,7 @@ def test_a_name_with_a_space_does_not_get_through(monkeypatch):
     for words in ("cannot open 'C:\\Users\\John Smith\\Downloads\\x.mov' now", "no C:\\Users\\John Smith\\a b\\x.mov", "John Smith's file"):
         assert "smith" not in T.clean(words).lower() and "x.mov" not in T.clean(words)
     monkeypatch.setattr(getpass, "getuser", lambda: "jsmith")
+    assert T.clean("panel at http://127.0.0.1:80/?k=secret now") == "panel at (an address) now"
     assert "smith" not in T.clean("cannot open 'C:\\Users\\John Smith\\x.mov'").lower()
 
 
@@ -299,14 +300,22 @@ def test_a_worker_that_hangs_is_ended(tmp_path, monkeypatch):
     assert T._worker("x.hang", dict(out=str(tmp_path / "rows")), tmp_path, stall=1.0) == "stuck"
 
 
+def test_a_worker_that_is_done_ends_cleanly_while_its_window_is_open(tmp_path, monkeypatch):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "__init__.py").write_text("")
+    (tmp_path / "x" / "done.py").write_text("import json, sys, time\nfrom stage.lean import orphan\n"
+                                            "orphan.watch(lambda: None, json.load(open(sys.argv[1]))['tmp'])\ntime.sleep(0.5)\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path) + os.pathsep + str(ROOT))
+    assert T._worker("x.done", dict(out=str(tmp_path / "rows")), tmp_path) == 0
+
+
 def test_a_worker_whose_window_was_closed_ends_and_clears_up(tmp_path):
-    import io
     from stage.lean import orphan
     folder = tmp_path / "tmp"
     folder.mkdir()
     (folder / "loop.mov").write_bytes(b"x")
     told = []
-    orphan.watch(lambda: told.append("stop"), folder, stream=io.BytesIO(b""), grace=0.05, leave=told.append).join(5)
+    orphan.watch(lambda: told.append("stop"), folder, read=lambda: b"", grace=0.05, leave=told.append).join(5)
     assert told == ["stop", 1] and not folder.exists()
 
 

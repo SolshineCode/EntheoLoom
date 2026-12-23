@@ -7,13 +7,18 @@ import threading
 import time
 
 
-def watch(on_gone, folder, stream=None, grace=8.0, leave=os._exit):
+def watch(on_gone, folder, read=None, grace=8.0, leave=os._exit):
     """Calls `on_gone` when the parent has gone, waits `grace` seconds for an orderly end, then clears up and leaves whatever hangs."""
-    stream = stream or sys.stdin.buffer
+    if read is None:
+        fd = sys.stdin.fileno()
+
+        def read():                                              # not sys.stdin: Python ends with a crash while a thread waits inside it
+            return os.read(fd, 1)
 
     def wait():
         try:
-            stream.read()
+            while read():
+                pass
         except (OSError, ValueError):
             pass
         try:

@@ -95,7 +95,7 @@ def clean(words):
     """Words from an error without folders, and without the user's and the computer's name."""
     import getpass
     import socket
-    words, names = str(words), []
+    words, names = re.sub(r"\w+://\S+", "(an address)", str(words)), []
     for fn in (getpass.getuser, socket.gethostname, lambda: Path.home().name):
         try:
             names.append(fn())
