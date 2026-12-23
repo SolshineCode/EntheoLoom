@@ -1,0 +1,48 @@
+"""Hand play through the engine: the command `hands_play`, what is saved, and what agents read."""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stage.mapping import things as T  # noqa: E402
+from test_stage_engine import env, errors, run, send  # noqa: E402,F401
+from test_stage_things import room  # noqa: E402
+
+
+def furnished(env):  # noqa: F811
+    m = env.mapping
+    m.command(dict(cmd="surf", op="replace", surfaces=json.loads(json.dumps(room().output().set.surfaces))))
+    m.room.things = T.Finder(threaded=False)
+    m.room.things.want(m.output().set)
+    return m
+
+
+def test_switched_on_asked_and_chosen_by_one_command(env):  # noqa: F811
+    m = furnished(env)
+    send(env, dict(cmd="hands_play", on=True, do="knock", at="back wall"))
+    base = env.comp.bank.base
+    assert base("room_play") == 1.0 and base("room_on") == 1.0 and base("room_kind") == 6.0 and errors(env) == []
+    for _ in range(900):
+        run(env)
+        if m.room.play.log:
+            break
+    assert m.room.play.log[0][1] == "knock" and m.room.play.log[0][2] == 1
+    assert "hands play with the room" in m.packet()["facing"] and "Back wall" in m.packet()["facing"]
+    send(env, dict(cmd="hands_play", things=["pot", "small leaf"]))
+    assert m.room.play.only == (3, 5) and m.file_dict()["play_with"] == [3, 5] and m.api_dict()["play_with"] == [3, 5]
+    send(env, dict(cmd="hands_play", things=[]))
+    assert m.room.play.only == () and "play_with" not in m.file_dict()
+    send(env, dict(cmd="set", path="comp/room_kind", value=2.0))
+    send(env, dict(cmd="hands_play", on=False))
+    assert base("room_play") == 0.0 and base("room_kind") == 2.0
+
+
+def test_what_is_wrong_is_said_and_changes_nothing(env):  # noqa: F811
+    furnished(env)
+    for bad in (dict(), dict(on=1), dict(do="knock"), dict(on=True, do="dance"), dict(on=True, do="knock", at="dragon"), dict(things=["dragon"]), dict(things="pot")):
+        n = len(errors(env))
+        send(env, dict(cmd="hands_play", **bad))
+        assert len(errors(env)) == n + 1, bad
+        assert env.comp.bank.base("room_play") == 0.0, bad

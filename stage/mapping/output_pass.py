@@ -413,6 +413,8 @@ class OutputView:
             return None
         tex, f = self._near_tex
         kinds = dict(f.kinds)
+        if self.store.room.play.on:
+            self.store.room.things.want(sset)
         looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"], v["room_things"]) for s in sset.enabled()}
         if self._ways_tex is None:                         # not ready, no things, or no OpenCV: they keep the film
             looks = {k: 0 if 3 < x < _room.BLOCKS else x for k, x in looks.items()}
@@ -477,7 +479,14 @@ class OutputView:
             self._blocks = self._new_blocks()
         g = r.geometry(tuple(self.output().size))
         s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays, rise=r.rise)
-        return self._blocks.draw(g, size, s, self.program_tex)
+        if r.touches.count:
+            s["touches"] = r.touches.solid(g)
+        tex = self._blocks.draw(g, size, s, self.program_tex)
+        if r.play.much > 0:                                 # the hands that play with the blocks stand before them
+            over = self._neon_picture(self.output().set, size, alone=True)
+            if over is not None:
+                self._blocks.put_over(over)
+        return tex
 
     def _new_blocks(self):
         from . import blocks as B
@@ -511,14 +520,19 @@ class OutputView:
         s = B.settings(w["values"], g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=w["model"], rays=self.block_rays, run=r.run, rise=w["rise"])
         return self._over.draw(g, size, s, self.program_tex, run=r.run)
 
-    def _neon_picture(self, sset, size):
+    def _neon_picture(self, sset, size, alone=False):
         r = self.store.room
         if size is None or r.lean:
             return None
         from . import neon as N
         if self._neon is None:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
-        return self._neon.draw(sset, size, N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands), self._neon.measured_form(r.room_file, sset))
+        s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands)
+        if r.touches.count or r.touches.ball or r.play.much > 0:          # a hand, or something else, is at the real things
+            s.update(touches=r.touches.uniforms(tuple(sset.output)))
+        if alone:
+            s.update(alone=True, model="")
+        return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
 
     def _on_the_form(self, sset, size, wanted):
         """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""

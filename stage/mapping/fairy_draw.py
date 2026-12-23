@@ -142,7 +142,7 @@ void main(){
   } else if (k < 2 * CAPS + 2 * PETALS + WINGS * (1 + GHOSTS)) {             // wings: a place, and for some moments of their beat the two directions they are spread by
     int i = k - 2 * CAPS - 2 * PETALS, w = i / (1 + GHOSTS), j = i % (1 + GHOSTS); float s = w % 2 == 0 ? -1.0 : 1.0, low = w > 1 ? 1.0 : 0.0;
     if (j == 0) { o = vec4(chest + B * vec3(0.014 * s, 0.012 - 0.030 * low, -0.050), low); return; }
-    float lift = mix(0.62, -0.62, low) - fold * mix(1.25, 0.25, low), a = 0.54 + (0.50 + 0.08 * low) * now.y * sin(t * BEAT_ + own * 1.9 - 0.5 * low + (float(j) - 0.5 * float(GHOSTS + 1)) * SPREAD_);
+    float lift = mix(0.62, -0.62, low) - fold * mix(1.25, 0.25, low), a = 0.54 + (0.36 + 0.06 * low) * now.y * sin(t * BEAT_ + own * 1.9 - 0.5 * low + (float(j) - 0.5 * float(GHOSTS + 1)) * SPREAD_);
     a = mix(a, 1.36, fold); vec3 side = vec3(cos(a) * s, 0, -sin(a)), e1 = B * (side * cos(lift) + vec3(0, sin(lift), 0)), e2 = B * (vec3(0, cos(lift), 0) - side * sin(lift));
     o = vec4(e1.xy, e2.xy) * mix(0.50, 0.36, low);
   } else {
@@ -151,7 +151,7 @@ void main(){
   }
 }
 """
-for _k, _v in dict(ROW_=ROW, CAPS=CAPS, PETALS=PETALS, WINGS=WINGS, GHOSTS=GHOSTS, SKIRT=SKIRT, LAST=TEXELS - 1, BEAT_=2 * math.pi * 7.3, SPREAD_=1.2566, **{k.upper(): v for k, v in AT.items()}).items():
+for _k, _v in dict(ROW_=ROW, CAPS=CAPS, PETALS=PETALS, WINGS=WINGS, GHOSTS=GHOSTS, SKIRT=SKIRT, LAST=TEXELS - 1, BEAT_=2 * math.pi * 6.2, SPREAD_=1.2566, **{k.upper(): v for k, v in AT.items()}).items():
     BONES = re.sub(r"\b%s\b" % _k, str(_v), BONES)
 
 
@@ -190,7 +190,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
       float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = smoothstep(-unit, unit, in_) * thin / float(GHOSTS);
       float rim = exp(-max(in_, 0.0) / (0.030 + unit)) , u = clamp(q.x, 0.0, 1.0);
       vec3 tint = mix(C[4], mix(vec3(1.0, 0.94, 0.80), C[4].gbr, 0.55), smoothstep(0.25, 1.0, u + 0.25 * q.y));
-      vec3 soft = tint * (0.30 + 0.42 * rim + 0.34 * vein), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
+      vec3 soft = tint * (0.30 + (0.42 * rim + 0.34 * vein) * smoothstep(0.10, 0.45, u)), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
       wc += mix(soft, line, style) * on; wa += mix(0.34 + 0.40 * rim, 0.30, style) * on;
     }
   }

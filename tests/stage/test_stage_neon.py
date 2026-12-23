@@ -327,7 +327,8 @@ def test_beside_a_corner_a_hand_keeps_clear_of_the_next_wall():
     side = (np.array([1.0, 0, 0]), np.array([-0.16, 0, 1.0]), np.array([0, 0, 1.0]), np.array([0, -1.0, 0]))      # a wall that comes forward just left of the middle
     g = g._replace(walls=(*g.walls, side))
     s, _ = moving(6, room_hand_life=0.0, room_sweep=0.0)
-    for eye in ((0.0, 0.0, 0.0), (0.3, 0.0, 0.0)):
+    slant = (np.array([0.94, 0, -0.34]), np.array([-0.05, 0, 1.0]), np.array([0.34, 0, 0.94]), np.array([0, -1.0, 0]))      # one that runs away from the viewer: the left hand comes out of it
+    for g, eye in ((g, (0.0, 0.0, 0.0)), (g, (0.3, 0.0, 0.0)), (g._replace(walls=(g.walls[0], slant)), (0.0, 0.0, 0.0))):
         for b, m in s.hands.bodies(F.Space(g, eye)):
             v = Hd.skin()[0]
             v = v[v[:, 1] > 0][::7]

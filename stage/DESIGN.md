@@ -1063,6 +1063,27 @@ across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the 
 Another look joins with a value in `room.LOOKS` and a branch in
 `room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 
+### Hands that play with the room (`stage/mapping/handplay.py`, `touches.py`, `things.py`)
+
+`comp/room_play` lets the drawn hands turn to the real things and touch them on the beat; the light there answers. With neon and with the block wall; it brings a pair of hands along.
+Three parts that know little of each other:
+
+- `things.py`: what lies in the picture, from the mapping alone: place, outline, nearest edge, the way along a leaf, upper edge, draw order, leaves of a plant, lookup by words. One
+  `Finder` for all, `mapping.room.things`; it works beside the show. Kind (leaf, pot, table) and how dark a thing is are guesses from its name and form.
+- `touches.py`: `Touch` (where, how, how hard, by whom) and `Answers` (`mapping.room.touches`): ripple, tremble, glow, sparks, print, pull, trail. It does not care who touched. Its GLSL
+  displaces where neon looks its pattern up, so real lines bend and tremble, and moves the blocks. Nothing touched: one comparison a pixel.
+- `handplay.py`: `ACTS`, each a function of the seconds since its first contact (knock, stroke, drum, press, pinch, draw, hold, throw), and `Player`, which chooses who, what, where and
+  when. A reach begins early enough for the contact to fall on the beat; the hands take turns; phrases of 3 to 5 acts end in a rest.
+
+**The fingertip is where the light answers.** `Player.placed` lays the hand down by its fingertip, from the bones as they are bent in that frame, on the projector's own ray through the
+target. `_whole` chooses the direction (16 of them), and a smaller hand if need be, so that the hand is whole in the picture. Hands always pass in front of what is drawn in neon; with the
+block wall the things keep the film, so they lie before the hands.
+
+**A person's own hands** (`Hands.live`) touch too: index and middle fingertip that come onto a thing, and a quick tap towards the wall. Hand play leaves a hand alone that `live` moves.
+
+**Command** `hands_play`: `{on?: bool, things?: [names or ids; [] all], do?: action, at?: thing, when?: now|beat|bar|phrase, hand?: left|right}`. `do` asks for one act, soon. The chosen
+things are kept in the mapping's file (`play_with`). `stage_hands_play` is the same for agents; the Full show, while it runs and the hands play, has them knock when it launches a scene.
+
 ### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
 
 `roomfit.solve` takes scans from several webcam places. Every projector pixel is a ray, and all webcams that see its light must agree how far along it lands: a

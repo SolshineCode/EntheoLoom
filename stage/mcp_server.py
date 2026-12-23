@@ -893,6 +893,18 @@ class Hub:
             ("nobody is moving " + str(f.get("target")) if f.get("target") else "no 3D model is playing")
         return f"fly by hand: on ({f.get('mode')}); {who}"
 
+    def tool_hands(self, stage=None, on=None, things=None, do=None, at=None, when="bar", hand=None):
+        self.caller(tool="stage_hands_play")
+        s = self.stage(stage)
+        c = dict(cmd="hands_play", **{k: v for k, v in (("on", on), ("things", things), ("do", do), ("at", at), ("hand", hand)) if v is not None})
+        if len(c) == 1:
+            line = (self.live(s).get("mapping") or {}).get("facing") or ""
+            return line if "hands play" in line else (line + "; " if line else "") + "the hands do not play with the room"
+        if do is not None:
+            c["when"] = when
+        text, failed = self.run(s, [c])
+        return self._finish(text, failed)
+
     def tool_fly(self, stage=None, action="state", mode=None, x=0.0, y=0.0, z=0.0, look_x=0.0, look_y=0.0, seconds=2.0,
                  fast=False, slow=False, idle_s=None):
         self.caller(tool="stage_fly")
@@ -1379,6 +1391,21 @@ def build_server(hub, name="entheoloom-stage"):
         allowed; the rest moves the output at once and changes what the operator's keys do, so it needs a live-allowed
         stage. `move` flies for `seconds` and then comes to rest; the Full show's camera waits `idle_s` after the last move."""
         return guard(hub.tool_fly, stage, action, mode, x, y, z, look_x, look_y, seconds, fast, slow, idle_s, ctx=ctx)
+
+    @server.tool()
+    def stage_hands_play(stage: StageName = None,
+                         on: Annotated[Optional[bool], Field(description="Switch it on or off. On also switches the room look on, to neon contours unless the block wall is shown.")] = None,
+                         things: Annotated[Optional[List[str]], Field(description="Only touch these, by the names in the state (\"big leaf\", \"table\", \"back wall\"); [] for all of them.")] = None,
+                         do: Annotated[Optional[Literal["knock", "stroke", "drum", "press", "pinch", "draw", "hold", "throw"]], Field(
+                             description="One action, soon. knock: rings run through the wall's lines, blocks sink in; stroke: a leaf trembles; drum: fingers on an upper edge such as a table; press: a palm "
+                                         "leaves its shape in the wall; pinch: pulls a line out and lets go; draw: a line of light; hold: a pot fills with light; throw: a ball of light bounces off the thing.")] = None,
+                         at: Annotated[Optional[str], Field(description="do: the thing, by name or in words; none: it chooses.")] = None,
+                         when: Annotated[Literal["now", "beat", "bar", "phrase"], Field(description="do: the first such moment the hand can reach (it needs about 1.4 s).")] = "bar",
+                         hand: Annotated[Optional[Literal["left", "right"]], Field(description="do: which hand of the picture.")] = None, ctx: Ctx = None):
+        """Two drawn hands come out of the wall and play with the real room: they touch its walls, leaves, pots and tables on the beat, and the light on what they touch answers.
+        Once on they choose by themselves, with rests; `do` asks for one action, e.g. knock on the back wall on the next bar. With no argument but the stage it says what they do and
+        which things there are. How lively and how often each action comes: stage_set comp/room_play_life and comp/room_play_<action>, 0..1. Changes the output at once, so it needs a live-allowed stage."""
+        return guard(hub.tool_hands, stage, on, things, do, at, when, hand, ctx=ctx)
 
     @server.tool()
     def stage_theme(action: Annotated[Literal[THEME_ACTIONS], Field(description="state, plan, set, start, stop, skip, back, hold, release, reorder or record.")],

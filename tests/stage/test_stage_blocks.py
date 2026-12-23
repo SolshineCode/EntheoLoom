@@ -45,6 +45,7 @@ def test_a_room_file_without_walls_or_broken_is_as_no_room(tmp_path):
     st.room_file.write_text("{}")
     import os
     os.utime(st.room_file, (1, 1))
+    st._look_again = 0.0                                                  # it looks once a second
     assert not st.geometry((640, 360)).measured
 
 
