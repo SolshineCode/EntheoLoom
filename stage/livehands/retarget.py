@@ -25,7 +25,7 @@ _START = np.array([H.THUMB["root"]] + [d["root"] for d in H.DIGITS])
 THICK = np.array([H.THUMB["thick"][3]] + [d["thick"][3] for d in H.DIGITS])
 TOUCH = 0.85 * (THICK[0] + THICK[1:])                # cm between the middles of two tips that touch, thumb to each finger
 NEAR, APART = 1.9, 3.4         # cm: a gap this small in life is a touch; one this large is none
-LOW, HIGH = np.r_[np.full(15, -0.05), 0.0, 0.0], np.r_[np.full(15, 1.0), 1.3, 1.0]      # 15 joints, spread, the thumb's opposition
+LOW, HIGH = np.r_[np.full(15, -0.05), 0.0, 0.0], np.r_[np.full(3, 1.0), np.full(12, 1.2), 1.3, 1.0]      # 15 joints, spread, the thumb's opposition
 WEIGHT = np.array([1.0, 1.0, 0.8])                   # of the three bones of a digit: the last is the least well seen
 STEP = 0.02
 
@@ -145,7 +145,7 @@ def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
     if closed is not None:                                            # a finger that is surely closed is drawn closed, also where its points were guessed badly
         for i in range(4):
             k = _soft((closed[i] - 0.60) / 0.30) * (1 - hold[i])
-            x[3 * i + 3:3 * i + 6] = np.maximum(x[3 * i + 3:3 * i + 6], k * 0.92 + (1 - k) * x[3 * i + 3:3 * i + 6])
+            x[3 * i + 3:3 * i + 6] = np.maximum(x[3 * i + 3:3 * i + 6], k * 1.0 + (1 - k) * x[3 * i + 3:3 * i + 6])
     got = joints(x)
     cos = np.clip((_unit(np.diff(got, axis=2))[0] * want).sum(-1), -1, 1)
     j = x[:15].reshape(5, 3)

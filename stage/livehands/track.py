@@ -167,7 +167,7 @@ class Tracker:
 
     def _marks(self, bgr, sq):
         """(points in pixels (21, 3), points in space (21, 3), right: 0..1, score) of the hand in a square, or None."""
-        cx, cy, side, turn = sq
+        cx, cy, side, turn = sq[:4]
         k, c, s = side / 224.0, math.cos(turn), math.sin(turn)
         m = np.array([[k * c, -k * s, cx - 112 * k * c + 112 * k * s], [k * s, k * c, cy - 112 * k * s - 112 * k * c]])
         crop = self.cv.warpAffine(bgr, m, (224, 224), flags=self.cv.INTER_LINEAR | self.cv.WARP_INVERSE_MAP, borderMode=self.cv.BORDER_CONSTANT)
