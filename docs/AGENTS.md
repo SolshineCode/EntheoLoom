@@ -621,6 +621,8 @@ A better number with an uglier picture is not an improvement: the photo decides,
   again, at low priority, and pauses while a show is playing.
 - **Check before playing.** Flashes a second, black or frozen frames, jumps in brightness, length and size. `play` is refused without this check of that very
   file. If it flashes more than three times a second, you are asked. The flash limiter stays as you set it; nothing here switches it on.
+- **It follows the music.** The film is rendered in layers: a base, and each group of lights by itself. Stage mixes the light live from kick, snare, bands and level. Phases (quiet, build-up, opening, open, closing) change on the bar,
+  with a **DROP NOW** pad. The panel says whether a film is locked to one track or follows any music. [The design, with costs and a live alternative](ROOM_FILMS_DESIGN.md).
 - **Record** films the wall without sound and puts the music under it afterwards.
 - Blender and Sculta are optional. Without them these actions say what is missing, and the rest works.
 
@@ -656,7 +658,7 @@ Each stage is a pull request of its own, tested in the simulated room first, and
 | 3 | **Map**: `room_map`, and scans that stop when somebody moves | an agent maps the simulated room from two places by its own advice, and `undo` leaves nothing behind |
 | 4 | **Look and rounds**: `room_look`, `room_round` | from a map with a fault put in on purpose, an agent finds it, mends it and logs it; one that makes things worse is put back |
 | 5 | **The assistant, co-pilot and Full show** use the same tools | "make the leaves glow" works in plain words, also with the local model; the Full show chooses looks that suit the music, never the webcam |
-| 6 | **Films**: beats, plan, test, render, check, play, record; warning when the room has changed | a short film for the simulated room, made from a sentence, passes its own check and lands within a pixel |
+| 6 | **Films** in layers and phases that follow the music ([steps](ROOM_FILMS_DESIGN.md#7-build-order-within-stage-6)): beats, plan, test, render, check, play, record; warning when the room has changed | a short film for the simulated room, made from a sentence, passes its own check and lands within a pixel |
 | 7 | **Make me a show for this room**, the room as a 3D view in the panel, and 3D models standing in it | somebody who has never used EntheoLoom gets from a dark wall to a show by answering questions |
 | 8 | **Panel on the network** by request | opens after a yes, closes with the session, tested from a second device |
 

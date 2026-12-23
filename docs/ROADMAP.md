@@ -119,7 +119,8 @@ You say "make me a show for this room", and an agent does what a patient technic
 3. **Tools to see and map:** a photo of the wall, a scan from several places, and plain words on where to put the camera next.
 4. **Tools to choose looks and improve in rounds:** one change, a photo, a measurement, keep or undo, and an honest log.
 5. **The same in plain words** through the Assistant, the co-pilot and the Full show.
-6. **Films for a mapped room:** planned to the beats of a track, rendered with Blender where it is installed, checked for flicker before they are played.
+6. **Films for a mapped room:** planned to the beats of a track, rendered with Blender where it is installed, checked for flicker before they are played. Rendered in layers,
+   so that their light and their drop follow the music that is playing: [design](ROOM_FILMS_DESIGN.md).
 7. **"Make me a show for this room":** a guided way from a dark wall to a show, with a few plain questions; the **room as a 3D view** in the panel, and 3D models standing in it.
 8. **The panel on the network** by request, for one session.
 
