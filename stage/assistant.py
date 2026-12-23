@@ -111,7 +111,7 @@ COMMANDS = {
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
     "mudra": _e("transport", "the neon hands hold these gestures in turn, each `every` bars (0 1 2 4 8 16); [] lets go: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
-                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every"),
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every", allow=False, why="the mudras are not finished"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
