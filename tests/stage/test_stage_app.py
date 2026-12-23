@@ -936,6 +936,27 @@ def test_recording_3_seconds_through_the_whole_program_gives_an_h264_mp4_of_3_se
     assert _frame_brightness(ff, out, 1.5) > 15.0                                  # the clips, not a black frame
 
 
+def _pitches(x, sr=48000, part=0.25):
+    """The tone's frequency in each quarter second, by the length of its periods. (Not by one spectrum of it all: where a busy
+    computer made the recorder leave out some late sound, the phase jumps, and that alone moves a spectrum's peak.)"""
+    import numpy as np
+    n, out = int(part * sr), []
+    for i in range(0, len(x) - n + 1, n):
+        y = x[i:i + n].astype(float)
+        up = np.nonzero((y[:-1] < 0) & (y[1:] >= 0))[0]
+        out.append(sr / float(np.median(np.diff(up - y[up] / (y[up + 1] - y[up])))))
+    return np.array(out)
+
+
+def test_pitches_sees_a_bend_and_not_a_jump_of_phase():
+    import numpy as np
+    t = np.arange(48000) / 48000
+    tone = lambda hz, ph=0.0: 0.3 * np.sin(2 * np.pi * hz * t + ph)                                # noqa: E731
+    jump = np.where(t < 0.4, tone(440), np.where(t < 0.7, tone(440, 2.5), tone(440, 4.0)))
+    assert np.abs(_pitches(jump) - 440).max() < 0.1
+    assert np.abs(_pitches(np.where(t < 0.7, tone(440), tone(442))) - 440).max() > 1.9
+
+
 def test_recording_with_the_analysers_input_has_an_aac_track_as_long_as_the_picture(tmp_path):
     """The same through the analyser's own capture: a generated 440 Hz sine goes through LoopbackSource's tap list
     (no sound device), so the file's AAC track holds it, as long as the video."""
@@ -952,8 +973,8 @@ def test_recording_with_the_analysers_input_has_an_aac_track_as_long_as_the_pict
                         "-ar", "48000", "-"], capture_output=True, timeout=60)
     x = np.frombuffer(r.stdout, np.float32)
     assert x.size > 40000 and 0.15 < float(np.sqrt(np.mean(x ** 2))) < 0.3         # the sine (amplitude 0.3), not silence
-    spec = np.abs(np.fft.rfft(x[:48000] * np.hanning(min(48000, x.size))[:x[:48000].size]))
-    assert abs(np.argmax(spec) * 48000 / x[:48000].size - 440) < 3
+    hz = _pitches(x)
+    assert np.abs(hz - 440).max() < 440 * 0.003, hz                 # at its pitch all the way (the recorder may bend it by 0.2 percent)
 
 
 def test_no_midi_flag_and_start_midi(tmp_path):
