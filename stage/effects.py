@@ -361,9 +361,10 @@ MODEL = dict(label="3D model", params=(
     _p("glow", 0, 1, 0.0), _p("iridescence", 0, 1, 0.0), _p("scan", 0, 1, 0.0),
     # Skins: a library clip wrapped onto the surface (the draw's `skin`, see DESIGN.md). `skin` is how much it
     # replaces the hue colour; `mapping` 0 box (three flat projections, blended), 1 sphere, 2 cylinder about the upright
-    # axis, 3 the file's own texture coordinates (box when it has none); `skin_scale` repeats it; `skin_scroll` slides
+    # axis, 3 the file's own texture coordinates (box when it has none), 4 face by face (stage.faces: what the Mapping view's
+    # Object card says each face shows); `skin_scale` repeats it; `skin_scroll` slides
     # it along the mapping, cycles per 4 beats.
-    _p("skin", 0, 1, 1.0), _p("mapping", 0, 3, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
+    _p("skin", 0, 1, 1.0), _p("mapping", 0, 4, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
     _p("skin_scroll", -4, 4, 0.0),
     # Fly-through (DESIGN.md "Fly-through"): with `fly` on the camera is inside the model and flies along it, the model
     # repeated end to end without end. `fly_speed` is model lengths per 4 beats (negative flies backwards); `axis` is
@@ -444,7 +445,17 @@ MODEL = dict(label="3D model", params=(
     _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0),
     # anchors (appended 2026-12-15; stage.anchors): 1 lines the next model's three anchors (two eyes and a mouth) up with
     # this one's during a change, when both models have them; 0 never (each model in its own pose, as before)
-    _p("morph_anchor", 0, 1, 1, kind="int")))
+    _p("morph_anchor", 0, 1, 1, kind="int"),
+    # a model on its real object (appended 2026-12-22, all off by default; DESIGN.md "3D shapes and their faces"): `unlit` takes the
+    # drawn light and shade away (the real object has its own); `even_light` dims what faces the projector straight on, so that
+    # slanted and further faces look as bright. Lights that know the shape: `edge_glow` a soft light along the edges, inside the
+    # faces, swelling over two beats; `sweep` a band of light that crosses the model in eight beats; `face_beat` one face at a time
+    # comes up, a new one every two beats, while the others stand back a little.
+    _p("unlit", 0, 1, 0.0), _p("even_light", 0, 1, 0.0), _p("edge_glow", 0, 1, 0.0), _p("sweep", 0, 1, 0.0), _p("face_beat", 0, 1, 0.0),
+    # `inset` (only with `projector` and a calibrated pose; else it does nothing): the picture ends this many projector pixels inside
+    # the object's outline, fading in over two more, so that a calibration a pixel off does not draw a line on the wall behind. Only the
+    # outline against nothing: edges between faces, and one part of the object in front of another, are left whole.
+    _p("inset", 0, 8, 2.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
 
 # ISF shaders (stage.isf) from the library's isf folder join the two registries under names that start with "isf_". The

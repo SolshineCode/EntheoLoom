@@ -1991,6 +1991,13 @@ in vec3 in_col;
 in vec3 in_ctr;                                // the middle of this vertex's triangle
 in vec2 in_uv;
 in vec3 in_glow;                               // the material's emissive colour (0: it does not glow)
+in vec3 in_face;                               // across and down this vertex's face (0..1), and the face's number (stage.faces)
+uniform vec4 face_a[64], face_b[64], face_c[64];   // stage.faces.uniforms
+out vec2 v_fuv;
+flat out vec3 v_fshow;                         // what the face shows (0 picture, 1 colour, 2 off), its brightness, 1 when bars are left
+flat out vec3 v_fcol;
+flat out float v_face;
+out vec3 v_view;                               // the place as the camera sees it
 in float in_tx;                                // 1: the model's own picture shows here (when it has one), 0: the flat colour
 uniform mat4 mv;
 uniform mat4 proj;
@@ -2090,6 +2097,12 @@ void main() {
     v_glow = in_glow;
     v_tx = in_tx;
     v_dist = -q.z;
+    v_view = q.xyz;
+    int fi = clamp(int(in_face.z + 0.5), 0, 63);
+    v_face = float(fi);
+    v_fuv = vec2(dot(face_a[fi].xyz, vec3(in_face.xy, 1.0)), dot(face_b[fi].xyz, vec3(in_face.xy, 1.0)));
+    v_fshow = vec3(face_a[fi].w, face_b[fi].w, face_c[fi].w);
+    v_fcol = face_c[fi].rgb;
     gl_Position = proj * q;
 }
 """.replace("MODEL_SHELLS", str(MODEL_SHELLS))
@@ -2106,6 +2119,14 @@ in vec3 v_glow;                               // emissive colour of the material
 in vec2 v_uv;
 in float v_tx;
 in float v_dist;
+in vec2 v_fuv;
+flat in vec3 v_fshow;
+flat in vec3 v_fcol;
+flat in float v_face;
+in vec3 v_view;
+uniform int faces_on;                         // 1: every face shows what `wrap` says (mapping 4)
+uniform float u_unlit, u_even_light, u_sweep, u_face_beat, sweep_at, far_mid;      // far_mid: how far the model's middle is
+uniform vec2 beat_now;                        // the face the beat has reached, and how far it is lit
 layout(location = 0) out vec4 surf;
 layout(location = 1) out vec4 geo;
 uniform float u_hue, u_saturation, u_rainbow, u_own_colors, phase;
@@ -2180,7 +2201,12 @@ void main() {
     if (has_tex != 0 && v_tx > 0.5) own = pictured;     // glTF and GL both start the picture at the top
     c = mix(c, own, u_own_colors);
     if (skin_amt > 0.0) {
-        vec4 sk = skin_colour(v_obj, wn);
+        vec4 sk;
+        if (faces_on != 0) {                  // the picture as this face shows it; what it leaves free stays black
+            vec2 o = abs(v_fuv - 0.5);
+            sk = stage_sample(skin_tex, clamp(v_fuv, 0.0, 1.0), skin_frame, skin_fmt);
+            if (v_fshow.z > 0.5) sk = mix(sk, vec4(0.0, 0.0, 0.0, 1.0), step(0.5, max(o.x, o.y)));
+        } else sk = skin_colour(v_obj, wn);
         sk.rgb *= u_skin_gain;
         vec3 under = c * u_skin_floor;
         if (skin_alpha == 2) c = c * (1.0 - skin_amt * sk.a) + sk.rgb * skin_amt;
@@ -2189,6 +2215,20 @@ void main() {
     }
     vec3 l = normalize(vec3(-0.45, 0.6, 0.65));
     float lit = 0.22 + 0.78 * max(dot(n, l), 0.0) + 0.25 * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    lit = mix(lit, 1.0, u_unlit);
+    if (faces_on != 0) c = (v_fshow.x > 1.5 ? vec3(0.0) : v_fshow.x > 0.5 ? v_fcol : c) * v_fshow.y;
+    if (u_sweep > 0.0 || u_face_beat > 0.0) {
+        vec3 tint = hsv2rgb(vec3(fract(u_hue), u_saturation, 1.0));
+        float off = faces_on != 0 && v_fshow.x > 1.5 ? 0.0 : 1.0;                      // a face that is off stays off
+        float on = abs(v_face - beat_now.x) < 0.5 ? beat_now.y : 0.0;
+        c = c * (1.0 - 0.5 * u_face_beat * (1.0 - on)) + tint * (0.25 * u_face_beat * on * off);
+        float d = (dot(v_obj, vec3(0.8962, 0.3137, 0.3137)) - sweep_at) / 0.28;       // across, and a little up and forward: every face in turn
+        c += (0.5 * c + 0.35 * tint * off) * (u_sweep * exp(-d * d));
+    }
+    if (u_even_light > 0.0) {                 // light falls off with the slant and the distance: what gets more than its share is dimmed
+        float got = max(dot(n, -normalize(v_view)), 0.0) * far_mid * far_mid / max(dot(v_view, v_view), 1.0e-6);
+        lit *= pow(clamp(0.5 / max(got, 1.0e-3), 0.0, 1.0), u_even_light);
+    }
     float em = (u_own_colors > 0.5 && max(v_glow.r, max(v_glow.g, v_glow.b)) > 0.0) ? 1.0 : 0.0;
     surf = vec4(mix(c * lit, v_glow, em), em);   // alpha: how emissive this pixel is (0 plain); the look pass blooms it
     geo = vec4(n, v_dist);
@@ -2264,9 +2304,27 @@ vec4 soft_light(vec4 c) {
     float k = m > 1.0e-5 ? (1.0 - exp(-m)) / m : 1.0;
     return vec4(c.rgb * k, 1.0 - exp(-max(c.a, 0.0)));
 }
-float edge_at(vec2 t, vec4 g0) {
+uniform float u_edge_glow;
+uniform float u_inset;                        // projector pixels the picture stays inside the object's outline (0: up to it)
+uniform vec2 inset_px;                        // how many pixels of the model's pictures a projector pixel is
+const float INSET_SOFT = 2.0;                 // and it fades in over this many more
+// How much of the light stays at t: 0 at the outline (and beside the model), 1 from u_inset + INSET_SOFT inwards. The outline is
+// where the model ends against nothing; the nearest such pixel is looked for, so inner edges do not count.
+float inset_keep(vec2 t) {
+    if (u_inset <= 0.0) return 1.0;
+    float reach = u_inset + INSET_SOFT + 0.5, near = reach;
+    ivec2 c = ivec2(t * mres), r = ivec2(ceil(reach * inset_px)), top = ivec2(mres);
+    for (int y = -r.y; y <= r.y; y++) for (int x = -r.x; x <= r.x; x++) {
+        float d = length(vec2(x, y) / inset_px);
+        ivec2 q = c + ivec2(x, y);
+        if (d >= near || q.x < 0 || q.y < 0 || q.x >= top.x || q.y >= top.y) continue;       // the picture's own border is no outline
+        if (texelFetch(aux3, q, 0).w <= 0.0) near = d;
+    }
+    return smoothstep(0.0, 1.0, (near - 0.5 - u_inset) / INSET_SOFT);
+}
+float edge_at(vec2 t, vec4 g0, float wide) {
     float e = 0.0;
-    vec2 px = u_width / mres;
+    vec2 px = wide / mres;
     vec3 n0 = normalize(g0.xyz + vec3(0.0, 0.0, 1.0e-6));
     vec3 r0 = vec3((2.0 * t - 1.0) * fly_tan, -1.0);              // the view ray through this pixel (a fly-through)
     float d0 = dot(n0, r0);
@@ -2275,6 +2333,8 @@ float edge_at(vec2 t, vec4 g0) {
         vec2 tt = t + vec2(cos(a), sin(a)) * px;
         vec4 g = texture(aux3, tt);
         bool h0 = g0.w > 0.0, h1 = g.w > 0.0;
+        // with an inset the line along the outline lies inside it, where it can still be seen
+        if (u_inset > 0.0 && h0 && h1) h1 = texture(aux3, tt + vec2(cos(a), sin(a)) * (u_inset + 0.5 * INSET_SOFT) * inset_px / mres).w > 0.0;
         if (h0 != h1) {                                           // the silhouette
             if (fly_far <= 0.0) { e = 1.0; break; }
             e = max(e, h0 ? fog_vis(t, g0.w) : fog_vis(tt, g.w));
@@ -2303,7 +2363,7 @@ vec4 model_px(vec2 t, out vec3 neon) {
     vec4 g = texture(aux3, t);
     float inside = g.w > 0.0 ? 1.0 : 0.0;
     vec3 tint = hsv2rgb(vec3(u_hue, u_saturation, 1.0));
-    float e = u_edges > 0.0 ? edge_at(t, g) * u_edges : 0.0;
+    float e = u_edges > 0.0 ? edge_at(t, g, u_width) * u_edges : 0.0;
     vec3 nv = normalize(g.xyz + vec3(0.0, 0.0, 1.0e-6));
     float vis = inside > 0.0 ? fog_vis(t, g.w) : 1.0;
     // Inside a street or a tunnel nearly every wall is grazing: no rim there (it would wash everything in the hue).
@@ -2326,6 +2386,23 @@ vec4 model_px(vec2 t, out vec3 neon) {
         col += light;
         neon += light;
         a = max(a, b);
+    }
+    if (u_edge_glow > 0.0 && inside > 0.0) {                      // a soft light along the edges, on the model's side of them only
+        float w = 0.0, k = mres.y / 720.0;
+        for (int i = 0; i < 16; i++) {                            // steps of under two pixels: no rings to be seen
+            float q = (float(i) + 0.5) / 16.0;
+            w += (1.0 - q) * edge_at(t, g, k * 28.0 * q);
+        }
+        w = pow(clamp(w / 8.0, 0.0, 1.0), 1.5) * u_edge_glow * (0.7 + 0.3 * cos(0.5 * TAU * mbeat));
+        col += edge_col * (0.75 * w);
+        neon += edge_col * (0.5 * w);
+        a = max(a, clamp(w, 0.0, 1.0));
+    }
+    if (u_inset > 0.0) {                                          // the shells and the bloom, meant to leave the model, are not cut
+        float k = inset_keep(t);
+        col *= k;
+        neon *= k;
+        a *= k;
     }
     if (has_aura > 0.5) {                                         // many shells over each other: toward full, never past
         vec4 au = soft_light(texture(aux4, t));

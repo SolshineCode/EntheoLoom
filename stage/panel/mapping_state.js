@@ -15,6 +15,7 @@ export const M = {
   corner: { i: 0, m: false },          // the point the arrow keys move
   local: new Map(),          // surface id -> {corners, mask, warp?}: what a drag in progress (or just finished) draws
   pendingPoly: null,         // {known: Set of ids, until}: a new surface that is to become a polygon as soon as it exists
+  back: null,                // set by mapping_layers.js: takes the newest small picture of the program
   paint: () => {},           // set by mapping_view.js: draw the canvas
   side: () => {},            // set by mapping_view.js: bring the side cards up to date
 };

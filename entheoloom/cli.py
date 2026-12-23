@@ -737,6 +737,13 @@ COMMANDS = {
                    "The limits bind what goes through this server: an agent with shell or file access on this computer\n"
                    "could reach the panel directly.\n"
                    "Needs the MCP SDK (pip install mcp). See docs/AGENTS.md."),
+    "rig": Command("Perform", "entheoloom rig check|run|status|review|add|stop|devices [options]",
+                   "Measure a wall with a webcam and try mappings on it: a one-minute check, then an unattended run.", _wrap("stage.rig"),
+                   "  entheoloom rig check              is everything ready? Says what to fix and saves one photo\n"
+                   "  entheoloom rig run --until 06:30  scan and try mappings until then, then black\n"
+                   "  entheoloom rig status             what was done, what is best, what nobody has looked at yet\n"
+                   "Shows slowly changing stripes and uses the webcam, only after you agree. Add --sim uneven to try it without\n"
+                   "either. Needs opencv-python. See docs/RIG.md."),
     "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
     "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
                     "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),

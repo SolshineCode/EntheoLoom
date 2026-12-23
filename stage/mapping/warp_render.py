@@ -5,7 +5,8 @@ gets a pixel's place from. For a quad it is a 3 x 3 matrix and a loop over the o
 from two small float pictures of the surface's box, made here ONCE per edit and kept until the surface or the window
 changes:
 
-    place   RG32F     (s, t): which point of the surface's picture lands on this projector pixel
+    place   RG32F     (s, t): which point of the surface's picture lands on this projector pixel; RGBA32F when the surface's
+                      input side is bent: then also (a, b), the place of the program picture shown there
     edge    RGBA16F   (distance in from the outline in pixels, way round the outline 0..1, distance to the nearest corner, 0)
 
 `place` is a fine mesh (stage.mapping.warp.mesh) drawn with the homography's divisor, so a flat grid gives the quad's own
@@ -26,24 +27,26 @@ import numpy as np
 
 from . import surfaces as S
 from . import warp as W
+from . import warp_layers as L
 
 PLACE_UNIT, EDGE_UNIT, LINES_UNIT = 12, 13, 14
 BAND = 3.0                         # px each side of the outline
 SIMPLIFY = 0.1                     # px the outline may be off after dropping points
 STEP = 128                         # the pictures' sizes are multiples of this, so a drag does not make new ones each frame;
 #                                    also the side of the tiles `edge` is drawn in
+CORNERS = 36                       # points that count as corners for the glow: four, a mask's, a cut's
 ROW = 4096                         # segments per row of the texture that carries them
 
 PLACE_VS = """
 #version 330
 uniform vec2 org, size;            // the box's corner and the picture's size, framebuffer pixels
-in vec3 pos; in vec2 st;
-out vec2 v;
+in vec3 pos; in vec4 st;
+out vec4 v;
 void main(){ v = st; gl_Position = vec4(2.0 * (pos.xy - org * pos.z) / size - vec2(pos.z), 0.0, pos.z); }
 """
 PLACE_FS = """
 #version 330
-in vec2 v; out vec2 f;
+in vec4 v; out vec4 f;
 void main(){ f = v; }
 """
 EDGE_VS = """
@@ -62,7 +65,7 @@ EDGE_FS = """
 uniform sampler2D lines;           // pairs of rows, ROW segments each: a.xy, b.xy; under it the way round at a and at b
 uniform vec2 org;
 uniform int n_mask;                // the mask's segments are the first ones
-uniform vec2 corners[12]; uniform int n_corners;
+uniform vec2 corners[CORNERS]; uniform int n_corners;
 flat in vec2 mid; flat in ivec3 seg;
 out vec4 f;
 ivec2 at(int i, int k){ return ivec2(i % %(ROW)d, (i / %(ROW)d) * 2 + k); }
@@ -99,7 +102,7 @@ void main(){
   for (int i = 0; i < n_corners; i++) dv = min(dv, distance(p, corners[i]));
   f = vec4(clamp(inside, -4096.0, 4096.0), arc, min(dv, 4096.0), 0.0);
 }
-""".replace("%(ROW)d", str(ROW))
+""".replace("%(ROW)d", str(ROW)).replace("CORNERS", str(CORNERS))
 
 
 def simplify(p, tol=SIMPLIFY):
@@ -143,9 +146,12 @@ def geometry(s, output, fb):
     sx, sy = fb[0] / output[0], fb[1] / output[1]
     st, q = W.mesh(s)
     rows, cols = st.shape[:2]
+    if s["warp"].get("input"):
+        st = np.concatenate([st, L.input_at(s["warp"], st[0, :, 0], st[:, 0, 1])], axis=2)
+    deep = st.shape[2]
     q = np.stack([q[..., 0] * sx, fb[1] * q[..., 2] - q[..., 1] * sy, q[..., 2]], axis=2)
     ring, tris = _topology(rows, cols)
-    rq, rst = q.reshape(-1, 3)[ring], st.reshape(-1, 2)[ring]
+    rq, rst = q.reshape(-1, 3)[ring], st.reshape(-1, deep)[ring]
     line = rq[:, :2] / np.maximum(rq[:, 2:], W.W_MIN)
     # the band under the mesh: along each side of the outline, a little longer than the segment at both ends
     nxt = np.roll(line, -1, axis=0)
@@ -156,15 +162,22 @@ def geometry(s, output, fb):
     band = np.stack([line - e - side, line - e + side, nxt + e + side, nxt + e - side], axis=1).reshape(-1, 2)
     far = np.roll(rst, -1, axis=0)
     go = (far - rst) * np.minimum(more, 2.0)               # the place runs on with it
-    band_st = np.stack([rst - go, rst - go, far + go, far + go], axis=1).reshape(-1, 2)
+    band_st = np.stack([rst - go, rst - go, far + go, far + go], axis=1).reshape(-1, deep)
     verts = np.concatenate([np.hstack([band, np.ones((len(band), 1)), band_st]),
-                            np.concatenate([q, st], axis=2).reshape(-1, 5)]).astype("f4")
+                            np.concatenate([q, st], axis=2).reshape(-1, 3 + deep)]).astype("f4")
+    if deep == 2:
+        verts = np.hstack([verts, np.zeros((len(verts), 2), "f4")])
     # outline: each of the four sides thinned by itself, so the corners stay
     cuts = [0, cols - 1, cols - 1 + rows - 1, 2 * (cols - 1) + rows - 1, len(line)]
     closed = np.vstack([line, line[:1]])
     kept = np.concatenate([closed[a:b + 1][simplify(closed[a:b + 1])[:-1]] for a, b in zip(cuts, cuts[1:])])
-    seg, way, length = _segments(kept)
     corners = [tuple(line[c]) for c in cuts[:4]]
+    if s["warp"].get("cut"):                                   # an outline in the picture takes the place of the whole surface's
+        H = np.array(W.to_px_matrix(s))
+        p = np.hstack([L.cut_path(s["warp"]), np.ones((len(s["warp"]["cut"]) * L.CUT_STEPS, 1))]) @ H.T
+        kept = np.stack([p[:, 0] / np.maximum(p[:, 2], W.W_MIN) * sx, fb[1] - p[:, 1] / np.maximum(p[:, 2], W.W_MIN) * sy], axis=1)
+        corners = [tuple(v) for v in kept[::L.CUT_STEPS]]
+    seg, way, length = _segments(kept)
     n_out, x0, y0, x1, y1 = len(seg), *kept.min(axis=0), *kept.max(axis=0)
     if s["shape"] == "poly" and len(s["mask"]) >= 3:
         m = np.array([(x * sx, fb[1] - y * sy) for x, y in s["mask"]])
@@ -178,7 +191,8 @@ def geometry(s, output, fb):
     box = (max(0, int(np.floor(x0)) - 1), max(0, int(np.floor(y0)) - 1), min(fb[0], int(np.ceil(x1)) + 1), min(fb[1], int(np.ceil(y1)) + 1))
     mid = q[rows // 2, cols // 2]
     return dict(verts=verts, tris=tris, seg=seg, way=way, n_out=n_out, corners=corners, box=box, area=area, perimeter=length,
-                center=(float((x0 + x1) / 2), float((y0 + y1) / 2)) if len(seg) > n_out else (float(mid[0] / mid[2]), float(mid[1] / mid[2])))
+                deep=deep,
+                center=(float((x0 + x1) / 2), float((y0 + y1) / 2)) if len(seg) > n_out or s["warp"].get("cut") else (float(mid[0] / mid[2]), float(mid[1] / mid[2])))
 
 
 def tiles(geo, size):
@@ -224,7 +238,7 @@ class WarpMaps:
         """The surface's geometry with its two pictures (`place`, `edge`), made anew only when something changed. None
         when it lies wholly off the frame."""
         w = s["warp"]
-        key = (fb, output, tuple(map(tuple, s["corners"])), s["shape"], tuple(map(tuple, s["mask"])), w["cols"], w["rows"], w["curve"], w["pts"])
+        key = (fb, output, tuple(map(tuple, s["corners"])), s["shape"], tuple(map(tuple, s["mask"])), W.look_key(w))
         old = self.have.get(s["id"])
         if old is not None and old["key"] == key:
             return old["geo"]
@@ -233,11 +247,11 @@ class WarpMaps:
         if x1 <= x0 or y1 <= y0:
             return None
         size = tuple(-(-n // STEP) * STEP for n in (x1 - x0, y1 - y0))
-        if old is not None and old["size"] == size:
+        if old is not None and old["size"] == size and old["geo"]["deep"] == geo["deep"]:
             tex, fbo = old["tex"], old["fbo"]
         else:
             self.drop(s["id"])
-            tex, fbo = self._pictures(size)
+            tex, fbo = self._pictures(size, geo["deep"])
         try:
             self._draw(geo, size, fbo)
         except BaseException:
@@ -249,10 +263,10 @@ class WarpMaps:
         self.builds += 1
         return geo
 
-    def _pictures(self, size):
+    def _pictures(self, size, deep=2):
         tex, fbo = [], []
         try:
-            for comps, kind in ((2, "f4"), (4, "f2")):
+            for comps, kind in ((deep, "f4"), (4, "f2")):
                 t = self.ctx.texture(size, comps, dtype=kind)
                 tex.append(t)
                 t.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -270,7 +284,7 @@ class WarpMaps:
         try:
             tmp.append(ctx.buffer(geo["verts"].tobytes()))
             tmp.append(ctx.buffer(geo["tris"].tobytes()))
-            tmp.append(ctx.vertex_array(self.place, [(tmp[0], "3f 2f", "pos", "st")], tmp[1]))
+            tmp.append(ctx.vertex_array(self.place, [(tmp[0], "3f 4f", "pos", "st")], tmp[1]))
             self.place["org"].value, self.place["size"].value = org, tuple(float(v) for v in size)
             fbo[0].use()
             ctx.viewport = (0, 0, *size)
@@ -288,8 +302,8 @@ class WarpMaps:
             e = self.edge
             e["lines"].value, e["org"].value, e["size"].value = LINES_UNIT, org, tuple(float(v) for v in size)
             e["n_mask"].value = len(geo["seg"]) - geo["n_out"]
-            pts = (geo["corners"] + [(0.0, 0.0)] * 12)[:12]
-            e["corners"].value, e["n_corners"].value = [tuple(map(float, p)) for p in pts], len(geo["corners"])
+            pts = (geo["corners"] + [(0.0, 0.0)] * CORNERS)[:CORNERS]
+            e["corners"].value, e["n_corners"].value = [tuple(map(float, p)) for p in pts], min(len(geo["corners"]), CORNERS)
             tmp.append(ctx.buffer(quads.tobytes()))
             tmp.append(ctx.vertex_array(e, [(tmp[-1], "2f 4f 1f", "pos", "tile", "turns")]))
             fbo[1].use()

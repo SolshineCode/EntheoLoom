@@ -663,3 +663,120 @@ def solve(points, size, lens=None, mode="auto"):
                 lens_sure=sure, lens_sigma=None if sigma is None else (float(sigma) if math.isfinite(sigma) else None),
                 fits={k: dict(rms=v["rms"], loo=dict(median=v["loo"]["median"], max=v["loo"]["max"]))
                       for k, v in fits.items()})
+
+
+# ------------------------------------------------------------------ edges: "this line of the model lies along that line"
+
+MAX_EDGES = 24
+EDGE_STEPS = 80
+
+
+def _edges(edges):
+    if not isinstance(edges, (list, tuple)) or len(edges) > MAX_EDGES:
+        raise PoseError(f"at most {MAX_EDGES} edges")
+    try:
+        e = np.array([[float(v) for v in q] for q in edges], np.float64).reshape(-1, 10)
+    except (TypeError, ValueError):
+        raise PoseError("every edge needs ten numbers: its two ends on the model, and two places on the projector") from None
+    if not np.isfinite(e).all():
+        raise PoseError("every number of an edge must be finite")
+    way = e[:, 8:10] - e[:, 6:8]
+    ln = np.linalg.norm(way, axis=1)
+    if (ln < 2.0).any() or (np.linalg.norm(e[:, 3:6] - e[:, :3], axis=1) < 1.0e-6).any():
+        raise PoseError("an edge must have a length: pull its two ends apart")
+    return e[:, :6].reshape(-1, 3), e[:, 6:8], np.stack([-way[:, 1], way[:, 0]], 1) / ln[:, None]
+
+
+def edge_errors(p, edges):
+    """How far each edge's two ends lie beside the line it was put on (pixels, signed): (n, 2). How far along does not count:
+    a person sees where an edge runs, not where on it a point is."""
+    ends, at, across = _edges(edges)
+    q = project(p, ends).reshape(-1, 2, 2)
+    return ((q - at[:, None]) * across[:, None]).sum(2)
+
+
+def solve_edges(points, edges, size, lens=None, mode="auto", start=None):
+    """`solve` with edges as well: each says that a line of the model lies along a line on the projector, [ax, ay, az, bx, by, bz,
+    x1, y1, x2, y2]. The points alone give the start when they can, else `start` (a P, 12 numbers: the calibration being
+    corrected, or an automatic match). A known lens is kept (6 unknowns), else the lens is found too (9). The answer is as `solve`'s,
+    and has `edge_off`: how far each edge lies off when the fit is made without it."""
+    if not edges:
+        return solve(points, size, lens, mode)
+    pts, px = _points(points, size)
+    ends, at, across = _edges(edges)
+    lens = _lens(lens)
+    begun, why = None, None
+    try:
+        begun = solve(points, size, lens, mode)
+    except PoseError as ex:
+        why = str(ex)
+    if begun is not None:
+        p0, fit = np.array(begun["p"]).reshape(3, 4), begun["fit"]
+        if fit == "free":
+            begun["warnings"] = begun["warnings"] + ["edges are not used with the free fit"]
+            return begun
+        if fit == "lens":
+            lens = None
+    elif start is not None:
+        p0 = np.asarray(start, np.float64).reshape(3, 4)
+        fit = "pose" if lens is not None and mode in ("auto", "pose") else "lens"
+        if mode == "free":
+            raise PoseError(why)
+    else:
+        raise PoseError(why)
+    s = _lens_start(p0, size)
+    if s is None:
+        raise PoseError(why or "the points do not fix where the projector is")
+    f, cx, cy, r, t = s
+    n, m = len(pts), len(at)
+    if fit == "pose":
+        k = np.array([[lens["f"], 0.0, lens["cx"]], [0.0, lens["f"], lens["cy"]], [0.0, 0.0, 1.0]])
+        x0 = np.array([0.0, 0.0, 0.0, *t])
+        make = lambda x: compose(k, _exp(x[:3]) @ r, x[3:6])                            # noqa: E731
+    else:
+        x0 = np.array([math.log(f), cx, cy, 0.0, 0.0, 0.0, *t])
+        make = lambda x: _lens_p(x, r)                                                  # noqa: E731
+    if 2 * (n + m) < len(x0):
+        short = -(-(len(x0) - 2 * (n + m)) // 2)
+        raise PoseError(f"add {short} more edge{'s' if short != 1 else ''} or point{'s' if short != 1 else ''}")
+    he, hp = _h(ends), _h(pts)
+
+    def run(x, skip_p=None, skip_e=None, steps=EDGE_STEPS):
+        kp = np.arange(n) != skip_p if skip_p is not None else np.ones(n, bool)
+        ke = np.arange(m) != skip_e if skip_e is not None else np.ones(m, bool)
+        near = np.linalg.norm(x0[-3:])
+
+        def off(v):
+            p = make(v)
+            q = he @ p.T
+            d = ((q[:, :2] / q[:, 2:]).reshape(-1, 2, 2) - at[:, None]) * across[:, None]
+            out = [d.sum(2)[ke].ravel()]
+            if n:
+                out.append(_res(p, hp[kp], px[kp]).ravel())
+            out.append(1.0e-3 * (v - x0) / np.maximum(np.abs(x0), near if fit == "pose" else 1.0))   # what nothing says stays put
+            return np.concatenate(out)
+        return _lm(off, x, steps)[0]
+    x = run(x0)
+    p = make(x)
+    allp = np.vstack([ends, pts]) if n else ends
+    if not np.isfinite(p).all() or (depths(p, allp) <= 0).any():
+        raise PoseError("part of the model would be behind the projector: check that each edge is on the right line")
+    each, eoff = [], []
+    for i in range(n):
+        q = make(run(x, skip_p=i, steps=12)) if 2 * (n + m - 1) >= len(x0) else None
+        each.append(None if q is None else float(np.linalg.norm(residuals(q, pts[i:i + 1], px[i:i + 1]))))
+    for i in range(m):
+        q = make(run(x, skip_e=i, steps=12)) if 2 * (n + m - 1) >= len(x0) else None
+        eoff.append(None if q is None else float(np.abs(edge_errors(q, [edges[i]])).max()))
+    good = [v for v in each + eoff if v is not None]
+    d = edge_errors(p, edges)
+    res = residuals(p, pts, px) if n else np.zeros((0, 2))
+    rms = float(np.sqrt(np.concatenate([d.ravel() ** 2, (res ** 2).sum(1)]).mean()))
+    kk, rr, tt = decompose(p)
+    loo = dict(median=float(np.median(good)) if good else None, max=float(max(good)) if good else None, each=each)
+    sure = bool(begun and begun["lens_sure"]) if fit == "lens" else False
+    return dict(p=[float(v) for v in p.ravel()], fit=fit, k=kk.tolist(), r=rr.tolist(), t=[float(v) for v in tt],
+                lens=dict(f=float(kk[0, 0]), cx=float(kk[0, 2]), cy=float(kk[1, 2])), rms=rms, loo=loo,
+                residuals=[float(v) for v in np.linalg.norm(res, axis=1)], warnings=list(begun["warnings"]) if begun else [],
+                lens_sure=sure, lens_sigma=begun["lens_sigma"] if begun else None, edge_off=eoff,
+                fits={fit: dict(rms=rms, loo=dict(median=loo["median"], max=loo["max"]))})

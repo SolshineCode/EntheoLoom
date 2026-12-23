@@ -32,7 +32,14 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**The 3D objects in these clips:**
+**Projection mapping** (new; the webcam check and scan have run on one real projector, the rest only in simulation):
+
+| Curve tools | Pictures on 3D objects |
+|---|---|
+| [![A picture bent by handles, by pins, cut to a star, and with another part chosen](docs/media/curve_tools.webp)](docs/media/curve_tools.mp4) | [![A loop on the faces of a box, stairs, two walls and a column](docs/media/objects_3d.webp)](docs/media/objects_3d.mp4) |
+| [Watch](docs/media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out | [Watch](docs/media/objects_3d.mp4) (30 s, no sound): a **simulated** projector and room |
+
+**The 3D objects in the first clips:**
 
 - **Tunnels and faces:** Abraham Lincoln's life mask, made by Leonard Volk in 1860 before Lincoln ran for president
   (scan of a 1917 cast, [Smithsonian National Portrait Gallery](https://npg.si.edu/object/npg_NPG.71.24), CC0). The
@@ -188,7 +195,16 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
   to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
+  **Curve tools** add Bezier handles, rows and columns anywhere, a fine grid on top of the big one, pins, free outlines,
+  bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
+- **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
+  you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
+  quick check tells whether something moved. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
+- **Pictures on 3D objects**: make a box, column, ball, dome, stairs or room corner from tape measurements, or use your own
+  `.glb`, and line it up with the real thing by its corners, by dragging its edges, or from a webcam scan. Each face shows its
+  own part of the picture, upright. Lights that know the shape (edge glow, a sweep, one face at a time) are off until you turn
+  them up. [How to](docs/MAPPING_AN_OBJECT.md).
 - **Live sources**: Spout senders and cameras in a grid cell.
 - **Spout output**: send Stage's picture to other programs on the same Windows PC (OBS, Resolume, MadMapper,
   TouchDesigner), straight on the graphics card. Off by default: switch it on in Setup or with `--spout-out on`. See
@@ -380,6 +396,7 @@ run takes about 20 minutes):
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
 | `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
+| `entheoloom rig` | Measure a wall with a webcam and try mappings on it: `check`, `run --until 06:30`, `status`, `review`. See [docs/RIG.md](docs/RIG.md). |
 | `entheoloom isf` | ISF shaders: `list` what is in the library's `isf` folder and why a file cannot be used, `check [FILE ...]` to compile, draw and time each one, `starter` to add the free set (`--list`, `--only a,b`, `--force`). |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
@@ -573,8 +590,11 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 ## Known limits
 
-- **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
-  using up to about 33 MB of graphics memory at 1920 x 1080. There is no camera-measured mapping of curved surfaces yet.
+- **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
+  Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
+- **Curved mapping surfaces**: at most 16 per output, each using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB
+  with a bent picture part). `entheoloom rig` has been tried once, with one real projector, a laptop's webcam and one room: see
+  [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
 
 Read these before trusting it with a room full of people.
 

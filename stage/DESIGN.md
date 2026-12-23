@@ -968,17 +968,30 @@ an edit that changes nothing is not an error and is not an undo step.
 | `reset` | `id` | back to the full frame, plain quad |
 | `replace` | `surfaces` (1..64 surface objects) | paste a whole layout (one undo step) |
 | `warp` | `id` and at least one of: `mode` (corners, grid), `cols` 1..16, `rows` 1..16, `curve` (smooth, straight) | makes the surface curved, or changes its grid; the shape is kept. `corners` keeps the grid for later |
-| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both) | grid points to projector positions; a grid corner moves the surface's corner |
-| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?` | relative (px) |
-| `warp_reset` | `id`, any of `sel`, `row`, `col` | those points back on the flat grid; none named: all |
+| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both), `soft?` 0..4000 px, `layer?` (big, fine, input; input takes places 0..1 of the picture) | grid points to projector positions; a grid corner moves the surface's corner |
+| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?`, `soft?`, `layer?` | relative (px) |
+| `warp_reset` | `id`, any of `sel`, `row`, `col`, `layer?` | those points back on the flat grid; none named: all |
 | `warp_shape` | `id`, `shape` (flat, column, dome, arch, wave), `amount?` -1..1 (0.5) | replaces the points with a starting shape |
+| `warp_line` | `id`, `do` (add, remove, move), `axis` (col, row), `i` (remove, move), `at` 0..1 (move; add takes `at`, or `x`, `y`, or neither: the widest gap) | a grid line anywhere; the shape stays |
+| `warp_handle` | `id`, `i`, `j` and `axis` (h, v), `side` (in, out), `x`, `y`, `free?`; or `clear` | a Bezier handle to a projector place |
+| `warp_fine` | `id` and `cols`, `rows` (1..16), or `clear`, or `merge` | a grid of offsets on top; `merge` works it into the big grid |
+| `warp_pin` | `id`, `do` (add `x` `y`, move `i` `x` `y`, nudge `i` `dx` `dy`, remove `i`, clear) | at most 64 pins |
+| `warp_cut` | `id`, `pts` (3..24 x [x, y]) or `clear` | a free outline, kept in the picture's own places |
+| `warp_input` | `id` and `cols`, `rows` (1..16), or `clear` | bends which part of the picture is shown; not for a spanned surface |
+| `warp_even` | `id` | equal parts of the picture get equal lengths along the lines; handles go |
+| `warp_put` | `id`, `warp` | a whole warp at once |
+| `warp_ab` | `id`, `do` (keep, swap, drop) | a second warp of the same surface, to compare |
+| `warp_save`, `warp_load` | `id`, `name` | at most 64 warps kept by name in `mapping.json` (`warps`); loading is an undo step |
+| `warp_forget` | `name` | not an undo step |
+| `warp_copy`, `warp_paste` | `id` | one clipboard, not saved |
+| `heat` | `on` (bool) | the stretch map over curved surfaces: an aid like `grid` |
 | `undo`, `redo` | | per output, 20 steps |
 | `grid` | `on` (bool) | test grid over the whole output: border, centre cross, circle, lines every tenth of the height |
 | `outline` | `on` (bool), `surface_grid?` (bool) | every surface's outline in its colour, its number and name on a plate, corner dots, a big white dot on corner 1; the selected one tinted with a thicker, lighter outline; `surface_grid` adds an 8 x 8 grid inside each surface |
 | `pattern` | `kind`: none, black, white | `black`: 16 bars, top half 0..15 of 255 (set the black level, see the lift), bottom half 0..255 in steps of 17; `white`: a full-white frame to find the projector's edges |
 | `blend` | `edge` (left, right, top, bottom) and at least one of `width` 0..4096 px (cut to half the output), `gamma` 0.5..4 (default 2.2), `lift` 0..0.25 | edge blend of that edge; not an undo step |
 
-The aids (`grid`, `outline`, `pattern`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
+The aids (`grid`, `outline`, `pattern`, `heat`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
 outline 0.25 s, black bars 0.5 s, white frame 1 s) and can turn round only after resting 0.2 s at full or off, so however fast they
 are switched they cannot flash more than about once a second. The assistant may not send `surf` (its command table says so).
 
@@ -992,6 +1005,11 @@ without holes, and listed per surface in `geometry` (`folded`: [[column, row], .
 itself). `reset` (Full frame) removes the grid. A mask stays in projector pixels and cuts the curved picture. In `span`
 mode the grid bends the shared picture, and the span box still follows the corners. At most 16 curved surfaces per output.
 The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays the projector's own straight grid.
+
+`warp_layers.py` holds what goes beyond an even grid (lines anywhere, handles, fine offsets, pins, cut, input side: optional keys of
+`warp`), `warp_edit.py` its commands, `stage/panel/mapping_layers.js` the Curve tools card. For such surfaces `geometry` also sends
+where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cut_points`; `handles` for the selected surface;
+`stretch` and `stretch_at` while `heat` is on), so the panel needs no second copy of that maths.
 
 ### `GET /api/mapping?rev=N`
 
@@ -2354,6 +2372,32 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
 
+### 3D shapes and their faces (2026-12-22)
+
+- **Shapes** (`stage/shapes.py`): `objcal` `make` writes a `.glb` of measured sides into the models folder; from then on it is a model
+  like any other. One part a face, texture coordinates 0..1 across it (upright, seen from outside); "extras" `stage_shape`,
+  `stage_radius_mm`, `stage_faces`, `stage_landmarks`. The loader does not turn such a file inside out.
+- **Faces** (`stage/faces.py`): named by the file, else split where the surface turns by more than 30 degrees (at most 64; over
+  300,000 triangles: six by direction). `GET /api/model_points` also answers `faces`, `edges`, `edge_sides` and for a shape `radius_mm`.
+  What faces show is `wraps` per output in `mapping.json` (`objcal` `face`); a draw with `mapping` 4 carries it as `wrap`. The
+  renderer reads a model's faces on its worker the first time they are needed and applies them in the vertex shader.
+- **Controls** appended to the model bank, all 0: `unlit`, `even_light`, `edge_glow`, `sweep`, `face_beat`. `face_beat` lights one face
+  every two beats and `sweep` crosses in eight; both ease. The flash limiter sees them like any picture.
+- **`inset`** (appended after them, default 2, 0 to 8 projector pixels) acts only on a draw with a pose. The look pass finds the nearest
+  pixel where the model ends against nothing and fades surface, lines and glow in from `inset` to `inset` + 2; a part of the model in front
+  of another is no outline. Shells and bloom are left alone.
+- **Edges** (`pose.solve_edges`): `[ax, ay, az, bx, by, bz, x1, y1, x2, y2]`, "this line of the model lies along that line". Only the
+  distance across counts. Points give the start when they can, else the pose the session began with. Ops `edge_add`, `edge_move`,
+  `edge_nudge`, `edge_del`.
+- **Finding it** (`stage/mapping/objmatch.py`, op `auto`, on the worker, refused while performing): what stands off the wall in the last
+  scan; ways of standing by outline; then camera and projector solved together so that each photo pixel, seen on the model, is lit by
+  its projector pixel, with the flat wall and the outline (to part of a pixel) taking part. The answer becomes ordinary points.
+- **Measuring** (`stage/rig/edges.py`): an inset rectangle lit on one face, against the face's own edges under even light.
+  `stage/rig/object_room.py` is the simulated room with an object in it, `tools/object_sim.py` runs all of it and draws pictures.
+- **Agents**: `make`, `face` and `auto` are refused over MCP with every grant; the edge ops belong to calibrating.
+- **Not done.** Lens distortion of the projector, more than one projector on one object, one viewpoint across faces, a clip of its
+  own for each face (all share the clip's skin).
+
 ### A model on its real object: object calibration (2026-12-14)
 
 **Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel
@@ -3404,6 +3448,49 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
+
+## Measuring a wall: `stage/rig` (2026-12-22)
+
+A program of its own (`python -m stage.rig`, `entheoloom rig`). Stage imports it only when a person starts a wall scan (next
+section). The owner's guide is `docs/RIG.md`.
+`room.py` is the interface (display, camera, clock, `Stop`), with two implementations: `devices.py` (a borderless GL window, an
+OpenCV camera read on its own thread) and `sim.py` (a short-throw projector, a distorting webcam and an uneven wall whose
+exact answer is known). Everything above works on either.
+
+- **Light** (`light.py`): the only way to put a picture up is a cross-fade of at least 0.4 s, and changes begin at least 0.55 s
+  apart. Tests read this back from the simulated display's history for a whole scan and a whole check.
+- **Scan** (`scan.py`): Gray code to 16 px with inverses, then a 32 px wave in four steps, drawn through the measured
+  brightness curve so the camera sees a true sine. Output in the format of `stage.mapping.objscan`, plus `sigma`.
+- **Capture** (`capture.py`): averaged frames taken after the measured delay. Movement (block averages) or changed light on
+  the unlit surroundings throws a photo away; work resumes after 3 s of stillness. A light that stays changed for a minute
+  starts the measurement again; the last picture of a scan is compared with the first.
+- **Fit** (`fit.py`): robust least squares for the grid's points over the scanned pixels, giving an ordinary surface with a
+  `warp`. The report uses pixels the fit did not see.
+- **Night** (`night.py`, `session.py`): a supervisor restarts a crashed or hung worker; a black window under it outlives both.
+  A run is complete once `metrics.json` is there; nothing is overwritten. The best is recomputed from the runs and is called
+  unseen until a review says keep. A second dot pattern is reported but never used to choose.
+- **Real devices open only** after a typed yes or `--yes`. The only connected screen is never used as the projector unless it is named.
+  The session folder may not lie inside a git checkout.
+
+## Automatic mapping from a webcam scan (2026-12-22)
+
+The command `"automap"` (`stage/mapping/automap.py` lists its ops), `GET /api/automap?rev=N` (phase, words, progress, findings,
+proposals, drift), `GET /api/automap/photo.jpg` (the last scan's photo) and the live key `mapping.auto` `{phase, running, rev,
+progress, preview}`. The page is `stage/panel/mapping_auto.js`. `check`, `scan` and `drift` need `agree: true`; the Assistant and
+MCP may not send any of it, with any grant. Mapping by hand imports none of it (tested).
+
+- **On the wall:** `stage/mapping/wallscreen.py`. A worker hands pictures to `WallScreen`; the output pass draws them last, one
+  picture pixel per projector pixel, faded. They never reach the program picture, so preview and recordings do not show them.
+  Other output windows are black meanwhile. BLACKOUT stops a scan.
+- **Finding things** (`stage/rig/find.py`): the scan is cut where the projector place jumps between neighbouring photo pixels; a
+  piece is flat when one perspective explains it, is split into faces when a few do, and otherwise gets the coarsest grid that
+  leaves 0.6 px. A proposal is an ordinary surface plus its outline in the photo.
+- **The lens** (`stage/rig/lens.py`): one bend, found where a flat wall gives one perspective, or on an uneven wall where every
+  projector pixel lies on its epipolar line. Without a clear answer nothing is corrected and the page says so.
+- **Memory** (`stage/mapping/measured.py`): `"auto": {"scan", "found"}` on a surface. A copy, and a surface put back to the full
+  frame, lose it. A new scan matches by overlap with `found` (at least 0.4).
+- **Drift** (`stage/rig/drift.py`): dark, white-dotted and black pictures; the old scan tells which projector pixel used to light
+  each dot's spot; one perspective puts every surface back. The room's own details tell a moved webcam from a moved projector.
 
 ## Text layers (2026-12-21)
 

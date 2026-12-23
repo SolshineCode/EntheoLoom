@@ -1,6 +1,6 @@
 """Curved mapping without a projector: pictures of every starting shape, a morph video, and a simulated pillar.
 
-    python tools/warp_sim.py OUTDIR --clip LOOP.mov [--no-video]
+    python tools/warp_sim.py OUTDIR --clip LOOP.mov [--no-video | --tools]
 
 The pictures go through Stage's own mapping store (the `surf` commands) and output pass. The simulation then acts as the
 room: a pillar, a projector in front of it and a viewer standing somewhere else, all with known positions. It works out
@@ -288,9 +288,87 @@ def pillar(out, gl, clip):
     print("\n".join(said))
 
 
+def writer(path):
+    """A process that turns raw OUTPUT-sized frames into a 60 fps mp4."""
+    from stage.recorder import find_ffmpeg
+    ffmpeg = find_ffmpeg()
+    ffmpeg = ffmpeg if isinstance(ffmpeg, (str, Path)) else ffmpeg[0] if isinstance(ffmpeg, tuple) else ffmpeg.path
+    return subprocess.Popen([str(ffmpeg), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUTPUT[0]}x{OUTPUT[1]}", "-r", "60", "-i", "-",
+                             "-c:v", "libx264", "-preset", "slow", "-b:v", "2600k", "-maxrate", "4000k", "-bufsize", "6000k", "-pix_fmt", "yuv420p",
+                             "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
+
+
+def between(frames, c):
+    """The clip's picture at frame number c, the two neighbours mixed."""
+    a, b, m = frames[int(c) % len(frames)], frames[(int(c) + 1) % len(frames)], c % 1.0
+    return a if m < 1e-6 else (a * (1 - m) + b * m).astype(np.uint8)
+
+
+def tools(out, gl, frames, fps, each=3.4):
+    """The Curve tools one after another on one surface: what each command does to the picture."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.load_default(26)
+    turn = lambda x, n=1.0: float(np.sin(2 * np.pi * n * x))              # noqa: E731  there and back
+    P = W.point_px
+
+    def ready(*ops):
+        st = store()
+        surf(st, "corners", id=1, pts=CORNERS)
+        surf(st, "warp", id=1, mode="grid", cols=4, rows=4)
+        for op, kw in ops:
+            surf(st, op, id=1, **kw)
+        return st
+    dome = ("warp_shape", dict(shape="dome", amount=0.7))
+    star = [[640 + (330 if k % 2 else 170) * np.cos(k * np.pi / 5 - np.pi / 10), 450 + (250 if k % 2 else 130) * np.sin(k * np.pi / 5 - np.pi / 10)] for k in range(10)]
+    pinned = [("warp_pin", dict(do="add", x=x, y=y)) for x, y in ((430, 330), (860, 380), (640, 590))]
+
+    def handles(st, x):
+        for j, way in ((0, 1), (4, -1)):
+            at = P(st.output().set.get(1), 2, j)
+            surf(st, "warp_handle", id=1, i=2, j=j, axis="h", side="out", x=at[0] + 150, y=at[1] + 130 * way * turn(x), g="h")
+
+    def fine(st, x):
+        surf(st, "warp_reset", id=1, layer="fine", g="f")
+        surf(st, "warp_nudge", id=1, layer="fine", sel=[[4, 4], [8, 7]], dx=38 * turn(x), dy=-38 * turn(x), g="f")
+
+    def soft(st, x):
+        surf(st, "warp_reset", id=1, g="s")
+        surf(st, "warp_nudge", id=1, sel=[[4, 4]], dx=90 * turn(x), dy=-60 * turn(x, 2), soft=360, g="s")
+
+    def pins(st, x):
+        for k, (a, b) in enumerate(((430, 330), (860, 380), (640, 590))):
+            surf(st, "warp_pin", id=1, do="move", i=k, x=a + 55 * turn(x + k / 3), y=b + 45 * turn(x + k / 3 + 0.25) - 45 * turn(k / 3 + 0.25) * (1 - x), g="p")
+
+    def picture(st, x):
+        surf(st, "warp_points", id=1, layer="input", pts=[[i, j, 0.5 + (i - 1) * (0.5 - 0.22 * abs(turn(x / 2))) + 0.12 * (j - 1) * turn(x), 0.5 + (j - 1) * (0.5 - 0.22 * abs(turn(x / 2)))]
+                                                            for j in range(3) for i in range(3)], g="i")
+    parts = [("Bezier handles", ready(), handles), ("Soft pull", ready(("warp", dict(cols=8, rows=8))), soft), ("Fine grid on top of a dome", ready(dome, ("warp_fine", dict(cols=12, rows=12))), fine),
+             ("Pins", ready(*pinned), pins), ("Free outline, bent by pins", ready(("warp_cut", dict(pts=star)), *pinned), pins),
+             ("Which part of the picture", ready(dome, ("warp_input", dict(cols=2, rows=2))), picture)]
+    before, after = ready(("warp_shape", dict(shape="column", amount=0.95))), ready(("warp_shape", dict(shape="column", amount=0.95)), ("warp_even", {}))
+    for st in (before, after):
+        surf(st, "heat", on=True)
+        gl.draw(st, frames[0], 40)
+    cells, n = [], int(each * 60)
+    p = writer(out / "curve_tools.mp4")
+    for k, (label, st, move) in enumerate(parts + [("Stretch map of a column", before, None), ("Stretch map after Even spacing", after, None)]):
+        for f in range(n if move else n // 2):
+            if move:
+                move(st, f / n)
+            img = Image.fromarray(np.ascontiguousarray(gl.draw(st, between(frames, (k * each + f / 60) * fps))))
+            ImageDraw.Draw(img).text((24, 20), label, fill=(235, 235, 235), font=font)
+            a = np.asarray(img)
+            p.stdin.write(a.tobytes())
+            if f == int(0.3 * n):
+                cells.append((label, a.copy()))
+    p.stdin.close()
+    if p.wait():
+        raise SystemExit("ffmpeg failed")
+    sheet(cells, 4, out / "curve_tools.jpg", 560)
+
+
 def morph(out, gl, frames, fps, seconds=24.0):
     """One surface whose grid runs from shape to shape, every step a `warp_points` command."""
-    from stage.recorder import find_ffmpeg
     cols, rows = 8, 4
     st = store()
     surf(st, "corners", id=1, pts=CORNERS)
@@ -301,12 +379,7 @@ def morph(out, gl, frames, fps, seconds=24.0):
     def grid(kind, amount):
         return np.array([W.shape_at(kind, amount, i / cols, j / rows) for j in range(rows + 1) for i in range(cols + 1)])
     keys = [grid(*SHOWN[0])] + [grid(*k) for k in kinds]
-    ffmpeg = find_ffmpeg()
-    ffmpeg = ffmpeg if isinstance(ffmpeg, (str, Path)) else ffmpeg[0] if isinstance(ffmpeg, tuple) else ffmpeg.path
-    cmd = [str(ffmpeg), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUTPUT[0]}x{OUTPUT[1]}", "-r", "60", "-i", "-",
-           "-c:v", "libx264", "-preset", "slow", "-b:v", "2600k", "-maxrate", "4000k", "-bufsize", "6000k", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-           str(out / "warp_morph.mp4")]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    p = writer(out / "warp_morph.mp4")
     n, step = int(seconds * 60), seconds / len(kinds)
     for f in range(n):
         t = f / 60.0
@@ -317,9 +390,7 @@ def morph(out, gl, frames, fps, seconds=24.0):
         q = np.hstack([uv, np.ones((len(uv), 1))]) @ H.T
         q = q[:, :2] / q[:, 2:]
         surf(st, "warp_points", id=1, g="morph", pts=[[m % (cols + 1), m // (cols + 1), float(a), float(b)] for m, (a, b) in enumerate(q)])
-        c = t * fps
-        a, b, m = frames[int(c) % len(frames)], frames[(int(c) + 1) % len(frames)], c % 1.0
-        p.stdin.write(gl.draw(st, a if m < 1e-6 else (a * (1 - m) + b * m).astype(np.uint8)).tobytes())
+        p.stdin.write(gl.draw(st, between(frames, t * fps)).tobytes())
     p.stdin.close()
     if p.wait():
         raise SystemExit("ffmpeg failed")
@@ -331,14 +402,18 @@ def main():
     ap.add_argument("--clip", type=Path, required=True)
     ap.add_argument("--still", type=float, default=0.4, help="which part of the clip the stills show, 0..1")
     ap.add_argument("--no-video", action="store_true")
+    ap.add_argument("--tools", action="store_true", help="only the Curve tools, one after another")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     frames, fps = read_clip(a.clip, PROGRAM)
     gl, clip = Output(), frames[int(a.still * (len(frames) - 1))]
-    stills(a.out, gl, clip)
-    pillar(a.out, gl, clip)
-    if not a.no_video:
-        morph(a.out, gl, frames, fps)
+    if not a.tools:
+        stills(a.out, gl, clip)
+        pillar(a.out, gl, clip)
+        if not a.no_video:
+            morph(a.out, gl, frames, fps)
+    if a.tools or not a.no_video:
+        tools(a.out, gl, frames, fps)
 
 
 if __name__ == "__main__":
