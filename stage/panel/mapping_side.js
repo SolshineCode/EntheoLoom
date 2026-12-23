@@ -134,7 +134,7 @@ function selectedCard() {
   el.content = pick('Shows', 'Surface shows', 'main', limits_contents(), (v) => surf('set', { id: selId(), content: v }), 'What the surface shows: the picture, a steady edge glow, a plain colour or black.');
   el.look = pick('Room look', 'Look of this surface', 'auto', Object.entries(LOOK_WORDS), (v) => surf('set', { id: selId(), look: v }),
     'What this surface shows while the room look is on. By itself: walls show the flowing lines, things that lie on them keep the film.');
-  el.role = pick('In the room', 'What this surface is', 'auto', Object.entries(ROLE_WORDS), (v) => surf('set', { id: selId(), role: v }),
+  el.role = pick('In the room', 'Role in the room', 'auto', Object.entries(ROLE_WORDS), (v) => surf('set', { id: selId(), role: v }),
     'What this surface is in the room. Looks made for walls respect it. By itself: a surface that lies on another counts as an object.');
   el.around = pick('Around it', 'Around this surface', 'none', Object.entries(AROUND_WORDS), (v) => surf('set', { id: selId(), surround: v }),
     'What lies just outside this surface. Border of light: a soft rim on the wall behind it, in the surface\'s colour. Dark margin: no light beside it, so that only the thing itself is lit.');

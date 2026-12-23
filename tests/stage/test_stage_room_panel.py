@@ -106,7 +106,7 @@ def test_browser_what_a_surface_is_and_what_lies_round_it(browser, fresh):  # no
     page.get_by_role("button", name="+ Quad").click()
     assert tw(lambda: len(map_surfaces(mock)) == 1)
     s = lambda: map_surfaces(mock)[0]
-    page.get_by_label("What this surface is").select_option("object")
+    page.get_by_label("Role in the room").select_option("object")
     assert tw(lambda: s().get("role") == "object")
     width = page.get_by_label("Width around it", exact=True)
     assert width.is_hidden()
