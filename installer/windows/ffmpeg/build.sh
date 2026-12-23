@@ -73,7 +73,7 @@ step ffmpeg; unpack ffmpeg "ffmpeg-*"
 options=(
   --enable-gpl --disable-autodetect --disable-doc --disable-ffplay --disable-debug --disable-network --disable-hwaccels
   --enable-shared --disable-static --enable-w32threads
-  --enable-zlib --enable-libsnappy --enable-libdav1d --enable-libvpx --enable-libx264 --enable-ffnvcodec --enable-nvenc --enable-mediafoundation
+  --enable-zlib --enable-libsnappy --enable-libdav1d --enable-libvpx --enable-libx264 --enable-ffnvcodec --enable-nvenc --enable-mediafoundation --enable-d3d11va
   --disable-encoders --enable-encoder=hap,libx264,h264_nvenc,h264_mf,aac,mjpeg,pam,rawvideo,wrapped_avframe,pcm_s16le,pcm_f32le
   --disable-muxers --enable-muxer=mov,mp4,mpegts,segment,image2,image2pipe,rawvideo,pcm_s16le,pcm_f32le,null
   --disable-filters --enable-filter=scale,format,select,trim,setpts,premultiply,unpremultiply,vflip,hflip,transpose,rotate,crop,setsar,null,color
