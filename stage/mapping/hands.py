@@ -291,6 +291,12 @@ class _One:
                 self.whole = tuple(float(a) for a in whole[0]) if whole and whole[0] is not None else None
         if self.hold == 0.0:
             self.arm, self.whole = (0.0,) * 4, None
+        if self.x[18] < 0.92:                                             # on its way through the wall it is slim and in line with the arm, or the fingers would come through beside the opening
+            k = _soft((self.x[18] - 0.62) / 0.30)
+            goal = goal.copy()
+            goal[:15], goal[15], goal[16:18] = 0.10 + (goal[:15] - 0.10) * k, 0.1 + (goal[15] - 0.1) * k, goal[16:18] * k
+            if self.x[18] < 0.02:
+                self.x[:18], self.speed[:18] = goal[:18], 0.0
         stiff = self.STIFF * (0.4 if calm else 1.0) * (1 + 4 * self.hold + firm)
         n = max(1, math.ceil(dt * float(stiff.max()) / 0.16))
         for _ in range(n):                                                # small steps: a spring that can neither ring nor run away
@@ -657,7 +663,7 @@ def openings(bodies, space):
         w = int(np.argmin(t))
         if not np.isfinite(t[w]):
             continue
-        n, open_ = space.normals[w], _soft((float(t[w]) / long_ + 9.0) / 10.0)      # it opens when the hand's back comes through, the fingers are thin enough without
+        n, open_ = space.normals[w], _soft((float(t[w]) / long_ + 27.0) / 9.0)      # the sleeve opens first, then the hand comes through
         u = d - down[w] * n
         size = _long(u)
         u = u / size if size > 1e-3 else space.right - (space.right @ n) * n
