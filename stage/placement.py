@@ -31,9 +31,14 @@ def spawn_identify():
                             stderr=subprocess.DEVNULL, cwd=str(paths.ROOT), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def shows_the_panel(title):
+    """True for the title of a browser window whose page is the panel (its <title>, then the browser's own name)."""
+    return title.startswith("Stage \u00b7 EntheoLoom")
+
+
 def foreground_display(infos):
-    """Index in `infos` of the display the person's active window is on, when that window is not one of ours; else None.
-    Windows only. The panel was just clicked, so this is the screen the panel is on."""
+    """Index in `infos` of the display the panel is on: where the active window is, when its title says that it shows the
+    panel. Else None (another program is in front, or the panel is on a phone). Windows only."""
     if os.name != "nt":
         return None
     try:
@@ -44,15 +49,15 @@ def foreground_display(infos):
             _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
         u = ctypes.WinDLL("user32")
         u.GetForegroundWindow.restype = wintypes.HWND
-        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HMONITOR
         u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(Info)]
         win = u.GetForegroundWindow()
         if not win:
             return None
-        pid = wintypes.DWORD()
-        u.GetWindowThreadProcessId(win, ctypes.byref(pid))
-        if pid.value == os.getpid():
+        title = ctypes.create_unicode_buffer(200)
+        u.GetWindowTextW(win, title, 200)
+        if not shows_the_panel(title.value):
             return None
         mon = u.MonitorFromWindow(win, 0)
         info = Info(size=ctypes.sizeof(Info))

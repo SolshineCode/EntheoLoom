@@ -218,6 +218,14 @@ def test_a_wall_scan_keeps_its_window(rig):
     assert r.g.pos == (100, 90)
 
 
+def test_only_a_window_that_shows_the_panel_says_where_the_panel_is():
+    """Any program can be in front while the page opens; a wrong guess would warn about the wrong screen."""
+    title = (ROOT / "stage" / "panel" / "index.html").read_text("utf-8").split("<title>")[1].split("</title>")[0]
+    assert P.shows_the_panel(title + " - Google Chrome") and P.shows_the_panel(title + " \u2014 Mozilla Firefox")
+    for other in ("", "Stage output", "Movie player", "EntheoLoom setup"):
+        assert not P.shows_the_panel(other)
+
+
 def test_two_projectors_and_screens_of_the_same_make_are_told_apart(rig):
     r = rig([LAPTOP, TWIN])
     r.do(op="try", display=1)

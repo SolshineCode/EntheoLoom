@@ -1161,7 +1161,7 @@ Commands (engine queue; a bad one is rejected into `errors`, nothing changes):
 `output_place` `try` puts the main window full screen on a display (or back in a window) at once, and it goes back by itself after
 20 s unless `keep` comes; `back` does so at once. Only `keep` is remembered, in the `monitor` setting and, when there is an `outputs`
 setting, in its entry 0. `identify` starts `python -m stage.identify`, a process of its own that shows a number in the middle of
-every screen for 4 s without taking the focus. `look` notes which screen the person's own window is on (Windows only). A display
+every screen for 4 s without taking the focus. `look` notes which screen the panel's browser window is on, when that window is in front (Windows only). A display
 an extra output uses is refused. The live key `outputs` gains `place`: null, or `{displays: [{index, name, w, h, x, y}], on: index or
 null (a window), panel: index or null, trying: null or {display, left_s}, went_back: null or the display of a trial that ran out
 (-1: the window), identifying}`.

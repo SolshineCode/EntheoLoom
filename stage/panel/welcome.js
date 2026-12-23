@@ -47,7 +47,7 @@ function screenStep() {
       if (!many && !here) continue;                  // the only screen: full screen would cover this page
       rows.push(row(screenName(d.index) + ' (' + screenDetail(d) + ')',
         here ? 'The picture fills this screen now.' : panel ? 'You are using this screen for this page, so the picture would cover it.' : 'The picture will fill this screen.',
-        here || panel ? null : btn('Show the picture here', () => send('try', { display: d.index }), many && p.on === null ? 'primary' : '', { 'aria-label': 'Show the picture on ' + screenName(d.index) })));
+        here ? null : btn(panel ? 'Use it anyway' : 'Show the picture here', () => send('try', { display: d.index }), many && !panel && p.on === null ? 'primary' : '', { 'aria-label': 'Show the picture on ' + screenName(d.index) })));
     }
     const nums = btn('Show the numbers', () => send('identify'), '', { title: 'Shows a big number in the middle of every screen for a few seconds.' });
     body.replaceChildren(...[

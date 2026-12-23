@@ -76,7 +76,8 @@ def test_the_whole_way_through(new):
     assert page.locator(".qs").count() == 0                                    # not the quick start on top of it
     t = text(page)
     assert "1 of 3" in t and "2 screens" in t and "Screen 2 (1280 x 800, EPSON EB-W06)" in t and "Generic" not in t
-    assert "this page" in t and page.locator(".wl").get_by_role("button", name="Show the picture on Screen 1").count() == 0
+    # the screen of this page is named and not suggested, but never taken away: the guess can be wrong, and a try goes back
+    assert "this page" in t and page.locator(".wl").get_by_role("button", name="Show the picture on Screen 1").inner_text() == "Use it anyway"
     shot(page, "1-screens")
     click(page, "Show the numbers")
     assert wait_for(lambda: m.dev_window.shown == 1)
