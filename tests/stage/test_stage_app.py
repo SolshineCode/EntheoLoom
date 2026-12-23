@@ -68,7 +68,7 @@ def test_a_hidden_run_of_a_few_frames_exits_cleanly_with_an_empty_library(tmp_pa
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     assert "control panel: http://" in r.stdout
     assert "Traceback" not in r.stdout + r.stderr
-    quiet = ("[stage] graphics:", "[stage] control panel:", "[stage] note:")
+    quiet = ("[stage] graphics:", "[stage] control panel:", "[stage] note:", "[stage] lean mode:")
     assert [l for l in r.stdout.splitlines() if "[stage]" in l and not l.startswith(quiet)] == []      # no warning of any kind
 
 
@@ -339,9 +339,9 @@ def fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(app.audio_mod, "Analyzer", lambda **kw: object())    # the sidechain's is made with tempo=False
     monkeypatch.setattr(app, "_fail", None, raising=False)
     (tmp_path / "lib").mkdir()
-    ev.args = app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden", "--no-browser"])
+    ev.args = app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden", "--no-browser", "--lean", "off"])
     ev.args_audio = app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden",
-                                    "--no-browser", "--port", "0"])
+                                    "--no-browser", "--port", "0", "--lean", "off"])
     ev.FakeServer = FakeServer
     ev.FakeSource = FakeSource
     FakeSource.made.clear()

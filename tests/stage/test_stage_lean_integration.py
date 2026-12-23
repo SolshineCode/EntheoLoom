@@ -717,3 +717,66 @@ def test_lean_rejects_implicit_microphone_selection_for_main_and_sidechain(monke
     assert results["main_speakers"]["kind"] == "loopback"
     assert results["sidechain_speakers"]["kind"] == "loopback"
     assert all(not is_input for _, is_input in opened)
+
+
+def test_lean_allow_audio_input_flag_enables_line_in_and_suppresses_nvidia_note(tmp_path, monkeypatch):
+    from stage import app
+    from stage.audio_input import AudioInput
+
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+
+    fake_devices = [
+        {"name": "Speakers", "kind": "loopback", "default": True},
+        {"name": "USB DJ Mixer", "kind": "input", "default": False},
+    ]
+    opened = []
+
+    class _FakeSrc:
+        def __init__(self, device, capture):
+            opened.append((device, capture is not None))
+            self.taps = []
+        def start(self): pass
+        def stop(self): pass
+
+    def _make_audio_input(analyzer, choice=None, devices=None, **kw):
+        return AudioInput(
+            analyzer, choice=choice, devices=devices or (lambda: list(fake_devices)),
+            capture_for=lambda kind, name: (lambda *a: None) if kind == "input" else None,
+            make_source=lambda an, dev, cap, log, bo: _FakeSrc(dev, cap),
+            log=lambda *a: None,
+        )
+
+    said = []
+    monkeypatch.setattr(app, "_say", said.append)
+    monkeypatch.setattr(app, "AudioInput", _make_audio_input)
+    monkeypatch.setattr(app, "start_midi", lambda *a, **k: None)
+    monkeypatch.setattr(app, "make_assistant", lambda *a, **k: None)
+    monkeypatch.setattr(app, "start_server", lambda *a, **k: type("S", (), {"url": "http://127.0.0.1:1/?k=t", "stop": lambda self: None})())
+
+    selected = {}
+    real_engine = app.Engine
+    orig_frame = real_engine.frame
+    ran = [False]
+    def wrapped_frame(self, dt):
+        if not ran[0] and self.audio_input_command is not None and self.audio_devices_fn is not None:
+            ran[0] = True
+            selected["devices"] = self.audio_devices_fn()
+            selected["choice"] = self.audio_input_command({"device": "USB DJ Mixer", "kind": "input"})
+        return orig_frame(self, dt)
+    monkeypatch.setattr(real_engine, "frame", wrapped_frame)
+
+    backend = _FakeBackend(renderer="Intel(R) HD Graphics 4200", frames=2)
+    args = app.parse_args([
+        "--library", str(lib_dir), "--state", str(state_dir),
+        "--hidden", "--no-browser", "--port", "0",
+        "--lean", "on", "--lean-preset", "venue11", "--allow-audio-input",
+    ])
+    assert args.allow_audio_input is True
+    assert app.run(args, backend) == 0
+    assert any(d["name"] == "USB DJ Mixer" and d["kind"] == "input" for d in selected["devices"])
+    assert selected["choice"] == {"name": "USB DJ Mixer", "kind": "input"}
+    assert any(is_input for _, is_input in opened)
+    assert not any("not running on the NVIDIA card" in line for line in said)
