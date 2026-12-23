@@ -454,10 +454,29 @@ A good loop for an agent: every phrase or so, `stage_state` (and `stage_look` wh
 change that fits the music; `stage_cue` and `stage_set` it in NEXT; tell the human in one sentence what is cued and
 why. The human GOes, edits, or ignores it. Several agents can propose side by side on different layers or columns.
 
+## AUTO PILOT, CO-PILOT and FULL SHOW: what they really do
+
+The panel has three buttons side by side. They are not three strengths of one thing, and one of them is no AI at all:
+
+| Today | What it really does | On the wall without you? | When you touch a control |
+|---|---|---|---|
+| **AUTO PILOT** | a playlist: a layer goes to its next, previous, a random or its first clip after so many loops or bars, as you set it. No AI and no listening | yes | goes on; a clip you launch counts |
+| **CO-PILOT** | listens, and cues one idea per phrase into PREVIEW, with a reason. GO takes it | never | your cue stays, its idea waits |
+| **FULL SHOW** | listens, chooses scenes from your grid (from the library when the grid is sparse) and launches them on the phrase; between scenes it moves opacities and effects a little and flies 3D models | yes | pauses altogether until **Hand back**, or after the bars you set |
+| **Theme show** (inside Full show) | plans chapters from what you have and lets the Full show play them in order | yes | as Full show |
+| **Assistant** | answers; its modes are Coach, Suggest and Do. It can repeat a wish every few bars | in Do | the repeating stops |
+
+They overlap in two places: Full show and CO-PILOT choose with the same rules (CO-PILOT waits while Full show plays), and AUTO PILOT and Full show may both launch on a layer.
+
+The steps for each are in the walkthrough: [AUTO PILOT](WALKTHROUGH.md#24-clip-autopilot), [CO-PILOT](WALKTHROUGH.md#18-play-with-a-co-pilot), [FULL SHOW](WALKTHROUGH.md#19-full-show).
+
 ## An agent that works the room (design, not built yet)
 
 > **Planned.** Nothing in this section exists yet. It says what will be built, in which order, and which rules the program itself will keep.
 > Until a stage of it is marked *built*, an agent has only the tools listed [above](#the-tools).
+>
+> It also builds on three things that are not in this version yet: one map from several scans, the room look (light that follows the outlines of real things), and a measured
+> 3D model of the room with export for Blender. They are in work as pull requests of their own (stage 0 below).
 
 The aim: a person says "make me a show for this room", and an agent does what a patient technician does. It looks at the wall, maps it, tries one thing at
 a time, keeps what is better, composes to the music and shows the result. The person answers a few plain questions, and can stop it at any moment.
@@ -499,19 +518,7 @@ A missing yes is not an error. The tool answers `needs_yes` with the question to
 
 ### How much it may do by itself: one fader (proposal, to be chosen)
 
-**What the buttons do today.** They are not three strengths of one thing:
-
-| Today | What it really does | On the wall without you? | When you touch a control |
-|---|---|---|---|
-| **AUTO PILOT** | a playlist: a layer goes to its next, previous, a random or its first clip after so many loops or bars, as you set it. No AI and no listening | yes | goes on; a clip you launch counts |
-| **CO-PILOT** | listens, and cues one idea per phrase into PREVIEW, with a reason. GO takes it | never | your cue stays, its idea waits |
-| **FULL SHOW** | listens, chooses scenes from your grid (from the library when the grid is sparse) and launches them on the phrase; between scenes it moves opacities and effects a little and flies 3D models | yes | pauses altogether until **Hand back**, or after the bars you set |
-| **Theme show** (inside Full show) | plans chapters from what you have and lets the Full show play them in order | yes | as Full show |
-| **Assistant** | answers; its modes are Coach, Suggest and Do. It can repeat a wish every few bars | in Do | the repeating stops |
-
-They overlap in two places: Full show and CO-PILOT choose with the same rules (CO-PILOT waits while Full show plays), and AUTO PILOT and Full show may both launch on a layer.
-
-**The proposal.** One fader, **AI CONTROL**, with six positions. What divides them is one question: *what may reach the wall without your GO?*
+**Proposed, not built, and not decided.** One fader, **AI CONTROL**, with six positions, beside [the three buttons](#auto-pilot-co-pilot-and-full-show-what-they-really-do). What divides them is one question: *what may reach the wall without your GO?*
 
 | Position | Reaches the wall without you | Waits for your GO | Today's button |
 |---|---|---|---|
@@ -542,7 +549,7 @@ One line under the fader always says in plain words what it may do now. A lamp s
 
 ![Sketch A: one fader with six positions, a sentence that says what it may do, controls that are yours, and the permissions](img/ai_control_sketch_a.jpg)
 
-*Sketch A: one fader. A drawing, not the program.*
+*Sketch A: one fader. A sketch, not a screenshot: nothing of it is built.*
 
 **Areas, folded away by default:** picture; colour and effects; room and objects; timing with the music; new material. The main fader is the ceiling, and an area can be lower, never higher. So "down" always means down for everything. "Only
 colours, please" is the main fader at *Chooses* and the other areas at *Off*, and a click on an area's name does just that. An area only offers positions that mean something in it: *New material* has no *Fine-tunes*.
@@ -550,9 +557,9 @@ colours, please" is the main fader at *Chooses* and the other areas at *Off*, an
 
 ![Sketch B: the same card with five area faders under the main one, each stopped at the main fader's height](img/ai_control_sketch_b.jpg)
 
-*Sketch B: the same with the areas unfolded. A drawing, not the program.*
+*Sketch B: the same with the areas unfolded. A sketch, not a screenshot.*
 
-**To choose:** A alone, or A with B behind the fold. Recommended: build A first and B after a few evenings with it. B is most useful for *room and objects* and *new material*, which an agent cannot do yet, and five more faders are easily too many
+**Still open:** A alone, or A with B behind the fold. Suggested: build A first and B after a few evenings with it. B is most useful for *room and objects* and *new material*, which an agent cannot do yet, and five more faders are easily too many
 in a dark room. *Not known yet:* whether six positions are too many. *Builds* and *Runs the show* could be one; trying it with somebody who has not read this will tell.
 
 ### Room photos
@@ -584,11 +591,11 @@ Eight tools, offered only when the agent key has the room grant, so other agents
 | `room_film` | beats, plan, models, test, check, render, import, play, record | see below |
 | `room_show` | start, answer, state, stop | the guided flow |
 
-**The co-pilot rule still holds.** The room look is drawn on the wall and not in PREVIEW, so `room_see` *try* is its preview: an agent shows you that picture, and putting it on the wall
+**The co-pilot rule still holds.** The room look will be drawn on the wall and not in PREVIEW, so `room_see` *try* is its preview: an agent shows you that picture, and putting it on the wall
 needs your GO or the live grant (and, once the [fader](#how-much-it-may-do-by-itself-one-fader-proposal-to-be-chosen) is in use, a position that allows it).
 
-**Reused, not rebuilt:** `automap` with its proposals, progress and one undo step; `stage.rig` for check, scan, drift, merge, unseen areas, phone photos and
-the 3D room; the assistant's allowlist and validators; the session log; the Lean gate. Raw `surf` and `automap` commands stay off every allowlist: the
+**Reused, not rebuilt:** `automap` with its proposals, progress and one undo step; `stage.rig` for check, scan and drift, and, when stage 0 is merged, for one map from
+several scans, unseen areas, phone photos and the 3D room; the assistant's allowlist and validators; the session log; the Lean gate. Raw `surf` and `automap` commands stay off every allowlist: the
 tools call the same code behind the permission desk.
 
 ### Improving in rounds
@@ -606,7 +613,7 @@ A better number with an uglier picture is not an improvement: the photo decides,
 ### Films for the room
 
 - **Music:** tempo, beats, bars, kicks, snares, loudness and likely drops from a file you choose. A person confirms the drop.
-- **A plan, not a program.** A film is a described scene: chapters on bars, models with place, size, material and movement, lights, and which real walls and things catch light and
+- **A plan, not a program** (suggested, still open). A film is a described scene: chapters on bars, models with place, size, material and movement, lights, and which real walls and things catch light and
   throw shadows. Stage's own script builds it in Blender. **An agent cannot hand over Python**: a script would have the run of your computer. A film you wrote yourself you
   can still render yourself and import.
 - **Models** come from the library or from [Sculta](https://github.com/wrong-nebula/sculta) where it is installed. Only finished `.glb` files are taken, checked as any other.
@@ -642,15 +649,15 @@ Each stage is a pull request of its own, tested in the simulated room first, and
 
 | | Stage | Done when |
 |---|---|---|
-| 0 | The open pull requests: BLACKOUT, one map and Room look, the room in 3D | merged |
+| 0 | In work as pull requests: a BLACKOUT that is always fully black, one map from several scans and the room look, the room in 3D with films for it | merged |
 | 1 | **Agent keys, the permission desk, Stop agents, jobs, the log.** No new powers | with an agent key no request, however made, can give a yes, lift BLACKOUT or go on after a stop: tested against every route of the server |
-| 1b | **The AI CONTROL fader** (sketch A), on top of the co-pilot and the Full show as they are; the areas (sketch B) later | every position is tested for what must *not* reach the wall; with the fader never touched, everything behaves exactly as before |
+| 1b | **The AI CONTROL fader** (sketch A or B, still open), on top of the co-pilot and the Full show as they are | every position is tested for what must *not* reach the wall; with the fader never touched, everything behaves exactly as before |
 | 2 | **See**: `room_ask`, `room_job`, `room_see` | an agent describes a simulated wall; an online one gets no room picture without a yes |
 | 3 | **Map**: `room_map`, and scans that stop when somebody moves | an agent maps the simulated room from two places by its own advice, and `undo` leaves nothing behind |
 | 4 | **Look and rounds**: `room_look`, `room_round` | from a map with a fault put in on purpose, an agent finds it, mends it and logs it; one that makes things worse is put back |
 | 5 | **The assistant, co-pilot and Full show** use the same tools | "make the leaves glow" works in plain words, also with the local model; the Full show chooses looks that suit the music, never the webcam |
 | 6 | **Films**: beats, plan, test, render, check, play, record; warning when the room has changed | a short film for the simulated room, made from a sentence, passes its own check and lands within a pixel |
-| 7 | **Make me a show for this room**, and 3D models standing in the true room | somebody who has never used EntheoLoom gets from a dark wall to a show by answering questions |
+| 7 | **Make me a show for this room**, the room as a 3D view in the panel, and 3D models standing in it | somebody who has never used EntheoLoom gets from a dark wall to a show by answering questions |
 | 8 | **Panel on the network** by request | opens after a yes, closes with the session, tested from a second device |
 
 Stage 1 is the one that everything rests on, and it changes nothing you can see until an agent asks for something. After stages 3, 4, 6 and 7 one evening with a real
