@@ -52,6 +52,7 @@ cast. A gesture acts once each time you show it.
 finger alone, the thumb on each fingertip. The table then says how often it was read right, unsure or wrong. **Use these hands as the
 reference** makes your own open hand, fist and touches the measure from then on; **Only my reference** is the short way there. The numbers
 (where the points of your hands were, no picture) are kept in the state folder under `hand_checks`; delete them whenever you like.
+`python -m stage.livehands.check FILE.npz` prints one as a table: as it was shown, and every reading by itself, by the built-in hand and by your own reference.
 
 ## Movements
 
