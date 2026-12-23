@@ -2,7 +2,7 @@
 
     p = Player(scene)
     f = p.frame(beat, dt, signals, things, events)          once a frame
-    f.figures   [Drawn(id, kind, model, at, big, hue, look), ...]      f.touches   [Touch, ...] that begin in this frame      f.ran, f.ended   rule ids
+    f.figures   [Drawn(id, kind, model, at, big, hue, look), ...]      f.touches   [Touch, ...] that begin in this frame      f.ran, f.ended   rule ids      f.marks   touches things still answer
 
     things      stage.mapping.things.Things, or None while there are none: nobody acts, the figures wait
     events      ("told", rule), ("key", "3"), ("gesture", name, side)
@@ -15,6 +15,7 @@ from typing import NamedTuple
 from . import acts, figures, moments
 from .at import At, ease, mix, spot
 
+LASTS = 2.4                    # seconds a thing answers
 FASTEST = 2.6                  # half widths of the picture a second: whoever has to go faster comes a little late
 WAIT = 4.0                     # beats a rule waits for its figure
 NEAR = dict(leaf=("plant", "thing", "pot"), plant=("leaf", "thing", "pot"), ledge=("pot", "thing", "plant", "leaf"), pot=("ledge", "thing", "plant", "leaf"), thing=("pot", "ledge", "plant", "leaf"),
@@ -47,6 +48,7 @@ class Frame(NamedTuple):
     touches: tuple
     ran: tuple
     ended: tuple
+    marks: tuple = ()          # the touches of the last LASTS seconds, with their age: the things still answer
 
 
 def choose(things, to, seed, turn, near, last):
@@ -101,6 +103,7 @@ class _One:
 class Player:
     def __init__(self, scene):
         self.scene, self.clock, self.ones, self.turns, self.map = None, None, {}, {}, None
+        self.marks = []
         self.load(scene)
 
     def load(self, scene):
@@ -178,7 +181,8 @@ class Player:
                     ran.append(r["id"])
             self._move(o, beat, dt, touches, things)
             out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size, o.f["hue"], o.f["look"]))
-        return Frame(tuple(out), tuple(touches), tuple(ran), tuple(ended))
+        self.marks = [m._replace(age=m.age + dt) for m in self.marks if m.age + dt < LASTS] + touches
+        return Frame(tuple(out), tuple(touches), tuple(ran), tuple(ended), tuple(self.marks))
 
     def _touch(self, o, u, touches, things):
         W, H = things.output
