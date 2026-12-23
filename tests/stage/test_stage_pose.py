@@ -472,8 +472,20 @@ def test_a_free_fit_the_points_leave_open_is_refused():
     """It would fit the points exactly and be wrong everywhere else."""
     p, _, _ = projector()
     pts = near_flat(0.35)
-    with pytest.raises(P.PoseError, match="other faces"):
-        P.solve(rows(pts, project(p, pts)), SIZE, mode="free")
+    for noise in (0.0, 1.0, 4.0):
+        px = project(p, pts) + np.random.default_rng(15).normal(0, noise, (7, 2))
+        with pytest.raises(P.PoseError, match="other faces"):
+            P.solve(rows(pts, px), SIZE, mode="free")
+
+
+@pytest.mark.parametrize("size", [(1.0, 0.7, 0.1), (0.06, 1.0, 0.06)], ids=["slab", "pole"])
+def test_a_thin_box_still_has_a_free_fit_with_a_leave_one_out_error(size):
+    """Few points off each face, but more than one: what tells a keystone needs that number."""
+    p, _, _ = projector()
+    c = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * np.array(size) / np.linalg.norm(size)
+    c = c[np.argsort(c @ np.array([0.62, 0.48, 0.66]))[1:]]                 # the seven that show
+    out = P.solve(rows(c, project(p, c)), SIZE, mode="free")
+    assert out["rms"] < 1.0e-6 and out["loo"]["median"] is not None and out["loo"]["median"] < 1.0e-3
 
 
 def test_a_lens_fit_never_ends_behind_the_projector_or_in_an_overflow():

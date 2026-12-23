@@ -40,9 +40,12 @@ KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than 
 LENS_DEPTH = 0.2            # the points' third singular value must be this share of the first...
 LENS_SIGMA = 0.15           # ...and the focal length's standard error under this share of it
 LENS_NOISE = 0.5            # ...with the crosshairs taken to be at least this many pixels off (a fit can be too good)
-# The free fit has one answer only when the 11th singular value of its equations is not near nothing. With all points but
-# one on a face it is: 0 without noise, under 0.003 of the first with 1 px of it, against 0.09 to 0.24 for the corners of a box.
-ONE_WAY = 0.02
+# All points but one on a face leave the free fit open: a whole family of matrices fits, and noise picks one. That is seen in
+# the model's points, which carry no noise: without the one point the third singular value is under this share of the first.
+LONE = 0.02
+# The same seen in the fit's equations, for other layouts that leave it open: the 11th singular value under this share of the
+# first (0 when open; 0.05 to 0.24 for the seven corners of a box or a slab, 0.02 for those of a thin pole).
+ONE_WAY = 0.005
 MODES = ("auto", "free", "lens", "pose")
 
 
@@ -107,6 +110,15 @@ def _normalise(x):
     return (x - c) * s, t
 
 
+def _lone(pts, share):
+    """The index of a point without which all the others are on one plane (`share`: how flat that is), or None."""
+    for i in range(len(pts)):
+        s, _ = _spread(np.delete(pts, i, 0))
+        if s[2] < share * s[0]:
+            return i
+    return None
+
+
 def dlt(pts, px):
     """The free fit: P (3 x 4) from 6 or more points by the direct linear transform, Hartley-normalised. Scaled so the
     third row's first three numbers have length 1, signed so the left 3 x 3 has a positive determinant (then
@@ -123,7 +135,7 @@ def dlt(pts, px):
     a[1::2, 4:8] = xh
     a[1::2, 8:12] = -un[:, 1:2] * xh
     _, s, vt = np.linalg.svd(a)
-    if s[10] < ONE_WAY * s[0]:                 # a whole family of matrices fits: which one comes out is rounding or noise
+    if s[10] < ONE_WAY * s[0] or _lone(pts, LONE) is not None:
         raise PoseError("the points do not fix where the projector is: add points on other faces")
     p = np.linalg.inv(tu) @ vt[-1].reshape(3, 4) @ tx
     n = np.linalg.norm(p[2, :3])
@@ -279,7 +291,7 @@ def refine_lens(p0, pts, px, size):
 
 
 def _checked(pts, px):
-    """False when all points but one share a face (ONE_WAY): that one point alone then makes the lens, right or wrong."""
+    """False when all points but one share a face (LONE): that one point alone then makes the lens, right or wrong."""
     try:
         dlt(pts, px)
     except (PoseError, np.linalg.LinAlgError):
@@ -399,16 +411,16 @@ def _pose_starts(k, pts, px):
         except (PoseError, np.linalg.LinAlgError):
             pass
     if not out and n >= 5 and not flat:
-        for i in range(n):
+        i = _lone(pts, FLAT)
+        if i is not None:
             face = np.delete(pts, i, 0)
             sf, _ = _spread(face)
-            if sf[2] < FLAT * sf[0] and sf[1] >= FLAT * sf[0]:
+            if sf[1] >= FLAT * sf[0]:
                 r, t = _plane_start(face, np.delete(xn, i, 0))
                 out.append((r, t))
                 other = _mirrored(r, t, face)
                 if other is not None:
                     out.append(other)
-                break
     if n >= 4 and s[2] < 0.2 * s[0]:
         out.append(_plane_start(pts, xn))
     if not out:
@@ -607,7 +619,7 @@ def solve(points, size, lens=None, mode="auto"):
 
     Returns {p: 12 numbers by rows (K [R | t]), fit: "free" | "lens" | "pose", k, r, t, lens: {f, cx, cy} | None (the
     free fit has none), lens_sure: whether a lens fit's lens is worth keeping for other objects (LENS_DEPTH,
-    LENS_SIGMA), lens_sigma, rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
+    LENS_SIGMA, and not all points but one on a face), lens_sigma, rms, loo: {median, max, each}, residuals: pixels per point, warnings: [text], fits: {name:
     {rms, loo: {median, max}}} of every fit that was run}. Raises PoseError with what to do when the points cannot
     give it.
 

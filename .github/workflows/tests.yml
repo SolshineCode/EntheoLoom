@@ -34,6 +34,7 @@ jobs:
       - name: Install the packages and software OpenGL
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true         # a failed pip or 7z ends the job here, not as tests that skip
           py -3.11 -m venv .venv
           .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt pytest playwright==1.65.2 psutil==7.2.2
           # the cut-out's edge filter is only in OpenCV's contrib build, which takes the place of the plain one; the voice model without torch
@@ -52,6 +53,13 @@ jobs:
           if ((Get-FileHash full.zip -Algorithm SHA256).Hash -ne '274923C68904A9B76C73B908F57923DAFBA81155856CD742138515DED570D066') { throw 'full ffmpeg: wrong SHA-256' }
           7z x full.zip -ofull | Out-Null
           Add-Content $env:GITHUB_PATH "$PWD\full\ffmpeg-8.1.2-full_build-shared\bin"
+      - name: Is everything there (what is missing would only show as skipped tests)
+        shell: pwsh
+        run: |
+          .venv\Scripts\python -c "import cv2, mcp, moderngl, onnxruntime, psutil, SpoutGL; from stage import voice; assert voice.find_silero_model(); cv2.ximgproc.guidedFilter; r = moderngl.create_standalone_context(require=330).info['GL_RENDERER']; print(r); assert 'llvmpipe' in r"
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not ((ffmpeg -hide_banner -encoders) -match ' hap ')) { throw 'no Hap encoder' }
+          ffprobe -version | Select-Object -First 1
       - name: Run this part
         shell: pwsh
         run: |

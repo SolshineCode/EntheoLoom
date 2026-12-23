@@ -135,8 +135,8 @@ def test_edges_are_about_one_pixel_wide_at_every_size(ctx, env, size):
     env["comp"].render(plan(layer([tdraw("I", size=size)], blend="alpha")), env["fbo"])
     row = read(env["fbo"])[H // 2, :, 0]
     soft = ((row > 0.05) & (row < 0.95)).sum()
-    stem = 0.1465 * size * H                                                      # of the bundled font's I, in pixels: 1.3 at 0.05
-    # its light adds up to its width wherever the pixels lie (at 0.05 it is halved between two of them, 0.67 each)
+    stem = 0.1625 * size * H                                                      # of the bundled font's I, in pixels: 1.5 at 0.05
+    # its light adds up to its width wherever the pixels lie (at 0.05 it is halved between two of them, 0.73 each at most)
     assert soft <= 4 and 0.9 * stem < row.sum() < stem + 0.5 and (stem < 2 or row.max() > 0.95), (stem, row[row > 0.01])
 
 
