@@ -262,6 +262,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self.surf_full = None                              # the aids' own renderer while the picture is drawn smaller (`limit`)
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
         self.aids_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=AIDS_FS)
         self.blend_vao = ctx.vertex_array(self.blend_prog, [])
@@ -314,7 +315,7 @@ class OutputView:
         return mode
 
     def release(self):
-        for obj in (self.surf, self.painter):
+        for obj in (self.surf, self.surf_full, self.painter):
             if obj is not None:
                 obj.release()
         if self.mapped is not None:
@@ -446,12 +447,21 @@ class OutputView:
                 self.ctx.disable(moderngl.BLEND)
                 self.ctx.blend_func = moderngl.DEFAULT_BLENDING
         if levels["grid"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self.surf.render_test_grid(sset, target, (fw, fh), levels["grid"])
+            self._over(fw, fh).render_test_grid(sset, target, (fw, fh), levels["grid"])
         if levels["heat"] > 0.0 and any(_warp.active(s) for s in sset.surfaces):
-            self.surf.render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
+            self._over(fw, fh).render_heat(sset, target, (fw, fh), levels["heat"], self.program_tex)
         if levels["outline"] > 0.0 and sset.surfaces:
-            self.surf.render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
+            self._over(fw, fh).render_overlay(sset, target, (fw, fh), levels["outline"], self.store.aids.get("surface_grid", False))
 
+
+    def _over(self, fw, fh):
+        """The renderer of the outlines and grids over the picture. They are drawn at the window's size; one renderer for both sizes
+        would work out every surface twice a frame."""
+        if not self.limit or _out.bounded(self.limit, fw, fh) == (fw, fh):
+            return self.surf
+        if self.surf_full is None:
+            self.surf_full = SurfaceRenderer(self.ctx)
+        return self.surf_full
 
     def _wall(self, target, fw, fh):
         """The pictures of a wall scan, over everything; the other projectors go black meanwhile."""

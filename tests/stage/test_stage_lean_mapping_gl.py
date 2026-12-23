@@ -97,3 +97,24 @@ def test_the_graphics_chip_takes_the_made_up_loops(ctx, tmp_path):  # noqa: F811
     finally:
         c.release()
         loader.close()
+
+
+def test_outlines_over_a_bounded_picture_do_not_work_everything_out_twice_a_frame(ctx, cache):  # noqa: F811
+    st = G.mstore()
+    st.attach_output(None, FULL)
+    for c in speedstages.mapping_commands("curved4", FULL):
+        st.command(c)
+    st.command(dict(cmd="surf", op="outline", on=True))
+    comp = Compositor(ctx, cache, size=(G.PW, G.PH), flash_limit=False, **R.EXACT)
+    mo = MappingOutput(ctx, st, program_size=(G.PW, G.PH))
+    mo.limit = (640, 360)
+    f = G.window(ctx, FULL)
+    try:
+        for _ in range(4):
+            mo.render(comp, G.plan_pat(), f, *FULL, 1 / 30)
+        items = mo.surf._items, mo.surf_full._items
+        mo.render(comp, G.plan_pat(), f, *FULL, 1 / 30)
+        assert mo.surf._items is items[0] and mo.surf_full._items is items[1]
+    finally:
+        for o in (comp, mo, f):
+            o.release()
