@@ -1554,7 +1554,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(403, "forbidden", close=True)
             if is_page:
                 if method != "GET":
-                    return self._error(405, "method not allowed", {"Allow": "GET"})
+                    return self._error(405, "method not allowed", {"Allow": "GET"}, close=True)
                 if path == "/":
                     if query.get("k"):                   # the link's token: set the cookie and drop it from the address bar
                         kept = [(k, v) for k, vs in query.items() if k != "k" for v in vs]
@@ -1575,9 +1575,9 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "/api/obs" and method == "POST":  # the one path with a GET (the status) and a POST (the switch)
                 route = ("POST", srv.r_obs_set)
             if route is None:
-                return self._error(404, "not found")
+                return self._error(404, "not found", close=method == "POST")          # its body is not read: a plain close would reset the connection
             if method != route[0]:
-                return self._error(405, "method not allowed", {"Allow": route[0]})
+                return self._error(405, "method not allowed", {"Allow": route[0]}, close=method == "POST")
             streamed = path in ("/api/library/import", "/api/automap/view", "/api/room/seen/photo")
             self._unread = streamed                      # an upload's body is still on the wire when we refuse it
             body = self._read_body() if method == "POST" and not streamed else b""

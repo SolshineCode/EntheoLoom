@@ -274,7 +274,10 @@ class CapabilityGate:
         put("senses", ON if pol["senses"] else OFF, LIVE_OK if pol["senses"] else UNAVAILABLE,
             "" if pol["senses"] else "Voice, lyrics, and room senses disabled in Lean Mode")
         put("camera", OFF, UNAVAILABLE, "Webcams are never opened in Lean Mode")
-        put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode")
+        if p.microphone_allowed:
+            put("microphone", ON, LIVE_OK, "Audio input / line-in explicitly enabled via --allow-audio-input")
+        else:
+            put("microphone", OFF, UNAVAILABLE, "Microphones are never opened in Lean Mode (pass --allow-audio-input for external mixer line-in)")
         put("recording", ON if pol["recorder"] else OFF, LIVE_OK if pol["recorder"] else UNAVAILABLE,
             "" if pol["recorder"] else "Local video recording disabled by default in Lean Mode")
         put("extra_outputs", ON if pol["extra_outputs"] else OFF, LIVE_OK if pol["extra_outputs"] else UNAVAILABLE,
