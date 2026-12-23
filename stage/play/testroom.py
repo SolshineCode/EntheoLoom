@@ -55,3 +55,9 @@ def surfaces(output=SIZE):
             s["cut"] = dict(rings=[ring], off=False)
         out.append(s)
     return out
+
+
+def sset(output=SIZE, only=()):
+    """The same as stage.mapping takes it. only: some roles."""
+    from ..mapping import surfaces as S
+    return S.SurfaceSet.from_dict(dict(output=list(output), surfaces=[x for x in surfaces(output) if not only or x["role"] in only]))

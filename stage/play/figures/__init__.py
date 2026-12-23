@@ -1,0 +1,29 @@
+"""The figures. One small file each: it makes a `Figure` and calls `add`; its name goes into the last line here. wisp.py is the example.
+
+    ALL     {kind: Figure}"""
+from typing import NamedTuple
+
+ALL = {}
+
+
+class Figure(NamedTuple):
+    kind: str
+    label: str                 # "Fairy"
+    says: str                  # one line for the gallery and the AI
+    looks: tuple               # the first is the usual one
+    hue: float
+    big: float                 # its radius at size 1, in half widths of the picture
+    mesh: object               # () -> float32 (n, 8), triangles: place, direction, material (0 its colour, 1 dark, 2 white), how much it glows of itself; None: something else draws it
+    model: bool = False        # it is one of the library's 3D models: a scene names which
+    cannot: tuple = ()         # acts it does not do
+    cost: float = 1.0          # drawing it, against a wisp
+
+
+def add(f):
+    if f.kind in ALL:
+        raise ValueError(f"two figures are called {f.kind}")
+    ALL[f.kind] = f
+    return f
+
+
+from . import wisp, model      # noqa: E402,F401
