@@ -42,9 +42,26 @@ def straightened(img, lens):
     return cv2.remap(np.asarray(img, np.float32), q[..., 0], q[..., 1], cv2.INTER_LINEAR)
 
 
-def _solve(B, q, rough, w=None):
-    A, y = (B, q) if w is None else (B * w[:, None], q * w[:, None])
-    return np.linalg.lstsq(np.vstack([A, rough]), np.vstack([y, np.zeros((len(rough), q.shape[1]))]), rcond=None)[0]
+def _parts(a, b, n=2048):
+    """The rows of the fit, a few thousand at a time: for a fine grid all of them together take 50 MB, and three times that to solve."""
+    for k in range(0, len(a), n):
+        yield slice(k, k + n), (b[k:k + n, :, None] * a[k:k + n, None, :]).reshape(len(a[k:k + n]), -1)
+
+
+def _solve(a, b, q, rough, w=None):
+    """The grid's points for the places q, from what each place is made of along (a) and across (b). By the normal equations: a few
+    hundred unknowns, held together by `rough`, so nothing is lost and the memory does not grow with the number of places."""
+    G, y = rough.T @ rough, np.zeros((a.shape[1] * b.shape[1], q.shape[1]))
+    for at, B in _parts(a, b):
+        v = q[at]
+        if w is not None:
+            B, v = B * w[at, None], v * w[at, None]
+        G += B.T @ B
+        y += B.T @ v
+    try:
+        return np.linalg.solve(G, y)
+    except np.linalg.LinAlgError:
+        return np.linalg.lstsq(G, y, rcond=None)[0]
 
 
 def _rough(cols, rows, weight):
@@ -96,12 +113,11 @@ def grid(scan, rect, cols=8, rows=8, curve="smooth", smooth=0.02, seed=0, lens=N
         corners = cv2.perspectiveTransform(np.array(W.UNIT)[:, None], H)[:, 0]
     else:
         a, b = W.basis(cols, st[pick, 0], curve), W.basis(rows, st[pick, 1], curve)
-        B = (b[:, :, None] * a[:, None, :]).reshape(len(pick), -1)
-        rough = _rough(cols, rows, smooth * np.sqrt(len(pick) / B.shape[1]))
+        rough = _rough(cols, rows, smooth * np.sqrt(len(pick) / (a.shape[1] * b.shape[1])))
         w = None
         for _ in range(6):
-            P = _solve(B, q[pick], rough, w)
-            r = np.linalg.norm(B @ P - q[pick], axis=1)
+            P = _solve(a, b, q[pick], rough, w)
+            r = np.linalg.norm(np.stack([((b @ v.reshape(rows + 1, cols + 1)) * a).sum(1) for v in P.T], 1) - q[pick], axis=1)
             w = np.sqrt(1.0 / np.maximum(1.0, r / max(1.5 * np.median(r), 0.05)))     # places far off count less
         corners = np.array([P[j * rows * (cols + 1) + i * cols] for i, j in ((0, 0), (1, 0), (1, 1), (0, 1))])
     out = S.SurfaceSet(scan["size"], [S.new_surface(1, scan["size"], "Measured")])

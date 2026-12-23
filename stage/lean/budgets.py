@@ -482,3 +482,11 @@ def subsystem_policy(profile: LeanProfile) -> Dict[str, Any]:
         background_corridor=bool(profile.background_corridor_enabled),
         flash_limit_preserved=True,
     )
+
+
+def loader_limits(profile):
+    """How many decoded pictures may wait in ordinary memory for the graphics chip (stage.decode.loader), as its arguments. Decoding
+    outruns the upload, so in Lean Mode the usual 192 MB would come on top of everything while clips load; 32 MB are plenty."""
+    if profile is None or not getattr(profile, "active", False):
+        return {}
+    return dict(max_pending_bytes=16 * 2 ** 20, max_total_pending_bytes=32 * 2 ** 20)

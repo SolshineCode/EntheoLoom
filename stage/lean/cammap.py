@@ -143,14 +143,14 @@ def _scan(cam, half, average):
     if cam.ring is not None:
         cam.ring = (cam.ring[0], cam.ring[1] - 8.0, cam.ring[2] + 8.0)      # a lamp that drifts a little is no reason to start again
     done = half["done"]
-    for axis, b, img, inv in L.gray_code(size, cell):
+    for axis, b, img, inv in L.gray_each(size, cell):
         if (axis, b) not in done:                                # a stripe and its inverse directly after one another: drift cancels
             done[(axis, b)] = cam.photo(img, average) - cam.photo(inv, average)
-    waves = {(axis, k): img for axis, k, img in L.waves(size, period)}
+    wave = lambda axis, k: next(img for a, _, img in L.waves_each(size, period, steps=(k,)) if a == axis)      # noqa: E731
     for axis in "xy":
         for k in (0, 1):
             if ("wave", axis, k) not in done:
-                done[("wave", axis, k)] = cam.photo(waves[(axis, k)], average) - cam.photo(waves[(axis, k + 2)], average)
+                done[("wave", axis, k)] = cam.photo(wave(axis, k), average) - cam.photo(wave(axis, k + 2), average)
     again = cam.photo(L.flat(size, 255), average)
     cam.light.black()
     noise = cam.noise / np.sqrt(average)

@@ -193,7 +193,7 @@ def test_the_memory_it_takes_is_modest():
             "cam = Shooter(L.Light(room.display, room.clock), room.camera, room.clock, average=2)\n"
             "r = M.scan(cam); find.propose(r, lens.estimate(r)['lens']); print(machine.peak_mb())\n" % ROOT)
     p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert p.returncode == 0 and float(p.stdout.split()[-1]) < 500, p.stdout + p.stderr
+    assert p.returncode == 0 and float(p.stdout.split()[-1]) < 350, p.stdout + p.stderr
 
 
 def test_throwing_the_result_away_deletes_the_photo(rig):

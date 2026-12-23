@@ -1020,9 +1020,10 @@ class GlfwBackend:
         from .render import Compositor
         from .sources import SourceCache
         ctx = window.ctx
-        loader = LoopLoader()
-        cache = comp = preview_tex = preview_fbo = None
         lean_gate = getattr(args, "_lean_gate", None)
+        from .lean.budgets import loader_limits
+        loader = LoopLoader(**loader_limits(getattr(lean_gate, "profile", None)))
+        cache = comp = preview_tex = preview_fbo = None
         preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
             from .lean.budgets import stream_ring_mb

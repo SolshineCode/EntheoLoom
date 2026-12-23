@@ -95,9 +95,10 @@ start, a text file on the desktop at the end.
 The older "0.210 ms per pass" micro-benchmark looks too good to plan with and was not used.
 
 Measured in simulation on another computer, **not on the tablet**: a scan of a 1920 x 1080 picture took 36 changes instead of 45, agreed
-with the full scan to 0.3 pixels (median) and 0.6 (95th percentile), and the scan in a program of its own, with working out the shapes,
-peaked at about 300 MB. Inside Stage that comes on top of what Stage needs, so 500 MB in all may not be kept; the speed test's camera
-part measures the scan alone. Working out the shapes took 4 to 9 seconds there and will take longer on the tablet.
+with the full scan to 0.3 pixels (median) and 0.6 (95th percentile). Stage with three 720p loops and four surfaces, limited to four
+processor threads like the tablet, needed 203 MB, and the scan added at most 80 MB to that (peak 282 MB, 310 MB while the loops loaded
+again). The tablet itself was measured at 390 MB with its loops, because its graphics share the memory, so a scan there should stay
+below 500 MB. Working out the shapes took under a minute with four threads at low priority.
 
 The scan is one function (`stage/lean/cammap.py`, `scan`) with the same result as the big one in `stage/rig`, so a better one can take
 its place.
