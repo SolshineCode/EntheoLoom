@@ -201,7 +201,7 @@ function place(c) {
   const cell = S.sel.cell;
   if (cell && !selectedSlot()) {            // an empty cell is the drop target: fill it
     if (refuseFill(cell[0], cell[1], cell[2])) return;
-    cmd({ cmd: 'slot_from_library', deck: cell[0], layer: cell[1], column: cell[2], clip_id: c.id });
+    cmd({ cmd: 'slot_from_library', deck: cell[0], layer: cell[1], column: cell[2], clip_id: c.id, only_empty: true });
     S.armed = null; emit('ui');
     select(cell[1], cell);
     return;
@@ -493,7 +493,7 @@ function delegateSources(box) {
     const cell = S.sel.cell;
     if (cell && !selectedSlot()) {            // an empty cell is the drop target: fill it
       if (refuseFill(cell[0], cell[1], cell[2])) return;
-      cmd({ cmd: 'slot_from_source', deck: cell[0], layer: cell[1], column: cell[2], source_id: id });
+      cmd({ cmd: 'slot_from_source', deck: cell[0], layer: cell[1], column: cell[2], source_id: id, only_empty: true });
       S.armed = null; emit('ui');
       select(cell[1], cell);
       return;

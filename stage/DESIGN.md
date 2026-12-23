@@ -265,7 +265,9 @@ Commands (`{"cmd": name, ...}`):
 - clock: `tap`, `resync`, `nudge {rate}`, `bpm {value}` (20..500), `half`, `double`, `tempo_pause`, `tempo_resume`;
 - `slot_from_library {deck, layer, column, clip_id}`: `submit` (the HTTP thread) looks the clip up in the library,
   rewrites the command into a `slot_set` with the clip dict and remembers the video path in `clip_paths`; a clip that
-  is not found stays a `slot_from_library` and is rejected on the render thread. The render thread never reads SQLite;
+  is not found stays a `slot_from_library` and is rejected on the render thread. The render thread never reads SQLite.
+  With `only_empty: true` (also on `slot_from_source`, `slot_from_generator`, `slot_from_model`) a cell that holds
+  another clip by now is left alone and the command is refused; the panel sends it where it picked a cell it saw empty;
 - show files: `show_save {name}`, `show_load {name}`, `show_new` (files in `<state_dir>/shows/<slug>.json`, at most
   4 MB, atomic writes; the composition also autosaves to `<state_dir>/autosave.json` at most every 5 s after a
   change and is restored at start). `show_load` is read, parsed and validated on the worker thread, which also fills

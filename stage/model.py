@@ -1364,6 +1364,10 @@ class Composition:
                              "turn fx_layer off for it first")
         new = ClipSlot(c.get("clip"))
         old = d.slots.get((l, col))
+        if c.get("only_empty") and old is not None:                          # the sender saw an empty cell: never replace what came in since
+            if old.clip_id == new.clip_id:
+                return
+            raise ValueError("that cell was filled a moment ago; its clip was not replaced")
         new.uid = old.uid if old is not None else self._alloc_slot_uid()     # replacing a cell keeps its identity
         d.slots[(l, col)] = new
 

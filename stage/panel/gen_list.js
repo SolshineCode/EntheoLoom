@@ -41,7 +41,7 @@ function place(name, label) {
   const cell = S.sel.cell;
   if (cell && !selectedSlot()) {             // an empty cell is the target: fill it
     if (refuseFill(cell[0], cell[1], cell[2])) return;
-    cmd({ cmd: 'slot_from_generator', deck: cell[0], layer: cell[1], column: cell[2], generator: name });
+    cmd({ cmd: 'slot_from_generator', deck: cell[0], layer: cell[1], column: cell[2], generator: name, only_empty: true });
     S.armed = null; emit('ui');
     select(cell[1], cell);
     return;
@@ -79,7 +79,7 @@ function placeModel(name) {
   const cell = S.sel.cell;
   if (cell && !selectedSlot()) {
     if (refuseFill(cell[0], cell[1], cell[2])) return;
-    cmd({ cmd: 'slot_from_model', deck: cell[0], layer: cell[1], column: cell[2], model: name });
+    cmd({ cmd: 'slot_from_model', deck: cell[0], layer: cell[1], column: cell[2], model: name, only_empty: true });
     S.armed = null; emit('ui');
     select(cell[1], cell);
     return;

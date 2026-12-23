@@ -48,6 +48,18 @@ def test_a_new_composition_has_layers_a_deck_and_empty_slots():
     json.dumps(s)
 
 
+def test_only_empty_never_replaces_a_clip_that_came_in_meanwhile():
+    c = comp()
+    do(c, cmd="slot_set", deck=0, layer=1, column=2, clip=CLIP, only_empty=True)
+    uid = c.slot(0, 1, 2).uid
+    do(c, cmd="slot_set", deck=0, layer=1, column=2, clip=CLIP, only_empty=True)                    # the same clip again: nothing to do
+    with pytest.raises(ValueError, match="filled a moment ago"):
+        do(c, cmd="slot_set", deck=0, layer=1, column=2, clip=dict(CLIP, id="other"), only_empty=True)
+    assert c.slot(0, 1, 2).clip_id == CLIP["id"] and c.slot(0, 1, 2).uid == uid
+    do(c, cmd="slot_set", deck=0, layer=1, column=2, clip=dict(CLIP, id="other"))                    # without it, as before
+    assert c.slot(0, 1, 2).clip_id == "other"
+
+
 def test_put_a_clip_in_a_slot_and_clear_it():
     c = comp()
     do(c, cmd="slot_set", deck=0, layer=1, column=2, clip=CLIP)

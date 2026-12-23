@@ -2332,6 +2332,13 @@ def test_slot_from_generator_fills_the_slot_with_a_generator_and_keeps_it_out_of
     assert not [k for k in env.clip_paths if k.startswith("gen:")]
 
 
+def test_only_empty_reaches_the_slot_through_the_lookup(env):
+    send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=2, generator="noise", only_empty=True))
+    assert errors(env) == []
+    send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=2, generator="solid", only_empty=True))
+    assert "filled a moment ago" in errors(env)[-1]["error"] and comp(env)["decks"][0]["slots"]["1:2"]["clip"]["id"] == "gen:noise"
+
+
 @pytest.mark.parametrize("bad", ["nope", 7, None, "gen:noise", ""])
 def test_slot_from_generator_rejects_an_unknown_generator_by_name(env, bad):
     (i,) = send(env, dict(cmd="slot_from_generator", deck=0, layer=1, column=3, generator=bad))
