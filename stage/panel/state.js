@@ -94,6 +94,7 @@ const FALLBACK_PARAMS = {
     ['fairy_colour', 0, 1, 0],
     ['fairy_look', 0, 2, 0],
     ['fairy_music', 0, 1, 0.5],
+    ['fairy_edge', 0, 16, 2],
     ['fairy_front', 0, 1, 0.25]],
   layer: [['opacity', 0, 1, 1]],
   clip: [['speed', -4, 4, 1], ['scrub', 0, 1, 0, 'wrap'], ['opacity', 0, 1, 1], ['scale', 0.1, 4, 1], ['x', -1, 1, 0], ['y', -1, 1, 0], ['rotate', 0, 1, 0, 'wrap']],

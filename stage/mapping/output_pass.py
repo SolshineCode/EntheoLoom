@@ -553,7 +553,7 @@ class OutputView:
                 self._fairy = (veil, fairy_draw.Painter(self.ctx, veil))
             self._fairy[0].load(s.life.cover)
             target.use()
-            self._fairy[1].draw(tuple(o.size), (int(fw), int(fh)), *got, level=s.level)
+            self._fairy[1].draw(tuple(o.size), (int(fw), int(fh)), *got, level=s.level, margin=s.values["fairy_edge"])
         except Exception as ex:
             said = f"{type(ex).__name__}: {ex}"[:200]
             if said != self._fairy_said:

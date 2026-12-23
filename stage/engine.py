@@ -1570,8 +1570,10 @@ class Engine(TimelineMixin, LooksMixin):
         fa.lean = self.mapping.room.lean
         o, room, v = self.mapping.output(None), self.mapping.room, self.mapping.room.values
         size, clock = tuple(o.size), self._clock_state
+        neon, hands = room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, room.sweeps.hands
+        tips = getattr(hands, "fingertips", None) if neon and hands.on else None
         fa.frame(self._plan.get("fairy") or {}, dt, things=lambda: room.things.want(o.set), choices={s["id"]: s["fairy"] for s in o.set.surfaces if s.get("fairy")}, sig=sig,
-                 space=room.space(size), output=size, neon=room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                 space=room.space(size), output=size, neon=neon, tips=tips, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
                  limiter=self.flash_limit_in_force(), beat=getattr(clock, "beat", None), bar=getattr(clock, "beats_per_bar", 4), away=(v["room_seen"] * v["room_vx"], v["room_seen"] * v["room_vy"]))
 
     def _cmd_fairy(self, cid, c, ts):

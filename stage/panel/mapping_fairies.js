@@ -17,6 +17,7 @@ export const FAIRY = {
   fairy_colour: ['Colour', '0 each has its own colours, else one place in the rainbow for their light.'],
   fairy_look: ['Soft or neon', '0 neon lines while the neon look is on and soft light otherwise, 1 soft light, 2 neon lines.'],
   fairy_music: ['Follow the music', 'Calm music brings them out, some beats make one dart, a loud drop sends them hiding or whirling.'],
+  fairy_edge: ['Dark edge', 'Projector pixels beside a real thing that stay dark. More where light falls on the rim of a leaf.'],
   fairy_front: ['Pass in front', 'How often one flies before a leaf instead of behind it, or sits down on its edge.'],
 };
 export const FAIRY_WORDS = { auto: 'By itself', behind: 'They hide behind it', front: 'They pass before it', off: 'They keep off it' };
@@ -53,6 +54,6 @@ export function fairiesCard() {
     h('div', { class: 'row-inline' }, sw, h('span', { class: 'dim hint', text: 'They look out from behind the real things, over any film or look.' })),
     ['fairy_count', 'fairy_shy', 'fairy_size', 'fairy_colour'].map(control),
     h('div', { class: 'row-inline', 'data-ui': 'mapping.fairy_acts' }, h('span', { class: 'clabel', text: 'Now' }), ACTS.map(([text, name, title]) => btn(text, () => act(name), 'small', { 'aria-label': 'Fairies: ' + text.toLowerCase(), title }))),
-    nfold('fairies', 'MORE', 'mapping.fairies_more', () => '', ['fairy_light', 'fairy_look', 'fairy_music', 'fairy_front'].map(control)),
+    nfold('fairies', 'MORE', 'mapping.fairies_more', () => '', ['fairy_light', 'fairy_look', 'fairy_music', 'fairy_front', 'fairy_edge'].map(control)),
     h('p', { class: 'dim hint', text: 'Peek, Cross and Sit down begin at the selected surface when it is an object. Each surface can say what it is for them. They need outlines that fit: a leaf drawn too small shows it at once.' }));
 }

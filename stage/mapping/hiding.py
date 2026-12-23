@@ -96,7 +96,8 @@ def build(things, choices=None):
     ground = np.zeros((h, w), np.uint8)
     for t in walls:
         ground |= _fill(t.rings, (h, w))
-    seams = cv2.morphologyEx(np.pad(ground, 8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))[8:-8, 8:-8]       # two walls that meet in a corner, drawn with a gap of a few px
+    close = lambda m: cv2.morphologyEx(np.pad(m, 8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))[8:-8, 8:-8]
+    seams = close(ground)                                             # two walls that meet in a corner, drawn with a gap of a few px
     covered = np.zeros((h, w), bool)
     for t in cloths + [t for t in things.walls if say(t) == "behind"]:
         m = _fill(t.rings, (h, w))
@@ -104,8 +105,9 @@ def build(things, choices=None):
             on[m] = t.n
             hides += t.rings
         else:
-            seams[m] = 1
+            ground |= m
             walls.append(t)
+    seams = close(ground)
     inside = (things.label > 0) & (things.dist < 0) if things.items else covered
     off = [t.n for t in things.all if say(t) == "off"]
     for t in things.items:
@@ -183,11 +185,11 @@ class Covers:
 
 
 GLSL = """
-uniform sampler2D veil_d; uniform usampler2D veil_n; uniform vec4 veil_k;      // px to an edge; whose; (output px per window px, the window's rows, 1 / the output's size)
+uniform sampler2D veil_d; uniform usampler2D veil_n; uniform vec4 veil_k; uniform float veil_m;      // px to an edge; whose; (output px per window px, the window's rows, 1 / the output's size); px that stay dark
 vec2 veil_at(){ vec2 q = vec2(gl_FragCoord.x, veil_k.y - gl_FragCoord.y) * veil_k.x; ivec2 s = textureSize(veil_n, 0);
   return vec2(texture(veil_d, q * veil_k.zw).r, float(texelFetch(veil_n, clamp(ivec2(q), ivec2(0), s - 1), 0).r)); }
-float veil(float front){ vec2 v = veil_at(); if (front > 0.5 && abs(v.y - front) < 0.5) return 1.0; return clamp((v.x - %.2f) / max(veil_k.x, 0.75) + 0.5, 0.0, 1.0); }
-""" % MARGIN
+float veil(float front){ vec2 v = veil_at(); if (front > 0.5 && abs(v.y - front) < 0.5) return 1.0; return clamp((v.x - veil_m) / max(veil_k.x, 0.75) + 0.5, 0.0, 1.0); }
+"""
 
 
 class Veil:
@@ -217,7 +219,7 @@ class Veil:
             self.tex = (a, b)
         self.cover = cover
 
-    def use(self, *programs, output, size):
+    def use(self, *programs, output, size, margin=MARGIN):
         """Ready for drawing with these programs into a window of `size`; False while there is no cover yet."""
         if self.tex is None:
             return False
@@ -225,6 +227,7 @@ class Veil:
             t.use(u)
         for p in programs:
             p["veil_d"].value, p["veil_n"].value = self.UNITS
+            p["veil_m"].value = float(margin)
             p["veil_k"].value = (output[0] / size[0], float(size[1]), 1.0 / output[0], 1.0 / output[1])
         return True
 

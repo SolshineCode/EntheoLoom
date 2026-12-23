@@ -28,6 +28,7 @@ CONTROLS = (
     ("fairy_colour",  0.0, 1.0, 0.0, "Colour", "0 each has its own colours, else one place in the rainbow for their light"),
     ("fairy_look",    0.0, 2.0, 0.0, "Soft or neon", "0 neon lines while the neon look is on and soft light otherwise, 1 soft light, 2 neon lines"),
     ("fairy_music",   0.0, 1.0, 0.5, "Follow the music", "calm music brings them out, some beats make one dart, a loud drop sends them hiding or whirling"),
+    ("fairy_edge",    0.0, 16.0, 2.0, "Dark edge", "projector pixels beside a real thing that stay dark; more where light falls on the rim of a leaf"),
     ("fairy_front",   0.0, 1.0, 0.25, "Pass in front", "how often one flies before a leaf instead of behind it, or sits down on its edge"),
 )
 NAMES = tuple(c[0] for c in CONTROLS)
@@ -82,6 +83,15 @@ class Touch(NamedTuple):
 
 # ------------------------------------------------------------------ places to hide
 
+def air(cover):
+    """bool, a cell of CELL px each: open wall with room to fly in, not the small gaps between the legs of a table."""
+    import cv2
+    _, part, stats, _ = cv2.connectedComponentsWithStats((cover.dist[CELL // 2::CELL, CELL // 2::CELL] >= 0).astype(np.uint8), connectivity=4)
+    big = stats[:, 4] >= 0.04 * max(stats[1:, 4].max() if len(stats) > 1 else 0, 1)
+    big[0] = False
+    return big[part]
+
+
 def spots(cover, most=240):
     """All along the edges of what hides: enough behind to crouch, enough before to fly out."""
     import cv2
@@ -93,6 +103,7 @@ def spots(cover, most=240):
     free = cv2.distanceTransform(1 - hidden, cv2.DIST_L2, 5)
     soft = cv2.GaussianBlur(free - deep, (0, 0), 2.5)
     gy, gx = np.gradient(soft)
+    airy = np.pad(air(cover), pad)
     curves, _ = cv2.findContours(1 - hidden, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
     pts = [c[::4, 0].astype(float) for c in curves if len(c) >= 12]
     if not pts:
@@ -111,7 +122,7 @@ def spots(cover, most=240):
     out = e[:, None] + n[:, None] * np.arange(2, 90)[None, :, None]
     run = np.cumprod(at(hidden, out) == 0, axis=1).sum(1)
     whose = at(label, inn[rows, np.minimum(k, 2)])
-    ok = np.nonzero((r * CELL >= 9) & (run >= 9))[0]
+    ok = np.nonzero((r * CELL >= 9) & (run >= 9) & at(airy, out[:, 0]))[0]
     order = ok[np.argsort(-(np.minimum(r[ok] * CELL, 60) + 0.1 * run[ok] + 20 * (whose[ok] != 255)))]
     got, taken = [], np.zeros(hidden.shape, bool)
     px = lambda p: ((p - pad + 0.5) * CELL)
@@ -158,7 +169,7 @@ def seats(cover):
 
 
 def places(cover):
-    return dict(spots=spots(cover), seats=seats(cover))
+    return dict(spots=spots(cover), seats=seats(cover), air=air(cover))
 
 
 # ------------------------------------------------------------------ what one can do
@@ -287,7 +298,13 @@ def whirl(u, frm, to, seed=0):
     return frm._replace(x=to[0] + r * math.cos(a), y=to[1] + 0.7 * r * math.sin(a), pose="fly", light=1.0, shown=1.0, look=None)
 
 
-ACTS = dict(rest=rest, peek=peek, slip_out=slip_out, fly=fly, dart=dart, hover=hover, land=land, sit=sit, sleep=sleep, hide=hide, whirl=whirl)
+def tip(u, frm, to, seed=0):
+    """It stands on a fingertip that is held out, and goes with it. to: where that fingertip is now."""
+    k = _s(u, 0, 0.22)
+    return frm._replace(x=_mix(frm.x, to[0], k), y=_mix(frm.y, to[1] + 0.53 * frm.size, k), roll=0.0, pose="hover" if u < 0.2 else "wave" if seed % 2 and 0.5 < u < 0.75 else "stand", much=1.0, light=1.0, shown=1.0, look="viewer", behind=None)
+
+
+ACTS = dict(tip=tip, rest=rest, peek=peek, slip_out=slip_out, fly=fly, dart=dart, hover=hover, land=land, sit=sit, sleep=sleep, hide=hide, whirl=whirl)
 AIR = ("fly", "dart", "hover", "wave")
 D.POSES.setdefault("peekwave", dict(D.POSES["peek"], rup=1.9, rfwd=0.2, rup2=2.7, rfwd2=0.2))
 _ROWS = {k: [float(v) for v in D.pose(k)] for k in D.POSES}      # lists: for so few numbers they are quicker than arrays
@@ -309,11 +326,14 @@ class Upright:
         try:
             X, _ = on_walls(space.g, px)
             d = 0.02 * float(np.linalg.norm(space.g.middle - space.eye))
-            col = [(pixels(space, X + d * v) - pixels(space, X - d * v)) * (w, h) / (2 * d) for v in (space.right, space.over)]
+            across = np.cross(X - space.eye, space.up)                 # it stands as a real one would: along the true vertical, facing the viewer
+            across /= np.maximum(np.linalg.norm(across, axis=1), 1e-9)[:, None]
+            col = [(pixels(space, X + d * v) - pixels(space, X - d * v)) * (w, h) / (2 * d) for v in (across, space.up)]
             J = np.stack(col, -1)
             det = np.abs(np.linalg.det(J))
             mid = np.nanmedian(det)
-            J = J / math.sqrt(mid)
+            size = np.sqrt(det / mid)[:, None, None]
+            J = J / math.sqrt(mid) * np.clip(size, 0.75, 1.3) / size            # as large as on the middle wall, within what a leaf can hide
             bad = ~np.isfinite(J).all((1, 2)) | (np.nan_to_num(det / mid) < 0.2) | (np.nan_to_num(det / mid) > 5) | (np.nan_to_num(J[:, 1, 1]) > -0.2)
             J[bad] = plain[bad]
         except (ValueError, ZeroDivisionError, np.linalg.LinAlgError):
@@ -346,6 +366,7 @@ class Fairy:
         self.row = list(_ROWS["hide"])
         self.sway, self.J, self.front, self.clear = [0.0, 0.0], None, 0, 0.0
         self.shown, self.light, self.wings, self.phase, self.blink = 0.0, 0.0, 0.0, rng.uniform(0, 9), rng.uniform(1, 4)
+        self.finger = -1                                               # the fingertip of the neon hands it stands on
         self.leaving, self.tint = False, (1.0, 1.0, 1.0)
 
     @property
@@ -367,7 +388,7 @@ class Life:
     def __init__(self, seed=None):
         self.rng = random.Random(seed)
         self.all, self.t, self.made = [], 0.0, 0
-        self.cover, self.spots, self.seats, self.output = None, (), (), (1920, 1080)
+        self.cover, self.spots, self.seats, self.air, self.output = None, (), (), None, (1920, 1080)
         self.loud, self.quick, self._kick, self._since, self._drop = 0.0, 0.0, 0.0, 9.0, 9.0
         self.sparks, self._next = np.zeros((self.SPARKS, 11), np.float32), 0     # x, y, half size, front, r, g, b, born light, vx, vy, age / life; life in _life
         self._life = np.ones(self.SPARKS, np.float32)
@@ -381,7 +402,7 @@ class Life:
     def places(self, cover, more):
         """A new mapping. Whoever is hidden looks for a new place unseen; whoever is out goes on and makes for one that is there."""
         self.cover, self.output = cover, cover.output
-        self.spots, self.seats = more["spots"], more["seats"]
+        self.spots, self.seats, self.air = more["spots"], more["seats"], more["air"]
         for f in self.all:
             if f.hidden:
                 f.legs, f.leg, f.spot = [], None, None
@@ -430,7 +451,7 @@ class Life:
     def choose(self, f, near=None, n=None, peeks=False, far=False, last=None):
         """A place to hide that is big enough: near a place, or away from it, on thing n if one is named."""
         best, much = None, -1e9
-        things = any(s.n != 255 for s in self.spots)
+        things = sum(s.n != 255 for s in self.spots) >= 3
         used = [g.spot for g in self.all if g is not f and g.spot is not None]
         outs = self.lookouts(f.size) if peeks else None
         for i, s in enumerate(self.spots):
@@ -442,7 +463,7 @@ class Life:
             if s.room < 1.1 * f.size:
                 v -= 2.0
             if s.n == 255 and things:                                  # the borders are for when there is nothing better
-                v -= 1.6
+                v -= 12.0                                              # the border of the light is no edge that anybody else can see
             if peeks and s.ny < -0.35:                                 # nobody looks out head down
                 v -= 4.0
             if peeks:                                                  # legs that show beside a leaf give the game away
@@ -469,6 +490,9 @@ class Life:
             q = (min(max(p[0], -1 + f.size), 1 - f.size), min(max(p[1], -self.aspect + 0.7 * f.size), self.aspect - 0.6 * f.size))
             d = self.dist(*q)[0] / (self.output[0] / 2)
             v = min(d / f.size, 0.9) * 3 - 0.25 * math.hypot(q[0] - at[0], q[1] - at[1]) / f.size - sum(1.2 for g in self.all if g is not f and g.at and math.hypot(g.at.x - q[0], g.at.y - q[1]) < f.size)
+            X, Y = self.px(*q)
+            if not self.air[min(max(int(Y / CELL), 0), self.air.shape[0] - 1), min(max(int(X / CELL), 0), self.air.shape[1] - 1)]:
+                v -= 5
             if clear:
                 v += 4 * min(self._from(clear, *self.px(*q)) / (self.output[0] / 2) / f.size, 0.7)
             if v > much:
@@ -487,6 +511,20 @@ class Life:
     def _seed(self):
         return self.rng.randrange(1 << 16)
 
+    def _way(self, f, a, to):
+        """The number of a flight that keeps to the walls: of a few, the one that leaves them least."""
+        b, best, least = _goal(to, f.size), 0, 1e9
+        for _ in range(5):
+            seed, out = self._seed(), 0.0
+            for k in range(1, 8):
+                d, n = self.dist(*curve(k / 8, a, b, seed))
+                out += 1.0 if n == 255 and d < 0.35 * f.size * self.output[0] / 2 else 0.15 if d < 0 else 0.0
+            if out < least:
+                best, least = seed, out
+            if out == 0:
+                break
+        return best
+
     def visit(self, f, shy, stay=None):
         """From one hiding place to the next, with what happens between."""
         r, legs = self.rng, []
@@ -501,8 +539,8 @@ class Life:
         if self.seats and stay is None and r.random() < 0.25 + 0.5 * self.values["fairy_front"]:
             seat = self._seat(f, (x, y))
         for _ in range(r.choice((1, 1, 2, 3)) if shy < 0.75 else 1):
-            q = self.open_place(f, (x + r.uniform(-4, 4) * f.size, y + r.uniform(-2, 2.5) * f.size))
-            legs += [("fly", self._speed(f, (x, y), q), q, self._seed()), ("hover", r.uniform(1.0, 2.8), None, self._seed())]
+            q = self.open_place(f, (x + r.uniform(-7, 7) * f.size, y + r.uniform(-2.5, 3) * f.size))
+            legs += [("fly", self._speed(f, (x, y), q), q, self._way(f, (x, y), q)), ("hover", r.uniform(1.0, 2.8), None, self._seed())]
             x, y = q
         if seat is not None:
             legs += self._sitting(f, seat, (x, y), r.uniform(3.5, 8.0), r.random() < 0.3 and self.excited < 0.4)
@@ -510,19 +548,19 @@ class Life:
         return legs + self._home(f, (x, y), last=s)
 
     def _seat(self, f, at, n=None):
-        ok = [p for p in self.seats if (n is None or p.n == n) and p.room >= 1.0 * f.size]
-        ok = ok or [p for p in self.seats if n is not None and p.n == n]
+        need = 0.5 * f.size * self.output[0] / 2                       # it comes down from above: there must be air for the whole of it
+        ok = [p for p in self.seats if (n is None or p.n == n) and p.room >= 1.0 * f.size and self.dist(*_goal(p, f.size))[0] > need and self.dist(p.x, p.y + 0.55 * f.size)[0] > 0.7 * need]
         return min(ok, key=lambda p: math.hypot(p.x - at[0], p.y - at[1]) * self.rng.uniform(0.6, 1.6)) if ok else None
 
     def _sitting(self, f, seat, at, long_, sleeps=False):
         up = _goal(seat, f.size)
-        return [("fly", self._speed(f, at, up), seat, self._seed()), ("land", 1.0, seat, 0), ("sit", long_, seat, self._seed())] + ([("sleep", 2.2 * long_, seat, 0), ("sit", 1.4, seat, 2)] if sleeps else []) + [("fly", 0.9, up, 3)]
+        return [("fly", self._speed(f, at, up), seat, self._way(f, at, seat)), ("land", 1.0, seat, 0), ("sit", long_, seat, self._seed())] + ([("sleep", 2.2 * long_, seat, 0), ("sit", 1.4, seat, 2)] if sleeps else []) + [("fly", 0.9, up, 3)]
 
     def _home(self, f, at, n=None, last=None):
         s = self.choose(f, at, n=n, far=True, last=last) or f.spot
         if s is None:
             return []
-        return [("fly", self._speed(f, at, gate(s, f.size)), s, self._seed()), ("hide", 1.35, s, 0), ("rest", self._rest(self.values["fairy_shy"]), s, 0)]
+        return [("fly", self._speed(f, at, gate(s, f.size)), s, self._way(f, at, s)), ("hide", 1.35, s, 0), ("rest", self._rest(self.values["fairy_shy"]), s, 0)]
 
     def _rest(self, shy):
         return self.rng.uniform(0.6, 1.4) * _mix(1.2, 9.0, shy) * (1.0 + 1.6 * self.excited)
@@ -674,6 +712,20 @@ class Life:
                 rest_ = f.legs
                 self._go(f, [("dart", 0.55, q, 0), ("hover", 1.2, None, self._seed())] + rest_)
 
+    def _tip(self, f, start=False):
+        """Where the fingertip is that this one stands on, or could stand on: held still, pointing up, in the open."""
+        half, got = self.output[0] / 2, []
+        for i, (x, y, nx, ny, steady, hand) in enumerate(self.tips() if self.tips else ()):
+            p = ((x - half) / half, (self.output[1] / 2 - y) / half)
+            if start and steady > 0.6 and ny < -0.5 and self.dist(p[0], p[1] + 0.5 * f.size)[0] > 0:
+                got.append((math.hypot(p[0] - f.at.x, p[1] - f.at.y), i, p))
+            elif not start and i == f.finger and steady > 0.25:
+                return p
+        if not got:
+            return None
+        _, f.finger, p = min(got)
+        return p
+
     def _begin(self, f):
         """The next act of its plan; when that has run out, a new plan."""
         if not f.legs:
@@ -691,6 +743,8 @@ class Life:
                 f.legs = self._home(f, (f.at.x, f.at.y))
         if not f.legs:
             f.legs = [("rest", 1.0, f.spot, 0)]
+        if self.tips and f.doing == "hover" and not f.front and not f.leaving and f.at is not None and self.rng.random() < 0.5 and self._tip(f, True) is not None:
+            f.legs[:0] = [("tip", self.rng.uniform(4.0, 7.0), None, self._seed()), ("hover", 0.8, None, 1)]
         name, long_, to, seed = f.legs.pop(0)
         x, y = f.at.x, f.at.y
         if name in ("hide", "rest", "peek", "slip_out") and f.front:   # never dives behind what it is drawn before: clear of it first
@@ -742,6 +796,12 @@ class Life:
             self._begin(f)
             f.t = min(left, 0.05)
         name, long_, to, seed = f.leg
+        if name == "tip":
+            to = self._tip(f)
+            if to is None:                                             # the hand is gone, or it moves too fast to stand on
+                self._go(f, [("hover", 1.0, None, self._seed())] + self._home(f, (f.at.x, f.at.y)))
+                self._begin(f)
+                name, long_, to, seed = f.leg
         a = f.at = ACTS[name](f.t / long_, f.frm, to, seed)
         half = self.output[0] / 2
         S = f.size * half
@@ -966,5 +1026,5 @@ class State:
         out = []
         for f in self.life.all:
             n = f.leg[2].n if f.leg and isinstance(f.leg[2], (Spot, Seat)) else None
-            out.append(f"one {what[f.doing]} {names.get(n, 'the border')}" if f.doing in what else f"one {'whirls' if f.doing == 'whirl' else 'flies'}")
+            out.append(f"one {what[f.doing]} {names.get(n, 'the border')}" if f.doing in what else f"one {dict(whirl='whirls', tip='stands on a fingertip').get(f.doing, 'flies')}")
         return "fairies: " + ("; ".join(out) or "none out yet")

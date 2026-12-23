@@ -14,7 +14,7 @@ import re
 import numpy as np
 
 from .blocks import _bound
-from .hiding import GLSL as VEIL
+from .hiding import GLSL as VEIL, MARGIN
 
 JOINTS = ("yaw", "pitch", "roll", "hyaw", "hpitch", "hroll", "curl", "fold",
           "lup", "lfwd", "lup2", "lfwd2", "rup", "rfwd", "rup2", "rfwd2",          # arms (l: at the picture's left when it faces us): how far up at the side, how far to the front; lower arm the same
@@ -52,7 +52,7 @@ LOOKS = (
     dict(name="bluebell gown", petals=7, hem=0.140, low=0.225, wide=0.066, hair="braid", colours=((0.38, 0.48, 1.0), (0.72, 0.86, 1.0), (0.45, 0.50, 0.90), (1.0, 0.80, 0.42), (0.66, 0.84, 1.0))),
     dict(name="autumn coat", petals=9, hem=0.120, low=0.335, wide=0.050, hair="long", colours=((1.0, 0.50, 0.12), (1.0, 0.82, 0.30), (0.70, 0.36, 0.16), (0.36, 0.17, 0.08), (1.0, 0.86, 0.52))),
 )
-CAPS, PETALS, WINGS, GHOSTS = 20, 14, 4, 3
+CAPS, PETALS, WINGS, GHOSTS = 20, 14, 4, 5
 SKIRT = 10
 TEXELS = 2 * CAPS + 2 * PETALS + WINGS * (1 + GHOSTS) + 4 + 5            # pieces, petals, wings, the head's three directions and the face, five colours
 SKIN, DRESS, TIGHTS, HAIR, SHOE = range(5)
@@ -139,10 +139,10 @@ void main(){
       float s = c == SKIRT ? -1.0 : 1.0; int A = c == SKIRT ? LUP : RUP; vec3 sh = chest + B * vec3(0.066 * s, 0.032, 0), el = sh + B * limb(J(A), J(A + 1), s) * 0.140;
       o = end ? vec4(sh * 0.35 + el * 0.65, 1.0) : vec4(sh + B * vec3(-0.028 * s, 0.022, 0.012), 0.036);
     } else { vec4 at = texelFetch(sets, ivec2(17 + k - 2 * CAPS - 2 * SKIRT - 4, look), 0); o = vec4(head + H * at.xyz + at.w * flow, end ? 2.0 : cut.w); }
-  } else if (k < 2 * CAPS + 2 * PETALS + WINGS * (1 + GHOSTS)) {             // wings: a place, and for three moments of their beat the two directions they are spread by
+  } else if (k < 2 * CAPS + 2 * PETALS + WINGS * (1 + GHOSTS)) {             // wings: a place, and for some moments of their beat the two directions they are spread by
     int i = k - 2 * CAPS - 2 * PETALS, w = i / (1 + GHOSTS), j = i % (1 + GHOSTS); float s = w % 2 == 0 ? -1.0 : 1.0, low = w > 1 ? 1.0 : 0.0;
     if (j == 0) { o = vec4(chest + B * vec3(0.014 * s, 0.012 - 0.030 * low, -0.050), low); return; }
-    float lift = mix(0.62, -0.62, low) - fold * mix(1.25, 0.25, low), a = 0.54 + (0.50 + 0.08 * low) * now.y * sin(t * BEAT_ + own * 1.9 - 0.5 * low + float(j - 2) * SPREAD_);
+    float lift = mix(0.62, -0.62, low) - fold * mix(1.25, 0.25, low), a = 0.54 + (0.50 + 0.08 * low) * now.y * sin(t * BEAT_ + own * 1.9 - 0.5 * low + (float(j) - 0.5 * float(GHOSTS + 1)) * SPREAD_);
     a = mix(a, 1.36, fold); vec3 side = vec3(cos(a) * s, 0, -sin(a)), e1 = B * (side * cos(lift) + vec3(0, sin(lift), 0)), e2 = B * (vec3(0, cos(lift), 0) - side * sin(lift));
     o = vec4(e1.xy, e2.xy) * mix(0.50, 0.36, low);
   } else {
@@ -151,7 +151,7 @@ void main(){
   }
 }
 """
-for _k, _v in dict(ROW_=ROW, CAPS=CAPS, PETALS=PETALS, WINGS=WINGS, GHOSTS=GHOSTS, SKIRT=SKIRT, LAST=TEXELS - 1, BEAT_=2 * math.pi * 7.3, SPREAD_=1.25, **{k.upper(): v for k, v in AT.items()}).items():
+for _k, _v in dict(ROW_=ROW, CAPS=CAPS, PETALS=PETALS, WINGS=WINGS, GHOSTS=GHOSTS, SKIRT=SKIRT, LAST=TEXELS - 1, BEAT_=2 * math.pi * 7.3, SPREAD_=1.2566, **{k.upper(): v for k, v in AT.items()}).items():
     BONES = re.sub(r"\b%s\b" % _k, str(_v), BONES)
 
 
@@ -176,21 +176,21 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
   vec3 C[5]; for (int i = 0; i < 5; i++) C[i] = bit(LAST - 4 + i, row).rgb;
   vec4 face = bit(LAST - 5, row);
   float lw = max(0.0085, 1.05 * aa);
-  // ---- wings, three moments of a beat laid over each other: a soft blur and no flicker
+  // ---- wings, some moments of a beat laid over each other: a soft blur and no flicker
   vec3 wc = vec3(0.0); float wa = 0.0;
   int k0 = 2 * CAPS + 2 * PETALS;
   for (int w = 0; w < WINGS; w++) {
     vec4 root = bit(k0 + w * (1 + GHOSTS), row);
     for (int j = 0; j < GHOSTS; j++) {
       vec4 e = bit(k0 + w * (1 + GHOSTS) + 1 + j, row);
-      float det = e.x * e.w - e.y * e.z, thin = smoothstep(0.004, 0.03, abs(det));
+      float det = e.x * e.w - e.y * e.z, thin = smoothstep(0.012, 0.085, abs(det));
       if (abs(det) < 1e-4) continue;
       vec2 r = p - root.xy, q = vec2(r.x * e.w - r.y * e.z, e.x * r.y - e.y * r.x) / det;
       if (q.x < -0.05 || q.x > 0.995 || abs(q.y) > 0.75) continue;
       float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = smoothstep(-unit, unit, in_) * thin / float(GHOSTS);
       float rim = exp(-max(in_, 0.0) / (0.030 + unit)) , u = clamp(q.x, 0.0, 1.0);
       vec3 tint = mix(C[4], mix(vec3(1.0, 0.94, 0.80), C[4].gbr, 0.55), smoothstep(0.25, 1.0, u + 0.25 * q.y));
-      vec3 soft = tint * (0.26 + 0.55 * rim + 0.40 * vein), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
+      vec3 soft = tint * (0.30 + 0.42 * rim + 0.34 * vein), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
       wc += mix(soft, line, style) * on; wa += mix(0.34 + 0.40 * rim, 0.30, style) * on;
     }
   }
@@ -346,13 +346,13 @@ class Painter:
         if back is not None:
             back.use()
 
-    def draw(self, output, size, figures, sparks=None, level=1.0):
+    def draw(self, output, size, figures, sparks=None, level=1.0, margin=MARGIN):
         """Draws into the framebuffer that is bound now. output: the mapping's size; size: the window's.
         figures: dict of arrays with a row for each: joints (see JOINTS), wings (how wide they beat), sway (cloth and hair hang to there, heights), look, t (its clock), at (px of the hip), J (2 x 2, heights to px, y up to y down), light 0..1, front, style, tint (rgb), halo (px), clear 0..1, dim 0..1.
         sparks: float32 (n, 8): x, y, half size, front, r, g, b, light."""
         n = min(len(figures["at"]), self.MOST) if figures else 0
         k = 0 if sparks is None else min(len(sparks), self.DOTS)
-        if (not n and not k) or level <= 0.0 or not self.veil.use(self.fig, self.halo, self.dot, output=output, size=size):
+        if (not n and not k) or level <= 0.0 or not self.veil.use(self.fig, self.halo, self.dot, output=output, size=size, margin=margin):
             return 0
         ctx = self.ctx
         if n:

@@ -1113,12 +1113,12 @@ Small glowing figures that live behind the mapped things. They lie over whatever
 `comp/fairy_...`; the command `fairy` (`{act, at?, to?, when?}`: peek, cross, wave, land, sleep, whirl, hide; things by name, number or words; now, beat, bar, 4bars, phrase) asks for one act, also while they are off: then one comes, does it, hides and is gone.
 
 `hiding.py` is the trick and serves any drawing. `Cover`: for every output pixel the signed distance to the nearest edge of what hides (exact to a part of a pixel within 7 px of the drawn outline, nothing smoothed) and the number of that thing; worked out beside the show from `things.Things` when the mapping
-changes. A shader includes `hiding.GLSL` and multiplies by `veil(front)`: nothing on a thing that hides, `MARGIN` 1.6 px dark beside it, `front` the one thing the figure stands before. Beyond the surfaces nothing is drawn. `surface["fairy"]`: auto, behind, front, off.
+changes. A shader includes `hiding.GLSL` and multiplies by `veil(front)`: nothing on a thing that hides, `fairy_edge` px (2) dark beside it, `front` the one thing the figure stands before. Beyond the surfaces nothing is drawn. `surface["fairy"]`: auto, behind, front, off.
 
 `fairies.py`: `spots` are places along the edges with enough behind them to crouch and enough before them to fly out. The acts are functions of (u, where it was, where to, seed) without a clock, in half widths of the picture; `Life` strings them together, times them and lets the body follow on springs. `before`
 changes only while the figure does not touch that thing, and a figure appears and goes only while it is covered. `Upright` turns each figure so that the viewer's place sees it upright (`facing.Space`). A new mapping: the hidden ones move unseen, the others make for a new place.
 
-`fairy_draw.py`: a figure is 20 round limbs, 14 petals and 4 wings. The processor sends its joints; one small pass (`BONES`) bends them, the figure's shader draws them into the rectangle that holds it. Wings are drawn at three moments of a beat at once, so that they blur and do not flicker.
+`fairy_draw.py`: a figure is 20 round limbs, 14 petals and 4 wings. The processor sends its joints; one small pass (`BONES`) bends them, the figure's shader draws them into the rectangle that holds it. Wings are drawn at five moments of a beat at once, so that they blur and do not flicker.
 Where the viewer's place is known, they avoid looking out on the side on which a thing's shadow shows. Shadows are not measured.
 
 ### `GET /api/mapping?rev=N`

@@ -13,6 +13,8 @@ sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
 pytest.importorskip("cv2")
 import fairy_scene as FS  # noqa: E402
 from test_stage_engine import env, errors, run, send  # noqa: E402,F401
+from test_stage_panel_static import browser, fresh, map_surfaces, tw  # noqa: E402,F401
+from test_stage_automap_panel import page_of  # noqa: E402
 from stage.mapping import fairies as F, fairy_draw as D, hiding as H, things as T  # noqa: E402
 
 SIZE = (960, 540)
@@ -84,6 +86,8 @@ def test_what_each_surface_is_for_them():
 def test_two_walls_that_nearly_meet_are_flown_over_as_one():
     c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, 480, 540)), dict(role="wall", corners=FS.box(484, 0, 960, 540))).output().set))
     assert (c.dist[100:400, 470:495] > 0).all()
+    c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, 480, 540)), dict(role="cloth", corners=FS.box(485, 0, 960, 540))).output().set))
+    assert (c.dist[100:400, 470:495] > 0).all(), "a cloth beside a wall, too"
 
 
 # ------------------------------------------------------------------ places
@@ -154,6 +158,22 @@ def test_in_front_changes_only_while_clear_of_the_thing(room):
             was[f.num] = b
     live(room, 150, each=look, fairy_count=5.0, fairy_shy=0.0, fairy_front=1.0)
     assert len(fronts) >= 2 and not wrong, wrong
+
+
+def test_one_stands_on_a_fingertip_and_goes_with_it_until_the_hand_moves_away(room):
+    s, v, on, far = F.State(1, threaded=False), {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 3.0}, 0, []
+    t = [0.0]
+    tips = lambda: [(640 + 20 * math.sin(t[0]), 200.0, 0.0, -1.0, 0.0 if on > 90 else 0.9, 0)]
+    for i in range(60 * 60):
+        t[0] = i / 60
+        s.frame(v, 1 / 60, things=room, output=SIZE, tips=tips)
+        for f in s.life.all:
+            if f.doing == "tip":
+                on += 1
+                if f.t > 0.4 * f.leg[1]:
+                    far.append(math.hypot(f.X - tips()[0][0], f.Y + 0.53 * f.size * SIZE[0] / 2 - 200))
+    assert on > 90 and far and max(far) < 8, "px from the fingertip to its feet"
+    assert on < 130, "it leaves when the hand moves quickly"
 
 
 def test_they_are_gone_softly_when_switched_off(room):
@@ -303,6 +323,32 @@ def test_the_wings_blur_and_do_not_flash(ctx):
     assert np.ptp(total) < 0.20 * total.mean(), "the sum of its light stays nearly the same"
 
 
+def test_no_spot_flashes_while_they_flutter_dart_and_hide(ctx, room):
+    """Loud music, 125 beats a minute, eight seconds of five fairies. Every spot by itself, not only a quarter of the picture as the rule for flashes says."""
+    from test_stage_forms import flashes
+    cover, got, veil = H.build(room), [], H.Veil(ctx)
+    veil.load(cover)
+    p, t = D.Painter(ctx, veil), ctx.texture(SIZE, 4)
+    f = ctx.framebuffer([t])
+
+    def look(s, now):
+        if now < 5 or round(now * 60) % 2:
+            return
+        f.use()
+        f.clear(0, 0, 0, 1)
+        figs, dots = s.picture(SIZE)
+        p.draw(SIZE, SIZE, figs, dots)
+        got.append(np.frombuffer(f.read(components=3), np.uint8).reshape(SIZE[1], SIZE[0], 3)[::3, ::3])
+    live(room, 13, each=look, sig=lambda t: dict(level=0.8, kick=1.0 if t % 0.48 < 0.05 else 0.0), fairy_count=5.0, fairy_shy=0.0, fairy_music=1.0)
+    n = flashes(got, 30)
+    share = float((n > 3).mean())
+    whole = (np.array(got, float) / 255) ** 2.2 @ np.array([0.2126, 0.7152, 0.0722])
+    print(f"flashes a second, worst spot: {n.max()}; share of the picture with more than three: {share:.5f}; the whole picture's light changes by {np.ptp(whole.mean((1, 2))):.4f}")
+    assert share < 0.002 and np.ptp(whole.mean((1, 2))) < 0.02
+    for o in (p, veil, f, t):
+        o.release()
+
+
 def test_blackout_and_master_reach_them_and_errors_never_break_the_picture(ctx, room):
     from stage.mapping.output_pass import MappingOutput
     st = FS.store(SIZE)
@@ -437,3 +483,26 @@ def test_a_loop_with_transparency_closes(ctx):
     assert lit.tolist() == [[255, 128, 0, 100], [0, 0, 0, 0], [128, 128, 128, 120]]
     with pytest.raises(ValueError):
         next(B.frames(ctx, (320, 180), 3.0))
+
+
+def test_the_card_in_the_panel(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    page.get_by_role("button", name="+ Quad").click()
+    base = lambda n: mock.comp.bank.base(n)
+    card = page.get_by_role("region", name="Fairies", exact=True)
+    sw = card.get_by_role("button", name="Fairies behind the mapped things")
+    assert sw.get_attribute("aria-pressed") == "false"
+    sw.click()
+    assert tw(lambda: base("fairy_on") == 1) and tw(lambda: sw.get_attribute("aria-pressed") == "true")
+    card.get_by_label("Fairies: how many", exact=True).evaluate("(e) => { e.value = 5; e.dispatchEvent(new Event('input', { bubbles: true })); }")
+    assert tw(lambda: abs(base("fairy_count") - 5) < 0.1)
+    page.get_by_label("This surface for the fairies").select_option("off")
+    assert tw(lambda: map_surfaces(mock)[0].get("fairy") == "off")
+    n = len(mock.log)
+    card.get_by_role("button", name="Fairies: peek").click()
+    assert tw(lambda: [c for c in mock.log[n:] if c["cmd"] == "fairy"] and mock.log[-1]["act"] == "peek")
+    import os
+    if os.environ.get("ROOM_SHOTS"):
+        card.locator("summary").first.click()
+        card.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "fairies_card.png"))
+    assert not bad, bad
