@@ -220,3 +220,16 @@ def test_lean_mode_draws_a_simpler_one_or_none(ctx):
     assert (show.frame(values=ON)[20:180, 20:300] == 100).all()
     st.room.lean = "simple"
     assert show.frame()[20:180, 20:300].std() > 15 and R.uniforms(st.room, (0, 1))["rc"][:2] == (0.0, 0.0)
+
+
+def test_blackout_leaves_nothing_lit_on_any_kind_of_surface(ctx):
+    """A plain colour, a lit edge and the blend's lifted black are not part of the show's picture: BLACKOUT reaches them all the same."""
+    st = store(dict(WALL, content="solid", color=[1, 1, 1]), dict(LEAF, content="glow", glow=1.0))
+    show = Show(ctx, st)
+    assert show.frame().max() == 255
+    st.dark = True
+    assert show.frame(dark=True).max() == 0
+    st.command(dict(cmd="surf", op="blend", edge="left", width=0.2, lift=0.2))
+    assert show.frame(dark=True).max() == 0
+    st.dark = False
+    assert show.frame().max() == 255

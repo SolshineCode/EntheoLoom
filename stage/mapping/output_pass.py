@@ -381,6 +381,12 @@ class OutputView:
 
     def _draw_mapped(self, o, target, fw, fh, blend_on, now):
         """Surfaces (or the implicit full frame) and the edge blend; a failure draws the stretched picture this frame."""
+        if getattr(self.store, "dark", False):
+            # BLACKOUT: the show's picture is black already, but a surface with a plain colour, a lit edge or the blend's lifted black is not
+            target.use()
+            self.ctx.viewport = (0, 0, fw, fh)
+            target.clear(0.0, 0.0, 0.0, 1.0)
+            return "mapped"
         draw_set = self._draw_set(o)
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
