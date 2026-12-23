@@ -703,6 +703,10 @@ top: **Draw earlier** and **Draw later** change the order.
 
 *The Curve card, with the starting shape Arch.*
 
+The starting shapes, on a clip and on the test grid:
+
+![One picture flat, as a column, a dome, an arch and a wave, with the test grid of each below](img/curved_shapes.jpg)
+
 1. Choose a **Shape** to start from: Column, Dome, Arch or Wave. **Amount** sets how strong it is, and below zero it bends
    the other way. Skip this if you would rather start flat.
 2. Switch the **Grid** test picture on. On a curved surface it bends with the picture, so you can see on the wall whether
@@ -714,6 +718,11 @@ To move several points together, press **Select several** and tap them, or drag 
 **Whole row** and **Whole column** choose the rest of a line. Arrow keys move the chosen points by one pixel, ten with
 Shift, and Esc lets go of them. **Reset chosen** and **Reset all** put points back on the flat grid. Moving a corner carries
 the whole curve with it. **Smooth** bends evenly through the points, **Straight** keeps straight edges between them.
+
+How many cells do you need? In a simulated room with a round pillar, four corners alone left the picture up to 58 pixels
+off, a grid of 4 x 4 cells at most 2, and 8 x 8 at most half a pixel:
+
+![Simulation: a test grid on a round pillar, with four corners, the Column shape, a 4 x 4 grid and an 8 x 8 grid](img/curved_column_simulation.jpg)
 
 If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
 **Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
@@ -1131,6 +1140,8 @@ next free cell of that layer, so you can type tonight's names beforehand and lau
 column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
 change under it. Ctrl+Z takes back the whole step.
 
+![Eight examples: a name, a title card, a ticker, outlined, hollow and glowing letters, several lines, and accents, Greek, Cyrillic and Japanese](img/text_styles.jpg)
+
 **As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
 box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
 quick way does this for you); on an **Add** layer black is invisible.
@@ -1169,6 +1180,8 @@ sees the text there while it is on, as your audience does.
 3. The filters are now in the **Add effect** list under **ISF shaders** and in the **Effects** tab. They work like the
    built-in effects: on a clip, a layer or the output, with **Mix** and **Applies to**. The others are at the end of the
    generators.
+
+![The twenty shaders of the starter set: fifteen effects on a loop, five generators](img/isf_starter_set.jpg)
 
 Every input is a slider or a switch with a **Sound** button. **Clock speed** is Stage's own: how fast the shader's time
 runs, 0 to freeze it. A button in the shader (an "event") fires each time its switch goes on, so a kick trigger works.
@@ -1378,6 +1391,8 @@ It is off until you switch it on. It has not been tried on real lights yet (see 
 your own before a show.
 
 Open **Setup** and find the **Lights** card.
+
+![The Lights card: six lamps, an LED strip and an LED panel previewed in the picture's colours](img/walkthrough_lights.jpg)
 
 1. **Try it with nothing connected.** Choose a fixture type, how many, and press **Add**. The lamps below show what each
    light would do, live, with its channel values. Nothing is sent.

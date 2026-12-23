@@ -8,8 +8,8 @@ Three ways lead to a curved surface: bending it by hand, starting from a shape, 
 - automatic mapping is a full feature, and its result is a starting point you can edit like any other;
 - both can be used side by side in one room.
 
-Status words below: **built** (in the code, tested), **planned** (not in the code yet). Nothing here has been checked on
-a real projector yet, only in simulation.
+Status words below: **built** (in the code, tested), **planned** (not in the code yet). Only the
+webcam check, the scan and its test grids have run on a real projector ([what has been tried](RIG.md)); the rest only in simulation.
 
 | Part | Status | How to |
 |---|---|---|
@@ -23,6 +23,8 @@ a real projector yet, only in simulation.
 [![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
 
 *[The curve tools](media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out.*
+
+![The four starting shapes, on a clip and on the test grid](img/curved_shapes.jpg)
 
 ## One model
 

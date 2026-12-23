@@ -32,7 +32,7 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**Projection mapping** (new, tried in simulation only, never yet on a real projector):
+**Projection mapping** (new; the webcam check and scan have run on one real projector, the rest only in simulation):
 
 | Curve tools | Pictures on 3D objects |
 |---|---|
@@ -56,6 +56,16 @@ its figure belongs to the National Museum of Korea.
   the bodhisattva of compassion, a gilded wooden figure made in Korea in the 13th century. National Museum of Korea,
   Seoul; scanned by Smithsonian 3D. Not public domain.
 **[How to make them yourself, and where each 3D model came from](docs/DEMO_CLIPS.md).**
+
+### New in December 2026
+
+| Footage on the beat | Curved surfaces | Stage lights | Text | ISF shaders |
+|---|---|---|---|---|
+| [![A glass cube bursts open as the drums come in](docs/media/new_footage_sync.webp)](docs/media/new_footage_sync.mp4) | [![A picture bending from flat to column, dome, arch and wave](docs/media/new_curved.webp)](docs/media/new_curved.mp4) | [![The picture beside simulated lamps, an LED strip and an LED panel that take its colours](docs/media/new_lights.webp)](docs/media/new_lights.mp4) | [![Titles in several styles over a moving picture](docs/media/new_text.webp)](docs/media/new_text.mp4) | [![Free ISF effects and generators on a loop](docs/media/new_isf.webp)](docs/media/new_isf.mp4) |
+
+Click a picture for the video. **Footage on the beat** has sound: its music is ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika
+([CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)), so that video carries the same licence. The others are silent. The lamps are simulated from the packets Stage sent; the rest is Stage's own picture.
+**[See all of it in pictures, with how to switch each one on](docs/GALLERY.md).**
 
 > **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector. The Full show
 > has played unattended for a whole night (8.7 hours, no errors or restarts, on a laptop with no projector attached).
@@ -278,6 +288,10 @@ The show runs offline.
 
 *3D models: neon edges, oil-slick shimmer, a mandala of copies, faces bursting apart, a skin with glow, a skinned
 ring of copies.*
+
+![The twenty bundled ISF shaders](docs/img/isf_starter_set.jpg)
+
+*The free ISF starter set, by Vidvox and others: fifteen effects on a loop, and five generators (bottom row).*
 
 ![Procedural scenes](docs/img/scenes_1.jpg)
 
@@ -509,7 +523,7 @@ motion is not locked to the music's tempo (most have no beat map), so `--footage
 displacement is zero and every clip stays on its beat-clock phase. `python -m stage.reactmetrics` reports `kick_locked`, whether
 the picture's motion energy peaks within 100 ms of the kicks (run it on a `--reactive off` take to judge the footage alone).
 
-*Footage on the beat (`--footage-sync on`, music videos only, off by default).* Every shot is planned so the CLIP'S OWN key moments
+*Footage on the beat (`--footage-sync on`, music videos only, off by default; [see it](docs/GALLERY.md#footage-on-the-beat)).* Every shot is planned so the CLIP'S OWN key moments
 land on the beats that matter: a drop (the level steps up, or the drum comes in) first, then phrase starts, bar lines and beat 3 (`stage/footagesync.py`). The moments come
 from the clip's beat map or vision events, or, for the many clips that have neither, from its motion (peaks, flashes, motion
 coming to rest); a burst is aimed at its brightest instant; nothing is written to the library. Between two moments the clip runs at 0.55 to 1.8 times its own speed on average
@@ -578,9 +592,9 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 - **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
   Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
-- **Curved mapping surfaces** have been tested in simulation only, never on a real projector. At most 16 per output, each
-  using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB with a bent picture part). Automatic mapping with a webcam and
-  `entheoloom rig` work in a simulated room and have never run on a real projector and camera.
+- **Curved mapping surfaces**: at most 16 per output, each using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB
+  with a bent picture part). `entheoloom rig` has been tried once, with one real projector, a laptop's webcam and one room: see
+  [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
 
 Read these before trusting it with a room full of people.
 
@@ -649,6 +663,9 @@ interviews are in [`docs/research/`](docs/research/).
   the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE): free to use, change
   and share, also commercially, unless you or your organisation has a yearly revenue of 10 million US dollars or
   more (then commercial use is not licensed). Read the licence itself before you rely on this summary.
+- **Videos with music in `docs/media`** are not under the code's licence. `demo_gwaneum.mp4` and `new_footage_sync.mp4` are
+  CC BY-NC-SA, like the music in them: credit it, no commercial use, same licence. See
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#music-in-the-documentation-videos).
 - **The ISF starter shaders** (`stage/isf_starter`) are MIT, by Vidvox and the authors named in each file.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

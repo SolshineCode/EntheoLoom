@@ -6,8 +6,17 @@ The result is an ordinary curved surface that you can go on editing by hand.
 
 You never need this: mapping by hand works without a camera (see [the walkthrough](WALKTHROUGH.md#16-projection-mapping)).
 
-**What has been tried.** Everything here was built and tested in a simulated room. It has **not yet run on a real projector
-and camera**. Every picture on this page is from that simulation.
+**What has been tried.** Everything here was built and tested in a simulated room, and every picture on this page is from that
+simulation. The `entheoloom rig` check, scan and test grids have also run on **one real projector**, with a laptop's own webcam, in
+the corner of a room with a hanging cloth, furniture and plants:
+
+- On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
+  with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
+- The check for movement is too strict: it threw away good scans when only the brightness had changed a little.
+- Two messages can mislead. The check may say that the picture "runs out of the photo", and a scan that only part of the lit
+  picture was measured, because light that bounces off walls and ceiling is counted too.
+
+The guided steps in the control panel have not yet been tried on a real projector.
 
 There are two ways to use it: the guided steps in the control panel, for mapping a wall, and the `entheoloom rig` commands, for
 trying many mappings unattended.
