@@ -1173,12 +1173,12 @@ def build_manual():
         "actions is a list of {on, do, beats, chance}; name is up to 48 characters.")
     add("")
     add("## CONTROL PATHS (for set, driver_add, driver_update, driver_remove and highlight)")
-    add("comp/<name>                          composition: crossfade, macro0..macro7 (master brightness is off limits to you)")
-    add("layer/<i>/opacity                    a layer's own controls")
-    add("layer/<i>/sel/<ctl>                  the layer's selection (key) controls")
-    add("layer/<i>/fx/<j>/<ctl>               control of effect j (from 0) on layer i")
-    add("layer/<i>/fx/<j>/sel/<ctl>           that effect's selection controls")
-    add("clip/<deck>/<layer>/<column>/<ctl>   a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
+    add("comp/<name>  composition: crossfade, macro0..macro7 (master brightness is off limits to you)")
+    add("layer/<i>/opacity  a layer's own controls")
+    add("layer/<i>/sel/<ctl>  the layer's selection (key) controls")
+    add("layer/<i>/fx/<j>/<ctl>  control of effect j (from 0) on layer i")
+    add("layer/<i>/fx/<j>/sel/<ctl>  that effect's selection controls")
+    add("clip/<deck>/<layer>/<column>/<ctl>  a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
     add("A control is name lo..hi (=default flags): meaning. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
         "(angles, hues: 0..1 is one turn). Without a meaning: amount = strength, mix = how much of the effect is shown, "
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "
