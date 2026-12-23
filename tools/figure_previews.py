@@ -51,7 +51,7 @@ class Maker:
             f = p.frame(i / 30, 1 / 60, {}, self.things if room else self.bare, space=self.space)
             if i / 30 >= skip and i % every == 0:
                 frames.append(self.picture(f, room))
-                at += [(d.at.x, d.at.y) for d in f.figures if d.at.shown > 0.3 and i / 30 > 0.3 * beats]
+                at += [(0.3 if box > 0.8 else 0.0, 0.05) if figures.ALL[d.kind].can else (d.at.x, d.at.y) for d in f.figures if box and d.at.shown > 0.3 and i / 30 > 0.3 * beats]
         x0, y0, w, h = 0, 0, 1280, 800
         if box:
             w = int(1280 * box)
@@ -84,13 +84,17 @@ def main(names):
     todo = dict(figure_model=(dict(figures=[dict(kind="star", size=2)], rules=[dict(act="look", when=dict(on="start"), beats=5)]), 6, (144, 108), 0.34, False))
     for k, f in figures.ALL.items():
         if (f.mesh is not None or f.painter is not None) and k != "star":
-            todo["figure_" + k] = (dict(figures=[dict(kind=k, size=min(0.17 / f.big, 4))], rules=[dict(act="look", when=dict(on="start"), beats=5)]), 6, (144, 108), 0.34, False)
+            hand = bool(f.can)
+            todo["figure_" + k] = (dict(figures=[dict(kind=k, size=1 if hand else min(0.17 / f.big, 4))], rules=[dict(act="wave" if hand else "look", when=dict(on="beats", every=6) if hand else dict(on="start"), beats=5)]),
+                                   6, (144, 108), dict(hand=0.62, hands=0.95).get(k, 0.34), False)
     for k, a in acts.ALL.items():
         kind = a.only[0] if a.only else "fairy"
         if a.target:
             like = next((x for x in a.likes if x in ("leaf", "plant", "ledge", "pot", "wall")), "leaf")
             to = dict(kind=like, name="Leaf 2") if like == "leaf" else dict(kind=like, pick="largest")
-            todo["act_" + k] = (dict(figures=[dict(kind=kind, size=1.3, home=dict(kind=like, name="Leaf 1"))], rules=[dict(act=k, to=to, when=dict(on="start"), beats=min(a.beats, 6))]), min(a.beats, 6), (144, 108), 0.46, True)
+            hand = bool(figures.ALL[kind].can)
+            todo["act_" + k] = (dict(figures=[dict(kind=kind, size=1 if hand else 1.3, **({} if hand else dict(home=dict(kind=like, name="Leaf 1"))))], rules=[dict(act=k, to=dict(to, name="Leaf 7") if hand and like == "leaf" else to, when=dict(on="start"),
+                                                                                                                                                                       beats=min(a.beats, 6))]), min(a.beats, 6), (144, 108), 0.85 if hand else 0.46, True)
     for k, s in Sc.READY.items():
         todo["ready_" + k] = (copy.deepcopy(s), 8, (168, 105), None, True)
     for n, (scene, beats, size, box, room) in todo.items():
