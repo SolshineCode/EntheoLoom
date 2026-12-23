@@ -88,6 +88,16 @@ def test_a_touched_thing_answers_and_only_it(draw, room, answer, where):
     assert draw(marks=[m._replace(age=2.4)])[..., 3].max() < 6, "it dies away"
 
 
+def test_plain_for_lean_mode(ctx, room):  # noqa: F811
+    held = ctx.simple_framebuffer((4, 4))
+    held.use()
+    d = Drawer(ctx, plain=True)
+    tex = d.draw(Show((wisp(At(0.2, 0.3), "glow", front=True),), (), *room), (W, H))
+    a = np.frombuffer(tex.read(), np.uint8).reshape(H, W, 4)[..., 3]
+    assert set(np.unique(a)) <= {0, 255} and a.max() == 255                  # a figure, no soft edge, no light round it
+    d.release()
+
+
 def test_a_wall_s_rings_stay_off_the_things(draw, room):
     things = room[0]
     wall = things.walls[0]
@@ -160,3 +170,9 @@ def test_a_scene_becomes_a_loop_without_a_seam(ctx):  # noqa: F811
     seam = np.abs(lit(got[-1]) - lit(got[0])).mean()
     assert max(step) > 0 and seam <= max(step) * 1.05, (seam, max(step))
     assert max(lit(f).max() for f in got) > 120
+    held = ctx.simple_framebuffer((4, 4))
+    held.use()
+    pieces = [f for a in (0, 50, 100) for f in frames(ctx, s, (160, 100), fps=15, bpm=120, bars=4, first=a, last=a + 50)]
+    assert len(pieces) == len(got) and max(np.abs(a.astype(int) - b).max() for a, b in zip(pieces, got)) <= 2
+    bare = next(frames(ctx, s, (160, 100), fps=15, bpm=120, bars=4, last=1, things=False))
+    assert (got[0][..., 3] > 0).mean() > 0.2 > (bare[..., 3] > 0).mean()             # the leaves it hides behind are in the picture

@@ -233,7 +233,7 @@ class Player:
             at, k = o.act.fn(u, o.frm, o.spot, o.big), ease((beat - o.start) / min(1.0, 0.25 * long_))
             at = mix(o.frm, at, k) if k < 1 else at                    # it takes over from where the figure is
             W, H = things.output
-            r, tall = 0.7 * o.big * at.size, H / W                     # nobody leaves the picture
+            r, tall = 1.1 * o.big * at.size, H / W                     # nobody leaves the picture
             x, y = min(max(at.x, r - 1), 1 - r), min(max(at.y, r - tall), tall - r)
             dx, dy = x - o.at.x, y - o.at.y
             much = FASTEST * dt / max(math.hypot(dx, dy), 1e-9)

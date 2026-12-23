@@ -155,8 +155,10 @@ class _Meshes:
 
 
 class Drawer:
-    def __init__(self, ctx, models_dir=None):
+    def __init__(self, ctx, models_dir=None, plain=False):
+        """plain: for Lean Mode, without smoothed edges and without the light round the figures."""
         import moderngl
+        self.plain = plain
         self.ctx, self.mgl = ctx, moderngl
         self.body, self.halo, self.last, self.lay_ = (ctx.program(vertex_shader=v, fragment_shader=f) for v, f in ((VS, FS), (HALO_VS, HALO_FS), (FULL, LAST_FS), (FULL, LAY_FS)))
         self.halo_vao, self.last_vao, self.lay_vao = (ctx.vertex_array(p, []) for p in (self.halo, self.last, self.lay_))
@@ -169,7 +171,7 @@ class Drawer:
         if got is None:
             while len(self.targets) >= SIZES:
                 self._free(self.targets.pop(next(iter(self.targets))))
-            many = min(4, self.ctx.max_samples)
+            many = 0 if self.plain else min(4, self.ctx.max_samples)
             fbo = self.ctx.framebuffer([self.ctx.renderbuffer(size, 4, samples=many)], self.ctx.depth_renderbuffer(size, samples=many))
             flat, pic = self.ctx.texture(size, 4), self.ctx.texture(size, 4)
             for t in (flat, pic):
@@ -248,7 +250,7 @@ class Drawer:
         out = float(near @ np.append(mid, 1.0))
         if q[3] <= 1e-6:
             return
-        if d.look != "solid":                                          # its light on what is round it
+        if d.look != "solid" and not self.plain:                                          # its light on what is round it
             much = a.shown * a.light * (0.55 if d.look == "glow" else 0.3) * (1.0 if out < 1 else 0.6)
             rx = d.big * (3.2 if d.look == "glow" else 2.0)
             ctx.disable(gl.DEPTH_TEST)

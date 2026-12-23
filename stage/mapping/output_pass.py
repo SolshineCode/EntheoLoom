@@ -612,7 +612,7 @@ class OutputView:
         try:
             if self._figures is None:
                 from ..play.draw import Drawer
-                self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None))
+                self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None), plain=bool(self.store.room.lean))
             for show, much in self.store.room.scenes:
                 tex = self._figures.draw(show, size) if much > 0.002 else None
                 if tex is not None:

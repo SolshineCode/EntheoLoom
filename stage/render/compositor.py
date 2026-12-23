@@ -636,7 +636,7 @@ class Compositor:
     def figures(self):
         if self._figures is None:
             from ..play.draw import Drawer
-            self._figures = Drawer(self.ctx, self._models.models_dir)
+            self._figures = Drawer(self.ctx, self._models.models_dir, plain=bool(getattr(self._lean_profile, "active", False)))
         return self._figures
 
     def figures_monitor(self, show):

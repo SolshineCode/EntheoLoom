@@ -358,6 +358,8 @@ class CapabilityGate:
                 baked_alternative=_find_baked_alternative(name, (name,), library_clips),
                 measured_ms=ms,
             )
+        if name == "room_scene":
+            return CapabilityEntry(name, "generator", LIVE_OK, DEGRADED, "Figures are drawn without smoothed edges and without the light round them", degraded_to="plain", measured_ms=ms)
         if name == "noise":
             return CapabilityEntry(
                 name, "generator", LIVE_OK, DEGRADED,
