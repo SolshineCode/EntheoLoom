@@ -202,7 +202,7 @@ for _k, _d in enumerate(DIGITS):
     _KEYS += [(7 + 3 * _k, _d["root"] + _d["ahead"] * _l[2], 0.5), (6 + 3 * _k, _d["root"] + _d["ahead"] * _l[1], 0.7), (5 + 3 * _k, _d["root"] + _d["ahead"] * _l[0], 0.8), (0, _d["root"], 1.0)]
 _KB, _KP, _KR = np.array([k[0] for k in _KEYS]), np.array([[*k[1], 1.0] for k in _KEYS], float), np.array([k[2] for k in _KEYS])
 CALM = 0.10                                          # half widths of the picture: how far hands may have to give way in what they do before they are shrunk
-EDGE = 0.020                                         # share of the picture that stays free at its rim
+EDGE = 0.028                                         # share of the picture that stays free at its rim
 
 
 def _straight(m):
