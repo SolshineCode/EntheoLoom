@@ -169,3 +169,20 @@ def test_a_knock_is_seen_on_a_wall_without_any_detail():
     r.clock.t = 5.0
     d = steady.compare(a, cam.photo(L.flat(r.psize, 255), 2), r.truth()[2])
     assert not d["ok"] and d["shift"] > 1.0 and "moved" in d["words"], d
+
+
+def test_a_camera_that_creeps_while_it_warms_up_is_followed(capsys):
+    kw = dict(projector=(1280, 800), camera=(960, 540))
+    r0, cam0 = rig("objects", **kw)
+    calm = error(r0, SC.scan(cam0))
+    r, cam = rig("objects", creep=(-0.002, 0.008), **kw)
+    s = SC.scan(cam)
+    import cv2
+    t = r.clock.now()
+    px, py, lit = (cv2.warpAffine(np.asarray(v, np.float32), np.float32([[1, 0, -0.002 * t], [0, 1, 0.008 * t]]), (960, 540), borderMode=cv2.BORDER_REPLICATE) for v in r.truth())
+    m = s["ok"] & (lit > 0.99)
+    e = float(np.median(np.hypot(s["px"] - px, s["py"] - py)[m]))
+    went = np.hypot(*s["steady"]["crept"])
+    with capsys.disabled():
+        print(f"\n  still camera {calm[0]:.3f} px; crept {went:.2f} photo px over the scan and followed: {e:.3f} px")
+    assert 0.15 < went < 0.5 and e < calm[0] + 0.08 and s["steady"]["shift"] < 0.12

@@ -28,6 +28,38 @@ def _shift(a, b):
     return float(M[0, 2]), float(M[1, 2])
 
 
+def wander(photos, times, whites, reference):
+    """The photos with the camera's own creep taken out, and how far it went: (photos, (dx, dy) of the first beside the last, in photo px).
+
+    A webcam's picture wanders while it warms up: on a real one by 0.2 px a minute for many minutes, which is as much as a scan is good for. It
+    is measured on the way: `whites` are [(time, photo)] of the same white picture (a stripe picture and its inverse added up are one), compared
+    with `reference`; a smooth line through them says where each photo belongs."""
+    import cv2
+    at = np.array([t for t, _ in whites], float)
+    s = np.array([_shift(reference, w) for _, w in whites])
+    if len(at) < 4:
+        return photos, (0.0, 0.0)
+    mid, wide = at.mean(), max(np.ptp(at), 1e-6)
+    x = (at - mid) / wide
+    fits = []
+    for k in (0, 1):
+        w = np.ones(len(x))
+        for _ in range(8):                                              # one spoiled pair does not bend the line
+            c = np.polyfit(x, s[:, k], 2, w=w)
+            r = np.abs(np.polyval(c, x) - s[:, k])
+            w = 1.0 / np.maximum(r, 0.02)
+        fits.append(c)
+    where = lambda t: np.array([np.polyval(c, (t - mid) / wide) for c in fits])
+    first = where(min(times))
+    if max(np.abs(where(t)).max() for t in times) < 0.06 or np.hypot(*first) > 6.0:
+        return photos, (0.0, 0.0)                                       # nothing to speak of, or a knock and no creep
+    out = []
+    for p, t in zip(photos, times):
+        dx, dy = where(t)
+        out.append(cv2.warpAffine(p, np.float32([[1, 0, -dx], [0, 1, -dy]]), (p.shape[1], p.shape[0]), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32))
+    return out, (float(first[0]), float(first[1]))
+
+
 def compare(before, after, lit):
     """dict(light: factor, shift: photo px, dx, dy, changed: share of lit blocks, where: words, ok, words). Two grey photos of the same
     projected picture; `lit` marks where the projector's light falls."""

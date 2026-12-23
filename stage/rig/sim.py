@@ -53,7 +53,7 @@ class Room:
     def __init__(self, scene="uneven", projector=(1280, 800), camera=(1280, 720), distance=2.0, camera_at=(0.65, -0.35, -0.25),
                  look=(0.0, -0.68, 2.0), k1=-0.06, blur=0.7, noise=2.0, ambient=0.03, light=0.75, gamma=2.2, camera_gamma=2.2, fps=30.0,
                  delay=0.09, seed=1, events=(), window_fps=60.0, native=None, wheel=0.0,
-                 texture=0.0, bounce=0.0, checks=None, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
+                 texture=0.0, bounce=0.0, creep=(0.0, 0.0), checks=None, k2=0.0, lens_off=(0.0, 0.0), shove=(0.004, -0.003, 0.002)):
         self.scene, self.psize, self.csize, self.wall = SCENES[scene], projector, camera, distance
         self.pf, self.pc = 0.9 * projector[0], np.array([projector[0] / 2, projector[1] * 1.05])     # throw 0.9, lens at the lower edge
         self.cf = 0.72 * camera[0]
@@ -68,6 +68,7 @@ class Room:
         self.gain = 1.0
         self.texture = texture                                     # how much the wall's own pattern (stains, posters) varies
         self.bounce = bounce                                       # light the wall throws on to the rest of the room
+        self.creep = creep                                         # photo px a second the camera's picture wanders: a webcam that warms up
         self.checks = checks                                       # (thing, reflectance of its dark checks, their size in metres)
         self.shove = shove                                         # what a `shove` does to the projector: turned, tipped, rolled (radians)
         self.wheel = wheel                                         # bands a colour wheel leaves in short exposures
@@ -250,6 +251,9 @@ class Room:
         if not still or self._still[0] != key:
             self._still = (key if still else None, self._clean(t))
         img = self._still[1]
+        if any(self.creep):
+            import cv2
+            img = cv2.warpAffine(img, np.float32([[1, 0, self.creep[0] * t], [0, 1, self.creep[1] * t]]), (img.shape[1], img.shape[0]), borderMode=cv2.BORDER_REPLICATE)
         if self.noise:
             img = img + self._grain(img.shape)
         return np.clip(np.rint(img), 0, 255).astype(np.uint8)

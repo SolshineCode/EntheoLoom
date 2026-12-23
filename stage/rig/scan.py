@@ -14,7 +14,7 @@ import numpy as np
 from . import light as L
 from .aim import direct
 from .room import Stop
-from .steady import compare
+from .steady import compare, wander
 
 MIN_CONTRAST = 14.0            # grey levels between white and black for a camera pixel to count as lit
 SURE = 4.0                     # a stripe and its inverse must differ by this many times the noise
@@ -149,9 +149,14 @@ def _scan(cam, average, cell, period, linear):
     clock, size = cam.clock, cam.light.size
     t0, thrown = clock.now(), cam.discarded
     cam.ring = None
-    photo = cam.photo(L.flat(size, 255), average, colour=True)
+    taken = []
+
+    def shot(picture, **kw):
+        taken.append(clock.now())
+        return cam.photo(picture, average, **kw)
+    photo = shot(L.flat(size, 255), colour=True)
     white = photo if photo.ndim == 2 else photo @ np.array([0.299, 0.587, 0.114], np.float32)
-    black = cam.photo(L.flat(size, 0), average)
+    black = shot(L.flat(size, 0))
     lit = (white - black) >= MIN_CONTRAST
     if lit.mean() < 0.01:
         raise Stop("unusable", "the camera sees almost nothing of the projector's light: is it pointing at the picture, and is the room dark?")
@@ -159,12 +164,27 @@ def _scan(cam, average, cell, period, linear):
     curve = None
     if linear:
         curve = response([cam.photo(L.flat(size, round(v * 255)), average) for v in LEVELS[1:-1]], black, white, lit)
-    codes = {}
+    names, pairs = [], []
+    del taken[2:]                                                     # the levels in between only make the curve
     for axis, b, img, inv in L.gray_code(size, cell):
-        codes[(axis, b)] = cam.photo(img, average) - cam.photo(inv, average)
-    turns = {(axis, k): cam.photo(img, average) for axis, k, img in L.waves(size, period, curve)}
-    again = cam.photo(L.flat(size, 255), average)
+        names.append((axis, b))
+        pairs += [shot(img), shot(inv)]
+    keys, singles = [], []
+    for axis, k, img in L.waves(size, period, curve):
+        keys.append((axis, k))
+        singles.append(shot(img))
+    again = shot(L.flat(size, 255))
     cam.light.black()
+    # a picture and its inverse add up to white, in light and not in the photo's own scale
+    add = lambda a, b: (np.clip(a, 0, 255) ** 2.2 + np.clip(b, 0, 255) ** 2.2) ** (1 / 2.2)
+    n = len(pairs)
+    whites = [(taken[0], white)] + [((taken[2 + i] + taken[3 + i]) / 2, add(pairs[i], pairs[i + 1])) for i in range(0, n, 2)]
+    all_, crept = wander([white, black, photo, *pairs, *singles], [taken[0], taken[1], taken[0], *taken[2:2 + n + len(singles)]], whites, again)
+    white, black, photo, pairs, singles = all_[0], all_[1], all_[2], all_[3:3 + n], all_[3 + n:]
+    if any(crept):
+        cam.log(f"the camera's picture crept by {np.hypot(*crept):.2f} photo pixels during the scan: taken out")
+    codes = {k: pairs[2 * i] - pairs[2 * i + 1] for i, k in enumerate(names)}
+    turns = dict(zip(keys, singles))
     noise = cam.noise / np.sqrt(average or cam.average)
     by_itself = direct(np.hypot(turns[("x", 0)] - turns[("x", 2)], turns[("x", 1)] - turns[("x", 3)]), white - black, MIN_CONTRAST)
     steady = compare(white, again, by_itself if by_itself.mean() > 0.01 else lit)
@@ -180,7 +200,7 @@ def _scan(cam, average, cell, period, linear):
         sigma = sigma * max(1.0, np.nan_to_num(scatter(px, py, ok)) / max(float(np.median(sigma[ok])), 1e-6))
     sigma, ok = np.where(weak, np.maximum(2 * sigma, 0.8), sigma), ok | weak
     return dict(px=px, py=py, ok=ok, weak=weak, sigma=sigma.astype(np.float32), white=white, black=black, photo=photo, size=tuple(size),
-                seconds=clock.now() - t0, discarded=cam.discarded - thrown, noise=float(noise), outliers=int((raw & ~ok).sum()), direct=by_itself, steady=steady,
+                seconds=clock.now() - t0, discarded=cam.discarded - thrown, noise=float(noise), outliers=int((raw & ~ok).sum()), direct=by_itself, steady=dict(steady, crept=[round(v, 3) for v in crept]),
                 lit=float(lit.mean()), trusted=float((ok & by_itself).sum() / max(by_itself.sum(), 1)), why=words(ok, by_itself, white, black, sigma))
 
 
