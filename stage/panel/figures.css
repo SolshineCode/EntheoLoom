@@ -59,6 +59,7 @@ body:not([data-tab="figures"]) #page-figures { display: none; }
 .empty { padding: 14px 6px; font-size: 14px; } .addrule { border-style: dashed; } .moreb { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--dim); text-align: left; padding: 0 4px; }
 .morebox { display: flex; flex-direction: column; gap: 8px; }
 .idea { padding: 8px 10px; border: 1px solid var(--ai); border-radius: 8px; background: #1d1828; } .ideahead { display: flex; flex-wrap: wrap; gap: 2px 8px; } .ideahead b { color: var(--ai); } .btn.aiok { background: var(--ai); border-color: var(--ai); color: #1b0f2e; }
+.idea .gone { color: var(--dim); text-decoration: line-through; }
 .idea .say { line-height: 1.6; margin: 4px 0 8px; }
 .cellpick { max-width: 640px; overflow: auto; max-height: 60vh; } .cellrow { display: flex; align-items: center; gap: 3px; } .cellrow span { width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; } .cellrow .btn.sq { width: 40px; min-height: 40px; }
 .figmodels { max-height: 50vh; overflow: auto; }

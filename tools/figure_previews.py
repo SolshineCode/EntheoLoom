@@ -60,6 +60,8 @@ class Maker:
             mx, my = (xy.max(0) + xy.min(0)) / 2
             x0, y0 = int(np.clip((mx + 1) * 640 - w / 2, 0, 1280 - w)), int(np.clip(400 - my * 640 - h / 2, 0, max(800 - h, 0)))
         pics = [Image.fromarray(f[y0:y0 + h, x0:x0 + w].astype(np.uint8)).resize(size, Image.LANCZOS) for f in frames]
+        k = len(pics) * 9 // 20
+        pics = pics[k:] + pics[:k]                                     # the first picture is what one sees until it moves
         OUT.mkdir(exist_ok=True)
         path = OUT / f"{name}.webp"
         pics[0].save(path, save_all=True, append_images=pics[1:], duration=1000 // FPS, loop=0, quality=55, method=6)

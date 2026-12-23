@@ -283,8 +283,17 @@ function paintRules() {
   el.more.replaceChildren(...moreRows());
 }
 
+// Only what is new or goes away; what stays as it is becomes one line.
+function ideaWords(i) {
+  const have = new Set(D.scene.rules.map((r) => JSON.stringify(r))), keep = new Set(i.scene.rules.map((r) => JSON.stringify(r)));
+  const fresh = i.words.filter((w, k) => !have.has(JSON.stringify(i.scene.rules[k])));
+  const gone = D.words.filter((w) => { const r = rule(w.id); return r && !keep.has(JSON.stringify(r)) && !i.scene.rules.some((x) => x.id === r.id); });
+  const same_ = i.words.length - fresh.length;
+  return [...fresh.map((w) => sentence(w.words, null)), ...gone.map((w) => h('p', { class: 'say gone' }, 'Without: ', w.words.map((x) => x[1]).join(''))),
+    same_ ? h('p', { class: 'dim' }, same_ === 1 ? 'One rule stays as it is.' : same_ + ' rules stay as they are.') : null];
+}
 function ideaRow(i) {
-  return h('li', { class: 'idea' }, h('div', { class: 'ideahead' }, h('b', {}, 'AI suggests'), h('span', { class: 'dim' }, i.why || i.scene.name)), ...i.words.map((w) => sentence(w.words, null)),
+  return h('li', { class: 'idea' }, h('div', { class: 'ideahead' }, h('b', {}, 'AI suggests'), h('span', { class: 'dim' }, i.why || i.scene.name)), ...ideaWords(i),
     h('div', { class: 'row-inline' }, btn('Take it', () => { who = null; send('accept', { n: i.n }); }, 'aiok', { title: 'Use this scene. Undo brings back yours.' }), btn('No', () => send('decline', { n: i.n }), '', { title: 'Put the suggestion away' })));
 }
 
