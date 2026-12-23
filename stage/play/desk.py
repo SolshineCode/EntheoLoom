@@ -84,6 +84,11 @@ class Desk:
             path.parent.mkdir(parents=True, exist_ok=True)
             new = path.with_suffix(".tmp")
             new.write_text(text, "utf-8")
+            for k in range(8):                                         # somebody may be reading it just now (Windows then refuses)
+                try:
+                    return new.replace(path)
+                except PermissionError:
+                    time.sleep(0.05 * (k + 1))
             new.replace(path)
         self.e._post_job(job)
 
@@ -367,7 +372,7 @@ class Desk:
         key = (self.rev, self.on_wall(), self.which, None if room is None else (room["real"], len(room["things"])), self.e.mapping.output().set.rev, self._slow())
         if self._text[0] != key:
             at, _ = self._slot()
-            self._text = (key, dict(rev=self.rev, scene=self.scene, words=self.said(self.scene), undo=len(self.back), redo=len(self.forth), allow=self.allow, cell=list(at) if at else None, wall=self.on_wall(),
+            self._text = (key, dict(rev=self.rev, scene=self.scene, words=self.said(self.scene), undo=len(self.back), redo=len(self.forth), allow=self.allow, cell=list(at) if at else None, wall=self.on_wall(), same=self._slot()[1] is not None and self._slot()[1].figures == self.scene,
                                     own=sorted(self.own), ideas=[dict(n=i["n"], why=i["why"], scene=i["scene"], words=self.said(i["scene"])) for i in self.ideas], room=room, which=self.which,
                                     catalogue=self.catalogue()))
         return self._text[1]

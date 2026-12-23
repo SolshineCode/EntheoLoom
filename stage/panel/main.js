@@ -17,6 +17,7 @@ import { importSheetOpen, closeImportSheet } from './importer.js';
 import { dialogOpen, closeDialog } from './dialog.js';
 import { initTabs, startTabs, tabKey, currentTab, backTab, pageTab } from './tabs.js';
 import { initAi } from './ai_view.js';
+import { initFigures, figuresKey } from './figures.js';
 import { initSound } from './sound_page.js';
 import { initHelp, helpOpen, helpKey } from './help.js';
 import { initAdjust, flipAdjust } from './adjust.js';
@@ -64,6 +65,7 @@ initLayerPanel($('layerpanel'));
 initClipPanel($('clippanel'));
 initBrowser($('browser'));
 initAi({ chipHost: $('who'), laneHost: $('ailane'), page: $('page-ai') });       // who plays, the AI lane, the AI tab (ai_view.js)
+initFigures($('page-figures'));             // the Figures tab (figures.js)
 initSound($('page-sound'));                 // the Sound & MIDI tab
 initMidi($('filebar'), $('midi-host'));     // the MIDI lamp in the footer and the MIDI screen (midi_view.js)
 initLooks();                                // sound presets, Save look, the Looks tab (looks.js)
@@ -139,6 +141,7 @@ document.addEventListener('keydown', (e) => {
   const onSelect = !!e.target && e.target.tagName === 'SELECT';
   if (isTyping(e) && !(onSelect && !e.ctrlKey && (e.key === ' ' || blackoutKey(e)))) return;
   const k = e.key;
+  if (!modalOpen() && !e.repeat && figuresKey(e)) { e.preventDefault(); return; }       // the Figures tab: its own undo, the digits its rules wait for, Escape
   if (mappingKey(e, modalOpen())) { e.preventDefault(); return; }       // the Mapping view's arrow keys repeat when held, and its Ctrl+Z is its own
   // FLY (fly.js): V switches it; while it is on W A S D Q E, the arrows, J L K I, Z, C, Space and R fly (held keys are its own business)
   // Behind another menu the letters and arrows are the menu's own; Space and R keep their FLY meaning (see flyKey).

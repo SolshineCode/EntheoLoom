@@ -1,4 +1,4 @@
-// The tabs along the top. One page, seven ways of laying out the same regions: the tab's name is on the body (data-tab) and tabs.css
+// The tabs along the top. One page, eight ways of laying out the same regions: the tab's name is on the body (data-tab) and tabs.css
 // places the regions; nothing is built twice. Stage, Timeline and Mapping also choose what the big region shows (timeline_view.js).
 // The tab is in the address (#mapping), so it can be linked and the browser's Back goes to the tab before; without one in the
 // address the last tab of this browser is opened.
@@ -12,6 +12,7 @@ export const TABS = [
   ['stage', 'Stage', 'grid', 'grid', 'Stage: play the show. Clip grid, monitors, layer and clip controls, and what the AI is doing.'],
   ['timeline', 'Timeline', 'timeline', 'grid', 'Timeline: arrange the show against bars and beats, record your moves, and play it back.'],
   ['mapping', 'Mapping', 'mapping', 'grid', 'Projection mapping: pin the picture onto the real surfaces of the room.'],
+  ['figures', 'Figures', 'grid', 'page-figures', 'Figures: hands, small lights and 3D models that hide, knock and sit down in your mapped room. Made by tapping.'],
   ['library', 'Library', 'grid', 'browser', 'Library: all your loops, effects, sources and looks with room to browse, next to the grid.'],
   ['ai', 'AI', 'grid', 'page-ai', 'AI: ask the Assistant, set up Autopilot, Full show and Co-pilot, and see who changed what.'],
   ['sound', 'Sound & MIDI', 'grid', 'page-sound', 'Sound & MIDI: choose the sound input, the eight dials, and set up controllers.'],
@@ -20,7 +21,7 @@ export const TABS = [
 const NAMES = TABS.map((t) => t[0]);
 const STORE = 'stage.tab';
 const buttons = {}, hooks = {};
-const PAGES = ['ai', 'sound', 'setup'];
+const PAGES = ['figures', 'ai', 'sound', 'setup'];
 let cur = 'stage', prev = 'stage', ready = false;       // prev: the last tab that was not one of PAGES
 
 export const currentTab = () => cur;
@@ -117,7 +118,7 @@ export function startTabs() {
   else if (!had) { try { window.history.replaceState(null, '', window.location.pathname + window.location.search + '#stage'); } catch { /* a frame that may not */ } }      // so that Back comes to it
 }
 
-// Alt+1 to Alt+7. By the key's place, since Alt changes the letter on some keyboards.
+// Alt+1 to Alt+8. By the key's place, since Alt changes the letter on some keyboards.
 export function tabKey(e) {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
   const m = /^Digit([1-9])$/.exec(e.code || '');

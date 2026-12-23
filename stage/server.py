@@ -60,7 +60,7 @@ def meta_extra():
     return dict(play_modes=list(_md.PLAYS), transition_units=list(_md.TRANSITION_UNITS), triggers=list(_md.TRIGGERS),
                 trigger_ops=["down", "up"], rate=[_md.RATE_MIN, _md.RATE_MAX])
 STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+                ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
                 ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _MONITOR = re.compile(r"(output|preview|figures)\.jpg\Z")
