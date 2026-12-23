@@ -21,8 +21,7 @@ stands still) and, while the flash limiter is on, a ceiling on how fast any spot
 import math
 import time
 
-from . import handplay as _play
-from . import neon as _neon
+from . import handplay as _play, mudras as _mudras, neon as _neon
 
 LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
@@ -134,7 +133,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space, self._look_again = _neon.Sweeps(), None, 0.0
+        self.sweeps, self._space, self._look_at_file = _neon.Sweeps(), None, 0.0
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
@@ -144,6 +143,8 @@ class State:
         self.play, self.touches = handplay.Player(self), touches.Answers()      # hands that play with the room; what the light on a touched thing does, whoever touched it
         self.things = things.Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
         self.scenes = []                                              # [(stage.play.draw.Show, how much)]: figures that play with the room, set by the engine each frame
+        self.mudras, self.bar = _mudras.Player(), 0.0                  # what the hands hold (stage.mapping.mudras); where the music is, in bars
+        self.sweeps.hands.show = self.mudras.tell
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -159,9 +160,9 @@ class State:
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
         now = time.monotonic()
-        if self._geometry is not None and self._geometry[0][1:] == (size, self.room_file) and now < self._look_again:      # asking for the file in every frame costs milliseconds on a busy machine
+        if self._geometry is not None and self._geometry[0][1:] == (size, self.room_file) and now < self._look_at_file:      # asking for the file in every frame costs milliseconds on a busy machine
             return self._geometry[1]
-        self._look_again, stamp = now + 1.0, None
+        self._look_at_file, stamp = now + 1.0, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:
@@ -182,6 +183,11 @@ class State:
         if self._space is None or self._space[0] != key:
             self._space = (key, facing.Space(g, B.viewer(g, *key[1:])))
         return self._space[1]
+
+    def after(self):
+        """This frame's picture is drawn: time for what the next one needs."""
+        if self.on:
+            self.sweeps.hands.prepare()
 
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None, wall=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""
@@ -213,6 +219,7 @@ class State:
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
+            self.mudras.frame(dt, self.bar, limiter)
             self.play.frame(dt, sig, limiter)
             self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter)
         self.touches.frame(dt, self.things.now, limiter)
@@ -536,6 +543,7 @@ vec3 thing_look(vec2 p, vec3 film){
 }
 vec3 room_wall(vec2 p, vec3 behind){                                            // the wall while blocks come or go: light, and what it hides
   vec2 uv = p * nearK; vec4 c = texture(wallover, uv);
+  if (wallOver > 1.5) return c.rgb * wallLight + behind * (1.0 - c.a);      // not a wall: drawn hands that play with the room
   return mix(behind, c.rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * wallLight + behind * (1.0 - c.a), wallOver);
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output

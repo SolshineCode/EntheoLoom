@@ -84,7 +84,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_hands_play", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}

@@ -979,3 +979,14 @@ def test_figures_are_read_said_changed_and_only_suggested(mocks):
     assert not err(call(hub, "stage_figures", dict(action="drop", stage="main", rule=many))) and len(mock.figures.scene["rules"]) == many - 1
     for bad in (dict(action="say"), dict(action="change", text="a fairy waves"), dict(action="set", scene=dict(figures=3)), dict(action="drop", rule=99)):
         assert err(call(hub, "stage_figures", dict(bad, stage="main")))
+
+
+def test_hands_play_needs_a_live_stage_and_says_what_it_can_touch(mocks):
+    hub = make_hub(mocks, live=("main",))
+    assert "do not play" in text_of(call(hub, "stage_hands_play"))
+    n = len(mocks[0][1].log)
+    assert not err(call(hub, "stage_hands_play", {"on": True, "things": []}))
+    sent = [c for c in mocks[0][1].log[n:] if c.get("cmd") == "hands_play"]
+    assert sent and sent[-1]["on"] is True and sent[-1]["things"] == []
+    assert err(call(hub, "stage_hands_play", {"do": "punch"}))
+    assert err(call(make_hub(mocks), "stage_hands_play", {"on": True})), "a stage that is not live-allowed"
