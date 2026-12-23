@@ -357,7 +357,7 @@ def words(r):
     say = [f"Something stands in {r['share']:.0%} of the picture. Pieces found: {r['pieces']}; used: {kept}."]
     if r["walls"]:
         say.append(f"Left out: a flat wall or the ground, {r['walls']:.0%} of the picture (--walls keeps it).")
-    say.append(f"Distances are good to about {max(r['doubt'], 1e-4):.1%} from spot to spot; from front to back the thing takes {r['relief']:.0%} of its distance."
+    say.append(f"Distances are good to about {max(r['doubt'], 1e-3):.1%} from spot to spot; from front to back the thing takes {r['relief']:.0%} of its distance."
                + ("" if r["relief"] > 4 * r["doubt"] else " That is close to the error: put the webcam further to the side."))
     worst = max(r["off"])
     say.append(f"The scans fit together to {worst:.2f} photo pixels: " + ("good." if worst < 0.6 else "usable." if worst < 1.2 else

@@ -204,7 +204,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
 - **Room look**: light that follows the real things, off until you use it. Bands of colour flow round their outlines, or eyes open wherever one fits
-  whole and all watch one moving point, or the walls themselves become blocks of stone that push out to the music. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
+  whole and all watch one moving point, or the walls themselves become blocks of stone that push out to the music. On a tree trunk, a bush or rocks, a wandering lamp, waves or crystals follow the true form, measured by a quick webcam scan or guessed from a drawn outline. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
   [How to](docs/WALKTHROUGH.md#light-that-follows-the-real-things).
 - **What a surface is**: wall, ceiling, cloth or object, so that looks respect it; a border of light or a dark margin round a thing; extra light for a
   dark cloth.
@@ -660,6 +660,7 @@ weights here are a later retrain with club-style synthetic data added; that page
   [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
 - **Room look, borders and maps from several scans** have been used with one real projector in one room, for short tests and not in a show. The eyes
   and the looks for objects need OpenCV. They are drawn on the projector only: the preview, recordings and the clean Spout picture show the film without them.
+- **Lamp, Waves and Crystals** on a measured form, and the quick scan for outdoors (`entheoloom rig form`), have been tested in simulation; the form itself also on earlier scans of one real room. Not yet outdoors.
 - **The room in 3D** has been checked on one real room with a grid on its walls, not with a tape and not with a finished film.
 - **Plants droop and move.** A map of them was up to 10 projector pixels off an hour later: scan again shortly before a show.
 

@@ -172,6 +172,30 @@ size of the errors in metres is not known. In a simulated room the lenses come o
 **Limits.** Things have a front only. A film fits as long as the projector and the things have not moved, and nothing warns you yet when they have. The files show
 your room: they stay in the folder you name, and are private like the scans.
 
+## A tree trunk, a bush, rocks
+
+```
+entheoloom rig form --use STATE        # STATE: Stage's state folder
+```
+
+This measures the true form of things that have no flat side, indoors or outdoors after dark, for the Room looks **Lamp**, **Waves** and **Crystals**
+([how they look](WALKTHROUGH.md#light-that-follows-the-real-things)). Close Stage first: the scan needs the projector and the webcam. It scans once, asks you to carry the webcam to the other side of the
+projector, and scans again. Each scan takes about half a minute and says beforehand how long; with everything it is about three minutes.
+
+- **It copes with a breeze.** Unlike the long scan it never waits for things to keep still. What moved gets soft edges, and leaves that swung far stay dark. Only a webcam or projector
+  that was moved makes it start over.
+- **What it says.** How well the scans fit together (under 0.6 photo pixels is good; over 1.2, do not use it), how exact the distances are, what was left out, and what is wrong with the light or the surface.
+- **`form.png`** shows what was found, with a number on each piece. To use some of them only, run it again on the finished scans: `entheoloom rig form SCAN1 SCAN2 --only 1 --use STATE`.
+- **Walls and ground** that are flat and large are left out (`--walls` keeps them), and no light falls where nothing was measured.
+- **Gaps between leaves** up to 4 % of the picture's width get light too, with a rough depth, unless something behind was seen through them. `--gap 0.05` closes more, `--gap 0` none.
+- **One place is enough** when the lenses are known: `--places 1 --lens lens.json`. The first scan writes that file, and a `room.json` works as well. It is right as long as the projector's zoom is not touched.
+- **Dark, wet or shiny things** throw little light back. The scan averages more pictures then, and says when it is not enough.
+
+**What has been tried.** The whole way in a simulated yard with a trunk, a bush of single leaves and a rock: trunk 98 % and bush 94 % lit; half of the trunk within 0.1 % of its true distance, of the bush within 0.3 %. On two scans of a real room made
+earlier the things came out whole, without the walls. **Not yet tried:** the quick scan with a real webcam, and anything outdoors.
+
+Try it without a projector: `entheoloom rig form --sim yard --sim-small`.
+
 ## A phone photo from another place
 
 `entheoloom rig pattern` puts a still pattern of small squares on the wall. Photograph it from anywhere, without flash, and give the

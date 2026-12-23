@@ -42,15 +42,21 @@ def judged(y, f):
 
 def test_the_form_is_found_from_two_places_without_knowing_any_lens(yard, two):
     beside, lit, off = judged(yard[0], two)
-    assert beside < 0.02 and lit[0] > 0.85 and lit[2] > 0.7 and lit[1] > 0.35 and off < 0.004, "and a bush of thin leaves gives at least a good part of them"
+    assert beside < 0.06 and lit[0] > 0.85 and lit[2] > 0.7 and lit[1] > 0.7 and off < 0.004, "most of a bush of thin leaves is lit"
     assert np.isfinite(two.z).all() and (two.z > 0).all() and np.isfinite(two.broad).all() and two.report["words"]
+
+
+def test_without_filling_between_the_leaves_no_light_passes_them(yard):
+    y, views = yard
+    beside, lit, _ = judged(y, F.build(F.lenses(views), views, gap=0.0))
+    assert beside < 0.02 and lit[0] > 0.85
 
 
 def test_one_place_is_enough_when_the_lenses_are_known(yard):
     y, views = yard
     f = F.build(F.lenses(views[:1], LENSES), views[:1])
     beside, lit, off = judged(y, f)
-    assert beside < 0.02 and lit[0] > 0.7 and off < 0.005 and any("one scan cannot check" in w for w in f.report["words"])
+    assert beside < 0.06 and lit[0] > 0.7 and off < 0.005 and any("one scan cannot check" in w for w in f.report["words"])
     with pytest.raises(R.TooLittle, match="--lens"):
         F.lenses(views[:1])
     with pytest.raises(ValueError, match="measured at"):
@@ -81,7 +87,7 @@ def test_lost_spots_are_filled_inside_and_never_past_the_edge(yard):
     v = [y.view(p, seed=p, lost=0.5) for p in (0, 1)]
     f = F.build(F.lenses(v), v, step=4)
     beside, lit, off = judged(y, f)
-    assert beside < 0.03 and lit[0] > 0.8 and off < 0.006
+    assert beside < 0.06 and lit[0] > 0.8 and off < 0.006
 
 
 def test_what_moved_between_the_scans_gets_a_soft_edge_and_is_said(yard):

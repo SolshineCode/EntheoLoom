@@ -899,6 +899,15 @@ border of the picture. Used on one real projector so far, for short tests.
 
   ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
 
+- **Lamp**, **Waves** and **Crystals** are for trunks, bushes, rocks and roots, also outdoors after dark. They use the true form of the thing: a lamp wanders round it and
+  its bark throws shadows and swells, bands of light bend over it, or crystals grow out of its surface. They look right for whoever stands near the projector. First
+  [scan the form](RIG.md#a-tree-trunk-a-bush-rocks) (`entheoloom rig form`, about three minutes); a running Stage takes it over at once. Without a scan, draw a polygon round the thing: its form is then
+  taken to be round, like a pillar. **Spacing** sets the size, **How far they push** (under **BLOCKS**) the strength of the relief. Not drawn in Lean Mode, and only by the main window.
+
+  ![A simulated tree trunk with a branch, a rock and a bush: lit from the side, with bands of light, and covered in crystals](img/room_look_forms.jpg)
+
+  *What Stage sends to the projector for a **simulated** trunk, rock and bush.*
+
 - **Blocks** instead of **Lines** turns the walls and the ceiling into rows of stone that push out into the room, lit hard from the side, with true shadows. Under **BLOCKS**: how big they are and how far they
   push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
   depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat
