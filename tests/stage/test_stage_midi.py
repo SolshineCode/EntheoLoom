@@ -836,6 +836,17 @@ def test_select_layer_and_deck_actions(tmp_path):
     r.close()
 
 
+def test_a_pad_presses_the_key_a_scene_of_figures_waits_for(tmp_path):
+    r = Rig(tmp_path)
+    got, was = [], r.eng.figures.command
+    r.eng.figures.command = lambda c, *a, **k: (got.append((c.get("op"), c.get("key"))), was(c, *a, **k))[1]
+    learn(r, "figures_key:3", "note_on", 84)
+    r.press(84)
+    assert got == [("key", "3")]
+    assert sm.target_label("figures_key:3") == "Figures: key 3" and not sm.valid_target("figures_key:33")
+    r.close()
+
+
 def test_tempo_actions(rig):
     for t, n in (("tap", 90), ("resync", 91), ("nudge+", 92), ("nudge-", 93)):
         learn(rig, t, "note_on", n)

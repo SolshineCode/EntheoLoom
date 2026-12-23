@@ -60,7 +60,9 @@ class Maker:
             mx, my = (xy.max(0) + xy.min(0)) / 2
             x0, y0 = int(np.clip((mx + 1) * 640 - w / 2, 0, 1280 - w)), int(np.clip(400 - my * 640 - h / 2, 0, max(800 - h, 0)))
         pics = [Image.fromarray(f[y0:y0 + h, x0:x0 + w].astype(np.uint8)).resize(size, Image.LANCZOS) for f in frames]
-        k = len(pics) * 9 // 20
+        empty = (self.back if room else np.full_like(self.back, 9))[y0:y0 + h, x0:x0 + w]
+        seen = [float(np.abs(f[y0:y0 + h, x0:x0 + w] - empty).mean()) if 0.25 <= i / len(frames) <= 0.8 else 0.0 for i, f in enumerate(frames)]
+        k = next((i for i, v in enumerate(seen) if v >= 0.9 * max(seen)), 0)        # where the figure is seen well
         pics = pics[k:] + pics[:k]                                     # the first picture is what one sees until it moves
         OUT.mkdir(exist_ok=True)
         path = OUT / f"{name}.webp"

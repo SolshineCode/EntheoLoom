@@ -6,10 +6,10 @@ import { S, on } from './state.js';
 import { setTab, backTab, onTab, focusTab, currentTab } from './tabs.js';
 
 let overlay = null, body = null, host = null;
-const cards = [];          // {build(): element, paint(live)} in the order they were added
+var cards = cards || [];          // {build(): element, paint(live)} in the order they were added
 export const setupOpen = () => !!overlay;
 
-export function addSetupCard(card) { cards.push(card); }
+export function addSetupCard(card) { (cards = cards || []).push(card); }          // may come before this file has run (its imports lead in a circle)
 
 export const openSetup = () => setTab('setup');
 export const closeSetup = () => { if (overlay) { backTab(); focusTab(currentTab()); } };

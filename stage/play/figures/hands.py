@@ -102,7 +102,8 @@ class Troupe:
         self.hue, self.look = [d.hue, (d.hue + 0.42) % 1.0], d.look
         get = lambda k: min(max(float(sig.get(k) or 0.0), 0.0), 1.0)
         extra = []
-        if d.doing is not None and (d.doing.rule, d.doing.start) != self.seen:
+        busy = d.doing is not None and d.doing.act in DO and any(o.told is not None for o in h.each)      # a mudra first ends calmly, then the hands do the next thing
+        if d.doing is not None and not busy and (d.doing.rule, d.doing.start) != self.seen:
             self.seen = d.doing.rule, d.doing.start
             self.doing = d.doing
             if d.doing.act in DO:

@@ -240,7 +240,7 @@ function choices(r) {
     const others = D.scene.rules.filter((x) => x.id !== id);
     return [WHENS.map(([l, w]) => chip(l, same(r.when, w), pick({ when: w }))),
       others.map((x) => chip('After rule ' + (D.scene.rules.indexOf(x) + 1), r.when.rule === x.id, pick({ when: { on: 'after', rule: x.id } }), 'As soon as that rule has finished')),
-      '1 2 3 4 5'.split(' ').map((k) => chip('Key ' + k, r.when.key === k, pick({ when: { on: 'key', key: k } }), 'When you press ' + k + ' on this tab')),
+      '1 2 3 4 5'.split(' ').map((k) => { const b = chip('Key ' + k, r.when.key === k, pick({ when: { on: 'key', key: k } }), 'When you press ' + k + ' on this tab, or a pad: hold this button to choose the pad'); b.dataset.midi = 'figures_key:' + k; return b; }),
       [g('My open hand', 'open', 'any'), g('My fist', 'fist', 'any'), g('I point', 'point', 'any'), g('I pinch', 'pinch', 'any')]].flat();
   }
   if (f === 'who') return D.scene.figures.map((x) => chip(figName(x), x.id === r.who, () => { word = null; setRule(id, { who: x.id, act: spec(x.kind).acts.includes(r.act) ? r.act : spec(x.kind).acts[0] }); }));

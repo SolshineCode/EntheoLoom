@@ -96,6 +96,20 @@ def test_two_hands_do_not_lie_over_each_other(room, act, kind):
     assert both > 20 and close <= 0.02 * both, (close, both)
 
 
+def test_a_mudra_ends_calmly_before_the_hands_do_the_next_thing(room):
+    from stage.mapping import blocks, facing
+    space = facing.Space(blocks.flat(room.output))
+    p = Player(Sc.clean(dict(figures=[dict(kind="hands")], rules=[dict(id="m", act="mudra_anjali", when=dict(on="start"), beats=8), dict(id="k", act="knock", to=dict(kind="wall"), when=dict(on="after", rule="m"), beats=8)])))
+    held = knocked = 0
+    for i in range(30 * 16):
+        t = p.frame(i / 30, 1 / 60, {}, room, space=space).troupes["hands"]
+        told = any(o.told is not None for o in t.hands.each)
+        held += told
+        knocked += bool(t.play.plans)
+        assert not (told and t.play.plans)
+    assert held > 30 and knocked > 10
+
+
 def test_two_players_do_the_same(room):
     s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
     a, b = (play(Player(s), room, 32) for _ in range(2))
