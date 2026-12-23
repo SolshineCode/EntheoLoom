@@ -138,6 +138,8 @@ class State:
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
         self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
+        from .things import Finder
+        self.things = Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
