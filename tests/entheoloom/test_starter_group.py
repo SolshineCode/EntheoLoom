@@ -1,0 +1,84 @@
+"""tools/starter_group.py: the further groups of the starter pack from finished clips. Nothing private, personal or with sound may get in, and what is published today
+stays as it is."""
+import hashlib
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+import starter_group as G  # noqa: E402
+from entheoloom import starter as st  # noqa: E402
+from stage import loopsets as LS  # noqa: E402
+from stage.bake import harvest as H  # noqa: E402
+
+
+def clip(lib, slug, size=2000, **credits):
+    d = lib / "clips" / slug
+    d.mkdir(parents=True)
+    (d / f"{slug}.mov").write_bytes(b"\0" * size)
+    (d / f"{slug}.jpg").write_bytes(b"x")
+    (d / f"{slug}.loop.json").write_text(json.dumps(dict(format="psyloop", version=1, id=f"id-{slug}", video=f"{slug}.mov", thumbnail=f"{slug}.jpg", beats=8, bpm=120.0, tags=["baked", "blocks"], provenance={})))
+    (d / f"{slug}.credits.json").write_text(json.dumps(dict(dict(licence="CC BY-SA 4.0", private=False, entries=[dict(name="EntheoLoom")]), **credits)))
+    return d
+
+
+@pytest.fixture
+def made(tmp_path):
+    lib = tmp_path / "lib"
+    for s in ("blocks-corner-120", "blocks-corner-120-hd", "blocks-corner-120-small", "blocks-corner-base-120-small", "blocks-corner-accent-120-small", "someone-else-120-hd"):
+        clip(lib, s)
+    LS.write(lib, H.the_set("blocks-corner", dict(base="id-blocks-corner-base-120-small", accent="id-blocks-corner-accent-120-small")))
+    old = tmp_path / "old.json"
+    now = dict(slug="old-one", file="old-one.zip", bytes=9, sha256="0" * 64)
+    old.write_text(json.dumps(dict(format="entheoloom-starter", version=1, licence="CC BY-SA 4.0", clips=[now])))
+    return lib, old, tmp_path / "out", now
+
+
+def run(made):
+    lib, old, out, _ = made
+    return G.main(["--library", str(lib), "--old", str(old), "--out", str(out)])
+
+
+def test_two_groups_beside_what_is_there_now(made, tmp_path):
+    lib, old, out, now = made
+    assert run(made) == 0
+    m = st.read_manifest((out / "starter-pack.json").as_uri())
+    assert m["clips"] == [now]
+    big, small = m["groups"]
+    assert [c["slug"] for c in big["clips"]] == ["blocks-corner-120-hd"] and not big["lean"] and big["sets"] == []
+    assert {c["slug"] for c in small["clips"]} == {"blocks-corner-120-small", "blocks-corner-base-120-small", "blocks-corner-accent-120-small"} and small["lean"]
+    assert [d["id"] for d in small["sets"]] == ["blocks-corner-120"], "the set comes with the clips it is made of"
+    for c in big["clips"] + small["clips"]:
+        data = (out / c["file"]).read_bytes()
+        assert c["bytes"] == len(data) and c["sha256"] == hashlib.sha256(data).hexdigest() and c["beats"] == 8 and c["tags"] == ["blocks"]
+    with zipfile.ZipFile(out / "blocks-corner-120-hd.zip") as z:
+        assert {n.split("/")[0] for n in z.namelist()} == {"blocks-corner-120-hd"} and len(z.namelist()) == 4
+    names = {line.split("  ")[1] for line in (out / "SHA256SUMS").read_text().splitlines()}
+    assert names == {p.name for p in out.iterdir()} - {"SHA256SUMS"}
+
+
+def test_the_same_clips_give_the_same_bytes(made):
+    run(made)
+    first = (made[2] / "SHA256SUMS").read_text()
+    run(made)
+    assert (made[2] / "SHA256SUMS").read_text() == first
+
+
+@pytest.mark.parametrize("change, why", [(dict(private=True), "private"), (dict(licence=""), "licence"), (dict(entries=[]), "credit"),
+                                         (dict(entries=[dict(name="C:\\Users\\somebody\\x")]), "personal"), (dict(entries=[dict(name="a@b.example")]), "personal")])
+def test_what_may_not_be_published_stops_it(made, change, why):
+    p = made[0] / "clips" / "blocks-corner-120-hd" / "blocks-corner-120-hd.credits.json"
+    p.write_text(json.dumps(dict(json.loads(p.read_text()), **change)))
+    with pytest.raises(ValueError, match=why):
+        run(made)
+
+
+def test_too_heavy_is_refused(made, monkeypatch):
+    monkeypatch.setattr(G, "GROUPS", tuple(dict(g, most=0.0001) for g in G.GROUPS))
+    with pytest.raises(SystemExit, match="too heavy"):
+        run(made)

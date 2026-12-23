@@ -31,15 +31,17 @@ def look(folder):
     slug = folder.name
     d = json.loads((folder / f"{slug}.loop.json").read_text(encoding="utf-8"))
     extra = (d.get("provenance") or {}).get("extra") or {}
-    if extra.get("private") or "private" in d.get("tags", []) or (folder / ".private").exists():
+    path = folder / f"{slug}.credits.json"
+    credits = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if extra.get("private") or credits.get("private") or "private" in d.get("tags", []):
         raise ValueError(f"{slug} is marked private")
     for p in folder.glob("*.json"):
         found = PERSONAL.search(p.read_text(encoding="utf-8"))
         if found:
             raise ValueError(f"{slug}: {p.name} holds something personal: {found.group(0)!r}")
-    if not (extra.get("licence") and d.get("beats") and d.get("bpm", 120) and d.get("tags") and (folder / f"{slug}.credits.json").is_file()):
+    if not (credits.get("licence") and credits.get("entries") and d.get("beats") and d.get("bpm") and d.get("tags")):
         raise ValueError(f"{slug} lacks its licence, tempo, tags or credit")
-    if not (folder / d["thumbnail"]).is_file() if d.get("thumbnail") else not (folder / f"{slug}.jpg").is_file():
+    if not (folder / (d.get("thumbnail") or "none")).is_file():
         raise ValueError(f"{slug} has no thumbnail")
     if st.has_sound_track(folder / d["video"]):
         raise ValueError(f"{slug} has a sound track")

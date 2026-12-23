@@ -420,7 +420,7 @@ run takes about 20 minutes):
 | `entheoloom mcp` | Let AI agents see and play Stage over MCP. See [docs/AGENTS.md](docs/AGENTS.md). |
 | `entheoloom looks` | List the Loop Studio looks and colour palettes. `--long` describes each look. |
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
-| `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
+| `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--group depth` for an extra group, `--force`). Clips you already have are skipped. |
 | `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
 | `entheoloom import FILE` | Turn a video or image into loops: `--bpm` (left out, the tempo is read from the picture's own motion), `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
