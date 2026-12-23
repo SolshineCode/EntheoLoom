@@ -273,6 +273,21 @@ def test_hands_come_out_of_the_wall_at_the_viewer(eye):
     assert a[0] < b[0]
 
 
+def test_beside_a_corner_a_hand_keeps_clear_of_the_next_wall():
+    from stage.mapping import blocks as B
+    g = B.flat((1920, 1080))
+    side = (np.array([1.0, 0, 0]), np.array([-0.16, 0, 1.0]), np.array([0, 0, 1.0]), np.array([0, -1.0, 0]))      # a wall that comes forward just left of the middle
+    g = g._replace(walls=(*g.walls, side))
+    s, _ = moving(6, room_hand_life=0.0, room_sweep=0.0)
+    for eye in ((0.0, 0.0, 0.0), (0.3, 0.0, 0.0)):
+        for b, m in s.hands.bodies(F.Space(g, eye)):
+            v = Hd.skin()[0]
+            v = v[v[:, 1] > 0][::7]
+            at = (np.einsum("nkij,nj->nki", b[v[:, 8:12].astype(int)], np.append(v[:, :3], np.ones((len(v), 1)), 1)) * v[:, 12:, None]).sum(1)
+            X = (m @ at.T).T[:, :3]
+            assert min(((X - w[1]) @ w[0]).min() for w in g.walls) > 0, "the whole hand stands in the room"
+
+
 def test_a_cast_shows_the_palm_to_the_viewer():
     s, _ = moving(6, room_sweep=0.0)
     space, best = R.State().space((1920, 1080)), 180.0

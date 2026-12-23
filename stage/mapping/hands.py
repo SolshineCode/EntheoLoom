@@ -212,7 +212,13 @@ class Hands:
         right, high, front = space.looks(root, "viewer", wall)
         yaw = math.radians(30 + 48 * v["room_hand_turn"] + 7 * turn - 24 * min(max(push, 0.0), 1.0))
         pitch = math.radians(8 + 6 * up)                                 # the arm rises out of the wall, the hand falls from the wrist
-        ahead = math.cos(pitch) * (math.cos(yaw) * front + side * math.sin(yaw) * right) + math.sin(pitch) * high
+        along = lambda yaw: math.cos(pitch) * (math.cos(yaw) * front + side * math.sin(yaw) * right) + math.sin(pitch) * high
+        others = [(w[0], w[1]) for i, w in enumerate(space.g.walls) if i != wall]
+        room = lambda d: min([float((root + d * (out + long_ * k) - p) @ n) for n, p in others for k in (0.0, 1.0)], default=9.0) - 0.30 * long_
+        a, b = room(along(yaw)), room(along(-0.35))
+        if a < 0:                                                         # near a corner it would reach into the next wall: it turns inwards, as far as it must
+            yaw += (-0.35 - yaw) * min(-a / max(b - a, 1e-6), 1.0)
+        ahead = along(yaw)
         back = high - (high @ ahead) * ahead
         back /= np.linalg.norm(back)
         out_ = np.cross(ahead, back)                                      # to the right of somebody who looks along the arm
@@ -225,6 +231,9 @@ class Hands:
         m = np.eye(4)
         m[:3, :3] = np.stack([x, ahead, back], 1) * k
         m[:3, 3] = root + ahead * (out - (1 - come) * (out + 1.2 * long_)) + (front * 0.10 * long_ * push)
+        for n, p in others if come > 0.5 else ():                         # and what is still missing it moves aside
+            clear = min(float((m[:3, 3] + ahead * long_ * k - p) @ n) for k in (0.0, 1.0)) - 0.28 * long_
+            m[:3, 3] -= np.asarray(n) * min(clear, 0.0) * min(2 * come - 1, 1.0)
         return m
 
     def bodies(self, space, middle=(0.0, 0.0)):
