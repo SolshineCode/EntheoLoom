@@ -359,6 +359,7 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
 | `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
+| `GET /api/loopsets` | `{"sets": [stage.loopsets, each with missing], "scenes": [{id, title, beats, tags}]}`: sets of loops, and the scenes that can be harvested |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
 ### `stage/panel/` (browser, no build step)
@@ -3656,3 +3657,27 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
+
+## Captured scenes, sets of loops, harvesting (2026-12-23)
+
+What it is for: [docs/CAPTURED_SCENES.md](../docs/CAPTURED_SCENES.md).
+
+| Part | What it does |
+|---|---|
+| `stage/mapping/looptime.py` | the closing clock: `State.loop` seconds, 0 in a show, where nothing changes; speeds snap to whole turns, drifts become circles |
+| `stage/bake/scene.py`, `beatgrid.py` | draws a look full screen, supersampled, from an exact made-up beat; no surface, no measured room |
+| `stage/bake/harvest.py` | the list of scenes, their sizes and parts, and the set made of the small ones |
+| `stage/bake/flashes.py` | measures flashing while the pictures go by |
+| `stage/bake/runner.py` `render_scene(keep, seconds)` | draws a long scene in pieces; `Unfinished` means call again |
+| `stage/loopsets.py` | `<library>/sets/<id>.json`: clips, blend, opacity and what each layer listens to |
+| `stage/bake/job.py` | a harvest from inside Stage: another process at low priority, one at a time |
+| `tools/starter_group.py` | the starter pack's further groups: checks, zips, checksums, manifest; uploads nothing |
+
+Commands: `{cmd: loopset, id, column?, launch?}` becomes ordinary commands on the sender's thread (`engine._submit_loopset`), so each is checked, logged and undone like one
+sent by hand; `column` left out means the first one empty on the layers it needs. `{cmd: bake, op: harvest, scene, size?, bpm?, beats?, anyway?}` and `op: cancel`; the live
+packet's `bake` says how it goes. A harvest is refused in Lean Mode, and while a show performs unless `anyway` is true.
+
+Starter pack: the manifest's `groups` are fetched only when asked for (`POST /api/library/starter/start {groups, base}`). `clips` is unchanged, so older versions work on.
+
+Tests: `test_stage_loop_time.py`, `test_stage_loopsets.py`, `test_stage_bake_pieces.py`, `test_stage_bake_scene_gl.py`, `test_stage_harvest_job.py`, `test_stage_loops_panel.py`,
+`tests/entheoloom/test_starter.py`, `test_starter_group.py`.
