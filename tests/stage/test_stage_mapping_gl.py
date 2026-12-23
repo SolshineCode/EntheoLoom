@@ -821,3 +821,26 @@ def test_blackout_reaches_what_mapping_lights_by_itself(ctx, cache, what):
     finally:
         for o in (comp, mo, fb):
             o.release()
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_blackout_leaves_the_operators_grid_as_it_was(ctx, cache, on):
+    """The calibration grid is switched on by hand, also to line up a projector in the dark: a blackout neither takes it
+    away nor brings it up, and neither does its end."""
+    comp, st, fb = Compositor(ctx, cache, size=(PW, PH)), mstore(), window(ctx)
+    mo = MappingOutput(ctx, st)
+    st.command(cmd("add"))
+    if on:
+        st.command(cmd("grid", on=True))
+    seen, aids = [], dict(st.aids)
+    try:
+        for dark in (False, True, False):
+            st.dark = dark
+            for _ in range(60):
+                mo.render(comp, dict(plan_pat(), master=0.0), fb, OW, OH, 1 / 30)
+            seen.append(rd(fb).max())
+            assert dict(st.aids) == aids
+        assert [s > 0.05 for s in seen] == [on] * 3
+    finally:
+        for o in (comp, mo, fb):
+            o.release()

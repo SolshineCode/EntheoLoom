@@ -815,7 +815,10 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
   sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
-  next press blacks out again); a press never raises a dark master that has nothing stored. MIDI's blackout action, the keys
+  next press blacks out again); a press on a master that is at 0 already is a blackout as well
+  (surfaces with a colour or a lit edge and the lights do not hang on the master): the next press ends it and leaves the master at 0, so a
+  press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is the FLY sign; the
+  calibration aids, the key help (H) and the pairing QR code are the operator's own and stay exactly as they were. MIDI's blackout action, the keys
   and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
   command also releases a freeze. The assistant may never send it.
   **Dark stays dark until the operator restores it** (2026-12-10): a `show_new` or `show_load` that lands while blacked out

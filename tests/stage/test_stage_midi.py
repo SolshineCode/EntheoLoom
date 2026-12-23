@@ -1594,3 +1594,14 @@ def test_copilot_skip_and_next_actions(rig):
     pk = rig.eng.live()["copilot"]
     assert pk["nexts"] == 0 and pk["skipped"] == 0       # off: both are harmless
     assert rig.errors() == []
+
+
+def test_a_blackout_with_the_master_at_0_lights_the_pad_and_the_next_press_ends_it(rig):
+    learn(rig, "blackout", "note_on", 97)
+    rig.cmd(dict(cmd="set", path="comp/master", value=0.0))
+    light = lambda: rig.ctl._led_state("blackout", rig.ctl.host.led_view())
+    assert light() == "off"
+    for on in (True, False, True, False):
+        rig.press(97)
+        assert rig.master() == 0.0 and rig.packet()["blackout"] is on and light() == ("on" if on else "off")
+        assert rig.eng.live()["safety"]["blackout"] is on
