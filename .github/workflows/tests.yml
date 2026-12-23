@@ -1,0 +1,49 @@
+# Every test, in six parts side by side. A build machine has no graphics card: Mesa's software OpenGL stands in for one, so what needs a real card
+# (or a program that is not installed here) is skipped or left to a person's computer. Nothing here can change the repository.
+name: Whole test suite
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  part:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    env:
+      GALLIUM_DRIVER: llvmpipe
+      LP_NUM_THREADS: "4"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages and software OpenGL
+        shell: pwsh
+        run: |
+          py -3.11 -m venv .venv
+          .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt pytest playwright==1.65.2
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08') { throw 'mesa: wrong SHA-256' }
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null
+          $base = .venv\Scripts\python -c "import sys; print(sys.base_prefix)"
+          Copy-Item mesa\x64\*.dll .venv\Scripts
+          Copy-Item mesa\x64\*.dll $base
+          Add-Content $env:GITHUB_PATH "$PWD\mesa\x64"
+      - name: Run this part
+        shell: pwsh
+        run: |
+          $files = .venv\Scripts\python -c "import pathlib; f = sorted(p.as_posix() for p in pathlib.Path('tests').rglob('test_*.py')); print('\n'.join(f[${{ matrix.part }}::6]))"
+          .venv\Scripts\python -m pytest -q -rfs --durations=8 $files
