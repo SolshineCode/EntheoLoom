@@ -21,11 +21,14 @@ from stage import settings as ss  # noqa: E402
     (None, 0.8, "toggle", 0.0, 0.8),          # a press on BLACKOUT stores master and sets it to 0
     (0.8, 0.0, "toggle", 0.8, None),          # the next press restores the stored value
     (0.8, 0.5, "toggle", 0.0, 0.5),           # master raised by other means in between: the next press blacks out again
-    (None, 0.0, "toggle", None, None),        # a press on a dark master with nothing stored never raises it
+    (None, 0.0, "toggle", None, 0.0),         # a press on a dark master is a blackout too, and never raises it...
+    (0.0, 0.0, "toggle", 0.0, None),          # ... the next one ends it and leaves the master where it was
+    (0.0, 0.0, "off", 0.0, None),
     (0.3, 0.0005, "toggle", 0.3, None),       # a dark master (<= 0.001) counts as dark
     (None, 0.8, "on", 0.0, 0.8),
     (0.8, 0.0, "on", None, 0.8),              # already black: stays black, keeps what to restore
-    (None, 0.0, "on", None, None),
+    (None, 0.0, "on", None, 0.0),
+    (0.0, 0.0, "on", None, 0.0),
     (0.8, 0.0, "off", 0.8, None),
     (None, 0.8, "off", None, None),           # nothing to restore: a lit master is left alone
     (0.8, 0.6, "off", None, None),            # lit by other means: the stale value is forgotten, never applied

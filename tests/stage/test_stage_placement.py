@@ -284,6 +284,37 @@ def test_numbers_on_the_screens_one_at_a_time_and_only_when_asked(rig):
     assert len(r.spawned) == 2
 
 
+def test_blackout_is_black_on_every_screen_so_no_numbers(rig):
+    r = rig([LAPTOP, BEAMER])
+    dark = [False]
+    r.placer._dark = lambda: dark[0]
+    r.do(op="identify")
+    ended = []
+    r.proc.kill = lambda: ended.append(1)
+    r.placer.service()
+    assert not ended and r.state["identifying"]
+    dark[0] = True                                                 # BLACKOUT while the numbers are up: they go at once
+    r.placer.service()
+    assert ended == [1] and not r.state["identifying"]
+    with pytest.raises(ValueError, match="BLACKOUT"):
+        r.do(op="identify")
+    assert len(r.spawned) == 1
+    dark[0] = False
+    r.do(op="identify")
+    assert len(r.spawned) == 2
+
+
+def test_the_app_tells_it_about_blackout():
+    import types
+    eng = types.SimpleNamespace(outputs=types.SimpleNamespace(), settings=None, on=False)
+    eng.safety_state = lambda: dict(blackout=eng.on)
+    win = types.SimpleNamespace(place=None, displays=lambda: [LAPTOP], on_displays=lambda fn: None)
+    placer = app.make_placer(win, eng, types.SimpleNamespace())
+    assert placer._dark() is False
+    eng.on = True
+    assert placer._dark() is True
+
+
 def test_numbers_that_cannot_be_shown_are_said(rig):
     r = rig([LAPTOP, BEAMER])
     r.placer._spawn = lambda: (_ for _ in ()).throw(OSError("no"))

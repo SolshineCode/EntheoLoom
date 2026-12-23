@@ -73,9 +73,11 @@ class Placer:
     """`window` has displays(), on_display(), geometry() and place(index or None, geometry); `control` is the engine's
     OutputsControl. `on_moved(display name or None)` is told after every move."""
 
-    def __init__(self, window, control, settings, now=time.monotonic, spawn=spawn_identify, panel_on=foreground_display, on_moved=None, busy=None):
+    def __init__(self, window, control, settings, now=time.monotonic, spawn=spawn_identify, panel_on=foreground_display, on_moved=None, busy=None,
+                 dark=lambda: False):
         self.window, self.control, self.settings = window, control, settings
         self._now, self._spawn, self._panel_on, self._on_moved = now, spawn, panel_on, on_moved
+        self._dark = dark                        # fn() -> True in BLACKOUT: then nothing may light up any screen
         self._busy = busy                        # fn() -> True while a wall scan shows its patterns in the window
         self._infos = window.displays()
         window.on_displays(self._changed)
@@ -113,6 +115,8 @@ class Placer:
         return None
 
     def _identify(self):
+        if self._dark():
+            raise ValueError("BLACKOUT is on, so every screen stays dark. Press RESTORE first, then show the numbers")
         if self._numbers is not None and self._numbers.poll() is None:
             return
         try:
@@ -176,8 +180,12 @@ class Placer:
     def service(self):
         if self._dirty:
             self._refresh()
-        if self._numbers is not None and self._numbers.poll() is not None:
-            self._numbers = None
+        if self._numbers is not None:
+            if self._dark() and self._numbers.poll() is None:
+                self._numbers.kill()                          # BLACKOUT has no exceptions: the numbers go at once
+                self._numbers = None
+            elif self._numbers.poll() is not None:
+                self._numbers = None
         if self._trial is not None and self._now() >= self._trial["until"]:
             tried = self._trial["display"]
             self._back()
