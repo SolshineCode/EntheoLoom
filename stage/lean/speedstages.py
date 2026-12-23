@@ -363,7 +363,7 @@ def main(argv=None):
             host.window = w
             infos = w.displays()
             i = args.monitor if args.monitor is not None else 0
-            if infos and not c["hidden"]:
+            if infos:
                 host.screen, host.at = (infos[i][1], infos[i][2]), (infos[i][3], infos[i][4])
             w._tapped = lambda _w, _b, action, _m: director.stop("asked") if action == w.glfw.PRESS and taps.tap() else None
             w.glfw.set_mouse_button_callback(w.win, w._tapped)

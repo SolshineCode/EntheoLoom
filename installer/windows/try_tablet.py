@@ -113,7 +113,7 @@ def main():
     check("the mapping is saved in its own folder", (mine / "state" / "mapping.json").is_file())
 
     was = digest(mine)
-    report = a.shots / "speed test.txt"
+    report = a.shots.resolve() / "speed-test.txt"
     t = time.time()
     p = start("3 Speed test.cmd", "--no-questions", "--quick", "--out", str(report), log="speed.txt")
     try:
