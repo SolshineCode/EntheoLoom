@@ -604,6 +604,10 @@ browser over Wi-Fi or a phone hotspot:
   morphs, and show chapters into 480p Hap/H.264 loops and packages them with decimated models, credits sidecars, and
   SHA-256 checksums.
 
+A tablet can also **map the wall by itself**: `entheoloom tablet` puts the picture on the projector and a touch page on the tablet, and
+`entheoloom speed-test` finds out what it can play. The camera is never opened in Lean Mode, unless you allow it for mapping. See
+**[docs/LEAN_MAPPING.md](docs/LEAN_MAPPING.md)**. (Not run on the Venue 11 Pro yet.)
+
 See **[docs/LEAN_MODE.md](docs/LEAN_MODE.md)** for the complete setup guide, commands, verified Venue 11 Pro 7130
 benchmarks, and feature matrix.
 

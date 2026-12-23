@@ -21,6 +21,7 @@ When Lean Mode is **OFF** (`--lean off`, or `--lean auto` on capable hardware), 
 
 ## Deep-Dive Guides
 
+- **Projection mapping on the tablet itself (touch, camera scan, speed test, tablet zip):** [`docs/LEAN_MAPPING.md`](LEAN_MAPPING.md) (not run on the target yet)
 - **Core profile, budgets, capability gate & OpenGL 4.3 audit:** [`docs/LEAN_CORE.md`](LEAN_CORE.md)
 - **Headless launch, QR pairing, token security & phone control surface:** [`docs/LEAN_PHONE.md`](LEAN_PHONE.md)
 - **Offline baking, `.glb` mesh decimation & Lean Pack bundler:** [`docs/LEAN_BAKE.md`](LEAN_BAKE.md)
@@ -153,6 +154,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Output flash limiter** | unchanged | `live-ok` | Lean never switches it on or off: it stays the performer's opt-in switch (off by default). When on, Lean never weakens it and keeps its floating-point measurement targets. |
 | **Hap / baked video loops** (<= 480p, within clip VRAM cap) | **ON** | `live-ok` | Up to `3` active layers, `224 MB` texture cache cap (`RGBA8` working targets). |
 | **Output resolution & frame rate** | **DEGRADED** | `live-ok` | Capped to `854x480` at `30 fps` (or `--fps-cap 24`). |
+| **Projection mapping** | **ON** | `live-ok` | Surfaces are drawn within `960x540` and stretched once; looks, layers and that size are turned down before pictures come late, the mapping never ([LEAN_MAPPING.md](LEAN_MAPPING.md)). Speed on the tablet **UNTESTED ON THE TARGET**. |
 | **Cheap single-pass post-FX** (color/key/hue/etc.) | **DEGRADED** (`cheap-only`) | `live-ok` | Max `2` effects per owner; multi-pass & feedback effects blocked. |
 | **3D `.glb` models & skins** | **DEGRADED** (`single-pass`) | `live-ok` | Single-pass shading (aura shells & model bloom off); `<= 50,000` triangles (auto-decimated via pure NumPy), `<= 1024 px` textures, `150,000` draw-triangle cap, background corridor search off. |
 | **Basic transitions** (`cut`, `fade`, `iris`, `aperture`) | **ON** | `live-ok` | Run live normally. |
@@ -166,7 +168,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
 | **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
-| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | Webcams are never opened in Lean Mode. Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
+| **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | The camera is never opened in Lean Mode, unless you allow it for mapping: per session, with a notice, off again by itself ([LEAN_MAPPING.md](LEAN_MAPPING.md)). Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---
 
