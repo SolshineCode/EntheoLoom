@@ -261,7 +261,7 @@ body[data-tab="mapping"] #monitors .gorow .gonow { flex-basis: 48px; min-width: 
 /* ===== BLACKOUT, FREEZE and who plays lie above everything (safe_top.js): what covers the page starts below their bar ===== */
 #topbar { position: relative; z-index: 110; }
 @media (max-width: 1100px) { #topbar { position: sticky; } }
-body > :is(.dlg-overlay, .drv-overlay, .imp-overlay, .setup-overlay, .wl-overlay) { top: var(--safe-top, 0px); }
+body > :is(.dlg-overlay, .drv-overlay, .imp-overlay, .setup-overlay, .wl-overlay, .tm) { top: var(--safe-top, 0px); }
 .midi-banner { top: var(--safe-top, 0px); }
 .popover { max-height: calc(100vh - var(--safe-top, 0px) - 16px); overflow-y: auto; }
 .qs { max-height: calc(100vh - var(--safe-top, 0px) - 60px); }
