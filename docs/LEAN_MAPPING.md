@@ -56,8 +56,8 @@ when the mapping page is closed, or when you press **Lock it**. A notice is on t
 in a show stay blocked.
 
 The scan stops the show, takes the clips out of the graphics memory, shows about 35 patterns (fading, at most two changes a second)
-and photographs them at about 640 x 360. It puts up with slowly drifting light. If it is interrupted, the next scan within a quarter
-of an hour goes on where it stopped, provided nothing has moved. It suggests outlines for walls and flat things; nothing is used until
+and photographs them at about 640 x 360. It puts up with slowly drifting light. If it is stopped (Stop, BLACKOUT, a camera
+error), the next scan goes on where it was, as long as the camera is still allowed and nothing has moved. It suggests outlines for walls and flat things; nothing is used until
 you say so. Photos stay on the computer, and **Throw away** deletes the one that is kept.
 
 Not in it: following a camera that creeps during the scan, several scans in one map, and the 3D room model.
@@ -95,8 +95,9 @@ start, a text file on the desktop at the end.
 The older "0.210 ms per pass" micro-benchmark looks too good to plan with and was not used.
 
 Measured in simulation on another computer, **not on the tablet**: a scan of a 1920 x 1080 picture took 36 changes instead of 45, agreed
-with the full scan to 0.3 pixels (median) and 0.6 (95th percentile), and the whole process, with working out the shapes, stayed below
-500 MB. Working out the shapes took 4 to 9 seconds there and will take longer on the tablet.
+with the full scan to 0.3 pixels (median) and 0.6 (95th percentile), and the scan in a program of its own, with working out the shapes,
+peaked at about 300 MB. Inside Stage that comes on top of what Stage needs, so 500 MB in all may not be kept; the speed test's camera
+part measures the scan alone. Working out the shapes took 4 to 9 seconds there and will take longer on the tablet.
 
 The scan is one function (`stage/lean/cammap.py`, `scan`) with the same result as the big one in `stage/rig`, so a better one can take
 its place.
