@@ -264,7 +264,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
   }
   col = col * 1.10 + glow * 0.05;
   // an outline of light hugs the figure: from across the room it is what tells them from the wall
-  float hug = exp(min(all_, 0.0) / 0.020) * (1.0 - A); vec3 rim_ = mix(glow, vec3(1.0), 0.30) * hug * mix(1.0, 0.55, style);
+  float hug = exp(min(all_, 0.0) / 0.020) * (1.0 - A); vec3 rim_ = mix(glow, vec3(1.0), 0.10) * hug * mix(0.85, 0.55, style);
   wc = max(wc, rim_); wa = max(wa, 0.75 * hug);
   return vec4(mix(wc, col, A), A + wa * (1.0 - A));
 }

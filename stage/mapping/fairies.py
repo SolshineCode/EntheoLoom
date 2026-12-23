@@ -505,6 +505,8 @@ class Life:
             v = self.rng.uniform(0, 1.0)
             if s.cover < COVERED * f.size:
                 v -= 3.0 + 4 * (1 - s.cover / (COVERED * f.size))
+            if s.n != 255 and not self._lit(gate(s, f.size)[0], f.size):
+                v -= 3.0
             if s.room < 1.1 * f.size:
                 v -= 2.0
             if s.n == 255 and things:                                  # the borders are for when there is nothing better
@@ -594,9 +596,14 @@ class Life:
             x, y = _goal(seat, f.size)
         return legs + self._home(f, (x, y), last=s)
 
+    def _lit(self, x, size):
+        """Not so near the side of the projector's picture that a figure would be cut off there, where others see no edge."""
+        return abs(x) < 1.0 - 0.55 * size
+
     def _seat(self, f, at, n=None):
         need = 0.5 * f.size * self.output[0] / 2                       # it comes down from above: there must be air for the whole of it
-        ok = [p for p in self.seats if (n is None or p.n == n) and p.room >= 1.0 * f.size and self.dist(*_goal(p, f.size))[0] > need and self.dist(p.x, p.y + 0.55 * f.size)[0] > 0.7 * need]
+        taken = [l[2] for g in self.all if g is not f for l in ([g.leg] if g.leg else []) + g.legs if isinstance(l[2], Seat)]
+        ok = [p for p in self.seats if self._lit(p.x, f.size) and all(math.hypot(p.x - t.x, p.y - t.y) > 0.8 * f.size for t in taken) and (n is None or p.n == n) and p.room >= 1.0 * f.size and self.dist(*_goal(p, f.size))[0] > need and self.dist(p.x, p.y + 0.55 * f.size)[0] > 0.7 * need]
         return min(ok, key=lambda p: math.hypot(p.x - at[0], p.y - at[1]) * self.rng.uniform(0.6, 1.6)) if ok else None
 
     def _sitting(self, f, seat, at, long_, sleeps=False):
@@ -928,7 +935,7 @@ class Life:
         ease = lambda v, g, s: v + (g - v) * (1 - math.exp(-dt / s))
         f.shown = ease(f.shown, a.shown, 0.10)
         f.light = ease(f.light, a.light * (0.85 + 0.35 * self.quick * self.values["fairy_music"]), 0.8 if self._calm else 0.22)
-        f.clear = ease(f.clear, 1.0 if f.front or d > 0.45 * S and name not in ("hide", "slip_out", "peek", "caught", "rest") else 0.0, 0.25)
+        f.clear = ease(f.clear, 1.0 if f.front or name in ("land", "sit", "sleep") or d > 0.45 * S and name not in ("hide", "slip_out", "peek", "caught", "rest") else 0.0, 0.25)
         f.sway = [ease(f.sway[0], min(max(-f.vx / S * 0.030, -0.09), 0.09), 0.16), ease(f.sway[1], min(max(f.vy / S * 0.022, -0.06), 0.08), 0.16)]
         f.wings = ease(f.wings, (1.0 if air else 0.25 if a.pose in ("sit", "perch") else 0.06) * (0.55 if self._calm else 1.0), 0.2)
         self._joints(f, a, S, dt)
