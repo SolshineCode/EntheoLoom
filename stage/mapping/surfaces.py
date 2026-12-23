@@ -45,6 +45,7 @@ import math
 
 from . import cutout as _cutout
 from . import measured as _measured
+from . import room as _room
 from . import warp as _warp
 
 VERSION = 1
@@ -408,6 +409,7 @@ _FIELDS = {
     "src": lambda v: _choice(v, SOURCE_MODES, "src"),
     "rect": _rect,
     "color": _color,
+    "look": lambda v: _choice(v, _room.LOOKS, "look"),
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
@@ -579,8 +581,10 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             s[dst or key] = val
 
     opt("name", _name)
-    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color"):
+    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", "look"):
         opt(k, _FIELDS[k])
+    if s.get("look") == "auto":                            # the default is not written down
+        s.pop("look")
     opt("order", lambda v: _int(v, -_ID, _ID, "order"))
     opt("mode", _FIELDS["src"], sub="source")
     opt("rect", _rect, sub="source")
@@ -924,9 +928,11 @@ class SurfaceSet:
             self.surfaces.insert(min(max(int(c["to"]), 0), len(self.surfaces)), s)
             return True
         if op == "set":
-            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color"):
+            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", "look"):
                 if k in c:
                     s[k] = copy.deepcopy(c[k])
+            if s.get("look") == "auto":
+                s.pop("look")
             s["brightness"] = min(s["brightness"], MAX_BRIGHTNESS)
             if "src" in c:
                 s["source"]["mode"] = c["src"]

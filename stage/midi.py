@@ -656,6 +656,11 @@ def target_label(t):
         return "Master"
     if t == "comp/crossfade":
         return "Crossfader"
+    if t.startswith("comp/room_"):
+        from .mapping.room import CONTROLS
+        name = next((c[4] for c in CONTROLS if "comp/" + c[0] == t), None)
+        if name:
+            return name if t == "comp/room_on" else f"Room look: {name.lower()}"
     m = re.fullmatch(r"layer/(\d+)/opacity", t)
     if m:
         return f"Layer {int(m.group(1)) + 1} opacity"

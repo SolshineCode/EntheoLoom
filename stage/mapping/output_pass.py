@@ -53,7 +53,9 @@ import moderngl
 import numpy as np
 
 from . import coverage as _cov
+from . import nearfield as _near
 from . import outputs as _out
+from . import room as _room
 from . import surfaces as S
 from . import warp as _warp
 from .surface_render import SurfaceRenderer
@@ -262,6 +264,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
         self.aids_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=AIDS_FS)
         self.blend_vao = ctx.vertex_array(self.blend_prog, [])
@@ -302,7 +305,7 @@ class OutputView:
             return "skip"
         sset = o.set
         blend_on = _out.blend_active(o.blend)
-        if sset.surfaces or blend_on:
+        if sset.surfaces or blend_on or self._room_on():
             mode = self._draw_mapped(o, target, fw, fh, blend_on, self._now())
         else:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
@@ -316,6 +319,9 @@ class OutputView:
         for obj in (self.surf, self.painter):
             if obj is not None:
                 obj.release()
+        if self._near_tex is not None:
+            self._near_tex[0].release()
+            self._near_tex = None
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -336,6 +342,40 @@ class OutputView:
             self._cross = aid
         return dict(store.aids, cross=mine and not getattr(store, "dark", False))
 
+    def _room_on(self):
+        r = getattr(self.store, "room", None)
+        return r is not None and r.on
+
+    def _room(self, sset):
+        """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
+        ready the surfaces show the picture as they would without it."""
+        if not self._room_on():
+            return None
+        if self._near is None:
+            self._near = _near.NearField()
+        self._near.want(sset)
+        f = self._near.ready()
+        if f is not None:
+            h, w = f.near.shape[:2]
+            if self._near_tex is not None and self._near_tex[0].size != (w, h):
+                self._near_tex[0].release()
+                self._near_tex = None
+            data = f.near.astype("f2").tobytes()
+            if self._near_tex is None:
+                tex = self.ctx.texture((w, h), 2, data, dtype="f2")
+                tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                tex.repeat_x = tex.repeat_y = False
+            else:
+                tex = self._near_tex[0]
+                tex.write(data)
+            self._near_tex = (tex, f)
+        if self._near_tex is None:
+            return None
+        tex, f = self._near_tex
+        kinds = dict(f.kinds)
+        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall")) for s in sset.enabled()}
+        return dict(_room.uniforms(self.store.room, f.counts), tex=tex, output=f.output, looks={k: v for k, v in looks.items() if v})
+
     def _draw_set(self, o):
         return o.set if o.set.surfaces else self._full_set(o.size)
 
@@ -345,6 +385,7 @@ class OutputView:
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
+            self.surf.room = self._room(draw_set)
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)
                 self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
@@ -516,7 +557,7 @@ class MappingOutput(OutputView):
         sset = o.set
         blend_on = _out.blend_active(o.blend)
         now = self._now()
-        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on, True, now)
+        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on(), True, now)
         if path == "skip":
             return "skip"
         if path == "mapped":

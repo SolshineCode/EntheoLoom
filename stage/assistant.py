@@ -38,6 +38,7 @@ from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
 from . import text as _tx
+from .mapping import room as _room
 
 # ------------------------------------------------------------------ limits
 SAY_MAX, STEP_MAX, STEPS_MAX, COMMANDS_MAX, HIGHLIGHT_MAX = 2000, 300, 12, 40, 12
@@ -326,6 +327,7 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
+    **{c[0]: c[5] for c in _room.CONTROLS},
     "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
     "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",

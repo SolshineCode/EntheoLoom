@@ -1,5 +1,6 @@
 // Plain-words sentences for the commands the assistant proposes. Pure functions (no DOM), so they can be tested alone.
 // A command this table does not know is shown as compact JSON, so nothing is ever hidden from the person.
+import { roomLabel } from './room_words.js';
 
 const n1 = (v) => (Number.isInteger(v) ? v + 1 : '?');
 const has = (c, k) => c[k] !== undefined && c[k] !== null;
@@ -13,6 +14,7 @@ const CTL = { opacity: 'opacity', speed: 'speed', scrub: 'playhead', scale: 'siz
 export function pathWords(path) {
   if (typeof path !== 'string') return String(path);
   const p = path.split('/');
+  if (p[0] === 'comp' && roomLabel(p[1])) return roomLabel(p[1]);
   if (p[0] === 'comp') return 'the ' + (p[1] || 'master') + ' of the show';
   let owner, rest;
   if (p[0] === 'layer') { owner = layerOf(Number(p[1])); rest = p.slice(2); }

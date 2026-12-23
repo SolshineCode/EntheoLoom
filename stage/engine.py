@@ -1129,6 +1129,7 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+        self._guard("room look", self._room_frame, dt, sig)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
@@ -1533,6 +1534,13 @@ class Engine(TimelineMixin, LooksMixin):
         if self.lights is None:
             raise ValueError("lights: not available here")
         self.lights.command(c)
+
+    def _room_frame(self, dt, sig):
+        """What the look drawn on the mapped surfaces needs. It lies after the show's picture, so master, blackout, freeze and the flash
+        limiter's calm reach it here and not through the picture."""
+        safe = self.safety_state()
+        self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                                limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0)
 
     def _lights_frame(self):
         """What the lights follow besides the picture: references only, their own thread does the work."""

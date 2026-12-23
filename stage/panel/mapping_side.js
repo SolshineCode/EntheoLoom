@@ -8,6 +8,8 @@ import { objectCard, paintObject } from './mapping_object.js';
 import { curved, warpCard, paintWarp } from './mapping_warp.js';
 import { layersCard, paintLayers } from './mapping_layers.js';
 import { autoCard, autoLive } from './mapping_auto.js';
+import { roomCard, paintRoom } from './mapping_room.js';
+import { LOOK_WORDS } from './room_words.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
 const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned' };
@@ -99,13 +101,15 @@ function tagsOf(s) {
   if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span');
   if (s.shape === 'poly') t.push('mask');
   if (curved(s)) t.push('curved');
+  if (s.cut && !s.cut.off) t.push('cut out');
+  if (s.look) t.push({ film: 'film', lines: 'lines', both: 'film + lines' }[s.look]);
   return t;
 }
 function paintList() {
   const list = surfaces(), sel = selId();
   el.empty.hidden = list.length > 0;
   el.order.hidden = list.length < 2;
-  const sig = JSON.stringify([sel, list.map((s) => [s.id, s.name, s.enabled, s.shape, s.content, s.source && s.source.mode, s.color, curved(s)])]);
+  const sig = JSON.stringify([sel, list.map((s) => [s.id, s.name, s.enabled, s.shape, s.content, s.source && s.source.mode, s.color, curved(s), s.look, !!(s.cut && !s.cut.off)])]);
   if (sig === listSig) return;
   listSig = sig;
   el.list.replaceChildren(...list.map((s, i) => h('div', { class: 'msurf' + (s.id === sel ? ' on' : '') + (s.enabled ? '' : ' off'), role: 'listitem', 'data-id': s.id },
@@ -123,6 +127,8 @@ function selectedCard() {
   el.name = h('input', { type: 'text', class: 'txt', maxlength: 40, 'aria-label': 'Surface name', title: 'The name of this surface. Press Enter to keep it.' });
   el.name.addEventListener('change', () => { const id = selId(), v = el.name.value.trim(); if (id !== null && v) surf('rename', { id, name: v }); });
   el.content = pick('Shows', 'Surface shows', 'main', limits_contents(), (v) => surf('set', { id: selId(), content: v }), 'What the surface shows: the picture, a steady edge glow, a plain colour or black.');
+  el.look = pick('Room look', 'Look of this surface', 'auto', Object.entries(LOOK_WORDS), (v) => surf('set', { id: selId(), look: v }),
+    'What this surface shows while the room look is on. By itself: walls show the flowing lines, things that lie on them keep the film.');
   el.src = pick('Picture', 'Picture part', 'full', Object.entries(SOURCE_WORDS), (v) => surf('set', { id: selId(), src: v }),
     'Whole frame: the whole picture is squeezed into the surface. Own part: only a part of the picture. Spanned: all spanned surfaces are windows onto one picture, so it runs on from face to face.');
   const rect = ['x', 'y', 'w', 'h'].map((k, j) => numberField(k.toUpperCase() + ' %', 'Part of the picture, ' + { x: 'left', y: 'top', w: 'width', h: 'height' }[k] + ' in percent', 0, 100, 1, () => sendRect(),
@@ -142,7 +148,7 @@ function selectedCard() {
   el.read = h('p', { class: 'dim mread', text: '' });
   el.body = h('div', { class: 'mbody' },
     h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), el.name),
-    el.content.wrap, el.src.wrap, el.rectRow, el.shape.wrap, el.pointRow,
+    el.content.wrap, el.look.wrap, el.src.wrap, el.rectRow, el.shape.wrap, el.pointRow,
     slider('opacity', 'Opacity', 0, 1, 0.01, (v) => Math.round(v * 100) + '%', sendSet('opacity'), 'How see-through this surface is: 0 is invisible, 1 is solid.'),
     bright, el.matHint,
     slider('feather', 'Soft edge', 0, 200, 1, (v) => Math.round(v) + ' px', sendSet('feather'), 'Fade the picture out over this many pixels at the edge, so two surfaces blend.'),
@@ -173,7 +179,7 @@ function paintSelected() {
   const o = out();
   if (document.activeElement !== el.name && el.name.dataset.dirty !== '1') el.name.value = s.name;
   const syncSel = (p, v) => { if (document.activeElement !== p.sel) p.sel.value = v; };
-  syncSel(el.content, s.content); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
+  syncSel(el.content, s.content); syncSel(el.look, s.look || 'auto'); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
   el.rectRow.hidden = s.source.mode !== 'rect';
   s.source.rect.forEach((v, j) => setNumber(el.rect[j].inp, v * 100));
   el.pointRow.hidden = s.shape !== 'poly';
@@ -235,8 +241,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), roomCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
+  paintList(); paintSelected(); paintRoom(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
 }

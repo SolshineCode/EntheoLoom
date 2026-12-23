@@ -31,12 +31,13 @@ import moderngl
 import numpy as np
 
 from . import cutout as K
+from . import room as R
 from . import surfaces as S
 from . import warp_render as WR
 
 MAXP = S.MAX_POLY
 SCENE_UNIT, LABEL_UNIT = 0, 11
-CUT_UNIT = 8
+CUT_UNIT, NEAR_UNIT = 8, 9
 
 VS = """
 #version 330
@@ -68,6 +69,8 @@ uniform float asp;              // the surface's width / height (the test grid's
 #ifdef CUT
 uniform sampler2D cutm;         // stage.mapping.cutout: how much of each pixel is inside, and how far inside it lies
 #endif
+#ifdef ROOM
+%(ROOM)s#endif
 out vec4 f;
 float lineAA(float d, float w){ return 1.0 - smoothstep(w, w + 1.5, d); }
 void main(){
@@ -184,6 +187,9 @@ void main(){
   vec2 uv = q.xy / q.z;
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
+#ifdef ROOM
+  col = room_look(p, col);                          // light of its own round the outlines (stage.mapping.room)
+#endif
   col *= brightness;
 
   if (glow > 0.0) {
@@ -208,12 +214,14 @@ void main(){
   }
   f = vec4(col * a * opacity, a * opacity);
 }
-""" % dict(MAXP=MAXP)
+""" % dict(MAXP=MAXP, ROOM=R.UNIFORMS + R.GLSL)
 FS_WARP = FS.replace("#version 330\n", "#version 330\n#define WARP\n", 1)
 
 
-def _with_cut(fs):
-    return fs.replace("#version 330\n", "#version 330\n#define CUT\n", 1)
+def _variant(curved, cut, room):
+    """The shader's text for a surface with a grid, a cut-out, a room look: each only what it needs."""
+    more = ("#define CUT\n" if cut else "") + ("#define ROOM\n" if room else "")
+    return (FS_WARP if curved else FS).replace("#version 330\n", "#version 330\n" + more, 1)
 
 
 @functools.lru_cache(maxsize=4)
@@ -249,7 +257,8 @@ class SurfaceRenderer:
         self.vbo = ctx.buffer(reserve=S.MAX_SURFACES * 4 * 2 * 4, dynamic=True)
         self.vao = ctx.vertex_array(self.prog, [(self.vbo, "2f", "in_pos")])
         self.maps, self.warp_prog, self.warp_vao = None, None, None      # made with the first curved surface
-        self.cuts, self._cut_progs = {}, {}              # surface id -> (key, texture); made with the first cut-out
+        self.cuts, self._more = {}, {}                   # surface id -> (key, texture); the programs with a cut-out or a room look
+        self.room = None                                 # this frame's room look: dict(ra, rb, rc, rd, tex, output, looks {id: 1 | 2})
         self.warp_error = ""                             # why a curved surface is drawn as its plain quad ("" = it is not)
         self._key, self._items = None, []
         self._labels = {}                                # surface id -> (key, texture, (w, h))
@@ -324,11 +333,25 @@ class SurfaceRenderer:
             have = self.cuts[it["id"]] = (key, tex)
         return have[1]
 
-    def _cut_program(self, curved):
-        if curved not in self._cut_progs:
-            prog = self.ctx.program(vertex_shader=VS, fragment_shader=_with_cut(FS_WARP if curved else FS))
-            self._cut_progs[curved] = (prog, self.ctx.vertex_array(prog, [(self.vbo, "2f", "in_pos")]))
-        return self._cut_progs[curved]
+    def _program(self, it, plain=False):
+        """(program, vertex array) for a surface this frame; made the first time that kind is drawn."""
+        key = (bool(it["geo"]), bool(it["hole"]), not plain and self.room is not None and it["id"] in self.room["looks"])
+        if key == (False, False, False):
+            return self.prog, self.vao
+        if key == (True, False, False):
+            return self.warp_prog, self.warp_vao
+        if key not in self._more:
+            prog = self.ctx.program(vertex_shader=VS, fragment_shader=_variant(*key))
+            self._more[key] = (prog, self.ctx.vertex_array(prog, [(self.vbo, "2f", "in_pos")]))
+        return self._more[key]
+
+    def _room_uniforms(self, it, prog, fb):
+        r = self.room
+        r["tex"].use(NEAR_UNIT)
+        prog["near"].value, prog["look"].value = NEAR_UNIT, r["looks"][it["id"]]
+        prog["nearK"].value, prog["outK"].value = (1.0 / fb[0], 1.0 / fb[1]), r["output"][0] / fb[0]
+        for k in ("ra", "rb", "rc", "rd"):
+            prog[k].value = r[k]
 
     def _prune(self, alive):
         """Release the name tags of surfaces that no longer exist."""
@@ -351,10 +374,10 @@ class SurfaceRenderer:
             have = self._labels[it["id"]] = (key, tex, img.size)
         return have
 
-    def _common(self, it):
+    def _common(self, it, plain=False):
         """Set what every mode needs; returns the program and vertex array this surface is drawn with."""
         geo = it["geo"]
-        prog, vao = self._cut_program(bool(geo)) if it["hole"] else (self.warp_prog, self.warp_vao) if geo else (self.prog, self.vao)
+        prog, vao = self._program(it, plain)
         if it["hole"]:
             it["hole"].use(CUT_UNIT)
             prog["cutm"].value = CUT_UNIT
@@ -374,11 +397,9 @@ class SurfaceRenderer:
         prog["sel"].value = 1.0 if it["selected"] else 0.0
         return prog, vao
 
-    def _progs(self, items):
-        """The programs these items use: plain, curved, and those two with a cut-out."""
-        whole = [it for it in items if not it["hole"]]
-        return ([self.prog] if any(not it["geo"] for it in whole) else []) + ([self.warp_prog] if any(it["geo"] for it in whole) else []) \
-            + [self._cut_program(c)[0] for c in (False, True) if any(it["hole"] and bool(it["geo"]) == c for it in items)]
+    def _progs(self, items, plain=False):
+        """The programs these items use, each once."""
+        return list({id(p): p for p in (self._program(it, plain)[0] for it in items)}.values())
 
     def render(self, sset, scene, target, fb, t=0.0, clear=True):
         """Draw every enabled surface of `sset` into `target` (cleared to black first). Returns the number drawn."""
@@ -405,6 +426,8 @@ class SurfaceRenderer:
             self.draw_calls = 0
             for k, it in enumerate(items):
                 prog, vao = self._common(it)
+                if self.room is not None and it["id"] in self.room["looks"]:
+                    self._room_uniforms(it, prog, fb)
                 prog["content"].value = it["content"]
                 prog["opacity"].value = it["opacity"]
                 prog["brightness"].value = it["brightness"]
@@ -437,14 +460,14 @@ class SurfaceRenderer:
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            for prog in self._progs(items):
+            for prog in self._progs(items, True):
                 prog["label"].value = LABEL_UNIT
                 prog["scene"].value = SCENE_UNIT
                 prog["mode"].value = 1
                 prog["ovlA"].value = float(min(max(level, 0.0), 1.0))
                 prog["sgrid"].value = 1.0 if surface_grid else 0.0
             for k, it in enumerate(items):
-                prog, vao = self._common(it)
+                prog, vao = self._common(it, True)
                 _, tex, (lw, lh) = self._label(it, order.get(it["id"], k))
                 h = min(40.0, max(14.0, 0.2 * math.sqrt(it["area"])))
                 w = h * lw / lh
@@ -454,7 +477,7 @@ class SurfaceRenderer:
         finally:
             ctx.disable(moderngl.BLEND)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
-            for prog in self._progs(items):
+            for prog in self._progs(items, True):
                 prog["mode"].value = 0
         return len(items)
 
@@ -477,16 +500,16 @@ class SurfaceRenderer:
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         try:
-            for prog in self._progs([it for _, it in curved]):
+            for prog in self._progs([it for _, it in curved], True):
                 prog["mode"].value = mode
                 prog["ovlA"].value = float(min(level, 1.0))
                 prog["scene"].value = SCENE_UNIT
             for k, it in curved:
-                self._common(it)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
+                self._common(it, True)[1].render(moderngl.TRIANGLE_STRIP, vertices=4, first=4 * k)
         finally:
             ctx.disable(moderngl.BLEND)
             ctx.blend_func = moderngl.DEFAULT_BLENDING
-            for prog in self._progs([it for _, it in curved]):
+            for prog in self._progs([it for _, it in curved], True):
                 prog["mode"].value = 0
         return len(curved)
 
@@ -497,10 +520,10 @@ class SurfaceRenderer:
         for _, tex in self.cuts.values():
             tex.release()
         self.cuts.clear()
-        for prog, vao in self._cut_progs.values():
+        for prog, vao in self._more.values():
             vao.release()
             prog.release()
-        self._cut_progs.clear()
+        self._more.clear()
         if self.maps is not None:
             self.maps.release()
         for obj in (o for o in (self.warp_vao, self.warp_prog) if o is not None):
