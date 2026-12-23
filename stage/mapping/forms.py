@@ -2,7 +2,7 @@
 
     lamp       a lamp wanders round the thing; the measured form catches its light and throws shadows on itself, and its bark swells and sinks
     waves      thick bands of light that run through the space the thing stands in, bent by its true form, and thin lines of equal depth
-    crystals   crystals that sit on the measured surface, stand out from it the way it faces, and grow with the bass; warm light between them
+    crystals   crystals that sit on the measured surface, stand out from it the way it faces, and grow when the music swells; warm light between them
 
 The form is one distance a projector pixel (stage.rig.form, `<state>/form.npz`, put there by `entheoloom rig form --use`). Without one it is guessed from the drawn
 outlines: each shape is taken to be round, as a trunk is.
@@ -84,13 +84,24 @@ def words(path):
         return []
 
 
-def round_(mask, rounds=700):
-    """Heights over a flat shape, in cells, as if it had been blown up: a strip becomes half a pipe, a disc a dome."""
-    m = np.pad(mask, 1).astype(np.float32)
+def _sheet(mask, rounds=80):
+    """A sheet held at the shape's rim and pushed up evenly. Found on half as fine a grid first, or it would take very long to rise. The picture's own border is not a rim:
+    a trunk goes on beyond it."""
+    m = np.pad(mask, 1, mode="edge").astype(np.float32)
     h = np.zeros_like(m)
-    for _ in range(rounds):                                            # the sheet over the shape's rim that is pushed up evenly; its root is round
+    if min(mask.shape) > 8:
+        c = np.pad(mask, ((0, mask.shape[0] % 2), (0, mask.shape[1] % 2)), mode="edge").astype(np.float32)
+        half = (c[::2, ::2] + c[1::2, ::2] + c[::2, 1::2] + c[1::2, 1::2]) >= 2
+        h[1:-1, 1:-1] = 4 * np.repeat(np.repeat(_sheet(half, rounds), 2, 0), 2, 1)[:mask.shape[0], :mask.shape[1]]
+    for _ in range(rounds if mask.any() and not mask.all() else 0):
+        h[0], h[-1], h[:, 0], h[:, -1] = h[1], h[-2], h[:, 1], h[:, -2]
         h[1:-1, 1:-1] = m[1:-1, 1:-1] * (0.25 * (h[:-2, 1:-1] + h[2:, 1:-1] + h[1:-1, :-2] + h[1:-1, 2:]) + 0.5)
-    return np.sqrt(h[1:-1, 1:-1])
+    return h[1:-1, 1:-1]
+
+
+def round_(mask):
+    """Heights over a flat shape, in cells, as if it had been blown up: a strip becomes half a pipe, a disc a dome."""
+    return np.sqrt(np.minimum(_sheet(np.asarray(mask, bool)), 0.25 * max(mask.shape) ** 2))
 
 
 def guess(size, rings):
@@ -263,7 +274,7 @@ void main(){
 SEEDS_FS = _COMMON + _SHAPED + """
 layout(location = 0) out vec4 base;            // where it sits, and whether there is one
 layout(location = 1) out vec4 stand;           // the way it points, how tall
-uniform vec4 grow;             // cell in output px, height by width, clock, bass
+uniform vec4 grow;             // cell in output px, height by width, clock, how loud
 uniform vec3 middle; uniform vec4 rings[2];
 void main(){
   vec2 c = gl_FragCoord.xy * grow.x, sum = vec2(0.0); float n = 0.0; vec2 own = floor(gl_FragCoord.xy);
@@ -278,8 +289,8 @@ void main(){
   up = normalize(up + 0.45 * (vec3(hash(own + 3.1), hash(own + 5.7), hash(own + 9.2)) - 0.5));
   float wide = 0.58 * grow.x * p.z / lens.x * mix(0.7, 1.0, min(n / 30.0, 1.0)) * (0.66 + 0.55 * hash(own + 33.0));
   float swell = 0.5 + 0.5 * sin(9.0 * p.x + 6.0 * p.y - grow.z * 0.9 + 6.28 * 0.25 * hash(own + 1.7));
-  float own_ = hash(own + 13.0), tall = 0.40 + 1.55 * own_ * own_ + 0.65 * swell + 0.45 * grow.w;
-  for (int i = 0; i < 2; i++) tall += 0.6 * rings[i].y * exp(-pow((length(p - middle) - rings[i].x) / 0.08, 2.0));
+  float own_ = hash(own + 13.0), tall = 0.40 + 1.55 * own_ * own_ + 0.65 * swell + 0.55 * grow.w;
+  for (int i = 0; i < 2; i++) tall += 0.10 * rings[i].y * exp(-pow((length(p - middle) - rings[i].x) / 0.08, 2.0));
   base = vec4(p, wide); stand = vec4(up, wide * tall * grow.y);
 }"""
 
@@ -482,6 +493,6 @@ def settings(v, f, t, phase, beat, calm=False):
     rings = [(*q, 0.0, 0.0) for q in rings + [(9.0, 0.0)] * (2 - len(rings))]
     return dict(T=t, middle=(x, y, 1.0), rings=rings, lamps=[lamp, other], lights=dict(lamp=[warm * power * 0.60, cold * power * v["room_light2"] * 0.06], waves=[warm, cold], crystals=[warm * power, cold * power * v["room_light2"] * 0.9]),
                 rim=tuple(cold * 0.45 * v["room_strength"]), ember=tuple(ember * v["room_strength"] * (0.16 + 0.22 * bass + 0.08 * level)),
-                swell=dict(lamp=(push * (1.6 + 1.2 * breath + 0.8 * bass), 0.010 * push * (0.7 + 0.5 * bass), 0.115 * push * (0.60 + 0.40 * breath + 0.35 * bass)), waves=(0.6 * push, 0.0, 0.0), crystals=(0.0, 0.0, 0.0)),
+                swell=dict(lamp=(push * (1.6 + 1.2 * breath + 0.8 * bass), 0.010 * push * (0.7 + 0.5 * bass), 0.115 * push * (0.60 + 0.40 * breath + 0.20 * bass)), waves=(0.6 * push, 0.0, 0.0), crystals=(0.0, 0.0, 0.0)),
                 axis=tuple(axis / np.linalg.norm(axis)), band=(2.2 * v["room_size"] / f.focal, phase, min(0.95 * v["room_width"] * (1 + 0.20 * bass), 0.9), v["room_fine"]),
-                hue=((0.95 if h <= 0.004 else h), v["room_range"], v["room_strength"], level), grow=(cell, 1.25 * push, t, bass))
+                hue=((0.95 if h <= 0.004 else h), v["room_range"], v["room_strength"], level), grow=(cell, 1.25 * push, t, 0.85 * level + 0.15 * bass))      # tall crystals that jumped with each kick would make their edges flicker

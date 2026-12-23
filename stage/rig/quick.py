@@ -19,8 +19,37 @@ SHIFT = 1.2                    # photo px the webcam may have crept
 DARK = 40.0                    # below this contrast more frames are averaged
 
 
+NOTHING = ("the webcam sees almost nothing of the projector's light. Is it pointing at the lit thing? If it is: the thing may be too dark or too wet. "
+           "Come closer with the projector, or choose a lighter thing")
+
+
 class Steady(Shooter):
-    """A Shooter that takes what there is. `stir`: how much each photo pixel changed from one frame to the next, the most so far."""
+    """A Shooter that takes what there is, and looks only at what the projector lights: outdoors that may be a thin trunk in a black photo."""
+    where = None               # the lit part of the photo, coarsely
+
+    def look(self, seconds):
+        t0, out = self.clock.now(), []
+        while self.clock.now() - t0 < seconds:
+            f = self.camera.read()
+            g = grey(f.img[::3, ::3])
+            out.append((f.t, float(g.mean() if self.where is None else g[self.where].mean())))
+        if len(out) > 3:
+            self.frame_s = float(np.median(np.diff([t for t, _ in out])))
+        return out
+
+    def find(self):
+        """Where the projector's light lands in the photo; brighter until something is seen. Stop when nothing is."""
+        self.where, self.delay = None, max(self.delay, 0.9)               # not measured yet: generous
+        for k in range(4):
+            d = self.photo(L.flat(self.light.size, 255), 2) - self.photo(L.flat(self.light.size, 0), 2)
+            lit = d[::3, ::3] >= LEAST
+            if lit.mean() >= 0.003:
+                self.where = lit
+                return
+            if not self.camera.exposure(1):
+                break
+            self.look(0.4)
+        raise Stop("unusable", NOTHING)
 
     def photo(self, picture, average=None, colour=False, fade=L.MIN_FADE_S):
         ready, total, was, n = self.light.show(picture, fade) + self.delay + 1.5 * self.frame_s, 0.0, None, average or self.average
@@ -40,6 +69,8 @@ class Steady(Shooter):
     def ready(self):
         """Everything before the first scan: the camera's settings, its delay, the exposure. Words when something could not be set."""
         self.camera.lock()
+        self.look(0.7)
+        self.find()
         self.measure_delay()
         white, trouble = self.expose(clipped=0.01)
         black = self.photo(L.flat(self.light.size, 0), 2)
@@ -85,8 +116,7 @@ def _scan(cam, cell=L.COARSE, period=L.PERIOD):
     span = white - black
     lit = span >= LEAST
     if lit.mean() < 0.003:
-        raise Stop("unusable", "the webcam sees almost nothing of the projector's light. Is it pointing at the lit thing? If it is: the thing may be too dark or too wet. "
-                               "Come closer with the projector, or choose a lighter thing")
+        raise Stop("unusable", NOTHING)
     try:
         if np.median(span[lit]) < DARK:
             cam.average = max(usual, 8)
