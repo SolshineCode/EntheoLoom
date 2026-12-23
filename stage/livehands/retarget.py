@@ -9,6 +9,7 @@ few degrees that takes. Every number stays inside what the drawn hand can do wit
 
 Axes: `turn` is a 3 x 3 from the hand's own axes (x to the little finger, y to the fingers, z out of the back) to the picture's (x right, y up, z to the camera), for a RIGHT hand; a left
 hand is looked at in a mirror first, so both go through the same arithmetic."""
+import functools
 import math
 from dataclasses import dataclass
 
@@ -27,6 +28,7 @@ TOUCH = 0.85 * (THICK[0] + THICK[1:])                # cm between the middles of
 NEAR, APART = 1.9, 3.4         # cm: a gap this small in life is a touch; one this large is none
 LOW, HIGH = np.r_[np.full(15, -0.05), 0.0, 0.0], np.r_[np.full(3, 1.0), np.full(12, 1.2), 1.3, 1.0]      # 15 joints, spread, the thumb's opposition
 WEIGHT = np.array([1.0, 1.0, 0.8])                   # of the three bones of a digit: the last is the least well seen
+WEIGHT2 = (WEIGHT ** 2).tolist()
 STEP = 0.02
 
 
@@ -86,34 +88,158 @@ def _begin(d):
     return np.clip(out, LOW, HIGH)
 
 
-_TRY = np.zeros((6, 17))                              # nothing; the first, second, third joint of every digit at once (no digit moves another one's); the spread; the opposition
-for _k in range(3):
-    _TRY[1 + _k, _k:15:3] = STEP
-_TRY[4, 15] = _TRY[5, 16] = STEP
-_WHO = np.arange(5)
+# The drawn hand's chains written out, with their slopes: the same numbers as stage.mapping.hands.bones, many times quicker. `quick_is_right` compares the two once; should
+# that skeleton ever change, the fit goes on with `_slope_by_trial`, slower, and a test says so.
+_BEND, _FROM = (-1.45, -1.70, -1.15), (0.22, -0.03, 0.05)
+_EYE = np.eye(17)
+
+
+def chains(x):
+    """(directions of the 15 bones, [[x, y, z], ...], tips [[x, y, z], ...], slopes): slopes[i][k] = [(which of the 17 numbers, dx, dy, dz), ...] for bone k of digit i. Plain numbers:
+    for so few, that is quicker than numpy."""
+    x = x.tolist()
+    spread, d, tips, slopes = x[15], [], [], []
+    # the thumb: five turns
+    m, axes, out, tip, slope = None, [], [], list(_ROOT[0]), []
+    a = (0.30 * (spread - 0.35), 0.55 * x[0] - 1.15 * x[16], -0.45 * x[0], 0.10 - 0.85 * x[1], 0.22 - 1.25 * x[2])
+    for i in range(5):
+        ax = _TAXES[i]
+        axes.append(ax if m is None else _times(m, ax))
+        r = _about(ax, a[i])
+        m = r if m is None else _mul(m, r)
+        if i >= 2:
+            e = _times(m, _TDIR[i - 2])
+            out.append(e)
+            for c in range(3):
+                tip[c] += _TLEN[i - 2] * e[c]
+    for k, e in enumerate(out):
+        s_ = []
+        for n, by, i, first in _TURNS:
+            if k >= first:
+                u = axes[i]
+                s_.append((n, by * (u[1] * e[2] - u[2] * e[1]), by * (u[2] * e[0] - u[0] * e[2]), by * (u[0] * e[1] - u[1] * e[0])))
+        slope.append(s_)
+    d.append(out), tips.append(tip), slopes.append(slope)
+    # the four fingers: one lean about z, then three bends about one axis
+    for f in range(4):
+        n, (A, B, more, long_) = 3 * f + 3, _FINGER[f]
+        j0 = x[n]
+        open_ = 1 - 0.6 * max(j0, 0.0)
+        lean = more * (spread - 0.25) * open_
+        cl, sl = math.cos(lean), math.sin(lean)
+        with_j0, with_spread = (-0.6 * more * (spread - 0.25) if j0 > 0 else 0.0), more * open_
+        th, out, tip, slope = 0.0, [], list(_ROOT[f + 1]), []
+        for k in range(3):
+            th += _FROM[k] + _BEND[k] * x[n + k]
+            c, s_ = math.cos(th), math.sin(th)
+            vx, vy, vz = c * A[0] + s_ * B[0], c * A[1] + s_ * B[1], c * A[2] + s_ * B[2]
+            wx, wy, wz = c * B[0] - s_ * A[0], c * B[1] - s_ * A[1], c * B[2] - s_ * A[2]
+            e = (cl * vx - sl * vy, sl * vx + cl * vy, vz)
+            wx, wy = cl * wx - sl * wy, sl * wx + cl * wy
+            out.append(e)
+            for q in range(3):
+                tip[q] += long_[k] * e[q]
+            g = [(n, _BEND[0] * wx - with_j0 * e[1], _BEND[0] * wy + with_j0 * e[0], _BEND[0] * wz)]
+            for q in range(1, k + 1):
+                g.append((n + q, _BEND[q] * wx, _BEND[q] * wy, _BEND[q] * wz))
+            g.append((15, -with_spread * e[1], with_spread * e[0], 0.0))
+            slope.append(g)
+        d.append(out), tips.append(tip), slopes.append(slope)
+    return d, tips, slopes
+
+
+def _about(axis, angle):
+    x, y, z = axis
+    c, s_ = math.cos(angle), math.sin(angle)
+    k = 1 - c
+    return ((c + x * x * k, x * y * k - z * s_, x * z * k + y * s_), (y * x * k + z * s_, c + y * y * k, y * z * k - x * s_), (z * x * k - y * s_, z * y * k + x * s_, c + z * z * k))
+
+
+def _times(m, v):
+    return tuple(r[0] * v[0] + r[1] * v[1] + r[2] * v[2] for r in m)
+
+
+def _mul(a, b):
+    return tuple(tuple(r[0] * b[0][c] + r[1] * b[1][c] + r[2] * b[2][c] for c in range(3)) for r in a)
+
+
+_ROOT = [tuple(v) for v in _START.tolist()]
+_FINGER = [(d["ahead"].tolist(), np.cross(H._AXES[9 + i], d["ahead"]).tolist(), math.radians(d["more"]), [float(v) for v in d["bones"]]) for i, d in enumerate(H.DIGITS)]
+_THUMB = np.stack([H.THUMB["knuckle"] - H.THUMB["root"], H.THUMB["joint"] - H.THUMB["knuckle"], H.THUMB["tip"] - H.THUMB["joint"]])
+_TLEN = np.linalg.norm(_THUMB, axis=1).tolist()
+_TDIR = (_THUMB / np.linalg.norm(_THUMB, axis=1)[:, None]).tolist()
+_TAXES = [H._AXES[n].tolist() for n in (2, 7, 8, 13, 18)]
+_TURNS = ((15, 0.30, 0, 0), (0, 0.55, 1, 0), (16, -1.15, 1, 0), (0, -0.45, 2, 0), (1, -0.85, 3, 1), (2, -1.25, 4, 2))      # which number, by how much, about which axis, from which bone on
+_LENGTHS = [_TLEN] + [f[3] for f in _FINGER]
+
+
+@functools.lru_cache(maxsize=1)
+def quick_is_right():
+    """Do `chains` and the skeleton that is drawn agree?"""
+    rng = np.random.default_rng(0)
+    for _ in range(4):
+        x = rng.uniform(LOW, HIGH)
+        j = joints(x)[0]
+        d, tip = chains(x)[:2]
+        if np.abs(np.array(tip) - j[:, 3]).max() > 1e-3 or np.abs(np.array(d) - _unit(np.diff(j, axis=1))).max() > 1e-4:
+            return False
+    return True
 
 
 def _slope(x, want, hold, ask):
-    """(what is missing (49,), how each of the 17 numbers changes it (49, 17)): the directions of the 15 bones, and the four gaps to the thumb."""
-    j = joints(x + _TRY)
-    d = _unit(np.diff(j, axis=2)) * WEIGHT[None, None, :, None]
-    tip = j[:, :, 3]
-    way = tip[0, 1:] - tip[0, 0]
-    far = np.maximum(np.linalg.norm(way, axis=1), 1e-6)
-    u, pull = way / far[:, None], 1.6 * hold
-    r = np.r_[(d[0] - want * WEIGHT[None, :, None]).reshape(-1), pull * (far - ask)]
-    bone, end = (d[1:] - d[0]) / STEP, (tip[1:] - tip[0]) / STEP      # (5 tries, 5 digits, ...)
-    jac = np.zeros((49, 17))
-    dig = jac[:45].reshape(5, 9, 17)
-    for k in range(3):
-        dig[_WHO, :, 3 * _WHO + k] = bone[k].reshape(5, 9)
-        jac[45 + _WHO[:4], 3 * _WHO[1:] + k] = pull * (u * end[k, 1:]).sum(1)
-        jac[45:, k] = -pull * (u @ end[k, 0])
-    dig[:, :, 15] = bone[3].reshape(5, 9)
-    dig[0, :, 16] = bone[4, 0].reshape(9)
-    jac[45:, 15] = pull * ((u * end[3, 1:]).sum(1) - u @ end[3, 0])
-    jac[45:, 16] = -pull * (u @ end[4, 0])
-    return r, jac
+    """What one round of Gauss-Newton needs: (J'J (17, 17), J'r (17,), the directions of the bones). r: the 15 bones' directions, weighed, and the four gaps to the thumb."""
+    if not quick_is_right():
+        r, jac = _by_trial(x, np.array(want), np.array(hold), np.array(ask))
+        return jac.T @ jac, jac.T @ r, _directions(x)
+    d, tips, slopes = chains(x)
+    a, g = [[0.0] * 17 for _ in range(17)], [0.0] * 17
+    pulled = [i for i in range(4) if hold[i] > 0.02]
+    ends = [{} for _ in range(5)]                                     # how each tip that matters moves
+    for i in range(5):
+        far = i == 0 and pulled or i - 1 in pulled
+        for k in range(3):
+            w = WEIGHT2[k]
+            e, to, rows = d[i][k], want[i][k], slopes[i][k]
+            rx, ry, rz = w * (e[0] - to[0]), w * (e[1] - to[1]), w * (e[2] - to[2])
+            for n, x1, y1, z1 in rows:
+                g[n] += x1 * rx + y1 * ry + z1 * rz
+                row = a[n]
+                for n2, x2, y2, z2 in rows:                           # (the thumb's first number turns it about two axes: it is there twice)
+                    row[n2] += w * (x1 * x2 + y1 * y2 + z1 * z2)
+            if far:
+                long_, end = _LENGTHS[i][k], ends[i]
+                for n, x1, y1, z1 in rows:
+                    o = end.get(n, (0.0, 0.0, 0.0))
+                    end[n] = (o[0] + long_ * x1, o[1] + long_ * y1, o[2] + long_ * z1)
+    for i in pulled:
+        t, f = tips[0], tips[i + 1]
+        way = (f[0] - t[0], f[1] - t[1], f[2] - t[2])
+        far = max(math.sqrt(way[0] ** 2 + way[1] ** 2 + way[2] ** 2), 1e-6)
+        pull, line = 1.6 * hold[i], {}
+        for end, sign in ((ends[i + 1], pull / far), (ends[0], -pull / far)):
+            for n, v in end.items():
+                line[n] = line.get(n, 0.0) + sign * (way[0] * v[0] + way[1] * v[1] + way[2] * v[2])
+        r = pull * (far - ask[i])
+        for n, v in line.items():
+            g[n] += v * r
+            for n2, v2 in line.items():
+                a[n][n2] += v * v2
+    return np.array(a), np.array(g), d
+
+
+def _by_trial(x, want, hold, ask):
+    """(r (49,), J (49, 17)) by trying each number out on the skeleton itself."""
+    def miss(q):
+        j = joints(q)
+        bone = ((_unit(np.diff(j, axis=2)) - want) * WEIGHT[None, None, :, None]).reshape(len(j), 45)
+        tip = j[:, :, 3]
+        return np.concatenate([bone, 1.6 * hold * (np.linalg.norm(tip[:, 1:] - tip[:, :1], axis=2) - ask)], 1)
+    r = miss(np.concatenate([x[None], x[None] + STEP * _EYE]))
+    return r[0], (r[1:] - r[0]).T / STEP
+
+
+def _directions(x):
+    return np.array(chains(x)[0]) if quick_is_right() else _unit(np.diff(joints(x)[0], axis=1))
 
 
 def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
@@ -127,29 +253,29 @@ def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
     want = _unit(np.diff(chain, axis=1))
     gaps = np.linalg.norm(q[list(TIPS[1:])] - q[4], axis=1)
     hold = np.array([1.0 - _soft((g - NEAR) / (APART - NEAR)) for g in gaps]) if touching is None else np.array([_soft((t - 0.40) / 0.30) for t in touching])
-    x = _begin(want)
-    if last is not None:                                              # the better of the two beginnings
-        two = joints(np.stack([x, last]))
-        off = ((_unit(np.diff(two, axis=2)) - want) ** 2).sum((1, 2, 3))
-        x = np.array(last, float) if off[1] < off[0] else x
+    x = _begin(want) if last is None else np.array(last, float)
+    if last is not None and ((_directions(x) - want) ** 2).sum() > 6.0:   # far off (15 bones, half a radian each): it begins anew
+        x = _begin(want)
     ask = np.where(gaps < NEAR, TOUCH, np.maximum(gaps - NEAR + TOUCH, TOUCH))
     if touching is not None:
         ask = TOUCH + (ask - TOUCH) * (1 - hold)
 
     rounds += 3 * bool((hold > 0.02).any())
+    to, pull, gap = want.tolist(), hold.tolist(), ask.tolist()
     for _ in range(rounds):
-        r, jac = _slope(x, want, hold, ask)
-        old, x = x, np.clip(x - np.clip(np.linalg.solve(jac.T @ jac + 0.012 * np.eye(17), jac.T @ r), -0.35, 0.35), LOW, HIGH)
-        if np.abs(x - old).max() < 0.012:                             # a hand that is followed gets here in two or three
+        a, g, _d = _slope(x, to, pull, gap)
+        old, x = x, np.clip(x - np.clip(np.linalg.solve(a + 0.012 * _EYE, g), -0.35, 0.35), LOW, HIGH)
+        if np.abs(x - old).max() < 0.015:                             # a hand that is followed gets here in two or three
             break
     if closed is not None:                                            # a finger that is surely closed is drawn closed, also where its points were guessed badly
         for i in range(4):
             k = _soft((closed[i] - 0.60) / 0.30) * (1 - hold[i])
             x[3 * i + 3:3 * i + 6] = np.maximum(x[3 * i + 3:3 * i + 6], k * 1.0 + (1 - k) * x[3 * i + 3:3 * i + 6])
-    got = joints(x)
-    cos = np.clip((_unit(np.diff(got, axis=2))[0] * want).sum(-1), -1, 1)
+    cos = np.clip((_directions(x) * want).sum(-1), -1, 1)
     j = x[:15].reshape(5, 3)
-    curl = np.clip(np.r_[0.5 * (j[0, 1] + j[0, 2]), j[1:] @ (0.35, 0.45, 0.20)], 0, 1)
+    curl = np.empty(5)
+    curl[0], curl[1:] = 0.5 * (j[0, 1] + j[0, 2]), j[1:] @ (0.35, 0.45, 0.20)
+    curl = np.clip(curl, 0, 1)
     return Fit(x, turn, gaps, curl, math.degrees(float(np.arccos(cos).mean())))
 
 

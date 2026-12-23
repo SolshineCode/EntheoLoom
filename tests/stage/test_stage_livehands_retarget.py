@@ -87,3 +87,24 @@ def test_the_arm_never_jumps_while_a_hand_turns_over():
         if last is not None:
             assert abs(a.roll - last.roll) < 0.25 and abs(a.pitch - last.pitch) < 0.2 and abs(a.lift - last.lift) < 0.2, deg
         last = a
+
+
+def test_the_quick_chains_are_the_drawn_skeleton(monkeypatch):
+    """Should this fail, stage.mapping.hands has another skeleton: Live hands still works, by trial, but slowly. Bring retarget.chains up to date."""
+    assert R.quick_is_right()
+    monkeypatch.setattr(R, "STEP", 1e-5)
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        x = rng.uniform(R.LOW + 0.01, R.HIGH - 0.01)
+        want, hold, ask = R._unit(rng.normal(size=(5, 3, 3))), rng.uniform(0, 1, 4), R.TOUCH
+        a, g, _ = R._slope(x, want.tolist(), hold.tolist(), ask.tolist())
+        r, jac = R._by_trial(x, want, np.where(hold > 0.02, hold, 0), ask)
+        assert np.abs(a - jac.T @ jac).max() < 1e-3 * np.abs(a).max() and np.abs(g - jac.T @ r).max() < 1e-3 * max(np.abs(g).max(), 1.0)
+
+
+def test_with_another_skeleton_it_goes_on_by_trial(monkeypatch):
+    p = person(P.touching(1), noise=0.05)
+    a = R.fit(p)
+    monkeypatch.setattr(R, "quick_is_right", lambda: False)
+    b = R.fit(p)
+    assert np.abs(a.pose - b.pose).max() < 0.08

@@ -24,23 +24,19 @@ LEAST, AHEAD, KEEP = 0.64, 0.15, 0.10                # a shape must fit this wel
 
 def fits(closed, touch, thumb_up=0.0):
     """{name: how well it fits, 0..1}: as well as its worst part. thumb_up: 0..1, the thumb stands away from the fist, upwards."""
-    c, t = np.asarray(closed, float), np.asarray(touch, float)
-    tucked = np.clip((c - 0.90) / 0.08, 0, 1)                         # a tip that reaches for the thumb is not tucked into the palm, as in a fist
-    reach = t * (1 - tucked)
+    c, t = [float(v) for v in closed], [float(v) for v in touch]
+    tucked = [min(max((v - 0.90) / 0.08, 0.0), 1.0) for v in c]        # a tip that reaches for the thumb is not tucked into the palm, as in a fist
+    reach = [a * (1 - b) for a, b in zip(t, tucked)]
     out = {}
     for name, want in CLOSED.items():
-        w = np.array(want, float)
-        part = np.where(w > 0.5, c, 1 - c)
+        part = min(v if w else 1 - v for v, w in zip(c, want))
         if name == "fist":
-            out[name] = min(float(part.min()), 1 - thumb_up)
-            out["thumb up"] = min(float(part.min()), thumb_up)
+            out[name], out["thumb up"] = min(part, 1 - thumb_up), min(part, thumb_up)
         else:                                                         # a finger that stretches out does not touch the thumb
-            out[name] = min(float(part.min()), float((1 - np.where(w < 0.5, t, reach)).min()))
+            out[name] = min(part, *(1 - (r if w else a) for a, r, w in zip(t, reach, want)))
     for name, who in MUDRAS.items():
-        on = np.isin([1, 2, 3, 4], who)
-        out[name] = min(float(t[on].min()), float((1 - t[~on]).min()), float((1 - c[~on]).min()), float((1 - tucked[on]).min()))
-    rest = float(c[1:].mean())
-    out["pinch"] = min(float(reach[0]), rest, 1 - float(np.clip((c[0] - 0.55) / 0.3, 0, 1)))                # a closed index finger near the thumb is a fist
+        out[name] = min(min(t[i], 1 - tucked[i]) if i + 1 in who else min(1 - t[i], 1 - c[i]) for i in range(4))
+    out["pinch"] = min(reach[0], sum(c[1:]) / 3, 1 - min(max((c[0] - 0.55) / 0.3, 0.0), 1.0))      # a closed index finger near the thumb is a fist
     return out
 
 
