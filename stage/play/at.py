@@ -65,13 +65,19 @@ def hump(u, a, b, c, d):
     return ramp(u, a, b) * (1 - ramp(u, c, d))
 
 
+def colour(h, white=0.1):
+    """A hue 0..1 as light: 0 red, 1/3 green, 2/3 blue."""
+    x = [min(max(abs((h + k) % 1.0 * 6 - 3) - 1, 0.0), 1.0) for k in (0.0, 2 / 3, 1 / 3)]
+    return tuple(white + (1 - white) * v for v in x)
+
+
 def _at(things, x, y):
     """things.at for many places at once."""
     W, H = things.output
     i, j = np.floor(x).astype(int), np.floor(y).astype(int)
     ok = (i >= 0) & (i < W) & (j >= 0) & (j < H)
     i, j = np.where(ok, i, 0), np.where(ok, j, 0)
-    return np.where(ok & (things.dist[j, i] < 0), things.label[j, i], 0).astype(int)
+    return np.where(ok & (things.dist[j, i] < 0), things.label[j, i], 0).astype(int)      # 255: beside every surface
 
 
 def spot(things, t, seed=0.0):
@@ -93,8 +99,8 @@ def spot(things, t, seed=0.0):
         qx, qy = cx + dx * r, cy + dy * r
         far = np.array([12.0, 30.0, 60.0, 90.0])
         n = _at(things, qx[:, None] + dx[:, None] * far, qy[:, None] + dy[:, None] * far)
-        order = np.array([-1] + [q.order for q in things.all])         # nothing there counts as far behind
-        free = ((n == t.n) | (order[n] < t.order)).mean(1)
+        free = ((n == t.n) | (things.order[n] < t.order)).mean(1)
+        free = free * (n != 255).all(1)
         inside = (0.04 * W < qx) & (qx < 0.96 * W) & (0.05 * H < qy) & (qy < 0.95 * H)
         good_ = free * inside * (0.6 - 0.4 * dy) - 0.4 * r / W          # rather up and to the sides than from below
         best = sorted(zip(good_.tolist(), qx.tolist(), qy.tolist(), dx.tolist(), (-dy).tolist()), reverse=True)
@@ -109,7 +115,7 @@ def spot(things, t, seed=0.0):
         for i in range(12):
             a, b = (seed + i * 0.618) % 1.0, (seed * 7.3 + i * 0.381) % 1.0
             qx, qy = x0 + (0.15 + 0.7 * a) * (x1 - x0), y0 + (0.15 + 0.6 * b) * (y1 - y0)
-            if things.top(qx, qy) is t and things.dist[min(int(qy), H - 1), min(int(qx), W - 1)] > 0.04 * W:
+            if things.top(qx, qy) is t and (things.dist[min(int(qy), H - 1), min(int(qx), W - 1)] > 0.04 * W or not t.hides and len(things.items) == 0):
                 tx, ty = qx, qy
                 break
     return Spot(t.n, t.id, t.kind, X(cx), Y(cy), (x1 - x0) / W, (y1 - y0) / W, X(px), Y(py), nx, ny, X(tx), Y(ty), t.hides)

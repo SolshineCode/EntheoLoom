@@ -17,6 +17,8 @@ class Figure(NamedTuple):
     model: bool = False        # it is one of the library's 3D models: a scene names which
     cannot: tuple = ()         # acts it does not do
     cost: float = 1.0          # drawing it, against a wisp
+    troupe: object = None      # a body that follows by itself: troupe(seed) has step(drawn, room, dt, signals), called once a frame for all of its kind (figures/fairy.py)
+    painter: object = None     # ... and its drawing: painter(ctx, veil) has draw(troupe, drawn, space, output, size), over what is there; and release()
 
 
 def add(f):
@@ -26,4 +28,4 @@ def add(f):
     return f
 
 
-from . import wisp, model      # noqa: E402,F401
+from . import fairy, wisp, model      # noqa: E402,F401

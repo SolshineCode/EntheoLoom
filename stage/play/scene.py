@@ -82,11 +82,10 @@ def clean_figure(v, taken=()):
     if spec.model:
         m = v.get("model") or ""
         if m:
-            from .. import meshes
-            try:
-                m = meshes.model_id(m)
-            except Exception:                                          # noqa: BLE001  whatever it says, the name is no good
-                raise ValueError(f"{str(m)[:40]!r} is not a model's name") from None
+            from ..meshes import model_name
+            given, m = m, model_name(m if isinstance(m, str) and m.startswith("model:") else f"model:{m}")
+            if m is None:
+                raise ValueError(f"{str(given)[:40]!r} is not a model's name")
         out["model"] = m
     if v.get("home") is not None:
         out["home"] = clean_target(v["home"], "home")
@@ -192,10 +191,12 @@ def _scene(name, figs, *rules):
 
 _leaf, _any = dict(kind="leaf"), dict(kind="any")
 READY = dict(
-    peekaboo=_scene("Somebody in the leaves", [dict(kind="wisp")], (dict(on="bars", every=2), "wisp", "peek", _leaf, 6, "tremble"),
-                    (dict(on="drop"), "wisp", "circle", dict(kind="plant", pick="largest"), 8, "glow")),
+    peekaboo=_scene("Somebody in the leaves", [dict(kind="fairy")], (dict(on="bars", every=2), "fairy", "peek", _leaf, 6, "tremble"), (dict(on="drop"), "fairy", "whirl", dict(kind="plant", pick="largest"), 6, "sparks"),
+                    (dict(on="sometimes", every=6), "fairy", "wave", None, 4, "none")),
     knock=_scene("Who knocks?", [dict(kind="wisp", hue=0.55)], (dict(on="bars", every=4), "wisp", "knock", dict(kind="wall", pick="largest"), 4, "ripple"),
                  (dict(on="after", rule="r1"), "wisp", "hide", _any, 4, "none")),
-    visit=_scene("A visit", [dict(kind="wisp", id="one", hue=0.12), dict(kind="wisp", id="two", hue=0.62, size=0.8)], (dict(on="bars", every=4), "one", "land", dict(kind="ledge"), 8, "glow"),
-                 (dict(on="after", rule="r1"), "two", "fly", dict(kind="ledge"), 4, "none"), (dict(on="quiet"), "one", "look", None, 4, "none")),
+    visit=_scene("A visit", [dict(kind="fairy", id="fairy"), dict(kind="wisp", id="wisp")], (dict(on="bars", every=8), "fairy", "land", dict(kind="ledge"), 12, "glow"),
+                 (dict(on="after", rule="r1"), "fairy", "peek", _leaf, 6, "tremble"), (dict(on="bars", every=4), "wisp", "circle", dict(kind="any"), 8, "none"), (dict(on="quiet"), "fairy", "sleep", dict(kind="ledge"), 24, "glow")),
+    lanterns=_scene("Three lights", [dict(kind="wisp", id="one", hue=0.08), dict(kind="wisp", id="two", hue=0.45, size=0.8), dict(kind="wisp", id="three", hue=0.78, size=0.65)], (dict(on="bars", every=2), "one", "fly", _any, 4, "none"),
+                    (dict(on="after", rule="r1"), "two", "fly", _any, 4, "none"), (dict(on="after", rule="r2"), "three", "fly", _any, 4, "none"), (dict(on="loud"), "one", "circle", dict(kind="any", pick="largest"), 8, "none")),
 )

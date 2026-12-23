@@ -479,7 +479,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
 
     def err(self, cid, name, msg):
         with self.lock:
-            self.errors.append(dict(id=cid, cmd=str(name)[:32], error=str(msg)[:200]))
+            self.errors.append(dict(id=cid, cmd=str(name)[:32], error=str(msg)[:400]))
 
     # ---- frame
     def frame(self):
@@ -833,7 +833,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         elif name == "lights":
             self.lights.command(c)
         elif name == "figures":
-            self.figures.command(c, ("panel", None))
+            self.figures.command(c, (self._cur_who or "panel", None))
         elif name == "focus_chart":
             self.focus.command(c, len(self.outputs.config()))
         elif name == "spout_out":

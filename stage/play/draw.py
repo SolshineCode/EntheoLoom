@@ -2,7 +2,7 @@
 
     d = Drawer(ctx, models_dir);  tex = d.draw(show, size)          RGBA, straight alpha, for a window or picture of `size`; None while there is nothing to see
 
-    Show        what one frame needs: figures and marks (stage.play.engine.Frame), things (stage.mapping.things), space (stage.mapping.facing.Space: the walls and the viewer's place)
+    Show        what one frame needs: figures and marks (stage.play.engine.Frame), things (stage.play.room.Room), space (stage.mapping.facing.Space: the walls and the viewer's place)
 
 A figure stands at its place on the wall and out from it towards the viewer, turned by the one rule of stage.mapping.facing. What is inside the wall is not seen. Every thing hides it exactly to the
 thing's outline, but the one it stands before. All figures share one target with 4 samples, so a second figure costs its triangles and hardly more."""
@@ -13,6 +13,8 @@ from typing import NamedTuple
 import numpy as np
 
 from ..mapping.blocks import _bound
+from ..mapping.hiding import GLSL, Veil
+from .at import colour
 
 SIZES = 4                      # targets kept: the wall, the picture, the preview, the tab
 MARKS = 8                      # answers at once
@@ -25,20 +27,20 @@ MOST_TRIANGLES = 200000
 class Show(NamedTuple):
     figures: tuple
     marks: tuple
-    things: object
+    things: object             # stage.play.room.Room
     space: object
+    troupes: dict = {}
 
 
-_VEIL = """
-uniform usampler2D label; uniform sampler2D dist; uniform vec2 K; uniform int before, front;       // the things: whose pixel, how far to its outline (+ outside); window px to theirs
-float veil(){ vec2 p = vec2(gl_FragCoord.x, H - gl_FragCoord.y) * K; int n = int(texture(label, p).r);
-  if (front == 1 || n == 0 || n == before) return 1.0; float d = texture(dist, p).r; return smoothstep(-0.7, 0.7, d); }"""
+_VEIL = GLSL + """
+uniform int before, front;       // the one thing it stands before; 1: before everything
+float seen(){ if (front == 1 && veil_at().y < 254.5) return 1.0; return veil(float(before)); }"""
 VS = """#version 330
 in vec3 pos; in vec3 nrm; in vec3 col; in vec2 of; uniform mat4 place, window; uniform vec4 near_; uniform mat3 turn;
 out vec3 n; out vec3 c; out vec2 o; out vec3 at;
 void main(){ vec4 p = place * vec4(pos, 1.0); n = turn * nrm; c = col; o = of; at = pos; float d = dot(near_, p); vec4 q = window * p; q.z = (2.0 * d - 1.0) * q.w; gl_Position = q; }"""
 FS = """#version 330
-in vec3 n; in vec3 c; in vec2 o; in vec3 at; uniform vec3 hue; uniform float light, shown, H; uniform int look; out vec4 f;
+in vec3 n; in vec3 c; in vec2 o; in vec3 at; uniform vec3 hue; uniform float light, shown; uniform int look; out vec4 f;
 """ + _VEIL + """
 void main(){ vec3 m = normalize(n); float v = clamp(m.z, 0.0, 1.0), rim = pow(1.0 - v, 2.0), lamp = 0.35 + 0.65 * clamp(dot(m, normalize(vec3(-0.4, 0.7, 0.6))), 0.0, 1.0);
   vec3 own = o.x > 1.5 ? vec3(1.0) : o.x > 0.5 ? vec3(0.02, 0.02, 0.03) : c * mix(hue, vec3(1.0), 0.12), x;
@@ -46,22 +48,23 @@ void main(){ vec3 m = normalize(n); float v = clamp(m.z, 0.0, 1.0), rim = pow(1.
   else if (look == 0) x = own * (0.35 + 0.65 * v + o.y) * (0.65 + 0.7 * light) + hue * rim * 0.9 + vec3(0.25) * pow(v, 6.0) * light;
   else if (look == 1) { float t = at.y * 7.0, g = max(fwidth(t), 1e-4), l = 1.0 - smoothstep(0.7, 1.7, abs(fract(t) - 0.5) / g); x = hue * (smoothstep(0.35, 0.85, 1.0 - v) * 1.25 + 0.65 * l) * (0.6 + 0.6 * light) + (o.x > 1.5 ? vec3(1.0) : vec3(0.0)); }
   else x = own * lamp * (0.7 + 0.5 * light) + hue * rim * 0.35;
-  float a = veil() * shown; f = vec4(min(x, vec3(1.0)) * a, a); }"""
+  float a = seen() * shown; f = vec4(min(x, vec3(1.0)) * a, a); }"""
 HALO_VS = """#version 330
 uniform vec4 box; out vec2 q; void main(){ q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; gl_Position = vec4(box.xy + q * box.zw, 0.0, 1.0); }"""
 HALO_FS = """#version 330
-in vec2 q; uniform vec3 hue; uniform float much, H; out vec4 f;
+in vec2 q; uniform vec3 hue; uniform float much; out vec4 f;
 """ + _VEIL + """
-void main(){ float r = dot(q, q); if (r > 1.0) discard; float g = pow(1.0 - r, 3.0); f = vec4(hue * g * much * veil(), 0.0); }"""
+void main(){ float r = dot(q, q); if (r > 1.0) discard; float g = pow(1.0 - r, 3.0); f = vec4(hue * g * much * seen(), 0.0); }"""
 FULL = "#version 330\nvoid main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }"
-LAST_FS = """#version 330
-uniform sampler2D figs; uniform usampler2D label; uniform sampler2D dist; uniform vec2 K, S; uniform float H; uniform int many;       // S: things' px
-uniform vec4 mark[%d], how[%d];              // px of the touch, whose, which answer; age, how much, hue, a number of its own
+LAST_FS = ("""#version 330
+uniform sampler2D figs; uniform vec2 S; uniform int many;       // S: things' px
+uniform vec4 mark[MARKS_], how[MARKS_];              // px of the touch, whose, which answer; age, how much, hue, a number of its own
 out vec4 f;
+""" + GLSL + """
 vec3 hsv(float h){ return clamp(abs(fract(h + vec3(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * 0.85 + 0.15; }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main(){ vec4 c = texelFetch(figs, ivec2(gl_FragCoord.xy), 0);
-  if (many > 0) { vec2 uv = vec2(gl_FragCoord.x, H - gl_FragCoord.y) * K, p = uv * S; int n = int(texture(label, uv).r); float d = texture(dist, uv).r, u = S.x / 1280.0; if (d > 0.0) n = 0;
+  if (many > 0) { vec2 p = vec2(gl_FragCoord.x, veil_k.y - gl_FragCoord.y) * veil_k.x, w_ = veil_at(); int n = int(w_.y); float d = w_.x, u = S.x / 1280.0; if (d > 0.0) n = 0;
     for (int i = 0; i < many; i++) { int mine = int(mark[i].z), kind = int(mark[i].w); bool wall = mine > 199; if (wall ? n != 0 : (n != mine && kind != 4)) continue;
       float a = how[i].x, much = how[i].y, r = length(p - mark[i].xy), on = smoothstep(0.0, 0.07, a), l = 0.0; vec3 h = hsv(how[i].z);
       if (kind == 1) { float w = (4.0 + 5.0 * a) * u; for (int k = 0; k < 3; k++) { float R = (a - 0.16 * float(k)) * 330.0 * u; if (R > 0.0) l += exp(-pow((r - R) / w, 2.0)) * (1.0 - 0.28 * float(k)); } l *= exp(-1.9 * a); }
@@ -70,15 +73,10 @@ void main(){ vec4 c = texelFetch(figs, ivec2(gl_FragCoord.xy), 0);
       else for (int k = 0; k < 16; k++) { float s = how[i].w + float(k), g = 6.2832 * hash(vec2(s, 1.0)), v = (90.0 + 190.0 * hash(vec2(s, 2.0))) * u; vec2 q = mark[i].xy + v * vec2(cos(g), sin(g) - 0.5) * a + vec2(0.0, 150.0 * u * a * a);
         l += exp(-dot(p - q, p - q) / (5.0 * u * u)) * exp(-(1.4 + 1.5 * hash(vec2(s, 3.0))) * a); }
       vec3 add = mix(h, vec3(1.0), 0.35 * clamp(l, 0.0, 1.0)) * clamp(l, 0.0, 1.2) * much * on * (1.0 - smoothstep(1.8, 2.4, a)); c.rgb += add * (1.0 - c.a); c.a = max(c.a, min(max(add.r, max(add.g, add.b)), 1.0) * (1.0 - c.a) + c.a); } }
-  float a = clamp(max(c.a, max(c.r, max(c.g, c.b))), 0.0, 1.0); f = a > 0.001 ? vec4(min(c.rgb / a, vec3(1.0)), a) : vec4(0.0); }""" % (MARKS, MARKS)
+  float a = clamp(max(c.a, max(c.r, max(c.g, c.b))), 0.0, 1.0); f = a > 0.001 ? vec4(min(c.rgb / a, vec3(1.0)), a) : vec4(0.0); }""").replace("MARKS_", str(MARKS))
 LAY_FS = """#version 330
 uniform sampler2D pic; uniform float much; out vec4 f;
 void main(){ vec4 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0); float a = c.a * much; f = vec4(c.rgb * a, a); }"""
-
-
-def colour(h, white=0.1):
-    x = [min(max(abs((h + k) % 1.0 * 6 - 3) - 1, 0.0), 1.0) for k in (0.0, 2 / 3, 1 / 3)]
-    return tuple(white + (1 - white) * v for v in x)
 
 
 def matrix(space, at, big):
@@ -94,6 +92,12 @@ def matrix(space, at, big):
     m = np.eye(4)
     m[:3, :3], m[:3, 3] = L @ R * r, mid
     return m, R, wall, mid, r
+
+
+def _paints(kind):
+    """A kind with a painter of its own."""
+    from .figures import ALL
+    return ALL[kind].painter is not None
 
 
 class _Meshes:
@@ -157,21 +161,7 @@ class Drawer:
         self.body, self.halo, self.last, self.lay_ = (ctx.program(vertex_shader=v, fragment_shader=f) for v, f in ((VS, FS), (HALO_VS, HALO_FS), (FULL, LAST_FS), (FULL, LAY_FS)))
         self.halo_vao, self.last_vao, self.lay_vao = (ctx.vertex_array(p, []) for p in (self.halo, self.last, self.lay_))
         self.meshes = _Meshes(ctx, models_dir)
-        self.room, self.targets = None, {}
-
-    def _things(self, things):
-        """The things' picture on the card: once for a mapping."""
-        if self.room is not None and self.room[0] is things:
-            return
-        if self.room is not None:
-            self.room[1].release()
-            self.room[2].release()
-        a = self.ctx.texture(things.output, 1, np.ascontiguousarray(things.label).tobytes(), dtype="u1", alignment=1)
-        b = self.ctx.texture(things.output, 1, np.clip(things.dist, -2000, 2000).astype("f2").tobytes(), dtype="f2", alignment=1)
-        a.filter, b.filter = (self.mgl.NEAREST, self.mgl.NEAREST), (self.mgl.LINEAR, self.mgl.LINEAR)
-        for t in (a, b):
-            t.repeat_x = t.repeat_y = False
-        self.room = (things, a, b)
+        self.veil, self.painters, self.targets = Veil(ctx), {}, {}
 
     def _targets(self, size):
         """(plain texture, target with 4 samples, target of the plain texture, the finished picture, its target) for a size. The wall, the preview and the tab each have their own."""
@@ -208,29 +198,34 @@ class Drawer:
     def draw(self, show, size):
         size = (int(size[0]), int(size[1]))
         seen = [d for d in show.figures if d.at.shown > 0.004 and d.big > 0]
-        if show.things is None or min(size) < 1 or not seen and not show.marks:
+        from .figures import ALL
+        if show.things is None or min(size) < 1 or not seen and not show.marks and not show.troupes:
             return None
         ctx, gl = self.ctx, self.mgl
         back, port = _bound(ctx), ctx.viewport
-        self._things(show.things)
+        self.veil.load(show.things.cover)
         flat, fbo, flat_fbo, pic, pic_fbo = self._targets(size)
         try:
             fbo.use()
             ctx.viewport = (0, 0, *size)
             fbo.clear(0, 0, 0, 0, depth=1.0)
-            self.room[1].use(0)
-            self.room[2].use(1)
-            both = dict(label=0, dist=1, K=(1.0 / size[0], 1.0 / size[1]), H=float(size[1]))
+            self.veil.use(self.body, self.halo, self.last, output=show.things.output, size=size)
             ctx.enable(gl.BLEND)
             for d in sorted(seen, key=lambda d: (d.at.front, d.at.out)):
-                self._figure(d, show.space, size, both)
+                self._figure(d, show.space, size)
+            for kind, t in show.troupes.items():                       # those that draw themselves, over the others
+                ctx.disable(gl.BLEND | gl.DEPTH_TEST)                      # a painter starts from a plain state
+                mine = [d for d in seen if d.kind == kind]
+                if kind not in self.painters:
+                    self.painters[kind] = ALL[kind].painter(ctx, self.veil)
+                self.painters[kind].draw(t, mine, show.space, show.things.output, size)
             ctx.disable(gl.BLEND | gl.DEPTH_TEST | gl.CULL_FACE)
             ctx.copy_framebuffer(flat_fbo, fbo)
             pic_fbo.use()
             ctx.viewport = (0, 0, *size)
             flat.use(2)
             marks = self._marks(show)
-            self._put(self.last, figs=2, S=tuple(float(v) for v in show.things.output), many=len(marks), **both)
+            self._put(self.last, figs=2, S=tuple(float(v) for v in show.things.output), many=len(marks))
             if marks:
                 pad = marks + [((0.0,) * 4, (0.0,) * 4)] * (MARKS - len(marks))
                 self._put(self.last, mark=np.array([m[0] for m in pad]), how=np.array([m[1] for m in pad]))
@@ -242,11 +237,13 @@ class Drawer:
             ctx.viewport = port
         return pic
 
-    def _figure(self, d, space, size, both):
+    def _figure(self, d, space, size):
         ctx, gl, a = self.ctx, self.mgl, d.at
         m, turn, wall, mid, r = matrix(space, a, d.big)
         window, near = space.matrix(wall), space.nearness(wall)
         hue, before, front = colour(d.hue), int(a.before or 0) if int(a.before or 0) < 256 else 0, int(bool(a.front))
+        if _paints(d.kind):
+            return
         q = window @ np.append(mid, 1.0)
         out = float(near @ np.append(mid, 1.0))
         if q[3] <= 1e-6:
@@ -256,14 +253,14 @@ class Drawer:
             rx = d.big * (3.2 if d.look == "glow" else 2.0)
             ctx.disable(gl.DEPTH_TEST)
             ctx.blend_func = gl.ONE, gl.ONE
-            self._put(self.halo, box=(float(q[0] / q[3]), float(q[1] / q[3]), rx, rx * size[0] / size[1]), hue=hue, much=much, before=before, front=front, **both)
+            self._put(self.halo, box=(float(q[0] / q[3]), float(q[1] / q[3]), rx, rx * size[0] / size[1]), hue=hue, much=much, before=before, front=front)
             self.halo_vao.render(gl.TRIANGLE_STRIP, vertices=4)
         vao = self.meshes.get(self.body, d.kind, d.model)
         if vao is None:
             return
         ctx.enable(gl.DEPTH_TEST)
         ctx.blend_func = gl.ONE, gl.ONE_MINUS_SRC_ALPHA
-        self._put(self.body, place=m.T, window=window.T, near_=tuple(near), turn=turn.T, hue=hue, light=a.light, shown=a.shown, look=LOOKS.index(d.look) if d.look in LOOKS else 0, before=before, front=front, **both)
+        self._put(self.body, place=m.T, window=window.T, near_=tuple(near), turn=turn.T, hue=hue, light=a.light, shown=a.shown, look=LOOKS.index(d.look) if d.look in LOOKS else 0, before=before, front=front)
         vao.render(gl.TRIANGLES)
 
     @staticmethod
@@ -299,7 +296,9 @@ class Drawer:
             self._free(t)
         self.targets = {}
         self.meshes.release()
-        for t in (self.room or ())[1:]:
-            t.release()
+        for p in self.painters.values():
+            p.release()
+        self.painters = {}
+        self.veil.release()
         for o in (self.halo_vao, self.last_vao, self.lay_vao, self.body, self.halo, self.last, self.lay_):
             o.release()

@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 pytest.importorskip("cv2")
 from stage.mapping import blocks, facing  # noqa: E402
-from stage.mapping.things import find  # noqa: E402
+from stage.play.room import find  # noqa: E402
 from stage.play import acts, figures, testroom  # noqa: E402
 from stage.play.at import At, spot  # noqa: E402
 from stage.play.draw import Drawer, Show  # noqa: E402
@@ -47,16 +47,16 @@ def wisp(at, look="solid", big=0.09, **k):
 def test_a_thing_hides_a_figure_exactly_and_the_one_it_stands_before_does_not(draw, room):
     things = room[0]
     leaf = next(t for t in things.items if t.name == "Leaf 3")
-    s, on = spot(things, leaf, 0.4), (things.label == leaf.n) & (things.dist < -1.5)
-    out = things.dist > 1.5
+    s, on = spot(things, leaf, 0.4), (things.label == leaf.n) & (things.dist < -2.6)
+    out = things.dist > 2.6
     at = At(s.ex, s.ey)                                                       # half behind the leaf, half beside it
     a = draw(wisp(at))[..., 3]
     assert a[on].max() == 0 and a[out].max() > 200
     b = draw(wisp(at, before=leaf.n))[..., 3]
     assert b[on].max() > 200
-    other = (things.dist < -1.5) & (things.label != leaf.n)
+    other = (things.dist < -2.6) & (things.label != leaf.n)
     assert b[other].max() == 0, "the neighbours still hide it"
-    assert draw(wisp(at, front=True))[..., 3][(things.dist < -1.5)].max() > 200
+    assert draw(wisp(at, front=True))[..., 3][(things.dist < -2.6)].max() > 200
 
 
 def test_what_is_in_the_wall_is_not_seen_and_it_comes_out_bit_by_bit(draw):

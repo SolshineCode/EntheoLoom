@@ -140,6 +140,7 @@ Layers, columns and decks count from 0 (the panel shows them from 1). Every resu
 | `stage_go` | GO on the next beat/bar/phrase | live |
 | `stage_showpilot` | start, stop or restyle the Full show | live to start; stop is always allowed |
 | `stage_theme` | a show on a stated theme ("Human Evolution"): plan a storyboard of chapters from what the library and the 3D models hold, read it, submit your own, start it (the Full show plays the chapters in order), steer it (skip, back, hold, release, reorder, stop), or record it as a video of a fixed length with a credits file | `state`, `plan` and `set` change nothing that is shown and need no flag; everything else needs live |
+| `stage_figures` | figures that play with the mapped room (a fairy hides behind a leaf, a light knocks on the wall), in plain sentences: read the scene and the room's things, add, change or drop a rule, or send a whole scene | nothing: it only suggests. The person takes it in the panel, or allows agents to work in the scene |
 | `stage_fly` | fly the playing 3D model by hand (its camera, or the model): read who has the controls, move for some seconds, stop, put back | live to switch on, move, change mode or put back; `state`, `off` and `stop` are always allowed |
 | `stage_anchors` | morph anchors: three points on a 3D model (two eyes and a mouth) that a morph lines up with the next model's: list which models have them, place them (in the background: the Stage's vision agent when the operator started Stage with `--anchor-agent on`, else the shape alone), find them from the shape, set or clear them | live for everything but `state` (anchors change how the model morphs on LIVE); never over anchors a person placed by hand; the vision agent is off for AIs by default, and all placings with it are limited to 15 per run |
 | `stage_safety` | blackout and freeze | safety |
@@ -664,6 +665,20 @@ Each stage is a pull request of its own, tested in the simulated room first, and
 
 Stage 1 is the one that everything rests on, and it changes nothing you can see until an agent asks for something. After stages 3, 4, 6 and 7 one evening with a real
 projector is needed: a simulated room does not show what a real one does, such as a webcam that creeps, or somebody walking in during a scan.
+
+## Figures that play with the room
+
+The panel's **Figures** tab holds scenes: figures (a fairy, a small light, any 3D model) and rules that read as sentences, *When the bass drops the fairy hides behind the biggest plant for 1 bar.* An agent writes the same sentences.
+
+- **Read first.** `stage_figures` with `action: "state"` gives the rules by number, the things of the room by kind and name, and the scene as data.
+- **Say it.** `action: "say", text: "Every 4 bars a fairy peeks out from behind a leaf, then she waves at us."` Several sentences make several rules; figures that are missing are added. `change` with a `rule` number says one rule anew, `drop` takes one away. What is not
+  understood comes back with the words that can be used. The tool's own description lists them, made from the program, so it is never out of date.
+- **Sizes, colours, looks** are not in sentences: send the whole scene with `action: "set"`, starting from the data that `state` gave.
+- **It is a suggestion.** The person sees the same sentences in violet and presses **Take it** or **No**. Only where they switched **AI may change this scene** on does it go straight in, never within 8 seconds of their own change, and never on top of a scene you have not read.
+- **Not on the wall.** Putting a scene on the wall is the person's; a scene kept in a cell can be cued like any clip (`stage_cue`). With the live grant, `stage_go` launches it as usual.
+- **Kinds travel, names do not.** "a leaf" works in every room, "Leaf 3" only in this one. Prefer kinds unless the person means one thing.
+
+The built-in assistant does the same with `{"cmd": "figures", "op": "say", "text": "..."}`.
 
 ## Many screens: fleets
 

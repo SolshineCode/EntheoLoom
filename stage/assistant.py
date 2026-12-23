@@ -107,6 +107,9 @@ COMMANDS = {
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
+    "figures": _e("transport", "room figures: op say, text \"on the drop a fairy hides in a leaf\"", "op", "text rule"),
+    "figures_cell": _e("edit", "not used", "scene", "deck layer column", allow=False, why="scenes are made with figures op say"),
+    "slot_figures": _e("edit", "a scene of figures into a cell", "deck layer column scene", allow=False, why="scenes are made with figures op say"),
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
@@ -1413,6 +1416,9 @@ def summarise(structure_json, live_packet, library_sample, request=""):
         if room.get("on") is True:
             lines.append("ROOM (camera) " + " ".join(f"{w} {_num(room.get(k, 0), 2)}" for k, w in (("motion", "movement"), ("crowd", "crowd"))))
         lines.extend(_objects_line(live))
+        fig = _as_dict(live.get("figures")).get("lines")
+        if isinstance(fig, list) and fig:
+            lines.append("FIGURES (figures op change with rule n and text, drop with rule n, say adds): " + " ".join(_short(x, 140) for x in fig if isinstance(x, str)))
         ly = _as_dict(live.get("lyrics"))
         heard = [_short(x, 80) for x in ly.get("lines", []) if isinstance(x, str) and x.strip()] if isinstance(ly.get("lines"), list) else []
         share = _as_dict(_as_dict(live.get("settings")).get("senses")).get("share_lyrics") is True

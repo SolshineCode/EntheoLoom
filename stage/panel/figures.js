@@ -12,6 +12,7 @@ let open = false, D = null, rev = '', busy = false, again = false;
 let who = null;                  // the figure a tap in the room speaks for
 let menu = null;                 // {n: the tapped thing, rule: the rule that came of it}
 let word = null;                 // {rule, field}: the word of a rule that is being chosen
+let errId = null, asked = '';                 // the sentence that was sent and not answered yet
 let names = false, more = false, shot = '', models = null, sig = '';
 
 const send = (op, extra) => { cmd(Object.assign({ cmd: 'figures', op }, extra)); soon(); };
@@ -37,7 +38,9 @@ async function load() {
   busy = true;
   try {
     const d = await getJson('/api/figures?rev=' + encodeURIComponent(rev), 8000);
-    if (!d.unchanged && d.scene) { D = d; rev = d.text || rev; paint(); }
+    if (!d.unchanged && d.scene) {
+      if (asked && d.scene.rules.length > (D ? D.scene.rules.length : 0)) { asked = ''; el.say.value = ''; }
+      D = d; rev = d.text || rev; paint(); }
   } catch { /* the banner says it when the connection is gone */ }
   busy = false;
   if (again) { again = false; load(); }
@@ -290,6 +293,7 @@ function moreRows() {
   return [h('div', { class: 'chips' }, D.scene.figures.map((x) => chip(figName(x), x.id === id, () => { who = x.id; paint(); }, 'The figure these belong to'))),
     slider('Size', 'How large the figure is', f.size, 0.3, 4, 0.05, put('size')), slider('Colour', 'The figure\'s own colour', f.hue, 0, 1, 0.01, put('hue')),
     h('div', { class: 'chips' }, spec(f.kind).looks.map((l) => chip(looks[l] || l, f.look === l, () => put('look')(l), 'How the figure is drawn'))),
+    btn(D.allow ? 'AI may change this scene: on' : 'AI may change this scene: off', () => send('allow', { on: !D.allow }), 'toggle' + (D.allow ? ' on' : ''), { title: 'Off: what an AI wants comes as a suggestion. On: it may change the scene directly, but never while you are working on it' }),
     btn('Take ' + figName(f) + ' out of the scene', () => { who = null; change((s) => { s.figures = s.figures.filter((x) => x.id !== id); const gone = new Set(s.rules.filter((r) => r.who === id).map((r) => r.id)); s.rules = s.rules.filter((r) => !gone.has(r.id)).map((r) => (gone.has(r.when.rule) ? Object.assign(r, { when: { on: 'bars', every: 4 } }) : r)); }); }, 'danger', { title: 'Its rules go with it. Undo brings both back.' })];
 }
 
@@ -359,9 +363,14 @@ export function initFigures(page) {
   el.save = btn('Save', () => textDialog({ title: 'Save this scene', lines: ['It then stands under Scenes to start from, for every show.'], label: 'Name', value: D.scene.name, ok: 'Save', maxlength: 40, onOk: (v) => v.trim() && send('save', { name: v.trim() }) }), '', { title: 'Save this scene among your own' });
   el.rules = h('ol', { class: 'rules' });
   el.add = btn('+ Another rule', () => { if (full()) return; const f = figure(who) || D.scene.figures[0], id = freeId(), k = spec(f.kind).acts[0], a = D.catalogue.acts[k]; change((s) => s.rules.push(Object.assign({ id, when: { on: 'bars', every: 4 }, who: f.id, act: k, beats: a.beats, answer: 'own' }, a.target ? { to: { kind: a.likes[0] } } : {}))); word = { rule: id, field: 'act' }; menu = null; paint(); }, 'addrule', { title: 'Adds a sentence; tap its words to change it' });
+  el.say = h('input', { type: 'text', class: 'txt', maxlength: 300, placeholder: 'a fairy hides behind the biggest plant when the bass drops', 'aria-label': 'Say it in a sentence', title: 'Who does what with which thing, and when. Enter makes a rule of it' });
+  const say = () => { const v = el.say.value.trim(); if (!v || full()) return; asked = v; el.said.textContent = ''; send('say', { text: v }); };
+  el.say.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); say(); } });
+  el.said = h('p', { class: 'said', role: 'status' });
+  const saybox = h('div', { class: 'saybox' }, h('span', { class: 'clabel' }, 'Or say it'), h('div', { class: 'row-inline' }, el.say, btn('Add', say, '', { title: 'Make a rule of this sentence' })), el.said);
   el.more = h('div', { class: 'morebox', hidden: true });
   el.moreb = btn('More: size, colour, look', () => { more = !more; el.more.hidden = !more; el.moreb.setAttribute('aria-expanded', String(more)); }, 'moreb', { title: 'Size, colour and look of a figure', 'aria-expanded': 'false' });
-  el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, el.moreb, el.more);
+  el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, saybox, el.moreb, el.more);
   P.append(stage, el.gal, el.rulesbox, wall);
   const at = (e) => { const g = e.target.closest('[data-n]'); return g ? Number(g.getAttribute('data-n')) : null; };
   el.front.addEventListener('click', (e) => { const n = at(e); if (n !== null) tapThing(n); });
@@ -371,6 +380,8 @@ export function initFigures(page) {
   on('live', (live) => {
     const f = live && live.figures;
     if (!open || !f) return;
+    const bad = (live.errors || []).filter((e) => e.cmd === 'figures').pop();             // a sentence that was not understood: said where it was typed
+    if (bad && bad.id !== errId) { errId = bad.id; if (asked) { asked = ''; el.said.textContent = String(bad.error).replace(/^figures: /, ''); } }
     if (f.text !== sig) { sig = f.text; load(); }
     for (const li of el.rules.querySelectorAll('.rule')) li.classList.toggle('now', !!f.now && Object.values(f.now).some((x) => x && x.rule === li.dataset.rule));
   });

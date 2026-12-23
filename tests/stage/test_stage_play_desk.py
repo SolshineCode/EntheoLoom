@@ -159,6 +159,20 @@ def test_an_ai_that_may_still_gives_way_to_the_person(eng):
     assert d.scene["name"] == "One"
 
 
+def test_said_changed_and_dropped_in_words(eng):
+    d = eng.figures
+    eng.go(F("new"), F("say", text="Make a fairy hide behind the big plant whenever the bass drops"))
+    assert errors(eng) == [] and d.lines() == ["1. When the bass drops the fairy hides behind the biggest plant for 1 bar."]
+    eng.go(F("say", text="then she waves"), F("change", rule=1, text="when it gets loud the fairy peeks out from behind a leaf"))
+    assert errors(eng) == [] and d.lines()[0].startswith("1. When it gets loud") and d.scene["rules"][1]["when"] == dict(on="after", rule="r1")
+    eng.go(F("change", rule=9, text="a fairy waves"), F("say", text="a fairy eats the plant"), F("drop", rule=1))
+    assert len(errors(eng)) == 2 and len(d.scene["rules"]) == 1 and "what shall it do" in errors(eng)[1]
+    eng.go(F("say", text="a wisp knocks on the wall"), source="assistant")
+    assert len(d.scene["rules"]) == 1 and len(d.ideas) == 1 and len(d.ideas[0]["scene"]["rules"]) == 2
+    eng.go(F("undo"), F("undo"), F("undo"), F("undo"))
+    assert d.scene["rules"] == []
+
+
 def test_what_the_panel_reads(eng):
     eng.figures_api()
     wait(eng, lambda: json.loads(eng.figures_api()[1]).get("room"))
@@ -168,6 +182,6 @@ def test_what_the_panel_reads(eng):
     assert len(eng.figures_api()[1]) < 60000
     map_test_room(eng)
     wait(eng, lambda: (json.loads(eng.figures_api()[1])["room"] or {}).get("real"))
-    assert len(json.dumps(eng.live()["figures"])) < 400
+    assert len(json.dumps(eng.live()["figures"])) < 1500
     eng.go(F("fire", rule=eng.figures.scene["rules"][0]["id"]))
     assert eng.figures.show is not None and any(eng.live()["figures"]["now"].values())

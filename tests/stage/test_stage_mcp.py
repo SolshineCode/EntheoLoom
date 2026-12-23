@@ -958,3 +958,24 @@ def test_anchors_tool_reads_anywhere_and_writes_only_with_the_live_grant_and_nev
     assert "more" not in ms.ANCHOR_ACTIONS                              # allowing more agent placings is the operator's
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", op="more", confirm=True)]}))
+
+
+# ------------------------------------------------------------------------------------------------ figures that play with the room
+def test_figures_are_read_said_changed_and_only_suggested(mocks):
+    hub, mock = make_hub(mocks), mocks[0][1]
+    wait_for(lambda: mock.figures.watch() or mock.figures.api().get("room"), 30)
+    t = text_of(call(hub, "stage_figures", dict(action="state", stage="main")))
+    assert "things in the made-up test room: " in t and "leaf: Leaf 1" in t and "as data: {" in t and "to the person as a suggestion" in t
+    was = mock.figures.scene
+    r = call(hub, "stage_figures", dict(action="say", stage="main", text="make a fairy hide behind the big plant whenever the bass drops", why="the plant is free"))
+    assert not err(r) and "suggested" in text_of(r) and "When the bass drops the fairy hides behind the biggest plant" in text_of(r)
+    assert mock.figures.scene is was and mock.figures.ideas[-1]["why"] == "the plant is free"
+    r = call(hub, "stage_figures", dict(action="say", stage="main", text="a dragon hides behind a leaf"))
+    assert err(r) and "dragon" in text_of(r)
+    mock.figures.allow, mock.figures.touched = True, -1e9                       # the person lets agents work in the scene
+    r = call(hub, "stage_figures", dict(action="change", stage="main", rule=1, text="every 2 bars the fairy waves"))
+    assert not err(r) and "1. Every 2 bars the fairy waves" in text_of(r) and mock.figures.scene is not was
+    many = len(mock.figures.scene["rules"])
+    assert not err(call(hub, "stage_figures", dict(action="drop", stage="main", rule=many))) and len(mock.figures.scene["rules"]) == many - 1
+    for bad in (dict(action="say"), dict(action="change", text="a fairy waves"), dict(action="set", scene=dict(figures=3)), dict(action="drop", rule=99)):
+        assert err(call(hub, "stage_figures", dict(bad, stage="main")))

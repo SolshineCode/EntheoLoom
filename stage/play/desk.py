@@ -9,12 +9,13 @@
 
 ops     set {scene, base?}   new {}   ready {name}   load {name}   open {deck, layer, column}: the scene to work on      undo, redo
         wall {unit?}: put it on the wall, or bring what is there up to date     off: take it off      keep {deck, layer, column}: into that cell
+        say {text}: rules from plain sentences (stage.play.words)      change {rule, text}: one rule said anew, rule its number from 1      drop {rule}
         save {name}, forget {name}: scenes of one's own      fire {rule, where?: preview|wall}, key {key}      room {which: auto|test}
         suggest {scene, why?, base?}, accept {n}, decline {n}, allow {on}
 
 THE WORKING SCENE is one for the whole Stage and is kept in <state>/figures.json with its undo steps' newest state, so nothing is lost.
 
-WHO MAY DO WHAT. A person does everything. What an AI sends with `set` or `suggest` becomes a suggestion: the person sees the same sentences and takes it or not. Only when the person has
+WHO MAY DO WHAT. A person does everything. What an AI sends with `say`, `change`, `drop`, `set` or `suggest` becomes a suggestion: the person sees the same sentences and takes it or not. Only when the person has
 switched `allow` on does an AI's `set` go into the working scene, and then never within CALM seconds of a person's own change, nor on top of a scene it has not read (`base`). An AI never
 puts anything on the wall from here: that is GO's matter (stage_go), like for every clip."""
 import copy
@@ -22,13 +23,13 @@ import json
 import time
 import zlib
 
-from . import acts, figures, moments, scene as Sc, testroom
+from . import acts, figures, moments, scene as Sc, testroom, words
 from .engine import Player
 from .draw import Show
 
 CLIP_ID, GEN, LAYER_NAME = "gen:room_scene", "room_scene", "Figures"
 UNDO, OWN, IDEAS, CALM, WATCHED = 60, 200, 4, 8.0, 6.0
-AI_OPS = ("set", "suggest")
+AI_OPS = ("set", "suggest", "say", "change", "drop")
 AI = ("assistant", "agent", "mcp")
 
 
@@ -54,7 +55,7 @@ class Desk:
         self.ideas, self.idea_n, self.allow, self.rev, self.touched = [], 0, False, 1, -1e9
         self.cell, self.which, self.show, self.events, self.next = None, "auto", None, [], []
         self.last, self.watched_at, self.ran = None, -1e9, []
-        self._test = self._plain = self._drawn = None
+        self._test = self._plain = self._drawn = self._real = None
         self._text, self.text = (None, ""), ("", "{}")
         self._load()
         self.player = Player(self.scene)
@@ -100,17 +101,45 @@ class Desk:
         if fn is None:
             raise ValueError("figures: op is one of " + ", ".join(n[4:] for n in dir(self) if n.startswith("_op_")))
         if ai and op not in AI_OPS:
-            raise ValueError("figures: an AI can suggest a scene (set, suggest); this is for a person")
+            raise ValueError(f"figures: an AI can suggest scenes ({', '.join(AI_OPS)}); this is for a person")
         if ai:
             return self._from_ai(c)
         self.touched = time.monotonic()
         fn(c)
 
     def _from_ai(self, c):
-        scene = Sc.clean(c.get("scene"))
-        if c.get("op") == "set" and self.allow and c.get("base") == self.rev and time.monotonic() - self.touched > CALM:
+        scene = self._said(c) if c["op"] in ("say", "change", "drop") else Sc.clean(c.get("scene"))
+        if c["op"] != "suggest" and self.allow and c.get("base") == self.rev and time.monotonic() - self.touched > CALM:
             return self._put(scene, None)
         self._suggest(scene, c.get("why"))
+
+    def _said(self, c):
+        """The scene that sentences ask for: say adds rules, change says one anew, drop takes one away."""
+        op, s = c["op"], self.scene
+        if op != "say":
+            n = c.get("rule")
+            at = next((i for i, r in enumerate(s["rules"]) if n in (i + 1, r["id"]) and not isinstance(n, bool)), None)
+            if at is None:
+                raise ValueError(f"figures: rule is a rule's number, 1 to {len(s['rules'])}" if s["rules"] else "figures: this scene has no rules yet")
+            old = s["rules"][at]["id"]
+            if op == "drop":
+                rest = [r for i, r in enumerate(s["rules"]) if i != at]
+                return Sc.clean(dict(s, rules=[dict(r, when=dict(on="bars", every=4)) if r["when"].get("rule") == old else r for r in rest]))
+        room, _, _ = self._tab_room()
+        new = words.say(c.get("text"), s, [t.name for t in room.all if t.name] if room is not None else [], [m["name"] for m in getattr(self.e, "list_models", list)()])
+        if op == "change":
+            said = new["rules"][len(s["rules"]):]
+            if len(said) != 1:
+                raise ValueError("figures: change takes one sentence")
+            rules = [dict(said[0], id=old) if i == at else r for i, r in enumerate(s["rules"])]
+            used = {r["who"] for r in rules} | {f["id"] for f in s["figures"]}
+            new = Sc.clean(dict(new, figures=[f for f in new["figures"] if f["id"] in used], rules=rules))
+        return new
+
+    def _op_say(self, c):
+        self._put(self._said(c), None)
+
+    _op_change = _op_drop = _op_say
 
     def _op_suggest(self, c):
         self._suggest(Sc.clean(c.get("scene")), c.get("why"))
@@ -294,14 +323,14 @@ class Desk:
     def _flat(self, which):
         """The made-up rooms: worked out beside the show the first time."""
         from ..mapping import blocks, facing
-        from ..mapping.things import Finder
+        from .room import Rooms
         if which == "test":
             if self._test is None:
-                self._test = (Finder(), testroom.sset(), facing.Space(blocks.flat(testroom.SIZE)))
+                self._test = (Rooms(), testroom.sset(), facing.Space(blocks.flat(testroom.SIZE)))
             f, sset, space = self._test
         else:
             if self._plain is None:
-                self._plain = (Finder(), testroom.sset(only=("none",)), facing.Space(blocks.flat(testroom.SIZE)))
+                self._plain = (Rooms(), testroom.sset(only=("none",)), facing.Space(blocks.flat(testroom.SIZE)))
             f, sset, space = self._plain
         return f.want(sset), space, False
 
@@ -311,7 +340,10 @@ class Desk:
         if not o.set.enabled():
             return self._flat("plain")
         r = self.e.mapping.room
-        return r.things.want(o.set), r.space(tuple(o.set.output)), True
+        if self._real is None:
+            from .room import Rooms
+            self._real = Rooms()
+        return self._real.want(o.set), r.space(tuple(o.set.output)), True
 
     def _tab_room(self):
         real = self.which == "auto" and bool(self.e.mapping.output().set.enabled())
@@ -327,14 +359,20 @@ class Desk:
         f = self.player.frame(st.beat, dt, sig, things, tuple(self.events), st.beats_per_bar, st.phrase_beats)
         self.events = []
         self.ran = (self.ran + list(f.ran))[-8:]
-        self.show = Show(f.figures, f.marks, things, space) if things is not None else None
+        self.show = Show(f.figures, f.marks, things, space, f.troupes) if things is not None else None
 
     # ------------------------------------------------------------------ what others read
     def packet(self):
         out = dict(rev=self.rev, text=self.text[0], wall=self.on_wall(), ideas=len(self.ideas))
         if self.show is not None:
             out["now"] = self.player.state()
+        if self.touched > 0 or out["wall"]:                             # somebody uses it: helpers may know what it says
+            out["lines"] = [x[:140] for x in self.lines()[:8]]
         return out
+
+    def lines(self):
+        """The working scene in words, for AI helpers."""
+        return [f"{i}. {Sc.text(self.scene, r)}" + (" (off)" if r.get("off") else "") for i, r in enumerate(self.scene["rules"], 1)]
 
     def said(self, scene):
         return [dict(id=r["id"], words=[list(w) for w in Sc.sentence(scene, r)]) for r in scene["rules"]]

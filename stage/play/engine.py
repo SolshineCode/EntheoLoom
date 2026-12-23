@@ -4,7 +4,7 @@
     f = p.frame(beat, dt, signals, things, events)          once a frame
     f.figures   [Drawn(id, kind, model, at, big, hue, look), ...]      f.touches   [Touch, ...] that begin in this frame      f.ran, f.ended   rule ids      f.marks   touches things still answer
 
-    things      stage.mapping.things.Things, or None while there are none: nobody acts, the figures wait
+    things      stage.play.room.Room, or None while there is none: nobody acts, the figures wait
     events      ("told", rule), ("key", "3"), ("gesture", name, side)
 
 One figure does one act at a time. What comes meanwhile waits (one deep, at most a bar), or cuts in when the rule says `now`. An act takes over from where the figure is, so nothing
@@ -48,6 +48,7 @@ class Frame(NamedTuple):
     touches: tuple
     ran: tuple
     ended: tuple
+    troupes: dict = {}         # kind -> its bodies, for kinds that have them
     marks: tuple = ()          # the touches of the last LASTS seconds, with their age: the things still answer
 
 
@@ -103,7 +104,7 @@ class _One:
 class Player:
     def __init__(self, scene):
         self.scene, self.clock, self.ones, self.turns, self.map = None, None, {}, {}, None
-        self.marks = []
+        self.marks, self.troupes = [], {}
         self.load(scene)
 
     def load(self, scene):
@@ -144,7 +145,8 @@ class Player:
         o.act, o.rule, o.spot, o.start, o.frm, o.told, o.life = a, rule, s, beat, o.at, 0, 0.0
         return True
 
-    def frame(self, beat, dt, sig=None, things=None, events=(), bar=moments.BARS, phrase=moments.PHRASE):
+    def frame(self, beat, dt, sig=None, things=None, events=(), bar=moments.BARS, phrase=moments.PHRASE, scale=1.0):
+        """scale: how large all figures are, against their own size."""
         c = self.clock
         if things is None:                                             # not yet: nothing has begun, "at the start" is still to come
             return Frame((), (), (), ())
@@ -180,9 +182,15 @@ class Player:
                 if beat - since <= WAIT and self._begin(o, r, beat, things):
                     ran.append(r["id"])
             self._move(o, beat, dt, touches, things)
-            out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size, o.f["hue"], o.f["look"]))
+            out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size * scale, o.f["hue"], o.f["look"]))
+        for kind in {o.f["kind"] for o in self.ones.values()}:
+            spec = figures.ALL[kind]
+            if spec.troupe is not None:
+                if kind not in self.troupes:
+                    self.troupes[kind] = spec.troupe(self.scene["seed"])
+                self.troupes[kind].step([d for d in out if d.kind == kind], things, dt, sig or {})
         self.marks = [m._replace(age=m.age + dt) for m in self.marks if m.age + dt < LASTS] + touches
-        return Frame(tuple(out), tuple(touches), tuple(ran), tuple(ended), tuple(self.marks))
+        return Frame(tuple(out), tuple(touches), tuple(ran), tuple(ended), self.troupes, tuple(self.marks))
 
     def _touch(self, o, u, touches, things):
         W, H = things.output
@@ -201,6 +209,9 @@ class Player:
             u = min(max((beat - o.start) / long_, 0.0), 1.0)
             at, k = o.act.fn(u, o.frm, o.spot, o.big), ease((beat - o.start) / min(1.0, 0.25 * long_))
             at = mix(o.frm, at, k) if k < 1 else at                    # it takes over from where the figure is
+            W, H = things.output
+            r = 0.7 * o.big * at.size                                  # nobody leaves the picture
+            at = at._replace(x=min(max(at.x, r - 1), 1 - r), y=min(max(at.y, r - H / W), H / W - r))
             dx, dy = at.x - o.at.x, at.y - o.at.y
             much = FASTEST * dt / max(math.hypot(dx, dy), 1e-9)
             o.at = at if much >= 1 or dt <= 0 else at._replace(x=o.at.x + dx * much, y=o.at.y + dy * much)

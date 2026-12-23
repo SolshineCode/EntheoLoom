@@ -63,6 +63,8 @@ body:not([data-tab="figures"]) #page-figures { display: none; }
 .cellpick { max-width: 640px; overflow: auto; max-height: 60vh; } .cellrow { display: flex; align-items: center; gap: 3px; } .cellrow span { width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; } .cellrow .btn.sq { width: 40px; min-height: 40px; }
 .figmodels { max-height: 50vh; overflow: auto; }
 
+.saybox { display: flex; flex-direction: column; gap: 3px; } .saybox .row-inline { flex-wrap: nowrap; } .saybox .txt { flex: 1; } .said { color: #ffd9a3; font-size: 12.5px; } .said:empty { display: none; }
+
 /* a tablet on edge, a small window: the figures in one row, the room under it, the rules below. While something is chosen for a thing, the rules wait */
 @media (max-width: 1100px) {
   body[data-tab="figures"] #page-figures { display: flex; flex-direction: column; }

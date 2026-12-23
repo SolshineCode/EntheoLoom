@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from PIL import Image  # noqa: E402
 
 from stage.mapping import blocks, facing  # noqa: E402
-from stage.mapping.things import find  # noqa: E402
+from stage.play.room import find  # noqa: E402
 from stage.play import acts, figures, scene as Sc, testroom  # noqa: E402
 from stage.play.draw import Drawer, Show  # noqa: E402
 from stage.play.engine import Player  # noqa: E402
@@ -37,7 +37,7 @@ class Maker:
             self.back[(self.things.label == t.n) & (self.things.dist < 0)] = DIM.get(t.kind, (40, 40, 40))
 
     def picture(self, f, room=True):
-        tex = self.d.draw(Show(f.figures, f.marks, self.things if room else self.bare, self.space), SIZE)
+        tex = self.d.draw(Show(f.figures, f.marks, self.things if room else self.bare, self.space, f.troupes), SIZE)
         back = self.back if room else np.full_like(self.back, 9)
         if tex is None:
             return back
@@ -83,11 +83,11 @@ def main(names):
     figures.ALL["star"] = figures.ALL["wisp"]._replace(kind="star", mesh=star, looks=("solid",), hue=0.62)
     todo = dict(figure_model=(dict(figures=[dict(kind="star", size=2)], rules=[dict(act="look", when=dict(on="start"), beats=5)]), 6, (144, 108), 0.34, False))
     for k, f in figures.ALL.items():
-        if f.mesh is not None and k != "star":
+        if (f.mesh is not None or f.painter is not None) and k != "star":
             todo["figure_" + k] = (dict(figures=[dict(kind=k, size=min(0.17 / f.big, 4))], rules=[dict(act="look", when=dict(on="start"), beats=5)]), 6, (144, 108), 0.34, False)
     for k, a in acts.ALL.items():
-        kind = a.only[0] if a.only else "wisp"
-        if a.target and figures.ALL[kind].mesh is not None:
+        kind = a.only[0] if a.only else "fairy"
+        if a.target:
             like = next((x for x in a.likes if x in ("leaf", "plant", "ledge", "pot", "wall")), "leaf")
             to = dict(kind=like, name="Leaf 2") if like == "leaf" else dict(kind=like, pick="largest")
             todo["act_" + k] = (dict(figures=[dict(kind=kind, size=1.3, home=dict(kind=like, name="Leaf 1"))], rules=[dict(act=k, to=to, when=dict(on="start"), beats=min(a.beats, 6))]), min(a.beats, 6), (144, 108), 0.46, True)

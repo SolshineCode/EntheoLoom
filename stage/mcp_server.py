@@ -73,6 +73,7 @@ SAFETY_ACTIONS = ("blackout_on", "blackout_off", "freeze_on", "freeze_off")
 FLY_ACTIONS = ("state", "on", "off", "mode", "move", "stop", "reset", "idle")     # stage_fly (stage.humanfly)
 ANCHOR_ACTIONS = ("state", "place", "find", "set", "clear")                       # stage_anchors (stage.anchors)
 THEME_ACTIONS = ("state", "plan", "set", "start", "stop", "skip", "back", "hold", "release", "reorder", "record")   # stage_theme (stage.themedesk)
+FIGURE_ACTIONS = ("state", "say", "change", "drop", "set")                       # stage_figures (stage.play.desk)
 THEME_PLAN_WAIT_S = 20.0             # how long stage_theme waits for a storyboard before it says "still planning"
 THEME_POLL_S = 0.25            # ...looking at the stage's theme state this often
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
@@ -83,7 +84,7 @@ _CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_fr
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
 TOOLS = ("stage_list", "stage_state", "stage_look", "stage_controls", "stage_library_search", "stage_cue", "stage_go",
-         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
+         "stage_set", "stage_command", "stage_showpilot", "stage_theme", "stage_figures", "stage_fly", "stage_anchors", "stage_safety", "stage_broadcast")
 MANUAL_SECTIONS = {"paths": "CONTROL PATHS", "commands": "COMMANDS", "effects": "EFFECTS", "generators": "GENERATORS",
                    "motions": "MOTIONS", "selections": "SELECTIONS", "timeline": "TIMELINE", "blends": "BLENDS",
                    "drivers": "DRIVERS", "examples": "EXAMPLES"}
@@ -94,6 +95,15 @@ INSTRUCTIONS = (
     "stage_state and stage_look, propose by cueing (stage_cue) and by editing NEXT (stage_set, stage_command), and let "
     "the human press GO unless this stage allows you to act live. Layers, columns and decks count from 0 (the panel "
     "shows them from 1). Change little at a time; never fight the human's own moves.")
+
+
+def _figure_words():
+    """The words of stage_figures, from the program itself (stage.play.words); without OpenCV or numpy the tool still says something true."""
+    try:
+        from .play.words import manual
+        return manual()
+    except Exception:                                                  # noqa: BLE001
+        return "Example: When the bass drops the fairy hides behind the biggest plant, and it trembles."
 
 
 class StageError(Exception):
@@ -959,6 +969,62 @@ class Hub:
         lines.append("local model for planning: " + ("available (planner model)" if th.get("model") else "not attached (planner rules)"))
         return f"stage {s.name}: " + "\n".join(lines)
 
+    def tool_figures(self, stage=None, action="state", text=None, rule=None, scene=None, why=None):
+        """What an agent sends becomes a suggestion in the panel, or the scene itself where the person allows it: the Stage decides (stage.play.desk). Never on the wall."""
+        self.caller(tool="stage_figures")
+        s = self.stage(stage)
+        if action not in FIGURE_ACTIONS:
+            raise StageError("action must be one of " + ", ".join(FIGURE_ACTIONS), category="invalid")
+        d = self._figures_doc(s)
+        if action == "state":
+            return self._figures_text(d)
+        c = dict(cmd="figures", op=action, base=d.get("rev"))
+        try:
+            if action in ("say", "change") and (not isinstance(text, str) or not text.strip()):
+                raise ValueError(f"action {action} needs text: a plain sentence, e.g. When the bass drops the fairy hides behind the biggest plant")
+            if action in ("change", "drop") and (isinstance(rule, bool) or not isinstance(rule, int)):
+                raise ValueError(f"action {action} needs rule: the rule's number, from 1")
+            if action == "set":
+                from .play.scene import clean
+                c["scene"] = clean(scene)
+        except ValueError as ex:
+            raise StageError(str(ex), category="invalid") from None
+        c.update({k: v for k, v in dict(text=text, rule=rule, why=why).items() if v is not None and k in dict(say=("text", "why"), change=("text", "rule", "why"), drop=("rule", "why"), set=("why",))[action]})
+        before = {i["n"] for i in d.get("ideas") or []}
+        answer, failed = self.run(s, [], extra=[c])
+        if failed:
+            raise StageError(answer)
+        d = self._figures_doc(s, not_rev=d.get("rev"))
+        new = [i for i in d.get("ideas") or [] if i["n"] not in before]
+        if new:
+            return "suggested; the person sees it in the Figures tab and takes it or not:\n" + "\n".join(f"{k}. " + "".join(w[1] for w in r["words"]) for k, r in enumerate(new[-1]["words"], 1))
+        return "done, the working scene is now:\n" + self._figures_text(d)
+
+    def _figures_doc(self, s, not_rev=None):
+        end = time.monotonic() + 3.0
+        while True:
+            d = self._http(s, "/api/figures")                          # the Stage makes it while somebody reads it: the first answer may be empty
+            if isinstance(d, dict) and d.get("scene") and d.get("rev") != not_rev or time.monotonic() > end:
+                return d if isinstance(d, dict) else {}
+            time.sleep(0.1)
+
+    @staticmethod
+    def _figures_text(d):
+        if not d.get("scene"):
+            raise StageError("this Stage gives no figures scene (an older version, or it is still starting)")
+        said = lambda words: ["".join(w[1] for w in r["words"]) for r in words]
+        room = d.get("room") or {}
+        things = {}
+        for t in room.get("things") or []:
+            things.setdefault(t["kind"], []).append(t["name"])
+        L = [f"scene \u201c{d['scene']['name']}\u201d, " + ("on the wall" if d.get("wall") and d.get("same") else "on the wall in an older version" if d.get("wall") else "not on the wall")] + [f"{i}. {x}" for i, x in enumerate(said(d["words"]), 1)]
+        L.append("things in the " + ("mapped room" if room.get("real") else "made-up test room") + ": " + ("; ".join(f"{k}: {', '.join(v)}" for k, v in things.items()) or "not known yet"))
+        L.append("your changes go " + ("straight into the working scene, unless the person changed it in the last seconds" if d.get("allow") else "to the person as a suggestion"))
+        for i in d.get("ideas") or []:
+            L.append(f"waiting suggestion {i['n']}: " + " ".join(said(i["words"])))
+        L.append("as data: " + json.dumps(d["scene"], separators=(",", ":")))
+        return "\n".join(L)
+
     def tool_theme(self, stage=None, action="state", theme=None, chapters=None, chapter_bars=None, advance=None, planner=None, plan=None,
                    order=None, seconds=None, music=None, loop=None):
         self.caller(tool="stage_theme")
@@ -1402,6 +1468,19 @@ def build_server(hub, name="entheoloom-stage"):
         credits file beside it. `state` shows the storyboard and where the show is. plan, set and state change nothing
         that is shown; every other action needs a live-allowed stage."""
         return guard(hub.tool_theme, stage, action, theme, chapters, chapter_bars, advance, planner, plan, order, seconds, music, loop, ctx=ctx)
+
+    @server.tool()
+    def stage_figures(action: Annotated[Literal[FIGURE_ACTIONS], Field(description="state: read the scene and the room's things; say: add rules; change: say one rule anew; drop: remove one; set: a whole scene as data.")],
+                      stage: StageName = None,
+                      text: Annotated[Optional[str], Field(description="say, change: plain sentences, one rule each. " + _figure_words())] = None,
+                      rule: Annotated[Optional[int], Field(description="change, drop: the rule's number, from 1, as state shows it.")] = None,
+                      scene: Annotated[Optional[dict], Field(description="set: the whole scene in the form that state shows as data; for sizes, colours and looks, which sentences do not say.")] = None,
+                      why: Annotated[Optional[str], Field(description="One short sentence for the person: why you suggest this.")] = None,
+                      ctx: Ctx = None):
+        """Figures that play with the really mapped room: a fairy that hides behind a leaf, a light that knocks on the wall, a 3D model that pushes out of it. Everything is made of plain
+        sentences, and the person sees exactly the same sentences. What you send becomes a suggestion in the panel's Figures tab until the person takes it (or goes straight into the working scene where
+        they allow that). A person's own change always wins. It never puts anything on the wall: the person does that, or keeps the scene in a cell, which you can then cue like any clip. Read `state` first."""
+        return guard(hub.tool_figures, stage, action, text, rule, scene, why, ctx=ctx)
 
     @server.tool()
     def stage_anchors(action: Annotated[Literal[ANCHOR_ACTIONS], Field(description="state, place, find, set or clear.")],

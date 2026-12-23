@@ -6,7 +6,7 @@ import time
 import pytest
 
 pytest.importorskip("cv2")
-from stage.mapping.things import find
+from stage.play.room import find
 from stage.play import acts, figures, scene as Sc, testroom
 from stage.play.at import At, spot
 from stage.play.engine import Player, choose
