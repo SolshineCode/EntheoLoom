@@ -1,0 +1,134 @@
+[
+ {
+  "folder": "ffmpeg-gyan",
+  "file": "ffmpeg-8.1.2.tar.xz",
+  "url": "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz",
+  "sha256": "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c"
+ },
+ {
+  "folder": "ffmpeg-gyan",
+  "file": "x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.bz2",
+  "url": "https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.bz2",
+  "sha256": "f05c59f2e83d494c36307025dca2d3afc6b4d185f3a3453d06cc4fecd7094057"
+ },
+ {
+  "folder": "ffmpeg-gyan",
+  "file": "x265-b81f650e21e8aacbe6a9ad04ce14aefc05b932c0.tar.gz",
+  "url": "https://github.com/videolan/x265/archive/b81f650e21e8aacbe6a9ad04ce14aefc05b932c0.tar.gz",
+  "sha256": "f1b3da825a261b4b7c0a0ee60ba887851569e5ae34c6c67070b0b02c390f1cc4"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "gmp-6.3.0.tar.xz",
+  "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+  "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "libunistring-1.5.tar.gz",
+  "url": "https://ftp.gnu.org/gnu/libunistring/libunistring-1.5.tar.gz",
+  "sha256": "5b0ecd46cbf225375f20ab4056197e66a7ac590e2684c069af407ae3383c9d81"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "nettle-4.0.tar.gz",
+  "url": "https://ftp.gnu.org/gnu/nettle/nettle-4.0.tar.gz",
+  "sha256": "3addbc00da01846b232fb3bc453538ea5468da43033f21bb345cb1e9073f5094"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "gnutls-3.8.13.tar.xz",
+  "url": "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.13.tar.xz",
+  "sha256": "ffed8ec1bf09c2426d4f14aae377de4753b53e537d685e604e99a8b16ca9c97e"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "bwlame-4.1.0.tar.gz",
+  "url": "https://github.com/basswood-io/bwlame/archive/refs/tags/v4.1.0.tar.gz",
+  "sha256": "f07647a8db7cf511cb6a82e69483bc3c1ad87355995a74193801029c368cb45c"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "opus-1.6.1.tar.gz",
+  "url": "https://distfiles.macports.org/libopus/opus-1.6.1.tar.gz",
+  "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "dav1d-1.5.4.tar.bz2",
+  "url": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.4/dav1d-1.5.4.tar.bz2",
+  "sha256": "2abfb0c89212e6e4733a54e0ae509ec00a5b845a6360946f918806e14aedb011"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "SVT-AV1-v4.3.0.tar.bz2",
+  "url": "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.bz2",
+  "sha256": "9223ce06e6172ad41357ed23b3b00f036e03794b86b0e20ea9ccb3f648b8955d"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "vpx-1.17.0.tar.gz",
+  "url": "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz",
+  "sha256": "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "webp-1.6.0.tar.gz",
+  "url": "https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz",
+  "sha256": "93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "vmaf-3.2.1.tar.gz",
+  "url": "https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz",
+  "sha256": "5df7386911bc15fd1ca783132528748d219768ae4fc5f8e0b61184f041648092"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2",
+  "url": "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2",
+  "sha256": "6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "x265_4.3.tar.gz",
+  "url": "https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz",
+  "sha256": "83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "n13.0.19.1.tar.gz",
+  "url": "https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n13.0.19.1.tar.gz",
+  "sha256": "c293161bd92dac53f2f8fab08abcd4f96773c3644a57b23c2260b4be2311ab2f"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "AMF-headers-v1.5.3.tar.gz",
+  "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz",
+  "sha256": "0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "v2.17.0.tar.gz",
+  "url": "https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz",
+  "sha256": "4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "nasm-3.02.tar.xz",
+  "url": "https://www.nasm.us/pub/nasm/releasebuilds/3.02/nasm-3.02.tar.xz",
+  "sha256": "87336eba53b4acfe917424ab5d500d2b0054d9f5148d35c2273ccf2cfb712f0d"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "ffmpeg-8.1.3.tar.xz",
+  "url": "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz",
+  "sha256": "7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3"
+ },
+ {
+  "folder": "ffmpeg-pyav",
+  "file": "pyav-ffmpeg-8.1.3-1.tar.gz",
+  "url": "https://github.com/PyAV-Org/pyav-ffmpeg/archive/refs/tags/8.1.3-1.tar.gz",
+  "sha256": "66c8ab27bc8f43eec044fafd6f1c2e842d333147a16b9c15c706a5c798448431"
+ }
+]

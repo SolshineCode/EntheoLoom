@@ -56,6 +56,7 @@ uniform mat3 Lm;                // framebuffer pixel -> the surface's own 0..1 s
 uniform vec2 poly[%(MAXP)d]; uniform int n;
 uniform int content;            // 0 main, 1 solid, 2 edge glow only, 3 black
 uniform vec3 color;
+uniform float level;            // the show's master: the picture has it already, a plain colour and the edge glow do not
 uniform float opacity, brightness, feather, glow, lineW, perim, time;
 uniform float boost;            // 1: as it is; more lifts the dark parts and never clips the bright ones, for a surface that throws back little
 uniform float inset;            // pixels the shape is drawn smaller, all round
@@ -195,7 +196,7 @@ void main(){
   vec3 q = M * P;
   vec2 uv = q.xy / q.z;
 #endif
-  vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
+  vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color * level : vec3(0.0));
 #ifdef ROOM
   col = look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
 #endif
@@ -220,7 +221,7 @@ void main(){
     float comet = exp(-(1.0 - ph) * 6.0) + 0.5 * exp(-ph * 40.0);
     vec3 g = color * (core * (0.75 + 1.1 * comet) + halo * 0.34 * (0.6 + 0.9 * comet) + line2 + jewel * 0.9) * 0.8
            + vec3(1.0) * (core * core * 0.55 * (0.5 + comet) + jewel * jewel * 0.6);
-    col += g * glow * brightness;
+    col += g * glow * brightness * level;
   }
   f = vec4(col * a * opacity, a * opacity);
 }
@@ -567,6 +568,7 @@ class SurfaceRenderer:
                 prog["content"].value = it["content"]
                 prog["opacity"].value = it["opacity"]
                 prog["brightness"].value = it["brightness"]
+                prog["level"].value = self.level
                 prog["feather"].value = it["feather"]
                 prog["glow"].value = it["glow"]
                 prog["lineW"].value = it["line"]

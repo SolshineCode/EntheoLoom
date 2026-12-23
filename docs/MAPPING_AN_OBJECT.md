@@ -12,6 +12,10 @@ of the picture lands on the matching edge of the object.
 a simulated camera, and every picture is from that simulation. It has **not yet been tried on a real projector**. The numbers below come from the simulation;
 the first real session will show how well they hold. Each claim says which it is.
 
+**Is a flat outline enough?** For a plant, a cushion or a vase you may not need a 3D model at all. A cut-out surface with its outline, by hand or from webcam
+scans, can carry the film, a border of light or a look of its own: see [Light that follows the real things](WALKTHROUGH.md#light-that-follows-the-real-things).
+This page is for solid objects whose faces should each carry their own picture.
+
 ## What you need
 
 - A rigid object that will not move, and a 3D model (`.glb`) with the same proportions. Size and units do not

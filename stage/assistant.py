@@ -207,6 +207,7 @@ COMMANDS = {
     "output_add": _e("settings", "add an output window (projector)", "", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
     "output_remove": _e("settings", "remove an output window", "index", allow=False, why="settings are never on the assistant's allowlist"),
     "output_set": _e("settings", "change an output window", "index", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
+    "output_place": _e("settings", "try the picture on another screen (it goes back by itself unless kept), or number the screens", "op", "display", allow=False, why="settings are never on the assistant's allowlist"),
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
@@ -1172,12 +1173,12 @@ def build_manual():
         "actions is a list of {on, do, beats, chance}; name is up to 48 characters.")
     add("")
     add("## CONTROL PATHS (for set, driver_add, driver_update, driver_remove and highlight)")
-    add("comp/<name>                          composition: crossfade, macro0..macro7 (master brightness is off limits to you)")
-    add("layer/<i>/opacity                    a layer's own controls")
-    add("layer/<i>/sel/<ctl>                  the layer's selection (key) controls")
-    add("layer/<i>/fx/<j>/<ctl>               control of effect j (from 0) on layer i")
-    add("layer/<i>/fx/<j>/sel/<ctl>           that effect's selection controls")
-    add("clip/<deck>/<layer>/<column>/<ctl>   a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
+    add("comp/<name>  composition: crossfade, macro0..macro7 (master brightness is off limits to you)")
+    add("layer/<i>/opacity  a layer's own controls")
+    add("layer/<i>/sel/<ctl>  the layer's selection (key) controls")
+    add("layer/<i>/fx/<j>/<ctl>  control of effect j (from 0) on layer i")
+    add("layer/<i>/fx/<j>/sel/<ctl>  that effect's selection controls")
+    add("clip/<deck>/<layer>/<column>/<ctl>  a clip's controls; also .../fx/<j>/<ctl> and .../fx/<j>/sel/<ctl>")
     add("A control is name lo..hi (=default flags): meaning. int = whole numbers, on/off = 0 or 1, wraps = past one end comes the other "
         "(angles, hues: 0..1 is one turn). Without a meaning: amount = strength, mix = how much of the effect is shown, "
         "x, y = position (-1 left/bottom, 1 right/top), angle = direction, soft = edge softness, invert = swap in and out, "

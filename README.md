@@ -32,7 +32,7 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**Projection mapping** (new; the webcam check and scan have run on one real projector, the rest only in simulation):
+**Projection mapping** (new; the webcam scan, one map from several scans and the Room look have run on one real projector, the rest only in simulation):
 
 | Curve tools | Pictures on 3D objects |
 |---|---|
@@ -126,6 +126,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
   Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
+- **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
+  a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
 - **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
@@ -198,9 +200,18 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   **Curve tools** add Bezier handles, rows and columns anywhere, a fine grid on top of the big one, pins, free outlines,
   bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
+- **Room look**: light that follows the real things, off until you use it. Bands of colour flow round their outlines, or eyes open wherever one fits
+  whole and all watch one moving point. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
+  [How to](docs/WALKTHROUGH.md#light-that-follows-the-real-things).
+- **What a surface is**: wall, ceiling, cloth or object, so that looks respect it; a border of light or a dark margin round a thing; extra light for a
+  dark cloth.
+- **The room in 3D** (optional, command line): webcam scans from two or more places measure the projector's lens, the walls and the things in front of them, say
+  how far to trust that, and refuse when they cannot tell. Exported to Blender, a film can be rendered from the projector's own place and lands where it was
+  made for. [How to](docs/RIG.md#the-room-in-3d).
 - **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
   you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
-  quick check tells whether something moved. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
+  quick check tells whether something moved. Scans from several webcam places make one map of the walls and of each thing in front of
+  them, with its true outline. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
 - **Pictures on 3D objects**: make a box, column, ball, dome, stairs or room corner from tape measurements, or use your own
   `.glb`, and line it up with the real thing by its corners, by dragging its edges, or from a webcam scan. Each face shows its
   own part of the picture, upright. Lights that know the shape (edge glow, a sweep, one face at a time) are off until you turn
@@ -230,7 +241,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   See [3D models](docs/WALKTHROUGH.md#3d-models) in the walkthrough.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
-  and a health readout. An output **flash limiter** holds back flashing above three per second. It is
+  and a health readout. BLACKOUT is truly black: test grids, key help and the pairing QR code are hidden too until it ends. An output **flash limiter** holds back flashing above three per second. It is
   off by default and never switched on by itself, whoever is playing: switch it on in Setup (or start with `--flash-limit on`),
   and optionally also for automatic performers only (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It
@@ -316,6 +327,27 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
 
 ## Quick start
 
+### With the setup file (no terminal needed)
+
+> **Not released yet.** The setup file is built and tried out on GitHub's build machines, but there is no download for
+> everyone so far. Until there is, use the steps [from the source](#from-the-source) below.
+
+1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 1 GB of free
+   space (and about 1.8 GB more for the free loops) and a graphics card with a current driver. You do not need
+   administrator rights, Python or ffmpeg: what the program needs is in the file.
+2. Windows will probably say **"Windows protected your PC"**. That is because the file is not signed: a signature costs
+   money every year, and this project has not bought one. Windows cannot tell you who made the file, and neither can this
+   page if you got it from somewhere else, so download it only from this repository's Releases page. To go on, press
+   **More info**, then **Run anyway**. Your antivirus program may ask as well.
+3. Open **EntheoLoom** from the Start menu. The first time, three short steps in your browser help you choose the screen,
+   get the free loops and play a show. [More in the walkthrough](docs/WALKTHROUGH.md#1-install).
+
+Your loops, shows and settings are in `%LOCALAPPDATA%\EntheoLoom` (Start menu: **EntheoLoom files**). A newer setup file
+replaces the program and leaves them alone, and the uninstaller asks before it deletes them. Not in the setup file:
+the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the test suite. They need the source.
+
+### From the source
+
 Tested on Windows 11 with Python 3.11 and an NVIDIA GTX 1650 Ti (4 GB). Nothing here is Windows-only by design
 except Spout and loopback capture, but no other platform has been tried.
 
@@ -396,7 +428,7 @@ run takes about 20 minutes):
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
 | `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
 | `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
-| `entheoloom rig` | Measure a wall with a webcam and try mappings on it: `check`, `run --until 06:30`, `status`, `review`. See [docs/RIG.md](docs/RIG.md). |
+| `entheoloom rig` | Measure a wall or a whole room with a webcam and try mappings on it: `merge`, `room`, `check`, `run --until 06:30`, `status`, `review`. See [docs/RIG.md](docs/RIG.md). |
 | `entheoloom isf` | ISF shaders: `list` what is in the library's `isf` folder and why a file cannot be used, `check [FILE ...]` to compile, draw and time each one, `starter` to add the free set (`--list`, `--only a,b`, `--force`). |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
@@ -590,11 +622,20 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 ## Known limits
 
+- **The setup file has only been tried on build machines**, with software graphics, never on a real person's new PC, on
+  AMD or Intel graphics, on Windows 10 or by somebody who has never used VJ software. It is not signed, so Windows
+  warns about it. On a laptop with two graphics chips Windows may give it the slower one: set
+  `%LOCALAPPDATA%\Programs\EntheoLoom\python\python.exe` to High performance in Windows Settings > Display > Graphics.
+- **Choosing the screen in the panel** has been tried with one display and simulated ones, not with a projector.
 - **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
   Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
 - **Curved mapping surfaces**: at most 16 per output, each using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB
   with a bent picture part). `entheoloom rig` has been tried once, with one real projector, a laptop's webcam and one room: see
   [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
+- **Room look, borders and maps from several scans** have been used with one real projector in one room, for short tests and not in a show. The eyes
+  and the looks for objects need OpenCV. They are drawn on the projector only: the preview, recordings and the clean Spout picture show the film without them.
+- **The room in 3D** has been checked on one real room with a grid on its walls, not with a tape and not with a finished film.
+- **Plants droop and move.** A map of them was up to 10 projector pixels off an hour later: scan again shortly before a show.
 
 Read these before trusting it with a room full of people.
 

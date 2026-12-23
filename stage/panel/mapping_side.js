@@ -10,6 +10,7 @@ import { layersCard, paintLayers } from './mapping_layers.js';
 import { autoCard, autoLive } from './mapping_auto.js';
 import { roomCard, paintRoom } from './mapping_room.js';
 import { LOOK_WORDS } from './room_words.js';
+import { darkNote } from './dark_note.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
 const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned', place: 'From the projector' };
@@ -224,7 +225,7 @@ function aidsCard() {
   el.pattern = [['none', 'Off', 'No test picture.'], ['black', 'Black level', 'Dark bars to set the projector\'s black level, and the lift of the edge blend.'],
     ['white', 'Find edges', 'A plain white frame, to find where the projector\'s picture really ends.']].map(([k, l, t]) =>
     btn(l, () => surf('pattern', { kind: k }), 'toggle', { 'aria-pressed': 'false', 'data-pattern': k, title: t }));
-  return card('Calibration aids', h('div', { class: 'row-inline' }, el.aid_grid, el.aid_outline, el.aid_surface_grid),
+  return card('Calibration aids', darkNote(), h('div', { class: 'row-inline' }, el.aid_grid, el.aid_outline, el.aid_surface_grid),
     h('div', { class: 'clabel', text: 'Test picture' }), h('div', { class: 'row-inline' }, el.pattern),
     h('p', { class: 'dim hint', text: 'Aids show on the projector only, never in the preview or a recording, and are not saved.' }));
 }

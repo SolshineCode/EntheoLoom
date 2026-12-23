@@ -18,11 +18,12 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from entheoloom import paths as _paths  # noqa: E402
 from studio import looks as lk  # noqa: E402
 from studio import palettes  # noqa: E402
 from studio.render import Renderer  # noqa: E402
 
-OUT = ROOT / "test_frames" / "studio"
+OUT = _paths.work() / "test_frames" / "studio"
 CW, CH = 480, 270
 COLS, CELLS = 4, 8
 

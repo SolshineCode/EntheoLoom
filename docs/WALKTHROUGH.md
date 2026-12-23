@@ -11,6 +11,50 @@ Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline),
 
 ## 1. Install
 
+### With the setup file
+
+> **Not released yet.** There is no public download of the setup file so far. Until there is, install
+> [from the source](#from-the-source).
+
+You need 64-bit Windows 10 or 11, a graphics card with a current driver, and about 1 GB of free space (about 1.8 GB more
+for the free loops).
+
+1. Download `EntheoLoom-Setup-<version>.exe` from the
+   [Releases page](https://github.com/SolshineCode/EntheoLoom/releases) and double-click it.
+2. Windows shows a blue box, **"Windows protected your PC"**. The file is not signed, so Windows does not know who made it. If
+   you downloaded it from the Releases page, press **More info**, then **Run anyway**. If you got it from anywhere else,
+   do not.
+3. Press **Install**. It does not ask for an administrator password.
+4. **EntheoLoom** is now in the Start menu, and on the desktop if you left that box ticked.
+
+Open it. After some seconds a window with the picture appears, and the control panel opens in your browser. The first time,
+the panel shows the **first steps**:
+
+1. **Where should the picture go?** It lists your screens. **Show the numbers** puts a big number on each one, so you see which
+   is which. Press **Show the picture here** for the projector. If you do not press **Yes, keep it**, the picture goes back by
+   itself after 20 seconds. With one screen the picture stays in a window.
+2. **Get something to show.** It says how big the free loops are and how much space you have, then downloads them. You can go on
+   as soon as the first few are there, and you can stop and go on later.
+3. **Play a show.** Play some music on the computer and press the button. The [Full show](#19-full-show) does
+   the rest.
+
+**Skip** closes the first steps at any point. To open them again press **?** in the middle bar, then **First steps**.
+
+In the Start menu, in the folder EntheoLoom:
+
+| Entry | What it does |
+|---|---|
+| EntheoLoom | Opens it. When it is open already, opens its control panel again. |
+| Close EntheoLoom | Saves the show and closes it. Closing the window with the picture does the same. |
+| EntheoLoom files | Your loops, shows, recordings and settings (`%LOCALAPPDATA%\EntheoLoom`). |
+| Check this computer for EntheoLoom | Says whether anything is missing (this is `entheoloom doctor`). |
+| Uninstall EntheoLoom | Removes the program. It asks whether to delete your files too; **No** keeps them. |
+
+Where this walkthrough says `.\entheoloom ...`, type `%LOCALAPPDATA%\Programs\EntheoLoom\entheoloom.cmd ...` instead.
+The setup file has no MCP server, no voice sensor, no cut-outs or depth maps and no tests: those need the source.
+
+### From the source
+
 You need:
 
 - **Python 3.11** or newer.
@@ -51,7 +95,7 @@ Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom
 
 ## 2. Get some loops
 
-Stage plays loops from the `library` folder. Pick any of these:
+Stage plays loops from the `library` folder (the first steps can fill it for you). Pick any of these:
 
 - **The starter loops.** About 50 ready-made loops, about 1 GB, free to use in your shows (CC BY-SA 4.0).
 
@@ -91,11 +135,15 @@ Then start Stage:
 
 Stage remembers the display for next time. `--windowed` forgets it and opens a window again.
 
+You can also choose the screen while Stage runs: press **?** in the middle bar, then **First steps**. The picture moves there at
+once and goes back by itself after 20 seconds unless you keep it.
+
 Stage opens the control panel in your browser. The console also prints the address, a line like
 `[stage] control panel: http://127.0.0.1:8770/?k=...`. The part after `?k=` is a token that is new every time Stage
 starts, so an old bookmark will not work. Use the new address.
 
-The first time, the panel shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
+On a new installation the panel opens the [first steps](#with-the-setup-file). In a browser that has not seen the panel
+before it shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
 control and the hint bar at the bottom of the screen says what it does.
 
 ## 4. A tour of the panel
@@ -602,10 +650,12 @@ whole figure with a small face against a large head only half lines up: the face
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
-  **RESTORE**: press it again to bring the picture back to the level it had.
+  **RESTORE**: press it again to bring the picture back to the level it had. Nothing at all is lit meanwhile, not even the test
+  grid, the key list (**H**) or the pairing QR code. They appear again when it ends.
 - **FREEZE** (F in the output window) holds the output picture still while everything else keeps running. Press it
   again to let go. A blackout also lets go of a freeze.
-- **Master** is the brightness of the whole output.
+- **Master** is the brightness of the whole output, mapped surfaces with a plain colour or an edge glow included. Test pictures and other
+  calibration aids do not follow it.
 
 The output window has its own keys that work even if the browser is closed: **B** blackout, **F** freeze, **Space**
 GO, **Enter** GO now, **Backspace** cancel, **1 to 9, 0** cue column 1 to 10, **[** and **]** previous and next deck,
@@ -619,7 +669,8 @@ On **OUTPUT**, a red bar appears when:
 
 - **"MASTER is at 0: the audience sees nothing."** Press **Raise master** on the bar. The Master fader also gets a red
   outline while it is down.
-- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**.
+- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**. BLACKOUT is truly black: the test grid, outlines, test pictures, the
+  key help and the pairing QR code are hidden too, and appear again when it ends.
 - A clip plays on a layer that does not show, for example "Tunnel Gates plays on Layer 2, which is at 0% opacity: it
   does not show."
 
@@ -687,8 +738,8 @@ top: **Draw earlier** and **Draw later** change the order.
 | Setting | What it does |
 |---|---|
 | Name | The name on the list and on the outlines. |
-| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. |
-| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. **From the projector** is for a film made from the projector's own place (see the room model): it lands exactly where it was made for. |
+| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. Edge glow and Colour follow the Master fader, like the picture. |
+| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. **From the projector** is for a film made from the projector's own place (see [the room in 3D](RIG.md#the-room-in-3d)): it lands exactly where it was made for. |
 | Shape | **Four corners** or **Polygon**. |
 | Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
 | Extra light | For a dark cloth or object: lifts the darker parts of the picture, up to four times, without burning out the bright ones. Not used while the flash limiter is on. |
@@ -769,9 +820,10 @@ about the changing patterns; nothing starts until you agree. After a scan of abo
 *Choosing among the things a scan found. The photo is from a **simulated** room.*
 
 Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
-what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
+what you changed by hand. In the control panel this has only been tried in a simulated room so far; the scan itself has run on a real
+projector. **The whole room from several scans** combines scans from different webcam places into one map. More in [Measuring a wall with a webcam](RIG.md).
 
-**Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
+**Calibration aids** help you line up. BLACKOUT hides them until it ends. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
 surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
 show in PREVIEW or in a recording, and are not saved.
@@ -805,8 +857,24 @@ the main output only. It has no control for picking another output.
 The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
 yet tried on a real projector.
 
-**Lines that flow round the real things.** In the MAPPING view, switch **Room look** on. Bands of colour flow from the outlines of what you
-have mapped. Without a mapping they flow from the border of the picture.
+**What a surface is.** **In the room** says whether the selected surface is a wall, the ceiling, a cloth or an object. Looks respect it. *By itself* takes a
+surface that lies on another for an object. A map made from several scans fills this in.
+
+**What lies round it.** Under **Around it**, **Border of light** puts a soft rim on the wall behind a thing. **Dark margin** keeps the light off the wall
+beside it, so that only the thing itself is lit. **Inset** draws a surface a little smaller, against light that spills over its edge.
+
+![A plant, a vase and a stool with a soft golden rim round each outline](img/surface_border.jpg)
+
+*Border of light. This and the next three pictures show what Stage sends to the projector, on an invented room.*
+
+**Extra light** lifts a dark cloth or object, up to four times, without burning out the bright parts. It rests while the flash limiter is on.
+
+### Light that follows the real things
+
+In the MAPPING view, switch **Room look** on. Bands of colour flow from the outlines of what you have mapped. Without a mapping they flow from the
+border of the picture. Used on one real projector so far, for short tests.
+
+![Bands of colour that flow round a plant, a vase, a stool and a hanging cloth](img/room_look_lines.jpg)
 
 - By itself, a surface that lies on another keeps the film, and the walls around it show the lines. Change that for the selected surface
   under **Room look**: the film, flowing lines, eyes, or the film with lines round it.
@@ -818,11 +886,17 @@ have mapped. Without a mapping they flow from the border of the picture.
   point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. A
   surface marked as **Cloth** gets one great eye with rays of light, and the film is its iris. Finding
   the places needs OpenCV (`opencv-python`); without it only the threads are drawn.
+
+  ![Eyes all over two walls and the ceiling, and one great eye with golden rays on the cloth](img/room_look_eyes.jpg)
+
 - **On things too** gives every leaf and object a look of its own: light that runs from the foot to the tip, veins, scales, stripes, contour
   lines, water that rises, the film, or an eye. With **Eyes** on, the things get eyes as well. For one surface, choose a look under **Room
   look** in its settings. The walls step back meanwhile, because leaves and cloth throw back far less light: **Walls beside the things**
   under **MORE** sets how far. **Colour of the things** starts at the yellow-green that real leaves show best. This needs OpenCV; without
   it the things keep the film.
+
+  ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
+
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
 
@@ -1363,7 +1437,10 @@ just before it (state, actor, action), for training. A folder means its newest s
 
 ## 27. Update to a new version
 
-You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
+**With the setup file:** run the newer setup file. It closes EntheoLoom if it is open (your show is saved), replaces the
+program and leaves your loops, shows and settings as they are.
+
+**From the source:** you installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
 PowerShell, in the EntheoLoom folder:
 
 ```powershell

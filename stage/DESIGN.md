@@ -350,6 +350,8 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `POST /api/library/user` | `{clip_id, stars?, add_tags?, remove_tags?, color?}` |
 | `GET /api/library/starter[?manifest=1]` | the starter-pack download's state; with `manifest=1`, the pack's summary for the confirm sheet (see "Starter loops" below) |
 | `POST /api/library/starter/start` | start downloading the starter pack (409 while one runs) |
+| `POST /api/library/starter/cancel` | stop that download between two pieces of a file; whole clips stay |
+| `GET /api/welcome`, `POST /api/welcome/done` | `{"pending"}`: whether the panel opens its first steps by itself (see "First steps") / they were finished or skipped |
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
@@ -392,17 +394,31 @@ calls the app's callback, which refreshes the engine's clip paths and the clip c
 
 The library browser offers "Get starter loops" in its empty state and, smaller, in the Filters popover. It runs
 `entheoloom.starter.install` (the same as `entheoloom starter`) on one worker thread in the server.
-`GET /api/library/starter?manifest=1` reads only the manifest and answers `{"clips", "mb", "licence", "licence_url"}`,
+`GET /api/library/starter?manifest=1` reads only the manifest and answers `{"clips", "mb", "licence", "licence_url",
+"missing", "missing_mb", "need_mb", "free_mb"}` (what is not in the library yet, and the disk space for it),
 or `502 {"error", "offline"}` (`offline` true when the pack could not be reached at all, false when it answered with
 something that is not a starter pack); the panel shows these in a confirm sheet before anything is downloaded.
 `POST /api/library/starter/start` -> `{"ok": true}` starts the one job (`409` while it runs).
-`GET /api/library/starter` -> `{"state": "idle|running|done|failed", "done", "total", "current", "installed",
-"skipped", "failed": [[slug, why]], "licence", "licence_url", "mb", "error", "offline"}`: `current` is the slug being
+`GET /api/library/starter` -> `{"state": "idle|running|done|failed|cancelled", "done", "total", "current", "installed",
+"skipped", "failed": [[slug, why]], "licence", "licence_url", "mb", "error", "offline",
+"reason": null | "offline" | "disk" | "cancelled", "got_mb", "ready"}`: `mb` is what this run has to fetch and `got_mb` what
+has arrived, `ready` how many new loops the library lists already (it is scanned after the first four, so a show can
+start before the rest is there). A run is refused when the disk has too little room, and ends when three clips in a
+row cannot be reached or the disk fills up. `current` is the slug being
 downloaded. Clips already in the library are skipped. When clips were installed the server rescans the library (as
 after an import, callback included) and reports `done` only once that scan has finished, so the panel lists them
 straight away. The manifest address is `StageServer(starter_url=...)` (default `entheoloom.starter.DEFAULT_URL`).
 The panel polls the state once a second only while a download runs; when the pack cannot be reached it says so and
 names `entheoloom starter` as the other way.
+
+### First steps (`stage/welcome.py`, `stage/panel/welcome.js`)
+
+Three steps for someone new: the screen, the starter loops, Play a show. `stage.welcome.is_new` is asked before the app
+writes anything: no clips, models or ISF files in the library and no settings, show, autosave or mapping in the state
+folder. Then `GET /api/welcome` answers `pending: true` until the panel posts `/api/welcome/done` (finished or skipped),
+and the panel opens the first steps in place of the quick start. The next start is never new, because a running Stage
+has written its settings. The `?` card opens them at any time. They only use what exists: `output_place`, the starter
+job, `showpilot`.
 
 ### `stage.app` (the program)
 
@@ -816,9 +832,9 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
   sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
   next press blacks out again); a press on a master that is at 0 already is a blackout as well
-  (surfaces with a colour or a lit edge and the lights do not hang on the master): the next press ends it and leaves the master at 0, so a
-  press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is the FLY sign; the
-  calibration aids, the key help (H) and the pairing QR code are the operator's own and stay exactly as they were. MIDI's blackout action, the keys
+  (so that the calibration aids go dark too): the next press ends it and leaves the master at 0, so a
+  press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is
+  anything else: what is switched on for the operator comes back with the end of it. MIDI's blackout action, the keys
   and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
   command also releases a freeze. The assistant may never send it.
   **Dark stays dark until the operator restores it** (2026-12-10): a `show_new` or `show_load` that lands while blacked out
@@ -895,8 +911,13 @@ windows: see "Several output windows" below.
   1280x720, independent of the projector), and the surface pass draws each surface onto the window at the window's size.
   Everything outside the surfaces is black. With a blend set, a blend pass multiplies the edge bands and lifts the black level;
   a blend with no surfaces shows the program picture filling the window.
-- BLACKOUT (`store.dark`, set by the engine each frame) draws black in every output window: a surface with a plain colour or a lit edge, and the
-  black lifted by an edge blend, are not part of the program picture that master 0 darkens. The calibration aids are drawn after it, as before.
+- BLACKOUT (`store.dark`, set by the engine each frame) is black in every output window, with no exception: no surface, no lifted black, no
+  calibration aid, no key help, no sign, no pairing QR code. The last thing before each window's swap is a clear to black, so nothing drawn over
+  the picture later on can break the rule. Aids switched on meanwhile appear when it ends; the panel says so beside their switches
+  (`dark_note.js`), and the terminal once when the QR code is asked for in the dark.
+- Master: the program picture has it already. A plain colour and the edge glow are drawn by the surface pass, which multiplies them by it (`level`);
+  the lifted black of an edge blend stays as it is, or the overlap would show, and goes out at master 0 (`safety.DARK`). A freeze holds the
+  level of the picture it holds. Calibration aids do not follow the master.
 - **Calibration aids** are drawn last, over everything, in the window only: never in the program target, so the preview monitor
   and the recorder (which take the compositor's final pass) keep showing the unmapped program picture, without aids.
 - A mapping pass that fails five frames running falls back to the unmapped picture and is retried every 2 s (`path: "fallback"`).
@@ -1040,6 +1061,15 @@ across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the 
 Another look joins with a value in `room.LOOKS` and a branch in
 `room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 
+### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
+
+`roomfit.solve` takes scans from several webcam places. Every projector pixel is a ray, and all webcams that see its light must agree how far along it lands: a
+bundle adjustment over two focal lengths, the projector's principal row, one bend per webcam, the webcams' poses and one depth per 24 px cell (eliminated in
+each step; plain numpy). It starts from the lenses that make each view's epipolar geometry that of a real camera. `_doubt` leaves out parts of the picture in turn, which also
+shows what the model cannot explain. It raises `TooLittle` for one view, one flat wall, or webcams under `APART` degrees apart. `measure` adds flat parts, square walls, points
+and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
+picture at the projector pixel's own place.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail
@@ -1170,6 +1200,15 @@ Commands (engine queue; a bad one is rejected into `errors`, nothing changes):
 | `output_remove` | `index` (1..2) | closes that window at once and removes that output's mapping too (the outputs after it move down with their surfaces); output 0 (the main window) cannot be removed |
 | `output_set` | `index` and at least one of `name`, `display`, `mode`, `size` | an extra window is closed and reopened at once; for output 0 only `name` is live, the rest waits for the next start |
 | `output_span` | `overlap` (number), `unit?` `px` (default) or `pct` (of a projector's width, 0..50), `outputs?` 2..3 (default the number configured, at least 2), `program_size?` `"auto"` (default) or [w, h] or null (leave it) | the span helper, below |
+| `output_place` | `op`: `look`, `identify`, `try` (with `display`: a number, or null for a window), `keep`, `back` | moves the main window while Stage runs, as a trial (`stage/placement.py`), below |
+
+`output_place` `try` puts the main window full screen on a display (or back in a window) at once, and it goes back by itself after
+20 s unless `keep` comes; `back` does so at once. Only `keep` is remembered, in the `monitor` setting and, when there is an `outputs`
+setting, in its entry 0. `identify` starts `python -m stage.identify`, a process of its own that shows a number in the middle of
+every screen for 4 s without taking the focus; it is refused in BLACKOUT, and a BLACKOUT ends it at once. `look` notes which screen the panel's browser window is on, when that window is in front (Windows only). A display
+an extra output uses is refused. The live key `outputs` gains `place`: null, or `{displays: [{index, name, w, h, x, y}], on: index or
+null (a window), panel: index or null, trying: null or {display, left_s}, went_back: null or the display of a trial that ran out
+(-1: the window), identifying}`.
 
 Every accepted command sets the live notice `{seq, msg, effect: "live" | "next_start", index}`; `effect` says whether it took
 effect now. Without a running app that can open windows (tests, a failed mapping start) every change says `next_start`.

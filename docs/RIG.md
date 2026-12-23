@@ -12,15 +12,18 @@ webcam, in the corner of a room with a hanging cloth, furniture and plants:
 
 - On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
   with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
-- One map from three camera positions put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
+- One map from three scans, made from two camera places, put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
   0.1% beside it, as the webcam saw it. The corner of two walls and the ceiling closed in one point.
 - That first map also had false stems on bare wall, where a leaf had hidden the wall from every camera position. Since then a thing needs
-  proof (its shadow, or light that landed on it), and `merge` says what no camera saw. A phone photo showed that the false stems are
-  gone; the new map itself has not been on the wall yet.
+  proof (its shadow, or light that landed on it), and `merge` says what no camera saw. The new map has been on the wall: no false stems.
+- A webcam's picture creeps while it warms up, about 0.2 photo pixels a minute here. Scans follow that now. A camera that is knocked is still
+  noticed, and the scan is made again.
+- With only the plants lit and a dark margin round them, the wall beside them got about a tenth of the light that an earlier hand-made mask let through.
+- The Room look (lines, eyes, looks for leaves and objects) ran at 60 frames a second on that map. That was for short tests, not a show.
 - Plants moved by up to 10 projector pixels between scans an hour apart. Scan again shortly before a show.
 
-Not tried on a real wall: the coded pattern for phone photos (`pattern`, `photo`), and the changes since then to the check for movement and
-to its advice on aiming, which came from that session's photos.
+Not tried on a real wall: the coded pattern for phone photos (`pattern`, `photo`), and the changes since the first session to the check for
+movement and to its advice on aiming.
 
 The guided steps in the control panel have not yet been tried on a real projector.
 
@@ -33,7 +36,7 @@ trying many mappings unattended.
   where anyone who is sensitive to flashing light or to stripes can see it.
 - **Privacy.** The webcam photographs whatever is in front of it. The photos stay in a folder on your computer,
   `EntheoLoom_rig` in your user folder. No sound is recorded.
-- It needs `opencv-python` (`pip install opencv-python`) and ffmpeg, which EntheoLoom uses anyway.
+- It needs `opencv-python` (`pip install opencv-python`; the Windows setup file brings it) and ffmpeg, which EntheoLoom uses anyway.
 
 ## Set up
 
@@ -130,6 +133,41 @@ entheoloom rig show room.json                       # on the wall: colours, a gr
 what stands in front: leaves with their holes, stems, furniture. `room.png` beside the file shows the result. Name the **newest** scan
 first: things that moved since the older ones are put where it has them. What no camera could see is treated as wall, reported, and
 hatched in red in the picture; a scan from another side settles it.
+
+## The room in 3D
+
+```
+entheoloom rig room RUN1 RUN2 RUN3 --out myroom --export
+```
+
+From scans made at two or more webcam places, with the projector not moved in between, this measures the projector's and the webcam's lenses, where the
+webcam stood, and how far away every lit place is. Nothing about the lenses has to be known.
+
+![Two views of a room made of points: two walls and a ceiling, with an orange, a green and a pink box before them, and black where nothing was lit](img/room_model.jpg)
+
+*A **simulated** room, seen from two places where the projector never stood. Black is what the projector's light did not reach.*
+
+- **How far to trust it.** The answer says how large the usual miss is, between which values the lens may lie, and how far apart the webcam's places
+  were. Move the webcam a good step to the side between scans, at least a fifth of its distance to the wall; a third place helps.
+- **It refuses, with the reason,** when there is one scan only, when the scans were made from nearly the same place, or when everything seen is one flat
+  wall. Two scans from the same place agree with each other and still give a wrong lens.
+- **Square walls.** Three walls that measure within 5 degrees of right angles are drawn at right angles, and the answer says ASSUMED SQUARE. The points stay
+  as measured. `--not-square` switches this off.
+- **Metres.** Without help the model has no unit. `--tape 400,300,1500,320,1.85` says that the places lit by those two projector pixels are 1.85 m
+  apart. A second `--tape` is only compared, and is the one check that does not come from the scans themselves.
+
+**For films made in Blender.** `--export` also writes `room.glb` (walls, a front-side skin of the things, and the projector) and `room_blender.py`. Open the
+script in Blender's Scripting tab and run it: its camera then sees exactly what the projector lights, lens shift included. Render at the projector's
+resolution, import the film, start Stage with `--program-size` of the same size, and set the surfaces' **Picture** to **From the projector**. Blender is a
+separate program; nothing else here needs it.
+
+**What has been tried.** On three scans of one real room (made from two places) the walls and the ceiling came out at 87 to 88 degrees to each other with nothing
+assumed. A grid drawn through that model on the real walls had even squares, and its corner lines lay in the room's corners. No tape was used, so the
+size of the errors in metres is not known. In a simulated room the lenses come out within 1%. The camera was compared with the measured projector in Blender 4.5
+(under 0.01 pixel). No finished film has been played this way yet.
+
+**Limits.** Things have a front only. A film fits as long as the projector and the things have not moved, and nothing warns you yet when they have. The files show
+your room: they stay in the folder you name, and are private like the scans.
 
 ## A phone photo from another place
 

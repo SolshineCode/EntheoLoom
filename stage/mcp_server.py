@@ -1536,7 +1536,8 @@ def make_hub(argv=None, environ=None):
         token = a.token or env.get(TOKEN_ENV, "")
         if not token:
             raise ValueError(f"--local needs the panel token: --token=TOKEN or the environment variable {TOKEN_ENV}")
-        state = a.state or str(Path(__file__).resolve().parents[1] / "stage_state")
+        from entheoloom import paths as _paths
+        state = a.state or str(_paths.state())
         s = discover_local(state, token)
         if s is None:
             raise SystemExit(f"--local: no running Stage found ({RUN_FILE} in {state}); start it with: entheoloom play")
