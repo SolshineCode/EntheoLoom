@@ -275,3 +275,17 @@ def test_leaving_the_page_locks_the_camera(tablet):
     button(page, "Done").tap()
     assert wait_for(lambda: not m.automap.permit.on) and not bad
     page.wait_for_selector("[data-ui='camera-notice']", state="detached")
+
+
+def test_one_tap_plays_a_show_and_a_scan_stops_it(tablet):
+    pytest.importorskip("cv2")
+    page, m, _, bad = tablet(path="x=1")
+    page.get_by_role("button", name="PLAY A SHOW").tap()
+    assert wait_for(lambda: m.showpilot.on)
+    page.get_by_role("button", name="STOP THE SHOW").wait_for()
+    shot(page, "first-page")
+    page.get_by_role("button", name="MAP THE WALL").tap()
+    page.locator("#tm-agree").check()
+    button(page, "Allow camera for mapping").tap()
+    button(page, "Scan the wall").tap()
+    assert wait_for(lambda: m.automap.working() or m.automap.phase == "review", 25) and not m.showpilot.on and not bad, bad

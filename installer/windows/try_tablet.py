@@ -86,7 +86,7 @@ def main():
     print((a.shots / "start.txt").read_text("utf-8", "replace")[-2500:])
     check("it starts", url)
     if url:
-        live = lambda: api(url, "/api/state")                    # noqa: E731
+        live = lambda: api(url, "/api/live")                    # noqa: E731
         s = wait(lambda: live() if live().get("lean", {}).get("active") else None, 60) or {}
         check("in Lean Mode for the tablet", s.get("lean", {}).get("preset") == "venue11", s.get("lean", {}).get("preset"))
         lib = api(url, "/api/library?limit=9")
@@ -152,6 +152,12 @@ def page(url, shots, live):
         pg.wait_for_timeout(2500)
         pg.screenshot(path=str(shots / "tablet-map.png"))
         check("a surface is made by touch", ok and not bad, bad)
+        pg.get_by_role("button", name="Done").tap()
+        pg.get_by_role("button", name="PLAY A SHOW").tap()
+        n = wait(lambda: sum(1 for v in (live()["transport"].get("playing") or {}).values() if v), 90)
+        pg.wait_for_timeout(3000)
+        pg.screenshot(path=str(shots / "tablet-show.png"))
+        check("one tap plays a show with the test loops", n, n)
         b.close()
 
 

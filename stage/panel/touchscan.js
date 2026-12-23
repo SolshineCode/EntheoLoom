@@ -93,7 +93,11 @@ function startCount() {
   A.count = LET_GO_S;
   timer = setInterval(() => {
     A.count -= 1;
-    if (A.count <= 0) { stopCount(); send('scan', Object.assign({ agree: true }, A.camera === '' ? {} : { camera: Number(A.camera) })); }
+    if (A.count <= 0) {
+      stopCount();
+      if (S.live && S.live.showpilot && S.live.showpilot.on) cmd({ cmd: 'showpilot', on: false });      // the show stops for the scan, as the page says
+      send('scan', Object.assign({ agree: true }, A.camera === '' ? {} : { camera: Number(A.camera) }));
+    }
     paintScan();
   }, 1000);
   paintScan();

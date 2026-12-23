@@ -548,12 +548,18 @@ function buildPhoneUi(root) {
   on('starter', (s) => {
     if (!s || loopsCard.hidden) return;
     if (s.state === 'running') loopsWords.textContent = 'Getting the loops: ' + sizeText(s.got_mb || 0) + (s.mb ? ' of ' + sizeText(s.mb) : '');
-    else if (s.state === 'done') loopsWords.textContent = 'The loops are here. "Start Full Show" under Theme & Show plays them.';
+    else if (s.state === 'done') loopsWords.textContent = 'The loops are here. Press PLAY A SHOW.';
     else if (s.state === 'failed') { loopsWords.textContent = 'The download stopped. What has arrived is kept; try again.'; loopsBtn.disabled = false; }
   });
 
   const mapBtn = btn('MAP THE WALL', openTouchMap, 'phone-btn phone-map', { 'data-ui': 'phone.map', title: 'Fit the picture onto walls, doors and boxes by touch.' });
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, loopsCard, mapBtn, flyAcc, themeAcc, tempoAcc, sysAcc);
+  // The two things a new tablet is for, before the grid of clips (which starts empty).
+  const playBtn = btn('PLAY A SHOW', () => cmd({ cmd: 'showpilot', on: !(S.live && S.live.showpilot && S.live.showpilot.on) }), 'phone-btn phone-map', { 'data-ui': 'phone.play', 'aria-pressed': 'false', title: 'EntheoLoom chooses the loops and changes them with the music, until you stop it.' });
+  on('live', (l) => {
+    const playing = !!(l && l.showpilot && l.showpilot.on), t = playing ? 'STOP THE SHOW' : 'PLAY A SHOW';
+    if (playBtn.textContent !== t) { playBtn.textContent = t; playBtn.classList.toggle('on', playing); playBtn.setAttribute('aria-pressed', String(playing)); }
+  });
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, h('div', { class: 'phone-row phone-two' }, playBtn, mapBtn), loopsCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';
