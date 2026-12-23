@@ -34,6 +34,9 @@ KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than 
 # against each other, and a later object at a like distance does not see the difference); a lens from six points on
 # a face and one 0.1 off it (depth share 0.08) 4.3 to 5.4 px with a 90th percentile of 8 to 17; one 0.35 off it
 # (depth share 0.27) 2.6 px when the estimate below is under 0.15 and 6 to 12 px when it is over.
+# Measured again 2026-12-23, when the lens fit no longer got stuck on such points (250 tries, another second object): a lens
+# from 7 corners 3.7 px; from six points on a face and one 0.35 or 0.5 off it 6 to 7.5 px, whether the estimate is under 0.15
+# or over it. One point carries all the depth there and nothing checks it, so such a lens is never kept (`_checked`).
 LENS_DEPTH = 0.2            # the points' third singular value must be this share of the first...
 LENS_SIGMA = 0.15           # ...and the focal length's standard error under this share of it
 LENS_NOISE = 0.5            # ...with the crosshairs taken to be at least this many pixels off (a fit can be too good)
@@ -275,6 +278,15 @@ def refine_lens(p0, pts, px, size):
     return out
 
 
+def _checked(pts, px):
+    """False when all points but one share a face (ONE_WAY): that one point alone then makes the lens, right or wrong."""
+    try:
+        dlt(pts, px)
+    except (PoseError, np.linalg.LinAlgError):
+        return False
+    return True
+
+
 def _in_front(p, pts):
     return bool(np.isfinite(p).all() and (depths(p, pts) > 0).all())
 
@@ -386,9 +398,7 @@ def _pose_starts(k, pts, px):
             out.append((_rotation(m[:, :3]), m[:, 3] / sv.mean()))
         except (PoseError, np.linalg.LinAlgError):
             pass
-    if n >= 4 and s[2] < 0.2 * s[0]:
-        out.append(_plane_start(pts, xn))
-    if not out and n >= 5:
+    if not out and n >= 5 and not flat:
         for i in range(n):
             face = np.delete(pts, i, 0)
             sf, _ = _spread(face)
@@ -399,6 +409,8 @@ def _pose_starts(k, pts, px):
                 if other is not None:
                     out.append(other)
                 break
+    if n >= 4 and s[2] < 0.2 * s[0]:
+        out.append(_plane_start(pts, xn))
     if not out:
         c, uc = pts.mean(0), xn.mean(0)
         size_px = np.linalg.norm(xn - uc, axis=1).mean()
@@ -678,7 +690,7 @@ def solve(points, size, lens=None, mode="auto"):
         spread, _ = _spread(pts)
         sigma = lens_sigma(fit, pts, px)
         deep = bool(spread[2] >= LENS_DEPTH * spread[0])
-        sure = bool(deep and sigma <= LENS_SIGMA)
+        sure = bool(deep and sigma <= LENS_SIGMA and _checked(pts, px))
         if not deep:
             warnings.append("the points are nearly flat, so the lens found here is a guess: it is not kept for other "
                             "objects. Add points at other depths (another face) for a lens worth keeping")

@@ -55,6 +55,7 @@ jobs:
       - name: Run this part
         shell: pwsh
         run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force   # the desktop is 1024 x 768 at first, and no window is larger than it
           $files = .venv\Scripts\python -c "import pathlib; f = sorted(p.as_posix() for p in pathlib.Path('tests').rglob('test_*.py')); print('\n'.join(f[${{ matrix.part }}::12]))"
           .venv\Scripts\python -m pytest -q -rfs --durations=8 $files
 
@@ -93,12 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONPATH = "$PWD"
-          foreach ($p in '', 'no_filter_hacks', 'no_quad_lod', 'no_brilinear', 'no_rho_approx') {
-            $env:GALLIVM_PERF = $p
-            Write-Output "=== GALLIVM_PERF=$p"
-            .venv\Scripts\python -m pytest -q tests/stage/test_stage_text_gl.py tests/stage/test_stage_render.py -k "one_pixel_wide or do_not_alias" 2>&1 | Select-String '^FAILED|passed|failed'
-          }
-          $env:GALLIVM_PERF = ''
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
           .venv\Scripts\python .github/probe.py
-          .venv\Scripts\python -m pytest -q tests/stage/test_stage_isf_gl.py 2>&1 | Select-String '^FAILED|^E  |passed|failed'
           exit 0

@@ -442,6 +442,10 @@ def test_a_lens_from_nearly_flat_points_is_marked_unsure():
         assert out["lens_sure"] is False and any("flat" in w for w in out["warnings"]), off
     pts = near_flat(0.35)                            # deep enough by its spread, but one point carries all the depth
     out = P.solve(rows(pts, project(p, pts)), SIZE, mode="lens")
+    assert out["lens_sure"] is False and any("do not fix the lens" in w for w in out["warnings"])
+    far, _, _ = projector(dist=4.0 * DIST)           # from further away perspective says less: the estimate alone tells
+    pts = seen_corners()
+    out = P.solve(rows(pts, project(far, pts)), SIZE, mode="lens")
     assert out["lens_sure"] is False and out["lens_sigma"] > P.LENS_SIGMA
     assert any("do not fix the lens" in w for w in out["warnings"])
 
@@ -456,11 +460,20 @@ def test_the_lens_fit_does_not_hang_on_rounding():
     """Six points on a face and one off it leave the free fit two ways open, so its answer, a start of the lens fit, is a
     matter of rounding. The lens fit has to find the one true lens all the same."""
     p, _, _ = projector()
+    for off in (0.25, 0.35):
+        pts = near_flat(off)
+        for q in nudged(pts, project(p, pts), seeds=10):
+            out = P.solve(q, SIZE, mode="lens")
+            assert out["rms"] < 1.0e-3 and abs(out["lens"]["f"] - F) < 1.0, (off, out["rms"], out["lens"])
+            assert 0.0 < out["lens_sigma"] < 1.0
+
+
+def test_a_free_fit_the_points_leave_open_is_refused():
+    """It would fit the points exactly and be wrong everywhere else."""
+    p, _, _ = projector()
     pts = near_flat(0.35)
-    for q in nudged(pts, project(p, pts)):
-        out = P.solve(q, SIZE, mode="lens")
-        assert out["rms"] < 1.0e-3 and abs(out["lens"]["f"] - F) < 1.0, (out["rms"], out["lens"])
-        assert out["lens_sigma"] is not None and P.LENS_SIGMA < out["lens_sigma"] < 10.0
+    with pytest.raises(P.PoseError, match="other faces"):
+        P.solve(rows(pts, project(p, pts)), SIZE, mode="free")
 
 
 def test_a_lens_fit_never_ends_behind_the_projector_or_in_an_overflow():

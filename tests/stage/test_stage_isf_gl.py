@@ -260,6 +260,11 @@ def test_a_loop_without_an_end_ends(ctx, env):
     assert not got["heavy"]["ok"] and "too slow" in got["heavy"]["reason"] and "ms a frame at 1280x720" in got["heavy"]["reason"]
 
 
+def test_a_frame_never_takes_longer_than_the_clock_says():
+    assert isf_gl.frame_ms(0xFFFFFFFF, 20.9) == 20.9              # what Mesa's software OpenGL answers the first time
+    assert isf_gl.frame_ms(3_000_000, 5.0) == 3.0
+
+
 def test_the_check_process_answers(env):
     from stage.isf_check import Runner
     put(env, "ok", "void main() { gl_FragColor = vec4(isf_FragNormCoord, 0.0, 1.0); }")
