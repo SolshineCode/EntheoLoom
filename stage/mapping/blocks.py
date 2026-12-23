@@ -200,6 +200,12 @@ uniform vec4 lens;             // focal, centre, 1 / width of the projector's pi
 uniform float tall;            // height / width of it
 uniform float seam;            // near another wall blocks stay flat, so that they do not run into it
 
+float detail(vec2 uv){                                                       // shallow relief must still read as a face: what differs from its surroundings counts more
+  float h = textureLod(model, uv, 0.6).r;
+  if (h <= 0.0) return 0.0;
+  float a = textureLod(model, uv, 3.0).r, b = textureLod(model, uv, 4.6).r;
+  return clamp(0.12 + 0.62 * h + 1.5 * (h - a) + 0.9 * (a - b), 0.03, 1.3);
+}
 float iris(vec2 q){
   if (abs(q.x) > 1.05 || abs(q.y) > 1.0) return 0.0;
   float bend = max(1.0 - q.x * q.x / 0.92, 0.0), lid = 0.62 * look.z * pow(bend, 0.8);
@@ -221,7 +227,7 @@ void main(){
   vec2 s = vec2(9.0);
   if (z > 0.05) s = (vec2(dot(q, right), dot(q, up)) / z - place.xy) / place.z;
   if (shape == 1) lift = iris(s);
-  else if (shape == 2) lift = max(abs(s.x), abs(s.y)) < 1.0 ? textureLod(model, s * 0.5 + 0.5, 1.0).r : 0.0;
+  else if (shape == 2) lift = max(abs(s.x), abs(s.y)) < 1.0 ? detail(s * 0.5 + 0.5) : 0.0;
   else if (shape == 3 && c.z > 0.02) {
     vec2 uv = (c.xy / c.z * lens.x + lens.yz) * lens.w; uv.y = 1.0 - uv.y / tall;
     if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
@@ -251,13 +257,14 @@ uniform vec4 lens;             // focal, centre, projector px per pixel of this 
 uniform float rows;            // of this picture
 uniform vec3 eye_;
 uniform float depth, gap, metal, amb;
-uniform vec3 lamp[2], light[2]; uniform vec3 tone;
+uniform vec3 lamp[2], light[2]; uniform vec3 tone; uniform vec4 aim;      // the middle of the light and how far it reaches
 uniform int rays;              // samples a pixel
 const float NONE = -1.0;
+float deep;                    // how far the blocks of this wall push: never near the viewer, or a wall seen from close by would hide itself
 
 float top(int w, ivec2 c){
   if (abs(c.x) >= %(H)d || abs(c.y) >= %(H)d) return 0.0;
-  return texelFetch(heights, ivec2(c.x + %(H)d + w * %(G)d, c.y + %(H)d), 0).r * depth;
+  return texelFetch(heights, ivec2(c.x + %(H)d + w * %(G)d, c.y + %(H)d), 0).r * deep;
 }
 // Follows p + d t through the blocks of one wall. p, d: (along, up, out) in blocks, heights too. Gives t, and which side was hit: 0 the top, 1 along, 2 up; 3 the ground
 // between them; -1 out of reach.
@@ -290,12 +297,13 @@ vec3 shade(vec2 px){
   if (w < 0) return vec3(0.0);
   vec3 spot = d * best, r = normalize(spot - eye_);
   vec3 v = vec3(dot(r, wu[w]), dot(r, wv[w]), dot(r, wn[w]));
-  if (v.z > -0.03) return vec3(0.0);
+  if (v.z > -0.004) return vec3(0.0);
+  deep = min(depth, 0.22 * max(dot(eye_ - wa[w], wn[w]), 0.0));
   vec3 q = spot - wa[w], p = vec3(dot(q, wu[w]), dot(q, wv[w]), 0.0) / cell;
-  float high = 1.4 * depth / cell + 0.01;
+  float high = 1.4 * deep / cell + 0.01;
   p += v * (high / v.z);                                                       // back along the ray, to where the highest block could begin
-  ivec2 c; int side; float t = walk(w, p, v, high, 26, c, side);
-  if (t < 0.0) return vec3(0.0);
+  ivec2 c; int side; float t = walk(w, p, v, high, 40, c, side);
+  if (t < 0.0) { t = high / -v.z; c = ivec2(floor((p + v * t).xy)); side = 0; }     // never a hole
   vec3 h = p + v * t;
   vec2 in_ = h.xy - vec2(c), away = min(in_ - gap, 1.0 - gap - in_);              // where on the block, and how far from its edges
   float own = hash(vec2(c) + float(w) * 17.0), tall_ = top(w, c) / cell;
@@ -315,7 +323,8 @@ vec3 shade(vec2 px){
   vec2 bump = vec2(noise(f * 23.0 + vec2(0.08, 0)) - noise(f * 23.0 - vec2(0.08, 0)), noise(f * 23.0 + vec2(0, 0.08)) - noise(f * 23.0 - vec2(0, 0.08)));
   n = normalize(n + (side == 0 ? vec3(bump, 0) : side == 1 ? vec3(0, bump) : vec3(bump.x, 0, bump.y)) * 0.55 * (1.0 - 0.7 * metal));
   vec3 paint = tone * (0.62 + 0.38 * own) * mix(0.60 + 0.62 * grain, 0.88 + 0.16 * noise(f * vec2(2.0, 90.0)), metal);
-  vec3 sum = paint * amb * dark;
+  float pool = exp(-pow(length(spot - aim.xyz) / aim.w, 2.0));                  // what matters stands in the light, the rest of the room stays dark
+  vec3 sum = paint * amb * dark * (0.35 + 0.65 * pool);
   for (int i = 0; i < 2; i++) {
     if (dot(light[i], light[i]) < 1e-8) continue;
     vec3 lq = lamp[i] - wa[w], lp = vec3(dot(lq, wu[w]), dot(lq, wv[w]), dot(lq, wn[w])) / cell, to = lp - h; float far = length(to); to /= far;
@@ -323,9 +332,9 @@ vec3 shade(vec2 px){
     ivec2 c2; int s2; vec3 from = h + (side == 0 ? vec3(0, 0, 0.004) : side == 1 ? vec3(-sign(v.x), 0, 0) * 0.004 : side == 2 ? vec3(0, -sign(v.y), 0) * 0.004 : vec3(0, 0, 0.004));
     float blocked = walk(w, from, to, high, 30, c2, s2);
     if (blocked >= 0.0 && blocked < far) continue;
-    vec3 half_ = normalize(to - v); float fall = 1.0 / (0.25 + 2.6 * pow(far * cell, 2.0));
+    vec3 half_ = normalize(to - v); float fall = 1.0 / (0.22 + 3.2 * pow(far * cell, 2.0));
     float shine = pow(max(dot(n, half_), 0.0), mix(18.0, 60.0, metal)) * mix(0.10, 2.4, metal);
-    sum += light[i] * fall * (paint * face * mix(1.0, 0.28, metal) + mix(vec3(1.0), paint * 1.5, metal) * shine) * mix(dark, 1.0, 0.35);
+    sum += light[i] * fall * pool * (paint * face * mix(1.0, 0.28, metal) + mix(vec3(1.0), paint * 1.5, metal) * shine) * mix(dark, 1.0, 0.35);
   }
   return sum;
 }
@@ -336,8 +345,9 @@ void main(){
   else for (int i = 0; i < rays; i++) { vec2 j = rays == 2 ? (i == 0 ? vec2(0.25, -0.25) : vec2(-0.25, 0.25)) : vec2(i == 0 ? -0.125 : i == 1 ? 0.375 : i == 2 ? 0.125 : -0.375, i == 0 ? -0.375 : i == 1 ? -0.125 : i == 2 ? 0.375 : 0.125);
     vec3 s = shade(px + j); c += s / (1.0 + max(s.r, max(s.g, s.b))); }        // each sample tamed first, or bright edges would still be jagged
   if (rays > 1) { c /= float(rays); c = c / max(1.0 - max(c.r, max(c.g, c.b)), 0.02); }
-  c = 1.0 - exp(-c * 1.6);
-  o = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+  c = 1.0 - exp(-c * 1.9);
+  c = pow(c, vec3(1.0 / 2.2));
+  o = vec4(mix(c, c * c * (3.0 - 2.0 * c), 0.75), 1.0);                         // hard contrast: a projector cannot make black, so the dark must be dark
 }
 """ % dict(H=GRID // 2, G=GRID)
 
@@ -372,12 +382,19 @@ class ModelStore:
             return g
 
 
+def _bound(ctx):
+    """The frame that is being drawn; None when there is none, or when it was released while it was bound."""
+    f = ctx.fbo
+    return f if f is not None and hasattr(f.mglo, "use") else ctx.screen
+
+
 class Blocks:
     """The drawing part, one for a window's context. `draw` gives the texture with the blocks as light."""
 
     def __init__(self, ctx, models_dir=None):
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
+        back = _bound(ctx)
         self.high = ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS)
         self.show = ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS)
         self.solid = ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS)
@@ -395,6 +412,8 @@ class Blocks:
         self.relief_fbo.clear()
         self.models = ModelStore(models_dir) if models_dir else None
         self.mesh, self.now, self.target = None, 0, None
+        if back is not None:                                          # clearing binds: leave the frame that is being drawn as it was
+            back.use()
 
     def release(self):
         for o in (self.high_vao, self.show_vao, self.high, self.show, self.solid, *self.field_fbos, *self.fields, self.relief_fbo, self.relief, *(self.mesh or ()), *(self.target or ())[1:]):
@@ -438,7 +457,7 @@ class Blocks:
     def draw(self, g, size, s, picture=None):
         """g: Geometry. size: of the window. s: dict of what `settings` gives. picture: the show's texture, for the shape `picture`."""
         ctx = self.ctx
-        back = ctx.fbo
+        back = _bound(ctx)
         ctx.disable(self.mgl.BLEND)
         W = lambda k: np.concatenate([np.stack([w[k] for w in g.walls]), np.zeros((WALLS - len(g.walls), 3))])
         walls = dict(wn=W(0), wa=W(1), wu=W(2), wv=W(3), walls=len(g.walls), cell=s["cell"])
@@ -470,7 +489,7 @@ class Blocks:
             self.target = (size, ctx.framebuffer([t]), t)
         self.fields[b].use(0)
         self._set(self.show, heights=0, lens=(g.focal, *g.centre, g.size[0] / size[0]), rows=float(size[1]), eye_=tuple(eye), depth=s["depth"], gap=s["gap"], metal=s["metal"], amb=s["amb"],
-                  lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], rays=s["rays"], **walls)
+                  lamp=np.array(s["lamps"]), light=np.array(s["lights"]), tone=s["tone"], aim=s["aim"], rays=s["rays"], **walls)
         self.target[1].use()
         ctx.viewport = (0, 0, *size)
         self.show_vao.render(self.mgl.TRIANGLES, vertices=3)
@@ -483,27 +502,42 @@ def _colour(h):
     return np.array([0.5 + 0.5 * math.cos(6.28318531 * (h + k)) for k in (0.0, 0.33, 0.67)])
 
 
+def _aimed(g, eye, x, y):
+    """The spot of the walls where the shape is, as the viewer sees it: the lamps look there."""
+    ahead = g.middle - eye
+    ahead = ahead / np.linalg.norm(ahead)
+    right = np.cross(ahead, g.axes[1])
+    right /= np.linalg.norm(right)
+    d = ahead + x * right + y * np.cross(right, ahead)
+    best = np.inf
+    for n, p, _, _ in g.walls:
+        if d @ n < -1e-6:
+            t = ((p - eye) @ n) / (d @ n)
+            best = t if 0 < t < best else best
+    return eye + d * best if np.isfinite(best) else g.middle
+
+
 def settings(v, g, t, dt, beat, calm=False, model="", rays=2):
     """The numbers of one frame from the controls (`room.State.values`, by name), the clock and what the music does."""
     eye = viewer(g, v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"])
     depth = v["room_depth"] * (1.0 + 0.55 * beat["bass"] + 0.25 * beat["level"])
     A = g.axes
-    m = g.middle
+    m = _aimed(g, eye, v["room_px"], v["room_py"])
     side, high = v["room_light_x"], v["room_light_y"]
     sway = 0.10 * math.sin(t * 0.37)
-    lamps = [m + A[0] * (0.75 * side + sway) + A[1] * (0.60 * high) + A[2] * 0.42, m - A[0] * (0.80 * side + 0.7 * sway) - A[1] * (0.35 * high) + A[2] * 0.36]
+    lamps = [m + A[0] * (0.75 * side + sway) + A[1] * (0.60 * high) + A[2] * 0.26, m - A[0] * (0.80 * side + 0.7 * sway) - A[1] * (0.35 * high) + A[2] * 0.22]
     h = v["room_hue"]
     warm, cold = np.array([1.0, 0.62, 0.32]), np.array([0.22, 0.46, 1.0])
     if h > 0.004:
         warm, cold = 0.25 + 0.75 * _colour(h), 0.15 + 0.85 * _colour(h + 0.5 * v["room_range"])
-    power = 1.15 * v["room_strength"] * (0.80 + 0.55 * beat["level"] + 0.15 * beat["bass"])
+    power = 2.3 * v["room_strength"] * (0.80 + 0.55 * beat["level"] + 0.15 * beat["bass"])
     blink = math.exp(-((((t * 0.11) % 1.0) - 0.5) / 0.016) ** 2) if v["room_blink"] > 0.02 else 0.0
     open_ = max(0.03, 1.0 - 0.97 * blink)
     look = (0.30 * math.sin(t * 0.61) * math.cos(t * 0.13), 0.11 * math.sin(t * 0.83 + 1.0), open_, 0.17 - 0.05 * beat["bass"])
     if v["room_watch"] > 0.75:
         look = (0.36 * (2 * v["room_x"] - 1), 0.16 * (2 * v["room_y"] - 1), *look[2:])
     up, down = (CALM_S, CALM_S) if calm else (RISE_S, FALL_S)
-    return dict(eye=eye, cell=v["room_block"], depth=depth, gap=0.5 * v["room_gap"], metal=v["room_metal"], amb=0.05 + 0.03 * beat["level"], shape=int(round(v["room_shape"])), model=model,
+    return dict(eye=eye, cell=v["room_block"], depth=depth, gap=0.5 * v["room_gap"], metal=v["room_metal"], amb=0.035 + 0.02 * beat["level"], shape=int(round(v["room_shape"])), model=model,
                 turn=0.75 * math.sin(t * v["room_turn"] * 0.9) if abs(v["room_turn"]) <= 0.5 else t * v["room_turn"], tip=0.06, place=(v["room_px"], v["room_py"], v["room_big"], 1.0),
                 look=look, wave=(0.34 * v["room_ripple"], 26.0, t * 2.2, beat["bass"]), rings=beat["rings"], ease=(1 - math.exp(-dt / up), 1 - math.exp(-dt / down)),
-                lamps=lamps, lights=[warm * power, cold * power * v["room_light2"]], tone=tuple(np.array([0.80, 0.74, 0.66]) * (1 - v["room_metal"]) + np.array([0.95, 0.72, 0.38]) * v["room_metal"]), rays=rays)
+                aim=(*m, 0.62 + 0.9 * v["room_big"] * (1 if v["room_shape"] >= 0.5 else 2)), lamps=lamps, lights=[warm * power, cold * power * v["room_light2"]], tone=tuple(np.array([0.80, 0.74, 0.66]) * (1 - v["room_metal"]) + np.array([0.95, 0.72, 0.38]) * v["room_metal"]), rays=rays)

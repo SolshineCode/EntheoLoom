@@ -110,6 +110,13 @@ def test_relief_is_drawn_for_the_viewers_place(blocks, tmp_path):
         assert np.abs(flat[0] - flat[1]).mean() < 6
 
 
+def test_a_wall_seen_from_close_by_has_no_holes(blocks, tmp_path):
+    g = B.load(room_file(tmp_path))                                   # a viewer whose eye is just under the ceiling, deep blocks
+    a = picture(blocks, g, room_seen=1.0, room_vy=0.5, room_depth=0.25, room_shape=1.0, room_blink=0.0, room_light2=2.0)
+    ceiling = B.on_walls(g, [[2 * x + 1, 2 * y + 1] for y in range(180) for x in range(320)])[1].reshape(180, 320) == 2
+    assert ceiling.sum() > 300 and (a.max(-1)[ceiling] == 0).mean() < 0.02
+
+
 def test_blocks_rise_and_sink_over_time(blocks, tmp_path):
     g = B.load(room_file(tmp_path))
     x, beat, most = dict(R.DEFAULTS, room_shape=1.0, room_ripple=0.0, room_blink=0.0), B.Beat().step({}, 0.03, 1.0), []
@@ -132,7 +139,8 @@ def test_on_the_walls_only_with_a_margin_and_dark_in_a_blackout(ctx):  # noqa: F
     for _ in range(10):
         a = show.frame(values=dict(ON, room_kind=2.0, room_strength=2.0), dt=0.05)
     assert show.out.gate.error == "" and (a[70:130, 130:190] == 90).all(), "the thing keeps the film"
-    assert a[58:60, 125:195].max() < 25 and a[20:50, 20:100].std() > 3
+    assert a[59, 125:195].max() < 25 and a[58, 125:195].max() < 45, "dark next to the thing, with a soft edge"
+    assert a[50:56, 125:195].mean() > 90 and a[20:50, 20:100].std() > 3
     show.st.dark = True
     assert show.frame(dark=True).max() == 0
     show.st.dark = False
