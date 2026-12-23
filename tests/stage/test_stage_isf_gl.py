@@ -267,7 +267,7 @@ def test_the_check_process_answers(env):
     r = Runner(env["dir"])
     try:
         v = r.check("ok.fs")
-        assert v["ok"] and v["ms"] >= 0
+        assert v["ok"] and v["ms"] >= 0, v
         assert "compile" in r.check("bad.fs")["reason"] and not r.check("../x.fs")["ok"]
     finally:
         r.close()

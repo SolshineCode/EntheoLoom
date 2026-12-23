@@ -37,6 +37,9 @@ KEYSTONE_FLOOR = 1.0        # ...and only when the lens fit is off by more than 
 LENS_DEPTH = 0.2            # the points' third singular value must be this share of the first...
 LENS_SIGMA = 0.15           # ...and the focal length's standard error under this share of it
 LENS_NOISE = 0.5            # ...with the crosshairs taken to be at least this many pixels off (a fit can be too good)
+# The free fit has one answer only when the 11th singular value of its equations is not near nothing. With all points but
+# one on a face it is: 0 without noise, under 0.003 of the first with 1 px of it, against 0.09 to 0.24 for the corners of a box.
+ONE_WAY = 0.02
 MODES = ("auto", "free", "lens", "pose")
 
 
@@ -116,8 +119,10 @@ def dlt(pts, px):
     a[0::2, 8:12] = -un[:, 0:1] * xh
     a[1::2, 4:8] = xh
     a[1::2, 8:12] = -un[:, 1:2] * xh
-    p = np.linalg.svd(a)[2][-1].reshape(3, 4)
-    p = np.linalg.inv(tu) @ p @ tx
+    _, s, vt = np.linalg.svd(a)
+    if s[10] < ONE_WAY * s[0]:                 # a whole family of matrices fits: which one comes out is rounding or noise
+        raise PoseError("the points do not fix where the projector is: add points on other faces")
+    p = np.linalg.inv(tu) @ vt[-1].reshape(3, 4) @ tx
     n = np.linalg.norm(p[2, :3])
     if not np.isfinite(p).all() or n <= 0:
         raise PoseError("the points do not fix where the projector is: add points on other faces")
@@ -151,7 +156,7 @@ def _exp(w):
     k = np.array([[0.0, -w[2], w[1]], [w[2], 0.0, -w[0]], [-w[1], w[0], 0.0]])
     if a < 1.0e-9:
         return np.eye(3) + k
-    return np.eye(3) + math.sin(a) / a * k + (1.0 - math.cos(a)) / (a * a) * k @ k
+    return np.eye(3) + np.sin(a) / a * k + (1.0 - np.cos(a)) / (a * a) * k @ k      # np, not math: not finite, no exception
 
 
 def _lm(fun, x0, iters=60):
@@ -202,7 +207,7 @@ def _cost(matrix, pts, px):
 
 
 def _lens_p(x, r0):
-    f = math.exp(x[0])
+    f = np.exp(x[0])                         # np, not math: a wild trial step gives inf and is refused, not an OverflowError
     k = np.array([[f, 0.0, x[1]], [0.0, f, x[2]], [0.0, 0.0, 1.0]])
     return compose(k, _exp(x[3:6]) @ r0, x[6:9])
 
@@ -270,9 +275,14 @@ def refine_lens(p0, pts, px, size):
     return out
 
 
+def _in_front(p, pts):
+    return bool(np.isfinite(p).all() and (depths(p, pts) > 0).all())
+
+
 def fit_lens(pts, px, size):
     """The lens fit from 5 or more points not on one plane: dict as `refine_lens`. Two starts, the better end wins:
-    the free fit read as a lens (6 or more points), and a plain lens in the middle of the picture with its own pose."""
+    the free fit read as a lens (6 or more points), and a plain lens in the middle of the picture with its own pose. An end
+    that puts a point behind the lens is no answer, however well it fits."""
     pts, px = np.asarray(pts, np.float64), np.asarray(px, np.float64)
     if len(pts) < 5:
         raise PoseError(f"add {5 - len(pts)} more point{'s' if 5 - len(pts) != 1 else ''}")
@@ -280,6 +290,8 @@ def fit_lens(pts, px, size):
     if len(pts) >= 6:
         try:
             best = refine_lens(dlt(pts, px), pts, px, size)
+            if not _in_front(best["p"], pts):
+                best = None
         except (PoseError, np.linalg.LinAlgError):
             best = None
     if best is None or best["rms"] > 1.0e-6:
@@ -288,7 +300,7 @@ def fit_lens(pts, px, size):
             r, t = solve_pose(np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]]), pts, px)
             other = _refine9(f, cx, cy, r, t, pts, px)
             other["rms_start"] = other["rms"]
-            if best is None or other["rms"] < best["rms"]:
+            if _in_front(other["p"], pts) and (best is None or other["rms"] < best["rms"]):
                 best = other
         except (PoseError, np.linalg.LinAlgError):
             pass
@@ -332,14 +344,39 @@ def _start_rotations():
     return _STARTS
 
 
+def _plane_start(pts, xn):
+    """(R, t) from the homography of 4 or more points on or near one plane; `xn`: their pixels behind the lens."""
+    n = len(pts)
+    axes = _spread(pts)[1]
+    c = pts.mean(0)
+    e1, e2 = axes[0], axes[1]
+    ab = (pts - c) @ np.array([e1, e2]).T
+    an, ta = _normalise(ab)
+    un, tu = _normalise(xn)
+    a = np.zeros((2 * n, 9))
+    ah = np.hstack([an, np.ones((n, 1))])
+    a[0::2, 0:3] = ah
+    a[0::2, 6:9] = -un[:, 0:1] * ah
+    a[1::2, 3:6] = ah
+    a[1::2, 6:9] = -un[:, 1:2] * ah
+    hm = np.linalg.inv(tu) @ np.linalg.svd(a)[2][-1].reshape(3, 3) @ ta
+    lam = 2.0 / (np.linalg.norm(hm[:, 0]) + np.linalg.norm(hm[:, 1]))
+    if hm[2, 2] < 0:
+        lam = -lam
+    q1, q2, h3 = hm[:, 0] * lam, hm[:, 1] * lam, hm[:, 2] * lam
+    e = np.array([e1, e2, np.cross(e1, e2)]).T
+    r = _rotation(np.array([q1, q2, np.cross(q1, q2)]).T @ e.T)
+    return r, h3 - r @ c
+
+
 def _pose_starts(k, pts, px):
-    """Rotations and translations worth refining from: the free fit behind the known lens (6 or more points off one
-    plane), the plane's homography (points on or near one face), else a spread of rotations with the object put at
-    the distance its size in the picture asks for."""
+    """Rotations and translations worth refining from: the free fit behind the known lens (6 or more points that fix it),
+    the plane's homography (points on or near one face), the face that all points but one lie on, read both ways, else a
+    spread of rotations with the object put at the distance its size in the picture asks for."""
     n = len(pts)
     rays = np.linalg.solve(k, _h(px).T).T
     xn = rays[:, :2] / rays[:, 2:3]
-    s, axes = _spread(pts)
+    s, _ = _spread(pts)
     flat = s[2] < FLAT * s[0]
     out = []
     if n >= 6 and not flat:
@@ -350,25 +387,18 @@ def _pose_starts(k, pts, px):
         except (PoseError, np.linalg.LinAlgError):
             pass
     if n >= 4 and s[2] < 0.2 * s[0]:
-        c = pts.mean(0)
-        e1, e2 = axes[0], axes[1]
-        ab = (pts - c) @ np.array([e1, e2]).T
-        an, ta = _normalise(ab)
-        un, tu = _normalise(xn)
-        a = np.zeros((2 * n, 9))
-        ah = np.hstack([an, np.ones((n, 1))])
-        a[0::2, 0:3] = ah
-        a[0::2, 6:9] = -un[:, 0:1] * ah
-        a[1::2, 3:6] = ah
-        a[1::2, 6:9] = -un[:, 1:2] * ah
-        hm = np.linalg.inv(tu) @ np.linalg.svd(a)[2][-1].reshape(3, 3) @ ta
-        lam = 2.0 / (np.linalg.norm(hm[:, 0]) + np.linalg.norm(hm[:, 1]))
-        if hm[2, 2] < 0:
-            lam = -lam
-        q1, q2, h3 = hm[:, 0] * lam, hm[:, 1] * lam, hm[:, 2] * lam
-        e = np.array([e1, e2, np.cross(e1, e2)]).T
-        r = _rotation(np.array([q1, q2, np.cross(q1, q2)]).T @ e.T)
-        out.append((r, h3 - r @ c))
+        out.append(_plane_start(pts, xn))
+    if not out and n >= 5:
+        for i in range(n):
+            face = np.delete(pts, i, 0)
+            sf, _ = _spread(face)
+            if sf[2] < FLAT * sf[0] and sf[1] >= FLAT * sf[0]:
+                r, t = _plane_start(face, np.delete(xn, i, 0))
+                out.append((r, t))
+                other = _mirrored(r, t, face)
+                if other is not None:
+                    out.append(other)
+                break
     if not out:
         c, uc = pts.mean(0), xn.mean(0)
         size_px = np.linalg.norm(xn - uc, axis=1).mean()

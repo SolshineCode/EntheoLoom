@@ -446,6 +446,43 @@ def test_a_lens_from_nearly_flat_points_is_marked_unsure():
     assert any("do not fix the lens" in w for w in out["warnings"])
 
 
+def nudged(pts, xy, seeds=20, by=1.0e-10):
+    """The same crosshairs moved by less than any screen shows: what another numpy, or another processor, does to a sum."""
+    for s in range(seeds):
+        yield rows(pts, xy + np.random.default_rng(s).normal(0, by, xy.shape))
+
+
+def test_the_lens_fit_does_not_hang_on_rounding():
+    """Six points on a face and one off it leave the free fit two ways open, so its answer, a start of the lens fit, is a
+    matter of rounding. The lens fit has to find the one true lens all the same."""
+    p, _, _ = projector()
+    pts = near_flat(0.35)
+    for q in nudged(pts, project(p, pts)):
+        out = P.solve(q, SIZE, mode="lens")
+        assert out["rms"] < 1.0e-3 and abs(out["lens"]["f"] - F) < 1.0, (out["rms"], out["lens"])
+        assert out["lens_sigma"] is not None and P.LENS_SIGMA < out["lens_sigma"] < 10.0
+
+
+def test_a_lens_fit_never_ends_behind_the_projector_or_in_an_overflow():
+    p, _, _ = projector()
+    rng = np.random.default_rng(14)
+    for _ in range(12):
+        pts = seen_corners()
+        keep = np.arange(7) != rng.integers(7)                    # six points: what leave-one-out fits
+        xy = project(p, pts) + rng.normal(0, 2.0, (7, 2))
+        for q in nudged(pts[keep], xy[keep], seeds=3):
+            a = np.array(q)
+            try:
+                got = P.fit_lens(a[:, :3], a[:, 3:], SIZE)
+            except P.PoseError:
+                continue                                          # said, not a crash
+            assert np.isfinite(got["p"]).all() and P.depths(got["p"], a[:, :3]).min() > 0
+    x = np.array([800.0, 640.0, 400.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0])   # a trial step's log of a focal length
+    with np.errstate(all="ignore"):
+        assert not np.isfinite(P._lens_p(x, np.eye(3))).all()
+        assert not np.isfinite(P._exp(np.full(3, 1.0e200))).all()
+
+
 def test_a_lens_from_a_box_is_sure():
     p, _, _ = projector()
     rng = np.random.default_rng(12)

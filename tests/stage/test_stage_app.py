@@ -101,7 +101,8 @@ def _make_hap_library(root):
 
 def test_the_whole_program_plays_two_clips_hidden_through_the_http_api(tmp_path):
     """Starts the real program hidden against a small library built here, fills two slots through the HTTP API,
-    cues and goes, and checks the live packet, the monitor picture and the output for warnings. Ends it with
+    cues and goes (--lean off: on software graphics Lean Mode would switch the monitor, the recorder and Spout off),
+    and checks the live packet, the monitor picture and the output for warnings. Ends it with
     Ctrl+Break and checks it leaves promptly and cleanly."""
     pytest.importorskip("glfw")
     pytest.importorskip("stage.render")
@@ -116,7 +117,7 @@ def test_the_whole_program_plays_two_clips_hidden_through_the_http_api(tmp_path)
     lib = tmp_path / "library"
     ids = _make_hap_library(lib)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "2400", "--no-audio", "--no-browser",
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "2400", "--no-audio", "--no-browser",
                              "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")],
                             cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
     lines = []
@@ -831,7 +832,7 @@ def _record_through_the_program(tmp_path, audio_args, settings, seconds=3.0):
     lib = tmp_path / "library"
     ids = _make_hap_library(lib)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "6000", "--no-browser",
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "6000", "--no-browser",
                              "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")] + audio_args,
                             cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
     lines = []
@@ -1640,7 +1641,7 @@ def test_a_spout_sender_made_in_this_process_shows_on_the_programs_output_throug
         lib = tmp_path / "library"
         (lib / "clips").mkdir(parents=True)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-        proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--frames", "6000", "--no-audio", "--no-browser",
+        proc = subprocess.Popen([sys.executable, "-u", "-m", "stage", "--hidden", "--lean", "off", "--frames", "6000", "--no-audio", "--no-browser",
                                  "--no-midi", "--port", "0", "--library", str(lib), "--state", str(tmp_path / "state")],
                                 cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
         lines = []
