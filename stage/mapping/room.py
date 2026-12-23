@@ -140,6 +140,7 @@ class State:
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
         from .things import Finder
         self.things = Finder()                                        # the real things: `things.want(sset)` gives the newest, or None (stage.mapping.things)
+        self.scenes = []                                              # [(stage.play.draw.Show, how much)]: figures that play with the room, set by the engine each frame
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property

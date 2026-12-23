@@ -1,0 +1,173 @@
+"""Figures in Stage: the cell, NEXT, the way to the wall, who may do what (stage/play/desk.py, the engine's side). No graphics."""
+import copy
+import json
+import time
+
+import pytest
+
+pytest.importorskip("cv2")
+from stage import model as md
+from stage.play import scene as Sc, testroom
+
+PEEK = dict(name="One", figures=[dict(kind="wisp")], rules=[dict(when=dict(on="bars", every=1), act="peek", to=dict(kind="leaf"), beats=3)])
+
+
+@pytest.fixture()
+def eng(tmp_path):
+    from stage.clock import Clock
+    from stage.engine import Engine
+    t = [100.0]
+    e = Engine(tmp_path / "lib", tmp_path / "state", clock=Clock(now=lambda: t[0]), now=lambda: t[0])
+
+    def go(*cmds, frames=3, source="panel"):
+        for c in cmds:
+            e.submit(c, source=source)
+        for _ in range(frames):
+            t[0] += 1 / 60
+            e.frame(1 / 60)
+        return e
+    e.go = go
+    yield e
+    e.close()
+
+
+def F(op, **k):
+    return dict(cmd="figures", op=op, **k)
+
+
+def errors(e):
+    return [x["error"] for x in e.live()["errors"]]
+
+
+def shown(e):
+    return [d["figures"] for l in e._plan["layers"] for d in l["draws"] if "figures" in d and l["opacity"] > 0]
+
+
+def wait(e, until, s=8):
+    end = time.time() + s
+    while not until() and time.time() < end:
+        time.sleep(0.02)
+        e.go()
+    assert until(), errors(e)
+
+
+def map_test_room(e):
+    e.go(dict(cmd="surf", op="replace", surfaces=testroom.surfaces()))
+
+
+def test_a_scene_is_saved_with_the_show_and_a_broken_one_is_dropped():
+    c = md.Composition.new(layers=1, columns=2)
+    assert c.apply(dict(cmd="figures_cell", deck=0, layer=0, column=1, scene=PEEK)) == (0, 0, 1)
+    raw = json.loads(json.dumps(c.to_json()))
+    s = md.Composition.from_json(raw).slot(0, 0, 1)
+    assert s.figures == Sc.clean(copy.deepcopy(PEEK)) and s.name == "One"
+    raw["decks"][0]["slots"]["0:1"]["figures"]["rules"] = 7
+    assert md.Composition.from_json(raw).slot(0, 0, 1).figures is None
+    del raw["decks"][0]["slots"]["0:1"]["figures"]
+    assert md.Composition.from_json(raw).slot(0, 0, 1).figures is None
+    assert c.undo() and c.slot(0, 0, 1) is None
+
+
+def test_from_the_tab_to_the_wall_and_changed_there(eng):
+    eng.go(F("set", scene=PEEK), F("wall", unit="now"))
+    assert errors(eng) == [] and eng.comp.layers[-1].name == "Figures" and eng.live()["figures"]["wall"]
+    wait(eng, lambda: shown(eng))
+    assert shown(eng)[0]["mapped"] is False and len(shown(eng)[0]["show"].figures) == 1      # nothing mapped: one plain wall, in the picture itself
+    new = copy.deepcopy(PEEK)
+    new["figures"][0]["hue"] = 0.8
+    eng.go(F("set", scene=new))
+    assert shown(eng)[0]["show"].figures[0].hue == 0.12                                      # the wall waits until it is told to
+    eng.go(F("wall"))
+    assert shown(eng)[0]["show"].figures[0].hue == 0.8 and sum(l.name == "Figures" for l in eng.comp.layers) == 1
+    eng.go(F("off"), frames=300)
+    assert errors(eng) == [] and shown(eng) == [] and not eng.live()["figures"]["wall"]
+
+
+def test_on_a_mapped_room_the_output_pass_gets_it(eng):
+    map_test_room(eng)
+    eng.go(F("set", scene=PEEK), F("wall", unit="now"))
+    wait(eng, lambda: eng.mapping.room.scenes)
+    show, much = eng.mapping.room.scenes[0]
+    assert much > 0.9 and {t.kind for t in show.things.items} >= {"leaf", "pot"}
+    wait(eng, lambda: any(m.how == "brush" for s, _ in eng.mapping.room.scenes for m in s.marks))
+    eng.go(dict(cmd="blackout", op="on"))
+    assert eng.mapping.dark is True
+
+
+def test_undo_redo_own_scenes_and_the_file(eng, tmp_path):
+    a = eng.figures.scene
+    eng.go(F("set", scene=PEEK, g="drag"), F("set", scene=dict(PEEK, name="Two"), g="drag"))
+    eng.go(F("undo"))
+    assert eng.figures.scene == a                                                              # one gesture, one step
+    eng.go(F("redo"), F("save", name="Mine"), F("new"), F("load", name="Mine"))
+    assert errors(eng) == [] and eng.figures.scene["name"] == "Mine"
+    eng.go(F("undo"), F("undo"))
+    f = tmp_path / "state" / "figures.json"
+    wait(eng, lambda: f.exists() and "Mine" in json.loads(f.read_text("utf-8"))["own"])
+    from stage.play.desk import Desk
+    again = Desk(eng, tmp_path / "state" / "figures.json")
+    assert "Mine" in again.own
+
+
+def test_next_and_go(eng):
+    eng.go(dict(cmd="slot_figures", deck=0, layer=0, column=0, scene=PEEK), dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"))
+    wait(eng, lambda: shown(eng))
+    eng.go(dict(cmd="slot_figures", deck=0, layer=0, column=0, scene=dict(PEEK, figures=[dict(kind="wisp", hue=0.6)]), adjust="next"))
+    assert errors(eng) == [] and shown(eng)[0]["show"].figures[0].hue == 0.12
+    ahead = [d for l in eng._plan["preview"] for d in l["draws"] if "figures" in d]
+    assert ahead and ahead[0]["figures"]["show"].figures[0].hue == 0.6
+    eng.go(dict(cmd="adjust_commit"))
+    assert shown(eng)[0]["show"].figures[0].hue == 0.6
+
+
+def test_a_cell_with_something_else_is_not_overwritten(eng):
+    eng.go(dict(cmd="slot_from_generator", deck=0, layer=0, column=0, generator="solid"), F("keep", deck=0, layer=0, column=0))
+    assert "choose an empty one" in errors(eng)[-1] and eng.comp.slot(0, 0, 0).clip_id == "gen:solid"
+    eng.go(F("keep", deck=0, layer=0, column=1), F("new"), F("open", deck=0, layer=0, column=1))
+    assert eng.figures.scene["name"] == eng.comp.slot(0, 0, 1).name
+
+
+@pytest.mark.parametrize("bad", [F("set"), F("set", scene=3), F("dance"), F("fire", rule="r99"), F("open", deck=0, layer=0, column=0), F("open"), F("keep"), F("load", name=[]), F("accept", n=4), F("key", key="x"),
+                                 F("_put"), dict(cmd="figures"), dict(cmd="slot_figures"), dict(cmd="slot_figures", deck=0, layer=0, column=0, scene=dict(figures=9))])
+def test_nonsense_is_refused_with_a_reason(eng, bad):
+    was = eng.figures.scene
+    eng.go(bad)
+    assert errors(eng) and eng.figures.scene is was
+
+
+def test_an_ai_suggests_and_the_person_decides(eng):
+    was = eng.figures.scene
+    eng.go(F("set", scene=PEEK, why="the leaves are free"), source="mcp")
+    assert errors(eng) == [] and eng.figures.scene is was and [i["why"] for i in eng.figures.ideas] == [""] or eng.figures.ideas
+    eng.go(F("wall"), F("undo"), F("allow", on=True), F("accept", n=1), source="mcp")
+    assert len(errors(eng)) == 4 and eng.figures.scene is was
+    eng.go(F("accept", n=eng.figures.ideas[-1]["n"]))
+    assert eng.figures.scene["name"] == "One" and eng.figures.ideas == []
+    eng.go(F("undo"))
+    assert eng.figures.scene == was
+
+
+def test_an_ai_that_may_still_gives_way_to_the_person(eng):
+    d = eng.figures
+    eng.go(F("allow", on=True))
+    eng.go(F("set", scene=PEEK, base=d.rev), source="assistant")
+    assert d.scene["name"] != "One" and d.ideas                                                # the person did something a moment ago
+    d.touched -= 60
+    eng.go(F("set", scene=PEEK, base=d.rev - 1), source="assistant")
+    assert d.scene["name"] != "One"                                                            # it had not read the newest scene
+    eng.go(F("set", scene=PEEK, base=d.rev), source="assistant")
+    assert d.scene["name"] == "One"
+
+
+def test_what_the_panel_reads(eng):
+    eng.figures_api()
+    wait(eng, lambda: json.loads(eng.figures_api()[1]).get("room"))
+    d = json.loads(eng.figures_api()[1])
+    assert d["room"]["real"] is False and any(t["kind"] == "leaf" for t in d["room"]["things"])
+    assert d["words"][0]["words"][0][0] == "when" and {"wisp", "model"} <= {f["kind"] for f in d["catalogue"]["figures"]}
+    assert len(eng.figures_api()[1]) < 60000
+    map_test_room(eng)
+    wait(eng, lambda: (json.loads(eng.figures_api()[1])["room"] or {}).get("real"))
+    assert len(json.dumps(eng.live()["figures"])) < 400
+    eng.go(F("fire", rule=eng.figures.scene["rules"][0]["id"]))
+    assert eng.figures.show is not None and any(eng.live()["figures"]["now"].values())

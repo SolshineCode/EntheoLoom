@@ -46,6 +46,7 @@ from . import morph as _morph
 from . import scene_physics as _scene
 from . import tempomatch as _tm
 from . import text as _text
+from .play import desk as _figures
 from . import walltrans as _wt
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
@@ -194,6 +195,7 @@ class _Play(_Cell):
         self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
         self.text_beat = 0.0
         self.text = None                 # a text cell's animation clock (stage.text.Anim), made on the first draw
+        self.figures = None              # a scene's player (stage.play.engine.Player), made on the first draw
 
 
 class _LayerState:
@@ -219,6 +221,8 @@ class Transport:
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
         self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
+        self.figures_room, self.figures_events = None, ()    # scenes of figures (stage.play): fn() -> (things, space, mapped), set by the engine; what happened this frame
+        self._figures_cued, self._dt, self._ticks = {}, 0.0, 0
         self._warm_texts = (None, [])
         self._layers = {}                # layer uid -> _LayerState
         self.wall = None                 # the running `blocks` transition (stage.walltrans.Run), one for all layers
@@ -628,6 +632,7 @@ class Transport:
         """Advance one frame. clock: dict(beat, bpm, epoch). Returns the plan for the renderer. Never raises
         for bad clock or signal values."""
         dt = _num(dt, 0.0)
+        self._dt, self._ticks = dt, self._ticks + 1
         dt = min(max(dt, 0.0), 1.0)
         clock = clock if isinstance(clock, dict) else {}
         beat = _num(clock.get("beat"), self.beat)
@@ -1080,6 +1085,8 @@ class Transport:
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
             if slot.clip_id == _text.CLIP_ID:
                 out[-1]["text"] = self._text_draw(play, slot, out[-1]["gen"], sig)
+            if slot.clip_id == _figures.CLIP_ID:
+                play.figures = self._figures_step(play.figures, slot, out[-1], dt, sig, self.figures_events)
             chain = _morph.members(slot)
             if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
                 out[-1]["morph"] = dict(models=chain)
@@ -1095,6 +1102,31 @@ class Transport:
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _figures_step(self, player, slot, draw, dt, sig, events=()):
+        """One frame of a scene of figures: puts what is to be drawn into the draw, gives the player back."""
+        if not slot.figures or self.figures_room is None:
+            return player
+        things, space, mapped = self.figures_room()
+        if player is None:
+            player = _figures.Player(slot.figures)
+        elif player.scene is not slot.figures and player.scene != slot.figures:
+            player.load(slot.figures)
+        f = player.frame(self.beat, dt, sig, things, events, self.bar_len)
+        if things is not None:
+            k = draw["gen"].get("size", 1.0)
+            draw["figures"] = dict(show=_figures.Show(tuple(d._replace(big=d.big * k) for d in f.figures) if k != 1.0 else f.figures, f.marks, things, space), mapped=mapped)
+        return player
+
+    def _figures_preview(self, slot, draw, sig):
+        """A cued scene plays in the preview too, by itself: from GO on it begins anew."""
+        if slot.clip_id != _figures.CLIP_ID:
+            return draw
+        held = self._figures_cued.get(slot.uid)
+        now = self._figures_step(held[0] if held else None, slot, draw, self._dt, sig)
+        self._figures_cued = {k: v for k, v in self._figures_cued.items() if self._ticks - v[1] < 120}
+        self._figures_cued[slot.uid] = (now, self._ticks)
+        return draw
 
     def _text_draw(self, play, slot, gen, sig):
         """What a text cell shows this frame: its words (or the last heard line) and its animation's clock."""
@@ -1417,13 +1449,13 @@ class Transport:
     def _preview_draw(self, slot, pos, phase, sig):
         vals = slot.bank.peek()
         pm = slot.motion.bank.peek()
-        return dict(clip_id=slot.clip_id, name=slot.name, position=pos, frame=min(int(pos * slot.frames), slot.frames - 1),
+        return self._figures_preview(slot, dict(clip_id=slot.clip_id, name=slot.name, position=pos, frame=min(int(pos * slot.frames), slot.frames - 1),
                     frames=slot.frames, opacity=vals["opacity"], reveal=None,
                     values={k: vals[k] for k in ("scale", "x", "y", "rotate")},
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
                     gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
-                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line))
+                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line)), sig)
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):

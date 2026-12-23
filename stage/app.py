@@ -1728,6 +1728,9 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     pipeline.render_preview(plan)
                 except Exception as ex:
                     warn("draw preview", ex)
+            show = getattr(getattr(engine, "figures", None), "show", None)
+            if show is not None and hasattr(getattr(pipeline, "comp", None), "figures_monitor"):       # the Figures tab is open somewhere
+                _quiet(lambda: pipeline.comp.figures_monitor(show), warn, "figures")
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)

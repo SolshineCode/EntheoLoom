@@ -63,7 +63,7 @@ STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; char
                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
                 ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
-_MONITOR = re.compile(r"(output|preview)\.jpg\Z")
+_MONITOR = re.compile(r"(output|preview|figures)\.jpg\Z")
 _JSON = "application/json; charset=utf-8"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
        "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -1079,6 +1079,16 @@ class StageServer:
     def _recording_routes(self):
         return {"/api/recordings": ("GET", self.r_recordings)}
 
+    # ---- figures that play with the room (stage.play.desk): the working scene, the room's things, what there is to choose from
+    def r_figures(self, h, q, body):
+        fn = getattr(self.engine, "figures_api", None)
+        if fn is None:
+            raise _Reply(404, "figures are not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == rev:
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
     # ---- MIDI mapping view (stage.midi): bindings, profiles and targets for the panel
     def r_midi(self, h, q, body):
         fn = getattr(self.engine, "midi_api", None)
@@ -1087,7 +1097,7 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+        return {"/api/midi": ("GET", self.r_midi), "/api/figures": ("GET", self.r_figures), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}

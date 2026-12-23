@@ -18,6 +18,7 @@ import queue
 import re
 import threading
 import time
+import zlib
 from pathlib import Path
 
 from . import model as _md
@@ -71,7 +72,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -261,6 +262,9 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping = MappingStore(self.state_dir / "mapping.json", post=self._post_job,
                                     now=now, log=lambda m: self._err(0, "surf", m))
         self.mapping.models_dir = self.models_dir
+        from .play.desk import Desk
+        self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
+        self._figures_text = ("", "{}")
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
@@ -1118,6 +1122,7 @@ class Engine(TimelineMixin, LooksMixin):
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
             self._guard("text", self._text_lyric)
+            self._guard("figures", self.figures.frame, st, dt, sig)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
             self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
             self._plan = self.transport.tick(dt, clk, sig)
@@ -1147,10 +1152,17 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
         self._guard("room look", self._room_frame, dt, sig)
+        self._guard("figures", self._figures_out)
         if self.lights is not None:
             self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
+
+    def _figures_out(self):
+        """The scenes that play now, for the pass that draws them on the mapped wall, with what guards the picture: master, blackout, their layers."""
+        self.mapping.room.scenes = [(d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
+                                    for l in self._plan.get("layers", ()) for d in l["draws"] if "figures" in d and d["figures"]["mapped"]]
+        self._figures_tail()
 
     def _guard(self, label, fn, *args):
         """Run one step of the frame; an exception becomes an error line (one per distinct message) and the frame goes on."""
@@ -1578,6 +1590,35 @@ class Engine(TimelineMixin, LooksMixin):
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
             self._put_on_look(room)
+
+    def _cmd_figures(self, cid, c, ts):
+        """{op, ...}: the Figures tab's working scene (stage.play.desk)."""
+        self.figures.command(c, self._cur_who)
+
+    def _cmd_slot_figures(self, cid, c, ts):
+        """{deck, layer, column, scene}: a scene of figures into a cell. A cell that holds one gets the new one as a clip option, so NEXT works."""
+        at = {k: c[k] for k in ("deck", "layer", "column", "g", "target", "adjust") if k in c}
+        d, l, k = self.comp._cell(c)
+        s = d.slots.get((l, k))
+        if s is not None and s.clip_id == "gen:room_scene":
+            self.comp.apply(dict(at, cmd="slot_opts", figures=c.get("scene")))
+        elif s is None or not c.get("only_empty"):
+            self.comp.apply(dict(cmd="figures_cell", deck=c["deck"], layer=l, column=k, scene=c.get("scene")))
+        else:
+            raise ValueError("slot_figures: that cell is not empty")
+
+    def figures_api(self):
+        """Any thread: (revision, JSON) of what the render thread last made."""
+        self.figures.watch()
+        return self._figures_text
+
+    def _figures_tail(self):
+        if time.monotonic() - self.figures.watched_at < 10.0:
+            d = self.figures.api()
+            if self.figures.last is not d:
+                self.figures.last = d
+                text = json.dumps(d)
+                self._figures_text = (f"{zlib.crc32(text.encode()):08x}", text)
 
     def _put_on_look(self, room):
         """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
@@ -3275,7 +3316,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=dict(self.figures.packet(), text=self._figures_text[0]),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
@@ -3305,6 +3346,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (sta
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a projector by (stage.focuschart)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["figures", "slot_figures"])     # figures that play with the room (stage.play)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf

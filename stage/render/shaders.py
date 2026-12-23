@@ -805,6 +805,7 @@ void main() {
 
 GENERATORS = {
     "text": "",                             # drawn from letters: textlayer.FRAGMENT, below in all_fragments
+    "room_scene": "",                       # drawn by stage.play.draw, then placed as a picture (gen_isf)
     "solid": """
 uniform float u_r, u_g, u_b;
 vec3 generate(vec2 q) { return vec3(u_r, u_g, u_b); }""",

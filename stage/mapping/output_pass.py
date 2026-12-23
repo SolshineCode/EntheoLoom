@@ -272,6 +272,7 @@ class OutputView:
         self._over, self._warmed, self._ran = None, False, False       # the wall of a `blocks` transition, which may lie over any look
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
+        self._figures = None                               # scenes of figures (stage.play.draw), made when first shown
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
@@ -345,6 +346,9 @@ class OutputView:
         if self._forms is not None:
             self._forms.release()
             self._forms = None
+        if self._figures is not None:
+            self._figures.release()
+            self._figures = None
         if self._over is not None:
             self._over.release()
             self._over = None
@@ -554,6 +558,31 @@ class OutputView:
             self.ctx.viewport = (0, 0, fw, fh)
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
+        mode = self._draw_surfaces(o, target, fw, fh, blend_on, now)
+        if self.owner is self and getattr(self.store.room, "scenes", None) and mode == "mapped":
+            self._scenes(target, (int(fw), int(fh)))
+        return mode
+
+    def _scenes(self, target, size):
+        """Figures over everything on the wall, at the projector's own places. Never the reason for a broken frame."""
+        try:
+            if self._figures is None:
+                from ..play.draw import Drawer
+                self._figures = Drawer(self.ctx, getattr(self.store, "models_dir", None))
+            for show, much in self.store.room.scenes:
+                tex = self._figures.draw(show, size) if much > 0.002 else None
+                if tex is not None:
+                    self._figures.lay(tex, target, size, min(much, 1.0) * self.owner.master)
+        except Exception as ex:
+            self._say_once(f"figures: {type(ex).__name__}: {ex}")
+
+    def _say_once(self, text):
+        said = self.__dict__.setdefault("_said", set())
+        if text[:120] not in said and len(said) < 16:
+            said.add(text[:120])
+            self.log(f"[stage] {text}")
+
+    def _draw_surfaces(self, o, target, fw, fh, blend_on, now):
         draw_set = self._draw_set(o)
         self.surf.level = level = self.owner.master
         try:
