@@ -339,7 +339,7 @@ void main(){
     float k = dot(q.xy, SIDE[i]), m = (k + 0.10 * q.z - B.w) / 1.005; if (m > one) { two = one; one = m; } else two = max(two, m);
     m = (k * slope + q.z - S.w) / sqrt(1.0 + slope * slope); if (m > one) { two = one; one = m; } else two = max(two, m); }
   float fine = B.z / lens.x * reach, edge = smoothstep(0.035 * B.w + fine, 0.3 * fine, one - two), low = smoothstep(-0.10, 0.80, up);
-  vec3 tint = pure(hue.x + hue.y * (0.30 * (own - 0.5) + 0.22 * B.y)); tint = mix(tint, vec3(1.0, 0.9, 0.8), 0.10);
+  vec3 tint = pure(hue.x + 0.09 + hue.y * (0.30 * (own - 0.5) + 0.22 * B.y)); tint = mix(tint, vec3(1.0, 0.9, 0.8), 0.10);
   vec3 sum = tint * 0.03 * low + ember * 0.55 * exp(-max(up, 0.0) * 6.0) * (0.4 + 0.6 * own);      // deep between its neighbours it is dark, and lit from below
   for (int i = 0; i < 2; i++) {
     vec3 to = lamp[i] - p; float far = length(to); to /= far; float face = dot(N, to); if (face <= 0.0) continue;
@@ -465,22 +465,22 @@ def settings(v, f, t, phase, beat, calm=False):
     bass, level = k * beat["bass"], k * beat["level"]
     push = v["room_depth"] / 0.09
     a = t * 0.33
-    # the lamp goes round before the thing, close enough to graze it, now left, now right, now high
-    side, up = max(wide, 0.16) + 0.16, 0.75 * high + 0.05
-    lamp = np.array([x + side * math.sin(a) * (0.72 + 0.28 * math.sin(a * 0.37)), y + up * math.sin(a * 0.618 + 0.9), front - 0.17 - 0.07 * math.sin(a * 0.53)])
-    other = np.array([x - 1.15 * side * math.sin(a + 0.5), y - 0.9 * up * math.sin(a * 0.41), front - 0.22])
+    # the lamp goes round the thing, just before it: always from the side, so that it grazes the surface and never flattens it
+    side, up, near = wide * 0.80 + 0.20, high * 0.70 + 0.22, 0.13 + 0.04 * math.sin(a * 0.53)
+    lamp = np.array([x + side * math.sin(a), y - up * math.cos(a), front - near])
+    other = np.array([x - 1.1 * side * math.sin(a + 0.4), y + up * math.cos(a + 0.4), front - 0.20])
     h = v["room_hue"]
     warm, cold, ember = np.array([1.0, 0.66, 0.34]), np.array([0.20, 0.50, 1.0]), np.array([1.0, 0.30, 0.06])
     if h > 0.004:
         warm, cold, ember = 0.22 + 0.78 * _colour(h), 0.12 + 0.88 * _colour(h + 0.5 * v["room_range"]), 0.05 + 0.95 * _colour(h + 0.12)
-    power = 1.15 * v["room_strength"] * (0.85 + 0.40 * level)
+    power = 0.95 * v["room_strength"] * (0.85 + 0.40 * level)
     breath = 0.5 + 0.5 * math.sin(t * 0.55)
     cell = min(max(1.35 * v["room_size"], f.size[0] / (SEEDS[0] - 2), f.size[1] / (SEEDS[1] - 2)), 420.0)
     axis = np.array([0.35 * math.sin(t * 0.09), -0.45, -0.85])
     rings = sorted(((r * 0.45, k * s * math.exp(-1.8 * r)) for r, s in beat["rings"] if s > 0), key=lambda q: -q[1])[:2]
     rings = [(*q, 0.0, 0.0) for q in rings + [(9.0, 0.0)] * (2 - len(rings))]
-    return dict(T=t % 4096.0, middle=(x, y, 1.0), rings=rings, lamps=[lamp, other], lights=[warm * power, cold * power * v["room_light2"] * 0.9],
+    return dict(T=t, middle=(x, y, 1.0), rings=rings, lamps=[lamp, other], lights=[warm * power, cold * power * v["room_light2"] * 0.9],
                 rim=tuple(cold * 0.55 * v["room_strength"]), ember=tuple(ember * v["room_strength"] * (0.45 + 0.35 * bass + 0.15 * level)),
                 swell=dict(lamp=(push * (1.6 + 1.2 * breath + 0.8 * bass), 0.010 * push * (0.7 + 0.5 * bass), 0.085 * push * (0.55 + 0.45 * breath + 0.35 * bass)), waves=(0.6 * push, 0.0, 0.0), crystals=(0.0, 0.0, 0.0)),
                 axis=tuple(axis / np.linalg.norm(axis)), band=(2.2 * v["room_size"] / f.focal, phase, min(v["room_width"] * (1 + 0.35 * bass), 0.9), v["room_fine"]),
-                hue=((0.08 if h <= 0.004 else h), v["room_range"], v["room_strength"], level), grow=(cell, 1.25 * push, t, bass))
+                hue=((0.95 if h <= 0.004 else h), v["room_range"], v["room_strength"], level), grow=(cell, 1.25 * push, t, bass))

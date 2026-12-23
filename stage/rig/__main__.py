@@ -14,6 +14,9 @@
     python -m stage.rig room RUN RUN... --out FOLDER   the same scans as a room in 3D: lenses, walls, points, and how far to trust them
     python -m stage.rig show m.json                    put such a map on the wall, photograph it and check it
 
+    python -m stage.rig form --use STATE               a tree trunk, a bush, rocks: two quick scans, and their true form for Stage's looks. Also outdoors
+    python -m stage.rig form SCAN SCAN --only 1        the same from scans that were made already, only piece 1
+
 Add --sim uneven (or flat, ledge) to do any of it in a simulated room: no projector, no camera.
 The same commands work as `entheoloom rig ...`.
 """
@@ -46,7 +49,7 @@ def parser():
             q.add_argument("--display", help="the projector: number or part of its name (see: devices)")
             q.add_argument("--camera", help="the webcam: number or part of its name")
             q.add_argument("--camera-size", default="1280x720")
-            q.add_argument("--sim", choices=("flat", "uneven", "ledge"), help="a simulated room instead of real devices")
+            q.add_argument("--sim", choices=("flat", "uneven", "ledge", "yard"), help="a simulated room instead of real devices")
             q.add_argument("--sim-small", action="store_true", help="a small simulated room, for quick tests")
             q.add_argument("--sim-event", action="append", default=[], help="KIND:FROM:TO in seconds: person, lamp, knock, camera_gone, display_gone")
             q.add_argument("--yes", action="store_true", help="the warning about changing patterns was read")
@@ -90,6 +93,15 @@ def parser():
     r.add_argument("--seen", type=_three, metavar="RIGHT,UP,FRONT", help="with --export: also a script for a film seen from there (as Room look, Seen from says it)")
     r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
                    help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
+    f = common(sub.add_parser("form", help="the true form of a trunk, a bush, rocks, for the looks lamp, waves and crystals; indoors or out"))
+    f.add_argument("scan", nargs="*", help="folders of finished scans; none: scan now")
+    f.add_argument("--places", type=int, default=2, choices=(1, 2, 3, 4), help="from how many places the webcam looks (default 2; 1 needs --lens)")
+    f.add_argument("--lens", metavar="ROOM.JSON", help="the lenses of an earlier measurement with the same projector and webcam: then one scan is enough")
+    f.add_argument("--only", metavar="1,3", help="use only these pieces (their numbers are in form.png)")
+    f.add_argument("--walls", action="store_true", help="keep flat walls and the ground too")
+    f.add_argument("--out", help="folder for form.npz and form.png (default: a new one in the session)")
+    f.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give the form to Stage (its state folder; default stage_state). A running Stage shows it at once")
+    f.add_argument("--wait", type=float, metavar="SECONDS", help="time to carry the webcam to its next place, instead of pressing Enter")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
     w.add_argument("map")
     w.add_argument("--against", help="folder of a scan from where the camera stands now (default: the session's latest)")
@@ -118,7 +130,11 @@ def devices(args):
         from . import sim
         kw = dict(projector=(640, 400), camera=(640, 360)) if args.sim_small else {}
         ev = [dict(zip(("kind", "from", "to"), (k, float(a), float(b)))) for k, a, b in (e.split(":") for e in args.sim_event)]
-        room = sim.Room(args.sim, events=ev, **kw)
+        if args.sim == "yard":
+            from .sim_yard import Yard
+            room = Yard(events=ev, **(dict(projector=(960, 540), camera=(640, 360)) if args.sim_small else {}))
+        else:
+            room = sim.Room(args.sim, events=ev, **kw)
         return room.display, room.camera, room.clock, _draw(None)
     from . import devices as D
     clock = Clock()
@@ -401,6 +417,108 @@ def do_room(args):
     return 0
 
 
+def _carry(args, light, clock, k):
+    """Time to put the webcam somewhere else. The projector shows a quiet grey meanwhile, to see by."""
+    from .light import flat
+    light.show(flat(light.size, 70))
+    where = "a good step to the OTHER side of the projector" if k == 1 else "to another place again, higher or lower"
+    print(f"\nNOW CARRY THE WEBCAM {where}, still pointing at the same thing. Do not touch the projector.", flush=True)
+    if args.sim:
+        light.display.room.stand(k % 2)
+        return
+    if args.wait is None and sys.stdin and sys.stdin.isatty():
+        import threading
+        done = threading.Event()
+        threading.Thread(target=lambda: (input("When it stands firmly, press Enter: "), done.set()), daemon=True).start()
+        while not done.is_set():
+            light.display.hold(0.1)
+    else:
+        s = 25.0 if args.wait is None else args.wait
+        print(f"The next scan begins in {s:.0f} seconds.", flush=True)
+        light.display.hold(s)
+    light.display.hold(1.0)                                            # hands off
+
+
+def _scan_places(args, s):
+    """[(folder, scan)] of quick scans, one from each place."""
+    from . import quick as Q, scan as SC
+    display, camera, clock, _ = devices(args)
+    got = []
+    try:
+        cam = Q.Steady(Light(display, clock), camera, clock, average=3, log=lambda m: print("... " + m, flush=True))
+        print("Setting the webcam (about 15 seconds).", flush=True)
+        for k in range(args.places):
+            if k:
+                _carry(args, cam.light, clock, k)
+            trouble = cam.ready()                                       # again at each place: nearer or further is brighter or darker
+            if trouble:
+                print("... " + trouble)
+            print(f"Scan {k + 1} of {args.places}: about {Q.seconds(cam):.0f} seconds. Stand still and out of the light.", flush=True)
+            r = Q.scan(cam)
+            f = s.numbered("quick")
+            SC.save(r, f)
+            got.append((f, r))
+            print(f"Done in {r['seconds']:.0f} seconds: {r['trusted']:.0%} of what is lit was measured. Picture: {f / 'confidence.png'}")
+            print("\n".join("  ! " + w for w in r["why"]))
+    finally:
+        camera.close()
+        display.close()
+    return got
+
+
+def do_form(args):
+    from . import form as FO, roomfit as F, scan as SC
+    only = None
+    if args.only:
+        try:
+            only = [int(x) for x in args.only.split(",")]
+        except ValueError:
+            raise ValueError("--only takes numbers, like 1,3") from None
+    known = json.loads(Path(args.lens).read_text(encoding="utf-8")) if args.lens else None
+    if known is not None and not {"projector", "cameras"} <= set(known):
+        raise ValueError(f"{args.lens} does not hold lenses: it wants a room.json of `rig room`, or a lens.json of this command")
+    s = None
+    if args.scan:
+        try:
+            got = [(Path(f), SC.with_photo(SC.completed(SC.load(Path(f))), Path(f))) for f in args.scan]
+        except (OSError, KeyError) as ex:
+            raise ValueError(f"not a finished scan: {ex}") from None
+    else:
+        if args.places == 1 and known is None:
+            raise ValueError("from one place no depth can be told without knowing the lenses: add --lens ROOM.JSON, or leave --places at 2")
+        if not agree(args):
+            return 2
+        s = open_session(args, new=True)
+        got = _scan_places(args, s)
+    folders = " ".join(f'"{f}"' for f, _ in got)
+    print("Working out the form (10 to 30 seconds).", flush=True)
+    try:
+        r = FO.lenses([v for _, v in got], known, say=lambda t: print("... " + t, flush=True))
+        f = FO.build(r, [v for _, v in got], walls=args.walls, only=only)
+    except F.TooLittle as ex:
+        print(f"No form: {ex}\nThe scans are kept. To try again with them: entheoloom rig form {folders}")
+        return 1
+    out = Path(args.out) if args.out else (s or SE.Session.new(SE.default_home())).numbered("form")
+    FO.save(f, out / "form.npz")
+    import cv2
+    cv2.imwrite(str(out / "form.png"), FO.picture(f)[..., ::-1])
+    if len(got) > 1 and known is None and max(r["off"]) < 1.0:
+        P, c = r["projector"], r["cameras"][0]
+        (out / "lens.json").write_text(json.dumps(dict(projector=dict(focal=P.focal, centre=list(P.centre), size=list(P.size)), cameras=[dict(focal=c.focal, bend=c.bend, size=list(c.size))]), indent=1), encoding="utf-8")
+    print("\n" + "\n".join(f.report["words"]))
+    for e in f.report["each"]:
+        print(f"  piece {e['number']}: {e['share']:.1%} of the picture, {e['far']:.2f} times the middle distance away")
+    print(f"Look at it: {out / 'form.png'}")
+    if args.use:
+        FO.save(f, Path(args.use) / "form.npz")
+        print(f"Stage uses this form now ({args.use}). In the panel: MAPPING, Room look, then Lamp, Waves or Crystals.")
+    if f.report["pieces"] > 1:
+        print(f"To use only some pieces: entheoloom rig form {folders} --only 1" + (f' --lens "{args.lens}"' if args.lens else "") + (f' --use "{args.use}"' if args.use else ""))
+    if (out / "lens.json").exists():
+        print(f'Next time, as long as the projector\'s zoom is not touched, one place is enough: --places 1 --lens "{out / "lens.json"}"')
+    return 0
+
+
 def do_merge(args):
     import cv2
 
@@ -506,8 +624,8 @@ def main(argv=None):
             return do_black(args)
         if args.do == "pattern":
             return do_pattern(args)
-        if args.do in ("photo", "merge", "show", "room"):
-            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room)[args.do](args)
+        if args.do in ("photo", "merge", "show", "room", "form"):
+            return dict(photo=do_photo, merge=do_merge, show=do_show, room=do_room, form=do_form)[args.do](args)
         s = open_session(args)
         if args.do == "status":
             print(N.table(s))

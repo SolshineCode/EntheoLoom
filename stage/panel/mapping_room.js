@@ -51,8 +51,10 @@ export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
   switchBtn = sw;
-  kindBtns = ['Lines', 'Eyes', 'Blocks'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
-    { 'aria-label': 'Room shows ' + text.toLowerCase(), title: ['Bands of colour that flow round the outlines.', 'Eyes open wherever one fits whole, and all of them watch the same moving point.', 'The walls become blocks that push out into the room, lit from the side.'][i] }));
+  kindBtns = ['Lines', 'Eyes', 'Blocks', 'Lamp', 'Waves', 'Crystals'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
+    { 'aria-label': 'Room shows ' + text.toLowerCase(), title: ['Bands of colour that flow round the outlines.', 'Eyes open wherever one fits whole, and all of them watch the same moving point.', 'The walls become blocks that push out into the room, lit from the side.',
+      'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.',
+      'On a trunk, a bush, rocks: thick bands of light that bend over the true form.', 'On a trunk, a bush, rocks: crystals grow out of the surface.'][i] }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   paintRoom();

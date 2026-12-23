@@ -57,7 +57,7 @@ TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
 _ROOM_PANEL = frozenset(("room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
-                         "room_walls", "room_blink", "room_mix"))
+                         "room_walls", "room_blink", "room_mix", "room_count", "room_kind"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
@@ -369,7 +369,7 @@ _MEAN = {
     "cells_x": "cells across", "cells_y": "cells down", "gen.duty": "share of each stripe that is lit", "checker": "checkerboard (0 or 1)",
     "gen.speed": "cycles per 4 beats, negative reverses", "gen.scale": "size of the pattern", "gen.mirror": "low bands in the middle (0 or 1)",
     "density": "how many", "twinkle": "how much they flicker", "gain": "strength", "hue_spread": "colour change across the bands",
-    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "luma key blends: softness of that edge",
+    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "softness of that edge",
     "levels": "number of tones per colour", "level": "brightness where it switches", "hue": "colour, one turn = 0..1",
     "amp_x": "sideways wave size", "amp_y": "up/down wave size", "freq_x": "waves down the picture", "freq_y": "waves across",
     "phase": "slides the waves, one cycle = 0..1 (drive it with the beat)", "count_x": "copies across", "count_y": "copies down",
@@ -1189,7 +1189,7 @@ def build_manual():
     ranges = {}
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
-    add("comp/room_on: lines (room_kind 1: eyes, 2: blocks) on walls; room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
+    add("comp/room_on: room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees); room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
