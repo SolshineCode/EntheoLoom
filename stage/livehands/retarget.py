@@ -282,8 +282,8 @@ def fit(points, side="right", last=None, rounds=5, closed=None, touching=None):
 # ------------------------------------------------------------------ the forearm and the wrist
 
 ARM = (math.radians(8.0), math.radians(30.0))        # where the free hands' forearm points: pitch, yaw outwards
-LIFT, LEAN = (-1.15, 1.20), (-0.40, 0.40)            # what the wrist bends without looking broken
-AWAY = math.radians(58.0)                            # the forearm comes out of the wall at the viewer: no further aside than this
+LIFT, LEAN = (-0.95, 0.95), (-0.40, 0.40)            # what the wrist bends without looking broken
+AWAY = math.radians(46.0)                            # the forearm comes out of the wall at the viewer: no further aside than this
 BRANCH = math.radians(70.0)                          # the middle of what a forearm can turn; the seam is on the far side, where none goes
 
 
