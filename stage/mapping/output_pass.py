@@ -362,7 +362,7 @@ class OutputView:
 
     def _room_on(self):
         r = getattr(self.store, "room", None)
-        return r is not None and (r.on or r.soon and not r.lean)
+        return r is not None and (r.on or (r.soon == "room" and not r.lean))
 
     def _room(self, sset, size=None):
         """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
@@ -414,8 +414,6 @@ class OutputView:
         elif over and _wt.SWEEP + 0.06 <= r.run["phase"] < _wt.BREAK:                          # behind the whole wall nobody sees them
             looks = {k: 0 if k in over else x for k, x in looks.items()}
         wall = self._living_wall(size) if _room.BLOCKS in looks.values() else None
-        if wall is None:
-            looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         if wall is None:                                   # not on this output: the film
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
@@ -463,7 +461,7 @@ class OutputView:
         """No transition runs. One may come: everything it needs is made now, or its first frame would stumble."""
         self._ran = False
         r = self.store.room
-        if not r.soon or self._warmed or size is None or self.owner is not self or r.lean:
+        if r.soon != "room" or self._warmed or size is None or self.owner is not self or r.lean:
             return None
         self._warmed = True
         self._over = self._over or self._new_blocks()
