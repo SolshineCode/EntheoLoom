@@ -172,9 +172,11 @@ body[data-tab="mapping"] .monitors { grid-template-columns: minmax(0, 1fr); grid
   .vital .faders { width: 178px; }
   .vital .btn.black { min-width: 98px; }
 }
+/* eight tabs beside who plays and the vital controls */
+@media (max-width: 1470px) { .brand { display: none; } .maintab { padding: 0 6px; } .whochip { width: 124px; } }
 @media (max-width: 1340px) {
   .brand { display: none; }
-  .maintab { padding: 0 7px; }
+  .maintab { padding: 0 5px; }
   .vital .tempo small { display: none; }
   .vital .faders { width: 150px; }
 }

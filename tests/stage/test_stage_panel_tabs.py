@@ -152,9 +152,9 @@ def test_tabs_from_the_keyboard_and_for_a_screen_reader(browser, fresh):  # noqa
     d = fresh()
     page, bad = open_panel(browser, d["url"])
     tabs = page.locator("#tabs[role=tablist] [role=tab]")
-    assert tabs.all_inner_texts() == ["Stage", "Timeline", "Mapping", "Library", "AI", "Sound & MIDI", "Setup"]
+    assert tabs.all_inner_texts() == ["Stage", "Timeline", "Mapping", "Figures", "Library", "AI", "Sound & MIDI", "Setup"]
     state = "() => [...document.querySelectorAll('#tabs [role=tab]')].map((b) => [b.getAttribute('aria-selected'), b.tabIndex, !!document.getElementById(b.getAttribute('aria-controls'))])"
-    assert page.evaluate(state) == [["true", 0, True]] + [["false", -1, True]] * 6
+    assert page.evaluate(state) == [["true", 0, True]] + [["false", -1, True]] * 7
     page.locator("#tab-stage").focus()
     page.keyboard.press("ArrowRight")
     page.wait_for_function("document.body.dataset.tab === 'timeline' && document.activeElement.id === 'tab-timeline'")

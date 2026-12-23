@@ -80,6 +80,22 @@ def test_nothing_jumps(room):
                 last[d.id] = d.at
 
 
+@pytest.mark.parametrize("act, kind", [("knock", "wall"), ("stroke", "leaf"), ("draw", "wall"), ("press", "cloth")])
+def test_two_hands_do_not_lie_over_each_other(room, act, kind):
+    import numpy as np
+    from stage.mapping import blocks, facing, hands as H
+    space = facing.Space(blocks.flat(room.output))
+    p = Player(Sc.clean(dict(figures=[dict(kind="hands")], rules=[dict(act=act, to=dict(kind=kind), when=dict(on="bars", every=3), beats=8)])))
+    close = both = 0
+    for i in range(30 * 36):
+        t = p.frame(i / 30, 1 / 60, {}, room, space=space).troupes["hands"]
+        if len(t.bodies) == 2 and i % 3 == 0 and min(o.x[18] for o in t.hands.each) > 0.45:
+            a, b = (H.pixels(space, np.array([(m @ (B[j] @ np.array([*H._TP[k][:3], 1.0])))[:3] for k, j in enumerate(H._TB[:5])])) for B, m in t.bodies)
+            both += 1
+            close += np.abs(a[:, None] - b[None]).max(-1).min() < 0.04
+    assert both > 20 and close <= 0.02 * both, (close, both)
+
+
 def test_two_players_do_the_same(room):
     s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
     a, b = (play(Player(s), room, 32) for _ in range(2))

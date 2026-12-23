@@ -16,6 +16,9 @@ DO = dict(knock="knock", stroke="stroke", drum="drum", press="press", pinch="pin
 SPREAD = np.r_[0.05, 0.1, 0.05, np.tile([0.04, 0.06, 0.04], 4), 0.95, 1.15, 0.0, 1.0, 0.25, 0.0, 0.2, 0.0, 0.0, 0.0]      # open, the palm at the audience
 
 
+_KEYS = [(0, np.array([0.0, 1.0, 0.0, 1.0])), (0, np.array([0.0, 7.0, 0.0, 1.0]))] + [(H._TB[j], H._TP[j]) for j in range(5)]      # wrist, palm, fingertips
+
+
 class _Touches:
     """Takes what stage.mapping.handplay reports and hands it on to the scene."""
 
@@ -55,17 +58,36 @@ class Troupe:
                                     space=lambda size: self.space)
         self.room.values.update(room_on=1.0, room_kind=6.0, room_play=1.0, room_hands=2.0 if pair else 1.0)
         self.play, self.space, self.bodies, self.hue, self.look = _Play(self.room, seed), None, [], [0.5, 0.5], "neon"
-        self.spb, self.was, self.greet, self.doing = 0.5, None, 0.0, None
+        self.spb, self.was, self.greet, self.doing, self.away = 0.5, None, 0.0, None, [0.0, 0.0]
         self.hands.live, self.mudras = self._live, M.Player()
         self.hands.show = self.mudras.tell
 
     def _live(self, n):
-        """Greeting: an open palm that sways."""
+        """Greeting: an open palm that sways. Or giving way: a hand that would lie over the other one draws back into the wall and comes again."""
+        if self.away[n] > 0.01:
+            g = self.hands.each[n].x[:25].copy()
+            g[18] = 0.0
+            return g, self.away[n], (0.0, 0.0, 0.0, 0.0)
         if self.greet <= 0.01:
             return None
         g = SPREAD.copy()
         g[17] = 0.38 * math.sin(6.5 * self.hands.t)
         return g, self.greet, (0.0, 0.0, 0.0, 0.0)
+
+    def _apart(self, dt, space, W):
+        """Two hands never lie over each other, but in what they do together (a throw, a mudra, a greeting)."""
+        plans, near = self.play.plans, 1.0
+        if len(self.bodies) == 2 and len(plans) == 1 and min(o.x[18] for o in self.hands.each) > 0.6:      # both are out
+            a, b = (H.pixels(space, np.array([(m @ (B[j] @ p))[:3] for j, p in _KEYS])) for B, m in self.bodies)
+            near = float(np.abs(a[:, None] - b[None]).max(-1).min())
+        for n in (0, 1):
+            give = False
+            if self.pair and len(plans) == 1 and n not in plans:
+                p = plans[1 - n]
+                xs = [p.target.x] + [q[0] for q in p.target.path]
+                home = self.play._home(n, self.room.things.now)[0]
+                give = near < 0.13 or min(abs(x - home) for x in xs) < 0.24 * W or self.away[n] > 0.5
+            self.away[n] = min(max(self.away[n] + (dt / 0.35 if give else -dt / 0.6), 0.0), 1.0)
 
     def step(self, drawn, room, dt, sig, space, beat):
         """Gives the touches of this frame."""
@@ -85,7 +107,10 @@ class Troupe:
             self.doing = d.doing
             if d.doing.act in DO:
                 thing = room.things.all[d.doing.n - 1] if d.doing.n else None
-                hand = play.turn if self.pair and play.turn not in play.plans else 1 - play.turn if self.pair else 1
+                side = thing.centre[0] / room.output[0] - 0.5 if thing is not None and thing.hides else 0.0
+                hand = 1 if not self.pair or side > 0.06 else 0 if side < -0.06 else play.turn      # the one that is on that side
+                if self.pair and len(play.plans) == 1 and d.doing.act != "throw":
+                    hand = next(iter(play.plans))                      # it is out still: it goes on from there, and the other one need not cross it
                 for k in [hand] if not self.pair or d.doing.act != "throw" else (0, 1):
                     play.plans.pop(k, None)                            # it is told something else now
                 if d.doing.act != "throw" or self.pair:
@@ -107,6 +132,7 @@ class Troupe:
         self.mudras.frame(dt)
         waving = d.doing is not None and d.doing.act == "wave"
         self.greet += ((1.0 if waving else 0.0) - self.greet) * (1 - math.exp(-dt / 0.25))
+        self._apart(dt, space, room.output[0])
         play.frame(dt, dict(at=beat, spb=self.spb))
         h.frame(dict(self.room.values), dt, get("level"), max(get("low"), 0.8 * get("kick")))
         self.bodies = h.bodies(space)
