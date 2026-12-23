@@ -165,11 +165,17 @@ On Stage, from top to bottom:
   the bottom, higher layers draw on top of it. The column numbers along the top cue a whole scene at once.
 - **The AI lane**: AUTO PILOT, FULL SHOW and CO-PILOT, what the AI is doing now, what it will do next, its idea with **Take**, **Skip** and
   **Next idea**, and the last change with who made it. What an AI does is violet everywhere in the panel.
+  ![The AI lane: the co-pilot has an idea, with Take, Skip and Next idea, and the last change on the right](img/walkthrough_ailane.jpg)
+
 - **The middle bar** holds the decks, the beat, Launch on, Transition, ADJUST, the A / B crossfader, Dials and the sound meters.
 - **OUTPUT · AUDIENCE** is what the projector shows right now, and **PREVIEW · ONLY YOU** what is cued: what the audience will see after
   you press GO. **GO, NOW and CANCEL** sit under them. In a tall window they are at the bottom left, on a laptop to the left of the grid.
 - **Layer and Clip panels** show the settings and effects of the selected layer and clip.
 - **The browser** (bottom right) has your loops (Library), Effects, Sources and Looks.
+
+**Who changed what** is on the AI tab, for you and for every AI:
+
+![The AI tab: the Assistant, the ways to share the show, and the list of who changed what](img/walkthrough_ai_tab.jpg)
 
 The grid colours: **orange** is playing, **blue** is cued and goes live on GO, **dashed orange** is counting down to go
 live, **white** is selected, and a **dimmed row** is a layer that does not show on the output. Point at the small
@@ -321,7 +327,7 @@ Senses) that needs a pose model file; Setup says where to put it.
 
 ## 10. Tempo
 
-![The top bar with the tabs, who plays, tempo, Master, FREEZE and BLACKOUT, and under it the AI lane and the middle bar](img/walkthrough_midbar.jpg)
+![The top bar: the tabs, who plays, tempo, TAP, pause, Master, FREEZE and BLACKOUT](img/walkthrough_midbar.jpg)
 
 - **TAP** (or T) along with the music, four taps or more. The number is the tempo in BPM. Tap it to type a tempo.
 - **RESYNC** (or R) makes this moment beat 1 of the phrase, without changing the tempo.
@@ -1184,7 +1190,7 @@ When you are done, close the output window or run `entheoloom stop`.
 The grid is for playing by hand. The timeline is for arranging a set ahead: which clip plays on which layer, on which
 bar. Open the **Timeline** tab (or press G). **Stage** (or G again) takes you back.
 
-![The timeline: clips on layer tracks, a marker, a hold section, a cue and an opacity lane](img/walkthrough_timeline.jpg)
+![The timeline: clips on the tracks of their layers, against bars and beats](img/walkthrough_timeline.jpg)
 
 Each layer is a track, with bars and beats running from left to right. The timeline is saved with the show.
 

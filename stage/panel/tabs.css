@@ -9,7 +9,7 @@
 /* ===== Stage and Timeline: the grid over the whole width, the AI lane, the bar, then monitors, controls and browser ===== */
 body[data-tab="stage"], body[data-tab="timeline"] { --mon: clamp(400px, 29vw, 600px); }
 body[data-tab="stage"] .app, body[data-tab="timeline"] .app {
-  grid-template-columns: var(--mon) 250px minmax(0, 1fr) clamp(360px, 23vw, 460px);
+  grid-template-columns: var(--mon) 250px minmax(0, 1fr) clamp(400px, 25vw, 460px);
   grid-template-rows: auto minmax(0, max-content) auto auto minmax(236px, 1fr) auto;
   grid-template-areas: "top top top top" "grid grid grid grid" "lane lane lane lane" "mid mid mid mid" "mon layer clip browser" "foot foot foot foot"; }
 body[data-tab="stage"] .app.dials-open, body[data-tab="timeline"] .app.dials-open {
