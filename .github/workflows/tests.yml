@@ -64,8 +64,5 @@ jobs:
         shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          $env:TRACE = "$PWD\trace.txt"
-          .venv\Scripts\python .github/trace.py
           foreach ($i in 1..12) { .venv\Scripts\python -m pytest -q tests/stage/test_stage_app.py -k "aac_track" 2>&1 | Select-String 'passed|^E   .*assert|failed' | ForEach-Object { "RUN $i $_" } }
-          .venv\Scripts\python .github/show.py trace.txt
           exit 0

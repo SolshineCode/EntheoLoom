@@ -555,7 +555,7 @@ class RingSink:
 
 def resample(a, n):
     """Linear-interpolation resample of one block to n samples: drift steering without a splice (no click on tonal
-    material; a 3 % pitch bend for 10 ms is inaudible)."""
+    material; the pitch bends by a few cents at most, see AudioSync)."""
     m = len(a)
     if n == m or m < 2 or n < 1:
         return a
@@ -578,20 +578,26 @@ class AudioSync:
     """Places captured audio blocks on the recording's timeline (sample 0 = t0 on the monotonic clock).
 
     d = (t_arrival - t0) * sr - (pos + n) is how far the stream would be behind real time after this block. Delays
-    only ever add to d, so the minimum of d over a one-second window is the honest clock error; it is steered to zero
-    a few samples per block (device clock drift, ~100 ppm, is corrected long before it adds up to a frame). At the
-    start, and after a fill, the first `hold` s of blocks are kept back and placed exactly by the one that came with the
-    least delay: a busy computer may hand the very first one over late, and lined up on that one all the others seem
-    early and were squeezed, half a semitone sharp, until it was made up. A device gap (d above `gap` s, or nothing at
-    all for `gap` s, seen by tick) becomes silence."""
+    only ever add to d, so the minimum of d over a one-second window is the honest clock error. A sound card's clock is off
+    by 100 ppm or so: that is steered to zero by `bend` (0.2 percent, 4 cents: nobody hears it) and never by more. What is
+    further out than `jump` s was put in the wrong place and is put right in one step:
+      ahead    a block cannot come before it was heard, so the track IS too long: that much sound is left out at once, over
+               a short crossfade. (A busy computer handed the start over late; the first `hold` s are kept back and placed
+               by the least delayed block, but all of them may be late.)
+      behind   may only be a stretch of late blocks, which needs nothing. When it lasts `sure` windows, blocks were lost:
+               a hole of that length.
+    A device gap (d above `gap` s, or nothing at all for `gap` s, seen by tick) becomes silence."""
 
-    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, step=16, hold=0.2):
+    FADE = 480                                             # samples of a crossfade
+
+    def __init__(self, t0, sink, sr=SR, gap=0.25, soft=0.002, bend=0.002, hold=0.2, jump=0.03, sure=5):
         self.t0, self.sink, self.sr = t0, sink, sr
-        self.gap, self.soft, self.step = gap * sr, soft * sr, step
+        self.gap, self.soft, self.bend, self.jump, self.sure = gap * sr, soft * sr, bend, jump * sr, sure
         self.pos, self.align = 0, True
         self.m_cur, self.m_win, self.win_t = math.inf, None, None
         self.silence = 0
         self.hold, self.held, self.held_n, self.held_t, self.first = hold, [], 0, 0.0, math.inf
+        self.cut, self.over, self.behind = 0, [], 0        # samples to leave out, the sound that waits for it; windows behind
 
     def _place(self, t):
         """Write what was held back: its first sample goes where the least delayed block says."""
@@ -606,7 +612,34 @@ class AudioSync:
             self.sink.write(a)
             self.pos += len(a)
             self.align = False
-            self.m_cur, self.m_win, self.win_t = math.inf, None, t
+            self._fresh(t)
+
+    def _fresh(self, t):
+        self.m_cur, self.m_win, self.win_t, self.behind = math.inf, None, t, 0
+
+    def _leave_out(self, t):
+        """Go on `cut` samples later in the sound, from the old place into the new one over FADE samples."""
+        a, k, f = np.concatenate(self.over), self.cut, self.FADE
+        self.cut, self.over = 0, []
+        if len(a) >= k + f:
+            up = np.linspace(0.0, 1.0, f, dtype="f4")[:, None]
+            a = np.concatenate([a[:f] * (1.0 - up) + a[k:k + f] * up, a[k + f:]])
+        self._write(a)
+        self._fresh(t)
+
+    def _hole(self, a, k, t):
+        """`k` samples of silence before this block, faded on both sides."""
+        f = min(self.FADE, len(a), k)
+        up = np.linspace(0.0, 1.0, f, dtype="f4")[:, None]
+        self._write(a[:f] * (1.0 - up))
+        self._silence(k - f)
+        self._write(np.concatenate([a[:f] * up, a[f:]]))
+        self._fresh(t)
+
+    def _write(self, a):
+        if len(a):
+            self.sink.write(a)
+            self.pos += len(a)
 
     def _silence(self, n):
         n = int(n)
@@ -622,6 +655,13 @@ class AudioSync:
             return
         if self.held and t - self.held_t >= self.hold:
             self._place(t)
+        if self.cut:
+            self.over.append(a)
+            waits = sum(map(len, self.over))
+            self.cut = max(self.cut, int(round(self.pos + waits - (t - self.t0) * self.sr)))     # still catching up: further out
+            if waits >= self.cut + self.FADE:
+                self._leave_out(t)
+            return
         d = (t - self.t0) * self.sr - (self.pos + n)
         if self.align or d > self.gap:
             self.align = True
@@ -631,24 +671,25 @@ class AudioSync:
             self.held_n += n
             self.first = min(self.first, (t - self.t0) * self.sr - self.held_n)
             return
+        if d < -self.jump:
+            self.cut, self.over = int(round(-d)), [a]
+            return
         self.m_cur = min(self.m_cur, d)
         if self.win_t is None:
             self.win_t = t
         if t - self.win_t >= 1.0:
             self.m_win, self.m_cur, self.win_t = self.m_cur, math.inf, t
+            self.behind = self.behind + 1 if self.m_win > self.jump else 0
+            if self.behind >= self.sure:
+                self._hole(a, int(round(self.m_win)), t)
+                return
         if self.m_win is not None and abs(self.m_win) > self.soft:
-            k = int(min(self.step, abs(self.m_win), max(1, len(a) // 8)))
-            if self.m_win > 0:                         # behind: stretch this block by k samples
-                a = resample(a, len(a) + k)
-                self.m_win -= k
-                self.m_cur -= k
-            else:                                      # ahead (device clock fast): squeeze it by k
-                a = resample(a, len(a) - k)
-                self.m_win += k
-                self.m_cur += k
-        if len(a):
-            self.sink.write(a)
-            self.pos += len(a)
+            k = int(min(max(1, n * self.bend), abs(self.m_win)))
+            k = k if self.m_win > 0 else -k                # behind: stretch this block by k samples; ahead: squeeze it
+            a = resample(a, n + k)
+            self.m_win -= k
+            self.m_cur -= k
+        self._write(a)
 
     def tick(self, now):
         """No audio at all for a while (device unplugged, nothing captured): keep the timeline moving with silence."""
@@ -658,11 +699,16 @@ class AudioSync:
             self._place(now)
         behind = (now - self.t0) * self.sr - self.pos
         if behind > self.gap * 1.2:
+            if self.cut:                                   # the device went while sound was waiting for a cut
+                self._leave_out(now)
+                behind = (now - self.t0) * self.sr - self.pos
             self._silence(behind - 0.1 * self.sr)
             self.align = True
 
     def finish(self, n_total):
         self._place(0.0)
+        if self.cut:
+            self._leave_out(0.0)
         if self.pos < n_total:
             self._silence(n_total - self.pos)
         elif self.pos > n_total:

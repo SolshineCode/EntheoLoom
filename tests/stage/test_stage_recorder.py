@@ -405,6 +405,97 @@ def test_a_first_block_handed_over_late_does_not_play_the_music_sharp(late, afte
             assert np.abs(x[s:s + sr // 2] - tone[s:s + sr // 2]).max() < 1e-3, f"in its place, at its pitch, {s / sr} s in"
 
 
+def track(seconds, late, drift=0.0, lost=(), hz=440.0):
+    """A tone captured in blocks of 10 ms, each handed over late(its time) seconds late and never before the one ahead of it, as
+    the recording holds it. `drift`: the sound card's clock is this share fast; `lost`: (from, to) s it never handed over."""
+    sr, blk, got = 48000, 480, []
+
+    class Sink(rec.CountSink):
+        def write(self, a):
+            got.append(np.array(a)[:, 0])
+
+        def write_silence(self, n):
+            got.append(np.zeros(n))
+    a, t, i, off = rec.AudioSync(0.0, Sink(), sr=sr), 0.0, 0, []
+    while i < seconds * sr:
+        x = np.sin(2 * np.pi * hz * np.arange(i, i + blk) / sr).astype("f4")
+        i += blk
+        at = i / (sr * (1.0 + drift))                                 # when its last sample was heard
+        if any(lo <= at < hi for lo, hi in lost):
+            continue
+        t = max(t + 1e-5, at + late(at))
+        a.push(np.stack([x, x], 1), t)
+        a.tick(t)
+        off.append((at, a.pos / sr - at))
+    a.finish(int(seconds * sr))
+    return np.concatenate(got)[:int(seconds * sr)], off
+
+
+def pitch(x, sr=48000):
+    """The tone's frequency in each half second that is all sound."""
+    out = []
+    for s in range(0, len(x) - sr // 2 + 1, sr // 2):
+        y = x[s:s + sr // 2]
+        if (np.abs(y.reshape(-1, 240)).max(1) > 0.5).all():
+            up = np.nonzero((y[:-1] < 0) & (y[1:] >= 0))[0]
+            z = up - y[up] / (y[up + 1] - y[up])                      # where it crosses zero, between the samples
+            out.append(sr / float(np.median(np.diff(z))))
+    return np.array(out)
+
+
+LATE = {
+    "a bunch late at the start": lambda t: 0.12 if t < 0.5 else 0.0,
+    "late for the first two seconds": lambda t: 0.09 if t < 2.0 else 0.002,
+    "a bunch late in the middle": lambda t: 0.15 if 5.0 < t < 5.15 else 0.0,
+    "late for two seconds in the middle": lambda t: 0.08 if 5.0 < t < 7.0 else 0.0,
+    "late at the start and catching up slowly": lambda t: max(0.0, 0.1 - 0.15 * t),
+    "a little late at the start": lambda t: 0.02 if t < 1.0 else 0.0,
+}
+
+
+@pytest.mark.parametrize("name", LATE)
+def test_blocks_handed_over_late_never_bend_the_music(name):
+    x, off = track(12, LATE[name])
+    f = pitch(x)
+    assert len(f) >= 18 and np.abs(f - 440.0).max() < 440.0 * 0.0025, (name, f)     # 0.25 percent: 4 cents, nobody hears it
+    assert max(abs(o) for at, o in off if at > 9.0) < 0.025, (name, off[-1])         # and sound and picture are together again
+    assert np.abs(np.diff(x)).max() < 0.12, "no click"                               # (the tone itself: 0.058 a sample)
+
+
+def test_a_late_stretch_in_the_middle_changes_nothing_at_all():
+    """Nothing is lost and the clock is right: all of it is still where it belongs, to a few milliseconds."""
+    for name in ("a bunch late in the middle", "late for two seconds in the middle"):
+        x, off = track(12, LATE[name])
+        assert max(abs(o) for _, o in off[30:]) < 0.006, name
+
+
+@pytest.mark.parametrize("ppm", [150, -150])
+def test_a_drifting_sound_card_is_followed_without_a_jump(ppm):
+    x, off = track(60, lambda t: 0.003, drift=ppm * 1e-6)
+    assert max(abs(o) for at, o in off if at > 2) < 0.012 and np.abs(pitch(x) - 440.0).max() < 1.1
+    assert np.abs(np.diff(x)).max() < 0.0585
+
+
+def test_a_device_that_goes_while_a_cut_waits_loses_no_sound():
+    sink = rec.CountSink()
+    a, one = rec.AudioSync(0.0, sink, sr=48000), np.full((480, 2), 0.1, dtype="f4")
+    for i in range(1, 60):                                            # all 100 ms late, then on time for two blocks, then nothing
+        a.push(one, i * 0.01 + (0.1 if i < 58 else 0.0901))
+    assert a.cut == 0
+    a.push(one, 0.6)
+    assert a.cut > 4000
+    a.tick(1.5)
+    assert a.cut == 0 and sink.n - sink.silence == 60 * 480 and abs(a.pos / 48000 - 1.4) < 0.001
+    a.finish(96000)
+    assert sink.n == 96000
+
+
+def test_sound_that_was_lost_leaves_a_hole_not_a_shift():
+    """120 ms the card never handed over, less than what counts as a gap: a few seconds later the rest is back in its place."""
+    x, off = track(16, lambda t: 0.0, lost=[(5.0, 5.12)])
+    assert max(abs(o) for at, o in off if at > 12) < 0.01 and np.abs(pitch(x) - 440.0).max() < 1.1
+
+
 def test_audio_sync_trims_audio_from_before_the_start():
     sink = rec.CountSink()
     a = rec.AudioSync(10.0, sink, sr=48000)
