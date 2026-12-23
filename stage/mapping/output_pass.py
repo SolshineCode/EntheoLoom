@@ -431,6 +431,10 @@ class OutputView:
             wall = self._living_wall(size)
         if wall is None:                                   # not on this output: the film
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
+        if r.play.much > 0 and wall is not None and not over and self.owner is self:      # the hands that play with the blocks, before the wall and before the things they touch
+            hands = self._neon_picture(sset, size, alone=True)
+            if hands is not None:
+                wallover, over = hands, {s["id"]: 2.0 for s in sset.enabled() if s["content"] == "main"}
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
         if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
             looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
@@ -474,10 +478,6 @@ class OutputView:
         if r.touches.count:
             s["touches"] = r.touches.solid(g)
         tex = self._blocks.draw(g, size, s, self.program_tex)
-        if r.play.much > 0:                                 # the hands that play with the blocks stand before them
-            over = self._neon_picture(self.output().set, size, alone=True)
-            if over is not None:
-                self._blocks.put_over(over)
         return tex
 
     def _new_blocks(self):
@@ -521,7 +521,7 @@ class OutputView:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
         s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands)
         if r.touches.count or r.touches.ball or r.play.much > 0:          # a hand, or something else, is at the real things
-            s.update(touches=r.touches.uniforms(tuple(sset.output)))
+            s.update(touches=r.touches.uniforms(tuple(sset.output)), veils=r.play.veils(len(s["bodies"])))
         if alone:
             s.update(alone=True, model="")
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))
@@ -789,6 +789,7 @@ class MappingOutput(OutputView):
             target.use()
         except Exception:
             pass
+        store.room.after()
         return mode
 
     def redraw(self, target, fw, fh, dt):
@@ -830,6 +831,7 @@ class MappingOutput(OutputView):
             target.use()
         except Exception:
             pass
+        store.room.after()
         return mode
 
     def _extra_set(self, k):

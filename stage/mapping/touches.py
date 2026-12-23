@@ -25,7 +25,7 @@ MOST, MARKS, TRAIL = 8, 6, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
 CODE = dict(ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
-LASTS = dict(ripple=2.6, tremble=2.4, glow=2.8, sparks=1.1, print=5.0, pull=1.4, trail=2.2)      # seconds after the touch is over
+LASTS = dict(ripple=2.6, tremble=2.4, glow=2.8, sparks=1.1, print=5.0, pull=1.4, trail=3.6)      # seconds after the touch is over
 
 
 class Touch(NamedTuple):
@@ -159,7 +159,7 @@ class Answers:
             if a.code == "trail":
                 pts = (a.trail + [(*a.to, 0.0)])[-TRAIL:]
                 for j, (x, y, old) in enumerate(pts):
-                    trail[j] = x * w, y * h, math.exp(-0.9 * old), 0
+                    trail[j] = x * w, y * h, math.exp(-0.45 * old), 0
                 ends[1] = len(pts)
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
         return dict(touches=min(len(self.each), MOST), tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball)

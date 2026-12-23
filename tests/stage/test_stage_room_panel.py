@@ -183,3 +183,32 @@ def test_browser_a_layer_chooses_the_brick_wall(browser, fresh):  # noqa: F811
     box.locator("select").first.select_option("fade")
     page.wait_for_function("document.querySelector('[data-ui=\"layerpanel.brick_wall\"]').hidden")
     page.close()
+
+
+def test_browser_hands_that_play_the_switch_one_action_and_the_things(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    for _ in range(2):
+        page.get_by_role("button", name="+ Quad").click()
+    assert tw(lambda: len(map_surfaces(mock)) == 2)
+    a, b = (s["id"] for s in map_surfaces(mock))
+    card = page.get_by_role("region", name="Room look", exact=True)
+    card.get_by_text("HANDS PLAY", exact=True).click()
+    sw = card.get_by_role("button", name="Hands play with the room", exact=True)
+    sent = lambda: [{k: v for k, v in c.items() if k in ("on", "things", "do", "at", "when")} for c in mock.log if c["cmd"] == "hands_play"]
+    sw.click()
+    assert tw(lambda: mock.comp.bank.base("room_play") == 1) and tw(lambda: sw.get_attribute("aria-pressed") == "true")
+    card.get_by_label("Where the hands do it", exact=True).select_option(str(b))
+    card.get_by_role("button", name="Hands now: knock", exact=True).click()
+    assert tw(lambda: sent()[-1] == dict(do="knock", at=b, when="bar"))
+    name = map_surfaces(mock)[1]["name"]
+    pick = card.get_by_role("button", name=f"Hands play with {name}", exact=True)
+    pick.click()
+    assert tw(lambda: sent()[-1] == dict(things=[b])) and tw(lambda: pick.get_attribute("aria-pressed") == "true")
+    pick.click()
+    assert tw(lambda: sent()[-1] == dict(things=[])) and tw(lambda: pick.get_attribute("aria-pressed") == "false")
+    slide(page, "Room look: how lively", 0.9)
+    assert tw(lambda: abs(mock.comp.bank.base("room_play_life") - 0.9) < 0.02)
+    if os.environ.get("ROOM_SHOTS"):
+        card.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "hands_play_card.png"))
+    assert a and not bad, bad
+    page.close()

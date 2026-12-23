@@ -138,8 +138,14 @@ _KB, _KP, _KR = np.array([k[0] for k in _KEYS]), np.array([[*k[1], 1.0] for k in
 _TB = np.array([4] + [7 + 3 * k for k in range(4)] + [3] + [6 + 3 * k for k in range(4)])      # the five fingertips, then the last joints
 _TP = np.array([[*THUMB["tip"], 1.0]] + [[*(d["root"] + d["ahead"] * sum(d["bones"])), 1.0] for d in DIGITS] + [[*THUMB["joint"], 1.0]]
                + [[*(d["root"] + d["ahead"] * sum(d["bones"][:2])), 1.0] for d in DIGITS])
-CALM = 0.16                                          # half widths of the picture: how far a hand may have to give way between its rest and a cast
+CALM = 0.14                                          # half widths of the picture: how far a hand may have to give way between its rest and a cast
 EDGE = 0.012                                         # share of the picture that stays free at its rim
+
+
+def _straight(m):
+    """The nearest turn (or mirrored turn) to a 3 x 3 that is one only nearly."""
+    u, _, w = np.linalg.svd(m)
+    return u @ w
 
 
 def _long(v):
@@ -168,7 +174,7 @@ class _One:
     def __init__(self, n):
         self.played = False                                               # nobody else moves it: hand play may
         self.n, self.x, self.speed = n, np.zeros(25), np.zeros(25)        # a goal's numbers, where they are now
-        self.hold, self.arm, self.whole = 0.0, (0.0,) * 4, None
+        self.hold, self.arm, self.whole, self.told = 0.0, (0.0,) * 4, None, None
         self.x[:15] = np.repeat(REST, 3)
         self.x[15:18] = 0.4, -0.35, 0.0
 
@@ -204,9 +210,14 @@ class _One:
                   life * math.sin(0.41 * t + 0.8), life * math.sin(0.29 * t))
         return g
 
-    def frame(self, goal, dt, calm, said=None):
-        """said: what `live` gave for this hand."""
-        self.hold = 0.0
+    def frame(self, goal, dt, calm, said=None, told=None):
+        """said: what `live` gave for this hand; told: a mudra (stage.mapping.mudras.Told)."""
+        self.hold, self.told, firm = 0.0, None, 0.0
+        if said is None and told is not None:
+            come, firm = goal[18], told.hold
+            goal = goal + firm * (told.goal - goal)
+            goal[18] *= come
+            self.told = (told.rel, told.at, firm) if told.rel is not None else None
         if said is not None:
             told, hold, arm, *whole = said
             told = np.asarray(told, float)
@@ -219,7 +230,7 @@ class _One:
                 self.whole = tuple(float(a) for a in whole[0]) if whole and whole[0] is not None else None
         if self.hold == 0.0:
             self.arm, self.whole = (0.0,) * 4, None
-        stiff = self.STIFF * (0.4 if calm else 1.0) * (1 + 4 * self.hold)
+        stiff = self.STIFF * (0.4 if calm else 1.0) * (1 + 4 * self.hold + firm)
         n = max(1, math.ceil(dt * float(stiff.max()) / 0.16))
         for _ in range(n):                                                # small steps: a spring that can neither ring nor run away
             self.speed += (stiff * stiff * (goal - self.x) - 2 * stiff * self.speed) * (dt / n)
@@ -232,15 +243,17 @@ class _Still:
     """A hand held still for the helper."""
 
     def __init__(self, o):
-        self.n, self.x, self.hold, self.arm, self.whole, self.pose, self.played = o.n, o.x.copy(), o.hold, o.arm, o.whole, o.pose, o.played
+        self.n, self.x, self.hold, self.arm, self.whole, self.told, self.pose, self.played = o.n, o.x.copy(), o.hold, o.arm, o.whole, o.told, o.pose, o.played
 
 
 class Hands:
     def __init__(self):
         self.each, self.t, self.since, self.shown, self.v = (_One(0), _One(1)), 0.0, 9.0, 0, None
         self.live = self.play = None                                      # see the top of this file
+        self.show = None                                                  # a mudra: what stage.mapping.mudras.Player.tell gives; `live` wins
+        self._wall, self._helper, self._job, self._next = {}, None, None, None
+        self._near = None                                                 # how far each hand had to be moved in the last frame, to stay in the picture
         self._tips = ()
-        self._wall, self._helper, self._job = {}, None, None
         self._fit, self._asked, self._to, self._search = None, None, None, None               # how the pair is moved and shrunk to stay in the picture: now, what for, where that goes
 
     def cast(self):
@@ -257,7 +270,7 @@ class Hands:
         want, life = int(round(v["room_hands"])), v["room_hand_life"]
         self.v = {k: v[k] for k in ("room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_turn")}
         if want:
-            self.shown = want                                             # while they withdraw, as many as there were
+            self.shown = 2 if self.show is not None and self.show(0) is not None else want      # while they withdraw, as many as there were; a gesture may need both, or the right one
         if not want and not self.on:
             for o in self.each:
                 o.x[18:], o.speed[:] = 0, 0
@@ -270,11 +283,12 @@ class Hands:
             if self.play is not None and (said is None or said[1] <= 0.02):
                 said = self.play.said(o.n) or said
                 o.played = True
-            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, said)
+            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, said, self.show(o.n) if self.show is not None else None)
 
     def charge(self):
         """0..1: light that gathers in the palms before a cast and leaves with it."""
-        return min(1.0, 0.85 * _soft((self.since - 1.0) / 2.2) + math.exp(-self.since / 0.16))
+        held = max((o.told[2] for o in self.each if o.told is not None), default=0.0)      # a held gesture is not a means to throw light
+        return (1.0 - held) * min(1.0, 0.85 * _soft((self.since - 1.0) / 2.2) + math.exp(-self.since / 0.16))
 
     def _place(self, o, space, middle, scale=1.0, x=None):
         """4 x 4 from a hand's cm to the world. It comes out of the wall beside `middle` (half widths of the picture, y up) and reaches at the viewer, spread outwards; its shape is that of a
@@ -332,30 +346,45 @@ class Hands:
             f, s_ = math.cos(y_) * front + math.sin(y_) * out_, math.cos(y_) * out_ - math.sin(y_) * front
             d, b = math.cos(p_) * f + math.sin(p_) * high, math.cos(p_) * high - math.sin(p_) * f
             to = np.stack([math.cos(r_) * s_ - math.sin(r_) * b, d, math.cos(r_) * b + math.sin(r_) * s_], 1) @ bones(np.append(np.zeros(16), o.x[16:18]))[0, 0, :3, :3].T
-            u, _, w = np.linalg.svd(m[:3, :3] / k * (1 - o.hold) + to * o.hold)
-            m[:3, :3] = u @ w * k
+            m[:3, :3] = _straight(m[:3, :3] / k * (1 - o.hold) + to * o.hold) * k
             at = root + front * long_ * off
             m[:3, 3] += (at - (1 - come) * (at - m[:3, 3] + d * long_) - m[:3, 3]) * o.hold
+        if x_free and o.told is not None:                                 # a mudra: both hands stand in the frame of the gesture, so what touches there touches here
+            rel, at, firm = o.told
+            root, wall = space.wall_at(middle[0] + at[0], middle[1] + v["room_hand_y"] + at[1])
+            long_ = scale * v["room_hand_big"] * space.half(root)
+            F, k1 = space.looks(root, "viewer", wall).T, long_ / LONG
+            to = F @ rel[:3, :3] @ bones(np.append(np.zeros(16), o.x[16:18]))[0, 0, :3, :3].T
+            m[:3, :3] = _straight(m[:3, :3] / k * (1 - firm) + to * firm) * (k + (k1 - k) * firm)
+            there = root + F[:, 2] * long_ * at[2] + F @ rel[:3, 3] * k1
+            m[:3, 3] += (there + (1 - come) * (root - F[:, 2] * 1.3 * long_ - there) - m[:3, 3]) * firm
         return m
 
     def ahead(self, space, middle):
         """(bodies, palms) for the show: worked out by a helper while the render thread waits for the graphics card, from where the hands were one frame ago. The first time, and
         when the helper is late, it is waited for."""
-        if self._helper is None:
-            from concurrent.futures import ThreadPoolExecutor
-            self._helper = ThreadPoolExecutor(1, thread_name_prefix="hands")
+        self._next = (space, middle)
         job, self._job = self._job, None
         got = job[1].result() if job is not None and job[0] == (id(space), middle, self.shown) else None
         if got is None or not got[0]:
             b = self.bodies(space, middle)
             got = (b, palms(b, space))
+        return got
+
+    def prepare(self):
+        """The next frame's hands, by the helper. Called when this frame's picture is on its way: from there on the render thread only waits; earlier the two would hold each other up."""
+        if self._next is None or not self.on:
+            return
+        (space, middle), self._next = self._next, None
+        if self._helper is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._helper = ThreadPoolExecutor(1, thread_name_prefix="hands")
         still = [_Still(o) for o in self._drawn()]                      # as they are now: the show moves on meanwhile
 
         def work():
             b = self.bodies(space, middle, still)
             return b, palms(b, space) if b else []
         self._job = ((id(space), middle, self.shown), self._helper.submit(work))
-        return got
 
     def bodies(self, space, middle=(0.0, 0.0), drawn=None):
         """[(17 bone matrices, the matrix to the world), ...]; none while they are inside the wall."""
@@ -363,20 +392,48 @@ class Hands:
             return []
         drawn = drawn or self._drawn()
         *base, scale = self._fitted(space, middle)
+        B, firm = bones(np.stack([o.pose for o in drawn])), max((o.told[2] for o in drawn if o.told is not None), default=0.0)
+        if firm > 0.0:
+            scale += (min(1.0, 1.25 * scale) - scale) * firm              # a gesture stands still: it needs no room for casts
         out = []
-        for o, b in zip(drawn, bones(np.stack([o.pose for o in drawn]))):
-            m = self._place(o, space, middle, scale=scale)
-            half = space.half(m[:3, 3])
-            m[:3, 3] += half * min(max(2 * o.x[18] - 1, 0.0), 1.0) * (base[2 * o.n] * space.right + base[2 * o.n + 1] * space.over)
-            sure = 0.0
-            if self.play is not None and o.played and o.x[18] > 0.9:
-                m, sure = self.play.placed(o.n, b, m, space)              # its fingertip lies on a thing, and it has seen to it that the hand is whole
-            for _ in range(8 if o.x[18] > 0.9 and sure < 0.999 else 0):                    # whatever it does just now: no finger leaves the picture
-                gone = self._outside(space, b, m)[0]
-                if abs(gone[0]) + abs(gone[1]) < 0.005:                    # (well inside the free rim)
-                    break
-                m[:3, 3] += (0.7 * half * (1 - sure)) * (gone[0] * space.right + gone[1] * space.over)      # what is near moves further in the picture than the hand does
-            out.append((b, m))
+        for turn in range(2):
+            out, big = [], 1.0
+            for o, b in zip(drawn, B):
+                m = self._place(o, space, middle, scale=scale)
+                half = space.half(m[:3, 3])
+                m[:3, 3] += (1 - firm) * half * min(max(2 * o.x[18] - 1, 0.0), 1.0) * (base[2 * o.n] * space.right + base[2 * o.n + 1] * space.over)
+                if firm > 0.0 and o.x[18] > 0.9:
+                    big = max(big, self._outside(space, b, m)[1])
+                sure = 0.0
+                if self.play is not None and o.played and o.told is None and o.x[18] > 0.9:
+                    m, sure = self.play.placed(o.n, b, m, space)          # its fingertip lies on a thing, and it has seen to it that the hand is whole
+                out.append((b, m, half, sure))
+            if big < 1.005:
+                break
+            scale /= big * 1.01                                          # (only a gesture that is larger than the picture)
+        # whatever they do just now: no finger leaves the picture. From where the last frame had to put them, one look is enough to say where they have to be now
+        for again in range(1 if self._near is not None and len(self._near) == len(out) else 6):
+            had = self._near if self._near is not None and len(self._near) == len(out) else [np.zeros(2)] * len(out)
+            now = []
+            for o, (b, m, half, sure), was in zip(drawn, out, had):
+                if o.x[18] <= 0.9:
+                    now.append(np.zeros(2))
+                    continue
+                m[:3, 3] += half * (was[0] * space.right + was[1] * space.over)
+                lo, hi, z = self._extent(space, b, m)
+                m[:3, 3] -= half * (was[0] * space.right + was[1] * space.over)
+                gain = 0.5 * float(m[2, 3]) / z                           # what a step of the hand is in the picture
+                tall = space.g.size[0] / space.g.size[1]
+                lo, hi = lo - (gain * was[0], -gain * tall * was[1]), hi - (gain * was[0], -gain * tall * was[1])
+                go = self._go(lo, hi)
+                now.append(np.array([go[0] / gain, -go[1] / (gain * tall)]) * (1 - sure))
+            if firm > 0.0 and len(now) == 2:                              # hands that belong together move together
+                both = np.array([max((g[i] for g in now), key=abs) for i in (0, 1)])
+                now = [g + (both - g) * firm for g in now]
+            self._near = now
+        for g, (_, m, half, _) in zip(self._near, out):
+            m[:3, 3] += half * (g[0] * space.right + g[1] * space.over)
+        out = [(b, m) for b, m, *_ in out]
         self._tips = tuple((o.n, b, m, o.x[:15:3].copy()) for o, (b, m) in zip(drawn, out)), space
         return out
 
@@ -404,15 +461,24 @@ class Hands:
         return out
 
     @staticmethod
-    def _outside(space, b, m):
-        """(how far a hand has to go to be in the picture again, in half widths, x to the right and y up; by how much it is too large)."""
+    def _extent(space, b, m):
+        """(least, most) x and y in the picture, 0..1, y down, of all that must stay in it, and how far from the projector that is."""
         at = ((b[_KB] @ _KP[:, :, None])[:, :, 0] @ m.T)[:, :3]
+        z = np.maximum(at[:, 2], 0.05)
+        r = (_KR * (_long(m[:3, 1]) * space.g.focal * 1.1) / z)[:, None] / space.g.size      # how thick it is there, seen from the projector, nearly
         p = pixels(space, at)
-        thick = _KR * (_long(m[:3, 1]) * space.g.focal * 1.1) / np.maximum(at[:, 2], 0.05)      # seen from the projector, nearly
-        r = thick[:, None] / space.g.size
-        lo, hi, room = (p - r).min(0), (p + r).max(0), 1.0 - 2 * EDGE
-        go = np.where(hi - lo > room, 0.5 - 0.5 * (lo + hi), np.maximum(EDGE - lo, 0) - np.maximum(hi - (1 - EDGE), 0))
-        return np.array([2 * go[0], -2 * go[1] * space.g.size[1] / space.g.size[0]]), float(max((hi - lo).max() / room, 1.0))
+        return (p - r).min(0), (p + r).max(0), float(z.min() + z.max()) * 0.5
+
+    @staticmethod
+    def _go(lo, hi):
+        """What has to be added to be in the picture."""
+        return np.where(hi - lo > 1.0 - 2 * EDGE, 0.5 - 0.5 * (lo + hi), np.maximum(EDGE - lo, 0) - np.maximum(hi - (1 - EDGE), 0))
+
+    def _outside(self, space, b, m):
+        """(how far a hand has to go to be in the picture again, in half widths, x to the right and y up; by how much it is too large)."""
+        lo, hi, _ = self._extent(space, b, m)
+        go = self._go(lo, hi)
+        return np.array([2 * go[0], -2 * go[1] * space.g.size[1] / space.g.size[0]]), float(max((hi - lo).max() / (1.0 - 2 * EDGE), 1.0))
 
     def _fitted(self, space, middle):
         """(x, y of the left one, of the right one, size): where the hands stand and how much they are shrunk so that whole ones find room in the projected picture in all they do. It is worked out when a wish or the room changes,

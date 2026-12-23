@@ -110,6 +110,8 @@ COMMANDS = {
     "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
     "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
     "text_hide": _e("transport", "take the text off", "", "unit"),
+    "mudra": _e("transport", "the neon hands hold these gestures in turn, each `every` bars (0 1 2 4 8 16); [] lets go: gyan chin prana apana surya karana abhaya varada dhyana anjali dharmachakra. "
+                "Religious and cultural gestures: show them calmly and whole, never as flashing decoration", "names", "every", allow=False, why="the mudras are not finished"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
@@ -758,6 +760,16 @@ def _fly_axes(v, cmd):
 FIELD_CHECKS["axes"] = _fly_axes
 
 
+def _things(v, cmd):
+    """`hands_play` things: names of real things, or surface ids (stage.mapping.handplay); the engine says which are not there."""
+    if not isinstance(v, list) or len(v) > 64 or any(isinstance(x, bool) or not isinstance(x, (int, str)) or isinstance(x, str) and not 1 <= len(x) <= 96 for x in v):
+        raise _Bad("things must be a list of names; [] means all of them")
+    return list(v)
+
+
+FIELD_CHECKS["things"] = _things
+
+
 def _clean_actions(v):
     try:
         return _md.clean_actions(v)
@@ -857,6 +869,16 @@ def _field_check(cmd, key, v):
         if (not isinstance(v, list) or len(v) > _md.SCENE_MAX
                 or any(not isinstance(m, str) or len(m) > 64 or any(ord(ch) < 32 for ch in m) for m in v)):
             raise _Bad(f"models must be a list of at most {_md.SCENE_MAX} names from the MODELS list")
+        return v
+    if cmd == "mudra" and key in ("names", "every"):
+        from .mapping import mudras as _mu
+        if key == "every":
+            if isinstance(v, bool) or v not in _mu.EVERY:
+                raise _Bad(f"every is one of {', '.join(map(str, _mu.EVERY))} bars")
+            return int(v)
+        v = [v] if isinstance(v, str) else v
+        if not isinstance(v, list) or len(v) > 32 or any(not isinstance(n, str) or (n not in _mu.MUDRAS and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n)) for n in v):
+            raise _Bad(f"names must be a list of gestures: {', '.join(_mu.MUDRAS)}")
         return v
     if cmd == "slot_from_source" and key == "source_id":
         if not isinstance(v, str) or not v.startswith("live:") or len(v) > 64 or any(ord(ch) < 32 for ch in v):

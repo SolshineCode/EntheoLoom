@@ -399,7 +399,12 @@ in vec3 n; in vec3 dir; in vec2 o_; in float d; uniform float rings; uniform vec
 layout(location = 0) out vec4 a;               // the way along the form, how much of it one pixel covers, its number + 1, how far it is from the viewer (1: the middle of the walls)
 layout(location = 1) out vec4 b;               // where it faces, towards us
 """ + _WALL + """
-void main(){ if (d > 1.0 || d < 0.02) discard; only();                 // what is still inside the wall is not seen
+uniform float veil, outK; uniform usampler2D ids; uniform sampler2D parts;      // how far real things stand before the wall, for a hand that is at the wall behind them, 0 none; output px a pixel
+bool veiled(){                                  // a real thing stands before this spot of the hand
+  if (veil <= 0.0 || d < 1.0 - veil) return false;
+  int id = int(texelFetch(ids, clamp(ivec2(vec2(gl_FragCoord.x, eyeL.w - gl_FragCoord.y) * outK), ivec2(0), textureSize(ids, 0) - 1), 0).r);
+  float k = id > 0 ? texelFetch(parts, ivec2(1, id - 1), 0).z : 0.0; return k > 0.6 && k < 0.9; }
+void main(){ if (d > 1.0 || d < 0.02) discard; only(); if (veiled()) discard;                 // what is still inside the wall is not seen
   float t = o_.x * rings, g = max(length(vec2(dFdx(t), dFdy(t))), 1e-6); vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
   a = vec4(t, g, floor(o_.y + 0.5) + 1.0, length(dir - eye_) * unit); b = vec4(m, 1.0); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
@@ -651,6 +656,7 @@ class Neon:
         self.field = self.mesh = self.hand = self.target = self.space = self.shade = self.rounds = None
         self.drawn = self.dim = False
         self._round = None                                             # (which form, where it is round), worked out in a thread
+        self._form, self._asked_form = None, 0.0
         self._look, self._there = 0.0, False                           # when to look for the measured form again; whether it was there
         self._seen = {}                                                # what `_walls` worked out
         self._forms = None                                             # (the source of measured forms, their textures)
@@ -681,8 +687,11 @@ class Neon:
             return None
         if self._forms is None:
             self._forms = (F.Source(), F.Forms(self.ctx))
-        form = self._forms[0].get(path, sset)
+        if self._form is None or now > self._asked_form:                 # (it looks at the file, too)
+            self._asked_form, self._form = now + 1.0, self._forms[0].get(path, sset)
+        form = self._form
         if form is None or not form.measured:
+            self._form = None
             return None
         rows, cols = form.data.shape[:2]
         return self._forms[1].texture(form), cols * form.step, rows * form.step, (*form.centre, form.focal, 0.0), self._rounds(form)
@@ -822,12 +831,14 @@ class Neon:
                 at, wall, radius, clock, front, across = s["place"]
                 rec = self.models.facing if self.models else DEFAULT
                 placed = space.model(at, wall, radius, rec, swing(*clock, rec["swing"]), front, across)
-                self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, rings=s["rings"][0])
+                self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, rings=s["rings"][0], veil=0.0, ids=1, parts=2)
             from .hands import LONG
-            reach = [(m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))) for _, m in s["bodies"]]
+            reach = [(m[:3, 3], 1.15 * LONG * math.sqrt(float(m[:3, 1] @ m[:3, 1]))) for _, m in s["bodies"]]
             posed = [dict(place=m.T, bones=bones.transpose(0, 2, 1)) for bones, m in s["bodies"]]
-            for vao_args, r in zip(posed, reach):
-                self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], **vao_args)
+            self.field[1].use(1)
+            self.field[2].use(2)
+            for vao_args, r, veil in zip(posed, reach, s.get("veils") or (0.0,) * len(posed)):
+                self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], veil=veil, outK=self.field[3][0] / size[0], ids=1, parts=2, **vao_args)
             ctx.disable(self.mgl.DEPTH_TEST)
             self.shade[1].use()
             ctx.viewport = (0, 0, *self.shade[0].size)

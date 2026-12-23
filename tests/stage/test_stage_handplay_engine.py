@@ -46,3 +46,13 @@ def test_what_is_wrong_is_said_and_changes_nothing(env):  # noqa: F811
         send(env, dict(cmd="hands_play", **bad))
         assert len(errors(env)) == n + 1, bad
         assert env.comp.bank.base("room_play") == 0.0, bad
+
+
+def test_the_assistants_rules_let_the_whole_command_through_and_nothing_strange():
+    import pytest
+    from stage import assistant as A
+    for k, v in dict(on=True, things=["big leaf", 3], do="knock", at="back wall", when="bar", hand="left").items():
+        assert A._field_check("hands_play", k, v) == v, k
+    for bad in ("pot", [True], [1.5], ["x" * 200], [{}]):
+        with pytest.raises(A._Bad):
+            A._field_check("hands_play", "things", bad)

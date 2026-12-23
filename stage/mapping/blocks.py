@@ -229,7 +229,8 @@ class Flights:
         u = (phase - leave) / LEAVE
         k = (u >= 0) & (u < 1 - 1e-4)
         out.append(np.stack([self.xs[k], self.ys[k], u[k], np.ones(k.sum())], 1))
-        return np.concatenate(out).astype("f4")
+        out = np.concatenate(out)
+        return out[np.argsort(-out[:, 2], kind="stable")].astype("f4")              # the nearest first: what lies behind them need not be worked out
 
 
 def _view(g, eye):
@@ -581,7 +582,7 @@ void main(){
   gl_Position = castM * vec4(X_, 1.0);
 #else
   float he = dot(eye_ - wa[dest], wn[dest]), hx = dot(X_ - wa[dest], wn[dest]); vec3 Y = eye_ * (he - hx) + (X_ - eye_) * he;      // through X from the viewer's place, onto the wall
-  gl_Position = vec4(2.0 * (lens.x * Y.x + lens.y * Y.z) / frame_.x - Y.z, Y.z - 2.0 * (lens.x * Y.y + lens.z * Y.z) / frame_.y, 0.0, he - hx > 0.0 ? Y.z : -1.0);
+  gl_Position = vec4(2.0 * (lens.x * Y.x + lens.y * Y.z) / frame_.x - Y.z, Y.z - 2.0 * (lens.x * Y.y + lens.z * Y.z) / frame_.y, Y.z - 0.02, he - hx > 0.0 ? Y.z : -1.0);      // nearer to the viewer on one ray: a smaller Y.z, so a smaller depth
 #endif
 }""") % dict(H=GRID // 2, G=GRID)
 FLY_FS = "#version 330\n%s" + _HASH + _WALLS + (_SHADE + """
@@ -591,7 +592,7 @@ out float o; void main(){ o = length(X_ - lamp[0]); gl_FragDepth = o / 8.0; }
 #else
 layout(location = 0) out vec4 o; uniform int dest; uniform float single; uniform sampler2D far_;
 void main(){
-  vec3 spot; float s = length(X_ - eye_); gl_FragDepth = s / 8.0;
+  vec3 spot; float s = length(X_ - eye_);
   int here_ = lit(vec2(gl_FragCoord.x, rows - gl_FragCoord.y), spot); if ((here_ != dest && single < 0.5) || here_ < 0 || s > texelFetch(far_, ivec2(gl_FragCoord.xy), 0).r + 0.1 * cell) discard;
   int w = who.z; deep = reach(w); vec3 r = normalize(X_ - eye_), v = vec3(dot(r, wu[w]), dot(r, wv[w]), dot(r, wn[w])), h = inside(w, X_), g = face; vec2 in_ = rest_.xy - vec2(who.xy);
   if (dot(g, v) > 0.0) discard;
@@ -653,7 +654,6 @@ class Blocks:
         import moderngl
         self.ctx, self.mgl = ctx, moderngl
         back = _bound(ctx)
-        self._cover = None
         self.high = ctx.program(vertex_shader=_FULL, fragment_shader=HEIGHT_FS)
         self.show = ctx.program(vertex_shader=_FULL, fragment_shader=PICTURE_FS.replace("%s", ""))
         self.solid = ctx.program(vertex_shader=MODEL_VS, fragment_shader=MODEL_FS)
@@ -685,8 +685,6 @@ class Blocks:
             back.use()
 
     def release(self):
-        for o in self._cover or ():
-            o.release()
         if self.trans is not None:
             self.trans.release()
             self.trans = None
@@ -782,24 +780,6 @@ class Blocks:
         if back is not None:
             back.use()
         return self.target[2]
-
-    def put_over(self, tex):
-        """Lays a premultiplied picture over the one `draw` just made."""
-        ctx, back = self.ctx, _bound(self.ctx)
-        if self._cover is None:
-            prog = ctx.program(vertex_shader=_FULL, fragment_shader="#version 330\nuniform sampler2D it; out vec4 o; void main(){ o = texelFetch(it, ivec2(gl_FragCoord.xy), 0); }")
-            self._cover = (ctx.vertex_array(prog, []), prog)
-        tex.use(0)
-        self._cover[1]["it"].value = 0
-        ctx.enable(self.mgl.BLEND)
-        ctx.blend_func = (self.mgl.ONE, self.mgl.ONE_MINUS_SRC_ALPHA)
-        try:
-            self._quad(self._cover[0], self.target[1], self.target[0])
-        finally:
-            ctx.disable(self.mgl.BLEND)
-            ctx.blend_func = self.mgl.DEFAULT_BLENDING
-            if back is not None:
-                back.use()
 
     def twice(self, prog, vao, fbo, size, same, far=False):
         """The picture; with two samples a pixel the second one only where there is an edge, which looks the same and costs far less."""

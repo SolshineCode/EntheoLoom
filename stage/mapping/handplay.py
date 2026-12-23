@@ -30,7 +30,7 @@ CONTROLS = (
     ("room_play_hold",   0.0, 1.0, 0.5, "Hold", "how often they hold a pot or another small thing, which fills with light"),
     ("room_play_throw",  0.0, 1.0, 0.4, "Throw", "how often they throw a ball of light to each other, by way of a real thing"),
 )
-COME, GO = 1.35, 0.95          # seconds a hand takes to a thing, and back
+COME, GO = 1.45, 1.55          # seconds a hand takes to a thing, and back
 QUICK = 0.20                   # seconds: contacts of one finger are never closer
 PALM = np.array([-0.2, 6.0, -1.5, 1.0])
 PITCH = 0.62                   # radians: how steeply the forearm comes out of the wall, before the wrist bends the hand back to it
@@ -72,16 +72,17 @@ ROUND = _pose(0.20, (0.22, 0.30, 0.2), (0.24, 0.32, 0.2), (0.24, 0.32, 0.2), (0.
 OPENED = _pose(0.0, 0.0, 0.02, 0.02, 0.04, 0.9, -0.1)
 
 
-def _strike(s, hits, high=0.30, low=0.15):
-    """How far the finger is from the thing: it hovers, draws back a little, falls onto each contact and comes off again."""
+def _strike(s, hits, high=0.30, low=0.17):
+    """How far the finger is from the thing: it hovers, winds up, falls onto each contact, and swings out after the last."""
     if s <= hits[0]:
         d = hits[0] - s
-        return high * (1 + 0.35 * _soft((0.55 - d) / 0.35)) if d > 0.2 else 1.35 * high * (d / 0.2) ** 1.5
+        return high * (1 + 0.75 * _soft((0.75 - d) / 0.48)) if d > 0.24 else 1.75 * high * (d / 0.24) ** 1.6
     if s >= hits[-1]:
-        return 0.9 * high * _soft((s - hits[-1] - 0.07) / 0.5)
+        u = s - hits[-1] - 0.06
+        return high * (_soft(u / 0.34) + 0.55 * _soft(u / 0.30) * (1 - _soft((u - 0.30) / 0.55)))
     k = next(i for i in range(1, len(hits)) if s < hits[i])
     a, b = hits[k - 1] + 0.05, hits[k]
-    return 0.0 if s < a else min(low, 0.55 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 0.8
+    return 0.0 if s < a else min(low, 0.65 * (b - a)) * math.sin(math.pi * (s - a) / (b - a)) ** 0.8
 
 
 def _along(path, u):
@@ -114,18 +115,24 @@ def knock(s, beat, t):
     hits, _ = beats_of("knock", beat, t)
     out = _strike(s, hits)
     g = POINT.copy()
-    g[16] += 0.5 * min(out, 0.3)                                       # the wrist does it
+    g[16] += 1.1 * min(out, 0.5) - 0.10                                # the wrist does it: back before the stroke, down with it, and back again
     return Reach(g, 1, t.x, t.y, out)
 
 
 def stroke(s, beat, t):
     _, long_ = beats_of("stroke", beat, t)
     u = min(max(s / long_, 0.0), 1.0)
-    x, y = _along(t.path or ((t.x, t.y),), _soft(u))
+    path = t.path or ((t.x, t.y),)
+    x, y = _along(path, _soft(u))
+    if s > long_ and len(path) > 1:                                    # it leaves the leaf the way it went, in a bow
+        dx, dy = path[-1][0] - path[-2][0], path[-1][1] - path[-2][1]
+        far = 0.45 * math.dist(path[0], path[-1]) * _soft((s - long_) / 0.8) / max(math.hypot(dx, dy), 1e-6)
+        x, y = x + dx * far, y + dy * far
     g = SOFT.copy()
+    g[16] += 0.35 * _soft((s - long_) / 0.35)
     g[3:6] += 0.16 * math.sin(math.pi * u)                             # the finger bends as it goes along
     g[17] = 0.16 * (u - 0.5)
-    return Reach(g, 1, x, y, _strike(s, [0.0], 0.26) if s < 0 else 0.30 * _soft((s - long_) / 0.5))
+    return Reach(g, 1, x, y, _strike(s, [0.0], 0.24) if s < 0 else 0.42 * _soft((s - long_) / 0.5))
 
 
 def drum(s, beat, t):
@@ -194,7 +201,7 @@ def contact(name, target, beat=0.5):
 
 
 def _sure(s, end):
-    return _soft((s + COME) / (0.70 * COME)) * _soft((end - s) / (GO - 0.1))
+    return _soft((s + COME) / (0.70 * COME)) * _soft((end - s) / (0.68 * GO))
 
 
 # ------------------------------------------------------------------ laying the hand down
@@ -288,7 +295,15 @@ class Player:
 
     def values(self, v):
         """The controls for the hands: play brings a pair along."""
-        return dict(v, room_hands=2.0) if self.on and round(v["room_hands"]) < 1 else v
+        return dict(v, room_hands=2.0) if self.on else v
+
+    def veils(self, many):
+        """For each drawn hand: how far real things stand before it. A hand at the wall reaches behind the plant; one that touches the plant, and one that only gestures, is in front."""
+        out = []
+        for n in (0, 1)[-many:] if many else ():
+            p, shot = self.plans.get(n), self.shots[n]
+            out.append(0.07 * shot.sure if p is not None and shot is not None and p.name != "throw" and p.target.thing is not None and not p.target.thing.hides else 0.0)
+        return tuple(out)
 
     def words(self):
         """One line for whoever steers the show."""
@@ -395,7 +410,7 @@ class Player:
     # ---- who does what next
 
     def _schedule(self, t, space, hands):
-        if min(o.x[18] for o in hands.each) < 0.93:                    # they are still coming out of the wall
+        if min(o.x[18] for o in hands.each) < 0.93 or any(o.told is not None for o in hands.each):      # they are still coming out of the wall, or hold a mudra
             self.next = None
             return
         life = self.room.values["room_play_life"]
@@ -408,7 +423,9 @@ class Player:
             do, sid, when, hand = self.asked[0]
             grid = dict(now=0.5, beat=1, bar=self._bar, phrase=self._phrase)[when]
             hit = math.ceil(max(soon, self._after if self._after < self.beat + 4 * self._phrase else 0.0) / grid - 1e-6) * grid      # one after the other
-            free = [h for h in ((hand,) if hand is not None else (self.turn, 1 - self.turn)) if h not in self.plans]
+            it = next((x for x in t.all if x.id == sid), None)
+            near = self.turn if it is None or not it.hides else int(it.centre[0] > 0.5 * t.output[0])      # the hand that is on that side
+            free = [h for h in ((hand,) if hand is not None else (near, 1 - near)) if h not in self.plans]
             if when != "now" and hit - soon > 0.6 / self.spb or not free or do == "throw" and self.plans:
                 return                                                 # its time comes later; nothing else is begun before it
             self.asked.pop(0)
@@ -447,7 +464,7 @@ class Player:
             return False
 
         def begin(hand, target, hit):
-            ahead, size = self._whole(do, target, self._from(do, target, hand, t), hand, space, hands)
+            ahead, size = self._whole(do, target, self._from(do, target, hand, t), hand, space, hands, t)
             if do == "drum":
                 target = self._over_edge(target, ahead, size, hand, t, space, hands)
             self.plans[hand] = Plan(do, hand, target, hit, self.spb, ahead, size)
@@ -455,8 +472,9 @@ class Player:
         other = 1 - hand
         if do == "throw":
             catch = target._replace(x=self._home(other, t)[0], y=self._home(other, t)[1])
-            begin(other, catch, hit + 2)
-            self._ball = dict(hit=hit, places=((target.x, target.y), target.path[0], (catch.x, catch.y)), thing=target.thing, told=False)
+            step = 1 if self.spb > 0.45 else 2                          # beats to the thing, and from there to the other hand
+            begin(other, catch, hit + 2 * step)
+            self._ball = dict(hit=hit, step=step, places=((target.x, target.y), target.path[0], (catch.x, catch.y)), thing=target.thing, told=False)
         elif target.beats == JOKE and other not in self.plans:
             begin(other, target._replace(beats=(0.0, 1.0)), hit + 5)
         self.turn, self._last = other, (do, target.thing.id if target.thing is not None else None)
@@ -496,7 +514,7 @@ class Player:
             d = np.array([-1.0 if hand else 1.0, 0.25])
         return d / max(math.hypot(*d), 1e-6)
 
-    def _whole(self, name, target, prefer, hand, space, hands):
+    def _whole(self, name, target, prefer, hand, space, hands, t):
         """(direction on the picture, size) so that the hand is whole in the picture while it touches."""
         reach = ACTS[name](0.0, self.spb, target)
         b = bones(_posed(reach.goal))[0]
@@ -504,20 +522,23 @@ class Player:
         thick = np.append(_KR, 2.5)
         turns = np.arange(16) * math.pi / 8 + math.atan2(prefer[1], prefer[0])
         places = [(target.x, target.y)] + ([target.path[-1]] if target.path and name in ("stroke", "draw", "pinch") else [])
-        best = None
+        wall, best = target.thing is not None and not target.thing.hides, None      # at the wall it rather goes round the things than behind them
         for size in (1.0, 0.8, 0.64, 0.5, 0.4):
-            cost = np.zeros(16)
+            cost, hidden = np.zeros(16), np.zeros(16)
             for x, y in places:
-                X, wall = spot(space, x, y)
+                X, at_ = spot(space, x, y)
                 k = self._scale(space, X, hands) * size
-                front, u, v = self._plane(space, X, wall, x, y)
+                front, u, v = self._plane(space, X, at_, x, y)
                 ax = np.stack([_axes(_unit(math.cos(a) * u + math.sin(a) * v), front, hand) for a in turns])
                 P = X + k * np.einsum("nij,kj->nki", ax, at)
                 p = pixels(space, P.reshape(-1, 3)).reshape(16, -1, 2)
                 r = (thick * k * space.g.focal / np.maximum(P[..., 2], 0.05))[..., None] / np.array(space.g.size, float)
+                if wall:
+                    q = np.clip((p[:, :-1] * t.output).astype(int), 0, np.array(t.output) - 1)
+                    hidden = np.maximum(hidden, (t.dist[q[..., 1], q[..., 0]] < 0).mean(1))
                 gone = np.maximum(0.012 - (p - r), 0) + np.maximum(p + r - 0.988, 0)
                 cost = np.maximum(cost, gone[:, :-1].max(1).sum(1) + 0.3 * gone[:, -1].sum(1))      # the forearm may leave a little
-            full = 8.0 * cost + 0.10 * (1 - np.cos(turns - turns[0])) + (cost >= 0.004)
+            full = 8.0 * cost + 0.6 * hidden + 0.10 * (1 - np.cos(turns - turns[0])) + (cost >= 0.004)
             i = int(np.argmin(full))
             if best is None or cost[i] < best[2] - 0.004:
                 best = ((math.cos(turns[i]), math.sin(turns[i])), size, float(cost[i]))
@@ -681,7 +702,7 @@ class Player:
         touches.ball = None
         if b is None:
             return
-        s = self.beat - b["hit"]                                       # beats: 0 it leaves, 1 it bounces, 2 it is caught
+        s = (self.beat - b["hit"]) / b["step"]                         # 0 it leaves, 1 it bounces, 2 it is caught
         if s > 3.2 or not self.plans:
             self._ball = None
             return
@@ -690,7 +711,7 @@ class Player:
         bow = lambda u: -0.40 * h * u * (1 - u)
         level, x, y = 1.0, ax, ay
         if s < 0:
-            level = _soft((s * self.spb + 0.9) / 0.7)
+            level = _soft((s * b["step"] * self.spb + 0.9) / 0.7)
         elif s < 1:
             x, y = ax + (bx - ax) * s, ay + (by - ay) * s + bow(s)
         else:
@@ -698,7 +719,7 @@ class Player:
             level, x, y = 1 - _soft((s - 2) / 0.9), bx + (cx - bx) * u, by + (cy - by) * u + bow(u)
             if not b["told"] and s < 1.6:
                 touches.touched(Touch(b["thing"].id, bx / w, by / h, "land", 1.0, "ball"))
-                self.log = (*self.log, (b["hit"] + 1, "throw", b["thing"].id, bx, by))[-16:]
+                self.log = (*self.log, (b["hit"] + b["step"], "throw", b["thing"].id, bx, by))[-16:]
             b["told"] = True
         touches.ball = (x / w, y / h, 0.012 + 0.004 * level, level * self.much)
 
