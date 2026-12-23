@@ -71,7 +71,12 @@ class Steady(Shooter):
         self.camera.lock()
         self.look(0.7)
         self.find()
-        self.measure_delay()
+        try:
+            self.measure_delay()
+        except Stop as ex:
+            if ex.kind != "unusable":
+                raise
+            self.delay = 0.7                                               # so dark that the change cannot be timed: a generous wait
         white, trouble = self.expose(clipped=0.01)
         black = self.photo(L.flat(self.light.size, 0), 2)
         for _ in range(2):                                             # bark is dark: brighter, as long as little burns out
@@ -147,6 +152,8 @@ def _scan(cam, cell=L.COARSE, period=L.PERIOD):
     ok = SC.without_outliers(px, py, raw & ~dim)
     weak = SC.regained(px, py, ok, sigma, span, dim)
     sigma, ok = np.where(weak, np.maximum(2 * sigma, 0.8), sigma), ok | weak
+    if ok.sum() < 300:
+        raise Stop("unusable", NOTHING)
     trusted = float((ok & own).sum() / max(own.sum(), 1))
     r = dict(px=px, py=py, ok=ok, weak=weak, sigma=sigma.astype(np.float32), white=white, black=black, photo=white_, size=tuple(size), seconds=cam.clock.now() - t0, discarded=0, noise=float(noise),
              outliers=int((raw & ~ok).sum()), direct=own, moved=moved, steady=kept, lit=float(lit.mean()), trusted=trusted, why=[])
