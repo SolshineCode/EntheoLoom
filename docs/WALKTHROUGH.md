@@ -650,10 +650,12 @@ whole figure with a small face against a large head only half lines up: the face
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
-  **RESTORE**: press it again to bring the picture back to the level it had.
+  **RESTORE**: press it again to bring the picture back to the level it had. Nothing at all is lit meanwhile, not even the test
+  grid, the key list (**H**) or the pairing QR code. They appear again when it ends.
 - **FREEZE** (F in the output window) holds the output picture still while everything else keeps running. Press it
   again to let go. A blackout also lets go of a freeze.
-- **Master** is the brightness of the whole output.
+- **Master** is the brightness of the whole output, mapped surfaces with a plain colour or an edge glow included. Test pictures and other
+  calibration aids do not follow it.
 
 The output window has its own keys that work even if the browser is closed: **B** blackout, **F** freeze, **Space**
 GO, **Enter** GO now, **Backspace** cancel, **1 to 9, 0** cue column 1 to 10, **[** and **]** previous and next deck,
@@ -819,7 +821,7 @@ about the changing patterns; nothing starts until you agree. After a scan of abo
 Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
 what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
 
-**Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
+**Calibration aids** help you line up. BLACKOUT hides them until it ends. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
 surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
 show in PREVIEW or in a recording, and are not saved.
