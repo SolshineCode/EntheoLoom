@@ -115,6 +115,13 @@ def test_hands_that_belong_together_touch_in_the_room_from_every_place(eye):
         assert apart(a, b) < 0.35, (name, apart(a, b))
 
 
+def test_the_hand_that_a_gesture_does_not_need_leaves_nothing_on_the_wall():
+    for name in ("karana", "abhaya", "varada", "gyan"):
+        s, p, space, _ = world(name)
+        there = [o[0][3] for o in H.openings(s.hands.bodies(space), space)]
+        assert sum(x > 0.001 for x in there) == (2 if name == "gyan" else 1), (name, there)
+
+
 def test_a_gesture_is_held_still_breathes_and_no_finger_moves_by_itself():
     s, p, space, v = world("gyan")
     joints, wrist = [], []

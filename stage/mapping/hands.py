@@ -692,7 +692,7 @@ def openings(bodies, space):
         t, w, down = _back(space, wrist, d)
         if w < 0:
             continue
-        n, open_ = space.normals[w], _soft((t / long_ + 27.0) / 9.0)      # the sleeve opens first, then the hand comes through
+        n, open_ = space.normals[w], _soft((t / long_ + 23.0) / 8.0)      # the sleeve opens first, then the hand comes through; one that is wholly in the wall leaves nothing open
         u = d - down * n
         size = _long(u)
         u = u / size if size > 1e-3 else space.right - (space.right @ n) * n
