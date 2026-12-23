@@ -46,6 +46,11 @@ export const ROOM = {
   room_pattern: ['Pattern', '0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along.'],
   room_sweep: ['Sweeps', 'How often a soft front runs out and switches shapes to their next colour; 0 never.'],
   room_sweep_at: ['Sweep from', '0 each shape\'s own middle, 0.5 the point the eyes watch, 1 where the 3D shape is.'],
+  room_hands: ['Hands', '0 none, 1 one hand from the right, 2 a mirrored pair; they stand before everything the neon look draws.'],
+  room_hand_big: ['Hand size', 'A hand\'s length, in half widths of the picture.'],
+  room_hand_reach: ['Reach', 'How far they reach in: 0 only the fingertips, 1 they nearly meet.'],
+  room_hand_y: ['Hands low or high', 'Where they come in.'],
+  room_hand_life: ['Liveliness', 'How much they move by themselves, and how strongly they cast.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
 export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', neon: 'Neon contours', both: 'Film with lines round it',

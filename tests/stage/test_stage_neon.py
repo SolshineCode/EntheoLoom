@@ -129,7 +129,7 @@ def test_lines_have_the_same_width_everywhere(ctx):  # noqa: F811
     n, st = N.Neon(ctx), store(dict(corners=[[20, 20], [300, 60], [280, 190], [40, 170]]))
     n.fields = N.Fields(threaded=False)
     v = dict(R.DEFAULTS, room_size=60.0, room_dash=0.0, room_pattern=1.0)
-    t = n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, width=W))
+    t = n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, size=SIZE))
     g = np.frombuffer(t.read(), np.uint8).reshape(H, W, 4)[::-1, :, :3].max(-1).astype(float)
     f = N.build(SIZE, [(1, "wall", [[(20, 20), (300, 60), (280, 190), (40, 170)]])])
     d, share = f.data[..., 0], []
@@ -164,7 +164,7 @@ def test_a_model_stands_before_the_lines_and_has_an_outline_and_rings(ctx):  # n
     n.fields = N.Fields(threaded=False)
     v = dict(R.DEFAULTS, room_size=40.0, room_shape=2.0, room_px=0.0, room_big=0.3, room_turn=0.0, room_strength=1.0)
     n.models.name, n.models._got = "ball", (ball(),)
-    s = N.settings(v, N.Sweeps(), 0.0, model="ball", width=W)
+    s = N.settings(v, N.Sweeps(), 0.0, model="ball", size=SIZE)
     a = np.frombuffer(n.draw(st.output().set, SIZE, s).read(), np.uint8).reshape(H, W, 4)[::-1].astype(int)
     yy, xx = np.mgrid[0:H, 0:W] + 0.5
     r = np.hypot(xx - W / 2, yy - H / 2)
@@ -175,7 +175,7 @@ def test_a_model_stands_before_the_lines_and_has_an_outline_and_rings(ctx):  # n
     inside = a[r < R_ * 0.8][:, :3].max(-1)
     assert inside.max() > 150 and np.median(inside) < 90, "rings, and dark between them"
     v["room_shape"] = 0.0
-    b = np.frombuffer(n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, model="ball", width=W)).read(), np.uint8).reshape(H, W, 4)[::-1]
+    b = np.frombuffer(n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, model="ball", size=SIZE)).read(), np.uint8).reshape(H, W, 4)[::-1]
     assert (b[r < R_ - 3][:, 3] < 255).any()
     n.release()
 
@@ -187,10 +187,75 @@ def test_a_front_changes_no_large_area_at_once(ctx):  # noqa: F811
     v, s, mean = dict(R.DEFAULTS, room_size=40.0, room_sweep=1.0, room_music=1.0), N.Sweeps(), []
     for k in range(240):
         s.frame(v, dict(level=0.6, low=0.8 * float(k % 30 < 6), kick=float(k % 30 < 4)), 1 / 60)
-        t = n.draw(st.output().set, SIZE, N.settings(v, s, k / 60, width=W))
+        t = n.draw(st.output().set, SIZE, N.settings(v, s, k / 60, size=SIZE))
         g = np.frombuffer(t.read(), np.uint8).reshape(H, W, 4)[..., :3].astype(float) / 255
         mean.append(float((g ** 2.2 @ np.array([0.2126, 0.7152, 0.0722])).mean()))
     # light of the whole picture, a tenth of full white or more, there and back within a third of a second, would be a flash
     m = np.array(mean)
     assert max(abs(m[k:k + 20].max() - m[k:k + 20].min()) for k in range(220)) < 0.10
+    n.release()
+
+
+# ------------------------------------------------------------------ the hands
+
+def test_a_hand_holds_together_in_every_pose():
+    from stage.mapping import hands as Hd
+    rng, faces = np.random.default_rng(3), Hd.triangles().reshape(-1, 3)
+    for pose in [*Hd.POSES.values(), *(rng.uniform((0, 0, 0, 0, 0, 0, -0.6), (1, 1, 1, 1, 1, 1.1, 0.4)) for _ in range(12))]:
+        m = Hd.mesh(pose)
+        assert np.isfinite(m).all() and m.shape[1] == 8 and faces.max() == len(m) - 1
+        assert np.abs(np.linalg.norm(m[:, 3:6], axis=1) - 1).max() < 1e-3
+        arm, *fingers = [p for p, _ in Hd.parts(pose)]
+        for f in fingers:
+            step = np.linalg.norm(np.diff(f.mean(1), axis=0), axis=1)
+            assert step.max() < 0.06, "one bending tube, nowhere torn or folded"
+            assert (np.linalg.norm(arm[..., :].reshape(-1, 3) - f[0].mean(0), axis=1).min()) < 0.2, "its root lies in the palm"
+
+
+def moving(secs, start=None, beat=30, **v):
+    """The hands' numbers frame by frame."""
+    s, v, out = start or N.Sweeps(), dict(R.DEFAULTS, room_hands=2.0, room_sweep=0.7, **v), []
+    for k in range(int(secs * 60)):
+        s.frame(v, dict(level=0.6, kick=float(k % beat < 4)), 1 / 60)
+        out.append(np.concatenate([s.hands.pose, s.hands.at]))
+    return s, np.array(out)
+
+
+def test_hands_come_in_cast_on_strong_beats_and_withdraw_without_a_jump():
+    s, a = moving(12, room_hand_life=1.0)
+    assert s.hands.on and a[-1][7] > 0.95 and len(s.hands.bodies(1.6)) == 2
+    assert np.abs(np.diff(a, axis=0)).max() < 0.16 and np.abs(np.diff(a, 2, axis=0)).max() < 0.05, "it moves and never snaps"
+    pushes = a[:, 8]
+    assert pushes.max() > 0.4 and pushes.min() > -0.05 and (a[:, 5] > 0.85).any() and (a[200:, 1:5].max(1) > 0.35).any(), "it opens wide, and closes again"
+    s.hands.since = 9.0
+    n = len(s.fronts)
+    s._since = 9.0
+    s.cast()
+    assert s.hands.since == 0.0 and s.fronts[n:] == [-0.09], "the front leaves when they are out in front"
+    gone, b = N.Sweeps(), None
+    s2, b = moving(4, start=s, room_hand_life=1.0)
+    v = dict(R.DEFAULTS, room_hands=0.0)
+    for _ in range(600):
+        s.frame(v, {}, 1 / 60)
+    assert not s.hands.on and s.hands.bodies(1.6) == [] and not gone.hands.on
+
+
+def test_hands_hide_what_is_behind_them_and_are_each_others_mirror(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(WALL)
+    n.fields = N.Fields(threaded=False)
+    s, _ = moving(5, room_hand_life=0.0)
+    v = dict(R.DEFAULTS, room_hands=2.0, room_size=40.0, room_hand_big=0.6)
+    from stage.mapping import hands as Hd
+
+    def alpha(hands):
+        n.draw(st.output().set, SIZE, N.settings(v, s, 0.0, size=SIZE, hands=hands))
+        return np.frombuffer(n.space[0].read(), np.float32).reshape(H, W, 4)[::-1, :, 2] > 0.5, np.frombuffer(n.target[0].read(), np.uint8).reshape(H, W, 4)[::-1, :, 3]
+    solid, a = alpha(s.hands)
+    assert 0.08 < solid[:, :W // 2].mean() < 0.6 and (a[solid] == 255).all(), "nothing shines through them"
+    assert (solid ^ solid[:, ::-1]).mean() < 0.02
+    s.hands.shown = 1
+    one, _ = alpha(s.hands)
+    assert not one[:, :W // 4].any() and one[:, W // 2:].mean() > 0.08
+    assert len(Hd.mesh(s.hands.pose)) < 6000
     n.release()

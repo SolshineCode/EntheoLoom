@@ -10,7 +10,7 @@ rosettes, rings across long parts so that they read as round, strands along othe
     Neon       the drawing: `draw(...)` gives an RGBA texture for the whole output, light in rgb and in a how much of what lies behind it hides (premultiplied).
 
 All lengths are the output's pixels, so a line has the same width wherever it runs. A form measured for organic things (stage.mapping.forms, layout version 1) may be handed
-in: then its lines of equal depth, its rim and its folds are drawn where it is."""
+in: then rings round it, its rim and its folds are drawn, and nothing beside it."""
 import math
 import threading
 from typing import NamedTuple
@@ -18,6 +18,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .blocks import _FULL, _bound
+from .hands import CONTROLS as _HAND_CONTROLS, Hands
 
 KIND, LOOK = 6, 17             # room_kind, and the surface shader's number
 MOST = 128                     # parts
@@ -32,7 +33,7 @@ CONTROLS = (
     ("room_pattern",  0.0, 4.0, 0.0, "Pattern", "0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along"),
     ("room_sweep",    0.0, 1.0, 0.5, "Sweeps", "how often a soft front runs out and switches shapes to their next colour; 0 never"),
     ("room_sweep_at", 0.0, 1.0, 0.5, "Sweep from", "0 each shape's own middle, 0.5 the point the eyes watch, 1 where the 3D shape is"),
-)
+) + _HAND_CONTROLS
 
 
 # ------------------------------------------------------------------ the shapes, worked out beside the show
@@ -283,13 +284,15 @@ class Sweeps:
     CROSS, SOFT = 1.15, 0.26       # seconds across the picture's width; seconds at one spot
 
     def __init__(self):
+        self.hands = Hands()
         self.step, self.fronts, self._since, self._was, self.t, self.loud, self.bass = 0, [], 0.0, 0.0, 0.0, 0.0, 0.0
 
     def cast(self):
         """Sends a front out now, if there is room for one."""
         if len(self.fronts) < FRONTS and self._since > 0.25:
-            self.fronts.append(0.0)
+            self.fronts.append(-0.09 if self.hands.on else 0.0)            # it leaves when the hands are out in front
             self._since = 0.0
+            self.hands.cast()
             return True
         return False
 
@@ -301,6 +304,7 @@ class Sweeps:
         for name, goal, up, down in (("loud", get("level"), 0.30, 0.8), ("bass", max(get("low"), 0.8 * get("kick")), 0.08, 0.35)):
             x = getattr(self, name)
             setattr(self, name, x + (goal * min(1.0, much * 2) - x) * (1 - math.exp(-dt / (1.2 if calm else up if goal > x else down))))
+        self.hands.frame(v, dt, self.loud, self.bass, calm)
         self._since += dt
         hit, was, self._was = max(get("snare"), get("kick")), self._was, max(get("snare"), get("kick"))
         if often > 0.01:
@@ -325,11 +329,11 @@ uniform mat4 view, lens;
 out vec3 n; out vec3 at; out vec2 o_;
 void main(){ vec4 p = view * vec4(pos, 1.0); at = p.xyz; n = mat3(view) * nrm; o_ = of; gl_Position = lens * p; }"""
 SOLID_FS = """#version 330
-in vec3 n; in vec3 at; in vec2 o_;
+in vec3 n; in vec3 at; in vec2 o_; uniform float rings;      // rings: how many to a length of 1 in the form's own space
 layout(location = 0) out vec4 a;               // the way along the form, how much of it one pixel covers, its number + 1, how far away it is
 layout(location = 1) out vec4 b;               // where it faces, towards us
 void main(){ vec3 m = normalize(n); if (dot(m, at) > 0.0) m = -m;
-  a = vec4(o_.x, max(length(vec2(dFdx(o_.x), dFdy(o_.x))), 1e-6), floor(o_.y + 0.5) + 1.0, -at.z); b = vec4(m, 1.0); }"""
+  float t = o_.x * rings; a = vec4(t, max(length(vec2(dFdx(t), dFdy(t))), 1e-6), floor(o_.y + 0.5) + 1.0, -at.z); b = vec4(m, 1.0); }"""
 
 
 def solid_vertices(mesh):
@@ -392,10 +396,10 @@ NEON_FS = """#version 330
 out vec4 o;
 uniform sampler2D field; uniform usampler2D ids; uniform sampler2D parts;
 uniform sampler2D solid, facing_; uniform int solids;                 // things in 3D before the surfaces
-uniform sampler2D form; uniform vec4 formK;                          // a measured form: 1 / (its px across, down), 1 when there is one, rings to a depth of 1
+uniform sampler2D form; uniform vec4 formK, formL;                   // a measured form: 1 / (its px across, down), 1 when there is one; its lens: centre, focal length
 uniform vec4 view_;                                                  // output px per pixel, this picture's rows, the output's width and height
 uniform vec4 line;                                                   // spacing, a line's width, dashes, pattern
-uniform vec4 tone;                                                   // hue, range, strength, edge
+uniform vec4 tone;                                                   // hue, range, strength
 uniform vec4 beat;                                                   // clock, loud, bass, fine lines
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
 uniform vec4 fronts; uniform int steps;                              // how far each front is, in picture widths; states passed for good
@@ -442,7 +446,7 @@ void main(){
     own = fract(g.z * 0.61803 + 0.31); mid = view_.zw * 0.5; kind = 9.0;
     sn = texelFetch(facing_, ivec2(gl_FragCoord.xy), 0);
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
-    float t = g.x * tone.w - 0.15 * beat.x, grad = g.y * tone.w, n = floor(t + 0.5);
+    float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5);
     float ring = abs(t - n) / max(grad, 1e-5), room = 1.0 / max(grad, 1e-5);
     put(ring, w * (mod(n, 3.0) < 0.5 ? 1.0 : 0.8), smoothstep(2.0 * w, 4.0 * w, room) * (mod(n, 3.0) < 0.5 ? 0.95 : 0.65));
     // outline and creases: what the pixels round this one are
@@ -460,17 +464,20 @@ void main(){
     sum.y = max(sum.y, 0.55 * rim);
   } else if (on_form > 0.0) {
     own = 0.37; mid = view_.zw * 0.5; kind = 8.0;
-    float t = log(fm.r) * formK.w - 0.10 * beat.x, grad = max(length(vec2(dFdx(t), dFdy(t))), 1e-5), n = floor(t + 0.5);
-    put(abs(t - n) / grad / view_.x, w * (mod(n, 3.0) < 0.5 ? 1.0 : 0.8), smoothstep(2.2 * w, 4.5 * w, view_.x / grad) * smoothstep(0.35, 0.10, grad) * (mod(n, 3.0) < 0.5 ? 0.95 : 0.65));
-    float bg = max(length(vec2(dFdx(fm.b), dFdy(fm.b))), 1e-4);
-    float cell = 1.5 / (formK.x * float(textureSize(form, 0).x)), jump = 0.0;
-    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; vec4 q = texture(form, (px + vec2(cos(a), sin(a)) * cell) * formK.xy);
-      jump = max(jump, max((q.r - fm.r) / fm.r - 0.025, 0.0) * q.b); }
-    float rimd = (fm.b - 0.5) / bg / view_.x; put(abs(rimd - w), w * 1.1, 1.0);
-    put(mix(6.0, 0.0, smoothstep(0.0, 0.02, jump)), w, smoothstep(0.0, 0.01, jump) * 0.95);
+    // rings cut slantwise through space: round a trunk they bow as rings do, on flat ground they run level
+    vec3 P = vec3((px - formL.xy) / formL.z, 1.0) * mix(fm.g, fm.r, 0.6);
+    float t = dot(P, vec3(0.16, 0.80, -0.70)) * formL.z / (line.x * 1.6) - 0.15 * beat.x, grad = max(length(vec2(dFdx(t), dFdy(t))) / view_.x, 1e-5), n = floor(t + 0.5);
+    put(abs(t - n) / grad, w * (mod(n, 3.0) < 0.5 ? 1.0 : 0.8), smoothstep(2.0 * w, 4.0 * w, 1.0 / grad) * (mod(n, 3.0) < 0.5 ? 0.95 : 0.65));
+    vec2 cell = 1.0 / vec2(textureSize(form, 0)); float jump = 0.0, here = fm.b;
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; vec4 q = texture(form, px * formK.xy + vec2(cos(a), sin(a)) * cell * 1.3);
+      here += q.b; jump = max(jump, max((q.r - fm.r) / fm.r - 0.025, 0.0) * q.b); }
+    here /= 9.0;                                                       // its rim is as coarse as the measurement: smoothed over the cells beside it
+    float rim = max(length(vec2(dFdx(here), dFdy(here))) / view_.x, 1e-4);
+    put(here > 0.97 ? 9.0 : abs((here - 0.62) / rim), w * 1.15, 1.0);  rim_ = smoothstep(0.98, 0.90, here);
+    float step_ = smoothstep(0.002, 0.02, jump); put(mix(6.0, 0.0, step_), w, step_ * 0.95);
     sum *= on_form;
   } else {
-    if (id == 0) { o = vec4(0.0); return; }
+    if (id == 0 || formK.z > 0.5) { o = vec4(0.0); return; }             // beside a measured form nothing may be lit
     vec4 p0 = texelFetch(parts, ivec2(0, id - 1), 0), p1 = texelFetch(parts, ivec2(1, id - 1), 0), fd = texelFetch(field, at, 0);
     own = p0.w; mid = p0.xy; big = p1.w; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
@@ -531,7 +538,7 @@ class Neon:
         self.vao = ctx.vertex_array(self.show, [])
         self.fields = Fields()
         self.models = Models(models_dir) if models_dir else None
-        self.field = self.mesh = self.target = self.space = None
+        self.field = self.mesh = self.hand = self.target = self.space = None
         self._forms = None                                             # (the source of measured forms, their textures)
 
     def _drop(self, *names):
@@ -542,12 +549,12 @@ class Neon:
             setattr(self, n, None)
 
     def release(self):
-        self._drop("field", "mesh", "target", "space")
+        self._drop("field", "mesh", "hand", "target", "space")
         for o in (self.vao, self.show, self.solid):
             o.release()
 
     def measured_form(self, room_file, sset):
-        """(texture, its px across, down) of the form measured for organic things, or None. It lies beside the room's file."""
+        """(texture, its px across, down, its lens) of the form measured for organic things, or None. It lies beside the room's file."""
         path = room_file.with_name("form.npz") if room_file is not None else None
         if path is None or not path.exists():
             return None
@@ -561,7 +568,7 @@ class Neon:
         if form is None or not form.measured:
             return None
         rows, cols = form.data.shape[:2]
-        return self._forms[1].texture(form), cols * form.step, rows * form.step
+        return self._forms[1].texture(form), cols * form.step, rows * form.step, (*form.centre, form.focal, 0.0)
 
     def load(self, f):
         """Sends a Field to the graphics card."""
@@ -575,9 +582,19 @@ class Neon:
             t.repeat_x = t.repeat_y = False
         self.field = (a, b, c, (w, h))
 
+    def _hand(self, points):
+        """The vertex array of the hands, whose points are new in every frame."""
+        data = points.tobytes()
+        if self.hand is None:
+            from . import hands
+            vbo, ibo = self.ctx.buffer(reserve=len(data), dynamic=True), self.ctx.buffer(hands.triangles().tobytes())
+            self.hand = (self.ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")], index_buffer=ibo), vbo, ibo)
+        self.hand[1].write(data)
+        return self.hand[0]
+
     def _solids(self, size, s):
         """The things in 3D, as what lies nearest at every pixel. Gives how many there are."""
-        ctx, todo = self.ctx, list(s.get("bodies") or ())              # (vertex array, its view matrix), the form's number spaces apart
+        ctx, todo = self.ctx, []                                       # (vertex array, its matrix, rings to a length of 1)
         if self.models:
             self.models.want(s["model"])
             got = self.models.ready()
@@ -587,7 +604,9 @@ class Neon:
                     vbo = ctx.buffer(got[0].tobytes())
                     self.mesh = (ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")]), vbo)
         if self.mesh and s["model"]:
-            todo.append((self.mesh[0], self.solid, s["place"]))
+            todo.append((self.mesh[0], s["place"], s["rings"][0]))
+        for points, place in s["bodies"]:
+            todo.append((self._hand(points), place, s["rings"][1]))
         if not todo:
             return 0
         if self.space is None or self.space[0].size != size:
@@ -604,17 +623,17 @@ class Neon:
         f.clear(0.0, 0.0, 0.0, 0.0, depth=1.0)
         ctx.enable(self.mgl.DEPTH_TEST)
         try:
-            for vao, prog, view in todo:
-                prog["lens"].write(lens(size[0] / size[1]).T.astype("f4").tobytes())
-                if "view" in prog:
-                    prog["view"].write(np.asarray(view, "f4").T.tobytes())
+            self.solid["lens"].write(lens(size[0] / size[1]).T.astype("f4").tobytes())
+            for vao, view, rings in todo:
+                self.solid["view"].write(np.asarray(view, "f4").T.tobytes())
+                self.solid["rings"].value = rings
                 vao.render(self.mgl.TRIANGLES)
         finally:
             ctx.disable(self.mgl.DEPTH_TEST)
         return len(todo)
 
     def draw(self, sset, size, s, form=None):
-        """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: (texture, its px across, its px down) of a measured form."""
+        """The picture for a window of `size`; None until the shapes are worked out. s: what `settings` gives. form: what `measured_form` gives."""
         self.fields.want(sset)
         f = self.fields.ready()
         if f is not None:
@@ -640,7 +659,7 @@ class Neon:
                 form[0].use(5)
             x, y = s["from"]
             values = dict(field=0, ids=1, parts=2, solid=3, facing_=4, form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
-                          formK=(1.0 / form[1], 1.0 / form[2], 1.0, 70.0) if form is not None else (1.0, 1.0, 0.0, 1.0), line=s["line"], tone=s["tone"],
+                          formK=(1.0 / form[1], 1.0 / form[2], 1.0, 0.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             for k, v in values.items():
                 if k in self.show:
@@ -654,17 +673,20 @@ class Neon:
         return self.target[0]
 
 
-def settings(v, sweeps, t, watch=(0.5, 0.5), model="", width=1920):
-    """The numbers of one frame from the controls (room.State.values), the sweeps and the clock. width: the output's, for sizes meant for 1920."""
+def settings(v, sweeps, t, watch=(0.5, 0.5), model="", size=(1920, 1080), hands=None):
+    """The numbers of one frame from the controls (room.State.values), the sweeps, the clock and the hands. size: the output's."""
     at, space = v["room_sweep_at"], max(v["room_size"] * 0.25, 5.0)
-    shape = (0.5 + 0.5 * v["room_px"], 0.5 - 0.5 * v["room_py"] * 16 / 9)
+    width, aspect = size[0], size[0] / size[1]
+    shape = (0.5 + 0.5 * v["room_px"], 0.5 - 0.5 * v["room_py"] * aspect)
     k = min(max(2 * at - 1, 0.0), 1.0)
     x, y = (a + (b - a) * k for a, b in zip((watch[0], 1.0 - watch[1]), shape))
+    one, bodies = min(2 * at, 1.0), ()
+    if hands is not None and hands.on:                                 # they cast it
+        (x, y), one, bodies = hands.between(aspect), 1.0, hands.bodies(aspect)
     thick = min(max(space * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * space)
     turn = 0.55 * math.sin(t * v["room_turn"] * 0.9) if abs(v["room_turn"]) <= 0.5 else t * v["room_turn"]
     u = sweeps.uniforms()
-    size = v["room_big"]
-    rings = 1.0 / max(space * 1.5 / (size * 0.5 * width), 0.004)         # rings to a radius of the model, so that they stand about as far apart as the lines
-    return dict(line=(space, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], rings),
-                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
-                model=model if int(round(v["room_shape"])) == 2 else "", place=placed(v["room_px"], v["room_py"], size, turn, 0.12), bodies=(), **{"from": (x, y)})
+    per = 0.5 * width / (space * 1.5)                                   # rings stand about as far apart as the lines
+    return dict(line=(space, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0), rings=(per * v["room_big"], per * v["room_hand_big"] / 3.0),
+                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=one, soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
+                model=model if int(round(v["room_shape"])) == 2 else "", place=placed(v["room_px"], v["room_py"], v["room_big"], turn, 0.12), bodies=bodies, **{"from": (x, y)})
