@@ -56,8 +56,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
-                         "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn"))
+_ROOM_PANEL = frozenset(("room_rise_s", "room_rise_hold", "room_rise_again", "room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge", "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn", "room_px", "room_py", "room_big", "room_turn", "room_size"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
@@ -122,7 +121,7 @@ COMMANDS = {
     "layer_move": _e("edit", "move a layer to another position", "layer to"),
     "column_add": _e("edit", "add a column to a deck", "deck"),
     "column_remove": _e("edit", "remove a column and its clips", "deck column"),
-    "column_set": _e("edit", "a column's launch_unit override (null follows the global unit); always LIVE", "deck column", "launch_unit", adjust=False),
+    "column_set": _e("edit", "a column's launch_unit (null: the global one) and room look ({room_..: v} or null); always LIVE", "deck column", "launch_unit room", adjust=False),
     "deck_add": _e("edit", "add a deck (a page of the grid)", "", "name"),
     "deck_select": _e("edit", "show another deck", "deck"),
     "deck_rename": _e("edit", "rename a deck", "deck name"),
@@ -136,6 +135,7 @@ COMMANDS = {
     "cue_cell": _e("transport", "arm one cell in the preview", "deck layer column"),
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
+    "room_go": _e("transport", "another room look, {room_kind: 1}, behind the wall", "look", "unit transition"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
     "launch_cell": _e("transport", "launch one cell on the next `unit` boundary (no unit: the clip's, column's or global one); op down|up for gate clips", "deck layer column", "unit transition op"),
@@ -1245,8 +1245,8 @@ def build_manual():
     add("## BLENDS, TRANSITIONS, LAUNCH")
     add("blends (layer_set blend): " + ", ".join(_fx.BLENDS) + ". The first, add, is light on light.")
     add("transition kinds: " + ", ".join(_md.TRANSITIONS) + "; fields kind, beats 0..64, unit beats|seconds, seconds 0..60, soft 0..1, x and y -1..1 (centre).")
-    add("blocks: a brick wall closes, then breaks open on the next scene.")
-    add("3D morphs (both clips 3D models, else a fade; 8 beats reads well): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (a sheet of contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (made of small copies, the view goes in); smoke3d (wisps on air currents) and mercury3d (liquid metal) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
+    add("blocks: a brick wall that breaks open on the next scene.")
+    add("3D morphs (both clips 3D models, else a fade; 8 beats): morph3d melt3d unfold3d evert3d blend the shapes; hollow3d (relief turns inside out), flat3d (contour lines, then rises), pivot3d (two outlines, quarter turn), nest3d (small copies, the view goes in); smoke3d (wisps on air currents) and mercury3d (liquid metal) are fluid. slot_morph: a chain of up to 4 more MODELS; morph or morph_speed travels it, morph_mode 0..9 in that order.")
     add("launch units (go, launch_cell, stop_layer): " + ", ".join(UNITS) + ". now is immediate; the others wait for the next boundary and the operator sees a countdown.")
     add("crossfader sides (layer_set side): " + ", ".join(_md.SIDES) + ". clip sync: " + ", ".join(_md.SYNCS) + ". direction: " + ", ".join(_md.DIRECTIONS) + ".")
     add("clip actions (slot_opts actions, up to " + str(_md.MAX_ACTIONS) + "): on " + ", ".join(_md.ACTION_ON) + "; do " + ", ".join(_md.ACTION_DO) +

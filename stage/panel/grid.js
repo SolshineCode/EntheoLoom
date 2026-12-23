@@ -9,7 +9,7 @@ import { thumbInto, tint } from './thumbs.js';
 import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { addLayer, askRemoveColumn, moveLayer } from './actions.js';
 import * as cb from './clipboard.js';
-import { columnUnitGroup } from './layer_opts.js';
+import { columnUnitGroup, columnRoomGroup } from './layer_opts.js';
 import { mutedWhy, whyWords } from './darkness.js';
 
 const UNIT_WORDS = { beat: 'beat', bar: 'bar', '4bars': '4 bars', phrase: 'phrase' };
@@ -324,7 +324,7 @@ function openColumnMenu(anchor, deck, c) {
     btn('Cue this column', done(() => cmd({ cmd: 'cue_column', deck, column: c })), '', { title: 'Cue every clip in this column, then press GO' }),
     btn('Add a column', done(() => cmd({ cmd: 'column_add', deck })), '', { title: 'Add an empty column at the right end' }),
     btn('Remove column', done(() => askRemoveColumn(deck, c)), 'danger', { title: 'Delete this column and its clips. Asks first, Ctrl+Z brings it back' }),
-    columnUnitGroup(deck, c)));
+    columnUnitGroup(deck, c), columnRoomGroup(deck, c)));
 }
 
 // Called on every live packet: classes and progress bars only, no rebuild.

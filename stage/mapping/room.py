@@ -80,9 +80,31 @@ CONTROLS = (
 ) + _neon.CONTROLS
 NAMES = tuple(c[0] for c in CONTROLS)
 DEFAULTS = {c[0]: c[3] for c in CONTROLS}
+PLACE = ("room_seen", "room_vx", "room_vy", "room_vz")           # belongs to the room and its people, not to a look
 CALM_HZ = 2.0                  # with the flash limiter on no spot passes more bands than this a second, fine lines included
 FINE = 3                       # fine lines to a band
 RISE_S, FALL_S, CALM_S = 0.15, 0.6, 1.2
+
+
+def clean_look(raw):
+    """A Room look as a value, for a column or `room_go`: {room_...: number, "model": name}. Only what it names is changed. None stays None."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("a room look must name at least one control, like {\"room_on\": 1, \"room_kind\": 1}")
+    span, out = {c[0]: c[1:3] for c in CONTROLS}, {}
+    for k, v in raw.items():
+        if k == "model":
+            if not isinstance(v, str) or len(v) > 64 or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in v):
+                raise ValueError("'model' must be the name of a 3D model in the library's models folder, or empty")
+            out[k] = v
+            continue
+        if k not in span or k in PLACE:
+            raise ValueError(f"a room look cannot hold {str(k)[:32]!r}")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"{k} must be a number")
+        out[k] = min(max(float(v), span[k][0]), span[k][1])
+    return out
 
 
 def shown(surface, kind, room_kind=0.0, things=0.0):
@@ -113,6 +135,8 @@ class State:
         self.sweeps, self._space = _neon.Sweeps(), None
         self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.run, self.gone, self.soon = None, False, False           # the running `blocks` transition (stage.walltrans.Run.frame); its wall broke away and the look is not off yet; one may come
+        self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
+        self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
@@ -158,6 +182,10 @@ class State:
                 self.values[k] = float(v)
         self.level = 0.0 if dark else min(max(float(level), 0.0), 1.0)
         self.dt, self.run = 0.0, wall
+        if wall is None:
+            self.wall = None
+        elif self.wall is None:
+            self.wall = dict(values=dict(self.values), model=self.model, rise=self.rise, looked=False)
         if self.values["room_on"] <= 0.002:
             self.gone, self.rise, self._rise, self._again = False, 1.0, None, False
         if frozen:
@@ -167,6 +195,7 @@ class State:
         slow = (CALM_S if limiter else RISE_S) if loud > self.loud else (CALM_S if limiter else FALL_S)
         self.loud += (loud - self.loud) * (1.0 - math.exp(-dt / slow))
         self.dt = dt
+        self._changing(dt)
         if self.values["room_on"] > 0.002:
             self._rising(dt)
         if self.values["room_on"] > 0.002 or wall is not None:
@@ -184,6 +213,23 @@ class State:
         self.phase = (self.phase + dt * speed) % 65536.0
         self.t = (self.t + dt * min(1.0, 0.25 + 3.0 * abs(speed))) % 65536.0
 
+
+    def change(self, look, seconds):
+        """Go over to another look within `seconds`; at once with 0."""
+        self._change = dict(look=dict(look), t=0.0, long=max(float(seconds), 0.0), told=False)
+
+    def _changing(self, dt):
+        c, self.due = self._change, None
+        if c is None:
+            self.fade = 1.0
+            return
+        c["t"] += dt
+        x = 1.0 if c["long"] <= 0 else min(c["t"] / c["long"], 1.0)
+        if x >= 0.5 and not c["told"]:
+            c["told"], self.due = True, c["look"]
+        self.fade = min(self.fade, max(1.0 - 2.0 * x, 0.0)) if x < 0.5 else 2.0 * x - 1.0
+        if c["long"] <= 0 or x >= 1.0:
+            self.fade, self._change = 1.0, None
 
     def raise_(self, do):
         """go: the shape sinks if it stands out, comes up, stays, and sinks again (again and again with `room_rise_again`); stop: back to standing out."""
@@ -511,7 +557,7 @@ def uniforms(state, counts):
         way = max(way, 0.5)
     if not counts[1] and counts[0]:
         way = min(way, 0.5)
-    return dict(ra=(v["room_on"], v["room_strength"], state.level, state.loud * v["room_music"]),
+    return dict(ra=(v["room_on"] * state.fade, v["room_strength"], state.level, state.loud * v["room_music"]),
                 rb=(state.phase, state.t, max(v["room_size"], 1.0), v["room_width"]),
                 rc=(v["room_fine"], v["room_wave"], v["room_hue"], v["room_range"]), rd=(v["room_film"], v["room_edge"], way, v["room_mix"]),
                 tint=v["room_tint"], blink=v["room_blink"])

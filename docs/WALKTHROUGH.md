@@ -930,6 +930,8 @@ Choose **Brick wall** as the transition: in the layer's settings, for one clip, 
 - With a [measured room](RIG.md#the-room-in-3d) it runs on the real walls and ceiling, seen from the place you set. Things in front of the walls keep the picture and change with a short fade. Preview and recordings then show that fade, not the
   wall. Without a measured room it covers the whole picture, recordings included.
 - If the blocks are on the wall already, it starts with the push, and **Room look** goes off at the end.
+- The next scene can bring another **Room look** along. Set the look up, hold the number of a column and choose **Bring the look of now** (or **Take it off** for the film alone). Every launch of that column brings it, also by autopilot. Without
+  a column: **Next look** in the **Room look** card, then **Change behind the wall**.
 - **Backwards** in the layer's settings plays it the other way round.
 - Launch the old clip again before the scene has changed and the blocks leave as they came. Launch another clip later and the wall closes again first.
 - One wall serves all layers. In Lean Mode it is a short fade.

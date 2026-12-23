@@ -484,8 +484,8 @@ class SurfaceRenderer:
             pic.use(WALL_UNIT)
         if "wallover" in prog:
             prog["wallover"].value = OVER_UNIT
-            if r.get("wall") is not None:
-                r["wall"].use(OVER_UNIT)
+            if r.get("wallover") is not None:
+                r["wallover"].use(OVER_UNIT)
         if r.get("ways") is not None:
             r["ways"].use(WAYS_UNIT)
         prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)

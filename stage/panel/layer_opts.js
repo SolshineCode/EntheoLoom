@@ -3,7 +3,8 @@
 // DESIGN.md "Clip and layer launch options" sections 2, 7 and 8, and "Renderer additions" (blends).
 import { h, btn, makeSelect, bind, closePopover } from './ui.js';
 import { cmd } from './api.js';
-import { S, layerView, paramInfo, on } from './state.js';
+import { S, layerView, paramInfo, paramList, baseOf, on } from './state.js';
+import { M } from './mapping_state.js';
 import { makeControl } from './control.js';
 import { nfold, unitPairs, UNIT_LABEL, AUTO_LABEL } from './clip_opts.js';
 
@@ -105,6 +106,24 @@ export function columnUnitGroup(deck, c) {
         { title: 'This column launches on what Launch on in the middle bar says.' }),
       unitPairs().map(([u, lab]) => btn(lab, () => { closePopover(); cmd({ cmd: 'column_set', deck, column: c, launch_unit: u }); }, cur === u ? 'on' : '',
         { title: 'Clips of this column launch ' + (u === 'now' ? 'at once' : 'on the ' + lab.toLowerCase().replace(/^next /, 'next ')) + ', unless a clip has its own setting.' }))));
+}
+// ---------------------------------------------------------------- the Room look a column brings along
+const PLACE = new Set(['room_seen', 'room_vx', 'room_vy', 'room_vz']);
+export function lookNow() {
+  const out = {};
+  for (const p of paramList('comp')) if (p.name.startsWith('room_') && !PLACE.has(p.name)) out[p.name] = baseOf('comp/' + p.name) ?? p.default;
+  const m = M.data && M.data.wall_model;
+  return m ? Object.assign(out, { model: m }) : out;
+}
+export function columnRoomGroup(deck, c) {
+  const d = S.comp && S.comp.decks[deck], o = d && d.column_opts && d.column_opts[String(c)], cur = (o && o.room) || null;
+  const send = (room) => () => { closePopover(); cmd({ cmd: 'column_set', deck, column: c, room }); };
+  const off = cur && Object.keys(cur).length === 1 && cur.room_on === 0;
+  return h('div', { class: 'menu-group colroom' }, h('span', { class: 'clabel', text: 'Room look, this column' }),
+    h('div', { class: 'row-inline' },
+      btn('Leave it as it is', send(null), cur ? '' : 'on', { title: 'Launching this column does not change the Room look.' }),
+      btn('Bring the look of now', send(lookNow()), cur && !off ? 'on' : '', { title: 'Launching this column puts the Room look on as it is set at this moment. With the Brick wall it changes behind the wall.' }),
+      btn('Take it off', send({ room_on: 0 }), off ? 'on' : '', { title: 'Launching this column switches the Room look off: the film alone.' })));
 }
 function markColumns() {
   if (!S.comp) return;

@@ -796,6 +796,20 @@ class Blocks:
             self._set(prog, stage_=0, far1=9, **same)
         self._quad(vao, fbo, size)
 
+    def flat(self):
+        """Every block back in the wall, at once: before a wall that was not there is built."""
+        back = _bound(self.ctx)
+        for f in self.field_fbos:
+            f.clear()
+        if back is not None:
+            back.use()
+
+    def warm(self, room, g, size):
+        """Make what a transition needs: programs, pictures, the plan of the flights, the model. Draws one frame nobody sees."""
+        run = dict(phase=0.15, shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
+        self.draw(g, size, settings(room.values, g, room.t, 0.0, room.beat, model=room.model, run=run), None, run=run)
+        self.flat()
+
     def _quad(self, vao, fbo, size):
         fbo.use()
         self.ctx.viewport = (0, 0, *size)

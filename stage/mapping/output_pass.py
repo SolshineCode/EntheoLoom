@@ -269,6 +269,7 @@ class OutputView:
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self._over, self._warmed, self._ran = None, False, False       # the wall of a `blocks` transition, which may lie over any look
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
         self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
@@ -344,6 +345,9 @@ class OutputView:
         if self._forms is not None:
             self._forms.release()
             self._forms = None
+        if self._over is not None:
+            self._over.release()
+            self._over = None
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -366,7 +370,7 @@ class OutputView:
 
     def _room_on(self):
         r = getattr(self.store, "room", None)
-        return r is not None and (r.on or r.soon and not r.lean)
+        return r is not None and (r.on or (r.soon == "room" and not r.lean))
 
     def _room(self, sset, size=None):
         """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
@@ -407,14 +411,22 @@ class OutputView:
         r, over = self.store.room, {}
         if not r.values["room_on"] > 0.002:                 # only the transition: every surface goes on showing the film
             looks = dict.fromkeys(looks, 0)
-        if r.gone or r.in_room and r.run["phase"] >= _wt.BREAK:      # the wall that was there has broken away
+        if r.gone or r.in_room and r.run["phase"] >= _wt.BREAK and not r.wall["looked"]:      # the wall that was there has broken away
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         if r.in_room:
             k = _wt._smooth((r.run["phase"] - _wt.SWEEP) / 0.06) if r.run["shows"] else 1.0
             over = {s["id"]: k for s in sset.enabled() if s["content"] == "main" and kinds.get(s["id"], "wall") == "wall"}
-        wall = self._living_wall(size) if over or _room.BLOCKS in looks.values() else None
-        if wall is None:
+        wallover = self._transition_wall(size) if over else self._warm(size)
+        if wallover is None:
             over = {}
+        elif over and _wt.SWEEP + 0.06 <= r.run["phase"] < _wt.BREAK:                          # behind the whole wall nobody sees them
+            looks = {k: 0 if k in over else x for k, x in looks.items()}
+        if _room.BLOCKS not in looks.values():
+            wall = None
+        elif over and r.run["shows"] and not r.wall["looked"]:
+            wall = wallover                                 # the wall that was there is the transition's own
+        else:
+            wall = self._living_wall(size)
         if wall is None:                                   # not on this output: the film
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
@@ -427,7 +439,7 @@ class OutputView:
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall" and (looks.get(k, 0) <= _room.BLOCKS or looks.get(k) == _room._neon.LOOK)} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
-                    tex=tex, wall=wall, over=over, neon=neon, forms=forms, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v or k in over}, eyes=eyed)
+                    tex=tex, wall=wall, wallover=wallover, over=over, neon=neon, forms=forms, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v or k in over}, eyes=eyed)
 
     def _film_place(self, sset):
         """For surfaces that show a film made for the viewers' place: which room, and which place."""
@@ -454,10 +466,42 @@ class OutputView:
             return None
         from . import blocks as B
         if self._blocks is None:
-            self._blocks = B.Blocks(self.ctx, getattr(self.store, "models_dir", None))
+            self._blocks = self._new_blocks()
         g = r.geometry(tuple(self.output().size))
-        s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays, run=r.run if r.in_room else None, rise=r.rise)
-        return self._blocks.draw(g, size, s, self.program_tex, run=r.run if r.in_room else None)
+        s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays, rise=r.rise)
+        return self._blocks.draw(g, size, s, self.program_tex)
+
+    def _new_blocks(self):
+        from . import blocks as B
+        return B.Blocks(self.ctx, getattr(self.store, "models_dir", None))
+
+    def _warm(self, size):
+        """No transition runs. One may come: everything it needs is made now, or its first frame would stumble."""
+        self._ran = False
+        r = self.store.room
+        if r.soon != "room" or self._warmed or size is None or self.owner is not self or r.lean:
+            return None
+        self._warmed = True
+        self._over = self._over or self._new_blocks()
+        self._over.warm(r, r.geometry(tuple(self.output().size)), size)
+        return None
+
+    def _transition_wall(self, size):
+        """The wall of the running `blocks` transition, made of what the controls said when it began."""
+        r = self.store.room
+        if size is None or self.owner is not self or r.lean:
+            return None
+        from . import blocks as B
+        if not self._ran:
+            self._ran = True
+            if r.run["shows"]:                             # the wall that is there goes on as this one
+                self._over, self._blocks = self._blocks, self._over
+            self._over = self._over or self._new_blocks()
+            if not r.run["shows"]:
+                self._over.flat()
+        g, w = r.geometry(tuple(self.output().size)), r.wall
+        s = B.settings(w["values"], g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=w["model"], rays=self.block_rays, run=r.run, rise=w["rise"])
+        return self._over.draw(g, size, s, self.program_tex, run=r.run)
 
     def _neon_picture(self, sset, size):
         r = self.store.room

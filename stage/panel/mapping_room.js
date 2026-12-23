@@ -71,6 +71,15 @@ function riseButtons() {
     btn('Stand out', go('stop'), 'small', { title: 'End the rise: the shape comes out and stays.' }));
 }
 
+// Another look through the wall of blocks, by one command: what is chosen here comes when the wall breaks open.
+function changeRow() {
+  const pick = h('select', { class: 'sel', 'aria-label': 'Look behind the wall', title: 'What is there when the wall breaks open.' },
+    [['off', 'The film alone'], ['0', 'Lines'], ['1', 'Eyes'], ['2', 'Blocks']].map(([value, text]) => h('option', { value, text })));
+  const go = btn('Change behind the wall', () => cmd({ cmd: 'room_go', look: pick.value === 'off' ? { room_on: 0 } : { room_on: 1, room_kind: Number(pick.value) } }), 'small',
+    { title: 'Blocks cover everything, then break open on the chosen look. It starts on Launch on, like GO, and takes 8 beats. A column can bring a look along too: hold its number.' });
+  return h('div', { class: 'row-inline', 'data-ui': 'mapping.room_change' }, h('span', { class: 'clabel', text: 'Next look' }), pick, go);
+}
+
 export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
@@ -82,7 +91,7 @@ export function roomCard() {
   paintRoom();
   return h('section', { class: 'mcard', 'aria-label': 'Room look' }, h('h3', { class: 'mcard-h', text: 'Room look' }),
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
-    FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
+    changeRow(), FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), readyLooks(), riseButtons(), ...RISE.map(control), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
