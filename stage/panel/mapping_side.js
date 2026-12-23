@@ -12,7 +12,7 @@ import { roomCard, paintRoom } from './mapping_room.js';
 import { LOOK_WORDS } from './room_words.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
-const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned' };
+const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned', place: 'From the projector' };
 const ROLE_WORDS = { auto: 'By itself', wall: 'Wall', ceiling: 'Ceiling', cloth: 'Cloth', object: 'Object' };
 const AROUND_WORDS = { none: 'Nothing', border: 'Border of light', isolated: 'Dark margin (isolated)' };
 const AROUND_WIDTH = { none: 0, border: 24, isolated: 5 };          // as SURROUND_WIDTH in stage/mapping/surfaces.py
@@ -101,7 +101,7 @@ function tagsOf(s) {
   const t = [];
   if (!s.enabled) t.push('off');
   if (s.content === 'glow') t.push('glow'); else if (s.content === 'solid') t.push('colour'); else if (s.content === 'black') t.push('black');
-  if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span');
+  if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span'); else if (s.source && s.source.mode === 'place') t.push('from the projector');
   if (s.shape === 'poly') t.push('mask');
   if (curved(s)) t.push('curved');
   if (s.cut && !s.cut.off) t.push('cut out');
@@ -139,7 +139,7 @@ function selectedCard() {
   el.around = pick('Around it', 'Around this surface', 'none', Object.entries(AROUND_WORDS), (v) => surf('set', { id: selId(), surround: v }),
     'What lies just outside this surface. Border of light: a soft rim on the wall behind it, in the surface\'s colour. Dark margin: no light beside it, so that only the thing itself is lit.');
   el.src = pick('Picture', 'Picture part', 'full', Object.entries(SOURCE_WORDS), (v) => surf('set', { id: selId(), src: v }),
-    'Whole frame: the whole picture is squeezed into the surface. Own part: only a part of the picture. Spanned: all spanned surfaces are windows onto one picture, so it runs on from face to face.');
+    'Whole frame: the whole picture is squeezed into the surface. Own part: only a part of the picture. From the projector: a film made for this projector\'s place, as from Blender with the exported room, lands exactly where it was made for. Spanned: all spanned surfaces are windows onto one picture, so it runs on from face to face.');
   const rect = ['x', 'y', 'w', 'h'].map((k, j) => numberField(k.toUpperCase() + ' %', 'Part of the picture, ' + { x: 'left', y: 'top', w: 'width', h: 'height' }[k] + ' in percent', 0, 100, 1, () => sendRect(),
     'The part of the picture this surface shows, in percent of the picture. y counts from the top.'));
   el.rect = rect;

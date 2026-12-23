@@ -85,6 +85,7 @@ def parser():
     r.add_argument("scan", nargs="+", help="folders of finished scans")
     r.add_argument("--out", required=True, help="a new folder for the model; it shows the room, so it stays private like the scans")
     r.add_argument("--not-square", action="store_true", help="never take walls to be at right angles, even when they nearly are")
+    r.add_argument("--export", action="store_true", help="also write room.glb and room_blender.py, for films made from the projector's place")
     r.add_argument("--tape", action="append", default=[], metavar="X1,Y1,X2,Y2,METRES",
                    help="a distance measured in the room between the places two projector pixels light; the first gives metres, more are only compared")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
@@ -367,7 +368,13 @@ def do_room(args):
         print(f"No room model: {ex}")
         return 1
     d = F.save(m, out)
+    m["id"] = d["id"]
+    if args.export:
+        from . import roomout as O
+        O.export(m, out)
     print("\n".join(m["words"]))
+    if args.export:
+        print("room.glb and room_blender.py show your room to whoever gets them. Films made with them fit only while nothing is moved.")
     print(f"{len(m['cloud']['X'])} points, {len(m['parts'])} flat parts. Model {d['id']} in {out}")
     return 0
 
