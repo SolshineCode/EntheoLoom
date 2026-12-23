@@ -25,7 +25,7 @@ MOST, MARKS, TRAIL = 8, 6, 12
 HOW = ("knock", "drum", "land", "pluck", "brush", "press", "pinch", "draw", "hold")
 ANSWERS = ("own", "ripple", "tremble", "glow", "sparks", "print", "pull", "trail", "none")
 CODE = dict(ripple=1, tremble=2, glow=3, sparks=4, print=5, pull=6, trail=7)
-LASTS = dict(ripple=2.6, tremble=2.4, glow=2.8, sparks=1.1, print=5.0, pull=1.4, trail=3.6)      # seconds after the touch is over
+LASTS = dict(ripple=4.0, tremble=3.8, glow=4.2, sparks=1.3, print=6.0, pull=2.0, trail=4.5)      # seconds after the touch is over
 
 
 class Touch(NamedTuple):
@@ -63,6 +63,7 @@ class _One:
 class Answers:
     def __init__(self):
         self.each, self.things, self.calm, self.ball = {}, None, False, None
+        self.duck = 0.0                                                # 0..1: the pattern steps back a little while something answers; slowly, or it would flash
         self._key = 0
         self.last = None                                               # the newest touch, for tests and words
 
@@ -112,12 +113,14 @@ class Answers:
             self.things = things
         self.calm = calm
         up = 0.35 if calm else 0.05
+        goal = max((a.level * a.touch.much for a in self.each.values()), default=0.0)
+        self.duck += (goal - self.duck) * (1 - math.exp(-dt / (0.45 if goal > self.duck else 0.9)))
         for k, a in list(self.each.items()):
             a.age += dt
             soft = 0.5 if a.code == "glow" else up
             goal = 1.0 if a.held else math.exp(-1.3 * a.age * 2.6 / LASTS[a.code])
             if a.code == "ripple":
-                goal = math.exp(-0.7 * a.age) * min(1.0, max(0.0, 3.0 * (LASTS["ripple"] - a.age)))
+                goal = math.exp(-0.45 * a.age) * min(1.0, max(0.0, 1.5 * (LASTS["ripple"] - a.age)))
             if a.code in ("glow", "print") and not a.held:
                 x = min(max(1.0 - (a.age - 0.35 * LASTS[a.code]) / (0.65 * LASTS[a.code]), 0.0), 1.0)
                 goal = x * x * (3 - 2 * x)
@@ -162,7 +165,7 @@ class Answers:
                     trail[j] = x * w, y * h, math.exp(-0.45 * old), 0
                 ends[1] = len(pts)
         ball = (self.ball[0] * w, self.ball[1] * h, self.ball[2] * w, self.ball[3]) if self.ball else (0.0,) * 4
-        return dict(touches=min(len(self.each), MOST), tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball)
+        return dict(touches=min(len(self.each), MOST), tA=A, tB=B, tC=C, marks=marks, trail=trail, ends=tuple(ends), ball=ball, duck=self.duck)
 
     def solid(self, g):
         """For BLOCKS_GLSL: the same in the room. g: blocks.Geometry."""
@@ -194,20 +197,20 @@ def _to_line(p, a, b):
 
 SWAY_GLSL = """
 uniform int touches; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
-uniform vec4 marks[%(K)d], trail[%(T)d]; uniform ivec2 ends; uniform vec4 ball;      // a palm's shape; where a finger went; how many of each; a ball of light: place, radius, strength
+uniform vec4 marks[%(K)d], trail[%(T)d]; uniform float duck; uniform ivec2 ends; uniform vec4 ball;      // a palm's shape; where a finger went; how many of each; a ball of light: place, radius, strength
 bool of_(int i, int id){ return tB[i].y < 0.5 || abs(tB[i].y - float(id)) < 0.5; }
-float crest(int i, float r, float S){ float x = (tA[i].z * tC[i].x - r) / (4.6 * S);      // rings that run outwards, the first the highest
+float crest(int i, float r, float S){ float x = (tA[i].z * tC[i].x - r) / (5.6 * S);      // rings that run outwards, the first the highest
   return tA[i].z < 0.0 || x < -0.6 || x > 3.6 ? 0.0 : cos(6.2831853 * x) * exp(-0.8 * max(x, 0.0)) * smoothstep(-0.6, 0.0, x) * smoothstep(3.6, 2.6, x); }
 vec2 sway(vec2 px, int id, float S, float d){      // d: px to the part's outline; rings and pulls never reach over it
                                   // where the pattern is looked up instead: this is what makes lines tremble and bend
   vec2 s = vec2(0.0), e = vec2(0.0);
   for (int i = 0; i < touches; i++) {
     vec2 q = px - tA[i].xy; float L = tA[i].w; int k = int(tB[i].x + 0.5);
-    if (k == 1) { float r = length(q); e += q / max(r, 1.0) * crest(i, r, S) * L * 0.85 * S * (of_(i, id) ? 1.0 : 0.3); }
+    if (k == 1) { float r = length(q); e += q / max(r, 1.0) * crest(i, r, S) * L * 1.35 * S * (of_(i, id) ? 1.0 : 0.3); }
     else if (k == 2 && of_(i, id)) {
       vec2 a = tB[i].zw, b = vec2(-a.y, a.x); float z = dot(q, a), y = abs(dot(q, b)), in_ = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y);
-      if (tA[i].z < 0.0) s += b * 0.85 * S * L * exp(-z * z / (32.0 * S * S)) * in_;      // a finger lies on it and bends it
-      else s += b * 0.50 * S * L * in_ * sin(6.2831853 * (abs(z) / (9.0 * S) - tC[i].z * tA[i].z)) * smoothstep(0.0, 3.0 * S, tA[i].z * tC[i].x - abs(z) + 3.0 * S);
+      if (tA[i].z < 0.0) s += b * 1.1 * S * L * exp(-z * z / (32.0 * S * S)) * in_;      // a finger lies on it and bends it
+      else s += b * 0.85 * S * L * in_ * sin(6.2831853 * (abs(z) / (9.0 * S) - tC[i].z * tA[i].z)) * smoothstep(0.0, 3.0 * S, tA[i].z * tC[i].x - abs(z) + 3.0 * S);
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); e -= D * exp(-dot(q, q) / (2.0 * w * w)); }
   }
   return s + e * min(1.0, 0.8 * d / max(length(e), 1e-3));
@@ -220,22 +223,22 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
     o.y += L * exp(-7.0 * t) * exp(-r * r / (2.4 * S * S)) * 0.9;      // the spot itself
     if (body) continue;
     bool in_ = of_(i, id);
-    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.6 * smoothstep(0.1, 0.5, r / view_.z)); o += c > 0.0 ? vec3(3.2, 0.45, 0.25) * c * c : vec3(0.75, 0.0, 0.0) * c; }
+    if (k == 1) { float c = crest(i, r, S) * L * (in_ ? 1.0 : 0.35) * (1.0 - 0.5 * smoothstep(0.15, 0.7, r / view_.z)); o += c > 0.0 ? vec3(6.0, 0.95, 0.55) * c * c : vec3(0.75, 0.0, 0.0) * c; }
     else if (k == 2 && in_) {
       vec2 a = tB[i].zw; float z = abs(dot(q, a)), y = abs(dot(q, vec2(-a.y, a.x))), f = smoothstep(tC[i].y * 1.15, tC[i].y * 0.85, y), x = (z - t * tC[i].x) / (3.0 * S);
-      if (tA[i].z < 0.0) o += vec3(1.8, 0.10, 0.25) * L * f * exp(-r * r / (30.0 * S * S));
-      else o += f * (vec3(2.6, 0.40, 0.3) * exp(-x * x) * exp(-1.1 * t) + vec3(0.9, 0.0, 0.22) * smoothstep(1.0, -1.0, x)) * L;
-    } else if (k == 3 && in_) o += vec3(0.7, 0.0, 0.30 + 0.45 * exp(-d / (2.5 * S))) * L;
+      if (tA[i].z < 0.0) o += vec3(3.6, 0.25, 0.55) * L * f * exp(-r * r / (30.0 * S * S));
+      else o += f * (vec3(5.0, 0.85, 0.6) * exp(-x * x) * exp(-0.7 * t) + vec3(1.8, 0.05, 0.50) * smoothstep(1.0, -1.0, x)) * L;
+    } else if (k == 3 && in_) o += vec3(1.2, 0.0, 0.60 + 0.80 * exp(-d / (2.5 * S))) * L;
     else if (k == 4) {
       if (r < 24.0 * S) for (int j = 0; j < 7; j++) {                 // they fly up in bows and go out
         float h = hash(vec2(float(j) + 1.0, tA[i].x)), h2 = hash(vec2(tA[i].y, float(j) + 4.0)), u = t / (0.55 + 0.45 * h);
         if (u < 1.0) { vec2 at = vec2((h2 - 0.5) * 18.0 * u, -(16.0 + 14.0 * h) * u + 19.0 * u * u) * S; float e = length(q - at) / (0.42 * S); o.y += (exp(-e * e) * 1.8 + 0.12 * exp(-0.5 * e)) * (1.0 - u) * tA[i].w / max(exp(-1.3 * t * 2.36), 0.1); }
       }
-      if (in_) o += vec3(3.0, 0.15, 0.25) * L * exp(-pow((r - t * tC[i].x) / (4.0 * S), 2.0));
+      if (in_) o += vec3(5.0, 0.35, 0.50) * L * exp(-pow((r - t * tC[i].x) / (4.0 * S), 2.0));
     } else if (k == 5) {
       float e = 1e4; for (int j = 0; j < ends.x; j++) e = min(e, line_(px, marks[j].xy, marks[j].zw) - (j == 0 ? tC[i].z : tC[i].w));
-      float in2 = smoothstep(0.35 * S, -0.35 * S, e + 1.2 * S * (1.0 - L)); o += vec3(-0.93 * in2 * L, 0.55 * L * exp(-pow(e / (0.30 * S), 2.0)), 0.10 * in2 * L);
-    } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(1.5, 0.0, 0.0) * L * exp(-dot(q, q) / (2.0 * w * w)); }
+      float in2 = smoothstep(0.35 * S, -0.35 * S, e + 1.2 * S * (1.0 - L)); o += vec3(-0.93 * in2 * L, 1.0 * L * exp(-pow(e / (0.34 * S), 2.0)), 0.10 * in2 * L);
+    } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
     else if (k == 7) for (int j = 1; j < ends.y; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-pow(e / (0.22 * S), 2.0)) + 0.16 * exp(-e / (0.9 * S)))); }
   }
   if (ball.w > 0.0) { float e = length(px - ball.xy) / ball.z; o.y += ball.w * (smoothstep(1.0, 0.75, e) * 0.9 + 0.35 * exp(-max(e - 1.0, 0.0) * 1.3)) * (body ? 0.7 : 1.0); }
@@ -256,8 +259,8 @@ vec2 dented(vec3 c){                                                  // how far
     if (t < 0.0) { o.x = max(o.x, L * exp(-r * r / (2.0 * w * w))); o.y += L * 0.30 * exp(-pow((r - 2.6 * w) / (1.3 * w), 2.0)); continue; }
     o.x = max(o.x, L * exp(-2.4 * t) * exp(-r * r / (2.0 * w * w)));
     float x = (t * tV[i].z - r) / (6.0 * cell);
-    if (x > -0.7 && x < 2.8) { float s = cos(6.2831853 * x) * exp(-0.9 * max(x, 0.0)) * smoothstep(-0.7, 0.0, x) * smoothstep(2.8, 1.8, x) * L; o.y += max(s, 0.0) * 1.15 * (1.0 - exp(-r * r / (1.5 * w * w))); o.x = max(o.x, -s * 0.8); }
+    if (x > -0.7 && x < 2.8) { float s = cos(6.2831853 * x) * exp(-0.7 * max(x, 0.0)) * smoothstep(-0.7, 0.0, x) * smoothstep(2.8, 1.8, x) * L; o.y += max(s, 0.0) * 1.9 * (1.0 - exp(-r * r / (1.5 * w * w))); o.x = max(o.x, -s * 0.8); }
   }
-  return vec2(min(o.x, 1.0), min(o.y, 1.1));
+  return vec2(min(o.x, 1.0), min(o.y, 1.7));
 }
 """ % dict(M=MOST, K=2 * MARKS)

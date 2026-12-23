@@ -521,7 +521,7 @@ class OutputView:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
         s = N.settings(r.values, r.sweeps, r.t, r.space(tuple(sset.output)), r.watch, r.model, r.sweeps.hands)
         if r.touches.count or r.touches.ball or r.play.much > 0:          # a hand, or something else, is at the real things
-            s.update(touches=r.touches.uniforms(tuple(sset.output)), veils=r.play.veils(len(s["bodies"])))
+            s.update(touches=r.touches.uniforms(tuple(sset.output)), veils=r.play.veils(len(s["bodies"])), bright=r.play.bright(len(s["bodies"])))
         if alone:
             s.update(alone=True, model="")
         return self._neon.draw(sset, size, s, self._neon.measured_form(r.room_file, sset))

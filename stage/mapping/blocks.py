@@ -332,7 +332,7 @@ void main(){
   float free = 1.0;
   for (int i = 0; i < walls; i++) if (i != w) free = min(free, smoothstep(0.0, seam, dot(c - wa[i], wn[i])));
   vec2 dent = touches > 0 ? dented(c) : vec2(0.0);                              // a hand is at it
-  lift = clamp((lift + dent.y) * (1.0 - dent.x), 0.0, 1.35) * free - 0.07 * dent.x;
+  lift = clamp((lift + dent.y) * (1.0 - dent.x), 0.0, 1.35 + 0.6 * step(0.001, dent.y)) * free - 0.07 * dent.x;
   float was = texelFetch(before, at, 0).r;
   o = was + (lift - was) * (lift > was || dent.x > 0.05 ? ease.x : ease.y);
   vec4 had = texelFetch(painted, at, 0);

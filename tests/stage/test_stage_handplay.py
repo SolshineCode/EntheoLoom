@@ -181,6 +181,35 @@ def test_every_drumming_finger_falls_on_the_table():
     assert len(on) > 50 and np.mean(on) > 0.95
 
 
+def test_the_ball_goes_to_and_fro_and_is_in_the_hand_that_catches_it():
+    s, near = Stand(**only("throw"), room_play_life=0.0), []
+    run(s, 3)
+    s.r.play.ask("throw", "pot", "beat")
+
+    def look():
+        b = s.r.play._ball
+        for beat, who, x, y in (b["flights"] if b else ()):
+            if who >= 0 and 0 <= s.beat - beat < 0.067:
+                got = s.r.touches.ball
+                palms = [(f @ (bo[0] @ P.PALM))[:3] for bo, f in s.bodies]
+                px = P.pixels(s.r.space((W, Hh)), np.array(palms))
+                near.append((math.hypot(got[0] * W - x, got[1] * Hh - y), float(np.hypot(px[:, 0] - got[0], (px[:, 1] - got[1]) * Hh / W).min())))
+    run(s, 9, look)
+    assert len(near) >= 4 and max(a for a, _ in near) < 8 and max(b for _, b in near) < 0.03
+
+
+def test_the_resting_hand_is_lower_and_darker_than_the_one_that_plays():
+    s = Stand(**only("knock"), room_play_life=0.0)
+    run(s, 3)
+    y = np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0])
+    s.r.play.ask("knock", "back wall", "now", "right")
+    while not s.r.play.log:
+        s.step()
+    rest, act_ = s.r.play.bright(2)
+    assert rest < 0.75 and act_ > 1.4
+    assert np.mean([f[1] for f in s.r.sweeps.hands.fingertips() if f[5] == 0]) > y
+
+
 def test_acts_are_functions_of_progress():
     t = P.Target(None, 100.0, 60.0, path=((100.0, 60.0), (140.0, 60.0)))
     for do in P.ACTIONS:
