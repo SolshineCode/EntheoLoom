@@ -8,7 +8,6 @@ moderngl>=5.13
 glfw>=2.11
 numpy>=2.0
 pillow>=11
-av>=14                     # PyAV: reading and writing video
 python-snappy>=0.7         # Hap frames
 PyOpenGL>=3.1              # compressed texture uploads
 SoundCard>=0.4.6           # sound capture (loopback or microphone)
@@ -32,5 +31,6 @@ onnxruntime>=1.17          # "Voice" as a sound source (CPU)
 # transformers>=4.45
 
 # ---- tests
+av>=14                     # PyAV: the tests compare Stage's own clip reader with FFmpeg's; two drawing tools use it too
 pytest>=8
 playwright>=1.40           # panel browser tests use your installed Chrome
