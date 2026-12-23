@@ -39,6 +39,7 @@ class Camera:
     def start(self, number):
         with self._cond:
             self.want, self.name, self.state, self.error, self.last = int(number), None, "opening", "", -math.inf
+            self.shared = False
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._run, name="stage-hands-camera", daemon=True)
                 self._thread.start()
@@ -68,20 +69,25 @@ class Camera:
     @property
     def silent(self):
         """A camera source has the camera, but no picture has come from it for a while."""
-        return self.want is not None and self._held is None and self._taken() and self._now() - self.last > AWAY
+        return self.want is not None and self.shared and self._held is None and self._now() - self.last > AWAY
 
     def _is(self, ident):
         """Is that the wanted camera? A source may name it by its number or by the name Windows gives it."""
+        return self.want is not None and (ident == self.name if isinstance(ident, str) else ident == self.want)
+
+    def _look_up(self):
+        """The wanted camera's name, asked for only when a source goes by one. It takes a moment: never on the render thread, never while the lock is held."""
         want = self.want
-        if want is None or not isinstance(ident, str):
-            return want is not None and ident == want
-        if self.name is None:                                         # looked up only when a source goes by a name: it takes a moment
-            self.name = dict(self._names()).get(want, "")
-        return ident == self.name
+        if want is not None and self.name is None:
+            name = dict(self._names()).get(want, "")
+            if self.want == want:
+                self.name = name
 
     # ---------------------------------------------------------------- a camera source's own thread
     def claim(self, owner, ident, wait=3.0):
         """A camera source is about to open a camera: it is given up here first."""
+        if isinstance(ident, str):
+            self._look_up()
         same = self._is(ident)
         with self._cond:
             self._users[owner] = ident
@@ -91,7 +97,10 @@ class Camera:
 
     def offer(self, owner, bgr):
         """A picture from a camera source."""
-        if self.want is None or not self._is(self._users.get(owner)):
+        ident = self._users.get(owner)
+        if isinstance(ident, str) and self.name is None:
+            self._look_up()
+        if not self._is(ident):
             return
         self.shared, self.state, self.error = True, "ready", ""
         self._give(bgr)
@@ -116,11 +125,15 @@ class Camera:
     def _run(self):
         tries = 0
         while not self._over:
+            if any(isinstance(i, str) for i in list(self._users.values())):
+                self._look_up()
             with self._cond:
                 self._cond.wait_for(lambda: self._over or (self.want is not None and not self._taken()), 1.0)
                 number = self.want
                 if self._over or number is None or self._taken():
                     continue
+                if self.name is None and any(isinstance(i, str) for i in self._users.values()):
+                    continue                                          # a source goes by a name: first it must be known whether that is this camera
                 self._held = number                                   # said before it is opened: who asks now waits for it
             cap = None
             try:
