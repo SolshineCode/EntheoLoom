@@ -291,3 +291,13 @@ def test_the_ceiling_and_a_cloth_are_named():
     say = lambda way: SL.roles(walls, [wall, cloth, top], {(0, 2): line, (1, 2): line}, [dict(nearer=np.array(way))])
     assert say([8.0, 0.0]) == ["wall", "cloth", "ceiling"], "displaced as things in front are"
     assert say([-8.0, 0.0]) == ["cloth", "wall", "ceiling"]
+
+
+def test_the_tip_of_a_leaf_without_proof_stays_but_a_ghost_on_a_thin_end_does_not():
+    m = np.zeros((300, 500), np.uint8)
+    cv2.ellipse(m, (150, 150), (90, 35), 0, 0, 360, 1, -1)
+    proof = m.astype(bool) & (np.arange(500)[None] < 200)                    # the right end of the leaf was never seen
+    cv2.line(m, (240, 150), (300, 150), 1, 5)
+    cv2.ellipse(m, (370, 150), (70, 28), 0, 0, 360, 1, -1)                    # and a ghost hangs on by a stem
+    keep, unseen = SL.proven(m.astype(bool), proof)
+    assert keep[150, 225] and not keep[150, 370] and unseen[150, 370] and not unseen[150, 225]

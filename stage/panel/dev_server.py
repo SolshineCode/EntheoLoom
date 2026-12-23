@@ -1501,9 +1501,11 @@ class Handler(BaseHTTPRequestHandler):
                 rev, text = m.automap.api()
                 return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
             if method == "GET" and path == "/api/automap/photo.jpg":
-                if m.automap.photo() is None:
+                which = parse_qs(urlsplit(self.path).query).get("i", ["0"])[0]
+                data = m.automap.photo(-1 if which == "room" else int(which))
+                if data is None:
                     raise Reply(404, "no scan yet")
-                return self.send(200, "image/jpeg", m.automap.photo(int(parse_qs(urlsplit(self.path).query).get("i", ["0"])[0])))
+                return self.send(200, "image/jpeg", data)
             if method == "POST" and path == "/api/automap/view":        # as stage/server.py
                 data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 try:

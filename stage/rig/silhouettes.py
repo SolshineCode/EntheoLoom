@@ -198,6 +198,19 @@ def proven(blocked, evidence, by=8.0, least=60):
     for m in (blocked & (part > PROOF), blocked & (part <= PROOF)):
         n, lab, stats, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
         out.append(np.isin(lab, [c for c in range(1, n) if stats[c, cv2.CC_STAT_AREA] >= least]))
+    # the tip of a leaf or the side of a glass, with little proof of its own, is part of the thing it is joined to over much of its edge; a
+    # ghost hangs on by a thin end, or by none
+    disc = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    wide = cv2.morphologyEx(cv2.copyMakeBorder(out[1].astype(np.uint8), 8, 8, 8, 8, cv2.BORDER_REPLICATE), cv2.MORPH_OPEN, disc(11))[8:-8, 8:-8]      # cut at thin necks
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(wide, connectivity=8)
+    for c in range(1, n):
+        x, y, w, h, a = stats[c]
+        s = (slice(max(y - 9, 0), y + h + 9), slice(max(x - 9, 0), x + w + 9))
+        m = (cv2.dilate((lab[s] == c).astype(np.uint8), disc(13)) > 0) & out[1][s]
+        around = (cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~m
+        if a < 6000 and (around & out[0][s]).sum() > 0.2 * max(around.sum(), 1):
+            out[0][s] |= m
+            out[1][s] &= ~m
     # crumbs go with what they touch
     crumbs = blocked & ~out[0] & ~out[1]
     near = cv2.dilate(out[0].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0

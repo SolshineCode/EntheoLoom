@@ -1090,7 +1090,8 @@ class StageServer:
     def r_automap_photo(self, h, q, body):
         box = getattr(self.engine, "automap", None)
         i = q.get("i", ["0"])[0]
-        data = box.photo(int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0) if box is not None else None
+        which = -1 if i == "room" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
+        data = box.photo(which) if box is not None else None
         if not data:
             raise _Reply(404, "no scan yet")
         return 200, "image/jpeg", data, {"Cache-Control": "no-store"}

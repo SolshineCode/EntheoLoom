@@ -14,7 +14,7 @@ const CHOICE_WORDS = { keep: 'Keep mine', new: 'Take the new one', both: 'New on
 const TRUST_WORDS = { good: 'Good', fair: 'Fair', poor: 'Poor' };
 const STEPS = ['Get ready', 'Scan', 'Choose', 'Done'];
 const el = {};
-const A = { open: false, data: null, rev: -1, busy: false, agreed: false, camera: null, photo: null, photoOf: '', pics: [], picsOf: '', view: 0, pick: 0, drag: null, sig: '', applied: false };
+const A = { open: false, data: null, rev: -1, busy: false, agreed: false, camera: null, photo: null, photoOf: '', pics: [], picsOf: '', room: null, roomOf: '', view: 0, pick: 0, drag: null, sig: '', applied: false };
 const send = (op, more) => cmd(Object.assign({ cmd: 'automap', op }, more || {}));
 const sv = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
 
@@ -64,7 +64,7 @@ async function fetchAuto(force) {
       if (r.running) A.applied = false;
       A.data = r; A.rev = r.rev;
       if (r.scan && r.scan !== A.photoOf && r.photo) loadPhoto(r.scan);
-      loadPics(r);
+      loadPics(r); loadRoom(r);
       paint();
     }
   } catch { /* the next live packet asks again */ } finally { A.busy = false; }
@@ -89,6 +89,17 @@ async function loadPics(d) {
   paint();
 }
 
+// The whole room as the projector sees it, from several scans (view -1).
+async function loadRoom(d) {
+  const want = d.room ? JSON.stringify(d.room) + d.scan : '';
+  if (want === A.roomOf) return;
+  A.roomOf = want;
+  const b = want ? await getBlob('/api/automap/photo.jpg?i=room').catch(() => null) : null;
+  if (A.room) URL.revokeObjectURL(A.room);
+  A.room = b ? URL.createObjectURL(b) : null; A.sig = '';
+  paint();
+}
+
 // ---------------------------------------------------------------- the pages
 function paint() {
   if (!A.open || !A.data) return;
@@ -97,7 +108,7 @@ function paint() {
   [...el.steps.children].forEach((li, i) => { li.classList.toggle('on', i === step); li.classList.toggle('past', i < step); if (i === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
   if (phase === 'working') { paintWorking(d); return; }
   if (A.drag) return;
-  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.pics, A.view, A.agreed, photoNote()]);
+  const sig = JSON.stringify([phase, d.rev, A.pick, A.photo, A.pics, A.room, A.view, A.agreed, photoNote()]);
   if (sig === A.sig) return;
   A.sig = sig;
   A.working = false;
@@ -123,6 +134,17 @@ function paintWorking(d) {
 
 const again = () => { A.sig = ''; paint(); };
 const para = (text, cls) => h('p', { class: cls || '', text });
+// Several webcam positions, one map of the room.
+function roomBlock(d) {
+  const agree = h('input', { type: 'checkbox', id: 'auto-agree-more' }), r = d.room;
+  const more = btn('Scan from here too', () => send('scan', Object.assign({ agree: true, more: true }, A.camera !== null ? { camera: A.camera } : null)), '', { title: 'Keeps the scan you have and adds one from where the webcam stands now.', disabled: true });
+  agree.addEventListener('change', () => { more.disabled = !agree.checked; });
+  return h('details', { class: 'auto-more', open: '' }, h('summary', { text: 'The whole room (' + d.scans + ' scan' + (d.scans === 1 ? '' : 's') + ')' }),
+    h('p', { text: 'For a room with walls, a ceiling and things in it. Scan, move only the webcam to the other side, scan again. Two or three places are enough. Then put them together: walls end in clean corners, and leaves and other things are found by their shadows.' }),
+    h('label', { class: 'auto-agree', for: 'auto-agree-more' }, agree, h('span', { text: 'The warning above still holds: nobody here is sensitive to flashing light or stripes, and the webcam may take pictures.' })),
+    h('div', { class: 'row-inline' }, more, btn('Put the room together', () => send('room'), d.scans > 1 ? 'primary' : '', { title: 'Uses the kept scans; no pattern is shown. It takes a minute or two and changes nothing until you accept.' })),
+    r && r.unseen > 0.002 ? h('p', { class: 'auto-fix', text: 'Red in the picture: ' + (r.unseen * 100).toFixed(1) + '% that no scan has seen. It is treated as wall. A scan from the other side of what stands there would settle it.' }) : null);
+}
 const kinds = { ok: 'OK', warn: 'Look', fail: 'Fix' };
 
 function pageStart(d) {
@@ -152,7 +174,7 @@ function pageStart(d) {
   const starts = [btn('Check the room', go('check'), '', { title: 'About a minute. Says what to put right before a scan.' }), btn('Scan the wall', go('scan'), 'primary', { title: 'About a minute. Ends with suggestions; nothing is changed yet.' })];
   if (d.have_scan) starts.push(btn('Has anything moved?', go('drift'), '', { title: 'A few seconds. Compares the wall with the last scan.' }));
   for (const b of starts) b.disabled = !A.agreed;
-  out.push(h('div', { class: 'row-inline' }, starts), photoBlock(d, again));
+  out.push(h('div', { class: 'row-inline' }, starts), d.scans ? roomBlock(d) : null, photoBlock(d, again));
   return out;
 }
 
@@ -176,11 +198,11 @@ function pageReview(d) {
   const photo = h('div', { class: 'auto-photo' });
   const seen = d.proposals[A.pick].view || 0;
   if (A.pickSeen !== A.pick) { A.view = seen; A.pickSeen = A.pick; }          // the photo in which the chosen thing was found
-  if (A.view > (d.photos || []).length) A.view = 0;
-  if (A.view === 0 && !d.photo) A.view = 1;
+  if (A.view > (d.photos || []).length || (A.view < 0 && !d.room)) A.view = 0;
+  if (A.view === 0 && !d.photo && (d.photos || []).length) A.view = 1;
   drawPhoto(photo, d);
-  const tabs = (d.photos || []).length && (d.photo || d.photos.length > 1) ? h('div', { class: 'row-inline auto-tabs', role: 'group', 'aria-label': 'Which photo' },
-    [d.photo ? [0, 'Webcam'] : null, ...d.photos.map((p, i) => [i + 1, p.title])].filter(Boolean).map(([v, t]) => btn(t, () => { A.view = v; again(); }, 'toggle' + (A.view === v ? ' on' : ''), { 'aria-pressed': String(A.view === v) }))) : null;
+  const tabs = d.room || ((d.photos || []).length && (d.photo || d.photos.length > 1)) ? h('div', { class: 'row-inline auto-tabs', role: 'group', 'aria-label': 'Which photo' },
+    [d.room ? [-1, 'The room, from the projector'] : null, d.photo ? [0, 'Webcam'] : null, ...d.photos.map((p, i) => [i + 1, p.title])].filter(Boolean).map(([v, t]) => btn(t, () => { A.view = v; again(); }, 'toggle' + (A.view === v ? ' on' : ''), { 'aria-pressed': String(A.view === v) }))) : null;
   return [para(d.words || 'Choose what to keep. Tap a thing in the photo to pick it, and drag the points of its outline.', 'auto-say'),
     tabs, h('div', { class: 'auto-review' }, photo, list),
     para(d.lens, 'dim hint'),
@@ -188,7 +210,7 @@ function pageReview(d) {
       btn(chosen ? 'Put ' + chosen + ' into the mapping' : 'Finish', () => send('apply'), 'primary', { title: 'The chosen ones become ordinary surfaces. One step of Undo mapping takes them back.' }),
       btn(d.preview ? 'Stop showing them' : 'Show them on the wall', () => send('preview', { on: !d.preview }), 'toggle' + (d.preview ? ' on' : ''), { 'aria-pressed': String(!!d.preview), title: 'Draw the chosen ones on the wall instead of the show, in their colours, to see whether they fit.' }),
       btn('Throw away', () => send('discard'), '', { title: 'Forget these suggestions. The mapping stays as it is.' })),
-    photoBlock(d, again)];
+    roomBlock(d), photoBlock(d, again)];
 }
 
 const pickBox = (label, words, value, fn, title) => {
@@ -209,7 +231,9 @@ function row(p, i, d) {
   if (p.trust !== 'good') kids.push(para(p.words, 'auto-fix'));
   if (p.match !== undefined && p.match !== null) kids.push(pickBox('You have this one already' + (p.edited ? ', changed by hand' : ''), d.choices.map((c) => [c, CHOICE_WORDS[c]]), p.choice, (v) => send('set', { i, choice: v }),
     'Keep mine changes nothing. Take the new one replaces the shape. New one, with my changes puts what you moved on top of the new measurement.'));
-  if (on) {
+  if (on && p.view === -1) {
+    kids.push(h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Name' }), name), para('Take it over as it is; its points can be moved in the mapping afterwards.', 'dim hint'));
+  } else if (on) {
     const four = p.outline.length === 4, grid = p.cols + 'x' + p.rows;
     const sizes = [['auto', 'Choose by itself'], ['1x1', 'Corners only'], ...[2, 3, 4, 6, 8, 12, 16].map((n) => [n + 'x' + n, n + ' x ' + n])];
     if (!sizes.some((s) => s[0] === grid)) sizes.push([grid, p.cols + ' x ' + p.rows]);
@@ -221,8 +245,8 @@ function row(p, i, d) {
 }
 
 function drawPhoto(root, d) {
-  const v = A.view, pic = v ? A.pics[v - 1] : A.photo, here = d.proposals.map((p, i) => [p, i]).filter(([p]) => (p.view || 0) === v);
-  const [w, hh] = (v ? d.photos[v - 1].size : d.photo) || [1280, 720], s = sv('svg', { viewBox: '0 0 ' + w + ' ' + hh, class: 'auto-svg', role: 'img', 'aria-label': 'The webcam\'s photo with the things found' });
+  const v = A.view, pic = v < 0 ? A.room : v ? A.pics[v - 1] : A.photo, here = d.proposals.map((p, i) => [p, i]).filter(([p]) => (p.view || 0) === v);
+  const [w, hh] = (v < 0 ? d.room.size : v ? d.photos[v - 1].size : d.photo) || [1280, 720], s = sv('svg', { viewBox: '0 0 ' + w + ' ' + hh, class: 'auto-svg', role: 'img', 'aria-label': 'The webcam\'s photo with the things found' });
   if (pic) s.append(sv('image', { href: pic, width: w, height: hh }));
   const draw = [];
   here.forEach(([p, i]) => {
@@ -242,7 +266,7 @@ function drawPhoto(root, d) {
     A.moved = false;
   });
   const p = d.proposals[A.pick];
-  if ((p.view || 0) === v) p.outline.forEach((q, k) => {
+  if ((p.view || 0) === v && v >= 0) p.outline.forEach((q, k) => {
     const c = sv('circle', { cx: q[0], cy: q[1], r: hh / 55, class: 'auto-dot', 'data-k': k });
     c.addEventListener('pointerdown', (e) => { A.drag = { k, line: p.outline.map((v) => v.slice()), i: A.pick }; c.setPointerCapture(e.pointerId); e.preventDefault(); });
     c.addEventListener('pointermove', (e) => {

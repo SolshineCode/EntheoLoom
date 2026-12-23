@@ -16,6 +16,9 @@ and the camera was confirmed. The command is `automap`:
     put_back                             after a drift check: move every surface back onto the wall: one undo step
     still   on, kind? large|small        show the still marker pattern (stage.rig.markers) for a photo from another place, or take it down
     forget  i                            leave out photo i again (and what was found only in it)
+    room                                 put the scans from several webcam positions together: one map of the whole room (stage.rig.silhouettes)
+
+`scan` with `more: true` keeps the scans before it: move only the webcam and scan again. The newest decides where things are.
 
 A photo comes in through `add_photo` (POST /api/automap/view), not as a command. It is an extra view: it adds what the webcam could
 not see, is checked against the scan, and changes nothing when the two do not fit. Without a scan it can be the only view.
@@ -35,8 +38,9 @@ from . import measured as MS
 from . import surfaces as S
 from . import warp as W
 
-OPS = ("cameras", "check", "scan", "drift", "cancel", "set", "preview", "apply", "discard", "put_back", "still", "forget")
-MAX_PHOTOS = 8
+OPS = ("cameras", "check", "scan", "drift", "cancel", "set", "preview", "apply", "discard", "put_back", "still", "forget", "room")
+MAX_PHOTOS, MAX_SCANS = 8, 6
+ROOM = -1                      # the view number of what `room` found: drawn on the projector's own picture
 STILLS = ("large", "small")
 NEED_AGREE = ("check", "scan", "drift")
 FILLS = ("straight", "face", "shape")
@@ -57,6 +61,8 @@ def validate_cmd(c):
             if isinstance(c["camera"], bool) or not isinstance(c["camera"], (int, str)) or len(str(c["camera"])) > 120:
                 raise ValueError("'camera' must be a number or part of a name")
             out["camera"] = c["camera"]
+        if op == "scan" and "more" in c:
+            out["more"] = S._flag(c["more"], "more")
     elif op == "preview":
         out["on"] = S._flag(c.get("on"), "on")
     elif op == "still":
@@ -132,6 +138,8 @@ class AutoMap:
         self.still = None                                          # which still pattern is on the wall, or None
         self.photos = []                                           # further views: dict(view, lens, name, markers, share, check, photo size)
         self.photo_words, self.seen_words = "", ""
+        self.scans = self._stored()                                 # names of the kept scans, newest first
+        self.room_info = None                                       # dict(size, unseen: share, near: [x, y], scans, left_out)
         self._pub = (-1, "{}")
         self._light = None
         self._photo = None
@@ -192,7 +200,7 @@ class AutoMap:
 
     def _do_scan(self, v):
         size = self._begin(v)
-        self._start("scan", lambda: self._job_scan(size, v.get("camera")), "Scanning")
+        self._start("scan", lambda: self._job_scan(size, v.get("camera"), v.get("more", False)), "Scanning")
 
     def _do_drift(self, v):
         if not self.have_scan:
@@ -243,6 +251,71 @@ class AutoMap:
         if self.phase == "review" and not self.proposals:
             self.phase, self.words = "idle", ""
 
+    # ---- several webcam positions
+    def _stored(self):
+        try:
+            return sorted((p.name for p in (self.folder / "scans").iterdir() if (p / "decode.npz").is_file()), reverse=True)[:MAX_SCANS]
+        except OSError:
+            return []
+
+    def _do_room(self, v):
+        self._idle()
+        if not self.scans:
+            raise ValueError("there is no scan yet: scan the wall first")
+        self._start("room", self._job_room, "Putting the room together", keep=True)
+
+    def _job_room(self):
+        import cv2
+        import numpy as np
+
+        from ..rig import scan as SC, silhouettes as SL, views as V
+        size = tuple(int(n) for n in (self.store.window or self.store.output().size))
+        views, out = [], []
+        for name in self.scans:
+            at = self.folder / "scans" / name
+            r = SC.with_photo(SC.completed(SC.load(at)), at)
+            if tuple(r["size"]) != size:
+                out.append(f"one was made at {r['size'][0]} x {r['size'][1]}")
+            elif views and V.compare(views[0], r)["verdict"] == "other":
+                out.append("one does not fit the newest: the projector or the things had moved")
+            else:
+                views.append(r)
+            self._stopped()
+        if not views:
+            self._photo_over("None of the kept scans fits this projector's resolution. Scan again.")
+            return
+        self._tell(f"Finding the walls and what stands before them in {len(views)} scan{'s' if len(views) != 1 else ''}. This takes a minute or two")
+        surf, more = SL.scene(views)
+        self._stopped()
+        if not surf:
+            self._photo_over("Nothing flat was found in these scans. Nothing was changed.")
+            return
+        gone = more["unseen"]
+        pic = SL.picture_of(views[0], size)
+        pic = np.zeros((size[1], size[0], 3), np.uint8) if pic is None else pic.copy()
+        y, x = np.indices(gone.shape)
+        pic[gone & (((x + y) // 5) % 2 == 0)] = (255, 60, 40)
+        cv2.imwrite(str(self.folder / "room.jpg"), pic[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 88])
+        ys, xs = np.nonzero(gone)
+        info = dict(size=list(size), unseen=round(float(gone.mean()), 4), near=[int(np.median(xs)), int(np.median(ys))] if len(xs) else None, scans=len(views), left_out=out)
+        found = []
+        for k, s in enumerate(surf, 1):
+            ring = max(s["cut"]["rings"], key=len)
+            step = max(1, len(ring) // 60)
+            role = s.get("role", "wall")
+            found.append(dict(key=k, name=s["name"], kind="wall" if role != "object" else "thing", role=role, fill="shape", outline=ring[::step], cols=1, rows=1, use=True,
+                              view=ROOM, surface=s, report={}, trust="good", words="Its edge is taken from its shadow." if role == "object" else "", match=None))
+        with self.lock:
+            self._match(found)
+            self.proposals, self.room_info, self.photo_words = found, info, ""
+        n = sum(p["kind"] == "thing" for p in found)
+        words = f"The room from {len(views)} scan{'s' if len(views) != 1 else ''}: {len(found) - n} walls and {n} thing{'s' if n != 1 else ''} before them."
+        if info["unseen"] > 0.002:
+            words += f" {info['unseen']:.1%} of the picture was hidden from every scan (red). It is treated as wall; another scan from the other side would settle it."
+        if out:
+            words += " Left out: " + "; ".join(out) + "."
+        self._over("review", words)
+
     def _do_cancel(self, v):
         if self.running:
             self.words = "Stopping"
@@ -270,6 +343,8 @@ class AutoMap:
             if p.get("match") is None:
                 raise ValueError("this one is new: there is nothing to keep")
             p["choice"] = v["choice"]
+        if any(k in v for k in ("fill", "cols", "outline")) and p.get("view") == ROOM:
+            raise ValueError("this one was found from several scans: take it over as it is, then change its points in the mapping")
         if any(k in v for k in ("fill", "cols", "outline")):
             q = copy.deepcopy(p)
             for k in ("fill", "cols", "rows", "outline"):
@@ -318,6 +393,9 @@ class AutoMap:
                 nid += 1
                 s = MS.put(dict(S.new_surface(nid, o.size, p["name"]), name=p["name"]), fresh)
                 (below if p["kind"] == "wall" else now).append(s)
+            for q in ("role", "look"):                             # what the scan says it is; what a person said stays
+                if p["surface"].get(q) and not s.get(q):
+                    s[q] = p["surface"][q]
             s["auto"] = dict(scan=self.scan_id, found=fresh)
             new_ids.append(s["id"])
         now = below + now                                      # a wall goes under everything: it must not cover what is there
@@ -445,7 +523,7 @@ class AutoMap:
         worst = rep.worst()
         self._over("checked", dict(ok="The room is ready.", warn="Good enough, but see the notes.", fail="Not ready yet: fix what is marked, then check again.")[worst])
 
-    def _job_scan(self, size, camera):
+    def _job_scan(self, size, camera, more=False):
         from ..rig import find, lens as LN, scan as SC
 
         def use(cam):
@@ -463,7 +541,15 @@ class AutoMap:
         found = find.propose(r, lens["lens"])
         name = time.strftime("%Y%m%d-%H%M%S")
         self._keep(r, lens, name)
+        shelf = self.folder / "scans"
+        if not more:
+            shutil.rmtree(shelf, ignore_errors=True)
+        (shelf / name).mkdir(parents=True, exist_ok=True)
+        SC.save(r, shelf / name)
+        for old in sorted((p.name for p in shelf.iterdir()), reverse=True)[MAX_SCANS:]:
+            shutil.rmtree(shelf / old, ignore_errors=True)
         with self.lock:
+            self.scans, self.room_info = self._stored(), None
             self.scan, self.lens, self.scan_id, self.have_scan = r, lens["lens"], name, True
             self.photos, self.photo_words = [], ""                   # they belong to the room as it was then
             self._cover()
@@ -713,13 +799,15 @@ class AutoMap:
                 d = dict(self.packet(), words=self.words, cameras=self.cameras, findings=self.findings, said=self.said, proposals=self.proposals,
                          drift=self.drift, photo=photo, scan=self.scan_id, lens=self.lens_words, have_scan=self.have_scan, fills=list(FILLS), choices=list(MS.CHOICES),
                          photos=[{k: v for k, v in p.items() if k not in ("view", "lens")} for p in self.photos], photo_words=self.photo_words, seen=self.seen_words,
-                         max_photos=MAX_PHOTOS)
+                         max_photos=MAX_PHOTOS, scans=len(self.scans), room=self.room_info, max_scans=MAX_SCANS)
                 self._pub = (self.rev, json.dumps(d, default=lambda v: v.item() if hasattr(v, "item") else list(v)))
             return self._pub
 
     def photo(self, i=0):
         """Any thread: the last scan's photo (JPEG), or that of the i-th further view (from 1); None without one."""
         try:
+            if i == ROOM:
+                return (self.folder / "room.jpg").read_bytes()
             if i:
                 with self.lock:
                     name = self.photos[i - 1]["name"] if 0 < i <= len(self.photos) else None
@@ -778,6 +866,10 @@ def _overlap(a, b, size):
     m = []
     for s in (a, b):
         s = dict(s)
+        if s.get("cut") and not s["cut"].get("off"):
+            from . import cutout
+            m.append(cutout.raster(s["cut"], size, (size[0] // 4 + 1, size[1] // 4 + 1))[::-1] > 127)
+            continue
         pts = np.array(s["mask"], float) if s["shape"] == "poly" and len(s["mask"]) >= 3 else _lines(s, 1)[0]
         g = np.zeros((size[1] // 4 + 1, size[0] // 4 + 1), np.uint8)
         cv2.fillPoly(g, [np.rint(pts / 4 * 16).astype(np.int32)], 1, cv2.LINE_8, 4)
