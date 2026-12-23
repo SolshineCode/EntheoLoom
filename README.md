@@ -235,7 +235,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   See [3D models](docs/WALKTHROUGH.md#3d-models) in the walkthrough.
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
-  and a health readout. An output **flash limiter** holds back flashing above three per second. It is
+  and a health readout. BLACKOUT is truly black: test grids, key help and the pairing QR code are hidden too until it ends. An output **flash limiter** holds back flashing above three per second. It is
   off by default and never switched on by itself, whoever is playing: switch it on in Setup (or start with `--flash-limit on`),
   and optionally also for automatic performers only (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It

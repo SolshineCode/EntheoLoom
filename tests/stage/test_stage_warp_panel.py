@@ -36,6 +36,7 @@ def test_the_panels_maths_is_the_engines(tmp_path):
     (tmp_path / "mapping_state.js").write_text("export const M={},out=()=>null,selected=0,selId=0,shown=0,surf=0,gestureFor=0,limits=0,round=0;")
     (tmp_path / "mapping_warp.js").write_text((PANEL / "mapping_warp.js").read_text("utf-8"), "utf-8")
     (tmp_path / "mapping_layers.js").write_text((PANEL / "mapping_layers.js").read_text("utf-8"), "utf-8")
+    (tmp_path / "dark_note.js").write_text("export const darkNote=()=>({});")
     (tmp_path / "package.json").write_text('{"type": "module"}')
     (tmp_path / "t.js").write_text("import * as w from './mapping_warp.js';\n"
                                    f"const s={json.dumps(s)}, g={json.dumps(goals)};\n"

@@ -43,8 +43,18 @@ The panel flags most of these on its own: a red bar on OUTPUT says why, with a b
 | A clip file is missing or broken | The grid cell of that clip gets a warning mark with the reason. | Fix or re-import the clip. Set a fallback loop (a loop's **⋮** menu, **Use as fallback when a clip fails**) so a broken clip shows something instead of black. |
 
 The panel cannot judge a control that follows the sound. If Master or a layer's opacity has a **Sound** source on it,
-check that the music is reaching Stage (see [Nothing reacts to the music](#nothing-reacts-to-the-music)). A Master that
-follows the sound can also keep BLACKOUT from going fully dark: the panel says so.
+check that the music is reaching Stage (see [Nothing reacts to the music](#nothing-reacts-to-the-music)). BLACKOUT is
+always fully dark, also when Master follows the sound.
+
+### The test grid, the key help or the pairing QR code does not show
+
+BLACKOUT hides them too. The panel says **Hidden while BLACKOUT is on** next to their switches, and the terminal says so for the QR code. What is
+switched on appears when the blackout ends. To pair a phone meanwhile, use the link or the QR code in the terminal.
+
+### A surface with a plain colour or an edge glow became dimmer
+
+These follow the Master fader now, as the picture always did. In a show saved with Master below 100% they are dimmer than in earlier versions:
+raise Master, or the surface's own brightness.
 
 ## A clip doesn't show when I cue it
 

@@ -174,15 +174,14 @@ def best_shape(room, st, kind="column"):
 # ---------------------------------------------------------------------------------------------- pictures
 
 def read_clip(path, size, count=None):
-    import av
-    frames = []
-    with av.open(str(path)) as box:
-        fps = float(box.streams.video[0].average_rate)
-        for f in box.decode(video=0):
-            frames.append(f.reformat(width=size[0], height=size[1], format="rgb24").to_ndarray())
-            if count and len(frames) >= count:
-                break
-    return frames, fps
+    """The clip's pictures at `size` (all of them, or the first `count`), and how many it has a second."""
+    from loopkit.ingest_media import iter_frames, probe
+    from stage.recorder import find_ffmpeg
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise SystemExit("ffmpeg was not found")
+    info = probe(path, ffmpeg)
+    return [f.copy() for f in iter_frames(path, ffmpeg, size, count=count, info=info)], float(info.fps)
 
 
 class Output:

@@ -47,11 +47,13 @@ What is NOT covered: the operator's own edits (dragging a corner, undo / redo, a
 picture at the speed of the hands. A person hammering undo / redo between two very different layouts faster than
 three times a second could make a flash the limiter never sees.
 """
+import math
 import time
 
 import moderngl
 import numpy as np
 
+from ..safety import DARK
 from . import coverage as _cov
 from . import outputs as _out
 from . import surfaces as S
@@ -258,6 +260,8 @@ class OutputView:
 
     def __init__(self, ctx, store, program_tex, program_size, index=None, log=print, now=time.monotonic):
         self.ctx, self.store, self.log, self._now = ctx, store, log, now
+        self.owner = self                                  # the view whose `master` this one follows: the main window's
+        self.master = 1.0                                  # the show's, of the last program picture: a freeze holds it with that picture
         self.index = index                                 # None: the store's active output (the main window)
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
@@ -289,6 +293,7 @@ class OutputView:
         ext.repeat_x = ext.repeat_y = False
         v = cls(ctx, store, ext, owner.program_size, index=index, log=log)
         v._wrapped = ext
+        v.owner = owner
         return v
 
     def output(self):
@@ -350,6 +355,7 @@ class OutputView:
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
         draw_set = self._draw_set(o)
+        self.surf.level = level = self.owner.master
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
@@ -357,7 +363,10 @@ class OutputView:
             if blend_on or size != (fw, fh):
                 tex, fbo = self._mapped_target(*size, smooth=size != (fw, fh))
                 self.surf.render(draw_set, self.program_tex, fbo, size, self.t)
-                self._blend(tex, target, fw, fh, blend_uniforms(o, fw, fh))
+                w, g, lift = blend_uniforms(o, fw, fh)
+                if level <= DARK:                          # at master 0 the audience sees nothing: the lifted black goes out too
+                    lift = (0.0,) * 4
+                self._blend(tex, target, fw, fh, (w, g, lift))
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
             self.gate.ok()
@@ -403,7 +412,9 @@ class OutputView:
 
     def _safe_aids(self, target, fw, fh, levels, sset):
         """The aids and outlines never take the output down (fonts or Pillow missing, a texture refused): logged once
-        per kind of error, the picture under them is already drawn."""
+        per kind of error, the picture under them is already drawn. None of them in a BLACKOUT."""
+        if getattr(self.store, "dark", False):
+            return
         try:
             self._aids(target, fw, fh, levels, sset)
         except Exception as ex:
@@ -527,6 +538,8 @@ class MappingOutput(OutputView):
     # ------------------------------------------------------------------ public
     def render(self, comp, plan, target, fw, fh, dt):
         """One frame into `target` (the window's framebuffer; an fbo in tests) of size fw x fh. Returns the path taken."""
+        m = plan.get("master", 1.0)
+        self.master = min(max(float(m), 0.0), 1.0) if isinstance(m, (int, float)) and math.isfinite(m) else 1.0
         if self.extra_outputs or self.want_program:
             return self._render_shared(comp, plan, target, fw, fh, dt)
         dt = float(dt) if dt is not None else 1.0 / 60.0

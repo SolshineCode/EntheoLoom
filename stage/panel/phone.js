@@ -9,6 +9,7 @@ import { goNow, goImmediately, cancelNow, setMonitorsEnabled } from './monitors.
 import { setThumbsEnabled, tint } from './thumbs.js';
 import { confirmDialog } from './dialog.js';
 import { addSetupCard, closeSetup } from './setup.js';
+import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
 import { starterManifest, startStarter, sizeText } from './browser.js';
@@ -118,6 +119,7 @@ export function initPhone(root) {
       return h('section', { class: 'setup-card', 'aria-label': 'Phone and pairing' },
         h('h3', { text: 'Phone & Pairing' }),
         h('div', { class: 'setup-line' }, cardQrBtn, h('span', { text: 'Show pairing QR code on projector output (Q key also toggles it)' })),
+        darkNote(),
         cardInfo,
         h('div', { class: 'setup-line' }, phoneBtn, mapBtn, rotBtn));
     },
@@ -521,7 +523,7 @@ function buildPhoneUi(root) {
       statusDetail,
       leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
-      h('div', { class: 'phone-row' }, qrOverlayBtn, rotateBtn),
+      h('div', { class: 'phone-row' }, qrOverlayBtn, rotateBtn), darkNote(),
       pairInfo,
       snapBtn,
       snapImg));
@@ -698,6 +700,7 @@ function buildPhoneUi(root) {
 
     // Panic & Master
     const dark = sf.blackout === true;
+    paintDark(live);
     blackBtn.classList.toggle('on', dark);
     blackBtn.setAttribute('aria-pressed', String(dark));
     blackBtn.textContent = dark ? 'RESTORE' : 'BLACKOUT';
