@@ -196,7 +196,7 @@ def _camera(rows):
 
 
 def report(rows):
-    m, stages, camera, errors, end, loaded = {}, [], [], [], None, None
+    m, stages, camera, errors, log, end, loaded = {}, [], [], [], [], None, None
     for r in rows:
         k = r.get("kind")
         if k == "machine":
@@ -207,6 +207,8 @@ def report(rows):
             camera.append(r)
         elif k == "error":
             errors.append(clean(r["words"]))
+        elif k == "log":
+            log.append(r["words"])
         elif k == "end":
             end = r["why"]
         elif k == "loaded":
@@ -223,6 +225,8 @@ def report(rows):
     elif WHY.get(end, ""):
         out.append(WHY[end])
     out += [f"Problem: {e}" for e in errors]
+    if log:
+        out += ["Its last words:"] + [f"  {x}" for x in log]
     if stages:
         out += ["", "PART 1. WHAT IT CAN PLAY (three loops of 1280 x 720 are in memory all the time)", ""] + [sentence(r) for r in stages]
     out += verdict(stages)
@@ -304,6 +308,15 @@ def _show(row):
             print("  " + line, flush=True)
 
 
+def _last_words(tmp, n=14):
+    """The end of a failed worker's log, for whoever reads the report."""
+    try:
+        lines = [x.rstrip() for x in (tmp / "worker.log").read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+    except OSError:
+        return []
+    return [dict(kind="log", words=clean(x)) for x in lines[-n:]]
+
+
 def _why_failed(tmp):
     """The last useful line of a worker that failed, for the report."""
     try:
@@ -359,6 +372,9 @@ def main(argv=None):
                 add(dict(kind="error", words="part 1 did not answer any more and was ended"))
             elif code:
                 add(dict(kind="error", words=f"part 1 ended with code {code}: {clean(_why_failed(tmp))}"))
+            if code:
+                for row in _last_words(tmp):
+                    add(row)
             if want["camera"] and code is not None:
                 save(report(_rows(out)))                         # whatever the camera's driver does, part 1 is safe
                 print("\nPart 2: the camera. Darken the room if you can. Stripes appear on the projector.\n", flush=True)
