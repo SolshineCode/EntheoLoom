@@ -165,9 +165,64 @@ def careful(cam, limit=200.0):
     """The long scan (stage.rig.scan), the most exact one, with this module's verdict. In a wind it would wait for ever: after `limit` seconds it raises Stop("moving")."""
     r = cam.within(limit, lambda: SC.scan(cam))
     r["moved"] = np.zeros_like(r["ok"])
+    cam.within(60.0, lambda: brighter(cam, r))
+    r["trusted"] = float((r["ok"] & r["direct"]).sum() / max(r["direct"].sum(), 1))
     r["no"] = judge(r)
     r["why"] = words(r)
     return r
+
+
+def brighter(cam, r, period=L.PERIOD):
+    """A second look at what is dark: the waves alone, exposed four times as long (ten pictures, about 20 seconds). Which wave it is, the first scan knew roughly; where in it,
+    these say. Changes `r`; bright parts stay as they were measured. Nothing is done when nothing is dark, or when the webcam cannot be opened longer."""
+    import cv2
+    span, ok = r["white"] - r["black"], r["ok"]
+    dim = cv2.blur((r["direct"] | ok).astype(np.float32), (9, 9)) > 0.25
+    todo = dim & ~ok & (span >= LEAST) & (span < 70)
+    if todo.mean() < 0.004:
+        return False
+    steps = 0
+    while steps < 2 and cam.camera.exposure(1):
+        steps += 1
+    if not steps:
+        return False
+    usual, cam.average = cam.average, max(cam.average, 5)
+    ring, cam.ring = cam.ring, None
+    try:
+        cam.look(0.5)
+        size = cam.light.size
+        white, black = cam.photo(L.flat(size, 255)), cam.photo(L.flat(size, 0))
+        turns = {(a, k): cam.photo(img) for a, k, img in L.waves(size, period)}
+        noise = max(cam.noise, 0.3) / cam.average ** 0.5
+        cam.light.black()
+    finally:
+        cam.average, cam.ring = usual, ring
+        for _ in range(steps):
+            cam.camera.exposure(-1)
+    good = white < 240
+    more = np.clip(white - black, 0, None)
+    trust = (r["sigma"] < 8) & (span >= LEAST)
+    put, var = [], np.zeros(ok.shape, np.float32)
+    for name, a in (("px", "x"), ("py", "y")):
+        four, _ = evened([turns[(a, k)] - black for k in range(4)], more, good & (more > 12))
+        c, s = (cv2.blur(np.where(good, v, 0).astype(np.float32), (3, 3)) for v in (four[0] - four[2], four[1] - four[3]))
+        swing, fine = np.hypot(c, s), np.arctan2(s, c) / (2 * np.pi) * period
+        # the first scan's answer, the middle one of the neighbours: holes pull one way in each of the two medians
+        lo, hi = (cv2.medianBlur(np.where(trust, r[name], np.float32(e)).astype(np.float32), 5) for e in (-1e4, 1e4))
+        rough = (lo + hi) / 2
+        good &= (np.abs(hi - lo) < 24) & (swing > 5 * noise)
+        x = fine + period * np.rint((rough - fine) / period)
+        good &= np.abs(x - rough) < 0.35 * period
+        var += (period / (2 * np.pi) * np.sqrt(2.0) * noise / 2.0 / np.maximum(swing, 1e-3)) ** 2      # nine pixels together, and neighbours are not quite independent
+        put.append(x)
+    new = good & ~ok
+    px, py = (np.where(new, x, r[n]).astype(np.float32) for n, x in zip(("px", "py"), put))
+    sigma = np.where(new, np.sqrt(var), np.maximum(r["sigma"], 9.0 * ~ok)).astype(np.float32)
+    got = SC.regained(px, py, ok, sigma, np.where(new, more, span), SC.glow(black + more, black)) & new
+    r.update(px=np.where(got, px, r["px"]), py=np.where(got, py, r["py"]), sigma=np.where(got, np.maximum(sigma, 0.5), r["sigma"]).astype(np.float32), ok=ok | got, weak=r["weak"] | got)
+    r["steady"] = dict(r["steady"], brighter=round(float(got.sum() / todo.sum()), 3))
+    cam.log(f"a longer look at the dark parts: {got.sum() / todo.sum():.0%} of them measured now")
+    return True
 
 
 def careful_seconds(cam):
@@ -306,6 +361,20 @@ def judge(r):
     return say
 
 
+def dark_part(r):
+    """[a sentence] when a large part throws so little light back that it stays unmeasured, with where it is."""
+    import cv2
+    span, h, w = r["white"] - r["black"], *r["ok"].shape
+    dark = (cv2.blur(r["direct"].astype(np.float32), (15, 15)) > 0.3) & (span >= 4) & (span < 60) & (cv2.blur(r["ok"].astype(np.float32), (9, 9)) < 0.3)
+    n, lab, stats, mid = cv2.connectedComponentsWithStats(cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)))
+    big = sorted((stats[k, cv2.CC_STAT_AREA], k) for k in range(1, n))[-1:]
+    if not big or big[0][0] < 0.004 * h * w:
+        return []
+    x, y = mid[big[0][1]]
+    where = " ".join(p for p in ("upper" if y < h / 3 else "lower" if y > 2 * h / 3 else "", "left" if x < w / 3 else "right" if x > 2 * w / 3 else "") if p) or "middle"
+    return [f"A dark or shiny part ({where} of the photo) gave only few answers. The form is rough or has gaps there. Closer, or a brighter projector mode, helps."]
+
+
 def words(r):
     """What is wrong with it outdoors, in plain words with what to do, worst first; empty when nothing is."""
     own, say = r["direct"], []
@@ -322,6 +391,7 @@ def words(r):
         say.append("Parts of it are too bright for the webcam (something light close by). Those parts have gaps: turn the webcam away from them.")
     if r["trusted"] < 0.5 and not say:
         say.append(f"Only {r['trusted']:.0%} of what is lit could be measured: leaves in the wind, damp, or the projector is out of focus on it.")
+    say += dark_part(r)
     if r.get("steady", {}).get("bands", 0) > 0.10:
         say.append("The projector's light flickers in the webcam's picture (bands). They were taken out; projector in another lamp mode may avoid them.")
     moving = float((r["moved"] & own).sum() / own.sum())

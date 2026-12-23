@@ -281,6 +281,45 @@ def _holes(z, other):
     return out
 
 
+def faint(r, cam, off, v):
+    """Dark or shiny parts: each photo pixel there is too noisy to be trusted by itself, but its neighbours together are not. dict(X, px) of spots whose answer lies on the line
+    it must lie on (projector and webcam are two eyes) and whose distance most of the neighbours share; the distance is their middle one, so it is rough."""
+    if not {"white", "black", "sigma"} <= set(v):
+        return None
+    P, ok = r["projector"], v["ok"]
+    known = ok & (v["sigma"] < 2)
+    ys, xs = np.nonzero(known | (v["sigma"] < 8) & (v["white"] - v["black"] >= 8))
+    at = np.stack([xs + 0.5, ys + 0.5], 1)
+    d, ray = P.rays(np.stack([v["px"][ys, xs], v["py"][ys, xs]], 1).astype(float)), cam.rays(at)
+    a, b = np.cross(ray, d), np.cross(ray, np.broadcast_to(cam.at, ray.shape))
+    near = (a * b).sum(1) / np.maximum((b * b).sum(1), 1e-12)
+    good = near > 1e-3
+    X = d / np.where(good, near, 1.0)[:, None]
+    good &= np.linalg.norm(cam.pixel(X) - at, axis=1) < max(2.0, 4 * off)
+    # how far along the webcam's own ray: that is what neighbours share
+    t = np.where(good, ((X - cam.at) * ray).sum(1) / (ray ** 2).sum(1), 0.0)
+    good &= t > 0
+    far = np.zeros((ok.shape[0] + 6, ok.shape[1] + 6), np.float32)
+    far[ys[good] + 3, xs[good] + 3] = t[good]
+    k = good & ~ok[ys, xs]
+    if k.sum() < 50:
+        return None
+    ys, xs, ray = ys[k], xs[k], ray[k]
+    w = np.stack([far[ys + 3 + dy, xs + 3 + dx] for dy, dx in _square(3)], 1)
+    w[w == 0] = np.nan
+    n = np.isfinite(w).sum(1)
+    keep = n >= 14
+    ys, xs, ray, w, n = ys[keep], xs[keep], ray[keep], w[keep], n[keep]
+    if not len(ys):
+        return None
+    mid = np.nanmedian(w, 1)
+    same = np.nansum(np.abs(w - mid[:, None]) < 0.04 * mid[:, None], 1) >= 0.6 * n
+    X = cam.at + ray[same] * mid[same, None]
+    p = P.pixel(X)
+    on = (X[:, 2] > 0) & (p[:, 0] >= 0) & (p[:, 1] >= 0) & (p[:, 0] < P.size[0]) & (p[:, 1] < P.size[1])
+    return dict(X=X[on], px=p[on]) if on.any() else None
+
+
 def build(r, views, walls=False, only=None, step=None, gap=GAP):
     """The form from scans whose lenses are known (`lenses`). walls: keep large flat walls and the ground too. only: numbers of the pieces to keep. gap: how wide
     a gap is filled roughly, in parts of the picture's width; 0: none."""
@@ -290,6 +329,12 @@ def build(r, views, walls=False, only=None, step=None, gap=GAP):
     n, shape = rows * cols, (rows, cols)
     cell = lambda px, py: np.clip(py / step, 0, rows - 1).astype(int) * cols + np.clip(px / step, 0, cols - 1).astype(int)
     c = R.cloud(r, views)
+    for k, v in enumerate(views):
+        d = faint(r, r["cameras"][k], r["off"][k], v)
+        if d is not None:                                               # only where nothing better was measured
+            sure = np.bincount(cell(*c["px"][c["view"] == k].T), minlength=n) > 0
+            m = ~sure[cell(*d["px"].T)]
+            c = dict(X=np.concatenate([c["X"], d["X"][m]]), px=np.concatenate([c["px"], d["px"][m]]), view=np.concatenate([c["view"], np.full(m.sum(), k, np.uint8)]))
     i = cell(c["px"][:, 0], c["px"][:, 1])
     z, best, loose, both, off = np.zeros(n), np.zeros(n, int), np.zeros(n, bool), 0, 0
     for k, v in enumerate(views):
