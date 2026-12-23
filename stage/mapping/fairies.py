@@ -505,7 +505,7 @@ class Life:
             v = self.rng.uniform(0, 1.0)
             if s.cover < COVERED * f.size:
                 v -= 3.0 + 4 * (1 - s.cover / (COVERED * f.size))
-            if s.n != 255 and not self._lit(gate(s, f.size)[0], f.size):
+            if s.n != 255 and not (self._lit(gate(s, f.size)[0], f.size) and self._lit(s.x, f.size)):
                 v -= 3.0
             if s.room < 1.1 * f.size:
                 v -= 2.0

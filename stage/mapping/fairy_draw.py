@@ -36,7 +36,7 @@ POSES = {
     "handr": dict(rup=1.42, rfwd=0.05, rup2=1.50, rfwd2=0.05, lup=1.05, lfwd=0.1, lup2=1.75, lfwd2=0.2, rleg=0.10, rknee=0.45, lleg=0.45, lknee=1.15, hroll=-0.10, smile=1.0),
     "whisper": dict(pitch=0.16, curl=0.12, lup=0.55, lfwd=1.0, lup2=1.9, lfwd2=1.2, rup=0.45, rfwd=0.9, rup2=2.1, rfwd2=1.3, lleg=0.35, lknee=0.95, rleg=0.10, rknee=0.35, smile=0.7),
     "listen": dict(hroll=0.24, lup=0.35, lfwd=0.5, lup2=0.8, lfwd2=1.4, rup=0.35, rfwd=0.5, rup2=0.8, rfwd2=1.4, lleg=0.10, lknee=0.35, rleg=0.40, rknee=1.05, smile=1.0),
-    "sleep": dict(roll=1.05, curl=0.75, hpitch=0.40, hroll=0.2, lup=0.5, lfwd=1.3, lup2=1.1, lfwd2=1.7, rup=0.5, rfwd=1.2, rup2=1.1, rfwd2=1.6, lleg=1.75, lknee=2.25, rleg=1.55, rknee=2.15, fold=0.95, blink=1.0, smile=0.4),
+    "sleep": dict(yaw=1.05, curl=0.55, hpitch=0.55, hroll=0.10, lup=0.15, lfwd=1.05, lup2=0.10, lfwd2=1.55, rup=0.15, rfwd=1.05, rup2=0.10, rfwd2=1.55, lleg=2.00, lknee=2.55, rleg=1.90, rknee=2.45, fold=0.80, blink=1.0, smile=0.4),
     "hide": dict(curl=0.45, hpitch=0.15, lup=0.5, lfwd=1.1, lup2=1.0, lfwd2=1.5, rup=0.5, rfwd=1.1, rup2=1.0, rfwd2=1.5, lleg=1.45, lknee=2.2, rleg=1.45, rknee=2.2, fold=1.0),
 }
 
@@ -264,7 +264,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
   }
   col = col * 1.10 + glow * 0.05;
   // an outline of light hugs the figure: from across the room it is what tells them from the wall
-  float hug = exp(min(all_, 0.0) / 0.020) * (1.0 - A); vec3 rim_ = mix(glow, vec3(1.0), 0.10) * hug * mix(0.85, 0.55, style);
+  float hug = max(exp(min(all_, 0.0) / 0.020) - 0.075, 0.0) * 1.08 * (1.0 - A); vec3 rim_ = mix(glow, vec3(1.0), 0.10) * hug * mix(0.85, 0.55, style);
   wc = max(wc, rim_); wa = max(wa, 0.75 * hug);
   return vec4(mix(wc, col, A), A + wa * (1.0 - A));
 }
