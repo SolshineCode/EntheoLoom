@@ -93,6 +93,8 @@ Make every possibility reachable by an agent as cleanly as by a hand.
   why; GO takes it, Skip or Next idea answer it, playing on lets it expire, and it never overwrites the human's cue.
 - **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and
   effects, I keep the scenes"), shown clearly in the panel.
+- **An agent that works the room:** looks at the wall, maps it, improves it in rounds, composes to the music and makes films for it, each step allowed by a person
+  and open to be stopped or undone. *Designed, not built:* [how, and in which order](AGENTS.md#an-agent-that-works-the-room-design-not-built-yet).
 
 ### 1b. A fully autonomous autopilot
 
