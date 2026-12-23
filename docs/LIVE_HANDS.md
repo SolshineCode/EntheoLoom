@@ -103,4 +103,13 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
 
 ## How fast, and how sure
 
-PLACEHOLDER_SPEED
+**The live trial with a real webcam is still to come.** Until then this is known from made-up pictures of Stage's own sculpted hand, whose pose is known
+(`tools/eval/livehands_compare.py`, 210 pictures: seven views, three kinds of light):
+
+- OpenCV does with the two networks what Google's MediaPipe program does with them: the points lie about 5 pixels apart in a picture of 640 x 360. In
+  very dim, noisy pictures it finds more hands (35 of 70 against 4), because Stage brightens them first.
+- Both misread this sculpted hand often where fingers hide each other: a loose fist, a touch seen from the side. A tight fist seen from the front is read well.
+  How that is with real hands is what *Check my hands* measures.
+
+The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`. On a computer that is busy with other work both hands cost too much time together:
+then they are looked at in turns, and the view says how many readings a second there are and how old a reading is when it is drawn.
