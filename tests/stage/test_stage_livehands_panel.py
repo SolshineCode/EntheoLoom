@@ -74,6 +74,7 @@ def test_an_agents_question_waits_for_the_person(view):
     page.locator(".hands-sign button", has_text="No").click()
     page.wait_for_selector(".hands-sign", state="hidden")
     assert not mock.livehands.on
+    mock.livehands._no = -1e9                                          # ten minutes later
     mock.submit(dict(cmd="livehands", ask=True), who="agent")
     page.locator(".hands-sign button", has_text="Switch the camera on").click()
     assert wait_for(lambda: mock.livehands.on)

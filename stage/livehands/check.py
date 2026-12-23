@@ -59,11 +59,13 @@ class Check:
     def counting(self, t):
         return not self.over and self.t0 is not None and 0 <= t - self.t0 - self._wait() < SHOW
 
-    def add(self, t, seen):
-        """seen: {side: dict(name, sure, closed, touch, signs, near dim?)} of one picture; a hand that was not found is not in it."""
+    def add(self, t, seen, waiting=None):
+        """seen: {side: dict(name, sure, closed, touch, signs, near dim?)} of one picture; a hand that was not found is not in it. waiting: the side that was not looked at this time."""
         if self.counting(t):
             s = self.steps[self.i]
             for side in ("left", "right") if s["hand"] == "both" else (s["hand"],):
+                if side == waiting:
+                    continue
                 self.rows[self.i].append(dict(side=side, **seen[side]) if side in seen else dict(side=side, name=None))
 
     def packet(self, t):

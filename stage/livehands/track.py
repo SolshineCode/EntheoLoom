@@ -84,6 +84,7 @@ class Tracker:
             self.palms, self.marks = (cv.dnn.readNetFromTFLite(np.frombuffer(z.read(n), np.uint8)) for n in ("hand_detector.tflite", "hand_landmarks_detector.tflite"))
         self.anchors = anchors()
         self.squares, self.looked, self.bright = [], -math.inf, 0.0
+        self.waiting = None                                           # "left" or "right": the hand that was not looked at in this picture, only because of turns
         self.turns, self._took, self._clock = False, 0.0, time.perf_counter      # on a busy computer: one hand a picture, so that each reading is fresh
 
     def forget(self):
@@ -132,6 +133,8 @@ class Tracker:
         rights = [k[4] if k[4] is not None else 0.5 for k in kept]
         for i, hand in out:
             hand.side = "right" if (rights[i] > 0.5 if len(kept) == 1 else rights[i] >= rights[1 - i] and (i == 0 or rights[0] != rights[1])) else "left"      # a person has one of each
+        turn = self.turns and len(kept) == HANDS and len(out) == 1
+        self.waiting = None if not turn else "left" if out[0][1].side == "right" else "right"
         return [hand for _, hand in out]
 
     def _palms(self, bgr):

@@ -42,7 +42,7 @@ DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothin
 ZERO = dict.fromkeys(SOURCES, 0.0)
 LOST = 0.28                    # seconds without a reading that a hand rides out before it lets go
 TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
-TRIGGERS_MAX, ASK_S = 12, 60.0
+TRIGGERS_MAX, ASK_S, NO_S = 12, 60.0, 600.0      # a question stands for a minute; after a No an AI does not ask again for ten
 HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
 MEANT = {"cast": "casts", "none": "nothing"}
 
@@ -244,7 +244,7 @@ class LiveHands:
         self.camera = camera if camera is not None else _camera.Camera(self._picture, now=now)
         self.shelf = _moves.Shelf(Path(state_dir) / "hand_moves")
         self.names = self.shelf.names()
-        self.on, self.error, self.asked = False, "", None
+        self.on, self.error, self.asked, self._no = False, "", None, -math.inf
         self.people = {s: _Person(s) for s in SIDES}
         self._tune()
         self._refer()
@@ -317,7 +317,7 @@ class LiveHands:
                     self.pushes.append(h.side)
             if self.check is not None:
                 self.check.add(t, {h.side: dict(name=p.name, sure=round(p.sure, 3), closed=p.judge.closed, touch=p.judge.touch, signs=p.judge.signs, points=h.points, flat=h.flat, bright=bright)
-                                   for h in hands for p in [self.people[h.side]]})
+                                   for h in hands for p in [self.people[h.side]]}, getattr(tracker, "waiting", None))
         if self._now() - self._wanted < 2.0:
             f = max(1, bgr.shape[1] // 320)
             self._small = np.ascontiguousarray(bgr[::f, ::f])
@@ -344,6 +344,8 @@ class LiveHands:
             bad = sorted(set(v) - set(AI_KEYS))
             if bad:
                 raise ValueError(f"livehands: {bad[0]} is set by a person, in the Hands tab")
+            if v.get("ask") and self._now() - self._no < NO_S:
+                raise ValueError("the person said no to the hands' camera: do not ask again now, they can switch it on themselves")
             if self.held_by_person() and set(v) & {"on", "mode", "mudra", "play"}:
                 raise ValueError("a person's hands move the drawn ones right now, and they go first: wait until they are out of the picture")
         elif (v.get("on") is True or "camera" in v) and who not in PERSON:
@@ -375,6 +377,8 @@ class LiveHands:
         if set(v) & set(KEPT) or "trigger" in v:
             self._keep({k: self.c[k] for k in KEPT})
         if "ask" in v:
+            if not v["ask"] and who in PERSON and self.asked is not None:
+                self._no = self._now()
             self.asked = (str(who or "somebody"), self._now()) if v["ask"] and not self.on else None
         if "on" in v or ("camera" in v and self.on):
             self._switch(v.get("on", True))

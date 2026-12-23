@@ -247,6 +247,12 @@ def test_an_ai_can_ask_and_a_person_answers(rig):
     rig.go(61)
     assert rig.d.packet()["asked"] is None
     rig.d.command(dict(ask=True), "assistant")
+    rig.d.command(dict(ask=False), "panel")
+    for who in ("assistant", "agent"):
+        with pytest.raises(ValueError, match="said no"):
+            rig.d.command(dict(ask=True), who)
+    rig.t += D.NO_S
+    rig.d.command(dict(ask=True), "assistant")
     rig.on()
     assert rig.d.packet()["asked"] is None
 
