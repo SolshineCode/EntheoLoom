@@ -134,6 +134,41 @@ what stands in front: leaves with their holes, stems, furniture. `room.png` besi
 first: things that moved since the older ones are put where it has them. What no camera could see is treated as wall, reported, and
 hatched in red in the picture; a scan from another side settles it.
 
+## The room in 3D
+
+```
+entheoloom rig room RUN1 RUN2 RUN3 --out myroom --export
+```
+
+From scans made at two or more webcam places, with the projector not moved in between, this measures the projector's and the webcam's lenses, where the
+webcam stood, and how far away every lit place is. Nothing about the lenses has to be known.
+
+![Two views of a room made of points: two walls and a ceiling, with an orange, a green and a pink box before them, and black where nothing was lit](img/room_model.jpg)
+
+*A **simulated** room, seen from two places where the projector never stood. Black is what the projector's light did not reach.*
+
+- **How far to trust it.** The answer says how large the usual miss is, between which values the lens may lie, and how far apart the webcam's places
+  were. Move the webcam a good step to the side between scans, at least a fifth of its distance to the wall; a third place helps.
+- **It refuses, with the reason,** when there is one scan only, when the scans were made from nearly the same place, or when everything seen is one flat
+  wall. Two scans from the same place agree with each other and still give a wrong lens.
+- **Square walls.** Three walls that measure within 5 degrees of right angles are drawn at right angles, and the answer says ASSUMED SQUARE. The points stay
+  as measured. `--not-square` switches this off.
+- **Metres.** Without help the model has no unit. `--tape 400,300,1500,320,1.85` says that the places lit by those two projector pixels are 1.85 m
+  apart. A second `--tape` is only compared, and is the one check that does not come from the scans themselves.
+
+**For films made in Blender.** `--export` also writes `room.glb` (walls, a front-side skin of the things, and the projector) and `room_blender.py`. Open the
+script in Blender's Scripting tab and run it: its camera then sees exactly what the projector lights, lens shift included. Render at the projector's
+resolution, import the film, start Stage with `--program-size` of the same size, and set the surfaces' **Picture** to **From the projector**. Blender is a
+separate program; nothing else here needs it.
+
+**What has been tried.** On three scans of one real room (made from two places) the walls and the ceiling came out at 87 to 88 degrees to each other with nothing
+assumed. A grid drawn through that model on the real walls had even squares, and its corner lines lay in the room's corners. No tape was used, so the
+size of the errors in metres is not known. In a simulated room the lenses come out within 1%. The camera was compared with the measured projector in Blender 4.5
+(under 0.01 pixel). No finished film has been played this way yet.
+
+**Limits.** Things have a front only. A film fits as long as the projector and the things have not moved, and nothing warns you yet when they have. The files show
+your room: they stay in the folder you name, and are private like the scans.
+
 ## A phone photo from another place
 
 `entheoloom rig pattern` puts a still pattern of small squares on the wall. Photograph it from anywhere, without flash, and give the

@@ -741,7 +741,7 @@ top: **Draw earlier** and **Draw later** change the order.
 |---|---|
 | Name | The name on the list and on the outlines. |
 | Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. Edge glow and Colour follow the Master fader, like the picture. |
-| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
+| Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. **From the projector** is for a film made from the projector's own place (see [the room in 3D](RIG.md#the-room-in-3d)): it lands exactly where it was made for. |
 | Shape | **Four corners** or **Polygon**. |
 | Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
 | Extra light | For a dark cloth or object: lifts the darker parts of the picture, up to four times, without burning out the bright ones. Not used while the flash limiter is on. |

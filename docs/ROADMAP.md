@@ -143,7 +143,8 @@ You say "make me a show for this room", and an agent does what a patient technic
   Assistant or connect an AI agent, which are given them as part of the show summary. Raised hands
   from a pose model is an experimental extra. Still ahead: full dancer pose, and faces never leaving the machine.
 - Projection surfaces found and mapped by camera. **Started:** webcam scans from several places give one map of a room with the outlines of its
-  things. Still ahead: a room model in 3D, and ordinary photos of a running show as a check.
+  things, and a measured room in 3D that Blender can use. Still ahead: that room as a 3D view in the panel, 3D models standing in it, and ordinary photos
+  of a running show as a check.
 - Many cameras, phones as wireless cameras, depth cameras.
 
 ### 4. Generating in the moment

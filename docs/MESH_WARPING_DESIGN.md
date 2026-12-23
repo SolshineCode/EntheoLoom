@@ -17,6 +17,7 @@ webcam check, the scan, its test grids, one map from several scans and the Room 
 | Automatic mapping, room check, unattended runs | built | [Measuring a wall with a webcam](RIG.md) |
 | True outlines of things, from several scans | built | [One map from several camera positions](RIG.md#one-map-from-several-camera-positions) |
 | Roles, borders and dark margins, light that follows the outlines | built | [Walkthrough](WALKTHROUGH.md#light-that-follows-the-real-things) |
+| The room in 3D, and films made from the projector's place | built, command line | [The room in 3D](RIG.md#the-room-in-3d) |
 | 3D shapes, pictures on their faces | built | [Mapping a 3D object](MAPPING_AN_OBJECT.md) |
 | Warps that move with the music | planned | |
 | A clip of its own for each surface or face | planned | |

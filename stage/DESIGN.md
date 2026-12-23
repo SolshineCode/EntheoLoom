@@ -1061,6 +1061,15 @@ across the leaf, the leaf's number); `thing_look` draws from it. Leaves are the 
 Another look joins with a value in `room.LOOKS` and a branch in
 `room.GLSL`, and shares these controls. Lean Mode draws it without waves and fine lines, or not at all where post effects are off (`room_look` in `stage/lean/gate.py`).
 
+### The room in 3D (`stage/rig/roomfit.py`, `roomout.py`)
+
+`roomfit.solve` takes scans from several webcam places. Every projector pixel is a ray, and all webcams that see its light must agree how far along it lands: a
+bundle adjustment over two focal lengths, the projector's principal row, one bend per webcam, the webcams' poses and one depth per 24 px cell (eliminated in
+each step; plain numpy). It starts from the lenses that make each view's epipolar geometry that of a real camera. `_doubt` leaves out parts of the picture in turn, which also
+shows what the model cannot explain. It raises `TooLittle` for one view, one flat wall, or webcams under `APART` degrees apart. `measure` adds flat parts, square walls, points
+and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
+picture at the projector pixel's own place.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail

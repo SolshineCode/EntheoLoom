@@ -30,7 +30,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "shape": "quad" | "poly",            poly = the quad's picture cut by `mask`
    "corners": [[x, y] x 4],             TL, TR, BR, BL
    "mask": [[x, y] x 3..8],             projector pixels, straight edges (used when shape is "poly")
-   "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
+   "source": {"mode": "full" | "rect" | "span" | "place", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
    "content": "main" | "solid" | "glow" | "black",
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
@@ -70,7 +70,7 @@ OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the
 MIN_CROSS = 4.0          # px^2: smallest corner cross product of a usable quad (about 2 px x 2 px)
 CORNER_NAMES = ("TL", "TR", "BR", "BL")
 SHAPES = ("quad", "poly")
-SOURCE_MODES = ("full", "rect", "span")
+SOURCE_MODES = ("full", "rect", "span", "place")
 CONTENTS = ("main", "solid", "glow", "black")       # order = shader index
 # distinct, projector-friendly identification colours (assigned by id)
 COLORS = [(1.0, 0.25, 0.70), (0.10, 0.85, 1.0), (1.0, 0.80, 0.10), (0.35, 1.0, 0.35), (0.65, 0.40, 1.0), (1.0, 0.45, 0.15),
@@ -743,8 +743,8 @@ class SurfaceSet:
     def source_matrix(self, s):
         """3x3 M: projector pixel (x, y down) -> source (u, v) with (0, 0) the TOP-left of the program picture."""
         mode = s["source"]["mode"]
-        if mode == "span":
-            x0, y0, cw, ch = self.span_box()
+        if mode in ("span", "place"):                      # place: a film made from the projector's place (stage.rig.roomout) lies over its whole picture
+            x0, y0, cw, ch = self.span_box() if mode == "span" else (0.0, 0.0, *map(float, self.output))
             return [[1.0 / cw, 0.0, -x0 / cw], [0.0, 1.0 / ch, -y0 / ch], [0.0, 0.0, 1.0]]
         H = homography(s["corners"], [(0, 0), (1, 0), (1, 1), (0, 1)])
         if mode == "rect":
