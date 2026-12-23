@@ -2683,3 +2683,20 @@ def test_the_room_look_goes_out_with_every_blackout_and_comes_back(env, level):
     assert room.level == 0.0 and env.mapping.dark is True
     send(env, dict(cmd="blackout", op="off"))
     assert room.level == level and env.mapping.dark is False and errors(env) == []
+
+
+def test_a_blocks_transition_takes_the_wall_that_was_there_away(env):
+    for col in (0, 1):
+        slot_cell(env, 0, col)
+    send(env, dict(cmd="layer_set", layer=0, transition=dict(kind="cut", beats=0)), dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=3)
+    send(env, dict(cmd="layer_set", layer=0, transition=dict(kind="blocks", unit="seconds", seconds=1.0, beats=0)), frames=2)
+    assert env.mapping.room.soon and env._plan["wall"] is None
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=1, unit="now"), frames=5)
+    assert env._plan["wall"]["room"] is False and not env._plan["wall"]["shows"], "no measured room: over the whole picture"
+    run(env, 70)
+    assert env._plan["wall"] is None
+    send(env, dict(cmd="set", path="comp/room_kind", value=2.0), dict(cmd="set", path="comp/room_on", value=1.0), frames=3)
+    send(env, dict(cmd="launch_cell", deck=0, layer=0, column=0, unit="now"), frames=5)
+    assert env._plan["wall"]["room"] is True and env._plan["wall"]["shows"] and env._plan["wall"]["phase"] >= 0.3
+    run(env, 70)
+    assert env._plan["wall"] is None and env.comp.bank.base("room_on") == 0.0 and not env.mapping.room.gone and errors(env) == []

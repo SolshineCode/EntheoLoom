@@ -166,7 +166,7 @@ class Beat:
 
 # ------------------------------------------------------------------ the transition: when each block comes and goes
 
-LAND, LEAVE = 0.09, 0.27       # how long one block is on its way, as a share of the whole
+LAND, LEAVE = 0.09, 0.20       # how long one block is on its way, as a share of the whole
 
 
 class Flights:
@@ -226,7 +226,7 @@ class Flights:
         k = (u > 0) & (u < 1) & (phase < _wt.BREAK)
         out.append(np.stack([self.xs[k], self.ys[k], u[k], np.zeros(k.sum())], 1))
         u = (phase - leave) / LEAVE
-        k = (u >= 0) & (u < 1)
+        k = (u >= 0) & (u < 1 - 1e-4)
         out.append(np.stack([self.xs[k], self.ys[k], u[k], np.ones(k.sum())], 1))
         return np.concatenate(out).astype("f4")
 
@@ -433,7 +433,8 @@ vec3 stone(int w, ivec2 c, vec3 h, vec3 b, int side, vec3 g, vec3 n, vec3 v, flo
   vec3 paint = tone * (0.62 + 0.38 * own) * mix(0.60 + 0.62 * grain, 0.88 + 0.16 * grit(f * vec2(2.0, 90.0)), metal);
   vec4 is = abs(c.x) >= %(H)d || abs(c.y) >= %(H)d ? vec4(0.0) : texelFetch(painted, ivec2(c.x + %(H)d + w * %(G)d, c.y + %(H)d), 0);
   vec3 shine_ = max(is.rgb - 1.0, 0.0) * is.a;                                 // parts of the model that glow by themselves
-  paint *= mix(vec3(1.0), min(is.rgb, 1.0) / tone, is.a);
+  vec3 its = mix(min(is.rgb, 1.0), max(is.rgb - 1.0, 0.0) / 1.6, smoothstep(1.0, 1.02, min(is.r, min(is.g, is.b))));      // under the lamp a glowing part has its own colour, not white
+  paint *= mix(vec3(1.0), its / tone, is.a);
   paint *= mix(1.0, 0.30, stand * around * (1.0 - is.a));                         // the shape itself stays plain stone: only lamps and shadows may model it
   float pool = exp(-pow(length(spot - aim.xyz) / aim.w, 2.0));                  // what matters stands in the light, the rest of the room stays dark
   vec3 sum = paint * amb * dark * (0.35 + 0.65 * pool) + shine_ * (0.5 + 0.5 * dark);
@@ -932,17 +933,19 @@ def _aimed(g, eye, x, y):
     return eye + d * best if np.isfinite(best) else g.middle
 
 
-def settings(v, g, t, dt, beat, calm=False, model="", rays=2, run=None):
+def settings(v, g, t, dt, beat, calm=False, model="", rays=2, run=None, rise=1.0):
     """The numbers of one frame from the controls (`room.State.values`, by name), the clock and what the music does."""
     eye = viewer(g, v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"])
-    depth = v["room_depth"] * (1.0 + 0.55 * beat["bass"] + 0.25 * beat["level"])
+    ramp = 1.0 if run is None else _wt._smooth((run["phase"] - _wt.SWEEP + 0.04) / (_wt.BREAK - _wt.SWEEP - 0.02))
+    push = 1.0 if run is None or run["shows"] else ramp
+    rise = rise if run is None else rise + (1.0 - rise) * ramp                    # a transition that finds a flat wall pushes the shape out
+    depth = v["room_depth"] * rise * (1.0 + 0.55 * beat["bass"] + 0.25 * beat["level"])
     A = g.axes
     m = _aimed(g, eye, v["room_px"], v["room_py"])
     side, high = v["room_light_x"], v["room_light_y"]
     out = max(0.26, 1.3 * depth + 0.16)                                # always before the furthest block, or a loud beat would push the face into the dark
     sway = 0.10 * math.sin(t * 0.37)
     lamps = [m + A[0] * (0.75 * side + sway) + A[1] * (0.60 * high) + A[2] * out, m - A[0] * (0.80 * side + 0.7 * sway) - A[1] * (0.35 * high) + A[2] * 0.9 * out]
-    push = 1.0 if run is None or run["shows"] else _wt._smooth((run["phase"] - _wt.SWEEP + 0.04) / (_wt.BREAK - _wt.SWEEP - 0.02))
     h = v["room_hue"]
     warm, cold = np.array([1.0, 0.62, 0.32]), np.array([0.22, 0.46, 1.0])
     if h > 0.004:

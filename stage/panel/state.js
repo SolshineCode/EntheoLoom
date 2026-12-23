@@ -62,6 +62,9 @@ const FALLBACK_PARAMS = {
     ['room_stand', 0, 1, 0.5],
     ['room_colours', 0, 1, 0],
     ['room_turn', -1, 1, 0.45],
+    ['room_rise_s', 0.5, 30, 6],
+    ['room_rise_hold', 0, 60, 4],
+    ['room_rise_again', 0, 1, 0],
     ['room_ripple', 0, 1, 0.35],
     ['room_seen', 0, 1, 0],
     ['room_vx', -1.5, 1.5, 0],
@@ -89,7 +92,7 @@ const LABELS = {
   jump: 'Jump', restart: 'Restart', reverse: 'Reverse', random: 'Random spot',
 };
 const FALL = {
-  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph', 'soup', 'morph3d', 'melt3d', 'unfold3d', 'evert3d', 'hollow3d', 'flat3d', 'pivot3d', 'nest3d', 'smoke3d', 'mercury3d'],
+  units: ['now', 'beat', 'bar', '4bars', 'phrase'], transitions: ['cut', 'fade', 'iris', 'aperture', 'dive', 'morph', 'soup', 'morph3d', 'melt3d', 'unfold3d', 'evert3d', 'hollow3d', 'flat3d', 'pivot3d', 'nest3d', 'smoke3d', 'mercury3d', 'blocks'],
   syncs: ['tempo', 'half', 'double', 'free'], directions: ['forward', 'backward', 'bounce'], sides: ['a', 'b', 'both'],
   action_on: ['kick', 'snare', 'hat', 'onset', 'beat', 'bar'], action_do: ['jump', 'restart', 'reverse', 'random'],
 };
@@ -110,7 +113,7 @@ export const LISTS = {
   get actionOn() { return pairs('action_on', ON_LABELS); },
   get actionDo() { return pairs('action_do'); },
 };
-export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph', soup: 'Soup', morph3d: '3D morph', melt3d: '3D melt', unfold3d: '3D unfold', evert3d: '3D evert', hollow3d: '3D hollow flip', flat3d: '3D flatten', pivot3d: '3D pivot', nest3d: '3D nested', smoke3d: '3D smoke', mercury3d: '3D mercury' };
+export const TRANSITION_LABEL = { cut: 'Cut', fade: 'Fade', iris: 'Iris', aperture: 'Aperture', dive: 'Dive', morph: 'Morph', soup: 'Soup', morph3d: '3D morph', melt3d: '3D melt', unfold3d: '3D unfold', evert3d: '3D evert', hollow3d: '3D hollow flip', flat3d: '3D flatten', pivot3d: '3D pivot', nest3d: '3D nested', smoke3d: '3D smoke', mercury3d: '3D mercury', blocks: 'Brick wall' };
 export const limit = (key, fallback) => (S.meta && S.meta.limits && S.meta.limits[key]) || fallback;
 
 export const slotKey = (layer, col) => layer + ':' + col;

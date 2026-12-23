@@ -141,6 +141,12 @@ def _distance(shape, curves, k):
     return (best[i][:, j] * (1 - fy) * (1 - fx) + best[i][:, j + 1] * (1 - fy) * fx + best[i + 1][:, j] * fy * (1 - fx) + best[i + 1][:, j + 1] * fy * fx)
 
 
+def nowhere(sset):
+    """No outline anywhere: until the first distances are ready."""
+    import numpy as np
+    return Field(np.full((2, 2, 2), FAR, np.float32), tuple(sset.output), b"", (1, 1), tuple((s["id"], "thing" if s.get("role") in ("cloth", "object") else "wall") for s in sset.enabled()))
+
+
 def build(output, parts, key=b""):
     import numpy as np
     shape = (math.ceil(output[1] / HALF), math.ceil(output[0] / HALF))
