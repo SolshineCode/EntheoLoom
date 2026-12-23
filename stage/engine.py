@@ -18,7 +18,6 @@ import queue
 import re
 import threading
 import time
-import zlib
 from pathlib import Path
 
 from . import model as _md
@@ -264,7 +263,6 @@ class Engine(TimelineMixin, LooksMixin):
         self.mapping.models_dir = self.models_dir
         from .play.desk import Desk
         self.figures = Desk(self, self.state_dir / "figures.json")       # figures that play with the room (stage.play)
-        self._figures_text = ("", "{}")
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
         self.mapping.room.form_file = self.state_dir / "form.npz"        # the measured form of trunks and the like: `entheoloom rig form --use`
         self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
@@ -1162,7 +1160,7 @@ class Engine(TimelineMixin, LooksMixin):
         """The scenes that play now, for the pass that draws them on the mapped wall, with what guards the picture: master, blackout, their layers."""
         self.mapping.room.scenes = [(d["figures"]["show"], d["opacity"] * l["opacity"] * d["gen"].get("light", 1.0) * (d["reveal"].get("progress", 1.0) if isinstance(d.get("reveal"), dict) else 1.0))
                                     for l in self._plan.get("layers", ()) for d in l["draws"] if "figures" in d and d["figures"]["mapped"]]
-        self._figures_tail()
+        self.figures.publish()
 
     def _guard(self, label, fn, *args):
         """Run one step of the frame; an exception becomes an error line (one per distinct message) and the frame goes on."""
@@ -1610,15 +1608,7 @@ class Engine(TimelineMixin, LooksMixin):
     def figures_api(self):
         """Any thread: (revision, JSON) of what the render thread last made."""
         self.figures.watch()
-        return self._figures_text
-
-    def _figures_tail(self):
-        if time.monotonic() - self.figures.watched_at < 10.0:
-            d = self.figures.api()
-            if self.figures.last is not d:
-                self.figures.last = d
-                text = json.dumps(d)
-                self._figures_text = (f"{zlib.crc32(text.encode()):08x}", text)
+        return self.figures.text
 
     def _put_on_look(self, room):
         """The look a launch brought along goes on now, at its darkest moment: like the launch itself it is no undo step."""
@@ -3316,7 +3306,7 @@ class Engine(TimelineMixin, LooksMixin):
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=dict(self.figures.packet(), text=self._figures_text[0]),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), figures=self.figures.packet(),
             outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),

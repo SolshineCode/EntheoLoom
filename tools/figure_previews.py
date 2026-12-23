@@ -30,13 +30,14 @@ class Maker:
         self.ctx = moderngl.create_standalone_context()
         self.d = Drawer(self.ctx)
         self.things = find(testroom.sset())
+        self.bare = find(testroom.sset(only=("none",)))
         self.space = facing.Space(blocks.flat(testroom.SIZE))
         self.back = np.full((800, 1280, 3), (24, 27, 33), float)
         for t in self.things.items:
             self.back[(self.things.label == t.n) & (self.things.dist < 0)] = DIM.get(t.kind, (40, 40, 40))
 
     def picture(self, f, room=True):
-        tex = self.d.draw(Show(f.figures, f.marks, self.things, self.space), SIZE)
+        tex = self.d.draw(Show(f.figures, f.marks, self.things if room else self.bare, self.space), SIZE)
         back = self.back if room else np.full_like(self.back, 9)
         if tex is None:
             return back
@@ -47,10 +48,10 @@ class Maker:
         """box: how much of the picture's width is shown, round where the figure goes; None: all."""
         p, frames, at, every = Player(Sc.clean(scene)), [], [], 60 // FPS
         for i in range(int((beats + skip) * 30)):
-            f = p.frame(i / 30, 1 / 60, {}, self.things)
+            f = p.frame(i / 30, 1 / 60, {}, self.things if room else self.bare)
             if i / 30 >= skip and i % every == 0:
                 frames.append(self.picture(f, room))
-                at += [(d.at.x, d.at.y) for d in f.figures if d.at.shown > 0.3]
+                at += [(d.at.x, d.at.y) for d in f.figures if d.at.shown > 0.3 and i / 30 > 0.3 * beats]
         x0, y0, w, h = 0, 0, 1280, 800
         if box:
             w = int(1280 * box)

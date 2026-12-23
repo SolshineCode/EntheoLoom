@@ -72,10 +72,13 @@ def clean_figure(v, taken=()):
         fid = next(i for i in [kind] + [f"{kind}{n}" for n in range(2, 99)] if i not in taken)
     if not isinstance(fid, str) or not _ID.match(fid):
         raise ValueError("a figure's id is made of small letters, digits, - and _ (24 at most)")
+    made = v.get("id") is None and fid != kind
     out = dict(id=fid, kind=kind, size=_num(v.get("size"), 0.3, 4.0, "size", 1.0), hue=_num(v.get("hue"), 0.0, 1.0, "hue", spec.hue),
                look=_choice(v.get("look", spec.looks[0]), spec.looks, "look"))
     if v.get("name"):
         out["name"] = words_of_name(v["name"], "a figure's name", 24)
+    elif made and not spec.model:                                      # the second of a kind is told from the first
+        out["name"] = f"{spec.label} {fid[len(kind):]}"
     if spec.model:
         m = v.get("model") or ""
         if m:

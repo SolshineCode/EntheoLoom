@@ -3709,21 +3709,28 @@ writing the same rules. Six words are enough for all of it:
 
 - **Targets by kind first.** `{"kind": "leaf", "pick": "any" | "largest" | "nearest" | "next"}` finds its thing in any room. `{"name": "Big leaf", "kind": "leaf"}` means that one, and where no thing has the name, another of the same kind. A room without leaves
   gives the act the nearest useful thing and the panel says so; nothing stops.
-- **It sits in a clip cell** as a generator, `gen:room_scene`, with the scene beside the cell's other fields (as a text cell keeps its `text`). So cueing, GO, columns, layers, blends, transitions, NEXT, undo, saving, the timeline, autopilot and baking are those that exist.
+- **It sits in a clip cell** as a generator, `gen:room_scene`, with the scene in the cell's option `figures` (as a text cell keeps its `text`). So cueing, GO, columns, layers, blends, transitions, NEXT, undo, saving, the timeline, autopilot and baking are those that exist.
 - **One engine**, `stage/play/engine.py`, no graphics: `Player(scene).frame(beat, dt, signals, things, events)` gives where every figure is (`At`), and which things were touched (`Touch`). Everything random comes from the scene's seed and the beat, so a baked loop repeats
   itself and PREVIEW shows what the wall will show. Under 1 ms.
 - **One figure does one act at a time.** A new act takes over from where the figure is, so nothing jumps. A rule that would interrupt waits for the end of the act, or is dropped after a bar; `now: true` interrupts. A person's own hands (Live hands) are above every rule.
 - **Drawing** is the figures' matter: hands by the neon look, fairies by theirs, any model by `stage/play/draw.py`. Things in front hide a figure exactly to their outline. Nothing mapped: the made-up room (`stage/play/testroom.py`) in PREVIEW and the panel, and on the wall one
   plain wall, so what was built at home plays anywhere.
-- **Commands.** `slot_play {deck, layer, column, scene}` puts a scene into a cell or changes it, in NEXT where a clip plays; `play_fire {deck, layer, column, rule}` lets one rule happen now. The assistant and MCP get the same two and one tool that explains the words. What an AI
-  writes comes as a suggestion in violet with the same sentences; accepted, it is an ordinary scene. While a person edits a scene, an AI's change to it waits as a suggestion.
+- **Commands.** `slot_figures` `{deck, layer, column, scene}` puts a scene into a cell or changes it, in NEXT where a clip plays. `figures` `{op, ...}` is the tab's own: the scene somebody works on, its undo, the way to the wall (`stage/play/desk.py` lists the ops).
+  `GET /api/figures?rev=` gives all the tab shows, sentences included; `/monitor/figures.jpg` its picture, made only while somebody looks. What an AI writes (`set`, `suggest`) comes as a suggestion in violet with the same sentences; accepted, it is an ordinary
+  scene. Only when a person has allowed it does an AI change the scene directly, never within 8 s of the person's own change and never on top of a scene it has not read (`base`).
+- **On a mapped wall** the output pass draws the scene last, at the projector's own places (`output_pass._scenes`), with the layer's opacity, master, BLACKOUT and FREEZE. The program picture (preview of the output, recording, Spout) does not contain it then, as with the Room look. Where nothing is
+  mapped it is part of the program picture like any generator.
+- **Time for a frame.** All figures of a scene are drawn in one pass into one target with 4 samples, and the light of what is touched in one more, so a second figure costs its triangles and not another full picture. The things' picture is uploaded once for a mapping. A scene has at most 6 figures and
+  8 answers at a time. Where a figure needs a look that is dear by itself (the neon hands), only that figure pays for it, one look for all hands. A figure says what it costs (`Figure.cost`); its card in the gallery says "heavy here" when this computer is in Lean Mode or already below 80 % of its
+  frame rate. Nothing is computed while no scene plays and nobody has the tab open.
 - **Lean Mode** plays a baked loop, or the scene without glow and shadows.
 
-**The tab.** Left the figures and ready-made scenes, moving; in the middle the room, where one taps a figure, then a thing, then what it shall do and when; right the rules as sentences, every underlined word a choice. **PREVIEW** (blue) plays at once; **Put it on the wall** uses the
+**The tab.** The room as large as it can be, where one taps a thing and chooses what a figure shall do with it and when; under it the figures and ready-made scenes, moving; right the rules as sentences, every underlined word a choice. A thing shows its name when it is pointed at, all of them with
+**Names**; one that is mapped but not named is dashed and is named there with one tap. **PREVIEW** (blue) plays at once; **Put it on the wall** uses the
 normal launch. The first rule takes five taps: figure, thing, act, moment, wall. The rest (size, look, own keys) is under **More**.
 
 ![Sketch: the Figures tab on a computer](../docs/img/figures_sketch_desktop.jpg)
 ![Sketch: on a tablet, after a tap on a leaf](../docs/img/figures_sketch_tablet.jpg)
 ![Sketch: on a phone, a word of a rule is open, and an AI's suggestion](../docs/img/figures_sketch_phone.jpg)
 
-*Sketches, not screenshots.*
+*The first sketches, not screenshots: the built tab has the figures under the picture.*

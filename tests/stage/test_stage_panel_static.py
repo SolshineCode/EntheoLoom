@@ -120,6 +120,7 @@ def contract_commands():
              "isf_rescan",                        # "ISF shaders"
              "room_go",                           # "The living wall"
              "focus_chart",                       # "The focus chart"
+             "figures", "slot_figures",           # "Figures that play with the room"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:

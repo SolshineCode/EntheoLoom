@@ -79,7 +79,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart", "figures",
                "room_go", "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -284,6 +284,11 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.who, self._cur_who = {}, None
         self.focus = FocusChart()
+        from stage.play.desk import Desk                         # figures that play with the room: the real desk, without its picture
+        self.lean_active, self._fps, self.target_fps, self._post_job = False, 60.0, None, lambda fn: fn()
+        self._cmd_launch_cell = lambda cid, c, ts: self.dispatch(dict(c, unit=c.get("unit", "now")))
+        self._cmd_stop_layer = lambda cid, c, ts: self.dispatch(dict(c, unit="now"))
+        self.figures = Desk(self, Path(self._map_dir.name) / "figures.json")
         self.changes, self.pilot_ids = Changes(), set()      # who changed what (stage.changes), as the engine keeps it
         self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
                                              [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
@@ -374,7 +379,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.log.append(c)
             if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
                 self.who[self.ids] = who
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart", "figures")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -523,7 +528,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self._clock_state = st
         self._tl_frame(st)
         self.lm_frame()                                  # MIDI: scan, drain, run what the controller did
+        self.figures.frame(types.SimpleNamespace(beat=b, beats_per_bar=4.0, phrase_beats=16.0), dt, sig)
         self.transport.tick(dt, dict(beat=b, bpm=self.bpm, epoch=self.epoch), sig)
+        self.figures.publish()
         if self.theme_desk.run is not None:              # as the engine: the chapter clock tells the Full show its chapter
             d = self.theme_desk.frame(int(b // 4), False, self.showpilot.on and not self.showpilot.paused)
             if d is not None or (self.showpilot.theme is None and self.showpilot.on):
@@ -822,6 +829,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.outputs.command(c)
         elif name == "lights":
             self.lights.command(c)
+        elif name == "figures":
+            self.figures.command(c, ("panel", None))
         elif name == "focus_chart":
             self.focus.command(c, len(self.outputs.config()))
         elif name == "spout_out":
@@ -1076,7 +1085,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(), figures=self.figures.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet())
         self.live.update(self.lm_live())
@@ -1506,8 +1515,8 @@ class Handler(BaseHTTPRequestHandler):
                 rel = unquote(path[8:])
                 f = (HERE / rel).resolve()
                 kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
-                if ".." in rel or f.parent != HERE or f.suffix not in kinds or not f.is_file():
+                         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp"}
+                if ".." in rel or f.parent not in (HERE, HERE / "figures") or f.suffix not in kinds or not f.is_file():
                     raise Reply(404, "not found")
                 return self.send(200, kinds[f.suffix], f.read_bytes())
             if path.startswith("/thumb/"):
@@ -1550,6 +1559,10 @@ class Handler(BaseHTTPRequestHandler):
                 m.lights_look()
                 m.lights.watch()
                 return self.js(m.lights.preview())
+            if method == "GET" and path == "/api/figures":
+                m.figures.watch()
+                rev, text = m.figures.text
+                return self.js({"unchanged": True}) if rev and q.get("rev", [""])[0] == rev else self.send(200, "application/json; charset=utf-8", text.encode())
             if method == "GET" and path == "/api/mapping":
                 rev, text = m.mapping.api()
                 raw = q.get("rev", [""])[0]

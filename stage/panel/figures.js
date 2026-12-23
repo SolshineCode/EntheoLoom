@@ -1,7 +1,7 @@
 // The Figures tab: figures that play with the mapped room. Left the figures and the ready-made scenes, in the middle the room (tap a
 // thing in it), right the rules as sentences whose words can be tapped. The program keeps the scene (stage/play/desk.py); this file
 // shows what GET /api/figures says and sends whole scenes back, so another panel, the assistant and undo all see the same.
-import { h, btn, popover, closePopover, clone } from './ui.js';
+import { h, btn, popover, closePopover, clone, debounce } from './ui.js';
 import { cmd, getJson, getBlob, newGesture } from './api.js';
 import { S, on } from './state.js';
 import { textDialog, confirmDialog } from './dialog.js';
@@ -45,12 +45,12 @@ async function load() {
 
 // ------------------------------------------------------------------ left: figures and scenes
 function card(f) {
-  const mine = D.scene.figures.find((x) => x.kind === f.kind && (!f.model || !x.model));
-  const b = h('button', { type: 'button', class: 'figcard', 'data-kind': f.kind, title: f.label + ': ' + f.says + '. Tap to put it into the scene.' + (f.heavy ? ' Note: ' + f.heavy : '') },
+  const mine = D.scene.figures.find((x) => x.kind === f.kind);
+  const add = (at) => (f.model ? pickModel(at) : addFigure({ kind: f.kind }));
+  const b = h('button', { type: 'button', class: 'figcard' + (mine ? ' used' : ''), 'data-kind': f.kind, title: f.label + ': ' + f.says + '. ' + (mine ? 'It is in the scene; tap to choose it.' : 'Tap to put it into the scene.') + (f.heavy ? ' Note: ' + f.heavy : '') },
     h('img', { src: pic('figure', f.kind), alt: '', width: 96, height: 72, loading: 'lazy' }), h('b', {}, f.label), f.heavy ? h('small', { class: 'heavy' }, 'heavy here') : null);
-  b.addEventListener('click', () => (f.model ? pickModel(b) : addFigure({ kind: f.kind })));
-  if (mine) b.classList.add('used');
-  return b;
+  b.addEventListener('click', () => { if (!mine) { add(b); return; } who = mine.id; paint(); note('The ' + figName(mine).toLowerCase() + ' is chosen. Tap a thing in the room.'); });
+  return h('div', { class: 'figslot' }, b, mine ? btn('+', (e) => add(e.currentTarget), 'mini plus', { title: 'One more ' + f.label.toLowerCase(), 'aria-label': 'One more ' + f.label.toLowerCase() }) : null);
 }
 
 function addFigure(f) {
@@ -59,7 +59,7 @@ function addFigure(f) {
   let id = f.kind, n = 2;
   while (ids.has(id)) { id = f.kind + n; n += 1; }
   who = id;
-  change((s) => s.figures.push(Object.assign({ id, size: 1, hue: (spec(f.kind).hue + 0.21 * (n - 2)) % 1, look: spec(f.kind).looks[0] }, f)));
+  change((s) => s.figures.push(Object.assign({ id, size: 1, hue: (spec(f.kind).hue + 0.21 * (n - 2)) % 1, look: spec(f.kind).looks[0] }, n > 2 ? { name: (f.model ? f.model.replace(/_/g, ' ') : spec(f.kind).label) + ' ' + (n - 1) } : {}, f)));
   menu = null; word = null;
   paint();
   note('Now tap a thing in the room.');
@@ -105,7 +105,7 @@ function paintRoom() {
   const [W, H] = R.size;
   el.pic.style.setProperty('--ar', String(W / H));
   for (const s of [el.back, el.front]) s.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  const target = word && word.field === 'to';
+  const target = word && word.field === 'to', scale = 0.82 * W / Math.max(el.pic.clientWidth, 300);       // names keep their size, however small the picture is
   el.pic.classList.toggle('names', names || target);
   el.back.replaceChildren(svg('rect', { width: W, height: H, class: 'dark' }), ...R.things.map((t) => svg('path', { d: path(t, W, H), 'fill-rule': 'evenodd', class: 'rb ' + t.kind })));
   el.front.replaceChildren(...R.things.map((t) => {
@@ -113,7 +113,7 @@ function paintRoom() {
     const label = t.named ? t.name : kindWord(t.kind) + '?';
     const g = svg('g', { class: 'rt' + (wide ? ' wide' : '') + (menu && menu.n === t.n ? ' sel' : '') + (t.named ? '' : ' unnamed'), role: 'button', tabindex: 0, 'data-n': t.n, 'aria-label': label + ': choose what a figure does with it' },
       svg('path', { d: path(t, W, H), 'fill-rule': 'evenodd' }));
-    const tag = svg('g', { class: 'rl', transform: 'translate(' + t.at[0] * W + ',' + t.at[1] * H + ') scale(' + W / 1280 + ')' });
+    const tag = svg('g', { class: 'rl', transform: 'translate(' + t.at[0] * W + ',' + t.at[1] * H + ') scale(' + scale + ')' });
     const w = 26 + label.length * 9.2;
     tag.append(svg('rect', { x: -w / 2, y: -17, width: w, height: 34, rx: 17 }));
     const tx = svg('text', { 'text-anchor': 'middle', y: 6 });
@@ -166,7 +166,7 @@ function paintMenu() {
   const label = t.named ? t.name : 'this ' + kindWord(t.kind);
   const whoBtn = F.length > 1 ? h('span', { class: 'chips inline' }, F.map((x) => chip(figName(x), x.id === who, () => { who = x.id; menu.rule = null; paint(); }, 'This figure'))) : h('b', {}, 'the ' + figName(f).toLowerCase());
   kids.push(h('h3', {}, 'What shall ', whoBtn, ' do with ', h('b', {}, label), '?'));
-  const can = spec(f.kind).acts.filter((k) => D.catalogue.acts[k].target);
+  const can = spec(f.kind).acts.filter((k) => D.catalogue.acts[k].target && fits(k, t.kind) > 0);
   can.sort((a, b) => fits(b, t.kind) - fits(a, t.kind));
   kids.push(h('div', { class: 'acts' }, can.map((k) => {
     const a = D.catalogue.acts[k];
@@ -353,7 +353,8 @@ export function initFigures(page) {
   el.go = h('button', { type: 'button', class: 'go2', title: 'Launches this scene on its own layer, like any clip: on the next launch line, with that layer\'s transition', onclick: () => send('wall') });
   el.off = btn('Take it off', () => send('off'), 'tall', { title: 'Stops the scene on the wall', hidden: true });
   el.keep = btn('Keep in a cell', (e) => keepIn(e.currentTarget), 'tall', { title: 'Puts this scene into a cell of the grid, to launch, cue or combine it like any clip' });
-  const stage = h('section', { class: 'panel figstage', 'aria-label': 'Preview' }, h('div', { class: 'picbar' }, h('b', { class: 'pv' }, 'PREVIEW'), el.note, el.names, el.roombtn, el.undo, el.redo), h('div', { class: 'picwrap' }, el.pic, el.menu), h('div', { class: 'sendrow' }, el.go, el.off, el.keep));
+  const stage = h('section', { class: 'panel figstage', 'aria-label': 'Preview' }, h('div', { class: 'picbar' }, h('b', { class: 'pv' }, 'PREVIEW'), el.note, el.names, el.roombtn, el.undo, el.redo), h('div', { class: 'picwrap' }, el.pic, el.menu));
+  const wall = h('div', { class: 'sendrow' }, el.go, el.off, el.keep);
   el.name = h('button', { type: 'button', class: 'scenename', title: 'Tap to rename the scene', onclick: () => textDialog({ title: 'Name of the scene', label: 'Name', value: D.scene.name, ok: 'Rename', maxlength: 40, onOk: (v) => { if (v.trim()) change((s) => { s.name = v.trim(); }); } }) });
   el.save = btn('Save', () => textDialog({ title: 'Save this scene', lines: ['It then stands under Scenes to start from, for every show.'], label: 'Name', value: D.scene.name, ok: 'Save', maxlength: 40, onOk: (v) => v.trim() && send('save', { name: v.trim() }) }), '', { title: 'Save this scene among your own' });
   el.rules = h('ol', { class: 'rules' });
@@ -361,11 +362,12 @@ export function initFigures(page) {
   el.more = h('div', { class: 'morebox', hidden: true });
   el.moreb = btn('More: size, colour, look', () => { more = !more; el.more.hidden = !more; el.moreb.setAttribute('aria-expanded', String(more)); }, 'moreb', { title: 'Size, colour and look of a figure', 'aria-expanded': 'false' });
   el.rulesbox = h('section', { class: 'panel figrules', 'aria-label': 'What happens' }, h('div', { class: 'rh' }, el.name, el.save), el.rules, el.add, el.moreb, el.more);
-  P.append(el.gal, stage, el.rulesbox);
+  P.append(stage, el.gal, el.rulesbox, wall);
   const at = (e) => { const g = e.target.closest('[data-n]'); return g ? Number(g.getAttribute('data-n')) : null; };
   el.front.addEventListener('click', (e) => { const n = at(e); if (n !== null) tapThing(n); });
   el.front.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && at(e) !== null) { e.preventDefault(); e.stopPropagation(); tapThing(at(e)); } });
   onTab('figures', (v) => { open = v; if (v) { rev = ''; load(); pictures(); } });
+  window.addEventListener('resize', debounce(() => paint(), 150));
   on('live', (live) => {
     const f = live && live.figures;
     if (!open || !f) return;

@@ -14,6 +14,7 @@ import numpy as np
 
 from ..mapping.blocks import _bound
 
+SIZES = 4                      # targets kept: the wall, the picture, the preview, the tab
 MARKS = 8                      # answers at once
 LOOKS = ("glow", "neon", "solid")
 ANSWERS = dict(ripple=1, tremble=2, glow=3, sparks=4)
@@ -156,7 +157,7 @@ class Drawer:
         self.body, self.halo, self.last, self.lay_ = (ctx.program(vertex_shader=v, fragment_shader=f) for v, f in ((VS, FS), (HALO_VS, HALO_FS), (FULL, LAST_FS), (FULL, LAY_FS)))
         self.halo_vao, self.last_vao, self.lay_vao = (ctx.vertex_array(p, []) for p in (self.halo, self.last, self.lay_))
         self.meshes = _Meshes(ctx, models_dir)
-        self.room, self.target, self.pic = None, None, None
+        self.room, self.targets = None, {}
 
     def _things(self, things):
         """The things' picture on the card: once for a mapping."""
@@ -173,28 +174,27 @@ class Drawer:
         self.room = (things, a, b)
 
     def _targets(self, size):
-        if self.target is not None and self.target[0].size == size:
-            return
-        self._free()
-        c = self.mgl
-        many = min(4, self.ctx.max_samples)
-        fbo = self.ctx.framebuffer([self.ctx.renderbuffer(size, 4, samples=many)], self.ctx.depth_renderbuffer(size, samples=many))
-        flat, pic = self.ctx.texture(size, 4), self.ctx.texture(size, 4)
-        for t in (flat, pic):
-            t.repeat_x = t.repeat_y = False
-        pic.filter = (c.LINEAR, c.LINEAR)
-        self.target = (flat, fbo, self.ctx.framebuffer([flat]))
-        self.pic = (pic, self.ctx.framebuffer([pic]))
+        """(plain texture, target with 4 samples, target of the plain texture, the finished picture, its target) for a size. The wall, the preview and the tab each have their own."""
+        got = self.targets.pop(size, None)
+        if got is None:
+            while len(self.targets) >= SIZES:
+                self._free(self.targets.pop(next(iter(self.targets))))
+            many = min(4, self.ctx.max_samples)
+            fbo = self.ctx.framebuffer([self.ctx.renderbuffer(size, 4, samples=many)], self.ctx.depth_renderbuffer(size, samples=many))
+            flat, pic = self.ctx.texture(size, 4), self.ctx.texture(size, 4)
+            for t in (flat, pic):
+                t.repeat_x = t.repeat_y = False
+            pic.filter = (self.mgl.LINEAR, self.mgl.LINEAR)
+            got = (flat, fbo, self.ctx.framebuffer([flat]), pic, self.ctx.framebuffer([pic]))
+        self.targets[size] = got                                       # the last used is the last
+        return got
 
-    def _free(self):
-        for t in self.target or ():
-            if t in (self.target or ())[1:2]:
-                for a in (*t.color_attachments, t.depth_attachment):
-                    a.release()
-            t.release()
-        for t in self.pic or ():
-            t.release()
-        self.target = self.pic = None
+    @staticmethod
+    def _free(t):
+        flat, fbo, flat_fbo, pic, pic_fbo = t
+        rest = (*fbo.color_attachments, fbo.depth_attachment)
+        for o in (fbo, flat_fbo, pic_fbo, flat, pic, *rest):
+            o.release()
 
     @staticmethod
     def _put(prog, **values):
@@ -213,8 +213,7 @@ class Drawer:
         ctx, gl = self.ctx, self.mgl
         back, port = _bound(ctx), ctx.viewport
         self._things(show.things)
-        self._targets(size)
-        flat, fbo, flat_fbo = self.target
+        flat, fbo, flat_fbo, pic, pic_fbo = self._targets(size)
         try:
             fbo.use()
             ctx.viewport = (0, 0, *size)
@@ -227,7 +226,7 @@ class Drawer:
                 self._figure(d, show.space, size, both)
             ctx.disable(gl.BLEND | gl.DEPTH_TEST | gl.CULL_FACE)
             ctx.copy_framebuffer(flat_fbo, fbo)
-            self.pic[1].use()
+            pic_fbo.use()
             ctx.viewport = (0, 0, *size)
             flat.use(2)
             marks = self._marks(show)
@@ -238,10 +237,10 @@ class Drawer:
             self.last_vao.render(gl.TRIANGLES, vertices=3)
         finally:
             ctx.disable(gl.BLEND | gl.DEPTH_TEST | gl.CULL_FACE)
-            if back is not None:
+            if back is not None and hasattr(back.mglo, "use"):
                 back.use()
             ctx.viewport = port
-        return self.pic[0]
+        return pic
 
     def _figure(self, d, space, size, both):
         ctx, gl, a = self.ctx, self.mgl, d.at
@@ -296,7 +295,9 @@ class Drawer:
         ctx.disable(gl.BLEND)
 
     def release(self):
-        self._free()
+        for t in self.targets.values():
+            self._free(t)
+        self.targets = {}
         self.meshes.release()
         for t in (self.room or ())[1:]:
             t.release()

@@ -2,18 +2,21 @@
 body[data-tab="figures"] .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top" "page" "foot"; }
 body[data-tab="figures"] :is(#grid, #ailane, #midbar, #macros, #monitors, #layerpanel, #clippanel, #browser, #page-ai, #page-sound, #page-setup) { display: none; }
 body:not([data-tab="figures"]) #page-figures { display: none; }
-#page-figures { grid-template-columns: 226px minmax(0, 1fr) clamp(330px, 27vw, 430px); }
+#page-figures { grid-template-columns: minmax(0, 1fr) clamp(330px, 27vw, 430px); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "pic rules" "gal wall"; }
+.figstage { grid-area: pic; } .gal { grid-area: gal; } .figrules { grid-area: rules; } #page-figures .sendrow { grid-area: wall; align-content: stretch; }
 #page-figures h2 { margin: 0; font-size: 14px; } #page-figures h3 { margin: 0 30px 8px 0; font-size: 15px; font-weight: 500; line-height: 1.5; }
 #page-figures .mini { min-width: 36px; width: 36px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 15px; }
 #page-figures .mini:hover { color: var(--text); background: var(--raised); }
-.gal { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.gal { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 6px; scrollbar-width: thin; }
+#page-figures .gal h2 { flex: none; width: min-content; align-self: center; font-size: 12px; line-height: 1.2; color: var(--dim); }
+.gal .figs, .readys { display: flex; gap: 6px; } .figslot { position: relative; } .gal .figslot { flex: none; width: 104px; }
+.figslot .figcard { width: 100%; height: 100%; } #page-figures .plus { position: absolute; right: 2px; top: 2px; border-radius: 6px; background: #0e0f12c0; color: var(--text); font-weight: 700; }
 .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.figcard { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 104px; padding: 2px 2px 6px; border: 1px solid var(--line2); border-radius: 8px; background: #08090c; font-size: 13px; }
+.figcard { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 96px; padding: 2px 2px 6px; border: 1px solid var(--line2); border-radius: 8px; background: #08090c; font-size: 13px; }
 .figcard img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; }
 .figcard:hover, .readyc:hover, .actb:hover { border-color: #6a717e; } .figcard.used { border-color: var(--blue); }
-.heavy { position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 3px; background: #3a2a10; color: #ffd9a3; font-size: 10px; font-weight: 700; }
-.readys { display: flex; flex-direction: column; gap: 6px; }
-.readyrow { display: flex; align-items: center; } .readyrow .mini { flex: none; }
+.heavy { position: absolute; top: 4px; left: 4px; padding: 1px 5px; border-radius: 3px; background: #3a2a10; color: #ffd9a3; font-size: 10px; font-weight: 700; }
+.readyrow { flex: none; width: 206px; display: flex; align-items: center; } .readys > .btn { flex: none; } .readyrow .mini { flex: none; }
 .readyc { flex: 1; min-width: 0; min-height: 60px; display: flex; align-items: center; gap: 8px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); text-align: left; }
 .readyc img { flex: none; border-radius: 5px; } .readyc b { display: block; font-size: 12.5px; line-height: 1.2; overflow-wrap: anywhere; } .readyc small { color: var(--dim); } .readyc span { padding: 0 6px; }
 .figstage { display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 6px; border-color: #2c4a68; }
@@ -44,8 +47,8 @@ body:not([data-tab="figures"]) #page-figures { display: none; }
 .chips .word { min-height: 40px; border-radius: 6px; } .chips .full { flex: 1 1 100%; }
 .word { padding: 3px 8px; min-height: 32px; border: 0; border-bottom: 2px solid var(--blue); border-radius: 5px 5px 0 0; background: #8cc4ff1f; color: #e2f0ff; font-weight: 600; line-height: 1.3; }
 .word:hover { background: #8cc4ff38; } .word.on { background: var(--blue); color: #06192b; }
-.sendrow { display: flex; gap: 6px; } .btn.tall { min-height: 54px; }
-.go2 { flex: 1; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--blue); color: #06192b; font-size: 17px; font-weight: 800; line-height: 1.2; }
+.sendrow { display: flex; flex-wrap: wrap; gap: 6px; } .btn.tall { flex: 1 1 100px; min-height: 40px; }
+.go2 { flex: 1 1 100%; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--blue); color: #06192b; font-size: 17px; font-weight: 800; line-height: 1.2; }
 .go2 small { font-size: 12px; font-weight: 600; } .go2:disabled { background: #3a4352; color: #cfd6e2; cursor: default; } .go2.live:disabled { background: var(--orange); color: #1a1205; }
 .figrules { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .rh { display: flex; align-items: center; gap: 6px; } .scenename { flex: 1; min-width: 0; min-height: 40px; padding: 0 4px; border: 0; background: none; font-size: 16px; font-weight: 700; text-align: left; overflow-wrap: anywhere; } .scenename:hover { background: var(--raised); }
@@ -63,14 +66,13 @@ body:not([data-tab="figures"]) #page-figures { display: none; }
 /* a tablet on edge, a small window: the figures in one row, the room under it, the rules below. While something is chosen for a thing, the rules wait */
 @media (max-width: 1100px) {
   body[data-tab="figures"] #page-figures { display: flex; flex-direction: column; }
-  .gal { flex-direction: row; align-items: stretch; overflow-x: auto; padding: 6px; } .gal h2 { display: none; }
-  .gal .figs, .readys { display: flex; flex-direction: row; } .gal .figcard { min-height: 0; width: 104px; flex: none; } .readyrow { flex: none; width: 200px; } .readys > .btn { flex: none; }
+  .gal { order: -1; flex: none; } .rtools { flex-direction: row; } #page-figures .sendrow { position: sticky; bottom: 44px; z-index: 4; padding: 4px 0; background: var(--bg); } .go2 { flex: 3 1 260px; }
   .picwrap { flex: none; height: min(62vh, calc((100vw - 28px) / 1.55)); }
   .figrules { overflow: visible; }
 }
 @media (max-width: 720px) {
   .picbar { flex-wrap: wrap; } .fignote { flex: 1 1 60%; }
   .picwrap { height: auto; container-type: inline-size; } .roompic { width: 100cqw; }
-  .actmenu, .actmenu.left { position: static; width: 100%; max-height: none; margin-top: 6px; }
-  .sendrow { flex-wrap: wrap; position: sticky; bottom: 0; } .go2 { flex: 1 1 100%; order: -1; }
+  .actmenu, .actmenu.left { position: relative; left: 0; right: 0; top: 0; width: 100%; max-height: none; margin-top: 6px; }
+  #page-figures .sendrow { bottom: 0; } .go2 { flex: 1 1 100%; }
 }

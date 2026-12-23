@@ -20,6 +20,7 @@ puts anything on the wall from here: that is GO's matter (stage_go), like for ev
 import copy
 import json
 import time
+import zlib
 
 from . import acts, figures, moments, scene as Sc, testroom
 from .engine import Player
@@ -53,8 +54,8 @@ class Desk:
         self.ideas, self.idea_n, self.allow, self.rev, self.touched = [], 0, False, 1, -1e9
         self.cell, self.which, self.show, self.events, self.next = None, "auto", None, [], []
         self.last, self.watched_at, self.ran = None, -1e9, []
-        self._test = self._plain = self._finder = None
-        self._text = (None, "")
+        self._test = self._plain = self._drawn = None
+        self._text, self.text = (None, ""), ("", "{}")
         self._load()
         self.player = Player(self.scene)
 
@@ -330,7 +331,7 @@ class Desk:
 
     # ------------------------------------------------------------------ what others read
     def packet(self):
-        out = dict(rev=self.rev, wall=self.on_wall(), ideas=len(self.ideas))
+        out = dict(rev=self.rev, text=self.text[0], wall=self.on_wall(), ideas=len(self.ideas))
         if self.show is not None:
             out["now"] = self.player.state()
         return out
@@ -361,15 +362,29 @@ class Desk:
         t, _, real = self._tab_room()
         if t is None:
             return None
+        rev = (real, self.e.mapping.output().set.rev)
+        if self._drawn is None or self._drawn[0] is not t or self._drawn[1] != rev:
+            self._drawn = (t, rev, self._outlines(t, real))
+        return self._drawn[2]
+
+    def _outlines(self, t, real):
         W, H = t.output
         about = {s["id"]: s for s in self.e.mapping.output().set.surfaces} if real else {}
         one = lambda x: dict(n=x.n, id=x.id, name=x.name, kind=x.kind, rings=[_short(r, W, H) for r in x.rings], at=[round(x.centre[0] / W, 4), round(x.centre[1] / H, 4)], order=x.order,
                              named=not real or not str((about.get(x.id) or {}).get("name", "")).lower().startswith(("surface", "scan", "thing")))
         return dict(real=real, mapped=bool(self.e.mapping.output().set.enabled()), size=[W, H], things=[one(x) for x in sorted(t.all, key=lambda x: (x.hides, x.order))])
 
+    def publish(self):
+        """Render thread, after the frame: (revision, JSON) for other threads to read, while somebody reads it."""
+        if time.monotonic() - self.watched_at < 10.0:
+            d = self.api()
+            if self.last is not d:
+                self.last, text = d, json.dumps(d)
+                self.text = (f"{zlib.crc32(text.encode()):08x}", text)
+
     def api(self):
         room = self.things()
-        key = (self.rev, self.on_wall(), self.which, None if room is None else (room["real"], len(room["things"])), self.e.mapping.output().set.rev, self._slow())
+        key = (self.rev, self.on_wall(), self.which, id(room), self._slow())
         if self._text[0] != key:
             at, _ = self._slot()
             self._text = (key, dict(rev=self.rev, scene=self.scene, words=self.said(self.scene), undo=len(self.back), redo=len(self.forth), allow=self.allow, cell=list(at) if at else None, wall=self.on_wall(), same=self._slot()[1] is not None and self._slot()[1].figures == self.scene,

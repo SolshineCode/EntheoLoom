@@ -15,7 +15,7 @@ from test_stage_panel_static import PANEL, ROOT, browser, fresh, open_panel, sen
 
 HERE = Path(__file__).resolve().parent
 BEFORE = json.loads((HERE / "panel_controls_before_tabs.json").read_text("utf-8"))
-TABS = ["stage", "timeline", "mapping", "library", "ai", "sound", "setup"]
+TABS = ["stage", "timeline", "mapping", "figures", "library", "ai", "sound", "setup"]
 # controls that became something else: old -> what does the same now
 MOVED = {
     "button: Setup": "button: Setup",                              # the button under GO is the tab
