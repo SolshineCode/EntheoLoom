@@ -69,7 +69,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -1503,7 +1503,7 @@ class Engine(TimelineMixin, LooksMixin):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
         self.outputs.command(c)
 
-    _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_add
+    _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_place = _cmd_output_add
 
     def _cmd_spout_out(self, cid, c, ts):
         """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
@@ -3215,7 +3215,7 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings", "spout_out",
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings", "spout_out",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")

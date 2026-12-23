@@ -63,6 +63,7 @@ QUIET_LEVEL = 0.01             # a beat whose mean level is below this is silent
 QUIET_BARS = 2                 # bars of silence before the pilot calls it "no sound"
 QUIET_SLOW = 4                 # with no sound, scenes come this many times slower
 MIN_SCENE_BARS = 4                                           # a drop does not cut a scene younger than this
+NOTHING_TO_PLAY = "nothing to play: put clips in the grid, or in the library"
 NOTHING_SHOWS = ("no clip would show: every clip it may use is on a layer that is dark (opacity 0, bypassed, soloed out, "
                  "or on the far side of the crossfader)")
 EMITS = frozenset(("cue_column", "cue_cell", "cue_only", "uncue", "go", "set", "slot_from_library"))
@@ -566,6 +567,8 @@ class ShowPilot:
             out += self._scene(get_state(), self._drop_pending)
             self._scene_bar, self._was_drop = self._next_change, self._drop_pending
             self._emitted_for, self._drop_pending = self._next_change, False
+            if self.reason == NOTHING_TO_PLAY:                       # the library may be read, or a clip added, any moment:
+                self._next_change, self._emitted_for = bar + 2, None      # look again on the next bar, not a whole scene later
         elif ev is not None:
             every = BREATHE_EVERY[self.effective_style()]
             if self._last_breathe is None or bi - self._last_breathe >= every:
@@ -718,7 +721,7 @@ class ShowPilot:
                 cells[cell] = info
                 self._placed += 1
         if not cells:
-            self.reason = "nothing to play: put clips in the grid, or in the library"
+            self.reason = NOTHING_TO_PLAY
             return [], placed_cmd
         cands = []
         if len(prepared) >= 2 or chapter:

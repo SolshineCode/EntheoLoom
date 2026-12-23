@@ -33,7 +33,7 @@ trying many mappings unattended.
   where anyone who is sensitive to flashing light or to stripes can see it.
 - **Privacy.** The webcam photographs whatever is in front of it. The photos stay in a folder on your computer,
   `EntheoLoom_rig` in your user folder. No sound is recorded.
-- It needs `opencv-python` (`pip install opencv-python`) and ffmpeg, which EntheoLoom uses anyway.
+- It needs `opencv-python` (`pip install opencv-python`; the Windows setup file brings it) and ffmpeg, which EntheoLoom uses anyway.
 
 ## Set up
 

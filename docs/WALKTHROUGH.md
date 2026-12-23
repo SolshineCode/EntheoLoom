@@ -11,6 +11,50 @@ Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline),
 
 ## 1. Install
 
+### With the setup file
+
+> **Not released yet.** There is no public download of the setup file so far. Until there is, install
+> [from the source](#from-the-source).
+
+You need 64-bit Windows 10 or 11, a graphics card with a current driver, and about 1 GB of free space (about 1.8 GB more
+for the free loops).
+
+1. Download `EntheoLoom-Setup-<version>.exe` from the
+   [Releases page](https://github.com/SolshineCode/EntheoLoom/releases) and double-click it.
+2. Windows shows a blue box, **"Windows protected your PC"**. The file is not signed, so Windows does not know who made it. If
+   you downloaded it from the Releases page, press **More info**, then **Run anyway**. If you got it from anywhere else,
+   do not.
+3. Press **Install**. It does not ask for an administrator password.
+4. **EntheoLoom** is now in the Start menu, and on the desktop if you left that box ticked.
+
+Open it. After some seconds a window with the picture appears, and the control panel opens in your browser. The first time,
+the panel shows the **first steps**:
+
+1. **Where should the picture go?** It lists your screens. **Show the numbers** puts a big number on each one, so you see which
+   is which. Press **Show the picture here** for the projector. If you do not press **Yes, keep it**, the picture goes back by
+   itself after 20 seconds. With one screen the picture stays in a window.
+2. **Get something to show.** It says how big the free loops are and how much space you have, then downloads them. You can go on
+   as soon as the first few are there, and you can stop and go on later.
+3. **Play a show.** Play some music on the computer and press the button. The [Full show](#19-full-show) does
+   the rest.
+
+**Skip** closes the first steps at any point. To open them again press **?** in the middle bar, then **First steps**.
+
+In the Start menu, in the folder EntheoLoom:
+
+| Entry | What it does |
+|---|---|
+| EntheoLoom | Opens it. When it is open already, opens its control panel again. |
+| Close EntheoLoom | Saves the show and closes it. Closing the window with the picture does the same. |
+| EntheoLoom files | Your loops, shows, recordings and settings (`%LOCALAPPDATA%\EntheoLoom`). |
+| Check this computer for EntheoLoom | Says whether anything is missing (this is `entheoloom doctor`). |
+| Uninstall EntheoLoom | Removes the program. It asks whether to delete your files too; **No** keeps them. |
+
+Where this walkthrough says `.\entheoloom ...`, type `%LOCALAPPDATA%\Programs\EntheoLoom\entheoloom.cmd ...` instead.
+The setup file has no MCP server, no voice sensor, no cut-outs or depth maps and no tests: those need the source.
+
+### From the source
+
 You need:
 
 - **Python 3.11** or newer.
@@ -51,7 +95,7 @@ Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom
 
 ## 2. Get some loops
 
-Stage plays loops from the `library` folder. Pick any of these:
+Stage plays loops from the `library` folder (the first steps can fill it for you). Pick any of these:
 
 - **The starter loops.** About 50 ready-made loops, about 1 GB, free to use in your shows (CC BY-SA 4.0).
 
@@ -91,11 +135,15 @@ Then start Stage:
 
 Stage remembers the display for next time. `--windowed` forgets it and opens a window again.
 
+You can also choose the screen while Stage runs: press **?** in the middle bar, then **First steps**. The picture moves there at
+once and goes back by itself after 20 seconds unless you keep it.
+
 Stage opens the control panel in your browser. The console also prints the address, a line like
 `[stage] control panel: http://127.0.0.1:8770/?k=...`. The part after `?k=` is a token that is new every time Stage
 starts, so an old bookmark will not work. Use the new address.
 
-The first time, the panel shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
+On a new installation the panel opens the [first steps](#with-the-setup-file). In a browser that has not seen the panel
+before it shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
 control and the hint bar at the bottom of the screen says what it does.
 
 ## 4. A tour of the panel
@@ -602,10 +650,12 @@ whole figure with a small face against a large head only half lines up: the face
 ## 12. BLACKOUT, FREEZE and Master
 
 - **BLACKOUT** (Shift+B in the panel, B in the output window) takes the picture dark at once. It turns into
-  **RESTORE**: press it again to bring the picture back to the level it had.
+  **RESTORE**: press it again to bring the picture back to the level it had. Nothing at all is lit meanwhile, not even the test
+  grid, the key list (**H**) or the pairing QR code. They appear again when it ends.
 - **FREEZE** (F in the output window) holds the output picture still while everything else keeps running. Press it
   again to let go. A blackout also lets go of a freeze.
-- **Master** is the brightness of the whole output.
+- **Master** is the brightness of the whole output, mapped surfaces with a plain colour or an edge glow included. Test pictures and other
+  calibration aids do not follow it.
 
 The output window has its own keys that work even if the browser is closed: **B** blackout, **F** freeze, **Space**
 GO, **Enter** GO now, **Backspace** cancel, **1 to 9, 0** cue column 1 to 10, **[** and **]** previous and next deck,
@@ -619,7 +669,8 @@ On **OUTPUT**, a red bar appears when:
 
 - **"MASTER is at 0: the audience sees nothing."** Press **Raise master** on the bar. The Master fader also gets a red
   outline while it is down.
-- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**.
+- **"BLACKOUT is on: the audience sees nothing."** Press **Restore**. BLACKOUT is truly black: the test grid, outlines, test pictures, the
+  key help and the pairing QR code are hidden too, and appear again when it ends.
 - A clip plays on a layer that does not show, for example "Tunnel Gates plays on Layer 2, which is at 0% opacity: it
   does not show."
 
@@ -687,7 +738,7 @@ top: **Draw earlier** and **Draw later** change the order.
 | Setting | What it does |
 |---|---|
 | Name | The name on the list and on the outlines. |
-| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. |
+| Shows | **Picture**, **Edge glow** (a steady glow round the edge), **Colour** (a plain colour) or **Black**. Edge glow and Colour follow the Master fader, like the picture. |
 | Picture | **Whole frame** squeezes the whole picture into the surface. **Own part** shows only a part of it (X, Y, W, H in percent). **Spanned** makes all spanned surfaces windows onto one picture, so it runs on from one to the next. |
 | Shape | **Four corners** or **Polygon**. |
 | Opacity, Brightness | How see-through and how bright the surface is. Lower the brightness of surfaces that reflect more, such as white walls. |
@@ -771,7 +822,7 @@ about the changing patterns; nothing starts until you agree. After a scan of abo
 Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
 what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
 
-**Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
+**Calibration aids** help you line up. BLACKOUT hides them until it ends. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
 surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
 show in PREVIEW or in a recording, and are not saved.
@@ -1363,7 +1414,10 @@ just before it (state, actor, action), for training. A folder means its newest s
 
 ## 27. Update to a new version
 
-You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
+**With the setup file:** run the newer setup file. It closes EntheoLoom if it is open (your show is saved), replaces the
+program and leaves your loops, shows and settings as they are.
+
+**From the source:** you installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
 PowerShell, in the EntheoLoom folder:
 
 ```powershell

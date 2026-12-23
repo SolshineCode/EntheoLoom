@@ -6,6 +6,7 @@
 import { h, btn } from './ui.js';
 import { S, on, emit } from './state.js';
 import { TL_RULES, TL_TIPS } from './timeline_tips.js';
+import { getJson } from './api.js';
 
 // ---------------------------------------------------------------- the tooltip table
 // [selector, text, hotkey (text, or a function of the element), label]. `label` (optional) must equal the element's label.
@@ -279,8 +280,9 @@ export function closeHelp() {
   overlay.remove();
   overlay = null;
   window.removeEventListener('resize', place);
-  try { localStorage.setItem(SEEN, '1'); } catch { /* storage blocked: it just shows again next time */ }
+  markHelpSeen();
 }
+export function markHelpSeen() { try { localStorage.setItem(SEEN, '1'); } catch { /* storage blocked: it just shows again next time */ } }
 
 function union(selectors) {
   let box = null;
@@ -326,6 +328,7 @@ function draw() {
         btn('Back', () => { step -= 1; draw(); }, '', { disabled: step === 0 }),
         step < STEPS.length - 1 ? btn('Next', () => { step += 1; draw(); }, 'primary') : null,
         btn('Keyboard shortcuts', () => { keysView = true; draw(); }),
+        btn('First steps', () => { closeHelp(); emit('welcome'); }, '', { title: 'Choose the screen, get the starter loops, play a show.' }),
         btn('Close', closeHelp, step === STEPS.length - 1 ? 'primary' : '')));
     if (s.tab) emit('tab', s.tab);
   }
@@ -362,6 +365,10 @@ export function initHelp() {
   document.addEventListener('focusout', (e) => { if (!e.relatedTarget) showHint(null); });
   showHint(null);
   on('help', () => openHelp(0));
+  // A new installation gets the first steps (welcome.js) instead of the quick start, whatever this browser has seen before.
+  const fresh = S.telemetry.phoneMode ? Promise.resolve(false) : getJson('/api/welcome').then((w) => w.pending === true, () => false);
+  let shown = false;
+  on('structure', async () => { if (!shown && S.comp) { shown = true; if (await fresh && !overlay) emit('welcome'); } });
   // the first time on this browser the quick start opens by itself, once there is something to look at
   let seen = false;
   try { seen = localStorage.getItem(SEEN) === '1'; } catch { seen = false; }
@@ -370,7 +377,8 @@ export function initHelp() {
     // has chosen where they are going), and never when it was seen in the meantime (another tab, or closed a moment ago).
     let touched = false;
     for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { touched = true; }, { capture: true, once: true });
-    const first = () => {
+    const first = async () => {
+      if (await fresh) return;
       if (!S.comp || overlay || touched) return;
       try { if (localStorage.getItem(SEEN) === '1') return; } catch { /* blocked storage: show it */ }
       openHelp(0);

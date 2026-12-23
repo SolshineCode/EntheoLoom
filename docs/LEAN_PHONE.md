@@ -101,7 +101,7 @@ The phone panel (`stage/panel/phone.js`, `stage/panel/phone.css`) is auto-select
 
 - **Stale / Reconnect Banner:** Appears immediately when polling drops or goes stale, showing retry backoff and a **Retry now** button (or **Reload** if the token was rotated or Stage restarted).
 - **Status Bar & Lean Badge:** Connection dot, BPM, FPS / p95 frame time, playing summary, and **Desktop** switch. If the engine reports a `lean` object in live/stage state, a compact **LEAN** badge displays its preset, resolution, FPS cap, cache/memory, or software-GL status; if `lean` is absent, nothing is rendered.
-- **Safety & Master:** Large touch **BLACKOUT / RESTORE** and **FREEZE / UNFREEZE** buttons plus a wide touch **Master** fader (highlights red at 0%).
+- **Safety & Master:** BLACKOUT also hides the pairing QR code on the projector until it ends. Large touch **BLACKOUT / RESTORE** and **FREEZE / UNFREEZE** buttons plus a wide touch **Master** fader (highlights red at 0%).
 - **Scene & Clip Launch:** Large **GO**, **NOW**, and **CANCEL** buttons, Deck tabs, a **Scene (Column)** grid with a **Tap: Cue / Tap: Launch** toggle, and color-tinted **Clip** chips per layer with per-layer **Stop** buttons.
 - **Transitions:** Touch selectors for **Launch on** unit, **Transition** kind, and **Length** (beats).
 

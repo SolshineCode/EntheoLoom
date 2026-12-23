@@ -11,6 +11,18 @@ Two commands answer most questions:
 
 Also watch the console Stage runs in. Problems are printed there as lines starting with `[stage]`.
 
+Installed with the setup file? There is no console: the same lines are in `stage.log` (Start menu, **EntheoLoom files**, folder
+`logs`), and `entheoloom doctor` is **Check this computer for EntheoLoom** in the Start menu.
+
+## The setup file
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Windows protected your PC" | The setup file is not signed, so Windows does not know who made it. | If it came from this project's Releases page: **More info**, then **Run anyway**. If not, delete it. |
+| "The graphics driver of this computer is missing or too old" | EntheoLoom needs OpenGL 3.3. | Install the newest driver from the maker of the graphics card or laptop, restart, try again. In a remote desktop session or a virtual machine it may not work at all. |
+| "EntheoLoom is still open" during an update | The program did not close in time. | Start menu, **Close EntheoLoom**, then run the setup file again. |
+| "EntheoLoom stopped because of a problem" | Something else went wrong. | Open it again. If it happens again, send the file the message names with your question. |
+
 ## The projector or output is black
 
 The panel flags most of these on its own: a red bar on OUTPUT says why, with a button to fix it. Check in this order.
@@ -26,13 +38,23 @@ The panel flags most of these on its own: a red bar on OUTPUT says why, with a b
 | Nothing is playing | OUTPUT shows nothing and no cell is orange. The GO button says "nothing cued". | Cue a clip and press GO. See [Cue, then GO](WALKTHROUGH.md#6-cue-then-go). |
 | FREEZE is on | The picture does not move. FREEZE is lit. | Press FREEZE again (or F in the output window). |
 | Windows went to sleep or locked itself | The projector is black after a quiet spell, and the laptop asks you to sign in when touched. | Sign in. Stage asks Windows to stay awake while its output window is up (not with `--hidden`), but it cannot stop you closing the lid, pressing the power button or locking it yourself. On a long unattended show, plug in the charger and set the lid to do nothing. |
-| The output is on the wrong display | The panel's OUTPUT monitor shows a picture, but the projector does not. | Run `entheoloom devices`, then restart with the projector's number: `entheoloom --monitor 1`. |
+| The output is on the wrong display | The panel's OUTPUT monitor shows a picture, but the projector does not. | Press **?** in the panel, then **First steps**, and choose the screen there. Or run `entheoloom devices`, then restart with the projector's number: `entheoloom --monitor 1`. |
 | The window is on the wrong screen | You ran with `--windowed`, or the remembered display is not connected (Stage then opens a window on the main display and prints a line). | Drag the window to the projector, or restart with `--monitor N`. `--windowed` forgets a remembered display. |
 | A clip file is missing or broken | The grid cell of that clip gets a warning mark with the reason. | Fix or re-import the clip. Set a fallback loop (a loop's **⋮** menu, **Use as fallback when a clip fails**) so a broken clip shows something instead of black. |
 
 The panel cannot judge a control that follows the sound. If Master or a layer's opacity has a **Sound** source on it,
-check that the music is reaching Stage (see [Nothing reacts to the music](#nothing-reacts-to-the-music)). A Master that
-follows the sound can also keep BLACKOUT from going fully dark: the panel says so.
+check that the music is reaching Stage (see [Nothing reacts to the music](#nothing-reacts-to-the-music)). BLACKOUT is
+always fully dark, also when Master follows the sound.
+
+### The test grid, the key help or the pairing QR code does not show
+
+BLACKOUT hides them too. The panel says **Hidden while BLACKOUT is on** next to their switches, and the terminal says so for the QR code. What is
+switched on appears when the blackout ends. To pair a phone meanwhile, use the link or the QR code in the terminal.
+
+### A surface with a plain colour or an edge glow became dimmer
+
+These follow the Master fader now, as the picture always did. In a show saved with Master below 100% they are dimmer than in earlier versions:
+raise Master, or the surface's own brightness.
 
 ## A clip doesn't show when I cue it
 
