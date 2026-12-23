@@ -69,7 +69,7 @@ export function initMonitors(root) {
   root.append(
     monitor('output', 'OUTPUT · AUDIENCE', 'out'),
     monitor('preview', 'PREVIEW · ONLY YOU', 'prev'),
-    h('div', { class: 'gorow' }, goBtn, nowBtn, cancelBtn));
+    h('div', { class: 'gorow' }, goBtn, cancelBtn, nowBtn));
   on('live', render);
 }
 

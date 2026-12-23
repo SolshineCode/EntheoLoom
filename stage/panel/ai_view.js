@@ -65,17 +65,19 @@ function chip() {
   const label = h('b', {}), who = h('span', { class: 'who-name' });
   const box = h('button', { type: 'button', class: 'whochip', 'data-ui': 'topbar.who', title: 'Who is playing right now. Press to open the AI tab: settings, and who changed what.' }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'who-words' }, label, who));
   box.addEventListener('click', () => setTab('ai'));
-  const act = btn('', () => (act.dataset.do === 'take' ? takeOver() : handBack()), 'whoact', { 'data-ui': 'topbar.take_over', hidden: true });
+  let changedAt = -1e9;                        // the button has just changed its meaning: a second, hasty press must not undo the first
+  const act = btn('', () => { if (performance.now() - changedAt < 1000) return; if (act.dataset.do === 'take') takeOver(); else handBack(); }, 'whoact', { 'data-ui': 'topbar.take_over' });
   const paint = (live) => {
     const w = whoPlays(live, assistantRepeats());
     if (live.autopilot && live.autopilot.on) tookAutopilot = false;
     const back = w.mode === 'paused' || (tookAutopilot && w.mode !== 'ai');
     if (box.dataset.mode !== w.mode) box.dataset.mode = w.mode;
-    put(label, w.label); put(who, w.who);
+    const n = w.mode === 'ai' && live.showpilot && live.showpilot.next_change_in_bars;
+    put(label, w.label); put(who, w.who + (typeof n === 'number' ? ' · ' + Math.max(1, Math.ceil(n)) + (n > 1 ? ' bars' : ' bar') : ''));
     const act_ = w.mode === 'ai' || w.mode === 'playlist' ? 'take' : back ? 'back' : '';
-    show(act, !!act_);
     if (act.dataset.do !== act_) {
-      act.dataset.do = act_;
+      changedAt = act.dataset.do ? performance.now() : -1e9;
+      act.dataset.do = act_;                     // '': out of sight, but its place is kept, so nothing in the top bar moves
       act.textContent = act_ === 'take' ? 'TAKE OVER' : 'HAND BACK';
       act.title = act_ === 'take' ? 'TAKE OVER: everything that plays by itself stops where it is. Nothing jumps. Touching any control takes over from the Full show too.'
         : 'HAND BACK: what you took over from goes on by itself.';

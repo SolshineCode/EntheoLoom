@@ -204,6 +204,9 @@ def test_who_plays_take_over_and_hand_back(browser, fresh):  # noqa: F811
     assert mock.showpilot.on and mock.showpilot.paused
     assert [c for c in mock.log[n:]] == [dict(cmd="showpilot", on=True, pause=True)], "nothing else is touched"
     assert act.inner_text() == "HAND BACK"
+    act.click()                                                                      # a hasty second press does not give it back
+    page.wait_for_timeout(1100)
+    assert mock.showpilot.paused
     act.click()
     page.wait_for_selector('.whochip[data-mode="ai"]')
     assert not mock.showpilot.paused
@@ -223,6 +226,7 @@ def test_take_over_stops_the_playlist_and_hand_back_starts_it_again(browser, fre
     page.locator('[data-ui="topbar.take_over"]').click()
     assert wait_for(lambda: not mock.transport.autopilot_on)
     page.wait_for_function("document.querySelector('[data-ui=\"topbar.take_over\"]').textContent === 'HAND BACK'")
+    page.wait_for_timeout(1100)
     page.locator('[data-ui="topbar.take_over"]').click()
     assert wait_for(lambda: mock.transport.autopilot_on)
     assert not bad, bad

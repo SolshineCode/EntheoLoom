@@ -170,7 +170,7 @@ function paintBar() {
   }
   const left = Math.max(1, Math.ceil((pr.expires_in_bars || 0) - 1e-6));
   barText.textContent = (pr.state === 'ghost' ? 'Co-pilot idea (your cue stays): ' : 'Co-pilot suggests: ') + pr.label;
-  barWhy.textContent = (pr.why ? pr.why + ' · ' : '') + 'by the ' + (MADE_BY[pr.made_by] || pr.made_by) + ' · goes in ' + bars(left);
+  barWhy.textContent = (pr.why ? pr.why + ' · ' : '') + 'by the ' + (MADE_BY[pr.made_by] || pr.made_by) + ' · expires in ' + bars(left);
   takeBtn.hidden = pr.state !== 'cued';               // a ghost is not cued: GO would launch your own cue
   skipBtn.hidden = nextBtn.hidden = false;
 }
