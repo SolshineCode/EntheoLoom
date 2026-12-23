@@ -166,3 +166,38 @@ def drawn(arm_):
     rx = np.array([[1, 0, 0], [0, c(arm_.lift), -s(arm_.lift)], [0, s(arm_.lift), c(arm_.lift)]])
     rz = np.array([[c(arm_.lean), -s(arm_.lean), 0], [s(arm_.lean), c(arm_.lean), 0], [0, 0, 1]])
     return _frame(ahead(arm_.pitch, arm_.yaw)) @ ry @ rx @ rz
+
+
+def closed(touch, others=0.05, rounds=80, tries=30):
+    """The pose (17) with the thumb's tip on these fingertips (1 index .. 4 little) and the other fingers open: what a mudra looks like at its best. It takes a while: the results are
+    kept in stage.livehands.forms (python -m stage.livehands.forms writes them anew)."""
+    where, rng = [i - 1 for i in touch], np.random.default_rng(1)
+    pull = np.r_[np.full(15, 0.30), 0.2, 0.05]
+    begin = np.full(17, others)
+    begin[:3], begin[15:] = (0.30, 0.45, 0.35), (0.3, 0.2 + 0.2 * max(touch))
+    for i in range(1, 5):
+        if i in touch:
+            begin[3 * i:3 * i + 3] = 0.45, 0.50, 0.40
+        else:
+            pull[3 * i:3 * i + 3] = 3.0
+
+    def miss(q):
+        tip = joints(q)[:, :, 3]
+        far = np.linalg.norm(tip[:, 1:] - tip[:, :1], axis=2)[:, where]
+        return np.c_[(q - begin) * pull, 9.0 * (far - TOUCH[where])]
+    best, off = None, np.inf
+    for n in range(tries):
+        x = np.clip(begin + rng.normal(0, 0.25 * (n > 0), 17) * (pull < 3), LOW, HIGH)
+        damp, r0 = 0.1, miss(x[None])[0]
+        for _ in range(rounds):                                       # only what makes it better is taken
+            jac = (miss(x[None] + 1e-3 * np.eye(17)) - r0).T / 1e-3
+            tried = np.clip(x - np.linalg.solve(jac.T @ jac + damp * np.eye(17), jac.T @ r0), LOW, HIGH)
+            r1 = miss(tried[None])[0]
+            if r1 @ r1 < r0 @ r0:
+                x, r0, damp = tried, r1, damp * 0.4
+            else:
+                damp = min(damp * 5, 1e6)
+        cost = float(r0 @ r0)
+        if cost < off:
+            best, off = x, cost
+    return best

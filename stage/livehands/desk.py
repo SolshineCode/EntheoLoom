@@ -1,0 +1,638 @@
+"""Live hands, all together: the camera, the tracker, what the drawn hands shall do in this frame, and who may ask for what.
+
+    LiveHands(state_dir)      made by the app; not made in Lean Mode
+        command(c, who)       one `livehands` command (render thread). ValueError with the reason when it is refused
+        frame(dt)             once a frame: what the hands do now; returns the gestures that begin in it
+        live(n)               for stage.mapping.hands.Hands.live
+        signals()             hand.* for the drivers
+        packet()              words and numbers for the panel, the assistant and MCP agents: never a picture
+        view(), picture()     the found points and a small picture, for a browser on this computer only (stage.server sees to that)
+
+WHO MAY DO WHAT. Only a person, in the panel or with the keyboard, switches the camera on. An AI helper may ask for it (`ask`). While a person's hands move the drawn ones, an AI cannot
+change that: not the mode, not a mudra, not a movement, not the camera. The camera is off after every start.
+
+THREADS. The camera's thread puts the newest picture into a box; the hands' own thread takes it out, finds the points and works out the pose; the render thread only reads what is ready
+and eases it. A slow computer therefore gives fewer readings, never a slower show."""
+import collections
+import math
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ..drivers import HAND_SOURCES as SOURCES
+from . import camera as _camera, drive, gesture as G, model as _model, moves as _moves, retarget as R
+from .forms import form
+from .smooth import OneEuro, upright
+
+SIDES = ("left", "right")
+MODES = ("free", "follow", "mudra")
+FOLLOW = ("both", "left", "right")
+DO = ("column", "next", "look", "cast", "none")
+TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup")
+AI = ("agent", "assistant", "mcp")
+PERSON = ("panel", "keyboard")
+KEYS = ("on", "camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "mudra", "trigger", "record", "play", "delete", "ask")
+AI_KEYS = ("on", "mode", "mudra", "trigger", "record", "play", "ask")
+KEPT = ("camera", "mode", "mirror", "follow", "smoothing", "reach", "push_casts", "triggers")      # remembered in settings.json; that it was on never is
+DEFAULTS = dict(camera=None, mode="follow", mirror=True, follow="both", smoothing=0.35, reach=0.8, push_casts=True, triggers=[])
+ZERO = dict.fromkeys(SOURCES, 0.0)
+LOST = 0.28                    # seconds without a reading that a hand rides out before it lets go
+TAKE, GIVE = 0.45, 1.1         # seconds: how long a hand takes to come under control, and to find back into its own movement
+TRIGGERS_MAX, ASK_S = 12, 60.0
+HOME = np.r_[np.repeat([.3, .16, .2, .27, .36], 3), 0.4, 0.2]
+MEANT = {"cast": "casts", "none": "nothing"}
+
+
+def _bool(k, v):
+    if not isinstance(v, bool):
+        raise ValueError(f"livehands: {k} must be true or false")
+    return v
+
+
+def _choice(k, v, among):
+    if not isinstance(v, str) or v not in among:
+        raise ValueError(f"livehands: {k} must be one of {', '.join(among)}")
+    return v
+
+
+def _share(k, v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
+        raise ValueError(f"livehands: {k} must be a number from 0 to 1")
+    return float(v)
+
+
+def clean_trigger(t):
+    """{gesture, hand?: any|left|right, do: column|next|look|cast|none, column?, transition?, look?, to?}: what happens when a hand shows a gesture. do none takes it away."""
+    if not isinstance(t, dict) or set(t) - {"gesture", "hand", "do", "column", "transition", "look", "to"}:
+        raise ValueError("livehands: trigger is {gesture, hand, do, column, transition, look, to}")
+    out = dict(gesture=_choice("gesture", t.get("gesture"), G.GESTURES), hand=_choice("hand", t.get("hand", "any"), ("any",) + SIDES), do=_choice("do", t.get("do"), DO))
+    if out["do"] == "column":
+        c = t.get("column")
+        if isinstance(c, bool) or not isinstance(c, int) or not 0 <= c < 256:
+            raise ValueError("livehands: do column needs column, a whole number from 0")
+        out["column"] = c
+    if out["do"] in ("column", "next") and t.get("transition") is not None:
+        out["transition"] = _choice("transition", t["transition"], TRANSITIONS)
+    if out["do"] == "look":
+        from ..looks import LookError, parse_owner
+        for k in ("look", "to"):
+            if not isinstance(t.get(k), str) or not 0 < len(t[k]) <= 120:
+                raise ValueError("livehands: do look needs look (a saved look's id) and to (layer/<n> or clip/<deck>/<layer>/<column>)")
+            out[k] = t[k]
+        try:
+            parse_owner(out["to"])
+        except LookError as ex:
+            raise ValueError(f"livehands: {ex}") from None
+    return out
+
+
+def clean(c):
+    """The fields of a command, checked, before anything changes."""
+    if not isinstance(c, dict):
+        raise ValueError("livehands: not a command")
+    c = {k: v for k, v in c.items() if k not in ("cmd", "g", "adjust", "target")}
+    if not c:
+        raise ValueError("livehands: nothing to do")
+    for k in c:
+        if k not in KEYS:
+            raise ValueError(f"livehands: unknown field {str(k)[:32]!r}")
+    out = {}
+    for k, v in c.items():
+        if k in ("on", "mirror", "push_casts", "ask"):
+            out[k] = _bool(k, v)
+        elif k == "camera":
+            if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 64):
+                raise ValueError("livehands: camera must be a camera's number")
+            out[k] = v
+        elif k == "mode":
+            out[k] = _choice(k, v, MODES)
+        elif k == "follow":
+            out[k] = _choice(k, v, FOLLOW)
+        elif k in ("smoothing", "reach"):
+            out[k] = _share(k, v)
+        elif k == "mudra":
+            out[k] = "" if v in ("", None) else _choice(k, v, tuple(G.MUDRAS))
+        elif k == "trigger":
+            out[k] = clean_trigger(v)
+        elif k == "record":
+            out[k] = v if v is False else _moves.clean_name(v)
+        else:
+            out[k] = "" if k == "play" and v in ("", None) else _moves.clean_name(v)
+    return out
+
+
+def clean_kept(v):
+    """The settings entry; what is broken falls back to its default."""
+    out = dict(DEFAULTS, triggers=[])
+    if not isinstance(v, dict):
+        return out
+    for k in KEPT[:-1]:
+        try:
+            if k in v:
+                out.update(clean({k: v[k]}))
+        except ValueError:
+            pass
+    for t in v.get("triggers") if isinstance(v.get("triggers"), list) else []:
+        try:
+            t = clean_trigger(t)
+            if t["do"] != "none" and len(out["triggers"]) < TRIGGERS_MAX:
+                out["triggers"].append(t)
+        except ValueError:
+            pass
+    return out
+
+
+class _Person:
+    """One hand of the person: what the hands' thread last found out, and its filters."""
+
+    def __init__(self, side):
+        self.side = side
+        self.f = {k: OneEuro() for k in ("pose", "turn", "at", "size")}
+        self.steady, self.push = G.Steady(), G.Push()
+        self.t, self.row, self.near, self.home = -math.inf, None, 0.0, None
+        self.fit, self.points, self.gesture, self.speed, self.at, self.score = None, None, "", 0.0, (0.5, 0.5), 0.0
+        self.last_pose = None
+
+    def tune(self, smoothing):
+        """0 as quick as it comes .. 1 very calm."""
+        still, quick = 6.0 * (1 - smoothing) ** 2 + 0.5, 3.0 * (1 - smoothing) + 0.25
+        for k, much in (("pose", 1.0), ("turn", 0.8), ("at", 0.8), ("size", 0.3)):
+            self.f[k].still, self.f[k].quick = still * much, quick * (1.0 if k != "at" else 4.0)
+
+    def take(self, hand, t, reach):
+        """A new reading. Returns True when it is a push of the palm."""
+        if t - self.t > 0.5:
+            for f in self.f.values():
+                f.reset()
+            self.last_pose, self.push, self.speed = None, G.Push(), 0.0
+        fit = R.fit(hand.points, self.side, self.last_pose)
+        self.last_pose = fit.pose
+        pose = self.f["pose"](fit.pose, t)
+        turn = upright(self.f["turn"](fit.turn.reshape(-1), t).reshape(3, 3))
+        old = np.array(self.at)
+        at = self.f["at"](np.clip(0.4 * hand.picture[0] + 0.6 * hand.picture[9], -0.3, 1.3), t)
+        size = max(float(self.f["size"](np.array([hand.size]), t)[0]), 1e-6)
+        dt = t - self.t
+        if self.home is None:
+            self.home = size
+        elif math.isfinite(dt):
+            self.home *= (size / self.home) ** min(max(dt, 0.0) / 12.0, 0.2)      # where the person stands, slowly
+        self.speed += ((float(np.linalg.norm(at - old)) / dt if 0 < dt < 0.5 else 0.0) - self.speed) * 0.4
+        self.at, self.fit, self.points, self.score = (float(at[0]), float(at[1])), fit, hand.picture, hand.score
+        self.near += (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - self.near) * 0.5
+        self.gesture = self.steady(G.shape(fit, self.steady.now), t)
+        self.row = np.r_[pose, turn.reshape(-1), self.place(reach)]
+        self.t = t
+        return self.push(hand.size, fit.turn, fit.curl, t)
+
+    def place(self, reach):
+        """(outwards, up) in half widths of the wall's picture. A person's right hand is at the left of a camera's picture; in a mirror it is at the right, so `outwards` is the same
+        either way. The hands keep to their own side of the middle and may cross it a little."""
+        out = (0.5 - self.at[0]) * 2 * (1 if self.side == "right" else -1)
+        up = (0.58 - self.at[1]) * 2
+        k = 0.35 + 0.65 * reach
+        return np.array([min(max(0.32 + (out - 0.35) * k, -0.10), 0.85), min(max(up * 0.5 * k, -0.48), 0.42)])
+
+
+class _Drawn:
+    """One of the two drawn hands: how much it is held, eased; and what it does."""
+
+    def __init__(self):
+        self.hold, self.row, self.near = 0.0, None, 0.0
+
+    def ease(self, dt, goal, near=0.0):
+        """goal: 28 numbers (stage.livehands.drive), or None when nobody holds it."""
+        new = self.row is None or self.hold < 1e-6
+        self.hold = min(max(self.hold + dt * (1 / TAKE if goal is not None else -1 / GIVE), 0.0), 1.0)
+        if goal is None:
+            return
+        if new:
+            self.row, self.near = np.array(goal), near
+        k = 1 - math.exp(-dt / 0.022)                                 # between two readings
+        self.row = self.row + (goal - self.row) * k
+        self.row[17:26] = upright(self.row[17:26].reshape(3, 3)).reshape(-1)
+        self.near += (near - self.near) * k
+
+
+def _soft(x):
+    return x * x * (3 - 2 * x)
+
+
+class LiveHands:
+    def __init__(self, state_dir, kept=None, tracker=None, camera=None, now=time.monotonic, job=None, busy=lambda: "", log=lambda m: None, keep=lambda d: None):
+        """tracker: () -> something with see(bgr, t) (tests; else the model file is loaded on the first switching on). job: runs a function on the file worker. busy: () -> why the camera
+        cannot be had just now, or "". keep: takes what settings.json shall remember."""
+        self._now, self._job, self.busy, self.log, self._keep = now, job or (lambda f: f()), busy, log, keep
+        self.state_dir, self.c = state_dir, clean_kept(kept)
+        self._make = tracker or self._load
+        self.camera = camera if camera is not None else _camera.Camera(self._picture, now=now)
+        self.shelf = _moves.Shelf(Path(state_dir) / "hand_moves")
+        self.names = self.shelf.names()
+        self.on, self.error, self.asked = False, "", None
+        self.people = {s: _Person(s) for s in SIDES}
+        self._tune()
+        self.drawn, self._else = (_Drawn(), _Drawn()), [None, None]
+        self.playing, self._move, self._play_t, self._play_hold = "", None, 0.0, 0.0
+        self.mudra, self._mudra_hold, self._mudra_row = "", 0.0, None
+        self._mine = [HOME.copy(), HOME.copy()]
+        self.recorder, self.record_name = None, ""
+        self.recent, self.pushes = collections.deque(maxlen=6), collections.deque(maxlen=32)
+        self._showing, self._fired = {}, {}
+        self._box, self._wake, self._thread, self._over = None, threading.Event(), None, False
+        self._lock = threading.Lock()
+        self.rate, self.readings, self._drawn_n, self._read_t, self.work_ms = 0.0, 0, 0, None, 0.0
+        self._delays = collections.deque(maxlen=300)
+        self.light, self._wanted, self._small = "", -math.inf, None
+        self.turned = 0.0
+
+    # ---------------------------------------------------------------- the hands' own thread
+    def _load(self):
+        path = _model.find(self.state_dir)
+        if path is None:
+            raise FileNotFoundError(_model.HINT)
+        from .track import Tracker
+        return Tracker(_model.read(path))
+
+    def _picture(self, bgr, t):
+        self._box = (bgr, t)                                           # the newest one wins; an older one is never worked on
+        self._wake.set()
+
+    def _run(self):
+        tracker = None
+        while not self._over:
+            self._wake.wait(0.5)
+            self._wake.clear()
+            box, self._box = self._box, None
+            if not self.on:
+                self._small = None
+                if tracker is not None:
+                    tracker.forget()
+                continue
+            if tracker is None:
+                try:
+                    tracker = self._make()
+                except Exception as ex:   # noqa: BLE001
+                    self.error = "Live hands needs the package opencv-python" if isinstance(ex, ImportError) else str(ex)[:300] or type(ex).__name__
+                    self.on = False
+                    self.camera.stop()
+                    continue
+                box = None                                             # that took a while: the next picture is fresher
+            if box is None:
+                continue
+            try:
+                self.read(tracker, *box)
+            except Exception as ex:       # noqa: BLE001  one bad picture
+                self.log(f"live hands: {type(ex).__name__}: {ex}")
+
+    def read(self, tracker, bgr, t):
+        """One picture to one reading. (The hands' thread; tests call it themselves.)"""
+        begin = time.perf_counter()
+        hands = tracker.see(bgr, t)
+        if not self.on:
+            return
+        from .track import DARK, DIM
+        bright = getattr(tracker, "bright", 255.0)
+        self.light = "too dark" if bright < DARK else "dim" if bright < DIM else "good"
+        with self._lock:
+            for h in hands:
+                if self.people[h.side].take(h, t, self.c["reach"]):
+                    self.pushes.append(h.side)
+        if self._now() - self._wanted < 2.0:
+            f = max(1, bgr.shape[1] // 320)
+            self._small = np.ascontiguousarray(bgr[::f, ::f])
+        else:
+            self._small = None
+        if self._read_t is not None and 0 < t - self._read_t < 1.0:
+            self.rate += (1.0 / (t - self._read_t) - self.rate) * 0.1
+        self._read_t, self.readings = t, self.readings + 1
+        self.work_ms += ((time.perf_counter() - begin) * 1000 - self.work_ms) * 0.1
+        if not self.on:                                                # switched off meanwhile
+            self._small = None
+
+    # ---------------------------------------------------------------- commands (the render thread)
+    def held_by_person(self):
+        """A person's hand moves a drawn one just now."""
+        now = self._now()
+        return self.on and self.c["mode"] != "free" and any(now - self.people[s].t < 1.0 for s in SIDES if self.c["follow"] in ("both", s))
+
+    def command(self, c, who=None):
+        v = clean(c)
+        if who in AI:
+            if v.get("on") is True or "camera" in v:
+                raise ValueError('only a person switches the hands\' camera on, in the Hands tab. You can ask for it: {"cmd": "livehands", "ask": true}')
+            bad = sorted(set(v) - set(AI_KEYS))
+            if bad:
+                raise ValueError(f"livehands: {bad[0]} is set by a person, in the Hands tab")
+            if self.held_by_person() and set(v) & {"on", "mode", "mudra", "play"}:
+                raise ValueError("a person's hands move the drawn ones right now, and they go first: wait until they are out of the picture")
+        elif (v.get("on") is True or "camera" in v) and who not in PERSON:
+            raise ValueError("the hands' camera is chosen and switched on in the Hands tab only")
+        if v.get("on") is True or (v.get("camera") is not None and self.on):
+            why = self.busy()
+            if why:
+                raise ValueError(f"the camera is not free: {why}")
+        if "trigger" in v and v["trigger"]["do"] != "none" and len(self._without(v["trigger"])) >= TRIGGERS_MAX:
+            raise ValueError(f"livehands: at most {TRIGGERS_MAX} gestures can do something: take one away first")
+        if v.get("record") and not (self.on or v.get("on")):
+            raise ValueError("switch the hands' camera on first: a movement is recorded from your hands")
+        if v.get("record") is False and self.recorder is None:
+            raise ValueError("nothing is being recorded")
+        for k in ("play", "delete"):
+            if v.get(k) and v[k] not in self.names:
+                raise ValueError(f"there is no movement called {v[k]}")
+        for k in KEPT[:-1]:
+            if k in v:
+                self.c[k] = v[k]
+        if "smoothing" in v:
+            self._tune()
+        if "trigger" in v:
+            self.c["triggers"] = self._without(v["trigger"]) + ([] if v["trigger"]["do"] == "none" else [v["trigger"]])
+        if set(v) & set(KEPT) or "trigger" in v:
+            self._keep({k: self.c[k] for k in KEPT})
+        if "ask" in v:
+            self.asked = (str(who or "somebody"), self._now()) if v["ask"] and not self.on else None
+        if "on" in v or ("camera" in v and self.on):
+            self._switch(v.get("on", True))
+        if "mudra" in v:
+            self.mudra = v["mudra"]
+            if self.mudra:
+                self.playing = ""
+        if "record" in v:
+            self._record(v["record"])
+        if "play" in v:
+            self._play(v["play"])
+        if "delete" in v:
+            self._forget_move(v["delete"])
+
+    def _without(self, t):
+        return [x for x in self.c["triggers"] if (x["gesture"], x["hand"]) != (t["gesture"], t["hand"])]
+
+    def _tune(self):
+        for p in self.people.values():
+            p.tune(self.c["smoothing"])
+
+    def _switch(self, on):
+        self.asked = None
+        if not on:
+            if self.recorder is not None:
+                self._record(False, quiet=True)
+            self.on, self._box, self._small, self.light, self.rate = False, None, None, "", 0.0
+            self.camera.stop()
+            return
+        self.error, self.on = "", True
+        self._delays.clear()
+        self.readings = self._drawn_n = 0
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run, name="stage-hands", daemon=True)
+            self._thread.start()
+        self.camera.start(self.c["camera"] or 0)
+
+    def _record(self, name, quiet=False):
+        if name:
+            self.recorder, self.record_name = _moves.Recorder(), name
+            return
+        rec, name, self.recorder = self.recorder, self.record_name, None
+        try:
+            move = rec.done(name)
+        except ValueError:
+            if quiet:
+                return
+            raise
+
+        def save():
+            try:
+                self.shelf.save(move)
+                self.names = self.shelf.names()
+            except (OSError, ValueError) as ex:
+                self.error = str(ex)[:200]
+        self._job(save)
+
+    def _play(self, name):
+        self.playing = name
+        if not name:
+            return
+        self.mudra = ""
+
+        def load():
+            try:
+                move = self.shelf.load(name)
+            except (OSError, ValueError) as ex:
+                self.error, self.playing = str(ex)[:200], ""
+                return
+            self._move, self._play_t = move, 0.0
+        self._job(load)
+
+    def _forget_move(self, name):
+        if self.playing == name:
+            self.playing = ""
+
+        def gone():
+            try:
+                self.shelf.delete(name)
+            except (OSError, ValueError) as ex:
+                self.error = str(ex)[:200]
+            self.names = self.shelf.names()
+        self._job(gone)
+
+    # ---------------------------------------------------------------- once a frame (the render thread)
+    def frame(self, dt, turned=0.0, frozen=False):
+        """Returns [(hand, gesture, trigger or None), ...] of the gestures that begin in this frame. turned: the control room_hand_turn."""
+        now, self.turned = self._now(), turned
+        dt = min(max(float(dt), 0.0), 0.1)
+        with self._lock:
+            people = {s: (p.t, p.row, p.near, p.gesture) for s, p in self.people.items()}
+            pushed = list(self.pushes)
+            self.pushes.clear()
+        if self.asked is not None and now - self.asked[1] > ASK_S:
+            self.asked = None
+        seen = {s: self.on and now - people[s][0] < LOST for s in SIDES}
+        if self.on and self.readings != self._drawn_n:
+            self._drawn_n = self.readings
+            self._delays.append((now - self._read_t) * 1000)
+        begun = self._begun(people, seen, pushed, now)
+        if frozen:
+            return begun
+        if self.recorder is not None:
+            self.recorder.add(now, [people[s][1] if people[s][1] is not None else np.zeros(_moves.WIDTH) for s in SIDES], [float(seen[s]) for s in SIDES])
+            if self.recorder.full:
+                self._record(False, quiet=True)
+        move = self._move
+        ready = bool(self.playing) and move is not None and move.name == self.playing
+        self._play_t += dt
+        self._play_hold = min(max(self._play_hold + dt / 0.6 * (1 if ready else -1), 0.0), 1.0)
+        self._mudra_hold = min(max(self._mudra_hold + dt / 0.6 * (1 if self.mudra else -1), 0.0), 1.0)
+        for n, d in enumerate(self.drawn):
+            s = self._whose(n)
+            _, row, near, shown = people[s]
+            goal = None
+            if self.c["mode"] != "free" and self.c["follow"] in ("both", s) and seen[s] and row is not None:
+                goal = row.copy()
+                if self.c["mode"] == "mudra":                         # the clean form of the mudra that was shown last
+                    if shown in G.MUDRAS:
+                        self._mine[n] = form(shown)
+                    goal[:17] = self._mine[n]
+            d.ease(dt, goal, near)
+        self._others(move.at(self._play_t) if move is not None and self._play_hold > 0 else None, dt)
+        return begun
+
+    def _whose(self, n):
+        """The person's hand that moves drawn hand n (0 left, 1 right)."""
+        return SIDES[n] if self.c["mirror"] else SIDES[1 - n]
+
+    def _others(self, played, dt):
+        """What moves the hands while no person does: a recorded movement, or a mudra somebody asked for."""
+        self._else = [None, None]
+        if self.mudra:
+            goal = np.r_[form(self.mudra), np.array([[-1.0, 0, 0], [0, 0.966, 0.259], [0, 0.259, -0.966]]).reshape(-1), 0.34, -0.12]
+            self._mudra_row = goal if self._mudra_row is None or self._mudra_hold < 0.05 else self._mudra_row + (goal - self._mudra_row) * (1 - math.exp(-dt / 0.18))
+        for n in range(2):
+            if self._mudra_hold > 0 and self._mudra_row is not None:
+                self._else[n] = (self._mudra_row, self._mudra_hold)
+            if played is not None:
+                row, sure = played[SIDES.index(self._whose(n))]
+                if self._else[n] is None or self._play_hold * sure > self._else[n][1]:
+                    self._else[n] = (row, self._play_hold * sure)
+
+    def live(self, n):
+        """What Hands.live(n) asks: (goal, hold, arm, whole), or None when nobody holds this hand."""
+        d, other = self.drawn[n], self._else[n]
+        a = _soft(d.hold) if d.row is not None else 0.0
+        b = _soft(other[1]) if other is not None else 0.0
+        hold = 1 - (1 - a) * (1 - b)
+        if hold < 1e-4:
+            return None
+        k = a / hold                                                  # a person's hand comes into a movement that plays: theirs wins, smoothly
+        row = np.array(d.row) if b < 1e-4 else np.array(other[0]) if a < 1e-4 else d.row * k + np.asarray(other[0]) * (1 - k)
+        row[17:26] = upright(row[17:26].reshape(3, 3)).reshape(-1)
+        return drive.told(row, hold, n, d.near * a, self.turned)
+
+    def _begun(self, people, seen, pushed, now):
+        out = []
+        for s in SIDES:
+            g = people[s][3] if seen[s] else ""
+            if g != self._showing.get(s, ""):
+                self._showing[s] = g
+                if g:
+                    out.append((s, g))
+        if self.on:
+            out += [(s, "push") for s in pushed]
+        res = []
+        for s, g in out:
+            t = next((x for x in self.c["triggers"] if x["gesture"] == g and x["hand"] in (s, "any")), None)
+            if t is not None:
+                key = (t["gesture"], t["hand"])
+                if now - self._fired.get(key, -math.inf) < 0.8:
+                    t = None
+                else:
+                    self._fired[key] = now
+            self.recent.append(dict(hand=s, gesture=g, did=self.says(t) if t else "casts" if g == "push" and self.c["push_casts"] else "", t=now))
+            res.append((s, g, t))
+        return res
+
+    @staticmethod
+    def says(t):
+        how = f" with {t['transition']}" if t.get("transition") else ""
+        if t["do"] == "column":
+            return f"column {t['column'] + 1}{how}"
+        if t["do"] == "next":
+            return f"the next column{how}"
+        return f"look {t['look']} on {t['to']}" if t["do"] == "look" else MEANT[t["do"]]
+
+    # ---------------------------------------------------------------- what others read
+    def signals(self):
+        out = dict(ZERO)
+        if not self.on:
+            return out
+        now = self._now()
+        with self._lock:
+            now_ = [(s, p.fit, now - p.t, p.at, p.speed, p.near) for s, p in self.people.items()]
+        for s, fit, age, at, speed, near in now_:
+            k = 1.0 if age < LOST else math.exp(-(age - LOST) / 0.25) if age < 3 else 0.0
+            if fit is None or k == 0:
+                continue
+            if age < LOST:
+                out["hand.seen"] = 1.0
+            x = 1 - at[0] if self.c["mirror"] else at[0]
+            pinch = 1.0 - (float(fit.gaps[0]) - R.NEAR) / 4.0
+            for name, v in (("x", x), ("y", 1 - at[1]), ("open", 1 - float(fit.curl[1:].mean())), ("pinch", pinch), ("speed", speed / 1.5), ("near", near)):
+                out[f"hand.{s}_{name}"] = k * min(max(float(v), 0.0), 1.0)
+        return out
+
+    def at(self, side):
+        """(x, y) of a person's palm in the camera's picture, 0..1, x to the right as they see it, y up; None while it is not seen."""
+        p = self.people[side]
+        if not self.on or self._now() - p.t > LOST:
+            return None
+        clip = lambda v: min(max(float(v), 0.0), 1.0)
+        return clip(1 - p.at[0] if self.c["mirror"] else p.at[0]), clip(1 - p.at[1])
+
+    def _words(self, s):
+        p, now = self.people[s], self._now()
+        if not self.on or now - p.t > LOST:
+            return dict(seen=False)
+        c, turn = p.fit.curl, p.fit.turn
+        x = 1 - p.at[0] if self.c["mirror"] else p.at[0]
+        share = lambda v: round(float(min(max(v, 0.0), 1.0)), 2)
+        return dict(seen=True, gesture=p.gesture or "in between", mudra=p.gesture if p.gesture in G.MUDRAS else None, open=share(1 - c[1:].mean()),
+                    fingers={k: "open" if v < G.STRAIGHT else "closed" if v > G.BENT else "half" for k, v in zip(("thumb", "index", "middle", "ring", "little"), c)},
+                    height=share(1 - p.at[1]), across=share(x), speed=share(p.speed / 1.5), near=share(p.near), sure=share(p.score),
+                    palm="towards the camera" if turn[2, 2] < -0.5 else "away from the camera" if turn[2, 2] > 0.5 else "up" if turn[1, 2] < -0.5 else "down" if turn[1, 2] > 0.5 else "sideways")
+
+    def status(self):
+        cam = self.camera
+        if self.error:
+            return self.error
+        if not self.on:
+            return "Off: the camera is closed."
+        if cam.state == "failed":
+            return f"The camera does not work: {cam.error}"
+        if self.readings == 0 or cam.state != "ready":
+            return "Opening the camera..."
+        n = sum(self._words(s)["seen"] for s in SIDES)
+        if n == 0:
+            return "It is too dark for the camera: put a light on your hands." if self.light == "too dark" else "Show your hands to the camera."
+        return ("One hand" if n == 1 else "Both hands") + " seen." + (" The light is poor: a lamp on your hands makes it steadier." if self.light != "good" else "")
+
+    def packet(self):
+        now, cam, c, d = self._now(), self.camera, self.c, sorted(self._delays)
+        return dict(available=True, on=self.on, status=self.status(), camera=c["camera"], shared=bool(self.on and cam.shared), light=self.light,
+                    readings_per_s=round(self.rate, 1) if self.on else 0.0, delay_ms=round(d[len(d) // 2]) if d and self.on else None,
+                    mode=c["mode"], mirror=c["mirror"], follow=c["follow"], smoothing=c["smoothing"], reach=c["reach"], push_casts=c["push_casts"],
+                    hands={s: self._words(s) for s in SIDES}, person_has_hands=self.held_by_person(), mudra=self.mudra or None, playing=self.playing or None, moves=list(self.names),
+                    recording=dict(name=self.record_name, seconds=round(self.recorder.seconds, 1)) if self.recorder is not None else None,
+                    triggers=[dict(t, says=self.says(t)) for t in c["triggers"]],
+                    recent=[dict(hand=r["hand"], gesture=r["gesture"], did=r["did"], ago=round(now - r["t"], 1)) for r in list(self.recent) if now - r["t"] < 60],
+                    asked=dict(by=self.asked[0], ago=round(now - self.asked[1], 1)) if self.asked is not None else None)
+
+    def view(self):
+        """For the live view in a browser on this computer: the points in the picture, 0..1."""
+        now = self._now()
+        self._wanted = now
+        with self._lock:
+            return dict(on=self.on, mirror=self.c["mirror"], hands=[dict(side=s, gesture=p.gesture, points=np.round(p.points, 4).tolist()) for s, p in self.people.items()
+                                                                  if self.on and p.points is not None and now - p.t < LOST])
+
+    def picture(self):
+        """The newest small picture as a JPEG, or None. It is only kept while somebody looks."""
+        self._wanted = self._now()
+        img = self._small
+        if not self.on or img is None:
+            return None
+        import cv2
+        ok, data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        return data.tobytes() if ok else None
+
+    def close(self):
+        self._over, self.on, self._box, self._small = True, False, None, None
+        self._wake.set()
+        self.camera.close()
+
+
+def without(reason):
+    """The packet of a Stage that has no Live hands (Lean Mode, or an engine by itself)."""
+    return dict(available=False, on=False, status=reason, hands={s: dict(seen=False) for s in SIDES}, triggers=[], moves=[], recent=[], asked=None, person_has_hands=False, recording=None)
+
+
+LEAN = "Live hands needs the full program: Lean Mode leaves it out."

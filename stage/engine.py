@@ -35,6 +35,7 @@ from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import drivers as _drivers
 from . import isf as _isf
 from . import anchor_desk as _anchor_desk
 from . import themedesk as _themedesk
@@ -69,7 +70,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "livehands"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -252,6 +253,7 @@ class Engine(TimelineMixin, LooksMixin):
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
         self.senses = None
+        self.livehands = None                      # a stage.livehands.desk.LiveHands, attached by the app (attach_livehands); None in Lean Mode
         self.senses_config = _senses.clean(self.settings.get("senses"))
         # projection mapping (stage.mapping): the venue's surfaces, kept in mapping.json, never in a show
         from .mapping.outputs import MappingStore
@@ -339,9 +341,9 @@ class Engine(TimelineMixin, LooksMixin):
                     self._obs_cmd(self.obs, cid, cmd, (source, who), "queue full: command dropped", None, None, sent)
             else:
                 self._q.append((cid, cmd, t))
-                # who sent it: for the session log, and for `anchors`, whose rules depend on the sender (stage.anchor_desk)
+                # who sent it: for the session log, and for `anchors` and `livehands`, whose rules depend on the sender (stage.anchor_desk)
                 # with or without a log
-                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") == "anchors"):
+                if self.obs is not None or (isinstance(cmd, dict) and cmd.get("cmd") in ("anchors", "livehands")):
                     self._who[cid] = (source, who)
                 if self.obs is not None:
                     if sent is not cmd:
@@ -668,6 +670,9 @@ class Engine(TimelineMixin, LooksMixin):
                 kind, _, name = str(sid)[len(LIVE_PREFIX):].partition(":")
                 if kind == "camera" and name.isascii() and name.isdigit():
                     busy.append(int(name))
+            lh = self.livehands
+            if lh is not None and lh.on:                       # looking at it again would take it away from Live hands
+                busy.append(lh.camera.want or 0)
             # only a camera probe is serialised (it opens devices); a Spout-only listing never waits behind one (M19)
             with (self._sources_lock if cameras else contextlib.nullcontext()):
                 items = fn(busy_cameras=tuple(sorted(set(busy))), include_cameras=bool(cameras),
@@ -822,6 +827,8 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception:
                 pass
         self.anchor_desk.close()
+        if self.livehands is not None:
+            self.livehands.close()
         if self._worker is not None:
             self.flush(2.0)
         try:
@@ -1093,6 +1100,8 @@ class Engine(TimelineMixin, LooksMixin):
             except Exception as ex:
                 sig.update(_ROOM_ZERO)
                 self._err(0, "senses", ex)
+            lh = self.livehands
+            sig.update(lh.signals() if lh is not None else _HANDS_ZERO)
             sig.update(st.signals())
             try:
                 sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
@@ -1119,6 +1128,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
+            self._guard("livehands", self._livehands_frame, dt)
             self._guard("anchors", self._anchors_frame)
             self._guard("flight", self._flight_frame, st)
             self._guard("local model", self._local_frame, self._now())
@@ -1434,7 +1444,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
         from .mapping.automap import AutoMap
-        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
+        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._scan_waits, log=lambda m: self._err(0, "automap", m))
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
         cal = self.mapping.objcal
@@ -1493,6 +1503,10 @@ class Engine(TimelineMixin, LooksMixin):
             return "the autopilot is on"
         rec = self.recorder_state() if self.recorder_state is not None else None
         return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+
+    def _scan_waits(self):
+        """What a wall scan must not interrupt, and the camera that Live hands has."""
+        return self._performing() or ("Live hands uses a camera" if self.livehands is not None and self.livehands.on else "")
 
     def _cmd_automap(self, cid, c, ts):
         """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
@@ -2355,6 +2369,61 @@ class Engine(TimelineMixin, LooksMixin):
         if senses is not None:
             senses.apply(self.senses_config)
 
+    # ---- Live hands (stage.livehands): a person's own hands, seen by a camera, move the drawn ones
+    def attach_livehands(self, desk):
+        """The app's stage.livehands.desk.LiveHands (or None). The engine closes it."""
+        self.livehands = desk
+        if desk is not None:
+            self.mapping.room.sweeps.hands.live = desk.live
+            desk.busy = self._hands_busy
+
+    def _hands_busy(self):
+        """Why the hands' camera cannot be had now, or "": the wall scan needs it for itself."""
+        am = getattr(self, "automap", None)
+        return "the wall scan is using it" if am is not None and am.running else ""
+
+    def _cmd_livehands(self, cid, c, ts):
+        """{on?, camera?, mode?: free|follow|mudra, mirror?, follow?: both|left|right, smoothing?, reach?, push_casts?, mudra?, trigger?: {gesture, hand?, do, ...}, record?: <name>|false,
+        play?: <name>|"", delete?, ask?}: only a person switches the camera on (stage.livehands.desk says who may do what). Off at every start; the rest is remembered."""
+        if self.livehands is None:
+            raise ValueError(_hands_missing(self.lean_active))
+        who = self._cur_who
+        src = who[0] if isinstance(who, (tuple, list)) and who else None
+        self.livehands.command(c, src if isinstance(src, str) else None)
+
+    def _livehands_frame(self, dt):
+        """Render thread, every frame: the drawn hands' goals, and what a gesture was set to do. That counts as the person's own doing."""
+        lh = self.livehands
+        if lh is None:
+            return
+        room = self.mapping.room
+        for hand, gesture, trigger in lh.frame(dt, room.values.get("room_hand_turn", 0.0), frozen=self.safety_state()["frozen"]):
+            if gesture == "push" and lh.c["push_casts"] or trigger is not None and trigger["do"] == "cast":
+                room.sweeps.cast()
+            if trigger is not None and trigger["do"] != "cast":
+                for c in self._gesture_commands(trigger):
+                    self.submit(c, source="hands", who=dict(gesture=gesture, hand=hand))
+
+    def _gesture_commands(self, t):
+        """The commands of a trigger: a column is launched as its cells, so nothing that somebody else has cued goes with it."""
+        if t["do"] == "look":
+            return [dict(cmd="look_apply", id=t["look"], to=t["to"], adjust="live")]
+        comp = self.comp
+        if not comp.decks:
+            return []
+        di = min(max(int(getattr(comp, "deck", 0) or 0), 0), len(comp.decks) - 1)
+        cells = sorted((c, l) for (l, c) in comp.decks[di].slots if l < len(comp.layers) and not getattr(comp.layers[l], "ignore_column", False))
+        columns = sorted({c for c, _ in cells})
+        col = t.get("column")
+        if col is None:
+            if not columns:
+                return []
+            now = [v["cell"][1] for v in self.transport.state()["playing"].values() if v.get("cell") and v["cell"][0] == di]
+            at = max(set(now), key=now.count) if now else -1
+            col = next((c for c in columns if c > at), columns[0])
+        how = dict(transition=dict(kind=t["transition"])) if t.get("transition") else {}
+        return [dict(cmd="launch_cell", deck=di, layer=l, column=c, **how) for c, l in cells if c == col]
+
     def _senses_packets(self):
         """(room, lyrics, voice status) for the live packet; never raises."""
         sn = self.senses
@@ -3192,6 +3261,7 @@ class Engine(TimelineMixin, LooksMixin):
             vision=self.vision_state(),
             reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
+            livehands=self.livehands.packet() if self.livehands is not None else _hands_without(self.lean_active),
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
             output_check=self._output_check(),
@@ -3232,7 +3302,20 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated t
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["livehands"])    # a person's own hands move the drawn ones (stage.livehands)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+
+
+_HANDS_ZERO = dict.fromkeys(_drivers.HAND_SOURCES, 0.0)
+
+
+def _hands_missing(lean):
+    return "Live hands needs the full program: Lean Mode leaves it out." if lean else "Live hands is not available in this run"
+
+
+def _hands_without(lean):
+    from .livehands.desk import without
+    return without(_hands_missing(lean))
 
 
 def _load_model(models_dir, model):
