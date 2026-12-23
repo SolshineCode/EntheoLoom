@@ -1670,17 +1670,18 @@ class Engine(TimelineMixin, LooksMixin):
         fa.lean = self.mapping.room.lean
         o, room, v = self.mapping.output(None), self.mapping.room, self.mapping.room.values
         size, clock = tuple(o.size), self._clock_state
-        fa.frame(self._plan.get("fairy") or {}, dt, things=lambda: room.things.want(o.set), choices={s["id"]: s["fairy"] for s in o.set.surfaces if s.get("fairy")}, sig=sig,
-                 space=room.space(size), output=size, neon=room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
-                 limiter=self.flash_limit_in_force(), beat=getattr(clock, "beat", None), bar=getattr(clock, "beats_per_bar", 4), away=(v["room_seen"] * v["room_vx"], v["room_seen"] * v["room_vy"]))
+        neon, hands = room.on and int(round(v["room_kind"])) == 6 and v["room_on"] > 0.5, room.sweeps.hands
+        tips = getattr(hands, "fingertips", None) if neon and hands.on else None
+        fa.frame(self._plan.get("fairy") or {}, dt, things=lambda: fa.things(room, o.set), choices={s["id"]: s["fairy"] for s in o.set.surfaces if s.get("fairy")}, sig=sig,
+                 space=lambda: room.space(size), output=size, neon=neon, tips=tips, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
+                 limiter=self.flash_limit_in_force(), beat=getattr(clock, "beat", None), bar=getattr(clock, "beats_per_bar", 4), phrase=getattr(clock, "phrase_beats", None), away=(v["room_seen"] * v["room_vx"], v["room_seen"] * v["room_vy"]))
 
-        if fa.on and room.on:                              # what one lands on may answer (stage.mapping.touches)
+        if fa.on and room.on and not safe["frozen"]:                              # what one lands on may answer (stage.mapping.touches)
             from .mapping.touches import Touch
             known = fa.life.cover.things.all if fa.life.cover is not None else ()
             for t in fa.life.touches:
                 if t.age == 0.0 and 0 < t.thing <= len(known):
                     room.touches.touched(Touch(known[t.thing - 1].id, t.x / size[0], t.y / size[1], t.how, t.much, t.who))
-
 
     def _cmd_fairy(self, cid, c, ts):
         """One act of a fairy, {act, at?, to?, when?}: also while they are off; then one comes, does it, hides and is gone."""

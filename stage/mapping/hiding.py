@@ -70,7 +70,8 @@ def _exact(dist, where, rings):
         a, d = pts[j], pts[after[j]] - pts[j]
         t = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-9), 0, 1)
         best = np.minimum(best, np.hypot(*(q - a - d * t[:, None]).T))
-    dist[ys, xs] = np.copysign(np.minimum(best, NEAR + 1.0), np.where(dist[ys, xs] < 0, -1.0, 1.0))
+    old = dist[ys, xs]                                                # an outline that is no edge here (one thing before another) does not count
+    dist[ys, xs] = np.where(np.abs(best - np.abs(old)) < 1.6, np.copysign(best, np.where(old < 0, -1.0, 1.0)), old)
 
 
 def _fill(rings, shape):
@@ -96,7 +97,8 @@ def build(things, choices=None):
     ground = np.zeros((h, w), np.uint8)
     for t in walls:
         ground |= _fill(t.rings, (h, w))
-    seams = cv2.morphologyEx(np.pad(ground, 8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))[8:-8, 8:-8]       # two walls that meet in a corner, drawn with a gap of a few px
+    close = lambda m: cv2.morphologyEx(np.pad(m, 8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))[8:-8, 8:-8]
+    seams = close(ground)                                             # two walls that meet in a corner, drawn with a gap of a few px
     covered = np.zeros((h, w), bool)
     for t in cloths + [t for t in things.walls if say(t) == "behind"]:
         m = _fill(t.rings, (h, w))
@@ -104,8 +106,9 @@ def build(things, choices=None):
             on[m] = t.n
             hides += t.rings
         else:
-            seams[m] = 1
+            ground |= m
             walls.append(t)
+    seams = close(ground)
     inside = (things.label > 0) & (things.dist < 0) if things.items else covered
     off = [t.n for t in things.all if say(t) == "off"]
     for t in things.items:
@@ -116,6 +119,7 @@ def build(things, choices=None):
         else:
             on[here] = 0
             covered |= here
+            hides += t.rings                                          # where it lies over one that hides, its outline is the edge
     seams = seams.astype(bool) | covered | (on > 0)
     for t in things.walls:
         if t.n in off:
@@ -141,31 +145,31 @@ def build(things, choices=None):
 
 
 class Covers:
-    """Works out the newest cover in a thread; `now` is the last one that is ready, `none` until then."""
+    """Works out the newest cover in a thread. `want` gives (the last one that is ready, what `also` made of it): (None, None) until then, and when the newest mapping cannot be worked out."""
 
     def __init__(self, threaded=True, also=None):
         """also: a function of the Cover, worked out with it (stage.mapping.fairies: the places to hide)."""
         self.threaded, self.also, self.lock = threaded, also, threading.Lock()
-        self.now, self.more, self.error = None, None, ""
+        self.ready, self.error = (None, None), ""
         self._asked, self._next, self._busy = None, None, False
 
     def want(self, things, choices):
         if things is None:
-            return self.now
+            return self.ready
         ask = (id(things), tuple(sorted(choices.items())))
         if ask == self._asked:
-            return self.now
+            return self.ready
         self._asked = ask
         with self.lock:
             self._next = (things, dict(choices))
             if self._busy:
-                return self.now
+                return self.ready
             self._busy = True
         if self.threaded:
             threading.Thread(target=self._work, name="hiding", daemon=True).start()
         else:
             self._work()
-        return self.now
+        return self.ready
 
     def _work(self):
         while True:
@@ -176,18 +180,17 @@ class Covers:
                     return
             try:
                 c = build(*job)
-                more = self.also(c) if self.also else None
-                self.more, self.now, self.error = more, c, ""
+                self.ready, self.error = (c, self.also(c) if self.also else None), ""
             except Exception as ex:                                    # noqa: BLE001  without OpenCV, or a broken shape: nobody comes out
-                self.error = f"{type(ex).__name__}: {ex}"[:200]
+                self.ready, self.error = (None, None), f"{type(ex).__name__}: {ex}"[:200]
 
 
 GLSL = """
-uniform sampler2D veil_d; uniform usampler2D veil_n; uniform vec4 veil_k;      // px to an edge; whose; (output px per window px, the window's rows, 1 / the output's size)
+uniform sampler2D veil_d; uniform usampler2D veil_n; uniform vec4 veil_k; uniform float veil_m;      // px to an edge; whose; (output px per window px, the window's rows, 1 / the output's size); px that stay dark
 vec2 veil_at(){ vec2 q = vec2(gl_FragCoord.x, veil_k.y - gl_FragCoord.y) * veil_k.x; ivec2 s = textureSize(veil_n, 0);
   return vec2(texture(veil_d, q * veil_k.zw).r, float(texelFetch(veil_n, clamp(ivec2(q), ivec2(0), s - 1), 0).r)); }
-float veil(float front){ vec2 v = veil_at(); if (front > 0.5 && abs(v.y - front) < 0.5) return 1.0; return clamp((v.x - %.2f) / max(veil_k.x, 0.75) + 0.5, 0.0, 1.0); }
-""" % MARGIN
+float veil(float front){ vec2 v = veil_at(); if (front > 0.5 && abs(v.y - front) < 0.5) return 1.0; return clamp((v.x - veil_m) / max(veil_k.x, 0.75) + 0.5, 0.0, 1.0); }
+"""
 
 
 class Veil:
@@ -195,7 +198,7 @@ class Veil:
     UNITS = (8, 9)
 
     def __init__(self, ctx):
-        self.ctx, self.cover, self.tex = ctx, None, None
+        self.ctx, self.cover, self.tex, self._said = ctx, None, None, None
 
     def load(self, cover):
         """Sends a Cover to the graphics card; the same one again costs nothing."""
@@ -217,14 +220,20 @@ class Veil:
             self.tex = (a, b)
         self.cover = cover
 
-    def use(self, *programs, output, size):
+    def use(self, *programs, output, size, margin=MARGIN):
         """Ready for drawing with these programs into a window of `size`; False while there is no cover yet."""
         if self.tex is None:
             return False
         for t, u in zip(self.tex, self.UNITS):
             t.use(u)
+        key = (programs, output, size, margin)
+        if key == self._said:
+            return True
+        self._said = key
         for p in programs:
             p["veil_d"].value, p["veil_n"].value = self.UNITS
+            if "veil_m" in p:                                          # a shader that asks veil_at() alone has no use for it
+                p["veil_m"].value = float(margin)
             p["veil_k"].value = (output[0] / size[0], float(size[1]), 1.0 / output[0], 1.0 / output[1])
         return True
 

@@ -142,7 +142,7 @@ COMMANDS = {
     "cue_only": _e("transport", "arm only this cell; other layers stop on go", "deck layer column"),
     "uncue": _e("transport", "drop one layer from the cue", "layer"),
     "room_go": _e("transport", "another room look, {room_kind: 1}, behind the wall", "look", "unit transition"),
-    "fairy": _e("transport", "one act now: act " + "|".join(_fairies.WISHES) + "; at, to: a mapped thing in words; when " + "|".join(_fairies.WHEN), "act", "at to when"),
+    "fairy": _e("transport", "act " + "|".join(_fairies.WISHES) + "; at, to: mapped things (big leaf); when now|beat|bar|phrase", "act", "at to when"),
     "hands_play": _e("transport", "drawn hands touch real things. do knock|stroke|drum|hold|.., at a thing, when as fairy", "", "on things do at when hand"),
     "go": _e("transport", "launch what is cued, on the next `unit` boundary (default bar)", "", "unit transition"),
     "cancel": _e("transport", "drop the cue and anything waiting to launch"),
@@ -1248,7 +1248,7 @@ def build_manual():
     ranges.pop("0..1", None)
     add("Room look (light on the real room): comp/room_on, room_kind 0 lines 1 eyes 2 blocks (walls) 3 lamp 4 waves 5 crystals (trees) 6 neon, 0..1 room_hue range film music things seen sweep; " + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items())
         + ". Faces and hands look at the audience (room_seen: the viewer's place). Unless asked, leave room_across and room_hand_turn at 0, room_turn under 0.5.")
-    add("Fairies behind mapped things: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour music front")
+    add("Fairies behind mapped things: comp/fairy_on, fairy_count 1..7, 0..1 fairy_shy colour")
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")

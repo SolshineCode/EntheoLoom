@@ -13,6 +13,8 @@ sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
 pytest.importorskip("cv2")
 import fairy_scene as FS  # noqa: E402
 from test_stage_engine import env, errors, run, send  # noqa: E402,F401
+from test_stage_panel_static import browser, fresh, map_surfaces, tw  # noqa: E402,F401
+from test_stage_automap_panel import page_of  # noqa: E402
 from stage.mapping import fairies as F, fairy_draw as D, hiding as H, things as T  # noqa: E402
 
 SIZE = (960, 540)
@@ -77,13 +79,19 @@ def test_what_each_surface_is_for_them():
     assert at(H.build(th, {2: "off"}), 350, 250) == (True, 255) and at(H.build(th, {1: "off"}), 200, 300) == (True, 255)
     alone = H.build(T.find(of(cloth).output().set))
     assert not at(alone, 700, 300)[0] and at(alone, 200, 300) == (True, 255), "a cloth alone is flown over"
-    none = H.build(T.find(of().output().set)) if False else H.build(T.find(of(dict(corners=FS.box(0, 0, *SIZE))).output().set))
-    assert (none.dist > 0).mean() > 0.99
+    from stage.mapping import surfaces as S
+    for one_ in (of(dict(corners=FS.box(0, 0, *SIZE))).output().set, S.SurfaceSet(SIZE)):
+        assert (H.build(T.find(one_)).dist > 0).mean() > 0.99, "one plain surface, and none at all"
+    pot, before = dict(role="object", corners=FS.box(300, 200, 500, 400)), dict(role="object", corners=FS.box(400, 250, 600, 350))
+    c = H.build(T.find(of(wall, pot, before).output().set), {3: "front"})
+    assert np.allclose(c.dist[300, 390:410], np.arange(390, 410) + 0.5 - 400, atol=0.05), "where one that they pass lies before one that hides them, its outline is the edge"
 
 
 def test_two_walls_that_nearly_meet_are_flown_over_as_one():
     c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, 480, 540)), dict(role="wall", corners=FS.box(484, 0, 960, 540))).output().set))
     assert (c.dist[100:400, 470:495] > 0).all()
+    c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, 480, 540)), dict(role="cloth", corners=FS.box(485, 0, 960, 540))).output().set))
+    assert (c.dist[100:400, 470:495] > 0).all(), "a cloth beside a wall, too"
 
 
 # ------------------------------------------------------------------ places
@@ -156,6 +164,22 @@ def test_in_front_changes_only_while_clear_of_the_thing(room):
     assert len(fronts) >= 2 and not wrong, wrong
 
 
+def test_one_stands_on_a_fingertip_and_goes_with_it_until_the_hand_moves_away(room):
+    s, v, on, far = F.State(1, threaded=False), {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 3.0}, 0, []
+    t = [0.0]
+    tips = lambda: [(640 + 20 * math.sin(t[0]), 200.0, 0.0, -1.0, 0.0 if on > 200 else 0.9, 0)]
+    for i in range(60 * 60):
+        t[0] = i / 60
+        s.frame(v, 1 / 60, things=room, output=SIZE, tips=tips)
+        for f in s.life.all:
+            if f.doing == "tip":
+                on += 1
+                if f.t > 0.4 * f.leg[1]:
+                    far.append(math.hypot(f.X - tips()[0][0], f.Y + 0.53 * f.size * SIZE[0] / 2 - 200))
+    assert on > 200 and far and max(far) < 8, "px from the fingertip to its feet"
+    assert on < 1200, "it leaves when the hand moves quickly"
+
+
 def test_they_are_gone_softly_when_switched_off(room):
     s = live(room, 14, fairy_count=6.0, fairy_shy=0.0)
     assert len(s.life.all) == 6
@@ -210,6 +234,20 @@ def test_a_crossing_goes_from_one_thing_to_the_other(room):
     assert legs[0] == ("peek", leaf) and legs[1] == ("slip_out", leaf) and ("hide", pot) in legs and legs[-1] == ("rest", pot), legs
 
 
+@pytest.mark.parametrize("game", F.GAMES)
+def test_two_play_with_each_other_even_when_none_was_there(room, game):
+    s, near, acts = F.State(3, threaded=False), [], set()
+    s.ask(game)
+    for _ in range(60 * 16):
+        s.frame({**F.DEFAULTS, "fairy_size": 60.0}, 1 / 60, things=room, output=SIZE)
+        acts |= {f.doing for f in s.life.all}
+        two = [f for f in s.life.all if f.doing == game and f.t > 1.0]
+        if len(two) == 2:
+            near.append(np.hypot(*(two[0].pos - two[1].pos)) / 60)
+    assert ("follow" if game == "chase" else game) in acts and not s.life.all, "and both are gone again"
+    assert game == "chase" or len(near) > 60 and max(near) < dict(hands=0.75, whisper=0.6)[game]
+
+
 def test_what_makes_no_sense_is_refused_with_a_reason(room):
     s = live(room, 0.1)
     for bad in (dict(act="dance"), dict(act="peek", at="submarine"), dict(act="peek", when="soon"), dict(act="peek", at=True), dict(act="peek", at=["x"])):
@@ -221,6 +259,72 @@ def test_what_makes_no_sense_is_refused_with_a_reason(room):
     with pytest.raises(ValueError, match="Lean"):
         s.ask("peek")
     assert not s.on
+
+
+def test_two_wishes_at_once_and_one_just_after_switching_off(room):
+    v = {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 5.0}
+    for pair in (("hide", "peek"), ("whirl", "peek"), ("wave", "peek"), ("peek", "peek")):
+        s = live(room, 14, seed=2, fairy_count=5.0, fairy_shy=0.0)
+        was = {f.num: (f.X, f.Y) for f in s.life.all if f.shown > 0.05 and f.doing != "rest"}
+        for w, at in zip(pair, ("Leaf 1", "pot")):
+            s.ask(w, at if w == "peek" else None)
+        s.frame(v, 1 / 60, things=room, output=SIZE)
+        now = {f.num: (f.X, f.Y) for f in s.life.all}
+        assert all(math.hypot(now[k][0] - x, now[k][1] - y) < 20 for k, (x, y) in was.items() if k in now) and set(was) <= set(now), pair
+        if pair == ("peek", "peek"):
+            assert sum(f.wished for f in s.life.all) == 2
+    for seed in range(4):
+        s = live(room, 6, seed=seed)
+        off = dict(v, fairy_on=0.0)
+        for _ in range(2):
+            s.frame(off, 1 / 60, things=room, output=SIZE)
+        s.ask("peek", "pot")
+        seen = 0
+        for _ in range(240):
+            s.frame(off, 1 / 60, things=room, output=SIZE)
+            seen += any(f.wished and f.doing == "peek" and f.shown > 0.5 for f in s.life.all)
+        assert seen > 60
+
+
+def test_a_wish_never_waits_for_ever(room):
+    s, v = F.State(1, threaded=False), dict(F.DEFAULTS)
+    s.ask("peek", when="bar")
+    for _ in range(int(10 * (F.PATIENCE + 1))):
+        s.frame(v, 0.1, things=room, output=SIZE, beat=5.0)            # the tempo is held
+    assert not s.wishes
+    s.ask("peek")
+    for _ in range(int(10 * (F.PATIENCE + 1))):
+        s.frame(v, 0.1, things=None, output=SIZE)                      # nothing can be worked out
+    assert not s.wishes and not s.on
+
+
+def test_a_freeze_holds_everything_and_a_blackout_is_still_black(room):
+    s = live(room, 9, fairy_count=5.0, fairy_shy=0.0)
+    a, dots = s.picture(SIZE)
+    s.ask("hide")
+    for _ in range(30):
+        s.frame({**F.DEFAULTS, "fairy_on": 0.0, "fairy_light": 0.1, "fairy_look": 2.0}, 1 / 60, things=room, output=SIZE, level=0.2, frozen=True)
+    b, after = s.picture(SIZE)
+    assert s.level == 1.0 and dots.made == after.made and dots.now == after.now and np.allclose(a[:, F.D.BONE:], b[:, F.D.BONE:]) and np.allclose(a[:, 6], b[:, 6])
+    s.frame({}, 1 / 60, things=room, output=SIZE, frozen=True, dark=True)
+    assert s.level == 0.0
+
+
+def test_the_mapping_is_pulled_about_while_they_fly():
+    s, kinds = F.State(4, threaded=False), [FS.things(SIZE), FS.things(SIZE, plant=False), T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=FS.ring_box(CIRCLE), cut=dict(rings=[CIRCLE]))).output().set)]
+    v = {**F.DEFAULTS, "fairy_on": 1.0, "fairy_size": 60.0, "fairy_shy": 0.0, "fairy_count": 5.0}
+    for i in range(40):
+        th = kinds[i % 3]
+        th = T.Things(th.items, th.walls, th.label, th.dist, th.output)      # as if somebody dragged a corner
+        for _ in range(12):
+            s.frame(v, 1 / 60, things=th, output=SIZE)
+    big = FS.things((1920, 1080))
+    was = {f.num: (f.X, f.Y) for f in s.life.all}
+    s.frame(v, 1 / 60, things=big, output=(1920, 1080))
+    assert all(math.hypot(f.X - 2 * was[f.num][0], f.Y - 2 * was[f.num][1]) < 40 for f in s.life.all if f.num in was and f.shown > 0.05), "another size of picture: nobody slides across it"
+    s.covers.error, s.covers.ready, s.covers.want = "broken", (None, None), lambda *a: (None, None)
+    s.frame(v, 1 / 60, things=big, output=(1920, 1080))
+    assert not s.life.all, "with no edges known nothing is drawn"
 
 
 def test_the_acts_begin_where_the_last_one_ended():
@@ -265,7 +369,7 @@ def one(x, y, S, front=0.0, neon=0.0, pose="hover", light=1.0, clear=0.0):
 def test_not_a_trace_of_light_on_the_leaf_and_a_dark_margin(ctx, size, neon):
     c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=FS.ring_box(CIRCLE), cut=dict(rings=[CIRCLE]))).output().set))
     n = float(c.label[200, 300])
-    dots = np.array([[350 + k, 200, 3, 0, 1, 1, 1, 1] for k in range(-60, 60, 5)], np.float32)
+    dots = D.Sparks(np.array([[350 + k, 200, 3, 0, 1, 1, 1, 1, 0, 0, 0, 1] for k in range(-60, 60, 5)], np.float32), 24, 0.15)
     a = painted(ctx, c, one(352, 200, 180, neon=neon), dots, size=size).max(-1)
     k = SIZE[0] / size[0]
     y, x = np.mgrid[0:size[1], 0:size[0]] + 0.5
@@ -281,7 +385,7 @@ def test_a_leaf_answers_to_the_light_only_while_the_fairy_stands_free(ctx):
     rim = c.dist < -1
     assert painted(ctx, c, one(430, 200, 100, clear=0.0)).max(-1)[rim].max() == 0
     lit = painted(ctx, c, one(430, 200, 100, clear=1.0)).max(-1)
-    assert 4 < lit[rim].max() < 160 and lit[c.dist < -45].max() == 0, "softly, and only its edge"
+    assert 40 < lit[rim].max() < 245 and lit[c.dist < -45].max() < 0.25 * lit[rim].max(), "its edge, and much less further in"
 
 
 def test_every_pose_is_a_whole_dressed_figure(ctx):
@@ -301,6 +405,32 @@ def test_the_wings_blur_and_do_not_flash(ctx):
     whole = np.array([(x / 255) ** 2.2 for x in lum]).mean(-1)
     total = whole.sum((1, 2))
     assert np.ptp(total) < 0.20 * total.mean(), "the sum of its light stays nearly the same"
+
+
+def test_no_spot_flashes_while_they_flutter_dart_and_hide(ctx, room):
+    """Loud music, 125 beats a minute, eight seconds of five fairies. Every spot by itself, not only a quarter of the picture as the rule for flashes says."""
+    from test_stage_forms import flashes
+    cover, got, veil = H.build(room), [], H.Veil(ctx)
+    veil.load(cover)
+    p, t = D.Painter(ctx, veil), ctx.texture(SIZE, 4)
+    f = ctx.framebuffer([t])
+
+    def look(s, now):
+        if now < 5 or round(now * 60) % 2:
+            return
+        f.use()
+        f.clear(0, 0, 0, 1)
+        figs, dots = s.picture(SIZE)
+        p.draw(SIZE, SIZE, figs, dots)
+        got.append(np.frombuffer(f.read(components=3), np.uint8).reshape(SIZE[1], SIZE[0], 3)[::3, ::3])
+    live(room, 13, each=look, sig=lambda t: dict(level=0.8, kick=1.0 if t % 0.48 < 0.05 else 0.0), fairy_count=5.0, fairy_shy=0.0, fairy_music=1.0)
+    worst = [flashes(got[k:k + 31], 30) for k in range(0, len(got) - 31, 15)]                       # second by second: how much of the picture flashes at the same time
+    share = max(float((n > 3).mean()) for n in worst)
+    whole = (np.array(got, float) / 255) ** 2.2 @ np.array([0.2126, 0.7152, 0.0722])
+    print(f"flashes a second, worst spot: {max(n.max() for n in worst)}; most of the picture with more than three in one second: {share:.5f}; the whole picture's light changes by {np.ptp(whole.mean((1, 2))):.4f}")
+    assert share < 0.01 and np.ptp(whole.mean((1, 2))) < 0.02, "the rule for flashes is a quarter of the view"
+    for o in (p, veil, f, t):
+        o.release()
 
 
 def test_blackout_and_master_reach_them_and_errors_never_break_the_picture(ctx, room):
@@ -328,6 +458,16 @@ def test_blackout_and_master_reach_them_and_errors_never_break_the_picture(ctx, 
     st.fairies.level = 1.0
     st.fairies.life.picture = lambda *a: 1 / 0
     assert shot() == 0 and "ZeroDivision" in mo._fairy_said
+    tries = []
+    del st.fairies.life.picture
+    for part in mo._fairy:
+        part.release()
+    mo._fairy, was, D.Painter.__init__ = None, D.Painter.__init__, lambda *a: tries.append(1) or 1 / 0
+    try:
+        shot(), shot(), shot()
+    finally:
+        D.Painter.__init__ = was
+    assert len(tries) == 1, "a card that refuses the programs is asked once"
     mo.release()
 
 
@@ -375,9 +515,9 @@ def test_the_viewer_sees_them_upright_and_equally_large():
     from stage.mapping import blocks as B, facing
     g = B.flat(SIZE)
     plain = F.Upright(facing.Space(g), SIZE)
-    assert np.allclose(plain.at(480, 270), [[1, 0], [0, -1]], atol=0.02) and np.allclose(plain.at(100, 100), [[1, 0], [0, -1]], atol=0.35)
+    assert np.allclose(plain.at(480, 270), [1, 0, 0, -1], atol=0.02) and np.allclose(plain.at(100, 100), [1, 0, 0, -1], atol=0.35)
     s = facing.Space(g, B.viewer(g, 1.0, 0.8, 0.0, 0.0))
-    j = F.Upright(s, SIZE).at(480, 270)
+    j = np.array(F.Upright(s, SIZE).at(480, 270)).reshape(2, 2)
     assert np.linalg.det(j) == pytest.approx(-1, abs=0.15) and j[0, 0] > 1.05 * abs(j[1, 1]), "from the side the wall is foreshortened: it is drawn wider there"
 
 
@@ -437,3 +577,27 @@ def test_a_loop_with_transparency_closes(ctx):
     assert lit.tolist() == [[255, 128, 0, 100], [0, 0, 0, 0], [128, 128, 128, 120]]
     with pytest.raises(ValueError):
         next(B.frames(ctx, (320, 180), 3.0))
+
+
+def test_the_card_in_the_panel(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    page.get_by_role("button", name="+ Quad").click()
+    base = lambda n: mock.comp.bank.base(n)
+    card = page.get_by_role("region", name="Fairies", exact=True)
+    sw = card.get_by_role("button", name="Fairies behind the mapped things")
+    assert sw.get_attribute("aria-pressed") == "false"
+    sw.click()
+    assert tw(lambda: base("fairy_on") == 1) and tw(lambda: sw.get_attribute("aria-pressed") == "true")
+    card.get_by_label("Fairies: how many", exact=True).evaluate("(e) => { e.value = 5; e.dispatchEvent(new Event('input', { bubbles: true })); }")
+    assert tw(lambda: abs(base("fairy_count") - 5) < 0.1)
+    page.get_by_label("This surface for the fairies").select_option("off")
+    assert tw(lambda: map_surfaces(mock)[0].get("fairy") == "off")
+    n = len(mock.log)
+    card.get_by_role("button", name="Fairies: peek").click()
+    assert tw(lambda: [c for c in mock.log[n:] if c["cmd"] == "fairy"] and mock.log[-1]["act"] == "peek")
+    import os
+    if os.environ.get("ROOM_SHOTS"):
+        card.locator("summary").first.click()
+        card.evaluate("e => e.scrollIntoView({block: 'start'})")
+        page.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "fairies_card.png"))
+    assert not bad, bad

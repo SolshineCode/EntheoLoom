@@ -8,6 +8,7 @@ from ..at import At, colour, hump, ramp
 from . import Figure, add
 
 F.ACTS.setdefault("told", lambda u, frm, to, seed=0: to)               # an act that is nothing but "be there, like that"
+STYLE = 23                     # where fairy_draw.pack keeps it: 0 soft light, 1 neon lines
 POSE = dict(hover="hover", fly="fly", peek="peek", hide="hide", sit="sit", look="wave", knock="wave", push="hover", wave="wave", sleep="sleep", whirl="fly")
 
 
@@ -54,7 +55,6 @@ class Troupe:
             f.leg, f.at, f.frm = ("told", 1e9, at, 0), at, at
             l._step(f, dt)
         l.all = list(self.who.values())
-        l._sparks(dt)
 
     def picture(self, space, neon=False):
         if self._up is None or self._up[0] != (id(space), self.life.output):
@@ -66,13 +66,16 @@ class Painter:
     """The graphics card's side: draws a Troupe over what is there."""
 
     def __init__(self, ctx, veil):
-        self.p = D.Painter(ctx, veil)
+        self.p, self.of = D.Painter(ctx, veil), None
 
     def draw(self, troupe, drawn, space, output, size):
-        figs, dots = troupe.picture(space)
-        if figs is not None:
-            figs["style"][:] = [float(any(d.id == i and d.look == "neon" for d in drawn)) for i, f in troupe.who.items() if f in troupe.life.all and (f.shown > 0.01 or f.light > 0.01)]
-        self.p.draw(output, size, figs, dots)
+        rows, dots = troupe.picture(space)
+        if rows is not None:
+            neon = {id(troupe.who[d.id]): float(d.look == "neon") for d in drawn if d.id in troupe.who}
+            rows[:, STYLE] = [neon.get(id(f), 0.0) for f in troupe.life.all if f.at is not None and (f.shown > 0.01 or f.light > 0.01)][:len(rows)]
+        if self.of is not troupe:                                      # another scene's dust: the painter remembers what it has sent, not whose it was
+            self.of, self.p.sent = troupe, -10 ** 6
+        self.p.draw(output, size, rows, dots)
 
     def release(self):
         self.p.release()

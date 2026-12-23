@@ -42,9 +42,8 @@ class Rooms:
 
     def want(self, sset):
         t = self.things.want(sset)
-        self.covers.want(t, {s["id"]: s["fairy"] for s in sset.surfaces if s.get("fairy")})
-        if self.covers.now is not None:                                # `more` is set just before `now`
-            self.now = self.covers.more
+        room = self.covers.want(t, {s["id"]: s["fairy"] for s in sset.surfaces if s.get("fairy")})[1]
+        self.now = room if room is not None or self.covers.error else self.now
         return self.now
 
 

@@ -1485,7 +1485,7 @@ def build_server(hub, name="entheoloom-stage"):
         and needs a live-allowed stage, as do cancel, undo and deck changes. Cameras need the stage's camera flag.
         Fairies live behind the mapped things, over any look: {"cmd": "set", "path": "comp/fairy_on", "value": 1}; one act now,
         also while they are off: {"cmd": "fairy", "act": "peek", "at": "big leaf", "when": "bar"} (acts peek, cross with "to",
-        wave, land, sleep, whirl, hide; things by name or words). Seen on the projector, not in the preview.
+        wave, land, sleep, whirl, hide, caught; for two: chase, hands, whisper; things by name or words). Seen on the projector, not in the preview.
         Show files, settings, recording, mapping, OSC, blackout and master are never accepted."""
         return guard(hub.tool_command, stage, commands, target, ctx=ctx)
 
