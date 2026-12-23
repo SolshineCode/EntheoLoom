@@ -229,6 +229,52 @@ def test_when_things_never_keep_still_the_careful_scan_hands_over_to_the_quick_o
     assert "Going on with the quick scan" in said and list((tmp_path / "s").glob("quick-01"))
 
 
+def test_a_dark_trunk_before_a_bright_wall_gets_a_second_longer_look(monkeypatch):
+    def careful(second):
+        y = Y.Yard(("trunk",), albedo=(0.003,), behind=0.8, noise=2.5, delay=0.45, **SMALL)
+        cam = Q.Careful(Light(y.display, y.clock), y.camera, y.clock)
+        cam.ready()
+        with monkeypatch.context() as m:
+            if not second:
+                m.setattr(Q, "brighter", lambda *a: False)
+            t, r = y.clock.now(), Q.careful(cam)
+        trunk = (y.things() == 1) & y.truth()[2]
+        e = np.hypot(r["px"] - y.truth()[0], r["py"] - y.truth()[1])
+        return y, r, (r["ok"] & trunk).sum() / trunk.sum(), e[r["ok"] & trunk], y.clock.now() - t, y.camera.step
+    _, a, one, _, short, step = careful(False)
+    y, b, two, e, long, after = careful(True)
+    print("trunk measured", one, two, "error", np.median(e), np.percentile(e, 95), "seconds", short, long)
+    assert two > one + 0.10 and two > 0.6 and np.median(e) < 1.0 and np.percentile(e, 95) < 4 and long - short < 40 and step == after, "and the webcam is left as it was"
+    wall = a["ok"] & (y.things() == 0)
+    assert np.array_equal(a["px"][wall], b["px"][wall]) and b["ok"][wall].all(), "bright parts stay as they were measured"
+
+
+def test_noisy_answers_of_a_dark_part_give_a_rough_depth_together_and_random_ones_none():
+    y = Y.Yard(("trunk",), behind=0.8, **SMALL)
+    v, exact = y.view(0), y.truth()
+    trunk, rng = (y.things() == 1) & exact[2], np.random.default_rng(3)
+    bad = dict(v, ok=v["ok"] & ~trunk, sigma=np.where(trunk, 3.0, 0.2).astype(np.float32), white=np.where(trunk, 20, v["white"]).astype(np.float32))
+    noisy = dict(bad, **{k: np.where(trunk, e + rng.normal(0, 1.5, trunk.shape), v[k]).astype(np.float32) for k, e in zip(("px", "py"), exact)})
+    r = F.lenses([noisy], LENSES)
+    f = F.build(r, [noisy], walls=True, gap=0.0)
+    z, who = y.truth_form(f.step)
+    on, wall = f.here > 0.5, (who == 0)
+    k = np.median(3.0 / f.z[on & wall])
+    assert (on & (who == 1)).sum() > 0.6 * (who == 1).sum() and np.median(np.abs(f.z * k / np.where(who == 1, z, 1) - 1)[on & (who == 1)]) < 0.03
+    wild = dict(bad, **{k: np.where(trunk, rng.uniform(0, n, trunk.shape), v[k]).astype(np.float32) for k, n in (("px", 960), ("py", 540))})
+    g = F.faint(r, r["cameras"][0], r["off"][0], wild)
+    assert g is None or len(g["X"]) < 0.05 * trunk.sum(), "chance answers do not agree with each other"
+
+
+def test_a_dark_part_is_named_with_its_place():
+    y = Y.Yard(("trunk",), behind=0.8, **SMALL)
+    v = y.view(0)
+    left = np.zeros_like(v["ok"])
+    left[250:340, 20:140] = True
+    r = dict(v, direct=np.ones_like(left), ok=v["ok"] & ~left, white=np.where(left, 25, 150).astype(np.float32))
+    assert "lower left" in Q.dark_part(r)[0] and Q.dark_part(dict(r, ok=np.ones_like(left))) == []
+
+
 def test_the_long_scans_shooter_is_as_it_was():
     assert Q.Steady.photo is not Shooter.photo and Shooter.photo.__defaults__ == (None, False, 0.5)
 

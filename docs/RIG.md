@@ -190,7 +190,8 @@ projector, and scans again. Each scan takes about 70 seconds and says beforehand
 - **Walls and ground** that are flat and large are left out (`--walls` keeps them), and no light falls where nothing was measured.
 - **Gaps between leaves** up to 4 % of the picture's width get light too, with a rough depth, unless something behind was seen through them. `--gap 0.05` closes more, `--gap 0` none.
 - **One place is enough** when the lenses are known: `--places 1 --lens lens.json`. The first scan writes that file, and a `room.json` works as well. It is right as long as the projector's zoom is not touched.
-- **Dark, wet or shiny things** throw little light back. The scan averages more pictures then, and says when it is not enough.
+- **Dark, wet or shiny things** throw little light back. The scan looks at them a second time with a longer exposure (about 20 seconds more), takes neighbouring spots together for a rough distance, and
+  says where a part stayed without answers.
 
 **What has been tried.** The whole way in a simulated yard with a trunk, a bush of single leaves and a rock: trunk 98 % and bush 94 % lit; half of the trunk within 0.1 % of its true distance, of the bush within 0.3 %. On two scans of a real room made
 earlier the things came out whole, without the walls. The first quick scan with a real webcam had a large hole on a bright white wall and did not say so;
