@@ -829,7 +829,10 @@ def _field_check(cmd, key, v):
     if cmd == "livehands":                               # stage.livehands.desk knows its fields; what only a person may do is refused here already
         if key == "on" and v is not False:
             raise _Bad("only a person switches the hands' camera on, in the Hands tab: ask for it with ask true")
-        from .livehands.desk import clean as _hands_clean
+        try:
+            from .livehands.desk import clean as _hands_clean
+        except ImportError:
+            raise _Bad("Live hands is not part of this program") from None
         try:
             return _hands_clean({key: v})[key]
         except ValueError as ex:

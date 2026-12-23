@@ -153,7 +153,10 @@ def _livehands(v):
         return None
     if not isinstance(v, dict):
         raise ValueError("livehands must be an object")
-    from .livehands.desk import clean_kept
+    try:
+        from .livehands.desk import clean_kept
+    except ImportError:                              # a program without Live hands keeps what it finds
+        return v
     return clean_kept(v)
 
 

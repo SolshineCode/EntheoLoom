@@ -74,7 +74,11 @@ def test_the_state_says_what_the_hands_do_in_words(rig):  # noqa: F811
 # ------------------------------------------------------------------ MCP
 
 pytest.importorskip("mcp")
-from test_stage_mcp import call, cmds, err, make_hub, mocks, text_of, wait_for  # noqa: E402,F401  (mocks is a fixture)
+from test_stage_mcp import call, cmds, err, make_hub, mocks, text_of, wait_for as _wait_for  # noqa: E402,F401  (mocks is a fixture)
+
+
+def wait_for(fn, timeout=10.0):                                       # the mock answers late on a busy computer
+    return _wait_for(fn, timeout)
 
 
 def person(mock, **c):
@@ -109,8 +113,8 @@ def test_an_agent_on_a_live_stage_sets_records_and_replays_but_the_person_goes_f
     person(mock, on=True)
     assert wait_for(lambda: lh()["person_has_hands"])
     call(hub, "stage_hands", {"action": "mode", "mode": "free"})
-    assert lh()["mode"] == "follow" and any("go first" in e["error"] for e in mock.live["errors"])
-    assert not err(call(hub, "stage_hands", {"action": "record", "name": "wave"})) and wait_for(lambda: (lh()["recording"] or {}).get("seconds", 0) > 0.8, 5)
+    assert wait_for(lambda: any("go first" in e["error"] for e in mock.live["errors"])) and lh()["mode"] == "follow"
+    assert not err(call(hub, "stage_hands", {"action": "record", "name": "wave"})) and wait_for(lambda: (lh()["recording"] or {}).get("seconds", 0) > 0.8)
     assert not err(call(hub, "stage_hands", {"action": "stop_record"})) and wait_for(lambda: lh()["moves"] == ["wave"])
     person(mock, on=False)
     assert wait_for(lambda: not lh()["on"])

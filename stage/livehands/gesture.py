@@ -12,6 +12,7 @@ SHAPES = ("open", "fist", "point", "two", "horns", "thumb up", "pinch")
 MUDRAS = dict(gyan=(1,), shuni=(2,), prithvi=(3,), buddhi=(4,), prana=(3, 4), apana=(2, 3))
 WORDS = dict(gyan="thumb and index finger touch", shuni="thumb and middle finger touch", prithvi="thumb and ring finger touch", buddhi="thumb and little finger touch",
              prana="thumb, ring and little finger touch", apana="thumb, middle and ring finger touch")
+TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup")      # how a column that a gesture launches may come on
 GESTURES = SHAPES + tuple(MUDRAS) + ("push",)
 STRAIGHT, BENT = 0.34, 0.55
 TOUCH, GONE = 2.1, 2.9                               # cm, in the drawn hand's size: a tip touches the thumb; and does no longer
