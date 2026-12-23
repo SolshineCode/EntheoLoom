@@ -73,6 +73,21 @@ Cueing is only a preview. The clip shows in PREVIEW, not on the output, until yo
 - **A layer above covers it.** Higher layers draw on top. Lower their opacity, change their **Blend** (Add lets the
   layers below show through), or stop them with **X**.
 
+## "A fragmented file" or "its index is compressed"
+
+Stage plays Hap clips whose index is stored in the ordinary way. EntheoLoom, and nearly every other program, writes them like
+that. A Hap file from somewhere else can have its index in pieces (fragmented) or compressed. Older versions of Stage
+played such files; now the clip is refused with this message. Convert it once. No quality is lost, because the pictures
+are copied as they are:
+
+```powershell
+ffmpeg -i old.mov -c copy -movflags +faststart new.mov
+```
+
+Then put `new.mov` in place of the old file and press Rescan. With the setup file, type
+`& "$env:LOCALAPPDATA\Programs\EntheoLoom\ffmpeg\bin\ffmpeg.exe"` in place of `ffmpeg`. Importing such a file
+(**Add video or image**) works without this step.
+
 ## A 3D model does not show
 
 A model cell that cannot be drawn stays empty on the output; the panel does not yet say why. Check:

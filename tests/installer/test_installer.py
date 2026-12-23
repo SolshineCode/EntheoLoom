@@ -16,7 +16,7 @@ import check_dlls  # noqa: E402
 
 ISS = (WIN / "entheoloom.iss").read_text(encoding="utf-8")
 LOCK = (WIN / "requirements.lock").read_text(encoding="utf-8")
-FLOW = (ROOT / ".github" / "workflows" / "windows-installer.yml").read_text(encoding="utf-8")
+FLOWS = [(ROOT / ".github" / "workflows" / f"{n}.yml").read_text(encoding="utf-8") for n in ("windows-installer", "ffmpeg-build", "ffmpeg-check")]
 
 
 def test_every_download_is_pinned_over_https():
@@ -29,13 +29,22 @@ def test_the_source_archive_matches_the_ffmpeg_that_is_shipped(tmp_path, monkeyp
     import sources
     rows = json.loads((WIN / "sources.json").read_text(encoding="utf-8"))
     assert all(r["url"].startswith("https://") and re.fullmatch(r"[0-9a-f]{64}", r["sha256"]) for r in rows)
-    names = {(r["folder"], r["file"]) for r in rows}
-    shipped = json.loads((WIN / "pins.json").read_text(encoding="utf-8"))["ffmpeg"]["version"]
-    assert ("ffmpeg-gyan", f"ffmpeg-{shipped}.tar.xz") in names and "av==18.1.1 " in LOCK      # a new av needs new sources
-    assert all(any(f == folder and n.startswith(lib) for f, n in names) for folder in ("ffmpeg-gyan", "ffmpeg-pyav") for lib in ("ffmpeg", "x264", "x265"))
+    script = (WIN / "ffmpeg" / "build.sh").read_text(encoding="utf-8")
+    unpacked = re.findall(r'unpack \w+ "([\w-]+-)\*"', script)
+    assert sorted(unpacked) == sorted(re.match(r"[\w-]*?-(?=[\da-f]{3,}|\d+\.)", r["file"])[0] for r in rows)     # nothing built that is not published, and the reverse
+    assert not re.search(r"curl|wget|git clone|pip install", script)
+    lock = LOCK.split("\n#")[-1].split("\n", 1)[1]
+    assert not re.search(r"^(av|imageio-ffmpeg)==", lock, re.M)                 # no second ffmpeg comes in with a package
     monkeypatch.setattr(sources.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"other"))
     with pytest.raises(SystemExit, match="SHA-256"):
         sources.main(["--out", str(tmp_path)])
+
+
+def test_only_an_ffmpeg_made_from_the_pinned_sources_is_packed(tmp_path):
+    (tmp_path / "licences").mkdir()
+    (tmp_path / "licences" / "README.txt").write_text("made from something else")
+    with pytest.raises(SystemExit, match="build ffmpeg again"):
+        build.put_ffmpeg(tmp_path, tmp_path / "prog", tmp_path / "lic")
 
 
 def test_the_lock_covers_what_doctor_calls_required():
@@ -59,11 +68,18 @@ def test_the_setup_needs_no_administrator_and_never_deletes_silently():
     assert ISS.count("DelTree(") == 1 and "UninstallSilent()" in ISS and "MB_DEFBUTTON2" in ISS
 
 
+def test_the_graphics_choice_is_a_box_for_this_program_that_can_be_undone():
+    row = next(x for x in ISS.splitlines() if x.startswith("Root: "))
+    assert "Tasks: fastgraphics" in row and "uninsdeletevalue" in row and "createvalueifdoesntexist" in row and 'ValueName: "{app}\\python\\python.exe"' in row
+    assert ISS.count("\nRoot: ") == 1 and "HKLM" not in ISS
+
+
 def test_the_workflow_can_only_read_and_pins_its_actions():
-    assert "permissions:\n  contents: read" in FLOW and "secrets." not in FLOW and not re.search(r"\w+: write", FLOW)
-    uses = re.findall(r"uses: (\S+)", FLOW)
-    assert uses and all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}", u) for u in uses), uses
-    assert "gh release" not in FLOW and "action-gh-release" not in FLOW
+    for flow in FLOWS:
+        assert "permissions:\n  contents: read" in flow and "secrets" not in flow and not re.search(r"\w+: write", flow)
+        uses = re.findall(r"uses: (\S+)", flow)
+        assert uses and all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}|\./\.github/workflows/ffmpeg-build\.yml", u) for u in uses), uses
+        assert "gh release" not in flow and "action-gh-release" not in flow
 
 
 def test_the_trial_refuses_a_computer_that_is_not_a_build_machine():

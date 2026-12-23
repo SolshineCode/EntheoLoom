@@ -62,6 +62,22 @@ suggestion (seams on the kick, lamps on the bass, glow on the level), one slider
 - **Measured twice.** *Before playing:* the film is mixed off screen against a hard test rhythm at its fastest tempo with the settings it has, and counted with the same meter as the flash limiter. *While playing:* the live count is shown, because nobody can foresee every knob.
 - **More than three flashes a second:** a warning with the pass that causes it, and the offers **Soften this pass** and **Switch the flash limiter on**. The limiter stays opt-in. Nothing switches it on for you.
 
+### What a real wall taught
+
+A first film, made by hand in the measured room and with one fixed time line, has been on the real corner it was made for. Judged by eye:
+
+- **It sat on the corner very well.** Points from the scan and stone on the walls fitted best: they belong to the real surface.
+- **Bright stone washed out the middle.** A solid of light and a white sun behind it lost against the lit stone round them. A projector cannot make black: light on one part of the wall also brightens the rest of the room. So what matters most
+  needs *darker surroundings*, not only more light of its own. For a film this means: the base is dark, the stone gets its light from passes, and while the middle is open the passes round it go down.
+- **Thin gold bars read poorly from where people stand.** Lines that carry a shape must be thicker and brighter than looks right on a screen.
+
+What follows from it for the tools:
+
+- **A wall preview.** A test frame is shown as the wall will show it: with the room's own grey added and the wall's colour, both known from the scan, and at the size it has from the viewer's place.
+- **Three more checks,** on test frames and before the long render: the middle of attention against its surroundings (a warning under about 4 to 1 on the wall, *a first guess*); lines thinner than about 4 projector pixels that carry a shape (*also a guess*); and how much of the
+  picture is bright at once. The numbers get their values from rounds on a real wall.
+- **Which pass matters** is said in the scene's description, so that Stage can lower the others when it opens, and keep doing so when the music pushes them up.
+
 ## 4. What the panel says
 
 One line at the top of the film's card, never hidden:
@@ -125,7 +141,7 @@ the first two, compare on a real wall with the owner of the wall as the judge, b
 |---|---|---|
 | 6a | **Measure:** a bare player with made-up layers | the frame time above is known, for 1 to 6 streams |
 | 6b | **Film clip and mixer:** base and light passes, stills or videos, strengths as controls | the sum of all passes at full strength matches a normal render of the whole scene within what the eye can tell; BLACKOUT, Master, FREEZE and undo work as for any clip |
-| 6c | **Checks:** seam, black and frozen frames, brightness jumps, flashes, the share each pass lights | each finds a fault put in on purpose |
+| 6c | **Checks:** seam, black and frozen frames, brightness jumps, flashes, the share each pass lights; contrast of the middle, thin lines; the wall preview | each finds a fault put in on purpose |
 | 6d | **Export script for Blender:** the described scene to layers, test frames first | a simulated room, from description to playing, without a hand in between |
 | 6e | **Live models in front of and behind the film** | a model is hidden by the film's stone where it should be, to a pixel |
 | 6f | **Phases,** pads, Tension, DROP NOW, the line in the panel | any allowed change joins without a visible step, at 90 and at 175 beats a minute |
