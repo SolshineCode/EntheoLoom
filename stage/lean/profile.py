@@ -51,7 +51,7 @@ class LeanProfile:
     extra_outputs_enabled: bool
     background_corridor_enabled: bool           # background corridor search for 3D fly-through
     camera_allowed: bool                        # NEVER True in Lean Mode
-    microphone_allowed: bool                    # NEVER True in Lean Mode
+    microphone_allowed: bool                    # False by default in Lean Mode; opt-in via --allow-audio-input
     degrade_transitions: bool                   # morph/soup/dive -> fade crossfade
     relief_skins_enabled: bool                  # bump/relief shading on skins/torus
     smoke_particles_enabled: bool               # particle/smoke effects
@@ -354,6 +354,7 @@ def select_profile(
     probe: Optional[HardwareProbe] = None,
     saved: Optional[Dict[str, Any]] = None,
     fps_cap: Optional[int] = None,
+    allow_audio_input: bool = False,
 ) -> Selection:
     """Resolve the active LeanProfile from CLI flags, saved setting, and startup hardware probe."""
     saved_clean = None
@@ -394,6 +395,8 @@ def select_profile(
         else:
             chosen = eff_preset
         prof = _apply_fps_cap(get_preset(chosen), eff_fps)
+        if allow_audio_input and prof.active:
+            prof = replace(prof, microphone_allowed=True)
         return Selection(
             mode="on",
             profile=prof,
@@ -408,6 +411,8 @@ def select_profile(
     if triggered:
         chosen = eff_preset if (eff_preset and eff_preset != "off") else auto_preset
         prof = _apply_fps_cap(get_preset(chosen), eff_fps)
+        if allow_audio_input and prof.active:
+            prof = replace(prof, microphone_allowed=True)
         return Selection(
             mode="auto",
             profile=prof,
