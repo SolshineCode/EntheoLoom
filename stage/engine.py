@@ -1551,7 +1551,6 @@ class Engine(TimelineMixin, LooksMixin):
         limiter's calm reach it here and not through the picture."""
         safe = self.safety_state()
         self.mapping.limited = self.flash_limit_in_force()
-<<<<<<< HEAD
         room, wall = self.mapping.room, self._plan.get("wall")
         if wall is not None:
             wall["room"] = self._wall_in_room(wall)
@@ -1565,11 +1564,8 @@ class Engine(TimelineMixin, LooksMixin):
         if self.transport.wall_done:                       # the wall that was there broke away: the look that drew it goes off with it
             self.transport.wall_done, room.gone = False, True
             self.comp.apply(dict(cmd="set", path="comp/room_on", value=0.0))
+        room.bar = (self._plan.get("beat") or 0.0) / 4.0
         room.frame(self._plan.get("room") or {}, dt, wall=wall, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
-=======
-        self.mapping.room.bar = (self._plan.get("beat") or 0.0) / 4.0
-        self.mapping.room.frame(self._plan.get("room") or {}, dt, level=self._plan.get("master", 0.0), dark=safe["blackout"], frozen=safe["frozen"],
->>>>>>> origin/neon-contours
                                 limiter=self.flash_limit_in_force(), loud=sig.get("level") or 0.0, sig=sig)
         if room.due is not None:
             self._put_on_look(room)
@@ -3291,11 +3287,8 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
-<<<<<<< HEAD
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, through a transition (stage.transport.launch_look)
-=======
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["mudra"])         # what the hands on the wall hold (stage.mapping.mudras)
->>>>>>> origin/neon-contours
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
