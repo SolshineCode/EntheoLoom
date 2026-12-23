@@ -407,12 +407,13 @@ def main(argv=None):
     if o.log and not log.is_file():
         print(f"No such pick log: {log.name}", file=sys.stderr)
         return 2
+    from entheoloom import paths as _paths
     from . import recorder
     ffmpeg = recorder.find_ffmpeg()
     if not ffmpeg:
         print("ffmpeg was not found on the PATH: it is needed to read the recording", file=sys.stderr)
         return 2
-    library = Path(o.library) if o.library else Path(__file__).resolve().parents[1] / "library"
+    library = Path(o.library) if o.library else _paths.library()
     try:
         card = report_card(path, ffmpeg, picks=log if log.is_file() else None, library=library, lead_in_s=o.lead_in)
     except (OSError, ValueError, subprocess.SubprocessError) as ex:

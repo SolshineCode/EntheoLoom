@@ -105,7 +105,7 @@ def contract_commands():
     # `surf` is the engine's mapping command (DESIGN.md: Projection mapping) and `slot_from_source` its live-source command (Live sources)
     # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
-    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
+    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings",
              "spout_out",                         # "Spout output"
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"

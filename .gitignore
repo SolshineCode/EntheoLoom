@@ -15,3 +15,4 @@ library/clips/*/
 !library/README.md
 .locks/
 *.partial
+dist/
