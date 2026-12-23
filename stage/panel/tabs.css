@@ -256,3 +256,6 @@ input[type=checkbox] { color-scheme: dark; }                  /* an empty box is
 /* the monitors' column is narrow on Mapping at any window size: GO, CANCEL and NOW all stay inside it */
 body[data-tab="mapping"] #monitors .gorow .cancel { flex-basis: 68px; padding: 0 4px; font-size: 12px; }
 body[data-tab="mapping"] #monitors .gorow .gonow { flex-basis: 48px; min-width: 48px; }
+/* NO SOUND lies over the meters, which say nothing then: beside them it would push the bar into a second row */
+#midbar .meters { position: relative; }
+#midbar .nosound:not([hidden]) { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
