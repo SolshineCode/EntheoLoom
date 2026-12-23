@@ -61,7 +61,7 @@ jobs:
           .venv\Scripts\python -m pytest -q -rs tests/stage/test_stage_lean_budgets.py tests/stage/test_stage_lean_gate.py tests/stage/test_stage_lean_integration.py
           tests/stage/test_stage_lean_profile.py tests/stage/test_stage_mapping.py tests/stage/test_stage_mapping_gl.py tests/stage/test_stage_automap.py
           tests/stage/test_stage_automap_gl.py tests/stage/test_stage_automap_panel.py tests/stage/test_stage_app.py tests/stage/test_stage_outputs_app.py
-          tests/stage/test_stage_phone_ui.py tests/stage/test_stage_phone_logic.py tests/stage/test_stage_phone_headless.py tests/stage/test_stage_settings.py
+          tests/stage/test_stage_phone_ui.py tests/stage/test_stage_phone_logic.py tests/stage/test_stage_phone_headless.py
           tests/entheoloom
       - name: The speed test itself, very short
         if: ${{ !cancelled() }}

@@ -220,6 +220,8 @@ class Director:
         d, note = self.host.drawn(), ""
         if (d["mode"] == "mapped") != (s["mapping"] != "none"):
             note = "the mapping was not drawn as planned: this row does not count"
+        elif d.get("size") and tuple(d["size"]) != tuple(s["size"]):
+            note = f"the picture was {d['size'][0]} x {d['size'][1]} instead"
         elif d["loops"] != s["loops"]:
             note = f"{d['loops']} loops were playing: this row does not count"
 
@@ -233,7 +235,7 @@ class Director:
                            work_mean=round(mean(self.work), 2) if self.work else None, work_p95=round(p95(self.work), 2) if self.work else None,
                            gpu_mean=round(mean(self.gpu), 2) if self.gpu else None, gpu_p95=round(p95(self.gpu), 2) if self.gpu else None,
                            rss_mb=of("rss_mb", max), clips_mb=of("clips_mb", max), cpu=of("cpu", mean), cpu_all=of("cpu_all", mean), clock_mean=of("clock", mean), clock_min=of("clock", min),
-                           cut=cut, note=note, held=bool(not cut and not note and fps >= HELD_FPS and late <= HELD_LATE)))
+                           cut=cut, note=note, surfaces_at=d.get("surfaces_at"), held=bool(not cut and not note and fps >= HELD_FPS and late <= HELD_LATE)))
         self.stage = None
 
 
@@ -299,7 +301,8 @@ class Host:
 
     def drawn(self):
         m = getattr(self.pipe, "mapping", None)
-        return dict(mode=(m.last.get("mode") if m is not None else None) or "direct", loops=self._playing())
+        done = m.mapped[0] if m is not None and m.mapped is not None and m.limit else None
+        return dict(mode=(m.last.get("mode") if m is not None else None) or "direct", loops=self._playing(), size=list(self.window.framebuffer_size()), surfaces_at=list(done) if done else None)
 
     def machine(self):
         from . import machine

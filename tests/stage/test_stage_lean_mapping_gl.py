@@ -66,11 +66,12 @@ def test_changing_the_size_while_it_runs_is_no_trouble(ctx, cache):  # noqa: F81
     comp = Compositor(ctx, cache, size=(G.PW, G.PH), flash_limit=False, **R.EXACT)
     mo = MappingOutput(ctx, st, program_size=(G.PW, G.PH))
     f = G.window(ctx, FULL)
+    assert ctx.error is not None                       # reading it clears what an earlier test left
     try:
         for limit in (None, (960, 540), (640, 360), None, (854, 480)):
             mo.limit = limit
             assert mo.render(comp, G.plan_pat(), f, *FULL, 1 / 30) == "mapped" and f.read(components=3) != bytes(FULL[0] * FULL[1] * 3)
-        assert ctx.error == "GL_NO_ERROR"
+            assert ctx.error == "GL_NO_ERROR", limit
     finally:
         for o in (comp, mo, f):
             o.release()
