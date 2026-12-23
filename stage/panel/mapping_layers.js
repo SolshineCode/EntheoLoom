@@ -5,6 +5,7 @@ import { h, btn, clamp } from './ui.js';
 import { cmd, sender, newGesture } from './api.js';
 import { M, out, selected, selId, surf, gestureFor, limits, round } from './mapping_state.js';
 import { curved, chosenPoint } from './mapping_warp.js';
+import { darkNote } from './dark_note.js';
 
 const TOOLS = { points: 'Grid points', handles: 'Handles', fine: 'Fine points', pins: 'Pins', cut: 'Outline', input: 'Picture part' };
 const HINTS = {
@@ -245,7 +246,7 @@ export function layersCard() {
   el.parts = { points: el.lines, handles: el.handles, fine: el.fine, pins: el.pins, cut: el.cut, input: el.input };
   el.curvedOnly = h('div', { class: 'mbody' }, field('Drag', el.tool), el.hint, el.softRow, ...Object.values(el.parts), h('div', { class: 'clabel', text: 'Compare' }), row(el.keepB, el.swap, el.dropB),
     field('Name', el.name), row(el.save, el.copy));
-  el.card = h('section', { class: 'mcard mtools-card', 'aria-label': 'Curve tools', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve tools' }), el.curvedOnly, field('Kept', el.kept), row(el.load, el.forget, el.paste), row(el.heat));
+  el.card = h('section', { class: 'mcard mtools-card', 'aria-label': 'Curve tools', hidden: true }, h('h3', { class: 'mcard-h', text: 'Curve tools' }), el.curvedOnly, field('Kept', el.kept), row(el.load, el.forget, el.paste), row(el.heat), darkNote());
   return el.card;
 }
 

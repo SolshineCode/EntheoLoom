@@ -3,6 +3,7 @@ import { h, btn, makeSelect, livePanel, clamp, popover, closePopover } from './u
 import { cmd, sender } from './api.js';
 import { S, LISTS, TRANSITION_LABEL, paramInfo, on, emit, pushNotice } from './state.js';
 import { masterDark } from './darkness.js';
+import { paintDark } from './dark_note.js';
 import { makeControl } from './control.js';
 import { editInput, editKey, beginEdit, wireEdit } from './rename.js';
 import { askSaveShow, askLoadShow, askNewShow } from './actions.js';
@@ -161,15 +162,13 @@ function loadShow(anchor) {
 // sends the command and shows `live.safety`. The button reads RESTORE only while safety.blackout is true.
 function blackout() {
   const dark = !!(S.live && S.live.safety && S.live.safety.blackout);
-  const m = S.comp && S.comp.params && S.comp.params.master;
-  // the engine sets the master's own level to 0, and a Sound source on the master adds to it: say so instead of failing quietly
-  if (!dark && m && m.drivers && m.drivers.some((d) => d.enabled !== false)) pushNotice('The master follows sound, so BLACKOUT may not go fully dark. Switch off or remove the Sound on Master.');
   cmd({ cmd: 'blackout', op: dark ? 'off' : 'on' });       // what the button shows, never a toggle: a second quick tap or a re-sent command cannot undo it
 }
 const freeze = () => cmd({ cmd: 'freeze', op: 'toggle' });
 export const toggleBlackout = blackout;
 function paintSafety(live) {
   const sf = live.safety && typeof live.safety === 'object' ? live.safety : {};
+  paintDark(live);
   const dark = sf.blackout === true, frozen = sf.frozen === true;
   blackBtn.classList.toggle('on', dark);
   const t = dark ? 'RESTORE' : 'BLACKOUT';
