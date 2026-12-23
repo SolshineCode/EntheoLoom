@@ -194,35 +194,38 @@ def dhyana(seed=3):
     rng = np.random.default_rng(seed)
     rest = np.tile((0.10, 0.12, 0.10), 5)
     best = (np.inf, None)
-    mean = np.array([0.1, 0.2, 0.1, 0.4, 0.1, 0.2, 0.1, 0.4, 11.0, 3.0])   # each thumb's three joints and opposition; the wrists' distance from the middle; how high the upper hand lies
+    mean = np.array([0.1, 0.2, 0.1, 0.4, 0.1, 0.2, 0.1, 0.4, 11.0, 3.3])   # each thumb's three joints and opposition; the wrists' distance from the middle; how high the upper hand lies
     width = np.array([0.4] * 8 + [1.5, 0.7])
     top = np.array([1.0] * 8 + [14.0, 4.5])
-    for turn in range(110):
-        x = np.clip(mean + rng.normal(size=(120, 10)) * width, [0] * 8 + [8.0, 1.8], top)
-        n = len(x)
-        q = np.zeros((2, n, 19))
-        q[:, :, :15], q[:, :, 15] = rest, 0.05
-        for h in (0, 1):
-            q[h, :, :3], q[h, :, 18] = x[:, 4 * h:4 * h + 3], x[:, 4 * h + 3]
-        m = np.zeros((2, n, 4, 4))
-        for i in range(n):
-            m[0, i] = MU._frame((1.0, 0.0, 0.10), (0.0, -1.0, 0.0), False, (-x[i, 8], x[i, 9], 0.0))
-            m[1, i] = MU._frame((-1.0, 0.0, 0.10), (0.0, -1.0, 0.0), True, (x[i, 8], 0.0, 0.0))
-        one, two = both(q[0], m[0]), both(q[1], m[1])
-        t0, t1 = one[1][:, T, 2], two[1][:, T, 2]
-        d = np.linalg.norm(t0 - t1, axis=1)
-        v = (t1 - t0) / d[:, None]
-        c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 3 * np.maximum(3.2 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
-        c += 0.15 * (x[:, 9] - 2.4) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0]) + 0.0 * v[:, 0]
-        for h, s in ((q[0], one), (q[1], two)):                          # nor do the thumbs sink into their own hands
-            for u in (1, 2):
-                for k in range(1, 5):
-                    for w in range(3):
-                        c += 40 * (np.maximum(0.93 * (s[2][T][u] + s[2][k][w]) - between(s[0][:, T, u], s[1][:, T, u], s[0][:, k, w], s[1][:, k, w], 5), 0) / 0.3) ** 2
-        o = np.argsort(c)[:14]
-        mean, width = x[o].mean(0), np.maximum(x[o].std(0) * 1.08, 1e-4)
-        if c[o[0]] < best[0]:
-            best = (float(c[o[0]]), q[:, o[0]].copy(), m[:, o[0]].copy(), float(d[o[0]]), x[o[0]].copy())
+    for start in range(5):
+        mean = np.concatenate([rng.uniform(0.0, 0.7, 8), [rng.uniform(9.0, 13.0), 3.2]])
+        width = np.array([0.35] * 8 + [1.5, 0.3])
+        for turn in range(70):
+            x = np.clip(mean + rng.normal(size=(110, 10)) * width, [0] * 8 + [8.0, 2.9], top)
+            n = len(x)
+            q = np.zeros((2, n, 19))
+            q[:, :, :15], q[:, :, 15] = rest, 0.05
+            for h in (0, 1):
+                q[h, :, :3], q[h, :, 18] = x[:, 4 * h:4 * h + 3], x[:, 4 * h + 3]
+            m = np.zeros((2, n, 4, 4))
+            for i in range(n):
+                m[0, i] = MU._frame((1.0, 0.0, 0.10), (0.0, -1.0, 0.0), False, (-x[i, 8], x[i, 9], 0.0))
+                m[1, i] = MU._frame((-1.0, 0.0, 0.10), (0.0, -1.0, 0.0), True, (x[i, 8], 0.0, 0.0))
+            one, two = both(q[0], m[0]), both(q[1], m[1])
+            t0, t1 = one[1][:, T, 2], two[1][:, T, 2]
+            d = np.linalg.norm(t0 - t1, axis=1)
+            v = (t1 - t0) / d[:, None]
+            c = 60 * ((d - 2 * 0.95 * TIP[T]) / 0.5) ** 2 + 40 * overlap(one, two) + 3 * np.maximum(2.0 - (0.5 * (t0 + t1)[:, 1] - x[:, 9]), 0) ** 2
+            c += 0.15 * (x[:, 9] - 3.1) ** 2 + 0.3 * (np.abs(x[:, :3] - x[:, 4:7]).sum(1)) + 4 * np.maximum(x[:, [2, 6]] - 0.45, 0).sum(1) + 0.02 * np.abs(t0[:, 0] + t1[:, 0]) + 0.0 * v[:, 0]
+            for h, s in ((q[0], one), (q[1], two)):                          # nor do the thumbs sink into their own hands
+                for u in (1, 2):
+                    for k in range(1, 5):
+                        for w in range(3):
+                            c += 40 * (np.maximum(0.93 * (s[2][T][u] + s[2][k][w]) - between(s[0][:, T, u], s[1][:, T, u], s[0][:, k, w], s[1][:, k, w], 5), 0) / 0.3) ** 2
+            o = np.argsort(c)[:14]
+            mean, width = x[o].mean(0), np.maximum(x[o].std(0) * 1.08, 1e-4)
+            if c[o[0]] < best[0]:
+                best = (float(c[o[0]]), q[:, o[0]].copy(), m[:, o[0]].copy(), float(d[o[0]]), x[o[0]].copy())
     c, q, m, d, x = best
     print(f"dhyana   cost {c:.3f}, thumbs {d - 2 * TIP[T]:+.2f} cm", np.round(x, 2).tolist())
     middle = np.array([0.0, 1.5, 0.0])

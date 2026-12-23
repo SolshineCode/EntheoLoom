@@ -133,7 +133,7 @@ for _k, _d in enumerate(DIGITS):
     _l = np.cumsum(_d["bones"])
     _KEYS += [(7 + 3 * _k, _d["root"] + _d["ahead"] * _l[2], 0.5), (6 + 3 * _k, _d["root"] + _d["ahead"] * _l[1], 0.7), (5 + 3 * _k, _d["root"] + _d["ahead"] * _l[0], 0.8), (0, _d["root"], 1.0)]
 _KB, _KP, _KR = np.array([k[0] for k in _KEYS]), np.array([[*k[1], 1.0] for k in _KEYS], float), np.array([k[2] for k in _KEYS])
-CALM = 0.16                                          # half widths of the picture: how far a hand may have to give way between its rest and a cast
+CALM = 0.14                                          # half widths of the picture: how far a hand may have to give way between its rest and a cast
 EDGE = 0.012                                         # share of the picture that stays free at its rim
 
 
@@ -246,6 +246,7 @@ class Hands:
         self.live = None                                                  # see the top of this file
         self.show = None                                                  # a mudra: what stage.mapping.mudras.Player.tell gives; `live` wins
         self._wall, self._helper, self._job, self._next = {}, None, None, None
+        self._near = None                                                 # how far each hand had to be moved in the last frame, to stay in the picture
         self._fit, self._asked, self._to, self._search = None, None, None, None               # how the pair is moved and shrunk to stay in the picture: now, what for, where that goes
 
     def cast(self):
@@ -396,27 +397,49 @@ class Hands:
             if big < 1.005:
                 break
             scale /= big * 1.01                                          # (only a gesture that is larger than the picture)
-        for _ in range(8):                                                # whatever they do just now: no finger leaves the picture
-            gone = [self._outside(space, b, m)[0] if o.x[18] > 0.9 else np.zeros(2) for o, (b, m, _) in zip(drawn, out)]
-            if max(abs(g[0]) + abs(g[1]) for g in gone) < 0.005:           # (well inside the free rim)
-                break
-            if firm > 0.0 and len(gone) == 2:                             # hands that belong together move together
-                both = np.array([max((g[i] for g in gone), key=abs) for i in (0, 1)])
-                gone = [g + (both - g) * firm for g in gone]
-            for g, (_, m, half) in zip(gone, out):
-                m[:3, 3] += (0.7 * half) * (g[0] * space.right + g[1] * space.over)      # what is near moves further in the picture than the hand does
+        # whatever they do just now: no finger leaves the picture. From where the last frame had to put them, one look is enough to say where they have to be now
+        for again in range(1 if self._near is not None and len(self._near) == len(out) else 6):
+            had = self._near if self._near is not None and len(self._near) == len(out) else [np.zeros(2)] * len(out)
+            now = []
+            for o, (b, m, half), was in zip(drawn, out, had):
+                if o.x[18] <= 0.9:
+                    now.append(np.zeros(2))
+                    continue
+                m[:3, 3] += half * (was[0] * space.right + was[1] * space.over)
+                lo, hi, z = self._extent(space, b, m)
+                m[:3, 3] -= half * (was[0] * space.right + was[1] * space.over)
+                gain = 0.5 * float(m[2, 3]) / z                           # what a step of the hand is in the picture
+                tall = space.g.size[0] / space.g.size[1]
+                lo, hi = lo - (gain * was[0], -gain * tall * was[1]), hi - (gain * was[0], -gain * tall * was[1])
+                go = self._go(lo, hi)
+                now.append(np.array([go[0] / gain, -go[1] / (gain * tall)]))
+            if firm > 0.0 and len(now) == 2:                              # hands that belong together move together
+                both = np.array([max((g[i] for g in now), key=abs) for i in (0, 1)])
+                now = [g + (both - g) * firm for g in now]
+            self._near = now
+        for g, (_, m, half) in zip(self._near, out):
+            m[:3, 3] += half * (g[0] * space.right + g[1] * space.over)
         return [(b, m) for b, m, _ in out]
 
     @staticmethod
-    def _outside(space, b, m):
-        """(how far a hand has to go to be in the picture again, in half widths, x to the right and y up; by how much it is too large)."""
+    def _extent(space, b, m):
+        """(least, most) x and y in the picture, 0..1, y down, of all that must stay in it, and how far from the projector that is."""
         at = ((b[_KB] @ _KP[:, :, None])[:, :, 0] @ m.T)[:, :3]
+        z = np.maximum(at[:, 2], 0.05)
+        r = (_KR * (_long(m[:3, 1]) * space.g.focal * 1.1) / z)[:, None] / space.g.size      # how thick it is there, seen from the projector, nearly
         p = pixels(space, at)
-        thick = _KR * (_long(m[:3, 1]) * space.g.focal * 1.1) / np.maximum(at[:, 2], 0.05)      # seen from the projector, nearly
-        r = thick[:, None] / space.g.size
-        lo, hi, room = (p - r).min(0), (p + r).max(0), 1.0 - 2 * EDGE
-        go = np.where(hi - lo > room, 0.5 - 0.5 * (lo + hi), np.maximum(EDGE - lo, 0) - np.maximum(hi - (1 - EDGE), 0))
-        return np.array([2 * go[0], -2 * go[1] * space.g.size[1] / space.g.size[0]]), float(max((hi - lo).max() / room, 1.0))
+        return (p - r).min(0), (p + r).max(0), float(z.min() + z.max()) * 0.5
+
+    @staticmethod
+    def _go(lo, hi):
+        """What has to be added to be in the picture."""
+        return np.where(hi - lo > 1.0 - 2 * EDGE, 0.5 - 0.5 * (lo + hi), np.maximum(EDGE - lo, 0) - np.maximum(hi - (1 - EDGE), 0))
+
+    def _outside(self, space, b, m):
+        """(how far a hand has to go to be in the picture again, in half widths, x to the right and y up; by how much it is too large)."""
+        lo, hi, _ = self._extent(space, b, m)
+        go = self._go(lo, hi)
+        return np.array([2 * go[0], -2 * go[1] * space.g.size[1] / space.g.size[0]]), float(max((hi - lo).max() / (1.0 - 2 * EDGE), 1.0))
 
     def _fitted(self, space, middle):
         """(x, y of the left one, of the right one, size): where the hands stand and how much they are shrunk so that whole ones find room in the projected picture in all they do. It is worked out when a wish or the room changes,
