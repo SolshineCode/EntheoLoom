@@ -4341,7 +4341,7 @@ def test_browser_mapping_is_the_third_view_of_the_switch_and_fits_one_screen(bro
         assert b[0] >= g[0] - 1 and b[1] >= g[1] - 1 and b[2] <= g[2] + 1 and b[3] <= g[3] + 1, (k, b, g)
     assert r["wrap"][4] >= 400 and r["wrap"][5] >= 250, ("the picture is large", r["wrap"])
     assert r["sw"][3] <= r["top"][1] + 2, ("the banner does not sit under the switch", r["sw"], r["top"])
-    assert page.locator("#midbar").is_visible() and page.locator("#hint").is_visible() and page.locator("#monitors").is_visible()
+    assert page.locator(".vital").is_visible() and page.locator("#hint").is_visible() and page.locator("#monitors").is_visible() and page.locator("#midbar").is_hidden()
     page.keyboard.press("m")                                           # and back
     page.wait_for_selector("#mappane", state="hidden")
     assert page.locator("#gridpane").is_visible() and page.locator("#clippanel").is_visible()

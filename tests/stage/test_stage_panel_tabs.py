@@ -91,6 +91,9 @@ def test_what_an_emergency_needs_is_in_the_same_place_on_every_tab(browser, fres
     d = fresh()
     page, bad = open_panel(browser, d["url"], size=size)
     where = {}
+    d["mock"].submit(dict(cmd="cue_column", deck=0, column=2))                       # so that CANCEL is there too
+    page.wait_for_selector(".gorow .cancel", state="attached")
+    page.wait_for_function("!document.querySelector('.gorow .cancel').hidden")
     for name in TABS:
         go(page, name)
         page.wait_for_timeout(120)
@@ -107,8 +110,10 @@ def test_what_an_emergency_needs_is_in_the_same_place_on_every_tab(browser, fres
               const [a, ra] = all[i], [b, rb] = all[j];
               if (a.closest('#topbar, #footbar') !== b.closest('#topbar, #footbar') && innerWidth <= 1100) continue;      // those two stay in sight while the page scrolls under them
               if (ra.left < rb.right - 1 && rb.left < ra.right - 1 && ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1) over.push((a.ariaLabel || a.textContent) + ' / ' + (b.ariaLabel || b.textContent)); }
-            return { over, wide: document.documentElement.scrollWidth - innerWidth, cut: all.filter(([e]) => e.tagName === 'BUTTON' && !e.matches('.go, .lane-last, .whochip, .decks .tab') && e.scrollWidth > e.clientWidth + 2).map(([e]) => e.textContent) }; }""")
-        assert not r["over"] and r["wide"] <= 1 and not r["cut"], (name, size, r)
+            const m = document.querySelector('#monitors').getBoundingClientRect();
+            const out = all.filter(([e, r]) => e.closest('#monitors') && (r.right > m.right + 1 || r.bottom > m.bottom + 1)).map(([e]) => e.textContent);
+            return { over, out, wide: document.documentElement.scrollWidth - innerWidth, cut: all.filter(([e]) => e.tagName === 'BUTTON' && !e.matches('.go, .lane-last, .whochip, .decks .tab') && e.scrollWidth > e.clientWidth + 2).map(([e]) => e.textContent) }; }""")
+        assert not r["over"] and not r["out"] and r["wide"] <= 1 and not r["cut"], (name, size, r)
     page.locator('[data-ui="midbar.blackout"]').click()                              # and it works from the last one
     assert wait_for(lambda: sent(d["mock"], "blackout"))
     assert not bad, bad
