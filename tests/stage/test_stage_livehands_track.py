@@ -16,7 +16,9 @@ needs_model = pytest.mark.skipif(not FILE, reason="the hand model file is not he
 
 @pytest.fixture(scope="module")
 def tracker():
-    return T.Tracker(M.read(FILE))
+    t = T.Tracker(M.read(FILE))
+    t._clock = lambda: 0.0                                             # a quick computer, however busy this one is: the hands are not taken in turns
+    return t
 
 
 def test_the_first_network_looks_at_2016_places():
@@ -87,22 +89,46 @@ def test_a_picture_without_hands_and_a_dark_one(tracker):
     assert tracker.see(np.zeros((360, 640, 3), np.uint8), 0.1) == [] and tracker.bright < T.DARK
 
 
+THEIRS = """
+import json, sys
+import numpy as np, mediapipe as mp
+sys.path.insert(0, sys.argv[2])
+from test_stage_livehands_track import both
+v, base = mp.tasks.vision, mp.tasks.BaseOptions
+out = []
+with v.HandLandmarker.create_from_options(v.HandLandmarkerOptions(base_options=base(model_asset_path=sys.argv[1]), num_hands=2)) as lm:
+    for img in both():
+        r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img[:, :, ::-1])))
+        out.append({h[0].category_name.lower(): [[[p.x, p.y] for p in a], [[100 * p.x, -100 * p.y, -100 * p.z] for p in b]] for h, a, b in zip(r.handedness, r.hand_landmarks, r.hand_world_landmarks)})
+print("ANSWER" + json.dumps(out))
+"""
+
+
+def both():
+    import hand_pictures as P
+    return [P.picture([(pose, "right", P.PALM, (0.3, 0.85), 0.6), (pose, "left", P.turn(10, 25, 8) @ P.PALM, (0.7, 0.85), 0.55)]) for pose in P.POSES.values()]
+
+
 @needs_model
 def test_it_sees_what_mediapipe_sees(tracker):
-    mp = pytest.importorskip("mediapipe")
-    import hand_pictures as P
-    v, base = mp.tasks.vision, mp.tasks.BaseOptions
-    lm = v.HandLandmarker.create_from_options(v.HandLandmarkerOptions(base_options=base(model_asset_path=str(FILE)), num_hands=2))
-    for pose in P.POSES.values():
-        img = P.picture([(pose, "right", P.PALM, (0.3, 0.85), 0.6), (pose, "left", P.turn(10, 25, 8) @ P.PALM, (0.7, 0.85), 0.55)])
-        r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img[:, :, ::-1])))
-        theirs = {h[0].category_name.lower(): (np.array([[p.x, p.y] for p in a]), np.array([[p.x, -p.y, -p.z] for p in b]) * 100)
-                  for h, a, b in zip(r.handedness, r.hand_landmarks, r.hand_world_landmarks)}
+    """mediapipe runs in a process of its own, with a time limit: left to Python's garbage collection its landmarker waits for itself for ever and takes the whole test run with it."""
+    import importlib.util
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    if importlib.util.find_spec("mediapipe") is None:
+        pytest.skip("mediapipe is not installed: it is only needed for this comparison")
+    r = subprocess.run([sys.executable, "-c", THEIRS, str(FILE), str(Path(__file__).parent)], cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, text=True, timeout=180)
+    answer = [x for x in r.stdout.splitlines() if x.startswith("ANSWER")]
+    assert answer, r.stderr[-600:]
+    for img, theirs in zip(both(), json.loads(answer[0][6:]), strict=True):
         tracker.forget()
         ours = {h.side: h for h in tracker.see(img, 0.0)}
         assert set(ours) == set(theirs)
         for side, h in ours.items():
-            assert np.abs(h.picture - theirs[side][0]).max() < 0.03 and np.linalg.norm(h.points - theirs[side][1], axis=1).mean() < 1.6
+            flat, space = (np.array(x) for x in theirs[side])
+            assert np.abs(h.picture - flat).max() < 0.03 and np.linalg.norm(h.points - space, axis=1).mean() < 1.6
 
 
 @needs_model

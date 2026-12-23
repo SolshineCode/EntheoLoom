@@ -112,5 +112,8 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
 - Both misread this sculpted hand often where fingers hide each other: a loose fist, a touch seen from the side. A tight fist seen from the front is read well.
   How that is with real hands is what *Check my hands* measures.
 
-The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`. On a computer that is busy with other work both hands cost too much time together:
-then they are looked at in turns, and the view says how many readings a second there are and how old a reading is when it is drawn.
+The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's arrival until the drawn fingers are half way. The aim is under 100 ms. **It has
+only been measured on a badly overloaded computer so far** (processor 85 % busy and slowed to a third of its clock, Stage at 18 pictures a second): 461 ms in the middle, 709 ms for the slowest
+twentieth, 6 readings a second. What two hands cost there swung between 50 and 230 ms a picture within two hours, and Google's own program was just as slow. On a slow computer the
+hands are looked at in turns. The view always says how many readings a second there are and how old a reading is when it is drawn; if the hands trail behind, close other programs first.
+A webcam's own delay comes on top.

@@ -247,6 +247,36 @@ def test_a_camera_clip_that_goes_by_the_cameras_name_shares_it_too():
         cam.close()
 
 
+def test_looking_up_a_name_never_holds_the_render_thread():
+    go_on, asked, log = threading.Event(), threading.Event(), []
+
+    def names():
+        asked.set()
+        go_on.wait(10)
+        return [(0, "Integrated Camera")]
+    cam = C.Camera(lambda b, t: None, opener=lambda *a: Slow(log), names=names)
+    cam.claim("clip", "Integrated Camera")                            # nothing is wanted yet: nothing is looked up
+    assert not asked.is_set()
+    try:
+        cam.start(0)
+        assert asked.wait(5)
+        t = time.perf_counter()
+        _ = cam.silent, cam.on, cam.held                              # what a frame asks
+        cam.stop()
+        cam.start(0)
+        assert time.perf_counter() - t < 0.2 and cam.held is None
+        go_on.set()
+        for _ in range(5):                                            # also when its thread is already waiting
+            cam.stop()
+            time.sleep(0.05)
+            cam.start(0)
+            time.sleep(0.1)
+            assert log == [] and cam.held is None                     # the clip has it
+    finally:
+        go_on.set()
+        cam.close()
+
+
 def test_a_shared_camera_that_goes_silent_is_said(tmp_path):
     now = [10.0]
     cam = C.Camera(lambda b, t: None, now=lambda: now[0], names=lambda: [])
