@@ -8,9 +8,9 @@ import hand_pictures as P
 from stage.livehands import retarget as R
 
 
-def person(pose16, side="right", turn=np.eye(3), grow=None, size=0.9, at=(3, 2, 1), noise=0.0, seed=0):
+def person(pose17, side="right", turn=np.eye(3), grow=None, size=0.9, at=(3, 2, 1), noise=0.0, seed=0):
     """21 points of a hand in a pose. grow: how much longer each digit's bones are than the drawn hand's (another person)."""
-    j = R.joints(pose16)[0].copy()
+    j = R.joints(pose17)[0].copy()
     if grow is not None:
         for f in range(5):
             d = np.diff(j[f], axis=0) * grow[f]
@@ -21,7 +21,7 @@ def person(pose16, side="right", turn=np.eye(3), grow=None, size=0.9, at=(3, 2, 
 
 
 ANY = np.random.default_rng(5)
-RANDOM = [np.r_[np.clip(np.repeat(ANY.uniform(0, 1, 5), 3) + ANY.uniform(-.15, .15, 15), 0, 1) * np.r_[np.full(3, .8), np.ones(12)], ANY.uniform(.1, 1)] for _ in range(12)]
+RANDOM = [np.r_[np.clip(np.repeat(ANY.uniform(0, 1, 5), 3) + ANY.uniform(-.15, .15, 15), 0, 1) * np.r_[np.full(3, .8), np.ones(12)], ANY.uniform(.1, 1), ANY.uniform(0, 1)] for _ in range(12)]
 
 
 @pytest.mark.parametrize("side", ["left", "right"])
@@ -35,7 +35,7 @@ def test_every_bone_points_where_the_persons_does(n, side):
 
 @pytest.mark.parametrize("name", list(P.POSES))
 def test_open_fist_and_single_fingers_stay_what_they_are(name):
-    f = R.fit(person(P.POSES[name][:16], grow=(1, 1.08, 1.0, .95, .9)))
+    f = R.fit(person(P.POSES[name], grow=(1, 1.08, 1.0, .95, .9)))
     want = P.POSES[name][:15].reshape(5, 3).mean(1)
     assert np.abs(f.curl[1:] - want[1:]).max() < 0.15
 
@@ -54,7 +54,7 @@ def test_where_a_tip_meets_the_thumb_in_life_it_meets_it_on_the_wall(finger, gro
 
 
 def test_an_open_hand_is_not_pulled_together():
-    f = R.fit(person(P.POSES["open"][:16]))
+    f = R.fit(person(P.POSES["open"]))
     assert f.gaps.min() > R.APART and np.abs(f.pose[3:15] - 0.05).max() < 0.08
 
 

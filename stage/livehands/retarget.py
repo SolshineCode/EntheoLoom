@@ -25,14 +25,14 @@ _START = np.array([H.THUMB["root"]] + [d["root"] for d in H.DIGITS])
 THICK = np.array([H.THUMB["thick"][3]] + [d["thick"][3] for d in H.DIGITS])
 TOUCH = 0.85 * (THICK[0] + THICK[1:])                # cm between the middles of two tips that touch, thumb to each finger
 NEAR, APART = 1.9, 3.4         # cm: a gap this small in life is a touch; one this large is none
-LOW, HIGH = np.r_[np.full(15, -0.05), 0.0], np.r_[np.full(15, 1.0), 1.3]
+LOW, HIGH = np.r_[np.full(15, -0.05), 0.0, 0.0], np.r_[np.full(15, 1.0), 1.3, 1.0]      # 15 joints, spread, the thumb's opposition
 WEIGHT = np.array([1.0, 1.0, 0.8])                   # of the three bones of a digit: the last is the least well seen
 STEP = 0.02
 
 
 @dataclass
 class Fit:
-    pose: np.ndarray           # 16 numbers: 15 joints 0..1, how far the fingers are spread
+    pose: np.ndarray           # 17 numbers: 15 joints 0..1, how far the fingers are spread, how far the thumb is set against them
     turn: np.ndarray           # 3 x 3, see above
     gaps: np.ndarray           # cm from the thumb's tip to the four others', in the drawn hand's size
     curl: np.ndarray           # how far each digit is closed, 0..1, thumb first
@@ -48,10 +48,10 @@ class Arm:
     lean: float
 
 
-def joints(pose16):
-    """(n, 5, 4, 3): where each digit begins and its bones end, in cm, for n poses of 16 numbers."""
-    q = np.atleast_2d(pose16)
-    b = H.bones(np.c_[q, np.zeros((len(q), 2))])[:, 2:].reshape(len(q), 5, 3, 4, 4)
+def joints(pose):
+    """(n, 5, 4, 3): where each digit begins and its bones end, in cm, for n poses of 17 numbers."""
+    q = np.atleast_2d(pose)
+    b = H.bones(np.c_[q[:, :16], np.zeros((len(q), 2)), q[:, 16:]])[:, 2:].reshape(len(q), 5, 3, 4, 4)
     e = np.einsum("nfkij,fkj->nfki", b[..., :3, :3], _ENDS) + b[..., :3, 3]
     return np.concatenate([np.broadcast_to(_START[:, None], (len(q), 5, 1, 3)), e], 2)
 
@@ -76,18 +76,18 @@ def palm(points):
 
 def _begin(d):
     """A first guess from the bends alone. d: (5, 3, 3) directions."""
-    out = np.empty(16)
+    out = np.empty(17)
     bend = lambda a, b: math.acos(min(max(float(a @ b), -1.0), 1.0))
     for i in range(1, 5):
         up = math.atan2(-d[i, 0, 2], math.hypot(d[i, 0, 0], d[i, 0, 1])) if d[i, 0, 1] > 0 else math.pi - math.atan2(-d[i, 0, 2], -d[i, 0, 1])
         out[3 * i:3 * i + 3] = (up + 0.22) / 1.45, (bend(d[i, 0], d[i, 1]) - 0.03) / 1.70, (bend(d[i, 1], d[i, 2]) + 0.05) / 1.15
     out[:3] = 0.35, (bend(d[0, 0], d[0, 1]) + 0.10) / 0.85, (bend(d[0, 1], d[0, 2]) + 0.22) / 1.25
-    out[15] = 0.4
+    out[15:] = 0.4, 0.3
     return np.clip(out, LOW, HIGH)
 
 
 def fit(points, side="right", last=None, rounds=5):
-    """points: (21, 3) in cm, x right, y up, z to the camera. last: the pose (16) found in the picture before, a good place to begin."""
+    """points: (21, 3) in cm, x right, y up, z to the camera. last: the pose (17) found in the picture before, a good place to begin."""
     p = np.asarray(points, float) * (-1.0 if side == "left" else 1.0, 1.0, 1.0)
     turn, scale, _ = palm(p)
     scale = max(scale, 1e-6)
@@ -112,10 +112,10 @@ def fit(points, side="right", last=None, rounds=5):
 
     rounds += 4 * bool((hold > 0.02).any())
     for _ in range(rounds):
-        tried = np.r_[x[None], x[None] + STEP * np.eye(16)]
+        tried = np.r_[x[None], x[None] + STEP * np.eye(17)]
         r = miss(joints(tried))
         jac = (r[1:] - r[0]).T / STEP
-        a = jac.T @ jac + 0.012 * np.eye(16)
+        a = jac.T @ jac + 0.012 * np.eye(17)
         x = np.clip(x - np.clip(np.linalg.solve(a, jac.T @ r[0]), -0.35, 0.35), LOW, HIGH)
     got = joints(x)
     cos = np.clip((_unit(np.diff(got, axis=2))[0] * want).sum(-1), -1, 1)

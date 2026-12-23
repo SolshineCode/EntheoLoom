@@ -24,6 +24,12 @@ def _unit(v):
     return v / max(math.sqrt(float(v @ v)), 1e-12)
 
 
+def cross(a, b):
+    """numpy's own takes ten times as long for two short vectors, and this runs many times in a frame."""
+    (x, y, z), (u, v, w) = a.tolist(), b.tolist()
+    return np.array([y * w - z * v, z * u - x * w, x * v - y * u])
+
+
 def clean(raw):
     """A whole record from what a file or a command says. ValueError says what is wrong."""
     if not isinstance(raw, dict):
@@ -49,13 +55,30 @@ def clean(raw):
     return out
 
 
-def record(model_path, positions=None):
-    """What is known of a model file; a guess from its form where nothing is written down."""
+def written(model_path):
+    """The record beside a model file; None when there is none, or it cannot be read."""
     try:
         with open(model_path.with_suffix(".json"), encoding="utf-8") as f:
             return clean(json.load(f)["facing"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
+        return None
+
+
+def upright(model_path, positions, normals):
+    """(positions, normals) as the record says they stand: front +z, up +y. stage.meshes.load_glb asks this for every model, so a record counts wherever a model is drawn: in
+    the room, in the block wall, as a clip. Without a record nothing is touched."""
+    r = written(model_path)
+    if r is None:
+        return positions, normals
+    m = own(r).T.astype(np.float32)
+    return positions @ m, normals @ m
+
+
+def record(model_path, positions=None):
+    """How a model that `load_glb` has read stands and moves: its pose and swing. Without a record: a guess from its form."""
+    r = written(model_path)
+    if r is not None:
+        return dict(r, front=DEFAULT["front"], up=DEFAULT["up"])         # it has been set upright already
     r = dict(DEFAULT)
     if positions is not None and len(positions):
         size = np.ptp(np.asarray(positions, float).reshape(-1, 3), axis=0)
@@ -88,16 +111,17 @@ class Space:
         self.g, self.eye = g, np.asarray(eye, float)
         self.up = np.asarray(g.axes[1], float)
         self.ahead = _unit(g.middle - self.eye)
-        self.right = _unit(np.cross(self.ahead, self.up))
-        self.over = np.cross(self.right, self.ahead)
+        self.far = float(np.linalg.norm(g.middle)) / max(float(np.linalg.norm(g.middle - self.eye)), 1e-6)      # to the walls: from the projector, in the viewer's distances
+        self.right = _unit(cross(self.ahead, self.up))
+        self.over = cross(self.right, self.ahead)
 
-    def wall_at(self, x=0.0, y=0.0):
-        """(place, wall number) where a viewer looks, x to the right and y up of the middle, in half widths of the projector's picture there."""
-        k = 0.5 * self.g.size[0] / self.g.focal * float(np.linalg.norm(self.g.middle)) / max(float(np.linalg.norm(self.g.middle - self.eye)), 1e-6)
+    def wall_at(self, x=0.0, y=0.0, only=None):
+        """(place, wall number) where a viewer looks, x to the right and y up of the middle, in half widths of the projector's picture there. only: on that wall, drawn on past its edge."""
+        k = 0.5 * self.g.size[0] / self.g.focal * self.far
         d = self.ahead + k * (x * self.right + y * self.over)
         best, who = np.inf, 0
         for i, (n, p, _, _) in enumerate(self.g.walls):
-            if d @ n < -1e-6:
+            if d @ n < -1e-6 and only in (None, i):
                 t = ((p - self.eye) @ n) / (d @ n)
                 if 0 < t < best:
                     best, who = t, i
@@ -111,12 +135,12 @@ class Space:
         """(right, up, front) of a thing at a place, as rows. across: 0 as its pose says .. 1 along the wall."""
         n = np.asarray(self.g.walls[wall][0], float)
         front = _unit(self.eye - at) if pose != "wall" else n
-        side = _unit(np.cross(self.up, n)) if abs(self.up @ n) < 0.95 else self.right
+        side = _unit(cross(self.up, n)) if abs(self.up @ n) < 0.95 else self.right
         a = 1.0 if pose == "along" else min(max(across, 0.0), 1.0)
         front = _unit(front * math.cos(a * math.pi / 2) + side * math.sin(a * math.pi / 2)) if a > 0 else front
         up = self.up if abs(self.up @ front) < 0.95 else np.asarray(self.g.axes[2], float)
         up = _unit(up - (up @ front) * front)
-        return np.stack([np.cross(up, front), up, front])
+        return np.stack([cross(up, front), up, front])
 
     def model(self, at, wall, size, rec, turned=0.0, front=0.0, across=0.0):
         """4 x 4: a model of radius 1 with its middle at a place. turned: its swing; front: a correction by hand, both in radians."""
@@ -157,6 +181,19 @@ class Space:
         if at is None or at[2] <= 1e-6:
             return 0.5, 0.5
         return (self.g.focal * at[0] / at[2] + self.g.centre[0]) / self.g.size[0], (self.g.focal * at[1] / at[2] + self.g.centre[1]) / self.g.size[1]
+
+
+def pixels(space, X):
+    """The same for many places at once: (n, 2)."""
+    d = np.asarray(X, float) - space.eye
+    best = np.full(len(d), np.inf)
+    for n, p, _, _ in space.g.walls:
+        s = d @ n
+        t = np.where(s < -1e-9, ((p - space.eye) @ n) / np.where(s < -1e-9, s, -1), np.inf)
+        best = np.minimum(best, np.where(t > 0, t, np.inf))
+    at = space.eye + d * np.where(np.isfinite(best), best, 1.0)[:, None]
+    z = np.maximum(at[:, 2:], 1e-3)
+    return (space.g.focal * at[:, :2] / z + np.array(space.g.centre)) / np.array(space.g.size, float)
 
 
 def readable(front, at, eye):

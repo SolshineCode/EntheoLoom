@@ -9,10 +9,10 @@ from stage.mapping import hands as H
 
 
 def posed(pose):
-    """(points, normals) of the skin for 18 numbers of a pose, in cm: x to the little finger (a right hand), y to the fingers, z out of the back."""
+    """(points, normals) of the skin for the 17 numbers of a pose, in cm: x to the little finger (a right hand), y to the fingers, z out of the back."""
     v, tri = H.skin()
     v = v.copy()
-    b = H.bones(np.asarray(pose, float))[0]
+    b = H.bones(np.r_[pose[:16], 0.0, 0.0, pose[16]])[0]
     m = np.einsum("nk,nkij->nij", v[:, 12:16], b[v[:, 8:12].astype(int)])
     p = np.einsum("nij,nj->ni", m, np.c_[v[:, :3], np.ones(len(v))])[:, :3]
     n = np.einsum("nij,nj->ni", m[:, :3, :3], v[:, 3:6])
@@ -61,28 +61,33 @@ def turn(x=0.0, y=0.0, z=0.0):
 PALM = np.diag([-1.0, 1.0, -1.0])                    # fingers up, the palm to the camera
 
 
-def pose(thumb, index, middle, ring, little, spread=0.5, lift=0.0, lean=0.0):
-    return np.r_[np.repeat([thumb, index, middle, ring, little], 3), spread, lift, lean].astype(float)
+def pose(thumb, index, middle, ring, little, spread=0.5, against=0.0):
+    """17 numbers, as stage.livehands.retarget.Fit.pose."""
+    return np.r_[np.repeat([thumb, index, middle, ring, little], 3), spread, against].astype(float)
 
 
-POSES = dict(open=pose(0, .05, .05, .05, .05, .9), fist=pose(.7, 1, 1, 1, 1), point=pose(.7, .05, 1, 1, 1), rest=pose(.3, .16, .2, .27, .36))
+POSES = dict(open=pose(0, .05, .05, .05, .05, .9), fist=pose(.7, 1, 1, 1, 1, .5, .5), point=pose(.7, .05, 1, 1, 1, .5, .5), rest=pose(.3, .16, .2, .27, .36))
 
 
 def touching(finger, others=0.05):
-    """16 numbers: the drawn hand with the thumb's tip on one fingertip (1 the index finger .. 4 the little one). Searched for, so it does not lean on the code it tests."""
+    """17 numbers: the drawn hand with the thumb's tip on one fingertip (1 the index finger .. 4 the little one). Searched for at random, so it does not lean on the code it tests."""
     from stage.livehands.retarget import joints
     rng = np.random.default_rng(finger)
     best, off = None, 9e9
-    centre, wide = np.r_[0.5, 0.4, 0.3, 0.5, 0.5, 0.4, 0.3], 0.5
-    for _ in range(12):
-        v = np.clip(centre + rng.normal(0, wide, (400, 7)), 0, [1, 1, 1, 1, 1, 1, 1])
-        q = np.full((400, 16), others)
-        q[:, :3], q[:, 3 * finger:3 * finger + 3], q[:, 15] = v[:, :3], v[:, 3:6], v[:, 6]
+    centre, wide = np.r_[0.4, 0.4, 0.3, 0.5, 0.5, 0.4, 0.3, 0.25 * finger], 0.5
+    for _ in range(14):
+        v = np.clip(centre + rng.normal(0, wide, (500, 8)), 0, 1)
+        q = np.full((500, 17), others)
+        q[:, :3], q[:, 3 * finger:3 * finger + 3], q[:, 15:] = v[:, :3], v[:, 3:6], v[:, 6:]
         j = joints(q)[:, :, 3]
         cost = np.abs(np.linalg.norm(j[:, finger] - j[:, 0], axis=1) - 0.9)
         i = int(cost.argmin())
         if cost[i] < off:
             best, off, centre = q[i], cost[i], v[i]
         wide *= 0.6
-    assert off < 0.3, off
+    assert off < 0.1, off
     return best
+
+
+def touch_poses():
+    return {f"thumb on {n}": touching(i + 1) for i, n in enumerate(("index", "middle", "ring", "little"))}
