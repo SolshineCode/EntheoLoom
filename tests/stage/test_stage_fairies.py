@@ -518,5 +518,6 @@ def test_the_card_in_the_panel(browser, fresh):  # noqa: F811
     import os
     if os.environ.get("ROOM_SHOTS"):
         card.locator("summary").first.click()
-        card.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "fairies_card.png"))
+        card.evaluate("e => e.scrollIntoView({block: 'start'})")
+        page.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "fairies_card.png"))
     assert not bad, bad
