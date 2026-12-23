@@ -118,6 +118,7 @@ def contract_commands():
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
+             "fairy",                             # "Fairies"
              "room_go",                           # "The living wall"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")

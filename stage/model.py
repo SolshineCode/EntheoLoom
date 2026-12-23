@@ -26,6 +26,7 @@ from . import drivers as _dr
 from . import effects as _fx
 from . import text as _text
 from .clock import LAUNCH_UNITS
+from .mapping.fairies import CONTROLS as FAIRY_CONTROLS
 from .mapping.room import CONTROLS as ROOM_CONTROLS, clean_look as _clean_room_look
 from .params import Param, ParamBank
 
@@ -61,7 +62,7 @@ CLIP_PARAMS = (Param("speed", -4, 4, 1.0), Param("scrub", 0, 1, 0.0, wrap=True),
                Param("scale", 0.1, 4, 1.0), Param("x", -1, 1, 0.0), Param("y", -1, 1, 0.0),
                Param("rotate", 0, 1, 0.0, wrap=True))
 COMP_PARAMS = (Param("master", 0, 1, 1.0), Param("crossfade", 0, 1, 0.0)) + tuple(Param(f"macro{i}", 0, 1, 0.0) for i in range(8)) \
-    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room)
+    + tuple(Param(c[0], c[1], c[2], c[3]) for c in ROOM_CONTROLS + FAIRY_CONTROLS)          # the look that flows round the mapped shapes (stage.mapping.room), and who lives behind them (stage.mapping.fairies)
 
 
 def _bank(params):
@@ -71,7 +72,7 @@ def _bank(params):
 def _perf_path(path):
     """A performance value (master, crossfader, macros): a plain `set` of it is never an undo step. The composition's
     effect controls (comp/fx/...) and its room look (comp/room_...) are ordinary edits."""
-    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_"))
+    return path.startswith("comp/") and not path.startswith(("comp/fx/", "comp/room_", "comp/fairy_"))
 
 
 _INDEX = re.compile(r"[0-9]{1,3}\Z")        # one spelling per number in a control path (ASCII digits only)

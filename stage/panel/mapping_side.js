@@ -9,6 +9,7 @@ import { curved, warpCard, paintWarp } from './mapping_warp.js';
 import { layersCard, paintLayers } from './mapping_layers.js';
 import { autoCard, autoLive } from './mapping_auto.js';
 import { roomCard, paintRoom } from './mapping_room.js';
+import { fairiesCard, paintFairies, FAIRY_TIP, FAIRY_WORDS } from './mapping_fairies.js';
 import { LOOK_WORDS } from './room_words.js';
 import { darkNote } from './dark_note.js';
 
@@ -137,6 +138,7 @@ function selectedCard() {
     'What this surface shows while the room look is on. By itself: walls show the flowing lines, things that lie on them keep the film.');
   el.role = pick('In the room', 'Role in the room', 'auto', Object.entries(ROLE_WORDS), (v) => surf('set', { id: selId(), role: v }),
     'What this surface is in the room. Looks made for walls respect it. By itself: a surface that lies on another counts as an object.');
+  el.fairy = pick('For fairies', 'This surface for the fairies', 'auto', Object.entries(FAIRY_WORDS), (v) => surf('set', { id: selId(), fairy: v }), FAIRY_TIP);
   el.around = pick('Around it', 'Around this surface', 'none', Object.entries(AROUND_WORDS), (v) => surf('set', { id: selId(), surround: v }),
     'What lies just outside this surface. Border of light: a soft rim on the wall behind it, in the surface\'s colour. Dark margin: no light beside it, so that only the thing itself is lit.');
   el.src = pick('Picture', 'Picture part', 'full', Object.entries(SOURCE_WORDS), (v) => surf('set', { id: selId(), src: v }),
@@ -164,7 +166,7 @@ function selectedCard() {
     slider('boost', 'Extra light', 1, 4, 0.05, (v) => 'x ' + v.toFixed(2), sendSet('boost'), 'For a dark cloth or a dark object: lifts the darker parts of the picture without burning out the bright ones. Not used while the flash limiter is on.'),
     slider('feather', 'Soft edge', 0, 200, 1, (v) => Math.round(v) + ' px', sendSet('feather'), 'Fade the picture out over this many pixels at the edge, so two surfaces blend.'),
     slider('inset', 'Inset', 0, 60, 0.5, (v) => v.toFixed(1) + ' px', sendSet('inset'), 'Draw this surface smaller by this many pixels all round, so that no light passes its edge.'),
-    el.around.wrap,
+    el.around.wrap, el.fairy.wrap,
     el.aroundRow = h('div', null,
       slider('surround_width', 'Width around it', 1, 200, 1, (v) => Math.round(v) + ' px', sendSet('surround_width'), 'How wide the border or the dark margin is.'),
       el.aroundLevel = slider('surround_level', 'Border brightness', 0, 1, 0.01, (v) => Math.round(v * 100) + '%', sendSet('surround_level'), 'How bright the border of light is.')),
@@ -195,7 +197,7 @@ function paintSelected() {
   const o = out();
   if (document.activeElement !== el.name && el.name.dataset.dirty !== '1') el.name.value = s.name;
   const syncSel = (p, v) => { if (document.activeElement !== p.sel) p.sel.value = v; };
-  syncSel(el.content, s.content); syncSel(el.look, s.look || 'auto'); syncSel(el.role, s.role || 'auto'); syncSel(el.around, s.surround || 'none'); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
+  syncSel(el.content, s.content); syncSel(el.look, s.look || 'auto'); syncSel(el.role, s.role || 'auto'); syncSel(el.around, s.surround || 'none'); syncSel(el.fairy, s.fairy || 'auto'); syncSel(el.src, s.source.mode); syncSel(el.shape, s.shape);
   el.rectRow.hidden = s.source.mode !== 'rect';
   s.source.rect.forEach((v, j) => setNumber(el.rect[j].inp, v * 100));
   el.pointRow.hidden = s.shape !== 'poly';
@@ -264,8 +266,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), roomCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), roomCard(), fairiesCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintRoom(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
+  paintList(); paintSelected(); paintRoom(); paintFairies(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
 }
