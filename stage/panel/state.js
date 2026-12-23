@@ -99,7 +99,7 @@ const FALLBACK_PARAMS = {
     ['fairy_on', 0, 1, 0],
     ['fairy_count', 1, 7, 3],
     ['fairy_shy', 0, 1, 0.5],
-    ['fairy_size', 28, 260, 110],
+    ['fairy_size', 28, 260, 130],
     ['fairy_light', 0, 2, 1],
     ['fairy_colour', 0, 1, 0],
     ['fairy_look', 0, 2, 0],

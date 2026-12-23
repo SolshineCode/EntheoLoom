@@ -285,7 +285,7 @@ def one(x, y, S, front=0.0, neon=0.0, pose="hover", light=1.0, clear=0.0):
 def test_not_a_trace_of_light_on_the_leaf_and_a_dark_margin(ctx, size, neon):
     c = H.build(T.find(of(dict(role="wall", corners=FS.box(0, 0, *SIZE)), dict(role="object", corners=FS.ring_box(CIRCLE), cut=dict(rings=[CIRCLE]))).output().set))
     n = float(c.label[200, 300])
-    dots = np.array([[350 + k, 200, 3, 0, 1, 1, 1, 1] for k in range(-60, 60, 5)], np.float32)
+    dots = D.Sparks(np.array([[350 + k, 200, 3, 0, 1, 1, 1, 1, 0, 0, 0, 1] for k in range(-60, 60, 5)], np.float32), 24, 0.15)
     a = painted(ctx, c, one(352, 200, 180, neon=neon), dots, size=size).max(-1)
     k = SIZE[0] / size[0]
     y, x = np.mgrid[0:size[1], 0:size[0]] + 0.5

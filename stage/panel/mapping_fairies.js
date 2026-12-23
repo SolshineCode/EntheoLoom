@@ -23,7 +23,7 @@ export const FAIRY = {
 export const FAIRY_WORDS = { auto: 'By itself', behind: 'They hide behind it', front: 'They pass before it', off: 'They keep off it' };
 export const FAIRY_TIP = 'What this surface is for the fairies. By itself: things hide them, walls are flown over, a ceiling is left alone, and a cloth that hangs on a wall hides them. They keep off it: nothing of them is ever drawn on it.';
 const ACTS = [['Peek', 'peek', 'One looks out and hides again.'], ['Cross', 'cross', 'One comes out, flies across the wall and hides behind something else.'], ['Wave', 'wave', 'One waves at the audience.'],
-  ['Sit down', 'land', 'One sits down on an edge and swings its legs.'], ['Whirl', 'whirl', 'Those that are out whirl round each other. It needs two in the air.'], ['Hide', 'hide', 'All of them hide.']];
+  ['Sit down', 'land', 'One sits down on an edge and swings its legs.'], ['Caught', 'caught', 'One peeks, sees that it is seen, ducks, and dares another look.'], ['Chase', 'chase', 'Two chase each other.'], ['Hands', 'hands', 'Two take hands and dance.'], ['Whisper', 'whisper', 'One tells another a secret.'], ['Whirl', 'whirl', 'Those that are out whirl round each other. It needs two in the air.'], ['Hide', 'hide', 'All of them hide.']];
 
 function control(name) {
   const c = makeControl({ path: 'comp/' + name, label: FAIRY[name][0], p: paramInfo('comp', name), tip: FAIRY[name][1] }).el;
@@ -43,7 +43,7 @@ export function paintFairies() {
 function act(name) {
   const s = surfaces().find((x) => x.id === selId());
   const c = { cmd: 'fairy', act: name };
-  if (s && s.role === 'object' && (name === 'peek' || name === 'land' || name === 'cross')) c.at = s.id;
+  if (s && s.role === 'object' && (name === 'peek' || name === 'land' || name === 'cross' || name === 'caught')) c.at = s.id;
   cmd(c);
 }
 export function fairiesCard() {

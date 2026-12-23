@@ -10,6 +10,7 @@ at any size and costs only the pixels it covers.
 Another small creature (a butterfly, a firefly) needs a pass like `BONES` and a piece of GLSL like `figure`; the light, the sparks, the hiding and the life are shared."""
 import math
 import re
+from typing import NamedTuple
 
 import numpy as np
 
@@ -29,6 +30,12 @@ POSES = {
     "peek": dict(curl=0.10, hroll=0.12, lup=0.9, lfwd=1.1, lup2=1.5, lfwd2=1.3, rup=0.9, rfwd=1.1, rup2=1.5, rfwd2=1.3, lleg=0.55, lknee=1.2, rleg=0.35, rknee=0.9, fold=0.80, smile=1.0),
     "wave": dict(lup=0.45, lfwd=0.25, lup2=0.75, lfwd2=0.7, rup=2.0, rfwd=0.1, rup2=2.75, rfwd2=0.1, lleg=0.35, lknee=0.95, rleg=0.10, rknee=0.35, hroll=0.14, smile=1.0),
     "sit": dict(curl=0.05, lup=0.50, lfwd=-0.10, lup2=0.25, lfwd2=0.05, rup=0.50, rfwd=-0.10, rup2=0.25, rfwd2=0.05, lleg=1.25, lknee=1.15, rleg=1.25, rknee=1.05, apart=0.08, fold=0.35, smile=0.9),
+    "perch": dict(curl=0.22, hpitch=-0.10, lup=0.45, lfwd=1.05, lup2=0.15, lfwd2=1.75, rup=0.45, rfwd=1.05, rup2=0.15, rfwd2=1.75, lleg=1.75, lknee=2.35, rleg=1.62, rknee=2.15, apart=0.06, fold=0.30, smile=0.9),
+    "duck": dict(curl=0.10, hroll=-0.05, lup=0.8, lfwd=1.3, lup2=1.9, lfwd2=1.5, rup=0.8, rfwd=1.3, rup2=1.9, rfwd2=1.5, lleg=0.55, lknee=1.2, rleg=0.35, rknee=0.9, fold=0.9, smile=0.0),
+    "handl": dict(lup=1.42, lfwd=0.05, lup2=1.50, lfwd2=0.05, rup=1.05, rfwd=0.1, rup2=1.75, rfwd2=0.2, lleg=0.10, lknee=0.45, rleg=0.45, rknee=1.15, hroll=0.10, smile=1.0),
+    "handr": dict(rup=1.42, rfwd=0.05, rup2=1.50, rfwd2=0.05, lup=1.05, lfwd=0.1, lup2=1.75, lfwd2=0.2, rleg=0.10, rknee=0.45, lleg=0.45, lknee=1.15, hroll=-0.10, smile=1.0),
+    "whisper": dict(pitch=0.16, curl=0.12, lup=0.55, lfwd=1.0, lup2=1.9, lfwd2=1.2, rup=0.45, rfwd=0.9, rup2=2.1, rfwd2=1.3, lleg=0.35, lknee=0.95, rleg=0.10, rknee=0.35, smile=0.7),
+    "listen": dict(hroll=0.24, lup=0.35, lfwd=0.5, lup2=0.8, lfwd2=1.4, rup=0.35, rfwd=0.5, rup2=0.8, rfwd2=1.4, lleg=0.10, lknee=0.35, rleg=0.40, rknee=1.05, smile=1.0),
     "sleep": dict(roll=1.05, curl=0.75, hpitch=0.40, hroll=0.2, lup=0.5, lfwd=1.3, lup2=1.1, lfwd2=1.7, rup=0.5, rfwd=1.2, rup2=1.1, rfwd2=1.6, lleg=1.75, lknee=2.25, rleg=1.55, rknee=2.15, fold=0.95, blink=1.0, smile=0.4),
     "hide": dict(curl=0.45, hpitch=0.15, lup=0.5, lfwd=1.1, lup2=1.0, lfwd2=1.5, rup=0.5, rfwd=1.1, rup2=1.0, rfwd2=1.5, lleg=1.45, lknee=2.2, rleg=1.45, rknee=2.2, fold=1.0),
 }
@@ -94,6 +101,7 @@ def wear():
     return out
 
 
+SPARKS = 900                   # alight at once, at most
 ROW = (len(JOINTS) + 3) // 4 + 2                                       # what the processor sends for a figure, four by four: its joints, (clock, wings, cloth across, up), (look, 0, 0, 0)
 
 BONES = """#version 330
@@ -144,7 +152,7 @@ void main(){
     if (j == 0) { o = vec4(chest + B * vec3(0.014 * s, 0.012 - 0.030 * low, -0.050), low); return; }
     float lift = mix(0.62, -0.62, low) - fold * mix(1.25, 0.25, low), a = 0.54 + (0.36 + 0.06 * low) * now.y * sin(t * BEAT_ + own * 1.9 - 0.5 * low + (float(j) - 0.5 * float(GHOSTS + 1)) * SPREAD_);
     a = mix(a, 1.36, fold); vec3 side = vec3(cos(a) * s, 0, -sin(a)), e1 = B * (side * cos(lift) + vec3(0, sin(lift), 0)), e2 = B * (vec3(0, cos(lift), 0) - side * sin(lift));
-    o = vec4(e1.xy, e2.xy) * mix(0.50, 0.36, low);
+    o = vec4(e1.xy, e2.xy) * mix(0.62, 0.46, low);
   } else {
     int i = k - (LAST - 8);
     if (i < 3) o = vec4(H[i], 0.0); else if (i == 3) o = vec4(J(BLINK), J(SMILE), head.xy); else o = texelFetch(sets, ivec2(31 + i - 4, look), 0);
@@ -187,7 +195,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
       if (abs(det) < 1e-4) continue;
       vec2 r = p - root.xy, q = vec2(r.x * e.w - r.y * e.z, e.x * r.y - e.y * r.x) / det;
       if (q.x < -0.05 || q.x > 0.995 || abs(q.y) > 0.75) continue;
-      float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = smoothstep(-unit, unit, in_) * thin / float(GHOSTS);
+      float vein, in_ = wing(q, root.w, vein), unit = aa / max(sqrt(abs(det)), 0.05), on = smoothstep(-unit, unit, in_) * thin / float(GHOSTS);      // spread evenly over a beat, five of them flicker least
       float rim = exp(-max(in_, 0.0) / (0.030 + unit)) , u = clamp(q.x, 0.0, 1.0);
       vec3 tint = mix(C[4], mix(vec3(1.0, 0.94, 0.80), C[4].gbr, 0.55), smoothstep(0.25, 1.0, u + 0.25 * q.y));
       vec3 soft = tint * (0.30 + (0.42 * rim + 0.34 * vein) * smoothstep(0.10, 0.45, u)), line = glow * (1.25 * smoothstep(lw / max(length(e.xy), 0.05) + unit, lw * 0.3, abs(in_)) + 0.45 * vein + 0.05);
@@ -197,13 +205,13 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
   wa = min(wa, 0.9);
   // ---- the body: what lies in front at this place
   vec3 col = vec3(0.0); float z = -9.0, all_ = -9.0; float g[7], gz[7]; for (int i = 0; i < 7; i++) { g[i] = -9.0; gz[i] = -9.0; }
-  float near_ = 1e3, lines = 0.0;
+  float lines = 0.0;
   vec3 L = normalize(vec3(-0.45, 0.75, 0.75));
   for (int k = 0; k < CAPS; k++) {
     vec4 a = bit(2 * k, row), b = bit(2 * k + 1, row);
     vec2 ba = b.xy - a.xy, pa = p - a.xy;
     float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-7), 0.0, 1.0), r = mix(a.w, b.w, t);
-    vec2 d = pa - ba * t; float e = r - length(d);
+    vec2 d = pa - ba * t; float e = r - length(d); all_ = max(all_, e);
     if (e < -aa) continue;
     float h = sqrt(max(r * r - dot(d, d), 0.0)), zz = mix(a.z, b.z, t) + h;
     vec3 n = vec3(d / max(r, 1e-4), h / max(r, 1e-4));
@@ -225,7 +233,7 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     if (kind == 3 || k == 13) c *= 0.92 + 0.16 * sin((d.x + d.y * 0.4) * 160.0) * float(kind == 3);
     float lit = 0.66 + 0.42 * max(dot(n, L), 0.0) + 0.45 * pow(1.0 - n.z, 3.0);
     float on = clamp(e / aa + 0.5, 0.0, 1.0) * smoothstep(-0.006, 0.006, zz - z);
-    col = mix(col, c * lit, on); z = mix(z, zz, on); all_ = max(all_, e);
+    col = mix(col, c * lit, on); z = mix(z, zz, on);
     int G = GROUP[k]; if (e > g[G]) g[G] = e; gz[G] = max(gz[G], zz);
   }
   for (int k = 0; k < PETALS; k++) {
@@ -234,14 +242,14 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     vec2 ba = b.xy - a.xy, pa = p - a.xy; float len = max(length(ba), 0.03); ba /= max(length(ba), 1e-4);
     float t = dot(pa, ba) / len, across = dot(pa, vec2(-ba.y, ba.x)), T = clamp(t, 0.0, 1.0);
     float w = a.w * (k < SKIRT ? (0.34 + 1.05 * T) * pow(max(1.0 - pow(T, 3.2), 0.0), 0.62) : 1.75 * pow(T, 0.45) * pow(max(1.0 - T, 0.0), 0.6));
-    float e = t < 0.0 ? w - length(vec2(across, t * len)) : t > 1.0 ? -length(vec2(across, (t - 1.0) * len)) : w - abs(across);
+    float e = t < 0.0 ? w - length(vec2(across, t * len)) : t > 1.0 ? -length(vec2(across, (t - 1.0) * len)) : w - abs(across); all_ = max(all_, e);
     if (e < -aa) continue;
     float s = clamp(across / max(w, 1e-3), -1.0, 1.0), zz = mix(a.z, b.z, T) + 0.016 * (1.0 - s * s) + (k < SKIRT ? 0.022 * T : 0.02);
     vec3 c = mix(C[0] * (0.70 + 0.35 * T), C[1], smoothstep(0.45, 1.0, T)); c = b.w > 1.5 ? mix(C[1], C[0], T * 0.5) : c;
     float back = smoothstep(-0.03, 0.05, zz);                                    // the far side of a skirt is in its own shade
     c *= (0.72 + 0.34 * (1.0 - s * s) - 0.16 * s) * mix(0.45, 1.0, back) + 0.30 * smoothstep(0.012 + aa, 0.0, abs(across)) * smoothstep(1.0, 0.6, T);
     float on = clamp(e / aa + 0.5, 0.0, 1.0) * smoothstep(-0.006, 0.006, zz - z);
-    col = mix(col, c, on); lines = mix(lines, smoothstep(lw + 0.7 * aa, lw * 0.5, abs(e)), on); z = mix(z, zz, on); all_ = max(all_, e);
+    col = mix(col, c, on); lines = mix(lines, smoothstep(lw + 0.7 * aa, lw * 0.5, abs(e)), on); z = mix(z, zz, on);
   }
   float A = clamp(all_ / aa + 0.5, 0.0, 1.0);
   if (style > 0.001) {                                                           // neon: the outline of each part, dark inside, so that it stands before what is behind
@@ -255,6 +263,9 @@ vec4 figure(vec2 p, float aa, int row, float style, vec3 glow){
     col = mix(col, nl, style); A = max(A, clamp((all_ + lw) / aa + 0.5, 0.0, 1.0) * style * l);
   }
   col = col * 1.10 + glow * 0.05;
+  // an outline of light hugs the figure: from across the room it is what tells them from the wall
+  float hug = exp(min(all_, 0.0) / 0.020) * (1.0 - A); vec3 rim_ = mix(glow, vec3(1.0), 0.30) * hug * mix(1.0, 0.55, style);
+  wc = max(wc, rim_); wa = max(wa, 0.75 * hug);
   return vec4(mix(wc, col, A), A + wa * (1.0 - A));
 }
 """ % (CAPS, PETALS, WINGS, GHOSTS, SKIRT, TEXELS - 1, ", ".join(map(str, KIND)), ", ".join(map(str, GROUP)))
@@ -274,7 +285,7 @@ void main(){ int row = int(more.z + 0.5); vec2 lo = vec2(9.0), hi = vec2(-9.0); 
   for (int w = 0; w < WINGS; w++) { vec2 r = texelFetch(body, ivec2(2 * CAPS + 2 * PETALS + w * (1 + GHOSTS), row), 0).xy;
     for (int j = 1; j <= GHOSTS; j++) { vec4 e = texelFetch(body, ivec2(2 * CAPS + 2 * PETALS + w * (1 + GHOSTS) + j, row), 0);
       for (int i = 0; i < 4; i++) { vec2 q = r + (i < 2 ? 1.0 : 0.45) * e.xy + (i == 0 ? 0.28 : i == 1 ? -0.16 : i == 2 ? 0.30 : -0.30) * e.zw; lo = min(lo, q); hi = max(hi, q); } } }
-  p = mix(lo - 0.025, hi + 0.025, vec2(gl_VertexID & 1, gl_VertexID >> 1)); vec2 q = at + vec2(dot(J.xy, p), dot(J.zw, p));
+  p = mix(lo - 0.055, hi + 0.055, vec2(gl_VertexID & 1, gl_VertexID >> 1)); vec2 q = at + vec2(dot(J.xy, p), dot(J.zw, p));
   m = more; c = tint; unit = 1.0 / sqrt(max(abs(J.x * J.w - J.y * J.z), 1e-6)); gl_Position = vec4(q.x / out_.x * 2.0 - 1.0, 1.0 - q.y / out_.y * 2.0, 0.0, 1.0); }""" % (CAPS, PETALS, WINGS, GHOSTS)
 _FIG_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; uniform float px_; out vec4 o;\n" + VEIL + FIGURE + """
 void main(){ float v = veil(m.y); if (v <= 0.0) discard; vec4 f = figure(p, unit * px_, int(m.z + 0.5), m.w, c.rgb);
@@ -282,17 +293,19 @@ void main(){ float v = veil(m.y); if (v <= 0.0) discard; vec4 f = figure(p, unit
   o = vec4(l * m.x, f.a * min(m.x * 1.5, 1.0)) * v; }"""
 _HALO_FS = "#version 330\nin vec2 p; flat in vec4 m; flat in vec4 c; flat in float unit; out vec4 o;\n" + VEIL + """
 void main(){ // the light it throws on the wall round it; close by, the picture steps back so that it can be seen on any film
-  float r = length(p); if (r > 1.0) discard; vec2 d = veil_at(); float fade = (1.0 - r) * (1.0 - r);
-  float wall = veil(0.0), g = exp(-r * r * 7.0) * 0.55 + 0.45 * fade * fade;
+  float r = length(p), c_unit = 1.0 / max(unit, 1e-5); if (r > 1.0) discard; vec2 d = veil_at(); float fade = (1.0 - r) * (1.0 - r);
+  float wall = veil(0.0), g = exp(-r * r * 11.0) * 0.62 + 0.42 * fade * fade;
   // a leaf's rim answers when the light stands free beside or before it (c.a), never while it comes from behind
-  float rim = wall < 1.0 && d.y < 254.5 ? c.a * exp(-max(-d.x, 0.0) / 9.0) * smoothstep(1.5, -1.5, d.x) * fade * 1.5 : 0.0;
-  vec3 l = c.rgb * (g * wall * m.x * 0.62 + rim * m.x);
+  float rim = wall < 1.0 && d.y < 254.5 ? c.a * (0.75 * exp(-max(-d.x, 0.0) / 5.0) + 0.45 * exp(-max(-d.x, 0.0) / (0.10 * c_unit))) * smoothstep(1.5, -1.5, d.x) * smoothstep(0.0, 0.75, 1.0 - r) * 1.9 : 0.0;
+  vec3 l = c.rgb * (g * wall * m.x * 0.66 + rim * min(m.x, 1.0));
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  o = vec4(max(l + grain / 255.0 * step(0.003, l.g), 0.0), m.w * m.x * wall * exp(-r * r * 9.0)); }"""
+  o = vec4(max(l + grain / 255.0 * step(0.003, l.g), 0.0), m.w * m.x * wall * exp(-r * r * 20.0)); }"""
 _DOT = """#version 330
-in vec4 at; in vec4 tint;                                             // px, half size in px, front; colour
-uniform vec2 out_; out vec2 p; flat out float front; flat out vec4 c;
-void main(){ p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec2 q = at.xy + p * at.z * 3.0; front = at.w; c = tint; gl_Position = vec4(q.x / out_.x * 2.0 - 1.0, 1.0 - q.y / out_.y * 2.0, 0.0, 1.0); }"""
+in vec4 at; in vec4 tint; in vec4 go;                                 // px, half size in px, front; colour, light; px a second, when it was born, how long it lives
+uniform vec2 out_; uniform vec2 now; out vec2 p; flat out float front; flat out vec4 c;
+void main(){ float t = now.x - go.z, age = t / go.w; front = at.w; c = vec4(tint.rgb, 0.0); gl_Position = vec4(2.0, 2.0, 0.0, 1.0); if (age < 0.0 || age >= 1.0) return;
+  c.a = tint.a * now.y * min(age * 9.0, 1.0) * pow(1.0 - age, 1.4); float k = (1.0 - exp(-1.6 * t)) / 1.6;               // it slows down, and sinks like dust
+  p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vec2 q = at.xy + go.xy * k + vec2(0.0, 16.0 * (t - k)) + p * at.z * 3.0; gl_Position = vec4(q.x / out_.x * 2.0 - 1.0, 1.0 - q.y / out_.y * 2.0, 0.0, 1.0); }"""
 _DOT_FS = "#version 330\nin vec2 p; flat in float front; flat in vec4 c; out vec4 o;\n" + VEIL + """
 void main(){ float r = length(p) * 3.0, v = veil(front), core = smoothstep(1.0, 0.35, r), glow = exp(-r * 1.9) - exp(-5.7);
   float ray = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 4.5) + exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 4.5);
@@ -302,9 +315,16 @@ void main(){ float r = length(p) * 3.0, v = veil(front), core = smoothstep(1.0, 
 _ALL = "#version 330\nvoid main(){ gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }"
 
 
+class Sparks(NamedTuple):
+    rows: object               # float32 (n <= SPARKS, 12): x, y, half size, front, r, g, b, light, px a second across and down, born, life. A ring: number i lies at i % SPARKS
+    made: int                  # how many there ever were
+    now: float                 # the clock that `born` is told by
+    light: float = 1.0
+
+
 class Painter:
     """One for a window's context. `veil`: stage.mapping.hiding.Veil of the same context."""
-    MOST, DOTS = 16, 640
+    MOST = 16
 
     def __init__(self, ctx, veil):
         import moderngl
@@ -312,9 +332,11 @@ class Painter:
         self.fig = ctx.program(vertex_shader=_FIG_VS, fragment_shader=_FIG_FS)
         self.halo = ctx.program(vertex_shader=_QUAD, fragment_shader=_HALO_FS)
         self.dot = ctx.program(vertex_shader=_DOT, fragment_shader=_DOT_FS)
-        self.quads, self.lights, self.dots = (ctx.buffer(reserve=n) for n in (self.MOST * 56, self.MOST * 56, self.DOTS * 32))
+        self.quads, self.lights, self.dots = (ctx.buffer(reserve=n) for n in (self.MOST * 56, self.MOST * 56, SPARKS * 48))
         one = lambda prog, buf: ctx.vertex_array(prog, [(buf, self._spec(prog), *[k for k in ("at", "J", "more", "tint") if k in prog])])
-        self.vaos = (one(self.fig, self.quads), one(self.halo, self.lights), ctx.vertex_array(self.dot, [(self.dots, "4f 4f/i", "at", "tint")]))
+        self.vaos = (one(self.fig, self.quads), one(self.halo, self.lights), ctx.vertex_array(self.dot, [(self.dots, "4f 4f 4f/i", "at", "tint", "go")]))
+        self.said = None
+        self.sent = 0                                                  # sparks the card has
         self.bend = ctx.program(vertex_shader=_ALL, fragment_shader=BONES)
         w = wear()
         self.body, self.rows, self.sets = (ctx.texture(z, 4, data, dtype="f4") for z, data in (((TEXELS, self.MOST), None), ((ROW, self.MOST), None), ((SETS, len(w)), w.tobytes())))
@@ -349,9 +371,9 @@ class Painter:
     def draw(self, output, size, figures, sparks=None, level=1.0, margin=MARGIN):
         """Draws into the framebuffer that is bound now. output: the mapping's size; size: the window's.
         figures: dict of arrays with a row for each: joints (see JOINTS), wings (how wide they beat), sway (cloth and hair hang to there, heights), look, t (its clock), at (px of the hip), J (2 x 2, heights to px, y up to y down), light 0..1, front, style, tint (rgb), halo (px), clear 0..1, dim 0..1.
-        sparks: float32 (n, 8): x, y, half size, front, r, g, b, light."""
+        sparks: Sparks, or None. Only new ones are sent; the card moves them."""
         n = min(len(figures["at"]), self.MOST) if figures else 0
-        k = 0 if sparks is None else min(len(sparks), self.DOTS)
+        k = 0 if sparks is None else min(sparks.made, SPARKS)
         if (not n and not k) or level <= 0.0 or not self.veil.use(self.fig, self.halo, self.dot, output=output, size=size, margin=margin):
             return 0
         ctx = self.ctx
@@ -360,8 +382,10 @@ class Painter:
         ctx.viewport = (0, 0, *size)
         ctx.enable(self.mgl.BLEND)
         ctx.blend_func = (self.mgl.ONE, self.mgl.ONE_MINUS_SRC_ALPHA)
-        for prog in (self.fig, self.halo, self.dot):
-            prog["out_"].value = (float(output[0]), float(output[1]))
+        if self.said != output:
+            self.said = output
+            for prog in (self.fig, self.halo, self.dot):
+                prog["out_"].value = (float(output[0]), float(output[1]))
         try:
             if n:
                 f = {k_: np.asarray(v)[:n] if np.ndim(v) else v for k_, v in figures.items()}
@@ -378,9 +402,16 @@ class Painter:
                 self.lights.write(a.tobytes())
                 self.vaos[1].render(self.mgl.TRIANGLE_STRIP, vertices=4, instances=n)
             if k:
-                s = np.array(sparks[:k], np.float32)
-                s[:, 7] *= level
-                self.dots.write(s.tobytes())
+                fresh = sparks.made - self.sent
+                if not 0 <= fresh < 200:
+                    self.dots.write(np.ascontiguousarray(sparks.rows, np.float32).tobytes())
+                elif fresh:
+                    first, end = self.sent % SPARKS, sparks.made % SPARKS
+                    for lo, hi in ((first, end),) if first < end else ((first, SPARKS), (0, end)):
+                        if hi > lo:
+                            self.dots.write(sparks.rows[lo:hi].tobytes(), offset=48 * lo)
+                self.sent = sparks.made
+                self.dot["now"].value = (sparks.now, sparks.light * level)
                 self.vaos[2].render(self.mgl.TRIANGLE_STRIP, vertices=4, instances=k)
             if n:
                 a[:, :2], a[:, 2:6] = f["at"], J

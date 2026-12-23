@@ -1131,7 +1131,7 @@ taken only where the first ones differ from their neighbours.
 ### Fairies (`stage/mapping/fairies.py`, `fairy_draw.py`, `hiding.py`)
 
 Small glowing figures that live behind the mapped things. They lie over whatever the surfaces show (`output_pass._fairies`, after the surface pass and before the edge blend), on the main window's output; preview, recordings and other windows do not have them. The controls are
-`comp/fairy_...`; the command `fairy` (`{act, at?, to?, when?}`: peek, cross, wave, land, sleep, whirl, hide; things by name, number or words; now, beat, bar, 4bars, phrase) asks for one act, also while they are off: then one comes, does it, hides and is gone.
+`comp/fairy_...`; the command `fairy` (`{act, at?, to?, when?}`: peek, caught, cross, wave, land, sleep, whirl, hide, and for two chase, hands, whisper; things by name, number or words; now, beat, bar, 4bars, phrase) asks for one act, also while they are off: then one comes, does it, hides and is gone.
 
 `hiding.py` is the trick and serves any drawing. `Cover`: for every output pixel the signed distance to the nearest edge of what hides (exact to a part of a pixel within 7 px of the drawn outline, nothing smoothed) and the number of that thing; worked out beside the show from `things.Things` when the mapping
 changes. A shader includes `hiding.GLSL` and multiplies by `veil(front)`: nothing on a thing that hides, `fairy_edge` px (2) dark beside it, `front` the one thing the figure stands before. Beyond the surfaces nothing is drawn. `surface["fairy"]`: auto, behind, front, off.
