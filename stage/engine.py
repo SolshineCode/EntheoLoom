@@ -259,6 +259,7 @@ class Engine(TimelineMixin, LooksMixin):
                                     now=now, log=lambda m: self._err(0, "surf", m))
         self.mapping.models_dir = self.models_dir
         self.mapping.room.room_file = self.state_dir / "room3d.json"      # the measured room, put there by `entheoloom rig room --use`
+        self.mapping.seen.set_ = lambda v: self.submit(dict(cmd="batch", cmds=[dict(cmd="set", path=f"comp/{k}", value=round(x, 4), adjust="live") for k, x in v.items()]))
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)

@@ -317,6 +317,8 @@ class OutputView:
         else:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
             mode = "stretch"
+        if self.owner is self and self.store.seen.want:
+            self._keep(target, fw, fh, o)
         self._safe_aids(target, fw, fh, levels, sset)
         self._wall(target, fw, fh)
         self.last = dict(mode=mode, surfaces=len(sset.surfaces))
@@ -400,6 +402,14 @@ class OutputView:
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
                     tex=tex, wall=wall, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+
+    def _keep(self, target, fw, fh, o):
+        """This very picture, for a photo of it. Never the reason for a broken frame."""
+        try:
+            self.store.seen.capture(target, int(fw), int(fh), o.size)
+        except Exception as ex:
+            self.store.seen.want = False
+            self.log(f"[stage] seen from a photo: {type(ex).__name__}: {ex}")
 
     def _living_wall(self, size):
         """The texture with the blocks for this window, or None: they are drawn for the projector whose room was measured, the main one, and not in Lean Mode."""
@@ -647,6 +657,8 @@ class MappingOutput(OutputView):
             self._weights(comp, None)
             self._direct(comp, plan, target, fw, fh, dt)
             mode = self.gate.mode                              # "direct", or "fallback" while the gate waits to retry
+        if store.seen.want:
+            self._keep(target, fw, fh, o)
         self._safe_aids(target, fw, fh, levels, sset)
         self._wall(target, fw, fh)
         store.render_mode = mode

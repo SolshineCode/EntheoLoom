@@ -1089,6 +1089,7 @@ class StageServer:
     def _midi_routes(self):
         return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
                 "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
+                "/api/room/seen": ("GET", self.r_room_seen), "/api/room/seen/photo": ("POST", self.r_room_seen_photo),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
 
     # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
@@ -1113,15 +1114,20 @@ class StageServer:
     def r_automap_view(self, h, q, body):
         """A photo of the still pattern from another place: the file itself as the body. It is opened in memory, only its pixels are
         kept, and what it shows is worked out in the background (stage.mapping.automap.AutoMap.add_photo)."""
+        box = getattr(self.engine, "automap", None)
+        if box is None:
+            raise _Reply(404, "automatic mapping is not available")
+        self._take_photo(h, box)
+        return self._json(dict(ok=True))
+
+    def _take_photo(self, h, box):
+        """The body of an upload, kept in memory only, to `box.add_photo`."""
         raw = (h.headers.get("Content-Length") or "").strip()
         if not raw.isdigit():
             raise _Reply(411, "a Content-Length is required")
         size = int(raw)
         if size > PHOTO_MAX:
             raise _Reply(413, f"the photo is larger than {PHOTO_MAX // 1024 ** 2} MB")
-        box = getattr(self.engine, "automap", None)
-        if box is None:
-            raise _Reply(404, "automatic mapping is not available")
         h.server.unwatch(h.connection)                    # a phone's upload over Wi-Fi takes a while: only a stall ends it
         h.connection.settimeout(self.import_timeout)
         parts, left = [], size
@@ -1138,6 +1144,16 @@ class StageServer:
             raise _Reply(503, "this needs the package opencv-python, which is not installed") from None
         except ValueError as ex:
             raise _Reply(422, str(ex)[:300]) from None
+
+    def r_room_seen(self, h, q, body):
+        """GET: where "Seen from: a phone photo" stands (stage.mapping.seen). POST: the photo itself."""
+        box = getattr(getattr(self.engine, "mapping", None), "seen", None)
+        if box is None:
+            raise _Reply(404, "there is no projection mapping")
+        return self._json(box.api())
+
+    def r_room_seen_photo(self, h, q, body):
+        self._take_photo(h, self.engine.mapping.seen)
         return self._json(dict(ok=True))
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
@@ -1562,7 +1578,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(404, "not found")
             if method != route[0]:
                 return self._error(405, "method not allowed", {"Allow": route[0]})
-            streamed = path in ("/api/library/import", "/api/automap/view")
+            streamed = path in ("/api/library/import", "/api/automap/view", "/api/room/seen/photo")
             self._unread = streamed                      # an upload's body is still on the wire when we refuse it
             body = self._read_body() if method == "POST" and not streamed else b""
             status, ctype, data, extra = route[1](self, query, body)

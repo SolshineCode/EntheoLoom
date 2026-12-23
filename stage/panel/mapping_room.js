@@ -3,6 +3,7 @@
 import { h, btn } from './ui.js';
 import { cmd, sender, newGesture, getJson } from './api.js';
 import { M } from './mapping_state.js';
+import { seenPhoto } from './seen_photo.js';
 import { baseOf, paramInfo } from './state.js';
 import { ROOM, roomLabel } from './room_words.js';
 import { makeControl } from './control.js';
@@ -59,7 +60,7 @@ export function roomCard() {
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), ...BLOCKS.map(control)]),
-    nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [...SEEN.map(control),
+    nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
     h('p', { class: 'dim hint', text: 'It is drawn on the projector only: the preview and recordings show the film without it.' }));

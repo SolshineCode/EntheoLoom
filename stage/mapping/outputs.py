@@ -38,6 +38,7 @@ from pathlib import Path
 
 from . import objects as _obj
 from . import room as _room
+from . import seen as _seen
 from . import surfaces as S
 from . import warp as _warp
 from . import warp_edit as _edit
@@ -283,6 +284,7 @@ class MappingStore:
         self.outputs = []
         self.active = 0
         self.room = _room.State()                       # the room look: set once a frame by the engine, drawn by every window
+        self.seen = _seen.Seen(self.room)
         self.wall = WallScreen()                        # a scan's pictures, over everything (stage.mapping.automap)
         self.objcal = _obj.ObjectCal(self)              # calibrating real objects (the `objcal` command)
         self._load()
@@ -476,6 +478,9 @@ class MappingStore:
         v = S.validate_cmd(c)
         o = self.output(v.get("output"))
         op = v["op"]
+        if op == "wall" and "hold" in v:
+            self.seen.hold(v["hold"])
+            return False
         if op == "wall":
             if self.room.model == v["model"]:
                 return False
