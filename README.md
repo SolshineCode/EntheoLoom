@@ -140,7 +140,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   join the generators. Their inputs become ordinary controls that can follow the music, an LFO or MIDI. Each file is
   tried out in a process of its own first; one that does not compile or is too slow is named and left out, and the
   show goes on. `entheoloom isf starter` adds 20 free ones by Vidvox and others (MIT).
-- **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
+- **Transitions**: cut, fade, iris, aperture, dive, morph, a **brick wall** that closes over the old scene and breaks open on the next, and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and

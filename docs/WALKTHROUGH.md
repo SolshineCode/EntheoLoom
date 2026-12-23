@@ -903,11 +903,27 @@ border of the picture. Used on one real projector so far, for short tests.
   push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
   depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat
   wall. The things in front of the walls keep their own picture, with a dark margin.
+  **Ready looks** sets everything at once: **One stone**, where only light and shadow show the model, or **Pixel art**, where every block takes the model's own colour. **Rise now** lets the shape come slowly out of the flat wall, stay and
+  sink again; **Stand out** ends it; **Rise again** at 1 repeats it.
+- The same wall can be a **transition**: see [the brick wall](#the-brick-wall-between-two-scenes).
 - **SEEN FROM** says for whose eyes the blocks are drawn. At **0** that is the projector's place, at **1** the place you set. **From a phone photo** finds it: press **Hold the picture**, photograph the whole projection from where
   people sit, and bring the photo here. It is compared with what is on the wall and then forgotten. It says how sure it is, and says no rather than guess: pictures that repeat (rows of blocks, many eyes) are hard to tell apart.
   *Relief near the wall holds from everywhere in the room. What is drawn deep behind the wall is right from that one place only.*
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
+
+#### The brick wall between two scenes
+
+Choose **Brick wall** as the transition: in the layer's settings, for one clip, or for a single launch in the middle bar. Blocks fly in and cover the old scene one by one. If a shape is chosen under **Room look**, **BLOCKS** (an eye or a
+3D model), it pushes out. Then the wall breaks open from that spot outwards, the blocks fall, and the next scene is behind them.
+
+- Take 8 beats or more, or a length in seconds. In beats, the wall breaks open exactly halfway, so a launch on the bar opens on a beat.
+- With a [measured room](RIG.md#the-room-in-3d) it runs on the real walls and ceiling, seen from the place you set. Things in front of the walls keep the picture and change with a short fade. Preview and recordings then show that fade, not the
+  wall. Without a measured room it covers the whole picture, recordings included.
+- If the blocks are on the wall already, it starts with the push, and **Room look** goes off at the end.
+- **Backwards** in the layer's settings plays it the other way round.
+- Launch the old clip again before the scene has changed and the blocks leave as they came. Launch another clip later and the wall closes again first.
+- One wall serves all layers. In Lean Mode it is a short fade.
 
 ### Send the picture to another program (Spout)
 
