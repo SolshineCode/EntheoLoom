@@ -590,3 +590,31 @@ def test_the_hands_do_different_things_over_sixteen_bars():
     goal[18] = 1.0
     _, out = played(6, live=lambda n: (goal, 1.0, (0.0,) * 4))
     assert min(o[2][0][18] for o in out if o[0] > 2) > 0.9, "somebody's own hands stay, too"
+
+
+def test_large_walls_get_ornaments_of_different_kinds_and_a_shell_grows_from_a_corner():
+    pytest.importorskip("cv2")
+    box = lambda x0, y0, x1, y1: [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
+    f = N.build((1200, 600), [(1, "wall", box(0, 0, 640, 600)), (2, "wall", box(640, 0, 1200, 330)), (3, "wall", box(640, 330, 1200, 600)), (4, "thing", box(100, 100, 130, 130))])
+    kinds = [round(float(p[2]), 1) for p in f.parts[:3]]
+    assert sorted(kinds) == [5.0, 5.1, 5.2] and kinds[0] == 5.0, "each another one, the largest wall has the flower"
+    shell = f.parts[kinds.index(5.1)]
+    x0, y0, x1, y1 = ((640, 0, 1200, 330), (640, 330, 1200, 600))[kinds.index(5.1) - 1]
+    assert min(abs(shell[0] - x0), abs(shell[0] - x1)) < 3 and min(abs(shell[1] - y0), abs(shell[1] - y1)) < 3
+    assert f.parts[3][2] < 5, "a small thing keeps its lines"
+
+
+def test_an_ornament_is_mirrored_and_has_no_filled_places(ctx):  # noqa: F811
+    pytest.importorskip("cv2")
+    n, st = N.Neon(ctx), store(dict(corners=[[0, 0], [SIZE[0], 0], [SIZE[0], SIZE[1]], [0, SIZE[1]]]))
+    n.fields = N.Fields(threaded=False)
+    v = dict(R.DEFAULTS, room_size=30.0, room_act=0.0, room_dash=0.0)
+    a = np.frombuffer(n.draw(st.output().set, SIZE, N.settings(v, N.Sweeps(), 0.0, R.State().space(SIZE))).read(), np.uint8).reshape(SIZE[1], SIZE[0], 4)[..., :3].max(-1).astype(float)
+    n.release()
+    assert np.abs(a - a[:, ::-1]).mean() < 12, "both halves alike"
+    assert a.max() > 170 and np.median(a) < 110
+
+
+def test_while_everything_is_lit_a_group_of_shapes_rests():
+    act = [N.Sweeps().played(1.0, b / 8, False) for b in range(0, 64)]
+    assert all(a[1] > 1.3 for a in act[35:58]) and act[40][3] // 8 != act[56][3] // 8, "another group every two bars"

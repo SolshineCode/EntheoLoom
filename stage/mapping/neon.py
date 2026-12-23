@@ -172,6 +172,23 @@ def _across(mask, x0, y0, mid, a):
     return along, np.clip(across, -1.2, 1.2), float(np.median(half[has]))
 
 
+def _corner(pts, mask, x0, y0, deep):
+    """The corner of a wall a shell can grow from: the one round which most of the wall lies free. None when there is none in the picture."""
+    lo, hi = pts.min(0), pts.max(0)
+    best = None
+    h, w = mask.shape
+    yy, xx = np.mgrid[0:h:6, 0:w:6]
+    for at in ((lo[0], lo[1]), (hi[0], lo[1]), (lo[0], hi[1]), (hi[0], hi[1])):
+        c = pts[np.argmin(((pts - at) ** 2).sum(1))] - (x0, y0)         # the point of the outline nearest to that corner of its box
+        if not (-2 <= c[0] <= w + 2 and -2 <= c[1] <= h + 2):
+            continue
+        near = np.hypot(xx - c[0], yy - c[1]) < 2.0 * deep
+        much = float(mask[::6, ::6][near].mean()) if near.any() else 0.0
+        if best is None or much > best[0]:
+            best = much, c + (x0, y0)
+    return best[1] if best is not None and best[0] > 0.45 else None
+
+
 def _number(k):
     return ((k * 0.61803399 + 0.137) % 1.0)
 
@@ -209,6 +226,7 @@ def build(output, parts, dark=()):
     seen = [b for b in boxes if b is not None] or [(0, 0, W, H)]
     centre = np.array([0.5 * (max(min(b[0] for b in seen), 0) + min(max(b[2] for b in seen), W)), 0.5 * H])
     walls = things = 0
+    ornaments = []
     for n, ((sid, kind, rings), (pts, way, spans), box) in enumerate(zip(parts, shapes, boxes)):
         if box is None:
             continue
@@ -238,11 +256,18 @@ def build(output, parts, dark=()):
                 pattern, free = ORNAMENT, d > 0.985 * deep
                 ys, xs = np.nonzero(mask)
                 mid = np.array([x0 + xs[free].mean() + 0.5, y0 + ys[free].mean() + 0.5])
+                ornaments.append((deep, n, _corner(pts, mask, x0, y0, deep)))
             walls += 1
         else:
             pattern = RINGS if long_ > 1.9 else NESTED if deep < 42 else (ROSETTES, STRANDS, NESTED)[things % 3]
             things += 1
         info[n] = (mid[0], mid[1], pattern, _number(n), half, deep, 1.0 if sid in dark else 0.75 * (kind == "thing"), share)
+    ornaments.sort(key=lambda o: -o[0])                                # the largest wall has the flower; the next ones a shell that grows from a corner, a star, a flower again
+    for k, (deep, n, corner) in enumerate(ornaments):
+        kind = (0, 1, 2)[k % 3]
+        if kind == 1 and corner is not None:
+            info[n, 0:2] = corner
+        info[n, 2] = ORNAMENT + 0.1 * (kind if kind != 1 or corner is not None else 2)
     _pairs(info, H, W)
     return Field(data, ids, info, (W, H))
 
@@ -535,8 +560,28 @@ bool petals(float r, float a, float N, float off, float r0, float r1, float fat,
   float seg = 6.2831853 / N, x = abs(mod(a + off * seg + 0.5 * seg, seg) - 0.5 * seg), t = (r - r0) / (r1 - r0);
   if (t < -0.02 || t > 1.02) return false;
   float u = clamp(t, 0.0, 1.0), wide = fat * 0.5 * seg * sin(3.1415927 * pow(u, 0.72)), k = 0.86;
-  put(abs(x - wide) * r * k, w, s); put(abs(x - wide * 0.62) * r * k, w * 0.7, s * 0.62 * step(0.10, u) * step(u, 0.90)); put(abs(x - wide * 0.30) * r * k, w * 0.6, s * 0.45 * step(0.22, u) * step(u, 0.74));
+  put(abs(x - wide) * r * k, w, s); put(abs(x - wide * 0.62) * r * k, w * 0.7, s * 0.62 * smoothstep(0.06, 0.22, u) * smoothstep(0.94, 0.78, u)); put(abs(x - wide * 0.30) * r * k, w * 0.6, s * 0.45 * smoothstep(0.18, 0.34, u) * smoothstep(0.80, 0.62, u));
   return x < wide;
+}
+void shell(vec2 q, float R, float w, float own){                     // our own: a shell that opens from a corner
+  float r = length(q), a = atan(q.x, -q.y);
+  for (int i = 1; i < 5; i++) put(abs(r - 0.045 * R * float(i)), w * (i == 4 ? 1.1 : 0.7), 0.85 * wave(0.0));
+  if (!petals(r, a, 24.0, 0.0, 0.20 * R, 0.60 * R, 0.94, w * 1.05, wave(2.0))) petals(r, a, 24.0, 0.5, 0.20 * R, 0.64 * R, 0.6, w * 0.7, 0.55 * wave(3.0));
+  put(abs(r - 0.66 * R), w, 0.9 * wave(4.0));
+  for (int i = 0; i < 3; i++) { float r0 = R * (0.665 + 0.10 * float(i)), e = 6.2831853 / 40.0, x = abs(mod(a + (i == 1 ? 0.5 : 0.0) * e + 0.5 * e, e) - 0.5 * e), t = (r - r0) / (0.10 * R);      // rows of scales
+    if (t > 0.0 && t < 1.0) { float wide = 0.5 * e * sqrt(max(1.0 - t * t, 0.0)); put(abs(x - wide) * r * 0.8, w * 0.9, 0.85 * wave(5.0 + float(i))); if (i < 2) put(abs(x - 0.55 * wide) * r * 0.8, w * 0.6, 0.4 * wave(5.0 + float(i))); } }
+  put(abs(r - 0.985 * R), w * 1.2, 0.95 * wave(8.0));
+}
+void star(vec2 q, float R, float w, float own){                      // our own: a star of long threads, and in its heart the next one, turned
+  float r = length(q), a = atan(abs(q.x), -q.y), n = own < 0.5 ? 8.0 : 10.0, m = n * 0.5 - 1.0, e = 6.2831853 / n, turn = 0.0, Rk = 0.94 * R;
+  put(abs(r - 0.98 * R), w * 1.2, 0.95 * wave(6.0)); put(abs(r - 0.945 * R), w * 0.6, 0.5 * wave(6.0));
+  for (int k = 0; k < 3; k++) {                                       // a thread runs from every point to the one opposite but one; what is in the middle of them is the next star's circle
+    float rho = Rk * cos(3.1415927 * m / n), x = mod(a + turn + 0.5 * e, e) - 0.5 * e, lines = wave(4.0 - 1.5 * float(k));
+    if (r < Rk) for (int i = -3; i <= 3; i++) if (abs(float(i)) < m) { float d = abs(r * cos(x + float(i) * e) - rho); put(d, w * 0.95, 0.9 * lines); if (k == 0) put(abs(d - 0.030 * R), w * 0.6, 0.45 * lines); }
+    float y = abs(mod(a + turn + (mod(m, 2.0) > 0.5 ? 0.5 * e : 0.0) + 0.5 * e, e) - 0.5 * e); put(abs(length(vec2(y * r, r - 0.965 * Rk)) - 0.030 * Rk), w * 0.8, lines);      // a bead at each point
+    put(abs(r - rho * 0.98), w * 0.8, 0.8 * lines);
+    Rk = rho * 0.96; turn += 0.5 * e;
+  }
 }
 void ornament(vec2 q, float R, float w, float own){                  // our own: four rings round a flower, mirrored, drawn to the free place it stands in
   float r = length(q), a = atan(abs(q.x), -q.y), N = 6.0 + 2.0 * floor(3.0 * own), e = 6.2831853 / (4.0 * N);
@@ -661,8 +706,8 @@ void main(){
     float d = fd.x, s = fd.y, S = line.x;
     put(abs(d - w - 0.5), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
     if (kind > 4.5) {
-      vec2 q = px - mid; float R = 0.99 * p1.y;                          // round it, and in the corners, the outline again and again
-      if (p1.y > 60.0 && length(q) < R) ornament(q, R, w, own); else nested(d, s, own, 400.0);
+      float sort_ = p0.z > 4.5 ? floor((p0.z - 5.0) * 10.0 + 0.5) : 0.0, R = (sort_ > 0.5 && sort_ < 1.5 ? 2.15 : sort_ > 1.5 ? 0.90 : 0.99) * p1.y; vec2 q = px - mid;      // round it, and in the corners, the outline again and again
+      if (p1.y > 60.0 && length(q) < R) { if (sort_ < 0.5) ornament(q, R, w, own); else if (sort_ < 1.5) shell(q, R, w, own); else star(q, R, w, own); } else nested(d, s, own, 400.0);
     } else if (kind > 2.5) {
       nested(d, s, own, 1.0);
       // rings bow as they would round an arm; strands gather at the ends, as the sides do
@@ -715,6 +760,9 @@ void main(){
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
+    float two = act.w / 8.0, mine_ = floor(4.0 * hash(vec2(own * 23.0, 11.0))), over = smoothstep(0.0, 0.12, fract(two));      // and while all of it is lit one group rests, another one every two bars
+    float rest = mine_ == mod(floor(two), 4.0) ? over : mine_ == mod(floor(two) + 3.0, 4.0) ? 1.0 - over : 0.0;
+    there *= 1.0 - 0.90 * rest * smoothstep(0.75, 1.3, act.y);
     lit *= mix(1.0, (0.012 + 0.988 * there) * (0.60 + 0.68 * beat_ + 0.30 * rim_), a_); fill *= mix(1.0, there, a_);
   }
   c = c * lit + (body ? vec3(0.0) : col * (0.022 * mix(1.0, 0.12, act.x) + 0.20 * fill));
