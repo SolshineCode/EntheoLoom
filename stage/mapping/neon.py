@@ -585,7 +585,7 @@ void main(){
     float st = float((steps + i) % (loop_ > 0.0 ? max(states, 1) : 4096));
     if (by_turns > 0) st = !body && mod(st, float(by_turns)) == floor(fract(own * 1.78) * float(by_turns)) ? 2.0 : 1.0;
     float all_ = hash(vec2(st, 3.0)), mine = hash(vec2(st + 7.0, own * 173.0));
-    if (by_turns > 0) all_ = 0.35;
+    if (by_turns > 0) { all_ = 0.35; mine = st > 1.5 ? 0.9 : 0.35 + 0.3 * fract(own * 5.0); }      // its turn: the answering colour, plainly
     float h = tone.x + (body ? tone.y * (all_ + 0.72) + 0.10 : tone.y * (all_ + (mine > 0.70 ? 0.42 : 0.10 * (mine - 0.35))));      // one colour carries the picture, some parts answer it; what stands before them has another
     float off = by_turns > 0 || big > 0.12 ? 1.0 : hash(vec2(own * 61.0, st + 1.0)) < 0.16 ? 0.10 : 1.0;      // a large part never goes dark, nor does it fill
     float full = big > 0.12 ? 0.0 : step(hash(vec2(own * 29.0 + 2.0, st)), by_turns > 0 ? -1.0 : 0.12);

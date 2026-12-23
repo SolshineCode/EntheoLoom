@@ -189,6 +189,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ch.add_argument("--chapter", default=None, help="bake only the named chapter/deck")
     p_ch.add_argument("--theme", default=None, help="theme tag/name override")
 
+    p_sc = sub.add_parser("scene", parents=[common], help="captured scenes with depth, full screen: moving blocks, the jaguar in them, the brick transition, neon hands")
+    p_sc.add_argument("names", nargs="*", help="which ones (none: list them)")
+    p_sc.add_argument("--size", default="small", choices=("small", "full", "both"), help="small: 852x480 at 30 fps, for Lean Mode, with a set that listens; full: 1920x1080 at 60 fps")
+    p_sc.add_argument("--bpm", type=float, default=120.0)
+    p_sc.add_argument("--beats", type=int, default=None, help="whole bars: 4, 8, 16, 32 (default: as each scene is meant)")
+    p_sc.add_argument("--models", default=None, help="folder with the 3D models (default: the library's own)")
+    p_sc.add_argument("--private", action="store_true", help="never goes into a Lean Pack")
+
     sub.add_parser("status", parents=[common], help="show bake queue status and progress")
 
     p_dec = sub.add_parser("decimate", parents=[common], help="decimate a .glb to triangle and texture budgets")
@@ -339,6 +347,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print("No matching chapters found.", file=sys.stderr)
                 return 2
             return _run_recipes(args, recipes)
+
+        if args.subcmd == "scene":
+            from . import harvest as _hv
+            if not args.names:
+                for k, s in _hv.SCENES.items():
+                    print(f"{k:22s} {s['title']}, {s['beats']} beats")
+                return 0
+            wrong = [n for n in args.names if n not in _hv.SCENES]
+            if wrong:
+                print(f"there is no scene {wrong[0]!r}; without a name they are listed", file=sys.stderr)
+                return 2
+            for n in args.names:
+                _hv.harvest(n, args.library, sizes=("small", "full") if args.size == "both" else (args.size,), bpm=args.bpm, beats=args.beats, models_dir=args.models, private=args.private)
+            return 0
 
         if args.subcmd == "status":
             q = _queue.BakeQueue(args.library, queue_path=args.queue)

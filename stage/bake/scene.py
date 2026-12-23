@@ -106,6 +106,8 @@ class Scene:
                 v.update(room_block=(0.0098 if small else 0.0086) * (1.0 if self.room == "front" else 1.35), room_gap=0.12 if small else 0.10, room_depth=0.13 if self.room == "front" else 0.17, room_ripple=0.22, room_big=0.215 if self.room == "front" else 0.27, room_strength=1.3, room_light2=0.35)
             if self.room == "front" and not self.model:                  # a landscape: large swells from one corner, a low lamp from the side, dark towards the edges
                 v.update(room_block=0.026 if small else 0.019, room_depth=0.24, room_ripple=1.0, room_light_x=1.0, room_light_y=0.10, room_light2=0.30, room_strength=0.62)
+            if self.model and self.colours < 0.5:                      # one stone: only light and shadow draw the face, so less light and more of it from the side
+                v.update(room_strength=0.80, room_light2=0.55, room_depth=1.15 * v["room_depth"])
             if self.room == "corner":                                    # the first lamp over the side wall, so that it rakes the back wall
                 v.update(room_light_x=-0.75, room_light_y=0.5, room_px=0.13 if self.model else 0.0, room_py=-0.02 if self.model else 0.0)
         v.update(self.values)
@@ -130,6 +132,7 @@ class _Player:
         self.secs = scene.beats * 60.0 / scene.bpm
         self.dt = self.secs / self.n
         self.v = scene.controls(size)
+        self._small = None                                             # what makes the pictures smaller
 
     def run(self, every):
         yield from (self._hands if self.s.kind == "hands" else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
@@ -141,13 +144,23 @@ class _Player:
         st.loop, st.model = self.secs, self.s.model
         return st
 
-    def _read(self, fbo):
-        import cv2
-        a = np.frombuffer(fbo.read(components=4), np.uint8).reshape(self.big[1], self.big[0], 4)[::-1]
-        if self.big == self.size:
-            return a.copy()
-        p = cv2.resize(a.astype(np.float32), self.size, interpolation=cv2.INTER_AREA)      # still premultiplied, as light is
-        return p
+    def _read(self, tex):
+        """The picture in its final size, float32 0..255, premultiplied, rows from the top: averaged on the graphics card, which reads back a sixteenth of it."""
+        k = self.big[0] // self.size[0]
+        if self._small is None:
+            prog = self.ctx.program(vertex_shader="#version 330\nvoid main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }",
+                                    fragment_shader="#version 330\nuniform sampler2D big; uniform int k; out vec4 o;\nvoid main(){ ivec2 at = ivec2(gl_FragCoord.xy) * k; vec4 s = vec4(0.0);"
+                                                    " for (int y = 0; y < k; y++) for (int x = 0; x < k; x++) s += texelFetch(big, at + ivec2(x, y), 0); o = s / float(k * k); }")
+            t = self.ctx.texture(self.size, 4, dtype="f4")
+            self._small = (prog, self.ctx.vertex_array(prog, []), t, self.ctx.framebuffer([t]))
+        prog, vao, _, fbo = self._small
+        fbo.use()
+        self.ctx.viewport = (0, 0, *self.size)
+        self.ctx.disable(self.ctx.BLEND | self.ctx.DEPTH_TEST)
+        tex.use(0)
+        prog["big"].value, prog["k"].value = 0, k
+        vao.render(vertices=3)
+        return np.frombuffer(fbo.read(components=4, dtype="f4"), np.float32).reshape(self.size[1], self.size[0], 4)[::-1] * 255.0
 
     def _done(self, p, alpha):
         """uint8, straight alpha; a grain of less than a step keeps soft shades from banding."""
@@ -207,7 +220,7 @@ class _Player:
                 s["push"] = up
             self._stage(s, g)
             b.draw(g, self.big, s)
-            return self._read(b.target[1]) if show else None
+            return self._read(b.target[2]) if show else None
         k = dict(whole=1.0, base=0.78, accent=0.78)[self.s.layer]
         p = one(v["room_strength"] * k, self.dt)
         if self.s.layer != "accent" or not show:
@@ -236,7 +249,7 @@ class _Player:
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
                 b.draw(g, self.big, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run), None, run=run)
                 if i % every == 0:
-                    yield self._done(self._read(b.target[1]), True)
+                    yield self._done(self._read(b.target[2]), True)
         finally:
             b.release()
 
@@ -285,7 +298,7 @@ class _Player:
     def _neon_picture(self, N, n, sset, st, v, space):
         def one(strength, only=0):
             n.draw(sset, self.big, dict(self._neon(N, st, v, space, strength), only=only, by_turns=len(range(0, self.s.beats, 4))))
-            return self._read(n.target[1])
+            return self._read(n.target[0])
         if self.s.layer == "hands":
             return one(1.0, 1), True
         if self.s.layer == "accent":
