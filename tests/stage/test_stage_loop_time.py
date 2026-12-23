@@ -112,3 +112,21 @@ def test_the_calm_beat_swells_and_never_strikes():
     jump = lambda v: max(b - a for a, b in zip(v, v[1:]))      # noqa: E731
     assert jump(hard) > 0.5 and jump(soft) < 0.05 and soft[100] == max(soft[60:140]) and abs(soft[0] - soft[400]) < 1e-9
     assert max(G.signals(b / 100, calm=True)["snare"] for b in range(400)) == 0.0
+
+
+def test_hands_that_cast_are_the_same_eight_beats_later_and_never_jump():
+    import numpy as np
+    from stage.bake import casting as C
+    h, was = C.Hands(), None
+    for i in range(0, 801):
+        h.beat = i / 100
+        now = [h.tell(n) for n in (0, 1)]
+        assert all(t.hold == 1.0 and np.isfinite(t.goal).all() and np.isfinite(t.rel).all() for t in now)
+        if was is not None:
+            assert max(np.abs(a.goal - b.goal).max() for a, b in zip(now, was)) < 0.08 and max(np.abs(a.rel - b.rel).max() for a, b in zip(now, was)) < 0.4
+        was = now
+        if i == 0:
+            first = now
+    assert all(np.allclose(a.goal, b.goal) and np.allclose(a.rel, b.rel) for a, b in zip(first, now))
+    gather, thrown = zip(*(C.cast(b / 10) for b in range(80)))
+    assert thrown[0] == 1.0 and max(gather) > 0.9 and gather[0] == 0.0

@@ -177,7 +177,7 @@ class Unfinished(Exception):
 def _drawn_by():
     """A short name for the code that draws: pieces drawn before a change to it are not joined with pieces drawn after."""
     here, h = Path(__file__).resolve().parent, hashlib.sha256()
-    for p in [here / "scene.py", here / "beatgrid.py", *sorted((here.parent / "mapping").glob("*.py"))]:
+    for p in [here / "scene.py", here / "beatgrid.py", here / "casting.py", *sorted((here.parent / "mapping").glob("*.py"))]:
         h.update(p.read_bytes())
     return h.hexdigest()[:8]
 

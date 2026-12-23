@@ -114,7 +114,7 @@ class Scene:
                      room_hand_big=0.66 if self.gesture in ONE_HAND else 0.56, room_hand_skin=0.0, room_hand_life=0.35, room_speed=0.12)
         elif self.kind == "hands":
             v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
-                     room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.76, room_hand_apart=0.36, room_hand_y=0.02, room_hand_life=0.75)
+                     room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.62, room_hand_life=0.6)
         else:
             v.update(room_kind=2.0, room_block=0.031 if small else 0.024, room_gap=0.11 if small else 0.09, room_depth=0.12, room_ripple=0.45, room_light_x=0.85, room_light_y=0.6, room_light2=0.45, room_strength=1.15, room_music=0.5,
                      room_shape=2.0 if self.model else 0.0, room_colours=self.colours, room_big=0.42, room_stand=0.55, room_turn=0.5, room_px=0.0, room_py=0.0)
@@ -307,6 +307,10 @@ void main(){
         fronts, casts = (range(0), range(0)) if still else (range(0, self.s.beats, 4), range(0, self.s.beats, 8))      # a front leaves on every bar; the hands gather for two and cast
         self.turns = 99 if still else len(fronts)                       # a quiet set keeps one colour
         st.sweeps.states = max(len(fronts), 1)
+        if not still:
+            from . import casting
+            self.casts = casting.Hands()
+            st.sweeps.hands.show = self.casts.tell
         try:
             end = time.monotonic() + 120
             t0 = None
@@ -321,6 +325,8 @@ void main(){
                 if now(casts):
                     st.sweeps.hands.cast()
                 sig = self._music(beat)
+                if not still:
+                    self.casts.beat = beat
                 if still:                                                  # out of the wall, the gesture, held for as long as there is, and back: both ends are empty
                     here = 0 <= i < self.n - int(GONE / self.dt)
                     v["room_hands"] = 2.0 if here else 0.0
@@ -356,6 +362,11 @@ void main(){
     def _neon_picture(self, N, n, sset, st, v, space):
         s = self._neon(N, st, v, space)                                 # once a picture: asking moves the hands on
 
+        if self.s.kind == "hands" and s["bodies"]:
+            from .casting import cast
+            gather, thrown = cast(self.casts.beat)
+            s["cast"] = (max(0.8 * gather, thrown), 1.0)                     # light gathers in the palms and is thrown
+            s["holes"] = [((*c[:3], 0.55 * float(c[3])), u, w, at) for c, u, w, at in s["holes"]]      # what they come out of stays behind them
         if self.s.gesture in ONE_HAND and s["held"] > 0.0:                 # its arm leaves the picture below: the opening it came from has no more to say
             s["holes"] = [((*c[:3], float(c[3]) * (1.0 - s["held"])), u, w, at) for c, u, w, at in s["holes"]]
 
