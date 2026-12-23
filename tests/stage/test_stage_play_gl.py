@@ -146,3 +146,17 @@ def test_a_cell_shows_it_in_the_picture_where_nothing_is_mapped(ctx, room):  # n
         assert np.frombuffer(fbo.read(components=3), np.uint8).max() < 3
     finally:
         comp.release()
+
+
+def test_a_scene_becomes_a_loop_without_a_seam(ctx):  # noqa: F811
+    import copy
+    from stage.play import scene as Sc
+    from stage.play.bake import frames
+    s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
+    got = list(frames(ctx, s, (160, 100), fps=15, bpm=120, bars=4))
+    assert len(got) == 4 * 4 * 0.5 * 15 and all(f.shape == (100, 160, 4) for f in got)
+    lit = lambda f: f[..., :3].astype(float) * f[..., 3:] / 255
+    step = [np.abs(lit(a) - lit(b)).mean() for a, b in zip(got, got[1:])]
+    seam = np.abs(lit(got[-1]) - lit(got[0])).mean()
+    assert max(step) > 0 and seam <= max(step) * 1.05, (seam, max(step))
+    assert max(lit(f).max() for f in got) > 120

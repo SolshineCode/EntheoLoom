@@ -80,6 +80,7 @@ class Clock:
         self.bass = self.base = self.level = self.slow = 0.0
         self.last = dict(drop=-99.0, loud=-99.0, quiet=-99.0)
         self.bar, self.phrase, self.events = BARS, PHRASE, ()
+        self.over = 0.0                                                  # a loop's length in beats (stage.play.bake); 0: the music goes on and on
 
     def step(self, beat, dt, sig, events=(), bar=BARS, phrase=PHRASE):
         def get(k):
@@ -125,7 +126,7 @@ class Clock:
         if on in SOUND:
             return self.on[on]
         if on == "sometimes":
-            return self._line(self.bar) and chance(self.seed, rule, int(math.floor(self.beat / self.bar + 1e-6))) < 1.0 / n
+            return self._line(self.bar) and chance(self.seed, rule, int(math.floor((self.beat % self.over if self.over else self.beat) / self.bar + 1e-6))) < 1.0 / n
         if on == "start":
             return self.first
         if on == "after":
