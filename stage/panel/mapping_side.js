@@ -107,7 +107,7 @@ function tagsOf(s) {
   if (s.cut && !s.cut.off) t.push('cut out');
   if (s.role) t.push(s.role);
   if (s.surround) t.push(s.surround === 'border' ? 'border' : 'isolated');
-  if (s.look) t.push({ film: 'film', lines: 'lines', both: 'film + lines' }[s.look]);
+  if (s.look) t.push({ film: 'film', lines: 'lines', eyes: 'eyes', both: 'film + lines' }[s.look]);
   return t;
 }
 function paintList() {

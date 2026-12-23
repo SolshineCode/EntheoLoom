@@ -2,9 +2,10 @@
 // name: [label, what it does] as in room.py CONTROLS
 export const ROOM = {
   room_on: ['Room look', 'Fades the look that flows round the mapped shapes in (1) and out (0).'],
+  room_kind: ['Lines or eyes', '0 flowing lines, 1 eyes.'],
   room_strength: ['Brightness', 'How bright it is.'],
   room_speed: ['Speed', 'Bands a second that pass a spot; below 0 they flow towards the outlines.'],
-  room_size: ['Spacing', 'Projector pixels from band to band.'],
+  room_size: ['Spacing', 'Projector pixels from band to band. An eye is up to 3.4 times as wide.'],
   room_width: ['Line width', 'Share of the spacing a band takes.'],
   room_fine: ['Fine lines', 'Thin lines between the bands.'],
   room_wave: ['Waviness', 'How far the bands leave the exact shape of the outlines.'],
@@ -14,7 +15,12 @@ export const ROOM = {
   room_edge: ['Edge glow', 'Light along the outlines themselves.'],
   room_music: ['Follow the music', 'How much louder music makes it brighter and wider.'],
   room_from: ['Flow from', '0 only the things, 0.5 every outline, 1 only the borders of the walls.'],
+  room_count: ['How many eyes', 'At most, on each surface: only as many as fit whole.'],
+  room_blink: ['Blinking', 'How often the eyes blink; 0 never.'],
+  room_watch: ['What they watch', '0 a wandering point, 0.5 a point that jumps with the music, 1 the point set below.'],
+  room_x: ['Watch left to right', 'Where the eyes look across the picture.'],
+  room_y: ['Watch bottom to top', 'Where the eyes look up the picture.'],
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
-export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', both: 'Film with lines round it' };
+export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', both: 'Film with lines round it' };
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);

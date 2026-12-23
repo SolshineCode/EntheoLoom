@@ -196,7 +196,7 @@ void main(){
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color : vec3(0.0));
 #ifdef ROOM
-  col = room_look(p, col);                          // light of its own round the outlines (stage.mapping.room)
+  col = look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
 #endif
   col *= brightness;
 
@@ -468,6 +468,12 @@ class SurfaceRenderer:
         prog["nearK"].value, prog["outK"].value = (1.0 / fb[0], 1.0 / fb[1]), r["output"][0] / fb[0]
         for k in ("ra", "rb", "rc", "rd"):
             prog[k].value = r[k]
+        e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
+        prog["eyeN"].value = 0
+        if e is not None:
+            prog["eyes"].write(np.asarray(e["eyes"], "f4").tobytes())
+            prog["eyeN"].value, prog["watch"].value = e["eyeN"], e["watch"]
+            prog["re"].value = (e["re"][0], e["re"][1] * fb[1] / r["output"][1], e["re"][2], e["re"][3])
 
     def _prune(self, alive):
         """Release the name tags of surfaces that no longer exist."""

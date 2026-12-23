@@ -353,7 +353,9 @@ class OutputView:
             return None
         if self._near is None:
             self._near = _near.NearField()
-        self._near.want(sset)
+        v = self.store.room.values
+        eyes = v["room_kind"] > 0.5 or any(s.get("look") == "eyes" for s in sset.surfaces)
+        self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES)
         f = self._near.ready()
         if f is not None:
             h, w = f.near.shape[:2]
@@ -373,8 +375,12 @@ class OutputView:
             return None
         tex, f = self._near_tex
         kinds = dict(f.kinds)
-        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall")) for s in sset.enabled()}
-        return dict(_room.uniforms(self.store.room, f.counts), tex=tex, output=f.output, looks={k: v for k, v in looks.items() if v})
+        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"]) for s in sset.enabled()}
+        spots, W, H = dict(f.spots), *f.output
+        seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
+        eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen))
+                for s in sset.enabled() if looks.get(s["id"]) == 3}
+        return dict(_room.uniforms(self.store.room, f.counts), tex=tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
 
     def _draw_set(self, o):
         return o.set if o.set.surfaces else self._full_set(o.size)
@@ -525,6 +531,18 @@ class OutputView:
             a[i] = (x1 * kx, fh - y1 * ky, x2 * kx, fh - y2 * ky)
         p["line_n"].value, p["line_own"].value = len(rows), len(rows) - len(laid)
         p["line_pts"].write(a.tobytes())
+
+
+def _on_square(sset, s, at):
+    """A point of the output on a surface's own square, v up; far to that side when the square's plane never gets there."""
+    try:
+        u, v = S.apply_h(sset.local_matrix(s), at)
+        if -40 < u < 40 and -40 < v < 40:
+            return (float(u), float(1.0 - v))
+    except (ValueError, ZeroDivisionError):
+        pass
+    cx, cy = (sum(p[k] for p in s["corners"]) / 4 for k in (0, 1))
+    return (0.5 + (at[0] - cx) / 300.0, 0.5 - (at[1] - cy) / 300.0)
 
 
 class _Waiting(Exception):

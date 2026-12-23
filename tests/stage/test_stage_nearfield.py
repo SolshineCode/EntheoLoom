@@ -105,3 +105,31 @@ def test_a_wall_that_wraps_round_another_is_no_thing():
     ell = [[20, 20], [620, 20], [620, 80], [310, 80], [306, 100], [304, 140], [302, 180], [300, 220], [300, 260], [300, 300], [300, 340], [300, 380], [20, 380]]
     st = mapping(dict(corners=box(300, 80, 620, 380)), dict(corners=box(20, 20, 620, 380), cut=dict(rings=[ell])))
     assert [k for _, k, _ in N.rings(st.output().set)] == ["wall", "wall"]
+
+
+def _eyes(st, **kw):
+    sset = st.outputs[0].set
+    return sset, dict(N.places(sset, N.rings(sset), **kw))
+
+
+def test_every_eye_is_whole_on_its_own_surface_and_clear_of_what_lies_on_it():
+    cv2 = pytest.importorskip("cv2")
+    sset, got = _eyes(mapping(WALL, SIDE, LEAF), wide=120.0)
+    assert set(got) == {1, 2, 3} and all(got[k] for k in (1, 2))
+    leaf = np.array(LEAF["cut"]["rings"][0], np.float32)
+    for sid, spots in got.items():
+        x0, y0 = sset.surfaces[sid - 1]["corners"][0]
+        w, h = S.size(sset.surfaces[sid - 1]["corners"])
+        boxes = []
+        for u, v, half, number in spots:
+            cx, cy, a, b = x0 + u * w, y0 + (1 - v) * h, half * h, 0.5 * half * h
+            assert x0 <= cx - a and cx + a <= x0 + w and y0 <= cy - b and cy + b <= y0 + h and 0.0 <= number <= 1.0 and 2 * a <= 121
+            if sid == 2:
+                assert all(cv2.pointPolygonTest(leaf, (float(cx + a * np.cos(t)), float(cy + b * np.sin(t))), False) < 0 for t in np.linspace(0, 6.28, 24))
+            for x, y, A, B in boxes:                                     # an eye is an almond: its rim is outside every other almond
+                t = np.linspace(-1, 1, 41)
+                for side in (-1, 1):
+                    q = (cx + a * t - x) / A
+                    assert not np.any((np.abs(q) < 1) & (np.abs(cy + side * b * (1 - t * t) - y) < B * (1 - q * q) - 1)), "no eye lies on another"
+            boxes.append((cx, cy, a, b))
+        assert [s[2] for s in spots] == sorted((s[2] for s in spots), reverse=True)

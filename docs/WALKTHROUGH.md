@@ -808,10 +808,14 @@ yet tried on a real projector.
 have mapped. Without a mapping they flow from the border of the picture.
 
 - By itself, a surface that lies on another keeps the film, and the walls around it show the lines. Change that for the selected surface
-  under **Room look**: the film, flowing lines, or the film with lines round it.
+  under **Room look**: the film, flowing lines, eyes, or the film with lines round it.
 - **Spacing**, **Speed** (left of the middle the lines flow inwards) and **Follow the music** change it most. The rest is under **MORE**.
   Each slider has a **Sound** button, can be learned by a MIDI knob, and is saved with the show. Which surface shows what is saved with
   the mapping.
+- **Eyes** instead of **Lines** opens eyes wherever one fits whole on a wall, clear of the things in front of it, with threads of light
+  between them. They all watch the same point. Under **EYES**: how many, how often they blink, and what they watch (a wandering point, a
+  point that jumps with the music, or one you set). **Colours from the film** shows the film in the largest eye of each surface. Finding
+  the places needs OpenCV (`opencv-python`); without it only the threads are drawn.
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
 

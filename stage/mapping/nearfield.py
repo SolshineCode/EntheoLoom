@@ -28,6 +28,7 @@ class Field(NamedTuple):
     key: bytes
     counts: tuple              # how many surfaces of each kind
     kinds: tuple               # ((surface id, "thing" | "wall"), ...)
+    spots: tuple = ()          # ((surface id, ((u, v, half width, number 0..1), ...)), ...): see places
 
 
 def _curved(s):
@@ -151,20 +152,86 @@ def build(output, parts, key=b""):
                  tuple((i, kind) for i, kind, _ in parts))
 
 
+EYE = 0.56                     # height of a spot by its width
+
+
+def places(sset, parts, wide=170.0, most=12, small=22.0):
+    """Where something as wide as an eye fits into each surface, whole and clear of what lies on it: ((id, ((u, v, half width, number), ...)), ...),
+    the biggest first. In the surface's own upright square (v up); half widths in parts of its height. `wide`: the largest width in output px."""
+    import numpy as np
+    try:
+        import cv2
+    except ImportError:
+        return ()
+    from . import surfaces as S
+    curves = dict((i, r) for i, _, r in parts)
+    todo, out = [s for s in sset.enabled() if s["id"] in curves], []
+    for n, s in enumerate(todo):
+        w, h = S.size(s["corners"])
+        if w < 2 * small or h < small:
+            continue
+        k = max(2.0, h / 260.0, w * EYE / 420.0)                          # output px of a cell, upright
+        gh, gw = max(4, int(h / k)), max(4, int(w * EYE / k))              # squeezed sideways, so that an eye is a circle here
+        u, v = np.meshgrid((np.arange(gw) + 0.5) / gw, (np.arange(gh) + 0.5) / gh)
+        st = np.stack([u.ravel(), v.ravel()], 1)
+        if W.active(s):
+            st = np.asarray(W.at_points(s["warp"], st), float)
+        q = np.concatenate([st, np.ones((len(st), 1))], 1) @ np.array(W.to_px_matrix(s)).T
+        x, y = q[:, 0] / q[:, 2], q[:, 1] / q[:, 2]
+
+        def inside(id_):
+            m = np.zeros((int(sset.output[1] / 2) + 2, int(sset.output[0] / 2) + 2), np.uint8)
+            cv2.fillPoly(m, [np.rint((np.asarray(c, float) / 2 - 0.5) * 16).astype(np.int32) for c in curves[id_]], 1, cv2.LINE_8, 4)
+            i, j = np.rint(x / 2 - 0.5).astype(int), np.rint(y / 2 - 0.5).astype(int)
+            ok = (i >= 0) & (j >= 0) & (i < m.shape[1]) & (j < m.shape[0])
+            got = np.zeros(len(x), bool)
+            got[ok] = m[j[ok], i[ok]] > 0
+            return got
+        free = inside(s["id"])
+        for other in todo[n + 1:]:
+            free &= ~inside(other["id"])
+        free = np.pad(free.reshape(gh, gw).astype(np.uint8), 1)
+        rng, got, r = np.random.default_rng(7 * s["id"] + 1), [], 0.0
+        cap = wide * EYE / 2 / k
+        for m in range(most):
+            d = cv2.distanceTransform(free, cv2.DIST_L2, 5)
+            # not always as large as could be, and not always at the very middle: grown, not set out
+            lim = cap * (1.0 if m == 0 else rng.uniform(0.42, 0.95))
+            r = min(float(d.max()) * 0.94, lim)
+            if r * k * 2 / EYE < small:
+                break
+            ys, xs = np.nonzero(d >= min(r / 0.94, d.max() - 1e-3))
+            if m and got:                                                 # near the others rather than lost in a corner
+                far = np.min([np.hypot(xs - g[0], ys - g[1]) - g[2] for g in got], axis=0)
+                pick = int(np.argmin(np.abs(far - r * 1.5) + rng.uniform(0, 3, len(xs))))
+            else:
+                pick = int(np.argmin(np.hypot(xs - gw / 2, ys - gh / 2)))
+            cx, cy = float(xs[pick]), float(ys[pick])
+            got.append((cx, cy, r))
+            cv2.circle(free, (int(cx), int(cy)), int(math.ceil(r * 1.16)), 0, -1)
+        got.sort(key=lambda g: -g[2])
+        if got:
+            out.append((s["id"], tuple(((cx - 0.5) / gw, 1.0 - (cy - 0.5) / gh, r * k / EYE / h, float(rng.uniform(0, 1))) for cx, cy, r in got)))
+    return tuple(out)
+
+
 class NearField:
     """Asked every frame; works only when the mapping changed, one field at a time, always the newest wanted."""
 
     def __init__(self, threaded=True):
         self.threaded, self.lock = threaded, threading.Lock()
         self.asked, self._next, self._done, self._busy, self.error = None, None, None, False, ""
+        self._last = None                                             # the worker's: the last field, when only the eyes change
         self.last = None                                             # what was asked for last, whatever became of it
 
-    def want(self, sset):
-        rev = (id(sset), sset.rev, sset.output)
+    def want(self, sset, wide=0.0, most=12):
+        """`wide`: the largest eye in output px; 0: none are needed."""
+        wide = round(wide / 4.0) * 4.0
+        rev = (id(sset), sset.rev, sset.output, wide, most)
         if rev == self.asked:
             return
         self.asked = rev
-        key = key_of(sset)
+        key = (key_of(sset), wide, most)
         with self.lock:
             if key == self.last:
                 return                                                # only a colour or a name changed
@@ -186,8 +253,13 @@ class NearField:
                     self._busy = False
                     return
             try:
-                sset = from_key(key)
-                f = build(sset.output, rings(sset), key)
+                shape, wide, most = key
+                sset = from_key(shape)
+                parts = rings(sset)
+                same = self._last if self._last is not None and self._last.key == shape else None
+                f = same if same is not None else build(sset.output, parts, shape)
+                f = f._replace(spots=places(sset, parts, wide, most) if wide > 0 else ())
+                self._last = f
             except Exception as ex:                                   # noqa: BLE001  a look must never take the show down
                 self.error = f"{type(ex).__name__}: {ex}"[:200]
                 continue

@@ -233,3 +233,28 @@ def test_blackout_leaves_nothing_lit_on_any_kind_of_surface(ctx):
     assert show.frame(dark=True).max() == 0
     st.dark = False
     assert show.frame().max() == 255
+
+
+# ------------------------------------------------------------------ eyes
+
+def test_what_each_surface_shows_when_the_look_is_eyes():
+    s = dict(S.new_surface(1, SIZE))
+    kinds = lambda look: [R.shown(dict(s, look=look), k, kind) for k in ("wall", "thing") for kind in (0.0, 1.0)]
+    assert [kinds(x) for x in ("auto", "film", "lines", "eyes", "both")] == [[1, 3, 0, 0], [0] * 4, [1] * 4, [3] * 4, [2] * 4]
+
+
+def test_the_watched_point_glides_jumps_with_the_music_or_stays_where_it_is_set():
+    def path(seconds, loud=lambda t: 0.0, **v):
+        st, out = R.State(), []
+        st.frame(dict(v, room_on=1.0), 0.0)
+        for k in range(int(seconds * 60)):
+            st.frame({}, 1 / 60, loud=loud(k / 60))
+            out.append(tuple(st.watch))
+        return np.array(out)
+    still = path(3, room_watch=1.0, room_x=0.2, room_y=0.9)
+    assert np.allclose(still[-1], (0.2, 0.9), atol=1e-3) and np.allclose(still[60], (0.2, 0.9), atol=0.01)
+    free = path(60)[60:]                                   # after the first glide from the middle
+    assert free.min() >= 0 and free.max() <= 1 and np.ptp(free, 0).min() > 0.5 and np.abs(np.diff(free, axis=0)).max() < 0.02
+    hits = path(8, loud=lambda t: 1.0 if t % 1.0 < 0.1 else 0.0, room_watch=0.5)
+    ends = hits[50::60]
+    assert hits.min() >= 0 and hits.max() <= 1 and (np.abs(np.diff(ends, axis=0)).max(1) > 0.02).sum() >= 4
