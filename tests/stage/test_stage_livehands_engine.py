@@ -91,6 +91,21 @@ def test_a_gesture_launches_a_column_and_counts_as_the_persons_doing(hands):
     assert [(c["layer"], c["column"]) for c, _, _ in seen[2:]] == [(0, 2)]
 
 
+def test_scenes_with_rules_hear_every_gesture_and_cannot_stop_its_trigger(hands):
+    env, heard = hands, []
+
+    def event(*a):
+        heard.append(a)
+        raise RuntimeError("a scene went wrong")
+    env.figures = type("F", (), dict(event=staticmethod(event)))()
+    slot_cell(env, 0, 1)
+    cmd(env, trigger=dict(gesture="fist", do="next"))
+    cmd(env, on=True)
+    go(env, 0.6, hand(P.POSES["fist"]))
+    run(env, 200)
+    assert heard == [("gesture", "fist", "right")] and {v["cell"][1] for v in env.transport.state()["playing"].values()} == {1}
+
+
 def test_a_push_casts_and_can_be_switched_off(hands):
     env = hands
     casts, sw = [], env.mapping.room.sweeps

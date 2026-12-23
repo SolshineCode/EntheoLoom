@@ -2406,6 +2406,9 @@ class Engine(TimelineMixin, LooksMixin):
             return
         room = self.mapping.room
         for hand, gesture, trigger in lh.frame(dt, room.values.get("room_hand_turn", 0.0), frozen=self.safety_state()["frozen"]):
+            figures = getattr(self, "figures", None)      # scenes of figures with rules ("when my hand shows ..."), where the program has them
+            if figures is not None:
+                self._guard("figures", figures.event, "gesture", gesture, hand)
             if gesture == "push" and lh.c["push_casts"] or trigger is not None and trigger["do"] == "cast":
                 room.sweeps.cast()
             if trigger is not None and trigger["do"] != "cast":

@@ -12,6 +12,12 @@ ORDER = {"open": P.POSES["open"], "fist": P.POSES["fist"], "index alone": P.POSE
          "little alone": P.pose(.7, 1, 1, 1, .05, .5, .5), **{f"touch {i}": P.touching(i) for i in (1, 2, 3, 4)}}
 
 
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    for k, v in (("READY", 0.7), ("SHOW", 0.8), ("FIRST", 0.3)):
+        monkeypatch.setattr(K, k, v)
+
+
 def through(rig, show=lambda s: ORDER[s["what"]], how="start", **k):
     rig.d.command(dict(check=how), "panel")
     n = 0
@@ -22,7 +28,7 @@ def through(rig, show=lambda s: ORDER[s["what"]], how="start", **k):
     return rig.d.checked
 
 
-def test_a_clear_hand_is_read_right_in_every_step(tmp_path):
+def test_a_clear_hand_is_read_right_in_every_step(tmp_path, capsys):
     rig = Rig(tmp_path).on()
     out = through(rig, noise=0.15)["result"]
     assert len(out["steps"]) == 25 == len(K.steps())
@@ -34,9 +40,13 @@ def test_a_clear_hand_is_read_right_in_every_step(tmp_path):
     assert len(files) == 1 and files[0].stat().st_size < 4_000_000
     with np.load(files[0], allow_pickle=False) as d:
         n = len(d["step"])
-        assert n > 400 and "No pictures" in str(d["note"]) and json.loads(str(d["result"])) == out and len(json.loads(str(d["steps"]))) == 25
+        assert n > 250 and "No pictures" in str(d["note"]) and json.loads(str(d["result"])) == out and len(json.loads(str(d["steps"]))) == 25
         assert d["points"].shape == (n, 21, 3) and d["flat"].shape == (n, 21, 2) and d["sign_closed"].shape == (n, 4, 4) and set(d["name"]) >= {"fist", "open", "gyan"}
     assert rig.d.packet()["checked"]["fist"]["right"] > 0.95
+    capsys.readouterr()
+    assert K.main([str(files[0])]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 26 and next(x for x in lines if x.startswith("right fist")).count("100%") == 4      # found, shown right, one reading right, right by the own reference
 
 
 def misread(pose):
@@ -83,7 +93,7 @@ def test_the_check_needs_the_camera_and_a_person_and_no_gesture_acts_meanwhile(t
     rig.d.command(dict(trigger=dict(gesture="fist", do="next")), "panel")
     rig.d.command(dict(check="short"), "panel")
     assert "fist" in [s["what"] for s in rig.d.check.steps] and len(rig.d.check.steps) == 12
-    rig.go(2.0, [hand(P.POSES["fist"])])
+    rig.go(0.9, [hand(P.POSES["fist"])])
     assert rig.got == [] and rig.d.packet()["check"]["say"].startswith("Right hand: open")
     rig.d.command(dict(check="stop"), "panel")
     rig.go(0.6, [hand(P.POSES["fist"])])

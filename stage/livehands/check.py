@@ -122,3 +122,50 @@ class Check:
                             closed=many("closed", (4,)), touch=many("touch", (4,)), sign_closed=np.array([r["signs"][0] for _, r in found], np.float32).reshape(-1, 4, 4),
                             sign_touch=np.array([r["signs"][1] for _, r in found], np.float32).reshape(-1, 4, 2), points=many("points", (21, 3)),
                             flat=np.array([r["points"][:, :2] if r["flat"] is None else r["flat"] for _, r in found], np.float32).reshape(-1, 21, 2))
+
+
+def again(d, own=False):
+    """The readings of a kept check judged once more, each by itself, with today's rules: [(step, found, right, unsure, wrong), ...] as shares. own: by the reference that the check itself gives."""
+    from .signs import References, judge
+    steps, refs = json.loads(str(d["steps"])), {}
+    for right in (False, True):
+        ref = References()
+        if own:
+            shown = {}
+            for i, s in enumerate(steps):
+                here = (d["step"] == i) & (d["right"] == right)
+                if s["hand"] != "both" and s["light"] == "good" and here.sum() >= 8:
+                    shown[s["what"]] = (np.median(d["sign_closed"][here], 0), np.median(d["sign_touch"][here], 0))
+            ref.learn(shown)
+        refs[right] = ref
+    out = []
+    for i, s in enumerate(steps):
+        here = np.flatnonzero(d["step"] == i)
+        names = [G.shape(*judge(d["sign_closed"][k], d["sign_touch"][k], refs[bool(d["right"][k])]))[0] for k in here]
+        n, missed = max(len(names), 1), int((d["missed"][:, 0] == i).sum())
+        want = s["name"] or None
+        out.append((s, len(names) / max(len(names) + missed, 1), sum(x == want for x in names) / n, sum(x == G.UNSURE for x in names) / n, sum(x not in (want, G.UNSURE) for x in names) / n))
+    return out
+
+
+def main(argv=None):
+    """python -m stage.livehands.check FILE.npz: the table of a kept check: as it was shown, and every reading by itself, by the built-in hand and by the person's own reference."""
+    import sys
+    files = sys.argv[1:] if argv is None else argv
+    if len(files) != 1:
+        print(main.__doc__)
+        return 2
+    with np.load(files[0], allow_pickle=False) as f:
+        d = {k: f[k] for k in f.files}
+    shown = {(r["hand"], r["show"], r["light"]): r for r in json.loads(str(d["result"]))["steps"]}
+    pc = lambda v: "   -" if v is None else f"{100 * v:3.0f}%"
+    print(f"{'':34s} found | shown: right unsure wrong | one reading: right unsure wrong | with own reference")
+    for (s, found, *plain), (_, _, *mine) in zip(again(d), again(d, own=True)):
+        r = shown.get((s["hand"], s["what"], s["light"]), {})
+        cut = lambda v: "  ".join(pc(x) for x in (v if s["name"] else (None, v[1], None)))
+        print(f"{s['hand'] + ' ' + s['what'] + (', dim' if s['light'] == 'dim' else ''):34s} {pc(found)}  | {'  '.join(pc(r.get(k)) for k in ('right', 'unsure', 'wrong'))}          | {cut(plain)}                 | {cut(mine)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

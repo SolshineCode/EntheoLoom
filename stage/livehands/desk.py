@@ -216,10 +216,11 @@ class _Person:
         speed = float(np.linalg.norm(at - was.at)) / dt if 0 < dt < GONE else 0.0
         thumb = R._unit(hand.points[4] - hand.points[2])              # a thumb up is straight, points up, and stands clear of the fist
         thumb_up = R._soft((float(fit.gaps.min()) - 3.5) / 2.0) * R._soft((float(thumb[1]) - 0.4) / 0.3) * R._soft((0.55 - float(fit.curl[0])) / 0.25)
-        name, sure = G.shape(closed, touch, thumb_up, self.steady.now)
+        name, sure = G.shape(closed, touch, thumb_up)                 # by itself: what the check counts
+        held = self.steady(G.shape(closed, touch, thumb_up, self.steady.now)[0], t)
         at = (float(at[0]), float(at[1]))
         self.seen = Seen(t, np.r_[pose, turn.reshape(-1), self.place(at, reach)], was.near + (min(max((size / self.home - 1.0) / 0.45, 0.0), 1.0) - was.near) * 0.5,
-                         self.steady(name, t), name, sure, np.r_[fit.curl[0], closed], np.array(touch), fit.turn, at, was.speed + (speed - was.speed) * 0.4, hand.picture,
+                         held, name, sure, np.r_[fit.curl[0], closed], np.array(touch), fit.turn, at, was.speed + (speed - was.speed) * 0.4, hand.picture,
                          min(max(LOST, 2.5 * self.gap), LOST_MOST))
         return self.push(hand.size, fit.turn, closed, t)
 
