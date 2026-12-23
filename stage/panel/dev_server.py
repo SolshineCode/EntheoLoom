@@ -628,7 +628,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if rec is None:
                 raise ValueError("no such clip")
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=self.slot_clip(rec))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
@@ -754,13 +754,13 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if getattr(sid, "kind", None) == "camera":       # a camera in the grid: the room sensing has something to see
                 self.room_on = True
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=reg.clip_dict(c["source_id"]))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
         elif name == "slot_from_generator":             # as stage/engine.py: a slot_set whose clip is the generator's clip dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=_fx.gen_clip(c.get("generator")))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
@@ -771,7 +771,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 raise ValueError(f"slot_from_model: no model {mid[6:]!r} (no {mid[6:]}.glb in the models folder)")
             from stage.meshes import clip_dict
             cmd = dict(cmd="slot_set", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"), clip=clip_dict(mid))
-            for k in ("g", "target", "adjust"):
+            for k in ("g", "target", "adjust", "only_empty"):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
