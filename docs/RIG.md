@@ -180,10 +180,11 @@ entheoloom rig form --use STATE        # STATE: Stage's state folder
 
 This measures the true form of things that have no flat side, indoors or outdoors after dark, for the Room looks **Lamp**, **Waves** and **Crystals**
 ([how they look](WALKTHROUGH.md#light-that-follows-the-real-things)). Close Stage first: the scan needs the projector and the webcam. It scans once, asks you to carry the webcam to the other side of the
-projector, and scans again. Each scan takes about half a minute and says beforehand how long; with everything it is about three minutes.
+projector, and scans again. Each scan takes about 70 seconds and says beforehand how long; with everything it is about four minutes. The room's light must not change meanwhile.
 
-- **It copes with a breeze.** Unlike the long scan it never waits for things to keep still. What moved gets soft edges, and leaves that swung far stay dark. Only a webcam or projector
-  that was moved makes it start over.
+- **It can say NO.** A plain, well lit surface must be measured nearly everywhere; where it is not, the scan is wrong and not the wall. Then it scans once more, and if that is no better it says why, and Stage keeps
+  the form it had. The same goes for scans that do not fit together. `--anyway` overrules it.
+- **In a wind** it changes to a quick scan by itself, or at once with `--quick`: under a minute, never waiting for things to keep still, less exact. What moved gets soft edges, and leaves that swung far stay dark.
 - **What it says.** How well the scans fit together (under 0.6 photo pixels is good; over 1.2, do not use it), how exact the distances are, what was left out, and what is wrong with the light or the surface.
 - **`form.png`** shows what was found, with a number on each piece. To use some of them only, run it again on the finished scans: `entheoloom rig form SCAN1 SCAN2 --only 1 --use STATE`.
 - **Walls and ground** that are flat and large are left out (`--walls` keeps them), and no light falls where nothing was measured.
@@ -192,7 +193,8 @@ projector, and scans again. Each scan takes about half a minute and says beforeh
 - **Dark, wet or shiny things** throw little light back. The scan averages more pictures then, and says when it is not enough.
 
 **What has been tried.** The whole way in a simulated yard with a trunk, a bush of single leaves and a rock: trunk 98 % and bush 94 % lit; half of the trunk within 0.1 % of its true distance, of the bush within 0.3 %. On two scans of a real room made
-earlier the things came out whole, without the walls. **Not yet tried:** the quick scan with a real webcam, and anything outdoors.
+earlier the things came out whole, without the walls. The first quick scan with a real webcam had a large hole on a bright white wall and did not say so;
+it was rebuilt, and the new one has met that webcam's faults (bands, its own tones, drifting light) in simulation only. **Not yet tried:** anything outdoors.
 
 Try it without a projector: `entheoloom rig form --sim yard --sim-small`.
 

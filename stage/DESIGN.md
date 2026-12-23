@@ -1090,7 +1090,8 @@ layout, the texture and the meaning of missing cells are at the top of `forms.py
 Drawing: `shape` (this frame's form, at the form's size), then the look for the whole window, handed to `room_form` in the surface pass. `lamp` marches towards the lamp in the projector's own depth picture. `crystals` writes one texel a crystal (place, axis, height) and draws
 them as instanced triangles with 4 samples; for the lamp each pixel asks the eight neighbours. Heights follow the slow loudness and not the kick: with the kick, the edges of tall crystals passed over the same spots 3.5 times a second. Measured at 1920 x 1080 on a GTX 1650 Ti, form over the whole picture: lamp 3.2 ms, waves 0.9, crystals 4.9.
 
-`quick.scan`: `Steady` is a `Shooter` that never throws a photo away; stripes are compared with the middle of white and black, not their inverse (25 pictures instead of 44). `moved` marks photo pixels whose white changed, or whose opposite waves do not add up. `sim_yard.Yard` is the simulated trunk, bush and rock.
+`quick.careful` is `scan.scan` with a time limit; `quick.scan` is the one for a wind: `Steady` is a `Shooter` that never throws a photo away. 42 pictures: stripes with their inverse, white and black three times. `evened` finds each row's gain in the four waves from opposite waves adding up alike and
+divides the bands out. `moved` is judged row by row against what the rest of the row does. `judge` gives the reasons for a NO; `rig form` then keeps the former `form.npz`. `sim_yard.Yard` is the simulated trunk, bush and rock.
 
 ### `GET /api/mapping?rev=N`
 
