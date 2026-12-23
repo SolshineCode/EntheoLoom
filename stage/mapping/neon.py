@@ -973,9 +973,8 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
     if hands is not None and hands.on:                                 # beside the 3D shape, or the middle of the set
         middle = (v["room_px"], v["room_py"]) if model else (0.0, 0.0)
         hands.beside = 1.8 * big if model else 0.0
-        bodies, p = hands.ahead(space, middle)
-        palms, cast = (*p[0], *p[-1]), (hands.charge(), 1.0)
-        holes = hands.sleeves(bodies, space)
+        bodies, p, holes = hands.ahead(space, middle)
+        palms, cast = (*p[0], *p[-1]) if p else (0.0,) * 4, (hands.charge(), 1.0 if p else 0.0)
     thick = min(max(gap * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * gap)
     u = sweeps.uniforms()
     lamp = space.g.middle + space.over * 0.55 * space.half(thing) * 2 - space.ahead * 0.8 * float(np.linalg.norm(space.g.middle - space.eye))

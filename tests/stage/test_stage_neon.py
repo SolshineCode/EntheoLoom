@@ -531,3 +531,24 @@ def test_a_shape_between_two_hands_leaves_them_their_room():
     assert radius <= 0.201 * space.half(space.wall_at(v["room_px"], v["room_py"])[0])
     for o in Hd.openings(got["bodies"], space):
         assert np.linalg.norm(o[0][:3] - space.wall_at(v["room_px"], v["room_py"])[0]) > radius, "they come out beside it"
+
+
+def test_the_helpers_hands_follow_what_is_worked_out_in_every_frame_and_never_stand_still():
+    space, v = R.State().space((1920, 1080)), {**R.DEFAULTS, "room_hands": 2.0, "room_sweep": 0.8}
+    helped, plain, lazy = N.Sweeps(), N.Sweeps(), N.Sweeps()
+    off, seen, held = [], [], []
+    for k in range(60 * 8):
+        sig = dict(level=0.6, kick=float(k % 30 < 4))
+        for s in (helped, plain, lazy):
+            s.frame(v, sig, 1 / 60)
+        got, want, slow = helped.hands.ahead(space, (0.0, 0.0)), plain.hands.bodies(space), lazy.hands.ahead(space, (0.0, 0.0))
+        helped.hands.prepare()
+        if k > 120:
+            assert len(got[0]) == len(want) == len(got[1]) == len(got[2]) == 2
+            off.append(max(np.linalg.norm(a[1][:3, 3] - b[1][:3, 3]) for a, b in zip(got[0], want)))
+            seen.append(got[0][1][1][:3, 3].copy())
+            held.append(slow[0][1][1][:3, 3].copy())
+    assert np.median(off) < 0.01 and max(off) < 0.12, "two or three frames behind, no more"
+    for at in (seen, held):
+        step = np.linalg.norm(np.diff(at, axis=0), axis=1)
+        assert (step > 0).mean() > 0.98 and step.max() < 0.05, "they move in every frame, whoever asks"
