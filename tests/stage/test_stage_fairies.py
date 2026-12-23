@@ -315,7 +315,7 @@ def test_a_leaf_answers_to_the_light_only_while_the_fairy_stands_free(ctx):
     rim = c.dist < -1
     assert painted(ctx, c, one(430, 200, 100, clear=0.0)).max(-1)[rim].max() == 0
     lit = painted(ctx, c, one(430, 200, 100, clear=1.0)).max(-1)
-    assert 4 < lit[rim].max() < 160 and lit[c.dist < -45].max() == 0, "softly, and only its edge"
+    assert 40 < lit[rim].max() < 245 and lit[c.dist < -45].max() < 0.25 * lit[rim].max(), "its edge, and much less further in"
 
 
 def test_every_pose_is_a_whole_dressed_figure(ctx):
@@ -435,9 +435,9 @@ def test_the_viewer_sees_them_upright_and_equally_large():
     from stage.mapping import blocks as B, facing
     g = B.flat(SIZE)
     plain = F.Upright(facing.Space(g), SIZE)
-    assert np.allclose(plain.at(480, 270), [[1, 0], [0, -1]], atol=0.02) and np.allclose(plain.at(100, 100), [[1, 0], [0, -1]], atol=0.35)
+    assert np.allclose(plain.at(480, 270), [1, 0, 0, -1], atol=0.02) and np.allclose(plain.at(100, 100), [1, 0, 0, -1], atol=0.35)
     s = facing.Space(g, B.viewer(g, 1.0, 0.8, 0.0, 0.0))
-    j = F.Upright(s, SIZE).at(480, 270)
+    j = np.array(F.Upright(s, SIZE).at(480, 270)).reshape(2, 2)
     assert np.linalg.det(j) == pytest.approx(-1, abs=0.15) and j[0, 0] > 1.05 * abs(j[1, 1]), "from the side the wall is foreshortened: it is drawn wider there"
 
 

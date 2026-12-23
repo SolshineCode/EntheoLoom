@@ -102,7 +102,8 @@ def wear():
 
 
 SPARKS = 900                   # alight at once, at most
-ROW = (len(JOINTS) + 3) // 4 + 2                                       # what the processor sends for a figure, four by four: its joints, (clock, wings, cloth across, up), (look, 0, 0, 0)
+BREAST = 0.12                  # the light sits there, above the hip, in heights
+ROW = (len(JOINTS) + 3) // 4 + 2                                       # what the processor sends for a figure, four by four: its joints, (clock, wings, cloth across, up), (look, its own number, 0, 0)
 
 BONES = """#version 330
 uniform sampler2D rows, sets; out vec4 o;
@@ -112,7 +113,7 @@ mat3 Y(float a){ float c = cos(a), s = sin(a); return mat3(c, 0, -s, 0, 1, 0, s,
 mat3 Z(float a){ float c = cos(a), s = sin(a); return mat3(c, s, 0, -s, c, 0, 0, 0, 1); }
 vec3 limb(float up, float fwd, float side){ return vec3(sin(up) * side, -cos(up) * cos(fwd), cos(up) * sin(fwd)); }      // 0, 0 hangs down; up: out to its side and over the head; fwd: to the front
 void main(){
-  int k = int(gl_FragCoord.x), look = int(texelFetch(rows, ivec2(ROW_ - 1, row), 0).x + 0.5); vec4 now = texelFetch(rows, ivec2(ROW_ - 2, row), 0); float t = now.x, own = now.x * 0.0 + float(row);
+  int k = int(gl_FragCoord.x), look = int(texelFetch(rows, ivec2(ROW_ - 1, row), 0).x + 0.5); vec4 now = texelFetch(rows, ivec2(ROW_ - 2, row), 0); float t = now.x, own = texelFetch(rows, ivec2(ROW_ - 1, row), 0).y;
   mat3 R = Z(J(ROLL)) * Y(J(YAW)) * X(J(PITCH)), B = R * X(J(CURL)), H = B * Y(J(HYAW)) * X(J(HPITCH)) * Z(J(HROLL));
   vec3 waist = R * vec3(0, 0.075, 0), chest = waist + B * vec3(0, 0.135, 0.004), neck = chest + B * vec3(0, 0.085, -0.004), head = neck + H * vec3(0, 0.078, 0.010), drag = vec3(now.zw, 0.0);
   vec3 flow = drag * 0.8 + vec3(0.012 * sin(t * 1.9 + own), 0, 0); float legs = 0.5 * (J(LLEG) + J(RLEG)), fold = J(FOLD);
@@ -296,7 +297,7 @@ void main(){ // the light it throws on the wall round it; close by, the picture 
   float r = length(p), c_unit = 1.0 / max(unit, 1e-5); if (r > 1.0) discard; vec2 d = veil_at(); float fade = (1.0 - r) * (1.0 - r);
   float wall = veil(0.0), g = exp(-r * r * 11.0) * 0.62 + 0.42 * fade * fade;
   // a leaf's rim answers when the light stands free beside or before it (c.a), never while it comes from behind
-  float rim = wall < 1.0 && d.y < 254.5 ? c.a * (0.75 * exp(-max(-d.x, 0.0) / 5.0) + 0.45 * exp(-max(-d.x, 0.0) / (0.10 * c_unit))) * smoothstep(1.5, -1.5, d.x) * smoothstep(0.0, 0.75, 1.0 - r) * 1.9 : 0.0;
+  float rim = wall < 1.0 && d.y < 254.5 ? c.a * (0.75 * exp(-max(-d.x, 0.0) / 5.0) + 0.45 * exp(-max(-d.x, 0.0) / (0.10 * c_unit))) * smoothstep(1.5, -1.5, d.x) * smoothstep(0.0, 0.75, 1.0 - r) * 1.35 : 0.0;
   vec3 l = c.rgb * (g * wall * m.x * 0.66 + rim * min(m.x, 1.0));
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   o = vec4(max(l + grain / 255.0 * step(0.003, l.g), 0.0), m.w * m.x * wall * exp(-r * r * 20.0)); }"""
@@ -313,6 +314,24 @@ void main(){ float r = length(p) * 3.0, v = veil(front), core = smoothstep(1.0, 
 
 
 _ALL = "#version 330\nvoid main(){ gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }"
+
+
+LIGHT, QUAD, BONE = 0, 14, 28            # where a figure's row begins: its light on the wall, its rectangle (px, J, (light, front, number, style), tint each), what bends its joints
+WIDE = BONE + 4 * ROW
+
+
+def pack(f):
+    """float32 (n, WIDE), what `Painter.draw` sends to the card, from a dict of arrays with a row for each figure: joints (see JOINTS), wings (how wide they beat), sway (cloth and hair hang to there, heights), look,
+    t (its clock), at (px of the hip), J (2 x 2, heights to px, y up to y down), light 0..1, glow, front, style, tint (rgb), halo (px), clear 0..1, dim 0..1. stage.mapping.fairies.Life.picture writes such rows itself."""
+    n = min(len(f["at"]), Painter.MOST)
+    a, J = np.zeros((n, WIDE), np.float32), np.asarray(f["J"], np.float32)[:n].reshape(-1, 4)
+    g = lambda k: np.asarray(f[k])[:n]
+    a[:, 0:2] = g("at") + np.stack([J[:, 1], J[:, 3]], 1) * BREAST
+    a[:, 2], a[:, 5], a[:, 6], a[:, 9], a[:, 10:13], a[:, 13] = g("halo"), -g("halo"), g("light") * g("glow"), g("dim"), g("tint"), g("clear")
+    a[:, 14:16], a[:, 16:20], a[:, 20], a[:, 21], a[:, 22], a[:, 23], a[:, 24:27] = g("at"), J, g("light"), g("front"), np.arange(n), g("style"), g("tint")
+    a[:, BONE:BONE + len(JOINTS)] = g("joints")
+    a[:, -8], a[:, -7], a[:, -6:-4], a[:, -4], a[:, -3] = f["t"], g("wings"), g("sway"), g("look") % len(LOOKS), np.arange(n)
+    return a
 
 
 class Sparks(NamedTuple):
@@ -332,9 +351,9 @@ class Painter:
         self.fig = ctx.program(vertex_shader=_FIG_VS, fragment_shader=_FIG_FS)
         self.halo = ctx.program(vertex_shader=_QUAD, fragment_shader=_HALO_FS)
         self.dot = ctx.program(vertex_shader=_DOT, fragment_shader=_DOT_FS)
-        self.quads, self.lights, self.dots = (ctx.buffer(reserve=n) for n in (self.MOST * 56, self.MOST * 56, SPARKS * 48))
-        one = lambda prog, buf: ctx.vertex_array(prog, [(buf, self._spec(prog), *[k for k in ("at", "J", "more", "tint") if k in prog])])
-        self.vaos = (one(self.fig, self.quads), one(self.halo, self.lights), ctx.vertex_array(self.dot, [(self.dots, "4f 4f 4f/i", "at", "tint", "go")]))
+        self.quads, self.dots = ctx.buffer(reserve=self.MOST * 112), ctx.buffer(reserve=SPARKS * 48)
+        one = lambda prog, first: ctx.vertex_array(prog, [(self.quads, ("56x " if first else "") + self._spec(prog) + ("" if first else " 56x") + "/i", *[k for k in ("at", "J", "more", "tint") if k in prog])])
+        self.vaos = (one(self.fig, QUAD), one(self.halo, LIGHT), ctx.vertex_array(self.dot, [(self.dots, "4f 4f 4f/i", "at", "tint", "go")]))
         self.said = None
         self.sent = 0                                                  # sparks the card has
         self.bend = ctx.program(vertex_shader=_ALL, fragment_shader=BONES)
@@ -342,64 +361,56 @@ class Painter:
         self.body, self.rows, self.sets = (ctx.texture(z, 4, data, dtype="f4") for z, data in (((TEXELS, self.MOST), None), ((ROW, self.MOST), None), ((SETS, len(w)), w.tobytes())))
         for t in (self.body, self.rows, self.sets):
             t.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        self.bend["rows"].value, self.bend["sets"].value, self.fig["body"].value = 7, 10, 7
         self.fbo, self.bender = ctx.framebuffer([self.body]), ctx.vertex_array(self.bend, [])
 
     @staticmethod
     def _spec(prog):
-        return " ".join(s if k in prog else x for k, s, x in (("at", "2f", "8x"), ("J", "4f", "16x"), ("more", "4f", "16x"), ("tint", "4f", "16x"))) + "/i"
+        return " ".join(s if k in prog else x for k, s, x in (("at", "2f", "8x"), ("J", "4f", "16x"), ("more", "4f", "16x"), ("tint", "4f", "16x")))
 
     def release(self):
-        for o in (*self.vaos, self.bender, self.quads, self.lights, self.dots, self.fbo, self.body, self.rows, self.sets, self.bend, self.fig, self.halo, self.dot):
+        for o in (*self.vaos, self.bender, self.quads, self.dots, self.fbo, self.body, self.rows, self.sets, self.bend, self.fig, self.halo, self.dot):
             o.release()
 
-    def _bend(self, f, n):
+    def _bend(self, rows, n):
         """The joints of all figures, bent by the graphics card."""
-        r = np.zeros((n, ROW, 4), np.float32)
-        r.reshape(n, -1)[:, :len(JOINTS)] = f["joints"][:n]
-        r[:, -2, 0], r[:, -2, 1], r[:, -2, 2:], r[:, -1, 0] = f["t"], f["wings"][:n], f["sway"][:n], np.asarray(f["look"][:n]) % len(LOOKS)
-        self.rows.write(r.tobytes(), viewport=(0, 0, ROW, n))
+        self.rows.write(rows[:, BONE:].tobytes(), viewport=(0, 0, ROW, n))
         back = _bound(self.ctx)
         self.fbo.use()
         self.ctx.viewport = (0, 0, TEXELS, n)
         self.rows.use(7)
         self.sets.use(10)
-        self.bend["rows"].value, self.bend["sets"].value = 7, 10
         self.bender.render(self.mgl.TRIANGLES, vertices=3)
         if back is not None:
             back.use()
 
     def draw(self, output, size, figures, sparks=None, level=1.0, margin=MARGIN):
         """Draws into the framebuffer that is bound now. output: the mapping's size; size: the window's.
-        figures: dict of arrays with a row for each: joints (see JOINTS), wings (how wide they beat), sway (cloth and hair hang to there, heights), look, t (its clock), at (px of the hip), J (2 x 2, heights to px, y up to y down), light 0..1, front, style, tint (rgb), halo (px), clear 0..1, dim 0..1.
+        figures: rows as `pack` makes them, or the dict it takes, or None.
         sparks: Sparks, or None. Only new ones are sent; the card moves them."""
-        n = min(len(figures["at"]), self.MOST) if figures else 0
+        rows = pack(figures) if isinstance(figures, dict) else figures
+        n = 0 if rows is None else min(len(rows), self.MOST)
         k = 0 if sparks is None else min(sparks.made, SPARKS)
         if (not n and not k) or level <= 0.0 or not self.veil.use(self.fig, self.halo, self.dot, output=output, size=size, margin=margin):
             return 0
         ctx = self.ctx
         if n:
-            self._bend(figures, n)
+            rows = rows[:n]
+            if level != 1.0:
+                rows = rows.copy()
+                rows[:, (6, 20)] *= level
+            self._bend(rows, n)
+            self.quads.write(rows[:, :BONE].tobytes())
         ctx.viewport = (0, 0, *size)
         ctx.enable(self.mgl.BLEND)
         ctx.blend_func = (self.mgl.ONE, self.mgl.ONE_MINUS_SRC_ALPHA)
-        if self.said != output:
-            self.said = output
+        if self.said != (output, size):
+            self.said = (output, size)
+            self.fig["px_"].value = output[0] / size[0]
             for prog in (self.fig, self.halo, self.dot):
                 prog["out_"].value = (float(output[0]), float(output[1]))
         try:
             if n:
-                f = {k_: np.asarray(v)[:n] if np.ndim(v) else v for k_, v in figures.items()}
-                light = np.asarray(f["light"], np.float32) * level
-                a = np.zeros((n, 14), np.float32)
-                a[:, :2] = f["at"]
-                J = np.asarray(f["J"], np.float32).reshape(n, 4)
-                a[:, 10:13], a[:, 13] = f["tint"], f["clear"]
-                a[:, 2:6] = 0
-                a[:, 2] = a[:, 5] = f["halo"]
-                a[:, 5] *= -1
-                a[:, :2] += np.stack([J[:, 1], J[:, 3]], 1) * 0.12                                        # the light sits in the breast, not in the hip
-                a[:, 6], a[:, 9] = light * f["glow"], f["dim"]
-                self.lights.write(a.tobytes())
                 self.vaos[1].render(self.mgl.TRIANGLE_STRIP, vertices=4, instances=n)
             if k:
                 fresh = sparks.made - self.sent
@@ -414,12 +425,7 @@ class Painter:
                 self.dot["now"].value = (sparks.now, sparks.light * level)
                 self.vaos[2].render(self.mgl.TRIANGLE_STRIP, vertices=4, instances=k)
             if n:
-                a[:, :2], a[:, 2:6] = f["at"], J
-                a[:, 6], a[:, 7], a[:, 8], a[:, 9] = light, f["front"], np.arange(n), f["style"]
-                self.quads.write(a.tobytes())
                 self.body.use(7)
-                self.fig["body"].value = 7
-                self.fig["px_"].value = output[0] / size[0]
                 self.vaos[0].render(self.mgl.TRIANGLE_STRIP, vertices=4, instances=n)
         finally:
             ctx.disable(self.mgl.BLEND)

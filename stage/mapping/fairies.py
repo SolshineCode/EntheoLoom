@@ -354,6 +354,7 @@ def wait(u, frm, to, seed=0):
 ACTS = dict(wait=wait, caught=caught, follow=follow, hands=hands, whisper=whisper, tip=tip, rest=rest, peek=peek, slip_out=slip_out, fly=fly, dart=dart, hover=hover, land=land, sit=sit, sleep=sleep, hide=hide, whirl=whirl)
 AIR = ("fly", "dart", "hover", "wave", "handl", "handr", "whisper", "listen")
 D.POSES.setdefault("peekwave", dict(D.POSES["peek"], rup=1.9, rfwd=0.2, rup2=2.7, rfwd2=0.2))
+_REST = (0.0,) * (4 * (D.ROW - 2) - len(D.JOINTS))       # fills the last number of the joints
 _ROWS = {k: [float(v) for v in D.pose(k)] for k in D.POSES}      # lists: for so few numbers they are quicker than arrays
 
 
@@ -385,10 +386,12 @@ class Upright:
             J[bad] = plain[bad]
         except (ValueError, ZeroDivisionError, np.linalg.LinAlgError):
             J = plain
-        self.J, self.k = J.reshape(self.ROWS, self.COLS, 2, 2), ((self.COLS - 1) / w, (self.ROWS - 1) / h)
+        self.J, self.flat = J.reshape(self.ROWS, self.COLS, 2, 2), J.reshape(-1, 4).tolist()
+        self.k = ((self.COLS - 1) / w, (self.ROWS - 1) / h)
 
     def at(self, x, y):
-        return self.J[min(max(int(y * self.k[1] + 0.5), 0), self.ROWS - 1), min(max(int(x * self.k[0] + 0.5), 0), self.COLS - 1)]
+        """The four numbers, row by row, at the nearest place that was worked out."""
+        return self.flat[min(max(int(y * self.k[1] + 0.5), 0), self.ROWS - 1) * self.COLS + min(max(int(x * self.k[0] + 0.5), 0), self.COLS - 1)]
 
 
 # ------------------------------------------------------------------ their life
@@ -1009,18 +1012,15 @@ class Life:
         dots = D.Sparks(self.sparks, self.made, self.t, v["fairy_light"]) if self.glitter else None
         if not seen:
             return None, dots
-        half = self.output[0] / 2
-        J = []
-        for f in seen:
-            j = up.at(f.X, f.Y) * (f.size * half)
-            f.J = j if f.J is None else f.J + (j - f.J) * 0.2          # round a corner between two walls it goes over softly
-            J.append(f.J)
-        n, S = len(seen), np.array([f.size * half for f in seen])
-        k = min(v["fairy_light"], 1.0)
-        return dict(joints=np.array([f.row for f in seen], np.float32), wings=np.array([f.wings for f in seen]), sway=np.array([f.sway for f in seen]), look=np.array([f.look for f in seen]), t=self.t % 4096.0,
-                    at=np.array([(f.X, f.Y) for f in seen]), J=np.array(J), light=np.array([f.shown * k for f in seen]), glow=np.array([f.light * v["fairy_light"] / max(f.shown * k, 0.02) for f in seen]),
-                    front=np.array([float(f.front) for f in seen]), style=np.full(n, 1.0 if neon else 0.0), tint=np.array([f.tint for f in seen]), halo=S * 1.7,
-                    clear=np.array([f.clear for f in seen]), dim=np.array([0.55 * f.shown for f in seen])), dots
+        half, style, t, k, rows = self.output[0] / 2, 1.0 if neon else 0.0, self.t % 4096.0, min(v["fairy_light"], 1.0), []
+        for i, f in enumerate(seen[:D.Painter.MOST]):
+            S = f.size * half
+            j = [x * S for x in up.at(f.X, f.Y)]
+            f.J = J = j if f.J is None else [a + (b - a) * 0.2 for a, b in zip(f.J, j)]             # round a corner between two walls it goes over softly
+            r = 1.7 * S
+            rows.append((f.X + J[1] * D.BREAST, f.Y + J[3] * D.BREAST, r, 0.0, 0.0, -r, f.light * v["fairy_light"], 0.0, 0.0, 0.55 * f.shown, *f.tint, f.clear,        # its light: see fairy_draw.pack
+                         f.X, f.Y, *J, f.shown * k, f.front, i, style, *f.tint, 0.0, *f.row, *_REST, t, f.wings, *f.sway, f.look, f.num % 64, 0.0, 0.0))
+        return np.array(rows, np.float32), dots
 
 
 # ------------------------------------------------------------------ what the engine and the windows ask
