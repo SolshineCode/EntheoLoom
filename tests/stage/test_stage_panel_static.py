@@ -116,6 +116,7 @@ def contract_commands():
              "automap",                           # "Automatic mapping from a webcam scan"
              "lights",                            # "Lights"
              "humanfly",                          # "Hands-on flying"
+             "livehands",                         # "Live hands"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
              "theme"}                             # "Theme show"

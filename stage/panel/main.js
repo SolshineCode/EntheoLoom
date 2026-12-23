@@ -39,6 +39,7 @@ import { initSetup, setupOpen, closeSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
+import { initHands } from './hands_view.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
 import './setup_log.js';                     // the Setup sheet's Session log card
 
@@ -68,6 +69,7 @@ initOutFx();                                // the Output effects strip and its 
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
 initText();                                 // the Text button under GO (text_panel.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
+initHands($('page-hands'));                 // Live hands: the Hands tab where there is one, else a card in Setup, and the sign on every page (hands_view.js)
 initWelcome();                              // the first steps on a new installation (welcome.js)
 initSetup();                                // the Setup sheet and its button under GO (setup.js)
 // AUTOPILOT (per layer, layer_opts.js), FULL SHOW (the whole set, showpilot.js) and CO-PILOT (proposals in PREVIEW, copilot.js),
