@@ -86,7 +86,7 @@ def test_the_map_of_the_panel_names_every_screen_of_the_old_one():
         assert screen.lower().replace("browser ", "") in text, screen
 
 
-@pytest.mark.parametrize("size", [(1920, 1080), (1440, 900), (1366, 768), (1280, 720), (1024, 768), (800, 1280)])
+@pytest.mark.parametrize("size", [(1920, 1080), (1440, 900), (1366, 768), (1280, 720), (1200, 800), (1110, 700), (1024, 768), (800, 1280)])
 def test_what_an_emergency_needs_is_in_the_same_place_on_every_tab(browser, fresh, size):  # noqa: F811
     d = fresh()
     page, bad = open_panel(browser, d["url"], size=size)
@@ -119,6 +119,9 @@ def test_the_tab_is_in_the_address_survives_a_reload_and_goes_back(browser, fres
     d = fresh()
     page, bad = open_panel(browser, d["url"])
     assert page.evaluate("document.body.dataset.tab") == "stage"
+    go(page, "mapping")                                                              # Back from the very first step
+    page.go_back()
+    page.wait_for_function("document.body.dataset.tab === 'stage'")
     go(page, "library")
     assert page.evaluate("location.hash") == "#library"
     page.reload()
@@ -233,6 +236,50 @@ def test_take_over_stops_the_playlist_and_hand_back_starts_it_again(browser, fre
     page.close()
 
 
+def test_a_playlist_is_not_hidden_behind_a_waiting_full_show_and_take_over_stops_it(browser, fresh):  # noqa: F811
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    mock.submit(dict(cmd="autopilot", on=True))
+    mock.submit(dict(cmd="showpilot", on=True))
+    page.wait_for_selector('.whochip[data-mode="ai"]')
+    page.locator(".cell[data-clip]").first.click()                                   # only the Full show waits
+    page.wait_for_selector('.whochip[data-mode="playlist"]')
+    page.locator('[data-ui="topbar.take_over"]').click()
+    page.wait_for_selector('.whochip[data-mode="paused"]')
+    page.wait_for_timeout(1700)
+    page.locator('[data-ui="topbar.take_over"]').click()                             # hands back both
+    assert wait_for(lambda: mock.transport.autopilot_on and not mock.showpilot.paused)
+    assert not bad, bad
+    page.close()
+
+
+def test_an_assistant_that_repeats_is_seen_by_a_page_that_did_not_start_it(browser, fresh):  # noqa: F811
+    d = fresh()
+    a = d["mock"].assistant
+    a.enabled = True
+    a.ap = dict(text="more colour", repeat_bars=4, runs=1)
+    page, bad = open_panel(browser, d["url"])
+    page.wait_for_selector('.whochip[data-mode="ai"]')
+    assert "Assistant" in page.locator('[data-ui="topbar.who"]').inner_text()
+    page.locator('[data-ui="topbar.take_over"]').click()
+    page.wait_for_selector('.whochip[data-mode="you"]', timeout=8000)
+    assert a.ap is None
+    assert not bad, bad
+    page.close()
+
+
+def test_a_clicked_tab_leaves_the_arrow_keys_to_the_page(browser, fresh):  # noqa: F811
+    d = fresh()
+    page, bad = open_panel(browser, d["url"])
+    go(page, "mapping")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.body.dataset.tab") == "mapping"
+    assert not bad, bad
+    page.close()
+
+
 def test_who_changed_what_is_shown_for_a_person_and_for_an_ai(browser, fresh):  # noqa: F811
     d = fresh()
     mock = d["mock"]
@@ -283,6 +330,11 @@ def test_done_and_escape_on_a_page_go_back_to_where_you_were(browser, fresh):  #
     page.keyboard.press("Escape")
     page.wait_for_function("document.body.dataset.tab === 'library'")
     assert page.locator(".setup-sheet").count() == 0
+    go(page, "setup")                                                                # from page to page: not back and forth between the two
+    page.locator(".midi-btn").click()
+    page.wait_for_selector(".midi-sheet")
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.body.dataset.tab === 'library'")
     assert not bad, bad
     page.close()
 

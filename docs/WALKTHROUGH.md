@@ -964,7 +964,7 @@ never onto the audience's screen, and never over a cue you made yourself.
 1. Put a few clips on the grid (two or more filled columns work best) and start the music.
 2. In the AI lane under the grid, press **CO-PILOT** (beside AUTO PILOT and FULL SHOW).
 3. Choose **Propose: every 4 bars** (or 8, 16, 32), **From: Pilot**, **Expires: after 4 bars**, then **Switch on**.
-4. Watch **PREVIEW**. On the next bar line a blue bar appears at the bottom: **Co-pilot suggests: Column 3: ...**,
+4. Watch the AI lane. On the next bar line a blue bar appears there, and PREVIEW shows the idea: **Co-pilot suggests: Column 3: ...**,
    with a short reason and how many bars it stays.
 5. To take it, press **GO** (Space, or **Take (GO)** on the bar). It launches on the beat chosen in Launch on.
 6. Not this one? **Next idea** (key N) gives another at once. **Skip** (key X) clears it.

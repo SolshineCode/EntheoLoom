@@ -1,9 +1,15 @@
 """stage/changes.py: who changed what, for the panel; and the Full show's pause (TAKE OVER)."""
 import json
+import sys
+from pathlib import Path
 
 import pytest
 
 from stage import changes, showpilot
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_stage_engine import env, run  # noqa: E402,F401
 
 
 def test_a_hand_an_ai_a_playlist_and_an_unknown_program_are_told_apart():
@@ -24,6 +30,25 @@ def test_a_drag_is_one_change_and_a_new_hand_is_a_new_one():
     p = c.packet(2.1)
     assert len(p) == 2 and p[0]["cmd"]["value"] == 0.95 and p[1]["by"] == "ai"
     assert p[1]["n"] > p[0]["n"]
+
+
+def test_two_faders_moved_at_once_are_two_changes():
+    c = changes.Changes()
+    for i in range(30):
+        c.note("panel", None, dict(cmd="set", path=f"layer/{i % 2}/opacity", value=i / 30), True, i * 0.05)
+    assert [e["cmd"]["path"] for e in c.packet(1.5)] == ["layer/0/opacity", "layer/1/opacity"]
+
+
+def test_the_engine_reports_the_panel_midi_and_a_refused_agent(env):  # noqa: F811
+    eng = env
+    eng.submit(dict(cmd="set", path="comp/master", value=0.5), source="panel")
+    eng.submit(dict(cmd="layer_remove", layer=99), source="agent", who=dict(client=dict(name="claude-code")))
+    run(eng, 2)
+    eng._midi_emit(dict(cmd="set", path="comp/crossfade", value=0.25))
+    run(eng, 2)
+    got = [(e["by"], e["name"], e["ok"]) for e in eng.live()["changes"]]
+    assert got == [("you", "panel", True), ("ai", "claude-code", False), ("you", "midi", True)], got
+    assert not eng._who
 
 
 def test_it_is_short_and_holds_no_free_text():

@@ -1777,7 +1777,7 @@ class Engine(TimelineMixin, LooksMixin):
 
     # ---- Full show (stage.showpilot)
     def _cmd_showpilot(self, cid, c, ts):
-        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?}: the Full show. Off at every start and after
+        """{on, style?, scene_bars?, layers?, resume_after_bars?, ai?, resume?, pause?}: the Full show. Off at every start and after
         a show load; never saved. Switching it off puts back the values it was varying that are still its own. While it is
         paused only `resume: true` (or a bare `on: true`) hands back: a setting change does not."""
         was = self.showpilot.on
@@ -2822,6 +2822,7 @@ class Engine(TimelineMixin, LooksMixin):
             failed = ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}"
             self._err(0, name if isinstance(name, str) else "?", failed, logged=self.obs is not None)
         self._cur_who = None
+        self._guard("changes", self.changes.note, "midi", None, cmd, failed is None, self._now())
         ob = self.obs
         if ob is not None:
             self._obs_cmd(ob, 0, cmd, _MIDI, failed, None, None)

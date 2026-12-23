@@ -134,7 +134,8 @@ body[data-tab="setup"] :is(#grid, #ailane, #midbar, #macros, #monitors, #layerpa
 /* ===== the monitors at the bottom left: side by side while the region is wide, one above the other when it is tall ===== */
 .monitors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(56px, 120px) auto; align-content: space-between; gap: 6px; }
 .monitors .mon { min-width: 0; aspect-ratio: 16 / 9; }
-.monitors .statrow { right: auto; left: 4px; max-width: calc(100% - 78px); overflow: hidden; }                /* clear of the FLY button */
+.monitors .statrow { right: auto; left: 4px; max-width: calc(100% - 78px); overflow: hidden; }
+.monitors .fpsread { white-space: nowrap; }                /* clear of the FLY button */
 .monitors > :is(.gorow, .showrow) { grid-column: 1 / -1; }
 @media (max-height: 859px) {
   body:is([data-tab="stage"], [data-tab="timeline"]) .monitors { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
@@ -184,6 +185,9 @@ body[data-tab="mapping"] .monitors { grid-template-columns: minmax(0, 1fr); grid
 /* rows of 72 px until the window is tall enough for four layers of 84 */
 @media (min-height: 850px) and (max-height: 999px) { :root { --row: 72px; } }
 
+/* between a laptop and a tablet the tabs get a row of their own */
+@media (max-width: 1259px) and (min-width: 1101px) { .topbar { flex-wrap: wrap; } .tabs { flex: 1 1 100%; } .maintab { flex: 1 0 auto; } #who { margin-left: 0; } .vital { margin-left: auto; } }
+
 /* ===== tablets on edge and small windows: one column that scrolls; the top bar stays in sight ===== */
 @media (max-width: 1100px) {
   body .app, body[data-tab] .app, body[data-tab] .app.dials-open { display: flex; flex-direction: column; }
@@ -232,3 +236,4 @@ input[type=checkbox] { color-scheme: dark; }                  /* an empty box is
 .midi-act-grid { gap: 6px 36px; }
 .ast-off { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 640px; }
 .ast-off .fld { width: 100%; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -379,7 +379,7 @@ with one gesture id `g` so the drag is one undo step).
 - **`#topbar`** (`.vital`: tempo, TAP, pause, master, FREEZE, BLACKOUT; `#who`) is the same on every tab, at the same pixels. `#footbar` holds the hint bar, undo, files, recording.
 - **Keys.** The keys of the show work on every tab. Editing keys do nothing on AI, Sound & MIDI and Setup: what they change is out of sight.
 - **Who plays** (`ai_state.js`, pure): `whoPlays(live)` -> `you | proposes | playlist | ai | paused`. **TAKE OVER** sends `{"cmd": "showpilot", "on": true, "pause": true}`: the Full
-  show pauses as if a control had been touched, with nothing moved; `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
+  show pauses as if a control had been touched, with nothing moved (a scene already scheduled still lands); `resume: true` hands back; `pause` never starts it. It also switches the clip autopilot
   off (HAND BACK in the same browser switches it on again) and stops a repeating Assistant.
 - **Who changed what** (`stage/changes.py`): the live packet's `changes` is the last six, oldest first: `{n, by, name, cmd, ok, ago}`; `by` is `you | ai | playlist | other`, from
   the same source words as the session log, never a guess. `cmd` holds addresses, switches and numbers, no free text. A drag is one entry. The panel keeps the last 60 it has seen.

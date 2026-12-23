@@ -5,6 +5,7 @@
 import { h, closePopover } from './ui.js';
 import { emit, on } from './state.js';
 import { setView, currentView } from './timeline_view.js';
+import { flyOn } from './fly.js';
 
 // [name, label, what the big region shows, id of the region the tab is about, tooltip]
 export const TABS = [
@@ -19,7 +20,8 @@ export const TABS = [
 const NAMES = TABS.map((t) => t[0]);
 const STORE = 'stage.tab';
 const buttons = {}, hooks = {};
-let cur = 'stage', prev = 'stage', ready = false;
+const PAGES = ['ai', 'sound', 'setup'];
+let cur = 'stage', prev = 'stage', ready = false;       // prev: the last tab that was not one of PAGES
 
 export const currentTab = () => cur;
 // fn(true) when the tab is opened, fn(false) when it is left. A page that is expensive to keep builds itself then.
@@ -40,6 +42,12 @@ function paint() {
     b.setAttribute('aria-selected', String(v));
     b.tabIndex = v ? 0 : -1;                         // one stop for the Tab key; the arrows go from tab to tab
   }
+  // the region the tab is about is its panel, named after it
+  for (const id of new Set(TABS.map((t) => t[3]))) {
+    const el = document.getElementById(id), here = TABS.find((t) => t[0] === cur)[3] === id;
+    if (!el) continue;
+    if (here) { el.setAttribute('role', 'tabpanel'); el.setAttribute('aria-labelledby', 'tab-' + cur); } else { el.removeAttribute('role'); el.removeAttribute('aria-labelledby'); }
+  }
 }
 
 // how: 'push' (the person chose it: a new entry for Back), 'replace' (on load), 'none' (the address already says so)
@@ -48,7 +56,7 @@ export function setTab(name, how = 'push') {
   if (name === cur && ready) return;
   const was = cur;
   closePopover();
-  if (ready) { prev = was; cur = name; run(was, false); } else cur = name;
+  if (ready) { if (!PAGES.includes(was)) prev = was; cur = name; run(was, false); } else cur = name;
   paint();
   const view = TABS.find((t) => t[0] === name)[2];
   if (currentView() !== view) setView(view);
@@ -75,7 +83,7 @@ export function initTabs(nav) {
     buttons[name] = h('button', attrs, label);
     nav.appendChild(buttons[name]);
   });
-  nav.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+  nav.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; setTab(b.dataset.tab); if (e.detail > 0) b.blur(); });       // clicked, not keyed: the arrows belong to FLY and to the mapping
   nav.addEventListener('keydown', (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     let i = NAMES.indexOf(cur);
@@ -83,7 +91,7 @@ export function initTabs(nav) {
     else if (e.key === 'Home') i = 0;
     else if (e.key === 'End') i = NAMES.length - 1;
     else return;
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || flyOn()) return;
     e.preventDefault(); e.stopPropagation();
     setTab(NAMES[i]);
     buttons[NAMES[i]].focus();
@@ -94,7 +102,7 @@ export function initTabs(nav) {
     if (ready && what === 'ast') { setTab('ai'); return; }
     if (ready && !['stage', 'timeline', 'library'].includes(cur)) setTab('library');
   });       // "show the Effects tab" from a page without the browser
-  window.addEventListener('hashchange', () => { const n = fromHash(); if (n) setTab(n, 'none'); });
+  window.addEventListener('hashchange', () => { const n = fromHash() || (window.location.hash.length < 2 ? 'stage' : null); if (n) setTab(n, 'none'); });
 }
 
 // After every region exists: open the tab of the address, or the last one.
@@ -103,7 +111,9 @@ export function startTabs() {
   cur = 'stage';
   paint();
   ready = true;
-  if (want !== 'stage') { setTab(want, fromHash() ? 'none' : 'replace'); prev = 'stage'; }
+  const had = fromHash();
+  if (want !== 'stage') setTab(want, had ? 'none' : 'replace');
+  else if (!had) { try { window.history.replaceState(null, '', window.location.pathname + window.location.search + '#stage'); } catch { /* a frame that may not */ } }      // so that Back comes to it
 }
 
 // Alt+1 to Alt+7. By the key's place, since Alt changes the letter on some keyboards.

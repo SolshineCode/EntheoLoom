@@ -53,8 +53,9 @@ From left to right: the three modes; **AI NOW**, what it is doing; **NEXT**, wha
 **Next idea**; and the last change with who made it.
 
 - **Violet is the AI.** Orange stays "on the output", blue stays "preview, next".
-- **TAKE OVER** pauses the Full show where it is, switches the playlist (AUTO PILOT) off and stops a repeating Assistant. Nothing jumps. Touching any control also takes over
-  from the Full show, as before. **HAND BACK** lets go on what was taken over.
+- **TAKE OVER** pauses the Full show, switches the playlist (AUTO PILOT) off and stops a repeating Assistant. What plays stays on and nothing new starts; a scene that is already
+  counting down still comes, unless you press CANCEL. Touching any control also takes over from the Full show, as before.
+- **HAND BACK** lets the Full show go on, and the playlist if it was stopped in the same browser. A repeating request to the Assistant has to be asked again.
 - **Who changed what** goes by what each sender says about itself: the panel, the keys of the output window and MIDI are *you*. A program that does not say is shown as *another
   program*, never as you. The words of texts are not shown. For the whole evening there is the [session log](WALKTHROUGH.md).
 - An empty place beside the three buttons, and one on the AI tab, are kept for the [AI CONTROL fader](AGENTS.md#how-much-it-may-do-by-itself-one-fader-proposal-to-be-chosen).

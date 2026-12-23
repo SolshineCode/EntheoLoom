@@ -12,7 +12,7 @@ import { whoPlays, nowText, nextText, whoWord, whatWord, agoWord } from './ai_st
 import { autopilotButton } from './layer_opts.js';
 import { showpilotButton } from './showpilot.js';
 import { copilotButton, copilotBar } from './copilot.js';
-import { assistantPane, assistantRepeats, setAssistantVisible } from './assistant.js';
+import { assistantPane, assistantRepeats, setAssistantVisible, refresh as pollAssistant } from './assistant.js';
 import { setTab, onTab } from './tabs.js';
 import { openTheme } from './theme.js';
 
@@ -36,6 +36,7 @@ function takeChanges(live) {
     if (old) { old.cmd = e.cmd; old.ok = e.ok; old.at = at; continue; }     // a drag that is still going on
     seen.unshift({ n: e.n, by: e.by, name: e.name, cmd: e.cmd, ok: e.ok, at });
     fresh = true;
+    if (e.by === 'ai' && e.name === 'assistant') pollAssistant();         // from another panel, perhaps: is it repeating?
   }
   lastN = Math.max(lastN, top);
   if (seen.length > KEEP) seen.length = KEEP;
@@ -45,12 +46,12 @@ const words = (e) => whatWord(e.cmd) + (e.ok === false ? ' (refused)' : '');
 const ago = (e) => agoWord((performance.now() - e.at) / 1000);
 
 // ---------------------------------------------------------------- take over, hand back
-let tookAutopilot = false;                       // this page switched AUTO PILOT off by TAKE OVER, so HAND BACK switches it on again
+let tookAutopilot = false, tookAt = -1e9;         // this page switched AUTO PILOT off by TAKE OVER, so HAND BACK switches it on again
 export function takeOver() {
   const live = S.live || {};
   const sp = live.showpilot;
   if (sp && sp.on && !sp.paused_by_operator) cmd({ cmd: 'showpilot', on: true, pause: true });
-  if (live.autopilot && live.autopilot.on) { tookAutopilot = true; cmd({ cmd: 'autopilot', on: false }); }
+  if (live.autopilot && live.autopilot.on) { tookAutopilot = true; tookAt = performance.now(); cmd({ cmd: 'autopilot', on: false }); }
   if (assistantRepeats()) postJson('/api/assistant/stop', {}, 4000).catch(() => pushNotice('The Assistant could not be stopped. Press STOP on the AI tab.'));
 }
 export function handBack() {
@@ -62,33 +63,35 @@ export function handBack() {
 
 // ---------------------------------------------------------------- the chip in the top bar
 function chip() {
-  const label = h('b', {}), who = h('span', { class: 'who-name' });
+  const label = h('b', {}), who = h('span', { class: 'who-name' }), said = h('span', { class: 'sr-only', role: 'status' });
   const box = h('button', { type: 'button', class: 'whochip', 'data-ui': 'topbar.who', title: 'Who is playing right now. Press to open the AI tab: settings, and who changed what.' }, h('i', { 'aria-hidden': 'true' }), h('span', { class: 'who-words' }, label, who));
   box.addEventListener('click', () => setTab('ai'));
   let changedAt = -1e9;                        // the button has just changed its meaning: a second, hasty press must not undo the first
   const act = btn('', () => { if (performance.now() - changedAt < 1000) return; if (act.dataset.do === 'take') takeOver(); else handBack(); }, 'whoact', { 'data-ui': 'topbar.take_over' });
   const paint = (live) => {
     const w = whoPlays(live, assistantRepeats());
-    if (live.autopilot && live.autopilot.on) tookAutopilot = false;
+    if (live.autopilot && live.autopilot.on && performance.now() - tookAt > 1500) tookAutopilot = false;       // somebody else switched it on (not a packet from before the press)
     const back = w.mode === 'paused' || (tookAutopilot && w.mode !== 'ai');
     if (box.dataset.mode !== w.mode) box.dataset.mode = w.mode;
     const n = w.mode === 'ai' && live.showpilot && live.showpilot.next_change_in_bars;
+    put(said, w.label + ', ' + w.who);
     put(label, w.label); put(who, w.who + (typeof n === 'number' ? ' · ' + Math.max(1, Math.ceil(n)) + (n > 1 ? ' bars' : ' bar') : ''));
     const act_ = w.mode === 'ai' || w.mode === 'playlist' ? 'take' : back ? 'back' : '';
     if (act.dataset.do !== act_) {
       changedAt = act.dataset.do ? performance.now() : -1e9;
       act.dataset.do = act_;                     // '': out of sight, but its place is kept, so nothing in the top bar moves
       act.textContent = act_ === 'take' ? 'TAKE OVER' : 'HAND BACK';
-      act.title = act_ === 'take' ? 'TAKE OVER: everything that plays by itself stops where it is. Nothing jumps. Touching any control takes over from the Full show too.'
-        : 'HAND BACK: what you took over from goes on by itself.';
+      act.title = act_ === 'take' ? 'TAKE OVER: nothing new starts by itself. What plays stays on; a scene already counting down still comes (CANCEL takes it back). Touching any control takes over from the Full show too.'
+        : 'HAND BACK: the Full show, and the playlist if you stopped it here, go on by themselves. A repeating request to the Assistant has to be asked again.';
     }
   };
-  return { el: h('div', { class: 'whobox', role: 'group', 'aria-label': 'Who is playing' }, box, act), paint };
+  // said aloud by a screen reader when it changes (the lane's sentence changes too often for that)
+  return { el: h('div', { class: 'whobox', role: 'group', 'aria-label': 'Who is playing' }, box, act, said), paint };
 }
 
 // ---------------------------------------------------------------- the lane
 function lane() {
-  const now = h('span', { class: 'lane-text', role: 'status' }), next = h('span', { class: 'lane-text' });
+  const now = h('span', { class: 'lane-text' }), next = h('span', { class: 'lane-text' });
   const nextBox = h('div', { class: 'lane-part lane-next' }, h('span', { class: 'lane-label', text: 'NEXT' }), next);
   const last = h('button', { type: 'button', class: 'lane-last', 'data-ui': 'ailane.last', title: 'The last change and who made it. Press for the whole list.' });
   const whoEl = h('b', {}), whatEl = h('span', { class: 'lane-what' }), agoEl = h('span', { class: 'lane-ago' });
@@ -155,6 +158,7 @@ export function initAi({ chipHost, laneHost, page }) {
   laneHost.append(...l.el);
   page.append(h('section', { class: 'panel aicard ai-assistant', 'aria-label': 'Assistant' }, assistantPane()),
     h('div', { class: 'aicol' }, h('div', { id: 'ai-control-card', hidden: true }), modesCard()), hist.el);
+  pollAssistant();                                 // once: a repeating request goes on when the page is loaded again
   let open = false;
   onTab('ai', (v) => { open = v; setAssistantVisible(v); if (v) hist.paint(); });
   on('live', (live) => { takeChanges(live); c.paint(live); l.paint(live); if (open) hist.paint(); });

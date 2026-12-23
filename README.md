@@ -134,7 +134,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **One page to play on, tabs for the rest**: Stage is laid out like a clip launcher, with the grid on top and monitors, controls and
   browser below. Tempo, master, FREEZE, BLACKOUT and who is playing stay in sight on every tab. ([Where everything is](docs/PANEL_MAP.md))
 - **You and the AI on one stage**: a lane under the grid says what the AI is doing, what comes next and who made the last change; its ideas have
-  Take and Skip buttons; **TAKE OVER** stops everything that plays by itself, without a jump.
+  Take and Skip buttons; with **TAKE OVER** nothing new starts by itself until you hand back.
 - **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
   put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
   any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts

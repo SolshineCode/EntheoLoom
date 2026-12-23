@@ -65,10 +65,11 @@ class Changes:
             return                                        # the small moves between scenes, many a second
         c = brief(cmd)
         key = (by, name, c["cmd"], c.get("path"), c.get("adjust"), bool(ok))
-        last = self._d[-1] if self._d else None
-        if last is not None and last["key"] == key and c["cmd"] in ("set", "bpm", "tap") and now - last["t"] <= MERGE_S:
-            last["cmd"], last["t"] = c, now
-            return
+        if c["cmd"] in ("set", "bpm", "tap"):
+            for e in self._d:                             # any of the kept ones: two hands may move two faders at once
+                if e["key"] == key and now - e["t"] <= MERGE_S:
+                    e["cmd"], e["t"] = c, now
+                    return
         self._n += 1
         self._d.append(dict(key=key, n=self._n, by=by, name=name, cmd=c, ok=bool(ok), t=now))
 

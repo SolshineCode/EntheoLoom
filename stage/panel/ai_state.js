@@ -10,8 +10,8 @@ export function whoPlays(live, assistantRepeats = false) {
   const sp = obj(live.showpilot), cp = obj(live.copilot), ap = !!obj(live.autopilot).on, th = obj(live.theme).run;
   if (sp.on && !sp.paused_by_operator) return { mode: 'ai', label: 'AI PLAYS', who: th ? 'Theme show' : 'Full show' };
   if (assistantRepeats) return { mode: 'ai', label: 'AI PLAYS', who: 'Assistant' };
+  if (ap) return { mode: 'playlist', label: 'PLAYLIST', who: 'Autopilot' };              // also while the Full show waits: something still plays by itself
   if (sp.on) return { mode: 'paused', label: 'YOU PLAY', who: 'Full show waits' };
-  if (ap) return { mode: 'playlist', label: 'PLAYLIST', who: 'Autopilot' };
   if (cp.on) return { mode: 'proposes', label: 'YOU PLAY', who: 'AI proposes' };
   return { mode: 'you', label: 'YOU PLAY', who: 'AI is off' };
 }
