@@ -12,7 +12,7 @@ webcam, in the corner of a room with a hanging cloth, furniture and plants:
 
 - On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
   with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
-- One map from three camera positions put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
+- One map from three scans, made from two camera places, put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
   0.1% beside it, as the webcam saw it. The corner of two walls and the ceiling closed in one point.
 - That first map also had false stems on bare wall, where a leaf had hidden the wall from every camera position. Since then a thing needs
   proof (its shadow, or light that landed on it), and `merge` says what no camera saw. The new map has been on the wall: no false stems.
