@@ -34,7 +34,7 @@ def act(name, label, words, likes=("any",), beats=4.0, touches=(), only=(), targ
 def of(kind):
     """The acts a kind of figure can do."""
     from . import figures
-    return {k: a for k, a in ALL.items() if (not a.only or kind in a.only) and k not in figures.ALL[kind].cannot}
+    return {k: a for k, a in ALL.items() if (not a.only or kind in a.only) and k not in figures.ALL[kind].cannot and (not figures.ALL[kind].can or k in figures.ALL[kind].can)}
 
 
 def _way(a, x, y, u, bow=0.25):

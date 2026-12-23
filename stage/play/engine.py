@@ -33,6 +33,15 @@ class Touch(NamedTuple):
     answer: str
 
 
+class Doing(NamedTuple):
+    rule: str
+    act: str
+    n: object                  # the thing's number, or None
+    start: float               # in beats
+    beats: float
+    answer: str
+
+
 class Drawn(NamedTuple):
     id: str
     kind: str
@@ -41,6 +50,7 @@ class Drawn(NamedTuple):
     big: float
     hue: float
     look: str
+    doing: object = None       # Doing, or None while it waits
 
 
 class Frame(NamedTuple):
@@ -145,8 +155,8 @@ class Player:
         o.act, o.rule, o.spot, o.start, o.frm, o.told, o.life = a, rule, s, beat, o.at, 0, 0.0
         return True
 
-    def frame(self, beat, dt, sig=None, things=None, events=(), bar=moments.BARS, phrase=moments.PHRASE, scale=1.0):
-        """scale: how large all figures are, against their own size."""
+    def frame(self, beat, dt, sig=None, things=None, events=(), bar=moments.BARS, phrase=moments.PHRASE, scale=1.0, space=None):
+        """scale: how large all figures are, against their own size. space: stage.mapping.facing.Space, for figures with a body in the room (hands)."""
         c = self.clock
         if things is None:                                             # not yet: nothing has begun, "at the start" is still to come
             return Frame((), (), (), ())
@@ -182,18 +192,26 @@ class Player:
                 if beat - since <= WAIT and self._begin(o, r, beat, things):
                     ran.append(r["id"])
             self._move(o, beat, dt, touches, things)
-            out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size * scale, o.f["hue"], o.f["look"]))
+            out.append(Drawn(o.f["id"], o.f["kind"], o.f.get("model", ""), o.at, o.big * o.at.size * scale, o.f["hue"], o.f["look"],
+                             Doing(o.rule["id"], o.rule["act"], o.spot.n if o.spot is not None else None, o.start, o.rule["beats"], o.rule["answer"]) if o.act is not None else None))
         for kind in {o.f["kind"] for o in self.ones.values()}:
             spec = figures.ALL[kind]
             if spec.troupe is not None:
                 if kind not in self.troupes:
                     self.troupes[kind] = spec.troupe(self.scene["seed"])
-                self.troupes[kind].step([d for d in out if d.kind == kind], things, dt, sig or {})
+                mine = [d for d in out if d.kind == kind]
+                told = self.troupes[kind].step(mine, things, dt, sig or {}, space, beat)
+                for t in told if getattr(self.troupes[kind], "own_touches", False) else ():
+                    answer = mine[0].doing.answer if mine[0].doing is not None else "own"
+                    if answer != "none" and t.thing is not None:
+                        touches.append(Touch(t.thing, t.x, t.y, t.how, t.much, mine[0].id, 0.0, answer))
         self.marks = [m._replace(age=m.age + dt) for m in self.marks if m.age + dt < LASTS] + touches
         return Frame(tuple(out), tuple(touches), tuple(ran), tuple(ended), self.troupes, tuple(self.marks))
 
     def _touch(self, o, u, touches, things):
         W, H = things.output
+        if getattr(self.troupes.get(o.f["kind"]), "own_touches", False):
+            return
         for at, how, much in o.act.touches[o.told:]:
             if u < at:
                 break

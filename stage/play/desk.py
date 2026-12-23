@@ -356,7 +356,7 @@ class Desk:
             self.show, self.events = None, []
             return
         things, space, _ = self._tab_room()
-        f = self.player.frame(st.beat, dt, sig, things, tuple(self.events), st.beats_per_bar, st.phrase_beats)
+        f = self.player.frame(st.beat, dt, sig, things, tuple(self.events), st.beats_per_bar, st.phrase_beats, space=space)
         self.events = []
         self.ran = (self.ran + list(f.ran))[-8:]
         self.show = Show(f.figures, f.marks, things, space, f.troupes) if things is not None else None

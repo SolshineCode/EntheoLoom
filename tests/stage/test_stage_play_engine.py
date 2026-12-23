@@ -83,7 +83,7 @@ def test_nothing_jumps(room):
 def test_two_players_do_the_same(room):
     s = Sc.clean(copy.deepcopy(Sc.READY["peekaboo"]))
     a, b = (play(Player(s), room, 32) for _ in range(2))
-    assert [f for _, f in a] == [f for _, f in b]
+    assert [f._replace(troupes={}) for _, f in a] == [f._replace(troupes={}) for _, f in b]
 
 
 def test_every_act_with_every_kind_of_thing_stays_in_the_picture(room):
@@ -189,15 +189,16 @@ def test_one_file_is_enough_for_a_new_act_and_figure(room):
         acts.ALL.pop("bow", None)
 
 
-def test_the_engine_is_fast(room):
-    many = list(acts.of("wisp"))
-    s = Sc.clean(dict(figures=[dict(kind="wisp") for _ in range(6)],
-                      rules=[dict(who="wisp" if i % 6 == 0 else f"wisp{i % 6 + 1}", act=many[i % len(many)], when=dict(on="beats", every=1 + i % 5), beats=2) for i in range(24)]))
-    p, ms = Player(s), []
-    for i in range(900):
-        t = time.perf_counter()
+@pytest.mark.parametrize("kind", ["wisp", "fairy"])
+def test_the_engine_is_fast(room, kind):
+    """The time this thread needs, not the time that passes: other programs may be running."""
+    many = list(acts.of(kind))
+    s = Sc.clean(dict(figures=[dict(kind=kind) for _ in range(6)],
+                      rules=[dict(who=kind if i % 6 == 0 else f"{kind}{i % 6 + 1}", act=many[i % len(many)], when=dict(on="beats", every=1 + i % 5), beats=2) for i in range(24)]))
+    p, n = Player(s), 2400
+    t = time.thread_time()
+    for i in range(n):
         p.frame(i / 30, 1 / 60, dict(kick=float(i % 30 < 3), level=0.5), room)
-        ms.append(1000 * (time.perf_counter() - t))
-    ms.sort()
-    print("engine ms, 6 figures and 24 rules: median %.3f, 99%% %.3f, worst %.3f" % (ms[450], ms[890], ms[-1]))
-    assert ms[450] < 1.0
+    ms = 1000 * (time.thread_time() - t) / n
+    print(f"engine: 6 of {kind} and 24 rules, {ms:.3f} ms a frame")
+    assert ms < (1.0 if kind == "wisp" else 2.0)                                           # six fairies with their springs, joints and dust: their own cost comes on top

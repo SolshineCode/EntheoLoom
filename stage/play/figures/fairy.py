@@ -18,7 +18,7 @@ class Troupe:
         self.life, self.who = F.Life(seed), {}
         self.life.values, self._up = dict(F.DEFAULTS), None
 
-    def step(self, drawn, room, dt, sig):
+    def step(self, drawn, room, dt, sig, space=None, beat=0.0):
         l = self.life
         l.cover, l.output = room.cover, room.output
         l.t += dt
@@ -70,7 +70,7 @@ class Painter:
 add(Figure("fairy", "Fairy", "a small winged figure that hides, peeks, waves and sleeps; dust falls where she flies", ("glow", "neon"), 0.92, 0.095, None, cost=1.6, troupe=Troupe, painter=Painter))
 
 
-@acts.act("wave", "Wave to the audience", "waves to the audience", beats=4, only=("fairy",), target=False)
+@acts.act("wave", "Wave to the audience", "waves to the audience", beats=4, only=("fairy", "hands", "hand"), target=False)
 def wave(u, a, s, big):
     k = hump(u, 0.0, 0.25, 0.8, 1.0)
     return a._replace(shown=a.shown + (1 - a.shown) * k, yaw=a.yaw * (1 - k), out=a.out + 0.5 * k, size=a.size + (1.15 - a.size) * k, pose="wave" if u < 0.9 else "hover", much=k, light=0.7)

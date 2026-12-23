@@ -1112,7 +1112,7 @@ class Transport:
             player = _figures.Player(slot.figures)
         elif player.scene is not slot.figures and player.scene != slot.figures:
             player.load(slot.figures)
-        f = player.frame(self.beat, dt, sig, things, events, self.bar_len, scale=draw["gen"].get("size", 1.0))
+        f = player.frame(self.beat, dt, sig, things, events, self.bar_len, scale=draw["gen"].get("size", 1.0), space=space)
         if things is not None:
             draw["figures"] = dict(show=_figures.Show(f.figures, f.marks, things, space, f.troupes), mapped=mapped)
         return player

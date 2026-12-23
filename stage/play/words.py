@@ -25,9 +25,13 @@ MORE = dict(
     gone=("vanish", "vanishes", "go away", "goes away", "disappear", "disappears"),
     wave=("wave at us", "waves at us", "wave at the audience", "waves at the audience", "wave", "waves", "greet the audience", "greets the audience"),
     sleep=("fall asleep on", "sleep on", "sleeps on", "go to sleep on", "goes to sleep on", "fall asleep", "falls asleep", "sleep", "sleeps"),
+    stroke=("stroke", "caress", "caresses", "pluck", "plucks"), press=("press a palm on", "press on", "presses on", "presses against", "press against", "lays itself on", "lay a hand on", "lays a hand on"), drum=("drum on", "drum", "drums"),
+    pinch=("pull a line out of", "pull a line of light out of", "pulls a line of light out of", "pinch", "pinches"), draw=("draw light on", "draw a line on", "draws a line on", "draw on", "draws on", "paint on", "paints on"),
+    hold=("hold", "holds", "takes hold of", "take hold of"), throw=("throw a ball of light past", "throw a ball past", "throws a ball past", "throw a ball at", "throws a ball at", "throw light at", "throws light at"),
+    cast=("cast light", "cast a spell", "casts a spell", "casts", "cast"),
     whirl=("whirl up from", "whirl round", "whirls round", "whirl", "whirls", "spiral up from", "spirals up from"),
 )
-FIGURES = dict(fairy=("fairies",), wisp=("light", "little light", "small light", "glow", "firefly", "wisps", "lights"), model=("model",))
+FIGURES = dict(fairy=("fairies",), wisp=("light", "little light", "small light", "glow", "firefly", "wisps", "lights"), model=("model",), hands=("hands", "a pair of hands", "both hands", "pair of hands"), hand=("neon hand",))
 ANSWERS = ((r"(?:the )?(?:ripples?|rings?|waves?)(?: run(?:s)?(?: over it| out)?| spread)?|it ripples", "ripple"), (r"(?:it |the \w+ )?(?:trembles?|shakes?|shivers?|quivers?)", "tremble"), (r"(?:it |the \w+ )?(?:glows?|lights? up|shines?)", "glow"),
            (r"(?:sparks?|sparkles?)(?: fly| flies| jump)?|it (?:sparks|sparkles)", "sparks"), (r"nothing(?: else)?(?: happens)?|no answer", "none"), (r"it answers(?: in its own way)?", "own"))
 PICK = dict(big="largest", bigger="largest", biggest="largest", large="largest", largest="largest", next="next", nearest="nearest", closest="nearest", same="same", every="next", each="next")

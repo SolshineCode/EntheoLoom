@@ -48,7 +48,7 @@ class Maker:
         """box: how much of the picture's width is shown, round where the figure goes; None: all."""
         p, frames, at, every = Player(Sc.clean(scene)), [], [], 60 // FPS
         for i in range(int((beats + skip) * 30)):
-            f = p.frame(i / 30, 1 / 60, {}, self.things if room else self.bare)
+            f = p.frame(i / 30, 1 / 60, {}, self.things if room else self.bare, space=self.space)
             if i / 30 >= skip and i % every == 0:
                 frames.append(self.picture(f, room))
                 at += [(d.at.x, d.at.y) for d in f.figures if d.at.shown > 0.3 and i / 30 > 0.3 * beats]
