@@ -111,7 +111,7 @@ class Scene:
         v = dict(R.DEFAULTS, room_on=1.0, room_seen=0.0)
         if self.kind == "mudra":                                         # as its makers show it: still, whole, before all else
             v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.0, room_music=0.0, room_hue=0.55, room_range=0.42, room_lift=0.0,
-                     room_hand_big=0.56, room_hand_skin=0.0, room_hand_life=0.35, room_speed=0.12)
+                     room_hand_big=0.66 if self.gesture in ONE_HAND else 0.56, room_hand_skin=0.0, room_hand_life=0.35, room_speed=0.12)
         elif self.kind == "hands":
             v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
                      room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.76, room_hand_apart=0.36, room_hand_y=0.02, room_hand_life=0.75)
@@ -366,7 +366,7 @@ void main(){
         if self.s.layer == "hands":
             return self._smaller(one(1.0, 1), True, much=self.seen)
         if self.s.kind == "mudra":
-            p = self._smaller(one(0.30))
+            p = self._smaller(one(0.40))
             return self._smaller(one(1.0, 1), False, p, under=True, much=self.seen)
         if self.s.layer == "accent":
             p = self._smaller(one(0.62))
