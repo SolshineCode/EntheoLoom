@@ -11,9 +11,10 @@ import { nfold } from './clip_opts.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
-const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
+const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_front', 'room_across', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
-const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_y', 'room_hand_life'];
+const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_lift'];
+const HANDS = ['room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_apart', 'room_hand_y', 'room_hand_turn', 'room_hand_life'];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
   ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.']];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
@@ -64,6 +65,7 @@ export function roomCard() {
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), ...BLOCKS.map(control)]),
     nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
+    nfold('roomhands', 'HANDS', 'mapping.room_hands', () => '', [...HANDS.map(control), h('p', { class: 'dim hint', text: 'With Neon. They come out of the wall and reach at the viewer\'s place (SEEN FROM).' })]),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),

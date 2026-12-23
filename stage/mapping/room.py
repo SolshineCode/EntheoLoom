@@ -104,7 +104,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps = _neon.Sweeps()
+        self.sweeps, self._space = _neon.Sweeps(), None
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -126,6 +126,15 @@ class State:
                 g = B.flat(size)
             self._geometry = ((stamp, size), g)
         return self._geometry[1]
+
+    def space(self, size):
+        """The room and the viewer's place: what everything solid is placed and turned by (stage.mapping.facing)."""
+        from . import blocks as B, facing
+        g, v = self.geometry(size), self.values
+        key = (id(g), v["room_seen"], v["room_vx"], v["room_vy"], v["room_vz"])
+        if self._space is None or self._space[0] != key:
+            self._space = (key, facing.Space(g, B.viewer(g, *key[1:])))
+        return self._space[1]
 
     def frame(self, values, dt, level=1.0, dark=False, frozen=False, limiter=False, loud=0.0, sig=None):
         """values: comp values by name (missing ones keep their default); loud: 0..1, the music's level."""

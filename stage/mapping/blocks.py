@@ -19,6 +19,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .facing import swing
+
 GRID = 128                     # blocks along and across a wall, at most
 WALLS = 4
 MODEL = 192                    # the 3D model's height picture
@@ -588,6 +590,6 @@ def settings(v, g, t, dt, beat, calm=False, model="", rays=2):
         look = (0.36 * (2 * v["room_x"] - 1), 0.16 * (2 * v["room_y"] - 1), *look[2:])
     up, down = (CALM_S, CALM_S) if calm else (TURN_S, TURN_S) if int(round(v["room_shape"])) == 2 else (RISE_S, FALL_S)
     return dict(eye=eye, cell=v["room_block"], depth=depth, gap=0.5 * v["room_gap"], metal=v["room_metal"], amb=0.035 + 0.02 * beat["level"], shape=int(round(v["room_shape"])), model=model,
-                stand=v["room_stand"], colours=v["room_colours"], turn=0.30 * math.sin(t * v["room_turn"] * 0.9) if abs(v["room_turn"]) <= 0.5 else t * v["room_turn"], tip=0.06, place=(v["room_px"], v["room_py"], v["room_big"], 1.0),
+                stand=v["room_stand"], colours=v["room_colours"], turn=swing(t, v["room_turn"], math.degrees(0.30)) + math.pi * v.get("room_front", 0.0), tip=0.06, place=(v["room_px"], v["room_py"], v["room_big"], 1.0),
                 look=look, wave=(0.34 * v["room_ripple"], 26.0, t * 2.2, beat["bass"]), rings=beat["rings"], ease=(1 - math.exp(-dt / up), 1 - math.exp(-dt / down)),
                 aim=(*m, 0.62 + 0.9 * v["room_big"] * (1 if v["room_shape"] >= 0.5 else 2)), lamps=lamps, lights=[warm * power, cold * power * v["room_light2"]], tone=tuple(np.array(STONE) * (1 - v["room_metal"]) + np.array([0.95, 0.72, 0.38]) * v["room_metal"]), rays=rays)

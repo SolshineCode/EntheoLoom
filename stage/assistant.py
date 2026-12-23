@@ -56,8 +56,8 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_y", "room_hand_life", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
-                         "room_walls", "room_blink", "room_mix"))
+_ROOM_PANEL = frozenset(("room_dash", "room_pattern", "room_sweep_at", "room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_life", "room_lift", "room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
+                         "room_walls", "room_blink", "room_mix", "room_count", "room_kind", "room_tint", "room_colours", "room_ripple", "room_watch", "room_x", "room_y", "room_block", "room_depth", "room_front", "room_across", "room_hand_turn"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
           "numbers) and the words you type are sent to the AI service behind the chosen tool (Claude Code or Antigravity), "
@@ -202,7 +202,7 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
-    "isf_rescan": _e("settings", "read the ISF shader files in the library's isf folder"),
+    "isf_rescan": _e("settings", "read the ISF shader files in the isf folder"),
     "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
                  allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
@@ -332,8 +332,8 @@ def allowed_commands():
 _MEAN = {
     **{c[0]: c[5] for c in _room.CONTROLS},
     "gen:text.repeat": "start again when done",
-    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
-    "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
+    "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, below 0 backwards",
+    "scrub": "playhead position through the clip", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
     "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
     "crossfade": "A/B crossfader, 0 = side a, 1 = side b", "amount": "strength", "radius": "size of the area", "threshold": "how bright before it counts",
     "saturation": "colour strength, 1 = normal", "brightness": "1 = normal", "contrast": "1 = normal", "gamma": "mid-tone curve, 1 = normal",
@@ -358,8 +358,8 @@ _MEAN = {
     "strobe.rate_beats": "beats between flashes", "edges.width": "line thickness", "tint.contrast": "contrast after recolouring",
     "sel:radial.x": "centre across", "sel:radial.y": "centre up", "sel:radial.radius": "ring or disc radius", "sel:radial.width": "ring width (2 = filled disc)",
     "sel:band.width": "stripe width", "sel:band.angle": "stripe angle, one full turn = 0..1", "sel:hue.width": "width of the colour band",
-    "motion.speed": "movement speed (crossings or laps per 4 beats); negative reverses", "motion.count": "how many copies, 1 to 32",
-    "motion.spread": "how far apart or off-axis the copies travel", "motion.bob": "gentle sideways drift", "motion.size": "size of each copy",
+    "motion.speed": "crossings or laps per 4 beats; negative reverses", "motion.count": "how many copies",
+    "motion.spread": "how far apart they travel", "motion.bob": "gentle sideways drift", "motion.size": "size of each copy",
     "motion.spin": "turn of each copy", "motion.seed": "random layout number", "motion.far_fade": "fade in from the distance",
     "motion.near_fade": "fade out as it fills the view", "motion.range": "how far it wanders", "motion.tilt": "tilt of the orbit",
     "motion.angle": "direction of travel, one full turn = 0..1", "motion.x": "centre or vanishing point across",
@@ -369,7 +369,7 @@ _MEAN = {
     "cells_x": "cells across", "cells_y": "cells down", "gen.duty": "share of each stripe that is lit", "checker": "checkerboard (0 or 1)",
     "gen.speed": "cycles per 4 beats, negative reverses", "gen.scale": "size of the pattern", "gen.mirror": "low bands in the middle (0 or 1)",
     "density": "how many", "twinkle": "how much they flicker", "gain": "strength", "hue_spread": "colour change across the bands",
-    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "luma key blends: softness of that edge",
+    "offset": "shift", "key_threshold": "luma key blends: brightness where the layer turns see-through", "key_soft": "softness of that edge",
     "levels": "number of tones per colour", "level": "brightness where it switches", "hue": "colour, one turn = 0..1",
     "amp_x": "sideways wave size", "amp_y": "up/down wave size", "freq_x": "waves down the picture", "freq_y": "waves across",
     "phase": "slides the waves, one cycle = 0..1 (drive it with the beat)", "count_x": "copies across", "count_y": "copies down",
@@ -396,15 +396,15 @@ _MODEL_MEAN = {
     "scene_bounce": "share of meetings that bounce, 0 pass through", "scene_kick": "kick push", "scene_drift": "wander speed", "scene_glow": "light where they cross", "scene_phase": "dissolve in turn",
     "close": "0..1 camera down to the surface", "aim_x": "-1..1 spot across", "aim_y": "-1..1 spot up",
     "graze": "0..1 look along the surface", "glide": "0..1 camera smoothing time", "cruise": "-4..4 flies on by itself (rounds/32 beats)",
-    "orbit": "-1..1 camera round the aimed spot (wraps)",
-    "morph": "0..1 place on the morph chain (wraps)", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
+    "orbit": "-1..1 camera round the aimed spot",
+    "morph": "0..1 place on the morph chain", "morph_speed": "-4..4 forms/4 beats", "morph_mode": "0..9 (see 3D morphs)",
     "morph_snap": "0 even..1 holds, locks", "morph_flow": "liquid", "morph_lines": "guide lines", "morph_color": "colour drift",
     "morph_dive": "moves in", "morph_wave": "bass waves", "morph_shiver": "highs tremble",
     "morph_fluid": "smoke/mercury: how fluid", "morph_chrome": "mirror finish", "morph_anchor": "0/1 line faces up by their anchors",
     "projector": "0/1 stand at the projector: the model lands on the real object it was calibrated for (see OBJECTS; the camera controls then do nothing)",
     "fly_glide": "0..1 flying: smoothing time of lane, look, roll, fov, reach, along and fly_speed (0 at once)",
     "reach": "1..4 flying: how far lane +-1 goes, in corridor half widths (past 1: out of the corridor, into side chambers; it stops at walls)",
-    "along": "0..1 flying: place along the segment, added to the distance flown (wraps)",
+    "along": "0..1 flying: place along the segment, added to the distance flown",
 }
 _MEAN.update({f"model.{_k}": _v for _k, _v in _MODEL_MEAN.items()})
 for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
@@ -1189,7 +1189,8 @@ def build_manual():
     ranges = {}
     for c in (c for c in _room.CONTROLS[1:] if c[0] not in _ROOM_PANEL):         # the rest is set by eye, in the panel
         ranges.setdefault(f"{c[1]:g}..{c[2]:g}", []).append(c[0][5:])
-    add("comp/room_on: lines (room_kind 1: eyes, 2: blocks, 6: neon) on walls; room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
+    add("Faces and hands look and reach at the audience: the viewer's place (room_seen) decides what looks right. Keep room_across, room_hand_turn 0 and room_turn under 0.5 unless asked; room_front (-1..1) turns a model that looks away.")
+    add("comp/room_on: lines (room_kind 1 eyes 2 blocks 6 neon); room_" + "; ".join(f"{k} {' '.join(v)}" for k, v in ranges.items()))
     add("layer: " + "; ".join(_fmt_param(p, "layer") for p in _md.LAYER_PARAMS))
     add("clip: " + "; ".join(_fmt_param(p, "clip") for p in _md.CLIP_PARAMS))
     add("")
@@ -1788,6 +1789,9 @@ class Assistant:
         state = summarise(st, live, self._library_sample(), entry["text"])
         src = [f"{i} ({r.get('size', [0, 0])[0]}x{r.get('size', [0, 0])[1]}{'' if r.get('ok') else ', not usable yet'})"
                for i, r in list(self._live_sources().items())[:8]]
+        facing = _as_dict(live.get("mapping")).get("facing")
+        if isinstance(facing, str) and facing:
+            state += "\nFACING " + facing[:400]
         state += "\nLIVE SOURCES " +("; ".join(src) if src else "none")
         mods = [m["name"] for m in self._models()[:40]]
         if mods:
