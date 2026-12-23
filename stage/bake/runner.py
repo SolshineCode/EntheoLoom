@@ -169,6 +169,17 @@ class StageCompositorRenderer:
             ctx.release()
 
 
+def render_scene(library_root, models_dir=None):
+    """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene)."""
+    def run(rec, size, fps, frames):
+        s = _rec.scene_of(rec.params, rec.beats, rec.bpm)
+        if s.count(fps) != frames:
+            raise ValueError("the recipe and the scene count different frames")
+        for f in s.frames(size, fps, models_dir or Path(library_root) / "models"):
+            yield f if rec.alpha else f[..., :3]
+    return run
+
+
 def _resolve_ffmpeg(ffmpeg: Optional[str], has_hap: Optional[bool]) -> Tuple[str, bool]:
     if ffmpeg is not None and has_hap is not None:
         return ffmpeg, bool(has_hap)
@@ -203,7 +214,7 @@ def bake_one(
     frames = rec.frames()
     want_alpha = codec == "hap_alpha"
 
-    renderer = frame_renderer if frame_renderer is not None else StageCompositorRenderer(lib_root, flash_limit=flash_limit)
+    renderer = frame_renderer if frame_renderer is not None else render_scene(lib_root) if rec.kind == "scene" else StageCompositorRenderer(lib_root, flash_limit=flash_limit)
     slug = _lk_lib.unique_slug(lib_root, rec.slug_base())
     paths = _lk_lib.clip_paths(lib_root, slug, _lk_enc.codec_ext(codec))
     try:

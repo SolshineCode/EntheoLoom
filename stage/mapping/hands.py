@@ -33,6 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from .facing import cross, pixels
+from .looptime import Clock, rate
 
 CONTROLS = (
     ("room_hands",      0.0, 2.0, 0.0, "Hands", "0 none, 1 one hand, 2 a pair; they come out of the wall and reach at the viewer's place"),
@@ -168,16 +169,19 @@ class _One:
 
     def goal(self, t, since, want, life, loud, bass):
         n = self.n
+        loop = getattr(t, "loop", 0.0)
+        sin = lambda k, more=0.0: math.sin(k * t + more) if not loop else math.sin(rate(clock, k * own) * clock + k * 7.3 * n + more)
+        clock, own = t, 0.97 if n else 1.03
         t = t * (0.97 if n else 1.03) + 7.3 * n                            # its own time: a pair is never quite the same
         s = since - (0.05 if n else 0.0)
-        gather = 0.85 * _soft((s - 1.0) / 2.2) * (0.35 + 0.65 * math.sin(0.23 * t + n) ** 2)
+        gather = 0.85 * _soft((s - 1.0) / 2.2) * (0.35 + 0.65 * sin(0.23, n) ** 2)
         base = REST + (GATHER - REST) * gather
         g = np.zeros(25)
-        roll = (t * 0.16) % 1.0 * 2.6                                      # now and then the fingers close and open one after the other, from the little one
+        roll = (t * 0.16 if not loop else clock * rate(clock, 0.16, 1.0) + 0.5 * n) % 1.0 * 2.6                                      # now and then the fingers close and open one after the other, from the little one
         amount = 0.09 + 0.15 * life
         fan = 0.0
         for i in range(5):
-            wave = amount * math.sin(1.55 * t - 0.62 * i) + 0.4 * amount * math.sin(0.71 * t + 1.9 * i)
+            wave = amount * sin(1.55, -0.62 * i) + 0.4 * amount * sin(0.71, 1.9 * i)
             pulse = 0.50 * life * math.exp(-((roll - 0.45 - 0.13 * (4 - i)) / 0.15) ** 2) * (i > 0)
             go = s - 0.035 * i                                            # a cast opens them like a fan
             open_ = (1.0 if go < 0.30 else math.exp(-(go - 0.30) / 0.60)) * (go > 0) * (0.5 + 0.5 * life)
@@ -185,13 +189,13 @@ class _One:
             c = base[i] + wave + pulse
             c = c + (OPEN[i] - c) * open_
             g[3 * i:3 * i + 3] = 0.62 * c, c + 0.10 * (1 - open_), 0.95 * c + 0.06
-        g[15] = 0.80 + 0.22 * math.sin(0.53 * t) * life + 0.35 * fan - 0.45 * gather
-        g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * math.sin(0.78 * t + 0.5) - 0.16 * bass
+        g[15] = 0.80 + 0.22 * sin(0.53) * life + 0.35 * fan - 0.45 * gather
+        g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * sin(0.78, 0.5) - 0.16 * bass
         g[16] += (1.35 - g[16]) * fan
-        g[17] = 0.10 * math.sin(0.61 * t + 1.0) * (0.4 + life)
+        g[17] = 0.10 * sin(0.61, 1.0) * (0.4 + life)
         push = math.exp(-max(s, 0.0) / 0.40) * (0.4 + 0.6 * life)
-        g[18:24] = (1.0 if want else 0.0, push, life * (0.6 * math.sin(0.37 * t) + 0.3 * math.sin(0.83 * t)), life * (0.6 * math.sin(0.49 * t + 2.0) + 0.25 * math.sin(1.13 * t)) + 0.25 * bass,
-                  life * math.sin(0.41 * t + 0.8), life * math.sin(0.29 * t))
+        g[18:24] = (1.0 if want else 0.0, push, life * (0.6 * sin(0.37) + 0.3 * sin(0.83)), life * (0.6 * sin(0.49, 2.0) + 0.25 * sin(1.13)) + 0.25 * bass,
+                  life * sin(0.41, 0.8), life * sin(0.29))
         return g
 
     def frame(self, goal, dt, calm, said=None):
@@ -234,7 +238,7 @@ class Hands:
     def _drawn(self):
         return self.each if self.shown == 2 else self.each[1:]
 
-    def frame(self, v, dt, loud=0.0, bass=0.0, calm=False):
+    def frame(self, v, dt, loud=0.0, bass=0.0, calm=False, loop=0.0):
         want, life = int(round(v["room_hands"])), v["room_hand_life"]
         self.v = {k: v[k] for k in ("room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_turn")}
         if want:
@@ -244,7 +248,8 @@ class Hands:
                 o.x[18:], o.speed[:] = 0, 0
             return
         self.life = life
-        self.t += dt * (0.55 + 0.75 * life) * (0.5 if calm else 1.0)
+        pace = (0.55 + 0.75 * life) * (0.5 if calm else 1.0)
+        self.t = self.t + dt * pace if not loop else Clock((self.t + dt * pace) % (loop * pace), loop * pace)
         self.since += dt
         for o in self.each:
             o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, self.live(o.n) if self.live is not None else None)

@@ -20,7 +20,7 @@ It is drawn after the show's picture, so what guards that picture is applied her
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
 
-from . import neon as _neon
+from . import looptime as _time, neon as _neon
 
 LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
@@ -138,6 +138,7 @@ class State:
         self.wall = None                                              # what the transition's wall is made of: dict(values, model, rise) as they were when it began
         self.fade, self._change, self.due = 1.0, None, None           # another look: the old one dims, `due` is it at the darkest moment (the engine applies it), and it comes up
         self.rise, self._rise, self._again = 1.0, None, False                             # how far the blocks may push, and where a rise stands: dict(part, t, first)
+        self.loop = 0.0                                               # seconds after which everything must be as it was (stage.bake.looks); 0 in a show, which goes on
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -204,14 +205,17 @@ class State:
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
-            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter)
+            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter, self.loop)
         self._look(dt, loud)
         speed = self.values["room_speed"]
+        if self.loop and speed:                                        # whole bands pass in a loop, at least one
+            speed = math.copysign(max(1.0, round(abs(speed) * self.loop)) / self.loop, speed)
         if limiter:
             most = CALM_HZ / (FINE if self.values["room_fine"] > 0.02 else 1)
             speed = min(max(speed, -most), most)
         self.phase = (self.phase + dt * speed) % 65536.0
-        self.t = (self.t + dt * min(1.0, 0.25 + 3.0 * abs(speed))) % 65536.0
+        pace = min(1.0, 0.25 + 3.0 * abs(speed))
+        self.t = (self.t + dt * pace) % 65536.0 if not self.loop else _time.Clock((self.t + dt * pace) % (self.loop * pace), self.loop * pace)
 
 
     def change(self, look, seconds):
@@ -267,14 +271,14 @@ class State:
         self._since += dt
         if v["room_watch"] > 0.75:
             self._goal = [v["room_x"], v["room_y"]]
-        elif v["room_watch"] > 0.25:
+        elif v["room_watch"] > 0.25 and not self.loop:
             self._hit += (loud - self._hit) * (1 - math.exp(-dt / 0.5))
             if loud > self._hit + 0.12 and self._since > 0.45 or self._since > 6.0:
                 self._since = 0.0
                 a = (self._goal[0] * 7.13 + self._goal[1] * 3.77 + t * 0.61803) % 1.0
                 self._goal = [0.08 + 0.84 * a, 0.12 + 0.76 * ((a * 5.31 + t * 0.31) % 1.0)]
         else:
-            self._goal = [0.5 + 0.44 * math.sin(t * 0.43) * math.cos(t * 0.11), 0.5 + 0.40 * math.sin(t * 0.31 + 1.3)]
+            self._goal = [0.5 + 0.44 * math.sin(t * _time.rate(t, 0.43)) * math.cos(t * _time.rate(t, 0.11)), 0.5 + 0.40 * math.sin(t * _time.rate(t, 0.31) + 1.3)]
         k = 1 - math.exp(-dt / 0.14)
         self.watch = [a + (b - a) * k for a, b in zip(self.watch, self._goal)]
 
@@ -295,7 +299,7 @@ uniform vec2 watch;                       // the point they look at, on that squ
 uniform vec4 ra, rb, rc, rd;              // (on, strength, level, loud) (phase, t, size, width) (fine, wave, hue, range) (film, edge, from, mix)
 """
 
-GLSL = """
+GLSL = _time.GLSL + """
 float r_hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float r_noise(vec2 p){
   vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
@@ -316,7 +320,7 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
   float ball = smoothstep(-aa, aa, in_) * step(abs(x), 1.0);
   vec2 at = to * vec2(0.27, 0.13);
   vec2 d = (e - at) / vec2(1.0 - 0.10 * abs(to.x), 1.0 - 0.06 * abs(to.y));     // turned away, a disc looks narrower
-  float r = length(d), R = 0.385, pu = R * (0.34 + 0.05 * sin(rb.y * 0.7 + n * 40.0) + 0.16 * ra.w);
+  float r = length(d), R = 0.385, pu = R * (0.34 + 0.05 * sin(rb.y * turns(0.7) + n * 40.0) + 0.16 * ra.w);
   vec2 dir = d / max(r, 1e-4);
   // the white: a ball, darker towards its rim and under the upper lid, a little warm in the corners
   float round_ = sqrt(max(1.0 - 0.72 * dot(e, e), 0.0));
@@ -345,7 +349,7 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
   // the lids: a bright rim, and fine lines that repeat it further out and fade
   float rim = min(abs(in_), 9.0), out_ = -in_;
   float ends = smoothstep(1.0, 0.90, abs(x));
-  vec3 gold = mix(vec3(1.9, 0.86, 0.16), vec3(2.0, 1.35, 0.55), 0.5 + 0.5 * sin(x * 4.0 + rb.y * 0.8 + n * 30.0)) * (0.80 + 0.35 * bend);     // light runs along it
+  vec3 gold = mix(vec3(1.9, 0.86, 0.16), vec3(2.0, 1.35, 0.55), 0.5 + 0.5 * sin(x * 4.0 + rb.y * turns(0.8) + n * 30.0)) * (0.80 + 0.35 * bend);     // light runs along it
   float line = r_line(rim, 0.016 + 0.5 * aa, aa) * 1.25;
   float crease = e.y > 0.0 ? top + 0.075 + 0.05 * bend : -low - 0.055;
   float two = r_line(abs(e.y - crease), 0.006 + 0.5 * aa, aa) * smoothstep(0.88, 0.60, abs(x)) * 0.75;
@@ -362,21 +366,21 @@ vec4 r_eye(vec2 e, vec2 to, float open, float n, float aa, vec3 tint, vec3 tint2
 vec3 r_threads(vec2 q, float amount){                                          // fine threads that cross and wave, light running along them
   vec3 c = vec3(0.0);
   for (int i = 0; i < 4; i++) {
-    float k = float(i), a = k * 0.7854 + 0.10 * sin(rb.y * 0.07 + k);
+    float k = float(i), a = k * 0.7854 + 0.10 * sin(rb.y * turns(0.07) + k);
     vec2 d = vec2(cos(a), sin(a));
     float x = dot(q, d), y = dot(q, vec2(-d.y, d.x));
-    float w = x + 0.33 * sin(y * 1.3 + rb.y * 0.40 + k * 2.0) + 0.16 * sin(y * 3.1 - rb.y * 0.60 + k);
+    float w = x + 0.33 * sin(y * 1.3 + rb.y * turns(0.40) + k * 2.0) + 0.16 * sin(y * 3.1 - rb.y * turns(0.60) + k);
     float px = max(fwidth(w), 1e-4), l = abs(fract(w) - 0.5);
     float fine = r_line(l, 0.010 + 0.6 * px, px) * min(1.0, 0.028 / px + 0.35) + 0.24 * exp(-l * 8.0);
-    float run = 0.30 + 0.95 * pow(0.5 + 0.5 * sin(y * 1.7 - rb.y * 1.6 + k * 1.9 + floor(w) * 2.4), 5.0);
-    vec3 one = mod(k, 2.0) < 0.5 ? vec3(2.3, 1.05, 0.20) : 1.05 * r_hue(rc.z + 0.20 + 0.16 * (k - 1.0) * rc.w + 0.05 * sin(rb.y * 0.05));      // gold, and violet to blue
+    float run = 0.30 + 0.95 * pow(0.5 + 0.5 * sin(y * 1.7 - rb.y * turns(1.6) + k * 1.9 + floor(w) * 2.4), 5.0);
+    vec3 one = mod(k, 2.0) < 0.5 ? vec3(2.3, 1.05, 0.20) : 1.05 * r_hue(rc.z + 0.20 + 0.16 * (k - 1.0) * rc.w + 0.05 * sin(rb.y * turns(0.05)));      // gold, and violet to blue
     c += fine * run * one;
   }
   return c * 0.85 * amount;
 }
 vec3 room_eyes(vec2 lc, vec2 p, vec3 film){
   vec2 q = vec2(lc.x * re.x, lc.y);                                            // upright, in heights of the surface
-  float n0 = r_soft(q * 3.0 + rb.y * 0.02), loud = ra.w;
+  float n0 = r_soft(q * 3.0 + drift(vec2(0.02), rb.y)), loud = ra.w;
   vec3 back = (r_hue(rc.z + 0.24 + 0.16 * rc.w * (n0 - 0.5)) * vec3(0.16, 0.05, 0.20) + vec3(0.004, 0.002, 0.016)) * (0.10 + 1.8 * n0 * n0 * n0);
   back += r_threads(q * re.y / (1.9 * rb.z), re.w);
   vec3 rays = vec3(0.0);
@@ -390,18 +394,18 @@ vec3 room_eyes(vec2 lc, vec2 p, vec3 film){
     vec2 to = vec2((watch.x - s.x) * re.x, watch.y - s.y);
     to = to / (length(to) + 0.55);
     float wake = smoothstep(0.10 + 0.55 * s.w, 0.45 + 0.55 * s.w, ra.x);          // they open one after the other as the look comes in
-    float beat = fract(rb.y * 0.055 * (0.6 + s.w) + s.w * 7.0);
+    float often = rate(0.055 * (0.6 + s.w), 1.0), beat = fract(rb.y * often + s.w * 7.0);
     float blink = re.z <= 0.0 ? 1.0 : smoothstep(0.0, 1.0, abs(beat - 0.5) * 2.0 * 26.0 / (0.6 + re.z) - 0.10) ;
-    if (r_hash(vec2(floor(rb.y * 0.055 * (0.6 + s.w) + s.w * 7.0), s.w * 91.0)) > re.z * 1.25) blink = 1.0;
+    if (r_hash(vec2(loop_ > 0.0 ? 0.0 : floor(rb.y * often + s.w * 7.0), s.w * 91.0)) > re.z * 1.25) blink = 1.0;
     float open = wake * mix(0.03, 1.0, blink) * (0.90 + 0.10 * loud);
-    float h = rc.z + rc.w * (s.w * 0.9 + 0.02 * rb.y);
+    float h = rc.z + rc.w * (s.w * 0.9 + rate(0.02, 1.0 / max(rc.w, 0.01)) * rb.y);
     vec3 t1 = mix(r_hue(h), r_pure(h), 0.75), t2 = mix(r_hue(h + 0.3), r_pure(h + 0.16 + 0.22 * s.w), 0.6);
     // rays of gold stand round every eye, like lashes of light; round a great one they fill the surface
     float an = atan(e.y * 1.35, e.x), ro = length(e * vec2(0.86, 1.45)), many = grand > 0.0 ? 40.0 : 26.0;
-    float comb = pow(0.5 + 0.5 * cos(an * many + (grand > 0.0 ? 2.2 * sin(ro * 5.0 - rb.y * 0.7) : 2.0 * sin(rb.y * 0.5 + s.w * 9.0))), 3.0);
+    float comb = pow(0.5 + 0.5 * cos(an * many + (grand > 0.0 ? 2.2 * sin(ro * 5.0 - rb.y * turns(0.7)) : 2.0 * sin(rb.y * turns(0.5) + s.w * 9.0))), 3.0);
     if (grand > 0.0)
-      rays += (0.10 + comb) * mix(vec3(2.1, 0.90, 0.14), 1.6 * r_pure(rc.z + 0.62 + 0.5 * ro - rb.y * 0.05), smoothstep(0.85, 1.7, ro)) * smoothstep(0.55, 0.92, ro)
-              * (0.62 + 0.38 * sin(ro * 11.0 - rb.y * 1.4)) * exp(-max(ro - 1.0, 0.0) * 0.75) * open;
+      rays += (0.10 + comb) * mix(vec3(2.1, 0.90, 0.14), 1.6 * r_pure(rc.z + 0.62 + 0.5 * ro - rb.y * rate(0.05, 1.0)), smoothstep(0.85, 1.7, ro)) * smoothstep(0.55, 0.92, ro)
+              * (0.62 + 0.38 * sin(ro * 11.0 - rb.y * turns(1.4))) * exp(-max(ro - 1.0, 0.0) * 0.75) * open;
     else rays += (0.25 + 0.75 * comb) * vec3(1.6, 0.66, 0.10) * exp(-max(ro - 0.72, 0.0) * 6.0) * 0.55 * open;
     if (abs(e.x) > 1.08 || abs(e.y) > 0.80) continue;
     vec2 ir = (e - to * vec2(0.27, 0.13)) / 0.385;
@@ -426,12 +430,12 @@ vec3 room_look(vec2 p, vec3 film){
   float things = d2.r, walls = d2.g;
   float d = min(things + 4000.0 * smoothstep(0.5, 1.0, rd.z), walls * 1.15 + 4000.0 * smoothstep(0.5, 0.0, rd.z));
   vec2 q = p * outK;
-  float loud = ra.w, n = rc.y <= 0.0 ? 0.5 : r_soft(q / 170.0 + vec2(0.03, -0.02) * rb.y);
+  float loud = ra.w, n = rc.y <= 0.0 ? 0.5 : r_soft(q / 170.0 + drift(vec2(0.03, -0.02), rb.y));
   float x = d / rb.z + (n - 0.5) * 2.0 * rc.y - rb.x;
   float px = outK / rb.z;                                                    // bands a pixel covers, but for the waves
   float wide = min(rb.w * (1.0 + 0.5 * loud), 0.95);
   float big = r_band(x, wide, px), thin = r_band(x * 3.0, 0.22, px * 3.0) * rc.x * (1.0 - big);
-  float h = rc.z + rc.w * (d * 0.0011 - rb.y * 0.035 + n * 0.7);
+  float h = rc.z + rc.w * (d * 0.0011 - rb.y * rate(0.035, 1.0 / max(rc.w, 0.01)) + n * 0.7);
   vec3 a = r_hue(h), b = r_hue(h + 0.45 * rc.w);
   vec3 f = film / max(max(film.r, max(film.g, film.b)), 0.25);
   a = mix(a, f, rd.x); b = mix(b, f.gbr * 0.5 + f * 0.5, rd.x);
@@ -466,13 +470,13 @@ vec3 thing_look(vec2 p, vec3 film){
   vec3 A = r_pure(tint), B = r_pure(tint + 0.15), W = mix(vec3(1.0), B, 0.22);  // the colour, a warmer one, nearly white
   float edge = 0.8 * smoothstep(6.5, 1.5, inn), body = 0.45 + 0.55 * smoothstep(0.0, 16.0, inn);   // round towards the edge
   // light leaves the foot, climbs the stem and runs out to the tip
-  float ph = fract(way / (rb.z * 5.0) - T * 0.24), head = smoothstep(1.0, 0.975, ph), pulse = (pow(ph, 7.0) + 0.7 * pow(ph, 60.0)) * head;
+  float ph = fract(way / (rb.z * 5.0) - T * rate(0.24, 1.0)), head = smoothstep(1.0, 0.975, ph), pulse = (pow(ph, 7.0) + 0.7 * pow(ph, 60.0)) * head;
   vec3 run = mix(A, W, pow(ph, 24.0)) * pulse * (1.5 + loud);
   vec3 c;
   if (number == 0 || kind == 0) {
     // fibres that follow the way, and sparks carried along them
     float across_ = number == 0 ? inn * 0.16 : b * 34.0 + 1.6 * sin(a * 7.0 + id);
-    float fib = r_noise(vec2(across_, way * 0.012 - T * 0.10)), fib2 = r_noise(vec2(across_ * 2.3 + 9.0, way * 0.020 - T * 0.35));
+    float fib = r_noise(vec2(across_, way * 0.012) + drift(vec2(0.0, -0.10), T)), fib2 = r_noise(vec2(across_ * 2.3 + 9.0, way * 0.020) + drift(vec2(0.0, -0.35), T));
     float strand = smoothstep(0.35, 0.85, fib), spark = pow(fib2, 6.0) * 2.2;
     c = A * (0.13 + 0.42 * strand) * body + mix(A, W, 0.6) * spark * (0.5 + strand) + run * (0.55 + 0.75 * strand) + edge * B * (0.30 + 0.8 * pulse);
   } else if (kind == 1) {                                                      // veins: a midrib, side veins that leave it forwards, a net between them
@@ -481,39 +485,39 @@ vec3 thing_look(vec2 p, vec3 film){
     float thin = mix(0.0075, 0.0015, smoothstep(0.0, 0.42, ab)), side = smoothstep(thin + 1.4 * da, thin * 0.3, v) * smoothstep(0.0, 0.03, a);
     float ribw = mix(0.018, 0.003, clamp(a, 0.0, 1.0)), rib = smoothstep(ribw + 1.2 * db, ribw * 0.4, ab);
     float net = smoothstep(0.10, 0.0, abs(r_soft(vec2(bent * 46.0, b * 38.0) + id * 7.0) - 0.5)) * 0.20 * rc.x;
-    float go = pow(0.5 + 0.5 * cos(6.2832 * (0.55 * a + 1.1 * ab - T * 0.20 + id * 0.17)), 5.0);      // light runs out through them
+    float go = pow(0.5 + 0.5 * cos(6.2832 * (0.55 * a + 1.1 * ab - T * rate(0.20, 1.0) + id * 0.17)), 5.0);      // light runs out through them
     float lit = max(rib, side);
     c = A * body * (0.13 + 0.22 * go) + net * A * (0.6 + go) + lit * mix(B * 0.55, W * 1.5, go) + edge * B * 0.35;
   } else if (kind == 2) {                                                      // scales, each a little dome, a wave of light over them
     vec3 s = r_cells(vec2(p.x, p.y) * outK / cell);
-    float wv = pow(0.5 + 0.5 * sin(way * 0.030 - T * 1.5 + s.x * 1.1), 3.0), dome = smoothstep(0.0, 0.42, s.y);
+    float wv = pow(0.5 + 0.5 * sin(way * 0.030 - T * turns(1.5) + s.x * 1.1), 3.0), dome = smoothstep(0.0, 0.42, s.y);
     c = mix(A * 0.16, mix(A, B, s.x), 0.18 + 0.82 * wv) * (0.30 + 0.85 * dome) * smoothstep(0.0, 0.05 + 1.5 * px / cell, s.y);
     c += W * 0.55 * wv * smoothstep(0.16, 0.05, abs(s.z - 0.10) + 0.6 * max(0.35 - s.y, 0.0)) + edge * B * 0.25;
   } else if (kind == 3) {                                                      // stripes that flow with the leaf, as on a cat
-    float n1 = r_soft(vec2(way * 0.012 + id * 5.0, b * 5.0 + T * 0.05)), n2 = r_noise(vec2(way * 0.05, b * 16.0 + id));
-    float s = way / (rb.z * 0.55) + (n1 - 0.5) * 3.4 + 0.35 * n2 - 1.6 * ab - T * 0.22, w = clamp(fwidth(s), 1e-4, 0.3);
+    float n1 = r_soft(vec2(way * 0.012 + id * 5.0, b * 5.0) + drift(vec2(0.0, 0.05), T)), n2 = r_noise(vec2(way * 0.05, b * 16.0 + id));
+    float s = way / (rb.z * 0.55) + (n1 - 0.5) * 3.4 + 0.35 * n2 - 1.6 * ab - T * rate(0.22, 1.0), w = clamp(fwidth(s), 1e-4, 0.3);
     float band = abs(fract(s) - 0.5) * 2.0, on = smoothstep(0.52 - w, 0.60 + w, band + 0.10 * (n2 - 0.5));
     c = mix(A * 0.05, mix(A, B, smoothstep(0.55, 1.0, band)) * (0.72 + 0.40 * band), on) * body + W * 0.30 * on * smoothstep(0.88, 1.0, band) + edge * A * 0.2;
   } else if (kind == 4) {                                                      // the film, upright on the leaf
     vec3 f = texture(scene, clamp(vec2(0.5 + b * 0.9, a), 0.0, 1.0)).rgb;
     c = pow(f, vec3(0.75)) * mix(vec3(1.0), A * 1.2 + 0.35, 0.5) * 1.5 + A * 0.05 + edge * (B * 0.6 + run);
   } else if (kind == 5) {                                                      // contour lines that wander inwards
-    float s = inn / max(rb.z * 0.17, 5.0) + T * 0.35 + 0.25 * r_soft(p * outK / 60.0 + id), w = clamp(fwidth(s), 1e-4, 0.4);
-    float band = abs(fract(s) - 0.5) * 2.0, line = smoothstep(0.40 - w, 0.62 + w, band), go = pow(0.5 + 0.5 * cos(atan(b, a - 0.5) - T * 0.9 + inn * 0.02), 4.0);
+    float s = inn / max(rb.z * 0.17, 5.0) + T * rate(0.35, 1.0) + 0.25 * r_soft(p * outK / 60.0 + id), w = clamp(fwidth(s), 1e-4, 0.4);
+    float band = abs(fract(s) - 0.5) * 2.0, line = smoothstep(0.40 - w, 0.62 + w, band), go = pow(0.5 + 0.5 * cos(atan(b, a - 0.5) - T * turns(0.9) + inn * 0.02), 4.0);
     c = line * mix(A * 0.75, mix(B, W, go), 0.25 + 0.75 * go) * (0.75 + 0.6 * go) + A * 0.06 + edge * W * (0.25 + 0.9 * go);
   } else if (kind == 6) {                                                      // one eye along the leaf
     vec2 e = vec2(a - 0.5, -b) / 0.44;                                          // half its width in leaf lengths
-    vec2 to = vec2(sin(T * 0.43 + id), 0.7 * sin(T * 0.31 + 2.0 * id));
-    float beat = fract(T * 0.05 + id * 0.37), blink = re.z <= 0.0 ? 1.0 : smoothstep(0.0, 1.0, abs(beat - 0.5) * 36.0 - 0.1);
+    vec2 to = vec2(sin(T * turns(0.43) + id), 0.7 * sin(T * turns(0.31) + 2.0 * id));
+    float beat = fract(T * rate(0.05, 1.0) + id * 0.37), blink = re.z <= 0.0 ? 1.0 : smoothstep(0.0, 1.0, abs(beat - 0.5) * 36.0 - 0.1);
     vec4 k = r_eye(e, to, mix(0.03, 0.96, blink), fract(id * 0.37), max(da, db) / 0.44, A, B, vec4(0.0));
     k.rgb *= mix(vec3(1.0), 1.5 * W, smoothstep(0.36, 0.40, length(e - to * vec2(0.27, 0.13))));      // on a dark leaf the white must carry
-    float ring = 0.5 + 0.5 * sin(length(e * vec2(0.8, 1.25)) * 16.0 - T * 1.4);
+    float ring = 0.5 + 0.5 * sin(length(e * vec2(0.8, 1.25)) * 16.0 - T * turns(1.4));
     c = mix(A * (0.07 + 0.16 * ring * ring) * body + edge * B * 0.35, k.rgb * mix(vec3(1.0), B, 0.25), k.a);
   } else {                                                                     // filling up: a level of water that rises and falls
-    float lv = 0.5 - 0.60 * cos(T * 0.42 + id * 1.1), s = a + 0.014 * sin(b * 24.0 + T * 2.2) + 0.008 * sin(b * 41.0 - T * 1.7) - lv;
+    float lv = 0.5 - 0.60 * cos(T * turns(0.42) + id * 1.1), s = a + 0.014 * sin(b * 24.0 + T * turns(2.2)) + 0.008 * sin(b * 41.0 - T * turns(1.7)) - lv;
     float under = smoothstep(da, -da, s);
     vec2 k = p * outK / (0.8 * max(rb.z, 20.0));
-    float ca = 1.0 - abs(2.0 * r_soft(k + 0.6 * r_noise(k * 0.8 + T * 0.21) + vec2(T * 0.10, -T * 0.07)) - 1.0);           // light through moving water
+    float ca = 1.0 - abs(2.0 * r_soft(k + 0.6 * r_noise(k * 0.8 + drift(vec2(0.21), T)) + drift(vec2(0.10, -0.07), T)) - 1.0);           // light through moving water
     vec3 wet = mix(A * 0.34, B * 0.80, smoothstep(-0.75, 0.0, s)) * (0.45 + 0.65 * ca) + mix(A, W, 0.45) * pow(ca, 9.0) * 0.95;
     c = mix(A * 0.06, wet * body, under) + exp(-abs(s) / max(0.010, da)) * W * 1.1 + exp(-abs(s) * 14.0) * B * 0.18 + edge * A * 0.35;
   }
@@ -560,4 +564,4 @@ def uniforms(state, counts):
     return dict(ra=(v["room_on"] * state.fade, v["room_strength"], state.level, state.loud * v["room_music"]),
                 rb=(state.phase, state.t, max(v["room_size"], 1.0), v["room_width"]),
                 rc=(v["room_fine"], v["room_wave"], v["room_hue"], v["room_range"]), rd=(v["room_film"], v["room_edge"], way, v["room_mix"]),
-                tint=v["room_tint"], blink=v["room_blink"])
+                tint=v["room_tint"], blink=v["room_blink"], loop=getattr(state.t, "loop", 0.0))

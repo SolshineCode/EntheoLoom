@@ -1,0 +1,84 @@
+"""The captured scenes: whole pictures with depth, for any flat screen or projector, as loops in the library (stage.bake.scene draws them).
+
+    entheoloom bake scene blocks-front hands ... --size full|small|both
+
+A scene is kept as one clip (`whole`), and in the small size also as a set (stage.loopsets): a calm base, and a layer of light that follows the bass of
+the live music. What moves in the pictures is on the beat; what gets brighter really listens. Nothing measured in a real room is in them."""
+from pathlib import Path
+
+from .. import loopsets as LS
+from . import recipe as R
+from . import runner
+
+JAGUAR = "jaguar_face"
+CREDIT = dict(name="EntheoLoom", role="scene, made with EntheoLoom's own shaders and models", licence="CC BY-SA 4.0")
+SIZES = dict(full=((1920, 1080), 60), small=((852, 480), 30))
+_B = ("blocks", "depth", "3d")
+
+
+def _blocks(title, room, model="", colours=0.0, beats=16, tags=()):
+    return dict(title=title, beats=beats, scene=dict(scene="blocks", room=room, model=model, colours=colours), tags=_B + tuple(tags), parts=("base", "accent"))
+
+
+SCENES = {
+    "blocks-front": _blocks("Moving Blocks, Wall", "front", beats=8),
+    "blocks-corner": _blocks("Moving Blocks, Room Corner", "corner", beats=8),
+    "jaguar-pixel-front": _blocks("Jaguar in the Blocks, Pixel Art, Wall", "front", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
+    "jaguar-pixel-corner": _blocks("Jaguar in the Blocks, Pixel Art, Corner", "corner", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
+    "jaguar-stone-front": _blocks("Jaguar in the Blocks, Stone, Wall", "front", JAGUAR, 0.0, tags=("jaguar", "stone")),
+    "jaguar-stone-corner": _blocks("Jaguar in the Blocks, Stone, Corner", "corner", JAGUAR, 0.0, tags=("jaguar", "stone")),
+    "bricks-plain": dict(title="Brick Transition", beats=8, scene=dict(scene="wipe"), tags=_B + ("transition",), parts=()),
+    "bricks-jaguar-pixel": dict(title="Brick Transition, Jaguar, Pixel Art", beats=8, scene=dict(scene="wipe", model=JAGUAR, colours=1.0), tags=_B + ("transition", "jaguar", "pixel-art"), parts=()),
+    "bricks-jaguar-stone": dict(title="Brick Transition, Jaguar, Stone", beats=8, scene=dict(scene="wipe", model=JAGUAR, colours=0.0), tags=_B + ("transition", "jaguar", "stone"), parts=()),
+    "hands": dict(title="Neon Hands on the Beat", beats=16, scene=dict(scene="hands"), tags=("hands", "neon", "depth", "3d"), parts=("base", "accent", "hands")),
+}
+PART = dict(base="Calm", accent="Light", hands="Hands Alone")
+
+
+def recipes(name, size, bpm=120.0, beats=None, private=False):
+    """[(part, BakeRecipe), ...] of one scene in one size."""
+    s = SCENES[name]
+    (w, h), fps = SIZES[size]
+    out = []
+    parts = ("whole",) + (s["parts"] if size == "small" else tuple(p for p in s["parts"] if p == "hands"))
+    for part in parts:
+        params = dict(s["scene"], layer=part)
+        alpha = params["scene"] == "wipe" or part == "hands"
+        title = s["title"] + (f", {PART[part]}" if part in PART else "") + (" (small)" if size == "small" else "")
+        out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
+                                       tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=(CREDIT,), licence=CREDIT["licence"], commercial=True,
+                                       private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{'-small' if size == 'small' else ''}")))
+    return out
+
+
+def the_set(name, clips, bpm=120.0, beats=None, private=False):
+    """The set for a small scene from {part: clip id}, or None when it is a single clip."""
+    s = SCENES[name]
+    if not s["parts"]:
+        return None
+    layers = [dict(role="base", clip_id=clips["base"], blend="normal", opacity=1.0), dict(role="accent", clip_id=clips["accent"], blend="add", opacity=1.0, listens=LS.KICK)]
+    if "hands" in clips:
+        layers.append(dict(role="hands", clip_id=clips["hands"], blend="normal", opacity=1.0))
+    return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}", name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
+
+
+def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None):
+    """Bakes what is missing of one scene into a library and writes its set. Gives {(size, part): slug}. `only`: parts to make."""
+    from loopkit import library as L
+    from .library_entry import find_existing_by_key
+    got, root = {}, Path(library_root)
+    for size in sizes:
+        ids = {}
+        for part, rec in recipes(name, size, bpm, beats, private):
+            if only and part not in only:
+                continue
+            slug = find_existing_by_key(root, rec.recipe_key())
+            if slug is None:
+                res = runner.bake_one(rec, root, frame_renderer=runner.render_scene(root, models_dir))
+                slug = res.slug
+                say(f"{slug}: {res.frames} pictures, {res.video_bytes / 1e6:.0f} MB, {res.seconds:.0f} s")
+            got[(size, part)] = slug
+            ids[part] = next(c.data["id"] for c in L.scan(root).clips if c.slug == slug)
+        if size == "small" and {"base", "accent"} <= set(ids) and not any({x["clip_id"] for x in d["layers"]} >= {ids["base"], ids["accent"]} for d in LS.listed(root)):
+            say(f"set: {LS.write(root, the_set(name, ids, bpm, beats, private))}")
+    return got

@@ -478,6 +478,7 @@ class SurfaceRenderer:
         e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
         prog["wallOver"].value, prog["wallLight"].value = r.get("over", {}).get(it["id"], 0.0), self.level
         prog["ways"].value, prog["tint"].value, prog["wallpic"].value = WAYS_UNIT, r["tint"], WALL_UNIT
+        prog["loop_"].value = r.get("loop", 0.0)
         n = r["looks"][it["id"]]
         pic = r.get("neon") if n == R._neon.LOOK else (r.get("forms") or {}).get(n) or r.get("wall")      # a picture for the whole output, made beforehand
         if pic is not None:

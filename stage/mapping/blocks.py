@@ -21,6 +21,7 @@ import numpy as np
 
 from .. import walltrans as _wt
 from .facing import swing
+from .looptime import rate
 
 GRID = 128                     # blocks along and across a wall, at most
 WALLS = 4
@@ -276,6 +277,7 @@ uniform vec3 eye_, mid, right, up, ahead;      // the viewer, what they look at,
 uniform vec4 place;            // where the shape is (x, y), its size, how much it pushes
 uniform vec4 look;             // the eye: where it looks (x, y), how open, its pupil
 uniform vec4 wave;             // ripples: strength, waves across the wall, their clock, bass
+uniform float wave_too;        // the speed of their unevenness, in theirs
 uniform vec2 rings[%(P)d];
 uniform vec2 ease;             // how far a block goes to its goal this frame: up, down
 uniform vec4 lens;             // focal, centre, 1 / width of the projector's picture
@@ -323,7 +325,7 @@ void main(){
     if (st.a > 0.45) stone = 1.0 + 1.6 * stone; stone = mix(tone, stone, colours); }
   lift *= place.w;
   float far = length(c - mid), clear = 1.0 - 0.85 * smoothstep(0.02, 0.25, lift);
-  float swell = 0.5 + 0.5 * sin(far * wave.y - wave.z) * (0.75 + 0.25 * sin(c.x * 5.0 + c.y * 3.0 + wave.z * 0.31));
+  float swell = 0.5 + 0.5 * sin(far * wave.y - wave.z) * (0.75 + 0.25 * sin(c.x * 5.0 + c.y * 3.0 + wave.z * wave_too));
   lift += (wave.x * (0.55 + 0.9 * wave.w) * swell) * clear;
   for (int i = 0; i < %(P)d; i++) { float r = rings[i].x * 0.62; lift += rings[i].y * 0.55 * exp(-pow((far - r) / 0.085, 2.0)) * exp(-rings[i].x * 1.3); }
   lift += 0.05 * hash(ij + float(w) * 31.0);                                     // no two blocks quite alike
@@ -744,7 +746,7 @@ class Blocks:
             picture.use(2)
         push = s["push"]
         self._set(self.high, before=0, model=1, picture=2, painted=3, stones=4, tone=s["tone"], colours=s["colours"], shape=s["shape"] if s["shape"] != 3 or picture is not None else 0, eye_=tuple(eye), mid=tuple(g.middle), right=tuple(right), up=tuple(up),
-                  ahead=tuple(ahead), place=(*s["place"][:3], push), look=s["look"], wave=s["wave"], rings=np.array(s["rings"]), ease=s["ease"], lens=(g.focal, *g.centre, 1.0 / g.size[0]),
+                  ahead=tuple(ahead), place=(*s["place"][:3], push), look=s["look"], wave=s["wave"], wave_too=s["wave_too"], rings=np.array(s["rings"]), ease=s["ease"], lens=(g.focal, *g.centre, 1.0 / g.size[0]),
                   tall=g.size[1] / g.size[0], seam=1.5 * s["cell"], **walls)
         self._quad(self.high_vao, self.field_fbos[b], (GRID * WALLS, GRID))
         self.now = b
@@ -959,20 +961,20 @@ def settings(v, g, t, dt, beat, calm=False, model="", rays=2, run=None, rise=1.0
     m = _aimed(g, eye, v["room_px"], v["room_py"])
     side, high = v["room_light_x"], v["room_light_y"]
     out = max(0.26, 1.3 * depth + 0.16)                                # always before the furthest block, or a loud beat would push the face into the dark
-    sway = 0.10 * math.sin(t * 0.37)
+    sway = 0.10 * math.sin(t * rate(t, 0.37))
     lamps = [m + A[0] * (0.75 * side + sway) + A[1] * (0.60 * high) + A[2] * out, m - A[0] * (0.80 * side + 0.7 * sway) - A[1] * (0.35 * high) + A[2] * 0.9 * out]
     h = v["room_hue"]
     warm, cold = np.array([1.0, 0.62, 0.32]), np.array([0.22, 0.46, 1.0])
     if h > 0.004:
         warm, cold = 0.25 + 0.75 * _colour(h), 0.15 + 0.85 * _colour(h + 0.5 * v["room_range"])
     power = 2.3 * (0.6 + 1.54 * out) * v["room_strength"] * (0.80 + 0.55 * beat["level"] + 0.15 * beat["bass"])
-    blink = math.exp(-((((t * 0.11) % 1.0) - 0.5) / 0.016) ** 2) if v["room_blink"] > 0.02 else 0.0
+    blink = math.exp(-((((t * rate(t, 0.11, 1.0)) % 1.0) - 0.5) / 0.016) ** 2) if v["room_blink"] > 0.02 else 0.0
     open_ = max(0.03, 1.0 - 0.97 * blink)
-    look = (0.30 * math.sin(t * 0.61) * math.cos(t * 0.13), 0.11 * math.sin(t * 0.83 + 1.0), open_, 0.17 - 0.05 * beat["bass"])
+    look = (0.30 * math.sin(t * rate(t, 0.61)) * math.cos(t * rate(t, 0.13)), 0.11 * math.sin(t * rate(t, 0.83) + 1.0), open_, 0.17 - 0.05 * beat["bass"])
     if v["room_watch"] > 0.75:
         look = (0.36 * (2 * v["room_x"] - 1), 0.16 * (2 * v["room_y"] - 1), *look[2:])
     up, down = (CALM_S, CALM_S) if calm else (TURN_S, TURN_S) if int(round(v["room_shape"])) == 2 else (RISE_S, FALL_S)
     return dict(push=push, eye=eye, cell=v["room_block"], depth=depth, gap=0.5 * v["room_gap"], metal=v["room_metal"], amb=0.035 + 0.02 * beat["level"], shape=int(round(v["room_shape"])), model=model,
                 stand=v["room_stand"], colours=v["room_colours"], turn=swing(t, v["room_turn"], math.degrees(0.30)) + math.pi * v.get("room_front", 0.0), tip=0.06, place=(v["room_px"], v["room_py"], v["room_big"], 1.0),
-                look=look, wave=(0.34 * v["room_ripple"], 26.0, t * 2.2, beat["bass"]), rings=beat["rings"], ease=(1 - math.exp(-dt / up), 1 - math.exp(-dt / down)),
+                look=look, wave=(0.34 * v["room_ripple"], 26.0, t * rate(t, 2.2), beat["bass"]), wave_too=rate(t, 2.2 * 0.31) / max(rate(t, 2.2), 1e-6) if getattr(t, "loop", 0.0) else 0.31, rings=beat["rings"], ease=(1 - math.exp(-dt / up), 1 - math.exp(-dt / down)),
                 aim=(*m, 0.62 + 0.9 * v["room_big"] * (1 if v["room_shape"] >= 0.5 else 2)), lamps=lamps, lights=[warm * power, cold * power * v["room_light2"]], tone=tuple(np.array(STONE) * (1 - v["room_metal"]) + np.array([0.95, 0.72, 0.38]) * v["room_metal"]), rays=rays)

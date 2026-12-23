@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import looptime as _time
 from .blocks import _FULL, _bound
 from .facing import DEFAULT, record, swing
 from .hands import CONTROLS as _HAND_CONTROLS, Hands, palms as palms_of
@@ -325,6 +326,7 @@ class Sweeps:
 
     def __init__(self):
         self.hands = Hands()
+        self.states = 0                                                # in a loop: after so many every colour is back (stage.bake.looks)
         self.step, self.fronts, self._since, self._was, self.t, self.loud, self.bass = 0, [], 0.0, 0.0, 0.0, 0.0, 0.0
 
     def cast(self):
@@ -336,18 +338,22 @@ class Sweeps:
             return True
         return False
 
-    def frame(self, v, sig, dt, calm=False):
-        """v: the controls by name; sig: the music's signals, 0..1."""
+    def frame(self, v, sig, dt, calm=False, loop=0.0):
+        """v: the controls by name; sig: the music's signals, 0..1. loop: seconds after which all is as it was; then fronts go out by `cast` alone."""
         get = lambda k: min(max(float((sig or {}).get(k) or 0.0), 0.0), 1.0)
         much, often = v["room_music"], v["room_sweep"]
-        self.t = (self.t + dt * v["room_speed"]) % 4096.0
+        if loop:
+            speed = _time.rate(_time.Clock(0, loop), v["room_speed"], 0.25)      # the drawing counts quarters
+            self.t = _time.Clock((self.t + dt * speed) % max(loop * abs(speed), 1e-9), loop * abs(speed))
+        else:
+            self.t = (self.t + dt * v["room_speed"]) % 4096.0
         for name, goal, up, down in (("loud", get("level"), 0.30, 0.8), ("bass", max(get("low"), 0.8 * get("kick")), 0.08, 0.35)):
             x = getattr(self, name)
             setattr(self, name, x + (goal * min(1.0, much * 2) - x) * (1 - math.exp(-dt / (1.2 if calm else up if goal > x else down))))
-        self.hands.frame(v, dt, self.loud, self.bass, calm)
+        self.hands.frame(v, dt, self.loud, self.bass, calm, loop)
         self._since += dt
         hit, was, self._was = max(get("snare"), get("kick")), self._was, max(get("snare"), get("kick"))
-        if often > 0.01:
+        if often > 0.01 and not loop:
             least = (1.0 - often) ** 2 * 9.0 + (2.5 if calm else 0.85)
             if (hit > 0.5 >= was and much > 0.02 and self._since > least) or self._since > 2.0 * least + 1.0:
                 self.cast()
@@ -358,7 +364,7 @@ class Sweeps:
             self.step = (self.step + 1) % 4096
 
     def uniforms(self):
-        return dict(steps=self.step, fronts=[(a / self.CROSS) for a in self.fronts] + [-9.0] * (FRONTS - len(self.fronts)), soft=self.SOFT / self.CROSS, clock=self.t)
+        return dict(steps=self.step, fronts=[(a / self.CROSS) for a in self.fronts] + [-9.0] * (FRONTS - len(self.fronts)), soft=self.SOFT / self.CROSS, clock=self.t, states=self.states)
 
 
 # ------------------------------------------------------------------ things in 3D
@@ -456,9 +462,9 @@ uniform vec4 beat;                                                   // clock, l
 uniform sampler2D shade; uniform vec4 palms; uniform vec2 cast; uniform vec2 lift;      // the help for dark things; how bright the others stay beside them
      // the hands' shadow; where the palms are (px, twice the same for one hand); light in them, 1 when fronts leave from them
 uniform vec4 from_;                                                  // the chosen point (px), 0 each shape's own middle .. 1 that point, softness of a front
-uniform vec4 fronts; uniform int steps;                              // how far each front is, in picture widths; states passed for good
+uniform vec4 fronts; uniform int steps, states, only_;                              // how far each front is, in picture widths; states passed for good
 
-float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+""" + _time.GLSL + """float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 hue(float h){ vec3 c = 0.5 + 0.5 * cos(6.28318531 * (h + vec3(0.0, 0.33, 0.67))); float lo = min(c.r, min(c.g, c.b)), hi = max(c.r, max(c.g, c.b)); return (c - lo) / max(hi - lo, 1e-3); }
 vec2 sum;                                                            // light of the lines at this pixel: their core, the glow round them
 void put(float d, float w, float a){                                 // a line d px away
@@ -469,7 +475,8 @@ float dark = 0.0;                                                    // how much
 float dash(float s, float d, float n, float own){                    // px to line number n when it is broken into dashes; s: px along it
   if (line.z < 0.02) return d;
   float P = line.x * (2.6 + 2.2 * hash(vec2(n, own * 91.0))), dir = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
-  float x = s / P - dir * beat.x * (0.7 + 0.6 * hash(vec2(own * 37.0, n))), open = 0.62 * line.z * (1.0 - 0.55 * dark) * (0.55 + 0.45 * hash(vec2(floor(x), n)));
+  float go = rate(0.7 + 0.6 * hash(vec2(own * 37.0, n)), 1.0), x = s / P - dir * beat.x * go, nth = floor(x); if (loop_ > 0.0) nth = mod(nth, max(floor(go * loop_ + 0.5), 1.0));      // in a loop the dashes repeat by as many as pass
+  float open = 0.62 * line.z * (1.0 - 0.55 * dark) * (0.55 + 0.45 * hash(vec2(nth, n)));
   float gap = (abs(fract(x) - 0.5) - 0.5 * (1.0 - open)) * P + 0.5 * line.y;
   return length(vec2(max(gap, 0.0), d));
 }
@@ -488,7 +495,7 @@ float hexa(vec2 p, float r){                                         // px outsi
 }
 void rings(vec4 fm, vec2 px, float w, float a){                      // cut slantwise through space: round a trunk they bow as rings do, on flat ground they run level
   vec3 P = vec3((px - formL.xy) / formL.z, 1.0) * mix(fm.g, fm.r, 0.6);
-  float t = dot(P, vec3(0.16, 0.80, -0.70)) * formL.z / (line.x * 1.6) - 0.15 * beat.x, grad = max(length(vec2(dFdx(t), dFdy(t))) / view_.x, 1e-5), n = floor(t + 0.5);
+  float t = dot(P, vec3(0.16, 0.80, -0.70)) * formL.z / (line.x * 1.6) - rate(0.15, 3.0) * beat.x, grad = max(length(vec2(dFdx(t), dFdy(t))) / view_.x, 1e-5), n = floor(t + 0.5);
   put(abs(t - n) / grad, w * (mod(n, 3.0) < 0.5 ? 1.0 : 0.8), a * smoothstep(2.0 * w, 4.0 * w, 1.0 / grad) * (mod(n, 3.0) < 0.5 ? 0.95 : 0.65));
 }
 void main(){
@@ -499,6 +506,7 @@ void main(){
   vec4 g = vec4(0.0), sn = vec4(0.0);
   if (solids > 0) g = texelFetch(solid, ivec2(gl_FragCoord.xy), 0);
   bool body = g.z > 0.5;
+  if (only_ > 0 && !body) { o = vec4(0.0); return; }                  // the things in 3D alone, for a layer of their own (stage.bake.scene)
   float own, w = line.y, on_form = 0.0, relief = 0.0; vec2 mid; float kind = 0.0, big = 1.0, rim_ = 0.0;
   vec4 fm = vec4(0.0);
   if (!body && formK.z > 0.5) { fm = texture(form, px * formK.xy); on_form = smoothstep(0.45, 0.55, fm.b); if (formK.w < 1.5) { relief = formK.w > 0.5 ? on_form * texture(round_, px * formK.xy).r : 0.0; on_form = 0.0; } }
@@ -507,7 +515,7 @@ void main(){
     own = fract(g.z * 0.61803 + 0.31); mid = view_.zw * 0.5; kind = 9.0;
     sn = texelFetch(facing_, ivec2(gl_FragCoord.xy), 0);
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
-    float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5), after = t - floor(t);
+    float t = g.x - rate(0.15, 1.0) * beat.x, grad = g.y, n = floor(t + 0.5), after = t - floor(t);
     float ring = abs(t - n) / max(grad, 1e-5), room = 1.0 / max(grad, 1e-5);
     put(ring, w * 1.35, smoothstep(2.0 * w, 4.0 * w, room));
     put(abs(after - 0.17) / max(grad, 1e-5), 0.7 * w, smoothstep(5.0 * w, 9.0 * w, room) * 0.6);                 // each has a thin companion where there is room
@@ -547,7 +555,7 @@ void main(){
       nested(d, s, own, 1.0);
       // rings bow as they would round an arm; strands gather at the ends, as the sides do
       float half_ = max(p1.x, 8.0), b = clamp(fd.w, -1.0, 1.0), num = max(floor(half_ / (S * 1.15)), 2.0);
-      float t = kind < 3.5 ? (fd.z + 0.75 * half_ * sqrt(max(1.0 - b * b, 0.0))) / (S * 1.55) - beat.x * 0.8 : b * num;
+      float t = kind < 3.5 ? (fd.z + 0.75 * half_ * sqrt(max(1.0 - b * b, 0.0))) / (S * 1.55) - beat.x * rate(0.8, 4.0) : b * num;
       vec2 gr = vec2(dFdx(t), dFdy(t)); float grad = clamp(length(gr) / view_.x, 1e-4, 2.0), n = floor(t + 0.5), way = abs(t - n) / grad;
       float clear_ = smoothstep(1.45 * S, 1.75 * S, d) * smoothstep(2.0 * w, 3.6 * w, 1.0 / grad);
       if (kind < 3.5) put(way, w * (mod(n, 4.0) < 0.5 ? 1.2 : 0.85), clear_ * (mod(n, 4.0) < 0.5 ? 1.0 : 0.72));
@@ -574,7 +582,7 @@ void main(){
   for (int i = 0; i <= 4; i++) {
     float k = i == 0 ? 1.0 : smoothstep(0.0, from_.w, fronts[i - 1] - r);
     if (k <= 0.0) break;
-    float st = float((steps + i) % 4096), all_ = hash(vec2(st, 3.0)), mine = hash(vec2(st + 7.0, own * 173.0));
+    float st = float((steps + i) % (loop_ > 0.0 ? max(states, 1) : 4096)), all_ = hash(vec2(st, 3.0)), mine = hash(vec2(st + 7.0, own * 173.0));
     float h = tone.x + (body ? tone.y * (all_ + 0.72) + 0.10 : tone.y * (all_ + (mine > 0.70 ? 0.42 : 0.10 * (mine - 0.35))));      // one colour carries the picture, some parts answer it; what stands before them has another
     float off = big > 0.12 ? 1.0 : hash(vec2(own * 61.0, st + 1.0)) < 0.16 ? 0.10 : 1.0;      // a large part never goes dark, nor does it fill
     float full = big > 0.12 ? 0.0 : step(hash(vec2(own * 29.0 + 2.0, st)), 0.12);
@@ -818,7 +826,7 @@ class Neon:
             x, y = s["from"]
             values = dict(field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
-                          beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
+                          beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"], states=s["states"], loop_=s["loop"], only_=s.get("only", 0))
             for k, v in values.items():
                 if k in self.show:
                     self.show[k].value = v
@@ -852,6 +860,6 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
     lamp = space.g.middle + space.over * 0.55 * space.half(thing) * 2 - space.ahead * 0.8 * float(np.linalg.norm(space.g.middle - space.eye))
     return dict(lift=v["room_lift"], true=min(float(math.floor(2 * v["room_true"] + 0.5)), 2.0), line=(gap, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0),
                 rings=(0.5 * width / (gap * 1.5) * v["room_big"], 9.5 / gap),      # rings of a model stand about as far apart as the lines; a hand has about five to a finger
-                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
+                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"], states=u["states"], loop=4.0 * getattr(sweeps.t, "loop", 0.0),
                 space=space, lamp=lamp, model=model, place=(stands, wall, radius, (t, v["room_turn"]), math.pi * v["room_front"], v["room_across"]),
                 bodies=bodies, palms=palms, cast=cast, **{"from": (x, y)})
