@@ -5615,8 +5615,14 @@ def test_browser_setup_sheet_lights_card(browser, fresh):
     assert wait_for(lambda: (api()["fixtures"][1]["by"] or {}).get("source") == "kick" and api()["fixtures"][1]["by"]["depth"] == 0.5)
     # a strip has pixels and a line, and no strobe is ever set by itself
     card.get_by_label("Fixture type").select_option("strip")
+    n0 = len(mock.log)
+    page.wait_for_timeout(450)                    # Add ignores a second press within 400 ms (a double tap); a quick machine got here sooner
     card.get_by_label("Add fixture").click()
-    page.wait_for_selector(".lt-tile canvas.lt-pixels", timeout=5000)
+    assert wait_for(lambda: len(api()["fixtures"]) == 4), (sent(mock, "lights", n0), mock.live["errors"][-2:], page.locator(".toast").all_inner_texts())
+    try:
+        page.wait_for_selector(".lt-tile canvas.lt-pixels", timeout=15000)
+    except Exception:
+        raise AssertionError(([f["type"] for f in api()["fixtures"]], card.locator(".lt-list").inner_html()[:1500], bad)) from None
     assert all(f["strobe"] == 0 for f in api()["fixtures"])
     card.locator('button[aria-label="Lights blackout"]').click()
     page.wait_for_function("[...document.querySelectorAll('.lt-dmx')].slice(0, 3).every((e) => /^[0 ]+$/.test(e.textContent))", timeout=5000)

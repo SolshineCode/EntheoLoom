@@ -1,9 +1,11 @@
-"""Collects the source code that must be offered beside a released setup file: `python sources.py [--out FOLDER]`.
+"""Fetches the source code of the bundled ffmpeg, for building it and for publishing it beside a setup file:
 
-The setup file contains FFmpeg twice (the gyan.dev program and the libraries inside PyAV), both under the GPL. Whoever
-publishes the setup file has to keep the matching source available. This downloads what sources.json names, checks
-every file against its SHA-256 and packs it as EntheoLoom-Setup-sources.zip, to be put next to the setup file in the
-release. It publishes nothing. What it does not hold is said in the README it writes. Standard library only.
+    python sources.py --out dist [--keep FOLDER]
+
+The setup file contains FFmpeg and x264, which are under the GPL: whoever publishes it has to offer exactly the source it
+was built from. This downloads what sources.json names, checks every file against its SHA-256, leaves the files in
+FOLDER for ffmpeg/build.sh, and packs the same files with the build script as EntheoLoom-Setup-sources.zip. It
+publishes nothing. Standard library only.
 """
 import argparse
 import hashlib
@@ -14,19 +16,17 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-README = """Source code for the FFmpeg builds inside the EntheoLoom Windows setup file
-=======================================================================
+README = """Source code of the ffmpeg inside the EntheoLoom Windows setup file
+=================================================================
 
-ffmpeg-gyan/   the program ffmpeg.exe and its libraries: FFmpeg, x264 and x265 at the versions of the gyan.dev build
-               (8.1.2-full_build-shared). Its other libraries and their exact versions are listed in the README of
-               that build, installed as licences/ffmpeg/README.txt. They are NOT in this archive; their projects
-               publish them, and https://www.gyan.dev/ffmpeg/builds/ describes the build.
-ffmpeg-pyav/   the libraries inside the Python package av 18.1.1: FFmpeg and everything it is built with, and the
-               build scripts and patches of https://github.com/PyAV-Org/pyav-ffmpeg (release 8.1.3-1)
+archives/      every source archive that ffmpeg.exe, ffprobe.exe and their DLLs were built from, unchanged
+build.sh       how they were built: Ubuntu 24.04, packages gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm meson
+               ninja-build cmake pkg-config, then:  ./build.sh archives out
 
-EntheoLoom itself is installed as readable source; its repository is https://github.com/SolshineCode/EntheoLoom.
-The other parts of the setup file, their licences and addresses are in THIRD_PARTY_NOTICES.md.
+The compiler, its runtime and Ubuntu's mingw-w64 are not included; the installed licences/ffmpeg/README.txt names their
+versions. EntheoLoom itself is installed as readable source: https://github.com/SolshineCode/EntheoLoom.
 
+SHA-256 and where each archive came from:
 """
 
 
@@ -44,16 +44,23 @@ def fetch(row):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default="dist")
-    out = Path(ap.parse_args(argv).out)
-    out.mkdir(parents=True, exist_ok=True)
+    ap.add_argument("--keep", help="also leave the archives in this folder")
+    a = ap.parse_args(argv)
+    out, keep = Path(a.out), Path(a.keep) if a.keep else None
+    for folder in filter(None, (out, keep)):
+        folder.mkdir(parents=True, exist_ok=True)
     rows = json.loads((HERE / "sources.json").read_text(encoding="utf-8"))
     target = out / "EntheoLoom-Setup-sources.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:            # the files are compressed already
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:            # the archives are compressed already
         for row in rows:
-            print(f"[sources] {row['folder']}/{row['file']}", flush=True)
-            z.writestr(f"{row['folder']}/{row['file']}", fetch(row))
-        z.writestr("README.txt", README + "".join(f"{r['sha256']}  {r['folder']}/{r['file']}\n  from {r['url']}\n" for r in rows))
-    print(f"[sources] {target}: {len(rows)} files, {target.stat().st_size / 1e6:.0f} MB")
+            print(f"[sources] {row['file']}", flush=True)
+            data = fetch(row)
+            z.writestr(f"archives/{row['file']}", data)
+            if keep:
+                (keep / row["file"]).write_bytes(data)
+        z.write(HERE / "ffmpeg" / "build.sh", "build.sh")
+        z.writestr("README.txt", README + "".join(f"{r['sha256']}  {r['file']}\n  {r['url']}\n" for r in rows))
+    print(f"[sources] {target}: {len(rows)} archives, {target.stat().st_size / 1e6:.0f} MB")
     return 0
 
 

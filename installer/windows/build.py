@@ -1,11 +1,12 @@
-"""Builds the Windows installer: `python installer/windows/build.py [--out FOLDER]`, on Windows, in a git checkout.
+"""Builds the Windows installer: `python installer/windows/build.py --ffmpeg FOLDER [--out FOLDER]`, on Windows, in a
+git checkout. --ffmpeg is what ffmpeg/build.sh made (bin/ and licences/); the workflow makes it in a job of its own.
 
 It is meant for GitHub Actions (.github/workflows/windows-installer.yml); nothing it does is needed to run EntheoLoom
 from a checkout. Everything it downloads is named in pins.json and requirements.lock with its SHA-256, and a file that
 does not match ends the build. What lands in the installed folder:
 
     python/        CPython (python-build-standalone) with the packages of requirements.lock
-    ffmpeg/bin/    ffmpeg and ffprobe with their libraries
+    ffmpeg/bin/    ffmpeg and ffprobe with their libraries, our own small build
     app/           this program, as committed, plus installed.json (see entheoloom/paths.py)
     licences/      the licence texts of all of it
     entheoloom.cmd, entheoloom.ico
@@ -19,7 +20,6 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +32,8 @@ FILES = ("LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "README.md")
 # parts of Python the program never uses: Tk, the tests, the installers of packages
 DROP = ("tcl", "include", "libs", "Scripts", "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll", "DLLs/zlib1.dll", "Lib/tkinter", "Lib/idlelib",
         "Lib/turtledemo", "Lib/turtle.py", "Lib/ensurepip", "Lib/lib2to3", "Lib/test", "Lib/venv", "Lib/site-packages/OpenGL/DLLS")
+# OpenCV's own FFmpeg is only for video files; EntheoLoom gives OpenCV webcams (DirectShow) and nothing else
+DROP_FILES = ("Lib/site-packages/cv2/opencv_videoio_ffmpeg*.dll",)
 PIP_TOOLS = ("pip", "setuptools", "pkg_resources", "_distutils_hack", "distutils-precedence.pth")
 
 
@@ -65,18 +67,16 @@ def put_python(archive, prog):
     return exe
 
 
-def put_ffmpeg(archive, prog, licences):
-    with zipfile.ZipFile(archive) as z:
-        for info in z.infolist():
-            parts = info.filename.split("/")
-            if len(parts) == 3 and parts[1] == "bin" and parts[2] and parts[2] != "ffplay.exe":
-                dest = prog / "ffmpeg" / "bin" / parts[2]
-            elif len(parts) == 2 and parts[1] and (parts[1].startswith(("LICENSE", "README"))):
-                dest = licences / "ffmpeg" / (parts[1] if "." in parts[1] else parts[1] + ".txt")
-            else:
-                continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(z.read(info))
+def put_ffmpeg(built, prog, licences):
+    """Our own ffmpeg, but only when it was made from exactly the sources that sources.json names now."""
+    said = (built / "licences" / "README.txt").read_text(encoding="utf-8")
+    for row in json.loads((HERE / "sources.json").read_text(encoding="utf-8")):
+        if f"{row['sha256']}  {row['file']}" not in said:
+            raise SystemExit(f"{built} was not built from {row['file']}: build ffmpeg again")
+    shutil.copytree(built / "bin", prog / "ffmpeg" / "bin")
+    shutil.copytree(built / "licences", licences / "ffmpeg")
+    first = subprocess.run([str(prog / "ffmpeg" / "bin" / "ffmpeg.exe"), "-version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
+    return first.split()[2]
 
 
 def put_app(prog, note):
@@ -133,6 +133,9 @@ def tidy(prog, exe):
             shutil.rmtree(p)
         elif p.exists():
             p.unlink()
+    for pattern in DROP_FILES:
+        for p in py.glob(pattern):
+            p.unlink()
     site = py / "Lib" / "site-packages"
     for name in PIP_TOOLS:
         for p in [site / name, *site.glob(name + "-*.dist-info")]:
@@ -153,6 +156,7 @@ def size_mb(folder):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ffmpeg", required=True, help="the folder ffmpeg/build.sh made")
     ap.add_argument("--out", default=str(ROOT / "dist"))
     args = ap.parse_args(argv)
     if sys.platform != "win32":
@@ -169,12 +173,12 @@ def main(argv=None):
     licences = prog / "licences"
 
     exe = put_python(fetch(pins["python"], downloads), prog)
-    put_ffmpeg(fetch(pins["ffmpeg"], downloads), prog, licences)
+    ffmpeg = put_ffmpeg(Path(args.ffmpeg).resolve(), prog, licences)
     put_app(prog, dict(version=version, commit=commit, ffmpeg="../ffmpeg/bin"))
     packages = put_licences(prog, licences)
     tidy(prog, exe)
     (prog / "app" / "installed.json").write_text(json.dumps(dict(
-        version=version, commit=commit, ffmpeg="../ffmpeg/bin", python=pins["python"]["version"], ffmpeg_version=pins["ffmpeg"]["version"],
+        version=version, commit=commit, ffmpeg="../ffmpeg/bin", python=pins["python"]["version"], ffmpeg_version=ffmpeg,
         packages=packages), indent=1), encoding="utf-8")
     if check_dlls.main([str(prog)]):
         raise SystemExit("a DLL is missing: the program would not start on a new PC")
