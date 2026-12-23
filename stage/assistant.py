@@ -56,7 +56,7 @@ MODES = ("coach", "suggest", "do")
 TARGETS = ("next", "live")
 UNITS = tuple(getattr(_en, "_UNITS", ("now", "beat", "bar", "4bars", "phrase")))
 
-_ROOM_PANEL = frozenset(("room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
+_ROOM_PANEL = frozenset(("room_stand", "room_metal", "room_vx", "room_vy", "room_vz", "room_gap", "room_width", "room_light_x", "room_light_y", "room_light2", "room_from", "room_fine", "room_wave", "room_edge",
                          "room_walls", "room_blink", "room_mix"))
 NOTICE = ("When you use the assistant, the clip names and tags in your library, a summary of your show (layers, effects, "
           "control values, tempo, sound levels, whether a voice is heard and, while a camera plays, the room's movement "
