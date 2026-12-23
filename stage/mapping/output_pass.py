@@ -269,6 +269,7 @@ class OutputView:
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
+        self._neon = None                                  # neon contours, made when first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
@@ -335,6 +336,9 @@ class OutputView:
         if self._blocks is not None:
             self._blocks.release()
             self._blocks = None
+        if self._neon is not None:
+            self._neon.release()
+            self._neon = None
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -396,12 +400,15 @@ class OutputView:
         wall = self._living_wall(size) if _room.BLOCKS in looks.values() else None
         if wall is None:                                   # not on this output: the film
             looks = {k: 0 if x == _room.BLOCKS else x for k, x in looks.items()}
+        neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
+        if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
+            looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
         return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
-                    tex=tex, wall=wall, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+                    tex=tex, wall=wall, neon=neon, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
 
     def _film_place(self, sset):
         """For surfaces that show a film made for the viewers' place: which room, and which place."""
@@ -432,6 +439,15 @@ class OutputView:
         g = r.geometry(tuple(self.output().size))
         s = B.settings(r.values, g, r.t, r.dt, r.beat, calm=bool(getattr(self.store, "limited", False)), model=r.model, rays=self.block_rays)
         return self._blocks.draw(g, size, s, self.program_tex)
+
+    def _neon_picture(self, sset, size):
+        r = self.store.room
+        if size is None or r.lean:
+            return None
+        from . import neon as N
+        if self._neon is None:
+            self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
+        return self._neon.draw(sset, size, N.settings(r.values, r.sweeps, r.t, r.watch, r.model, sset.output[0]), self._neon.measured_form(r.room_file, sset))
 
     def _load_ways(self, a):
         t = self._ways_tex

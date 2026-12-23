@@ -19,9 +19,12 @@ It is drawn after the show's picture, so what guards that picture is applied her
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
 
-LOOKS = ("auto", "film", "lines", "eyes", "blocks", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
+from . import neon as _neon
+
+LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
 KINDS = ("lines", "eyes", "blocks")
+WALL_LOOKS = {0: 1, 1: 3, 2: 13, _neon.KIND: _neon.LOOK}      # room_kind: the shader's number
 BLOCKS = 13                    # the shader's number for the living wall (stage.mapping.blocks)
 MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
@@ -29,7 +32,7 @@ EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 #        name        lo   hi   default  label              meaning
 CONTROLS = (
     ("room_on",       0.0, 1.0, 0.0, "Room look", "fades the look that flows round the mapped shapes in (1) and out (0)"),
-    ("room_kind",     0.0, 2.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out"),
+    ("room_kind",     0.0, 6.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out, 6 neon contours"),
     ("room_strength", 0.0, 2.0, 1.0, "Brightness", "how bright it is"),
     ("room_speed",   -1.0, 1.0, 0.24, "Speed", "bands a second that pass a spot; below 0 they flow towards the outlines"),
     ("room_size",    10.0, 300.0, 57.0, "Spacing", "projector pixels from band to band; an eye is up to 3.4 times as wide"),
@@ -70,7 +73,7 @@ CONTROLS = (
     ("room_vy",      -1.5, 1.5, 0.0, "Place above", "the projector's lens; below 0 under it"),
     ("room_vz",      -2.0, 0.9, 0.0, "Place in front", "of the projector's lens, towards the wall; below 0 behind it"),
     ("room_mix",      0.0, 1.0, 1.0, "Over the show", "0 the show shines through, 1 the look alone where it is shown"),
-)
+) + _neon.CONTROLS
 NAMES = tuple(c[0] for c in CONTROLS)
 DEFAULTS = {c[0]: c[3] for c in CONTROLS}
 CALM_HZ = 2.0                  # with the flash limiter on no spot passes more bands than this a second, fine lines included
@@ -85,8 +88,10 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
         if surface["content"] != "main":
             return 0
         k = int(room_kind + 0.5)
-        return (1, 3, BLOCKS)[k] if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
-    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS)[look]
+        if k == _neon.KIND:
+            return _neon.LOOK                                          # every part of the set is drawn, things too
+        return WALL_LOOKS.get(k, 1) if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
+    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK)[look]
 
 
 class State:
@@ -99,6 +104,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
+        self.sweeps = _neon.Sweeps()
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -141,6 +147,8 @@ class State:
                 from .blocks import Beat
                 self._beat = Beat()
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
+        if self.values["room_on"] > 0.002:
+            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if limiter:
@@ -412,7 +420,7 @@ vec3 thing_look(vec2 p, vec3 film){
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output
   vec2 uv = p * nearK;
-  vec3 c = texture(wallpic, uv).rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * ra.z;                  // the usual dark margin round real things
+  vec3 c = texture(wallpic, uv).rgb * (look == 17 ? 1.0 : smoothstep(1.5, 5.0, texture(near, uv).r)) * ra.z;     // the usual dark margin round real things; neon has its own
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
 }

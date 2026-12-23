@@ -27,7 +27,7 @@ const FALLBACK_PARAMS = {
   comp: [['master', 0, 1, 1], ['crossfade', 0, 1, 0], ...Array.from({ length: 8 }, (_, i) => ['macro' + i, 0, 1, 0]),
     // the room look (stage/mapping/room.py CONTROLS)
     ['room_on', 0, 1, 0],
-    ['room_kind', 0, 2, 0],
+    ['room_kind', 0, 6, 0],
     ['room_strength', 0, 2, 1],
     ['room_speed', -1, 1, 0.24],
     ['room_size', 10, 300, 57],
@@ -67,7 +67,11 @@ const FALLBACK_PARAMS = {
     ['room_vx', -1.5, 1.5, 0],
     ['room_vy', -1.5, 1.5, 0],
     ['room_vz', -2, 0.9, 0],
-    ['room_mix', 0, 1, 1]],
+    ['room_mix', 0, 1, 1],
+    ['room_dash', 0, 1, 0.6],
+    ['room_pattern', 0, 4, 0],
+    ['room_sweep', 0, 1, 0.5],
+    ['room_sweep_at', 0, 1, 0.5]],
   layer: [['opacity', 0, 1, 1]],
   clip: [['speed', -4, 4, 1], ['scrub', 0, 1, 0, 'wrap'], ['opacity', 0, 1, 1], ['scale', 0.1, 4, 1], ['x', -1, 1, 0], ['y', -1, 1, 0], ['rotate', 0, 1, 0, 'wrap']],
 };

@@ -13,6 +13,9 @@ const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
 const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
+const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at'];
+const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
+  ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.']];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {
@@ -35,7 +38,7 @@ export function paintRoom() {
   const things = (baseOf('comp/room_things') || 0) > 0.5;
   thingsBtn.classList.toggle('on', things);
   thingsBtn.setAttribute('aria-pressed', String(things));
-  kindBtns.forEach((b, i) => { b.classList.toggle('on', kind === i); b.setAttribute('aria-pressed', String(kind === i)); });
+  kindBtns.forEach((b, i) => { const on_ = kind === KINDS[i][1]; b.classList.toggle('on', on_); b.setAttribute('aria-pressed', String(on_)); });
 }
 
 // Which 3D model pushes the blocks. The list is read when the card is made.
@@ -51,8 +54,8 @@ export function roomCard() {
   const sw = btn('Off', () => sender.sendNow({ cmd: 'set', path: 'comp/room_on', value: roomOn() ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Flowing lines on the mapping', title: 'Bands of light that flow round the outlines of the mapped things. Walls show them by themselves; each surface can choose. Without a mapping they flow from the border of the picture.' });
   switchBtn = sw;
-  kindBtns = ['Lines', 'Eyes', 'Blocks'].map((text, i) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value: i, g: newGesture() }), 'toggle',
-    { 'aria-label': 'Room shows ' + text.toLowerCase(), title: ['Bands of colour that flow round the outlines.', 'Eyes open wherever one fits whole, and all of them watch the same moving point.', 'The walls become blocks that push out into the room, lit from the side.'][i] }));
+  kindBtns = KINDS.map(([text, value, title]) => btn(text, () => sender.sendNow({ cmd: 'set', path: 'comp/room_kind', value, g: newGesture() }), 'toggle',
+    { 'aria-label': 'Room shows ' + text.toLowerCase(), title }));
   thingsBtn = btn('On things too', () => sender.sendNow({ cmd: 'set', path: 'comp/room_things', value: (baseOf('comp/room_things') || 0) > 0.5 ? 0 : 1, g: newGesture() }), 'toggle',
     { 'aria-label': 'Leaves and objects get looks too', title: 'Every leaf and object gets a look of its own: veins, scales, stripes, running light and more. Each surface can choose one.' });
   paintRoom();
@@ -60,6 +63,7 @@ export function roomCard() {
     h('div', { class: 'row-inline' }, sw, kindBtns, thingsBtn, h('span', { class: 'dim hint', text: 'Light that follows the real things.' })),
     FIRST.map(control), nfold('roomlook', 'MORE', 'mapping.room_more', () => '', REST.map(control)),
     nfold('roomblocks', 'BLOCKS', 'mapping.room_blocks', () => '', [modelPick(), ...BLOCKS.map(control)]),
+    nfold('roomneon', 'NEON', 'mapping.room_neon', () => '', [...NEON.map(control), h('p', { class: 'dim hint', text: 'Spacing, line width, speed, colours and music are the ones above. A 3D model chosen under BLOCKS stands in front as neon.' })]),
     nfold('roomseen', 'SEEN FROM', 'mapping.room_seen', () => '', [seenPhoto(), ...SEEN.map(control),
       h('p', { class: 'dim hint', text: 'Set the place where people sit. Relief near the wall holds from everywhere. What is drawn deep behind the wall is right from this one place only.' })]),
     nfold('roomeyes', 'EYES', 'mapping.room_eyes', () => '', EYES.map(control)),
