@@ -1070,6 +1070,15 @@ shows what the model cannot explain. It raises `TooLittle` for one view, one fla
 and the words; `save` and `load` keep them as `room.json` and `points.npz`. `roomout` writes the GLB and the Blender script. A surface's source mode `place` shows the program
 picture at the projector pixel's own place.
 
+### The living wall (`stage/mapping/blocks.py`, `seen.py`)
+
+A third `room_kind`. `blocks.Geometry` holds the walls as planes and the projector's lens, from `<state>/room3d.json` (`rig room --use`: no points, no webcam places). Two passes: `HEIGHT_FS` writes one texel a block, eased towards the shape (0.10 s up, 0.38 s
+down, 1.2 s with the flash limiter); `PICTURE_FS` finds for each projector pixel the spot it lights and follows the ray from the VIEWER through that spot, cell by cell, then walks towards each lamp for the shadow. `Beat` turns kick, bass, snare and level into slow followers and
+rings. The result is a texture that the surface pass shows for look 13, so cut-outs, margins, BLACKOUT, Master and FREEZE are the Room look's. Main output only; not in Lean Mode. `surf` op `wall`: `model` names the 3D model (kept in `mapping.json`), `hold` keeps the picture on the wall for `seen`.
+
+`stage.rig.viewpoint.find` compares a photo with that picture (SIFT, a pose with unknown lens by RANSAC, then an even raster of small pieces) and gives the place, or `NoPlace`. `GET /api/room/seen`, `POST /api/room/seen/photo`. Source mode `seen` takes the program picture as a film from that
+place: for a flat wall this is one exact 3 x 3 matrix (`blocks.film_matrix`), with the same camera that `roomout` gives to Blender.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail

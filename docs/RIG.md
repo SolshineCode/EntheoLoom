@@ -161,10 +161,13 @@ script in Blender's Scripting tab and run it: its camera then sees exactly what 
 resolution, import the film, start Stage with `--program-size` of the same size, and set the surfaces' **Picture** to **From the projector**. Blender is a
 separate program; nothing else here needs it.
 
+**For people who do not sit at the projector.** A film rendered from the projector's place looks right from there only. `--seen RIGHT,UP,FRONT` with `--export` also writes `room_blender_seen.py`, whose camera stands where people sit; the three
+numbers are those under **Room look, SEEN FROM**. Set the surfaces' **Picture** to **From the viewers' place**, and Stage carries the film onto each wall for that place. Anything deep behind the wall is still right from this one place only.
+
 **What has been tried.** On three scans of one real room (made from two places) the walls and the ceiling came out at 87 to 88 degrees to each other with nothing
 assumed. A grid drawn through that model on the real walls had even squares, and its corner lines lay in the room's corners. No tape was used, so the
 size of the errors in metres is not known. In a simulated room the lenses come out within 1%. The camera was compared with the measured projector in Blender 4.5
-(under 0.01 pixel). No finished film has been played this way yet.
+(under 0.01 pixel). No film exported by these commands has been played this way yet.
 
 **Limits.** Things have a front only. A film fits as long as the projector and the things have not moved, and nothing warns you yet when they have. The files show
 your room: they stay in the folder you name, and are private like the scans.

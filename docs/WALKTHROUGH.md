@@ -897,6 +897,13 @@ border of the picture. Used on one real projector so far, for short tests.
 
   ![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
 
+- **Blocks** instead of **Lines** turns the walls and the ceiling into rows of stone that push out into the room, lit hard from the side, with true shadows. Under **BLOCKS**: how big they are and how far they
+  push, and what pushes them: ripples, an eye that looks round and blinks, a **3D model** from your library that turns, or the show's own picture. The bass lifts them, a snare sends a ring outwards, and the level brings light and
+  depth; everything swells and nothing jumps. **Follow the music** sets how much. It needs a [measured room](RIG.md#the-room-in-3d), given to Stage with `entheoloom rig room ... --use`; without one, everything is one flat
+  wall. The things in front of the walls keep their own picture, with a dark margin.
+- **SEEN FROM** says for whose eyes the blocks are drawn. At **0** that is the projector's place, at **1** the place you set. **From a phone photo** finds it: press **Hold the picture**, photograph the whole projection from where
+  people sit, and bring the photo here. It is compared with what is on the wall and then forgotten. It says how sure it is, and says no rather than guess: pictures that repeat (rows of blocks, many eyes) are hard to tell apart.
+  *Relief near the wall holds from everywhere in the room. What is drawn deep behind the wall is right from that one place only.*
 - BLACKOUT, FREEZE and Master act on it. It is drawn on the projector only: the preview and recordings show the film without it.
 - With the flash limiter on, it moves and brightens more slowly.
 
