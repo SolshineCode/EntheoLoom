@@ -291,10 +291,16 @@ class Health:
     MIN_SAMPLES = 20
 
     def __init__(self, now=time.monotonic, log=print, window=300, watchdog=True, cpu=None,
-                 p95_limit_ms=None, memory_watchdog=None):
+                 p95_limit_ms=None, late_ms=None, memory_watchdog=None):
         self._now, self._log, self._watch = now, log, bool(watchdog)
         self._cpu = cpu                              # a function: the processor's speed as a share of nominal, or None
         self._p95_limit = float(p95_limit_ms) if p95_limit_ms is not None and float(p95_limit_ms) > 0 else self.P95_LIMIT_MS
+        if late_ms is not None and float(late_ms) > 0:
+            self._late_ms = float(late_ms)
+        elif p95_limit_ms is not None and float(p95_limit_ms) > self.P95_LIMIT_MS:
+            self._late_ms = max(self.LATE_MS, round(self._p95_limit * 1.25, 1))
+        else:
+            self._late_ms = self.LATE_MS
         self._mem_dog = memory_watchdog
         self._ms = []
         self._cap = max(int(window), 2)
@@ -312,7 +318,7 @@ class Health:
         self._ms.append(ms)
         if len(self._ms) > self._cap:
             del self._ms[0]
-        if ms > self.LATE_MS:
+        if ms > self._late_ms:
             self._late += 1
 
     def _p95(self):

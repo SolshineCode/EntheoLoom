@@ -193,3 +193,16 @@ def test_classify_clip_uses_shared_max_clip_vram_mb_budget():
     assert cap_mb < est < prof.vram_budget_mb * 0.60
     res = g.classify_clip(clip_117mb)
     assert res.cost == lg.BAKED_ONLY and res.state == lg.OFF
+
+
+def test_capability_gate_reflects_opt_in_audio_input_while_keeping_camera_blocked():
+    g_default = lg.CapabilityGate(lp.select_profile(mode="on", preset="venue11").profile)
+    f_default = g_default.features()
+    assert f_default["microphone"]["state"] == lg.OFF
+    assert f_default["camera"]["state"] == lg.OFF
+
+    g_opt = lg.CapabilityGate(lp.select_profile(mode="on", preset="venue11", allow_audio_input=True).profile)
+    f_opt = g_opt.features()
+    assert f_opt["microphone"]["state"] == lg.ON
+    assert f_opt["microphone"]["cost"] == lg.LIVE_OK
+    assert f_opt["camera"]["state"] == lg.OFF
