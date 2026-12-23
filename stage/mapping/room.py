@@ -60,7 +60,7 @@ CONTROLS = (
     ("room_shape",    0.0, 3.0, 0.0, "What pushes them", "0 ripples alone, 1 an eye, 2 a 3D model, 3 the show's picture"),
     ("room_big",      0.1, 1.2, 0.34, "Size of the shape", "half its width as the viewer sees it; 1 is a very wide view"),
     ("room_stand",    0.0, 1.0, 0.5, "Dark round the shape", "0 the same stone everywhere, 1 the blocks round the shape go dark"),
-    ("room_colours",  0.0, 1.0, 0.0, "Model's colours", "0 the 3D model is the same stone as the wall, 1 each block takes the model's own colour there, like pixel art, and glowing parts glow"),
+    ("room_colours",  0.0, 1.0, 0.0, "Model colours", "0 plain stone like the wall, 1 like pixel art"),
     ("room_px",      -1.0, 1.0, 0.2, "Shape left or right", "where the shape is"),
     ("room_py",      -1.0, 1.0, 0.0, "Shape low or high", "where the shape is"),
     ("room_turn",    -1.0, 1.0, 0.45, "Turning", "how fast a 3D model turns: up to half it swings to and fro, beyond that it goes round"),
