@@ -2,7 +2,7 @@
 // name: [label, what it does] as in room.py CONTROLS
 export const ROOM = {
   room_on: ['Room look', 'Fades the look that flows round the mapped shapes in (1) and out (0).'],
-  room_kind: ['Lines, eyes or blocks', '0 flowing lines, 1 eyes, 2 the wall as blocks that push out, 6 neon contours.'],
+  room_kind: ['Lines, eyes or blocks', '0 flowing lines, 1 eyes, 2 the wall as blocks that push out. On trunks, bushes and rocks: 3 a wandering lamp, 4 waves, 5 crystals, 6 neon contours.'],
   room_strength: ['Brightness', 'How bright it is.'],
   room_speed: ['Speed', 'Bands a second that pass a spot; below 0 they flow towards the outlines.'],
   room_size: ['Spacing', 'Projector pixels from band to band. An eye is up to 3.4 times as wide.'],
@@ -54,5 +54,6 @@ export const ROOM = {
   room_mix: ['Over the show', '0 the show shines through, 1 the look alone where it is shown.'],
 };
 export const LOOK_WORDS = { auto: 'By itself', film: 'The film', lines: 'Flowing lines', eyes: 'Eyes', blocks: 'Blocks that push out', neon: 'Neon contours', both: 'Film with lines round it',
-  run: 'Light that runs through it', veins: 'Veins', scales: 'Scales', stripes: 'Stripes', contours: 'Contour lines', fill: 'Filling with water', each: 'Another one on every leaf' };
+  run: 'Light that runs through it', veins: 'Veins', scales: 'Scales', stripes: 'Stripes', contours: 'Contour lines', fill: 'Filling with water', each: 'Another one on every leaf',
+  lamp: 'A wandering lamp (true form)', waves: 'Waves through the true form', crystals: 'Crystals on the true form' };
 export const roomLabel = (name) => (name === 'room_on' ? 'Room look on / off' : ROOM[name] ? 'Room look: ' + ROOM[name][0].toLowerCase() : null);

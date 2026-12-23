@@ -15,7 +15,9 @@ const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_stan
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const NEON = ['room_dash', 'room_pattern', 'room_sweep', 'room_sweep_at', 'room_hands', 'room_hand_big', 'room_hand_reach', 'room_hand_y', 'room_hand_life'];
 const KINDS = [['Lines', 0, 'Bands of colour that flow round the outlines.'], ['Eyes', 1, 'Eyes open wherever one fits whole, and all of them watch the same moving point.'],
-  ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.']];
+  ['Blocks', 2, 'The walls become blocks that push out into the room, lit from the side.'], ['Lamp', 3, 'On a trunk, a bush, rocks: a lamp wanders round and the true form throws shadows. Needs a scan of the form, or outlines drawn by hand.'],
+  ['Waves', 4, 'On a trunk, a bush, rocks: thick bands of light that bend over the true form.'], ['Crystals', 5, 'On a trunk, a bush, rocks: crystals grow out of the surface.'],
+  ['Neon', 6, 'Only the real contours light up: thin lines, dashes, rosettes and rings, with soft fronts that switch their colours.']];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 
 function control(name) {

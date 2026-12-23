@@ -11,6 +11,7 @@ controls below and the choice each surface has:
                        both                 the show, with lines round the outlines
                        run, veins, scales, stripes, contours, fill      looks made for the inside of a thing (stage.mapping.ways)
                        each                 another one of these on every leaf, the film and an eye among them
+                       lamp, waves, crystals     looks on the true form of whatever stands there: trunks, bushes, rocks (stage.mapping.forms)
 
 The controls belong to the show (comp/room_...: saved, undone, on MIDI, followed by sound sources like any other); the choice per surface
 belongs to the mapping. With `room_on` at 0, its default, nothing of this is computed, compiled or drawn.
@@ -21,18 +22,18 @@ import math
 
 from . import neon as _neon
 
-LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each")
+LOOKS = ("auto", "film", "lines", "eyes", "blocks", "neon", "both", "run", "veins", "scales", "stripes", "contours", "fill", "each", "lamp", "waves", "crystals")
 INSIDE = dict(run=4, veins=5, scales=6, stripes=7, contours=9, fill=11, each=12)      # the shader's numbers; 8 the film and 10 an eye, in `each`
-KINDS = ("lines", "eyes", "blocks")
-WALL_LOOKS = {0: 1, 1: 3, 2: 13, _neon.KIND: _neon.LOOK}      # room_kind: the shader's number
+KINDS = ("lines", "eyes", "blocks", "lamp", "waves", "crystals", "neon")
 BLOCKS = 13                    # the shader's number for the living wall (stage.mapping.blocks)
+FORMS = dict(lamp=14, waves=15, crystals=16)      # and for the looks on the measured form of trunks, bushes, rocks (stage.mapping.forms)
 MOST_EYES = 28                 # on one surface
 EYE_WIDE = 3.4                 # the widest eye, in `room_size`
 
 #        name        lo   hi   default  label              meaning
 CONTROLS = (
     ("room_on",       0.0, 1.0, 0.0, "Room look", "fades the look that flows round the mapped shapes in (1) and out (0)"),
-    ("room_kind",     0.0, 6.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out, 6 neon contours"),
+    ("room_kind",     0.0, 6.0, 0.0, "Lines, eyes or blocks", "0 flowing lines, 1 eyes, 2 the wall as blocks that push out; on trunks, bushes and rocks: 3 a wandering lamp, 4 waves, 5 crystals, 6 neon contours"),
     ("room_strength", 0.0, 2.0, 1.0, "Brightness", "how bright it is"),
     ("room_speed",   -1.0, 1.0, 0.24, "Speed", "bands a second that pass a spot; below 0 they flow towards the outlines"),
     ("room_size",    10.0, 300.0, 57.0, "Spacing", "projector pixels from band to band; an eye is up to 3.4 times as wide"),
@@ -90,8 +91,10 @@ def shown(surface, kind, room_kind=0.0, things=0.0):
         k = int(room_kind + 0.5)
         if k == _neon.KIND:
             return _neon.LOOK                                          # every part of the set is drawn, things too
-        return WALL_LOOKS.get(k, 1) if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
-    return INSIDE.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK)[look]
+        if k > 2:                                                     # the form knows by itself where something is
+            return FORMS[KINDS[k]]
+        return (1, 3, BLOCKS)[k] if kind == "wall" else (3 if k == 1 else INSIDE["each"]) if things > 0.5 else 0
+    return INSIDE.get(look) or FORMS.get(look) or dict(film=0, lines=1, both=2, eyes=3, blocks=BLOCKS, neon=_neon.LOOK)[look]
 
 
 class State:
@@ -105,6 +108,7 @@ class State:
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
         self.sweeps = _neon.Sweeps()
+        self.form_file = None                                         # the measured form (stage.rig.form), for the looks of stage.mapping.forms
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -181,7 +185,7 @@ uniform sampler2D near;                   // stage.mapping.nearfield: output px 
 uniform vec2 nearK;                       // window pixel -> 0..1 of that picture
 uniform float outK;                       // output px per window px
 uniform int look;                         // 1 lines, 2 lines round the show, 3 eyes, 4 and more: thing_look
-uniform sampler2D wallpic;                // stage.mapping.blocks: the living wall
+uniform sampler2D wallpic;                // stage.mapping.blocks: the living wall; stage.mapping.forms: a look on the measured form
 uniform sampler2D ways;                   // stage.mapping.ways: the way from the foot, along and across the leaf, its number
 uniform float tint;                       // the hue the looks of the things begin with
 uniform vec4 eyes[28]; uniform float grand; uniform int eyeN;  // places on the surface's own square: u, v (up), half width in its heights, a number
@@ -423,6 +427,10 @@ vec3 room_blocks(vec2 p, vec3 film){                                            
   vec3 c = texture(wallpic, uv).rgb * (look == 17 ? 1.0 : smoothstep(1.5, 5.0, texture(near, uv).r)) * ra.z;     // the usual dark margin round real things; neon has its own
   vec3 with = mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w);
   return mix(film, with, ra.x);
+}
+vec3 room_form(vec2 p, vec3 film){                                              // the same for a look on the measured form, which is dark by itself where nothing is
+  vec3 c = texture(wallpic, p * nearK).rgb * ra.z;
+  return mix(film, mix(1.0 - (1.0 - clamp(film, 0.0, 1.0)) * (1.0 - c), c, rd.w), ra.x);
 }
 """
 

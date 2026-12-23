@@ -29,10 +29,10 @@ def response(photos, black, white, lit):
     return LEVELS, y / y[-1]
 
 
-def decode(black, white, codes, turns, size, noise, cell=L.COARSE, period=L.PERIOD):
+def decode(black, white, codes, turns, size, noise, cell=L.COARSE, period=L.PERIOD, least=MIN_CONTRAST):
     """codes: {(axis, bit): picture minus inverse}; turns: {(axis, k): picture}; noise: of one averaged photo.
     Returns px, py, ok, sigma."""
-    ok = (white - black) >= max(MIN_CONTRAST, 3.0 * SURE * noise)
+    ok = (white - black) >= max(least, 3.0 * SURE * noise)
     out, var = [], np.zeros(black.shape, np.float32)
     for axis, n in (("x", size[0]), ("y", size[1])):
         value, prev = np.zeros(black.shape, np.int32), np.zeros(black.shape, np.int32)
@@ -249,7 +249,7 @@ def save(r, folder):
     cv2.imwrite(str(folder / "photo.jpg"), p if p.ndim == 2 else p[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])
     np.savez_compressed(folder / "decode.npz", px=r["px"], py=r["py"], ok=r["ok"], size=np.array(r["size"], np.int32))
     np.savez_compressed(folder / "quality.npz", **{k: r[k].astype(np.float16) for k in ("sigma", "white", "black")},
-                        **{k: r[k] for k in ("direct", "weak") if k in r})
+                        **{k: r[k] for k in ("direct", "weak", "moved") if k in r})
     cv2.imwrite(str(folder / "confidence.png"), confidence(r)[..., ::-1])
     (folder / "scan.json").write_text(json.dumps(summary(r), indent=1), encoding="utf-8")
 
@@ -259,7 +259,7 @@ def load(folder):
         r = dict(px=d["px"], py=d["py"], ok=d["ok"], size=tuple(int(v) for v in d["size"]))
     with np.load(folder / "quality.npz", allow_pickle=False) as d:
         r.update({k: d[k].astype(np.float32) for k in ("sigma", "white", "black")})
-        r.update({k: d[k] for k in ("direct", "weak") if k in d.files})      # older scans do not have them
+        r.update({k: d[k] for k in ("direct", "weak", "moved") if k in d.files})      # older scans do not have them
     return r
 
 

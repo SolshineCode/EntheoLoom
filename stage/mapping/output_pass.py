@@ -270,6 +270,7 @@ class OutputView:
         self.surf = SurfaceRenderer(ctx)
         self._blocks, self.block_rays = None, 2            # the living wall: made when it is first shown; samples a pixel
         self._neon = None                                  # neon contours, made when first shown
+        self._forms, self._form_said = None, ""            # the looks on the measured form: made when one is first shown
         self._ways_tex = None                              # ... and of the insides of the things
         self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
@@ -339,6 +340,9 @@ class OutputView:
         if self._neon is not None:
             self._neon.release()
             self._neon = None
+        if self._forms is not None:
+            self._forms.release()
+            self._forms = None
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -403,12 +407,14 @@ class OutputView:
         neon = self._neon_picture(sset, size) if _room._neon.LOOK in looks.values() else None
         if neon is None:                                   # Lean Mode: plain lines; else its shapes are not ready yet
             looks = {k: int(bool(self.store.room.lean)) if x == _room._neon.LOOK else x for k, x in looks.items()}
+        forms = self._on_the_form(sset, size, {x for x in looks.values() if x > _room.BLOCKS and x != _room._neon.LOOK})
+        looks = {k: 0 if x > _room.BLOCKS and x != _room._neon.LOOK and x not in forms else x for k, x in looks.items()}
         spots, W, H = dict(f.spots), *f.output
         seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
         eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
                 for s in sset.enabled() if looks.get(s["id"]) == 3}
-        return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
-                    tex=tex, wall=wall, neon=neon, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+        return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall" and (looks.get(k, 0) <= _room.BLOCKS or looks.get(k) == _room._neon.LOOK)} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
+                    tex=tex, wall=wall, neon=neon, forms=forms, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
 
     def _film_place(self, sset):
         """For surfaces that show a film made for the viewers' place: which room, and which place."""
@@ -448,6 +454,24 @@ class OutputView:
         if self._neon is None:
             self._neon = N.Neon(self.ctx, getattr(self.store, "models_dir", None))
         return self._neon.draw(sset, size, N.settings(r.values, r.sweeps, r.t, r.watch, r.model, sset.output, r.sweeps.hands), self._neon.measured_form(r.room_file, sset))
+
+    def _on_the_form(self, sset, size, wanted):
+        """{the shader's number: texture} of the looks on the measured form that are shown now; none on other windows, in Lean Mode, or until the form is read."""
+        r = self.store.room
+        if not wanted or size is None or self.owner is not self or r.lean:
+            return {}
+        from . import forms as M
+        if self._forms is None:
+            self._forms = M.Forms(self.ctx)
+        f = self._forms.source.get(r.form_file, sset)
+        if self._forms.source.error != self._form_said:
+            self._form_said = self._forms.source.error
+            if self._form_said:
+                self.log(f"[stage] measured form: {self._form_said}: a form guessed from the outlines is used")
+        if f is None:
+            return {}
+        s = M.settings(r.values, f, r.t, r.phase, r.beat, calm=bool(getattr(self.store, "limited", False)))
+        return {n: self._forms.draw(f, size, k, s) for k, n in _room.FORMS.items() if n in wanted}
 
     def _load_ways(self, a):
         t = self._ways_tex

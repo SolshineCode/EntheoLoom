@@ -198,7 +198,7 @@ void main(){
 #endif
   vec3 col = content == 0 ? texture(scene, uv).rgb : (content == 1 ? color * level : vec3(0.0));
 #ifdef ROOM
-  col = look == 13 || look == 17 ? room_blocks(p, col) : look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
+  col = look > 13 && look < 17 ? room_form(p, col) : look == 13 || look == 17 ? room_blocks(p, col) : look > 3 ? thing_look(p, col) : look == 3 ? room_eyes(lc, p, col) : room_look(p, col);     // light of its own from the mapping's shapes (stage.mapping.room)
 #endif
   if (boost > 1.0) col = 1.0 - pow(1.0 - clamp(col, 0.0, 1.0), vec3(boost));
   col *= brightness;
@@ -476,9 +476,10 @@ class SurfaceRenderer:
             prog["ra"].value = (*r["ra"][:2], r["ra"][2] * r["step_back"], r["ra"][3])
         e = r["eyes"].get(it["id"]) if r["looks"][it["id"]] == 3 else None
         prog["ways"].value, prog["tint"].value, prog["wallpic"].value = WAYS_UNIT, r["tint"], WALL_UNIT
-        whole = r.get("neon") if r["looks"][it["id"]] == R._neon.LOOK else r.get("wall")      # a picture for the whole output, made beforehand
-        if whole is not None:
-            whole.use(WALL_UNIT)
+        n = r["looks"][it["id"]]
+        pic = r.get("neon") if n == R._neon.LOOK else (r.get("forms") or {}).get(n) or r.get("wall")      # a picture for the whole output, made beforehand
+        if pic is not None:
+            pic.use(WALL_UNIT)
         if r.get("ways") is not None:
             r["ways"].use(WAYS_UNIT)
         prog["eyeN"].value, prog["re"].value = 0, (1.0, 1.0, r["blink"], 0.0)

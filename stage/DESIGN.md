@@ -1081,6 +1081,17 @@ rings. The result is a texture that the surface pass shows for look 13, so cut-o
 `stage.rig.viewpoint.find` compares a photo with that picture (SIFT, a pose with unknown lens by RANSAC, then an even raster of small pieces) and gives the place, or `NoPlace`. `GET /api/room/seen`, `POST /api/room/seen/photo`. Source mode `seen` takes the program picture as a film from that
 place: for a flat wall this is one exact 3 x 3 matrix (`blocks.film_matrix`), with the same camera that `roomout` gives to Blender.
 
+### Looks on the true form (`stage/rig/form.py`, `quick.py`, `stage/mapping/forms.py`)
+
+`room_kind` 3, 4, 5 and the surface looks `lamp`, `waves`, `crystals` (shader numbers 14 to 16). `form.lenses` takes `roomfit.solve`, or, with known lenses, five-point poses refined with `roomfit._Fit` (lenses held), so that one scan is enough.
+`form.build` triangulates every photo pixel, takes medians per cell of 2 to 6 projector px, drops crumbs and large flat walls, numbers the pieces, fills gaps where nothing else was seen, and smooths 1 / depth by small planes that stop at steps. `<state>/form.npz`; its
+layout, the texture and the meaning of missing cells are at the top of `forms.py` and are the interface for other looks. `forms.Source` reads it in a thread, again when it changes; without one it blows up the drawn outlines (a sheet pushed up evenly; its root is round).
+
+Drawing: `shape` (this frame's form, at the form's size), then the look for the whole window, handed to `room_form` in the surface pass. `lamp` marches towards the lamp in the projector's own depth picture. `crystals` writes one texel a crystal (place, axis, height) and draws
+them as instanced triangles with 4 samples; for the lamp each pixel asks the eight neighbours. Heights follow the slow loudness and not the kick: with the kick, the edges of tall crystals passed over the same spots 3.5 times a second. Measured at 1920 x 1080 on a GTX 1650 Ti, form over the whole picture: lamp 3.2 ms, waves 0.9, crystals 4.9.
+
+`quick.scan`: `Steady` is a `Shooter` that never throws a photo away; stripes are compared with the middle of white and black, not their inverse (25 pictures instead of 44). `moved` marks photo pixels whose white changed, or whose opposite waves do not add up. `sim_yard.Yard` is the simulated trunk, bush and rock.
+
 ### `GET /api/mapping?rev=N`
 
 `{"unchanged": true}` when N is the current revision, else the whole mapping (rebuilt at most 10 times a second, so it can trail
