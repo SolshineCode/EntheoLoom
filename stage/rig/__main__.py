@@ -102,6 +102,9 @@ def parser():
     f.add_argument("--walls", action="store_true", help="keep flat walls and the ground too")
     f.add_argument("--out", help="folder for form.npz and form.png (default: a new one in the session)")
     f.add_argument("--use", metavar="STATE", nargs="?", const="stage_state", help="also give the form to Stage (its state folder; default stage_state). A running Stage shows it at once")
+    f.add_argument("--quick", action="store_true", help="the scan for a wind: it never waits for things to keep still, and is less exact. Used by itself when the careful one cannot be finished")
+    f.add_argument("--anyway", action="store_true", help="give Stage the form even when the scan is judged to be bad")
+    f.add_argument("--keep-photos", action="store_true", help="with --quick: also keep every photo of the scan (photos.npz, 20 to 40 MB), to look into a scan that went wrong")
     f.add_argument("--wait", type=float, metavar="SECONDS", help="time to carry the webcam to its next place, instead of pressing Enter")
     w = common(sub.add_parser("show", help="put a map on the wall, photograph it and check it"))
     w.add_argument("map")
@@ -441,30 +444,59 @@ def _carry(args, light, clock, k):
 
 
 def _scan_places(args, s):
-    """[(folder, scan)] of quick scans, one from each place."""
+    """[(folder, scan)], one from each place: careful scans, or quick ones when asked for or when things do not keep still."""
     from . import quick as Q, scan as SC
     display, camera, clock, _ = devices(args)
     got = []
     try:
-        cam = Q.Steady(Light(display, clock), camera, clock, average=3, log=lambda m: print("... " + m, flush=True))
+        light, say, quick = Light(display, clock), lambda m: print("... " + m, flush=True), args.quick
+        cam = Q.Steady(light, camera, clock, average=3, log=say) if quick else Q.Careful(light, camera, clock, log=say)
         print("Setting the webcam (about 15 seconds).", flush=True)
         for k in range(args.places):
             if k:
                 _carry(args, cam.light, clock, k)
-            trouble = cam.ready()                                       # again at each place: nearer or further is brighter or darker
-            if trouble:
-                print("... " + trouble)
-            print(f"Scan {k + 1} of {args.places}: about {Q.seconds(cam):.0f} seconds. Stand still and out of the light.", flush=True)
-            r = Q.scan(cam)
-            f = s.numbered("quick")
-            SC.save(r, f)
+            for again in (True, False):
+                shots = [] if args.keep_photos else None
+                try:                                                   # the settings again at each place: nearer or further is brighter or darker
+                    trouble = cam.ready()
+                    print(("... " + trouble + "\n" if trouble else "") + f"Scan {k + 1} of {args.places}{', quick' if quick else ''}: about {Q.seconds(cam) if quick else Q.careful_seconds(cam):.0f} seconds. "
+                          "Stand still and out of the light.", flush=True)
+                    r = Q.scan(cam, keep=shots) if quick else Q.careful(cam)
+                except Stop as ex:
+                    if quick or ex.kind not in ("moving", "unusable"):
+                        raise
+                    print(f"... {ex}. Going on with the quick scan, which does not wait.", flush=True)
+                    cam, quick = Q.Steady(light, camera, clock, average=3, log=say), True
+                    cam.ready()
+                    print(f"Quick scan: about {Q.seconds(cam):.0f} seconds.", flush=True)
+                    r = Q.scan(cam, keep=shots)
+                f = s.numbered("quick" if quick else "careful")
+                SC.save(r, f)
+                if shots:
+                    import numpy as np
+                    np.savez_compressed(f / "photos.npz", names=np.array([n for n, _ in shots]), photos=np.stack([np.clip(np.rint(p), 0, 255).astype(np.uint8) for _, p in shots]))
+                if not r["no"] or not again or args.anyway:
+                    break
+                print("NOT GOOD ENOUGH: " + " ".join(r["no"]) + "\nScanning once more.", flush=True)
             got.append((f, r))
             print(f"Done in {r['seconds']:.0f} seconds: {r['trusted']:.0%} of what is lit was measured. Picture: {f / 'confidence.png'}")
             print("\n".join("  ! " + w for w in r["why"]))
+            if r["no"] and not args.anyway:
+                break                                                  # no use in carrying the webcam
     finally:
         camera.close()
         display.close()
     return got
+
+
+def _scored(r):
+    return dict(r, trusted=float((r["ok"] & r["direct"]).sum() / max(r["direct"].sum(), 1))) if "direct" in r else r
+
+
+def _refused(why, folders, use):
+    print("\nNO. This result is not good enough" + (", and Stage was NOT given it: it keeps the form it had." if use else ".") + "\n  - " + "\n  - ".join(why)
+          + f"\nThe scans are kept. To use them all the same: entheoloom rig form {folders} --anyway" + (f' --use "{use}"' if use else ""))
+    return 1
 
 
 def do_form(args):
@@ -481,7 +513,7 @@ def do_form(args):
     s = None
     if args.scan:
         try:
-            got = [(Path(f), SC.with_photo(SC.completed(SC.load(Path(f))), Path(f))) for f in args.scan]
+            got = [(Path(f), _scored(SC.with_photo(SC.completed(SC.load(Path(f))), Path(f)))) for f in args.scan]
         except (OSError, KeyError) as ex:
             raise ValueError(f"not a finished scan: {ex}") from None
     else:
@@ -492,6 +524,10 @@ def do_form(args):
         s = open_session(args, new=True)
         got = _scan_places(args, s)
     folders = " ".join(f'"{f}"' for f, _ in got)
+    from .quick import judge
+    no = [f"scan {f.name}: {w}" for f, v in got for w in (v["no"] if "no" in v else judge(v) if "direct" in v else [])]
+    if no and not args.anyway:
+        return _refused(no, folders, args.use)
     print("Working out the form (10 to 30 seconds).", flush=True)
     try:
         r = FO.lenses([v for _, v in got], known, say=lambda t: print("... " + t, flush=True))
@@ -510,6 +546,8 @@ def do_form(args):
     for e in f.report["each"]:
         print(f"  piece {e['number']}: {e['share']:.1%} of the picture, {e['far']:.2f} times the middle distance away")
     print(f"Look at it: {out / 'form.png'}")
+    if f.report["no"] and not args.anyway:
+        return _refused(f.report["no"], folders, args.use)
     if args.use:
         FO.save(f, Path(args.use) / "form.npz")
         print(f"Stage uses this form now ({args.use}). In the panel: MAPPING, Room look, then Lamp, Waves or Crystals.")
