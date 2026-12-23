@@ -118,3 +118,67 @@ def test_outlines_over_a_bounded_picture_do_not_work_everything_out_twice_a_fram
     finally:
         for o in (comp, mo, f):
             o.release()
+
+
+def test_a_scan_in_the_running_program_stops_the_show_and_gives_it_back(tmp_path):
+    """The whole program, hidden: two loops on a mapped surface, a scan (its camera and wall simulated), and the show again."""
+    pytest.importorskip("cv2")
+    import time
+    from stage import app
+    from stage.rig import sim
+    ids = patterns.make_library(tmp_path / "lib", loops=2, size=(64, 32), count=6)
+    note, made = {}, {}
+    real_engine = app.Engine
+
+    def engine(*a, **k):
+        made["engine"] = real_engine(*a, **k)
+        return made["engine"]
+
+    class Script(app.GlfwBackend):
+        def make_pipeline(self, window, args, resolve_path):
+            pipe = super().make_pipeline(window, args, resolve_path)
+            poll, t0, step = window.poll, time.monotonic(), [0]
+
+            def go(e, *cmds):
+                for c in cmds:
+                    e.submit(c)
+                step[0] += 1
+
+            def script(wait=None):
+                poll(wait)
+                e, st = made["engine"], pipe.cache.stats()
+                auto = e.automap
+                if step[0] == 0 and all(e._get_library().get(i) for i in ids):
+                    auto.devices = lambda wall, size, stopped, camera: (lambda r: (r.display, r.camera, r.clock))(sim.Room("objects", projector=(640, 400), camera=(640, 360)))
+                    auto.names = lambda: ["Sim"]
+                    go(e, *[dict(cmd="slot_from_library", deck=0, layer=k, column=0, clip_id=i) for k, i in enumerate(ids)],
+                       *[dict(cmd="launch_cell", deck=0, layer=k, column=0, unit="now") for k in range(2)], dict(cmd="surf", op="add"))
+                elif step[0] == 1 and st["clips"] == 2 and st["loading"] == 0 and e.lean_map.packet()["on"]:
+                    note["limit"] = pipe.mapping.limit
+                    go(e, dict(cmd="automap", op="scan", agree=True))
+                elif step[0] == 2 and any("unless you allow it" in str(x) for x in e.live()["errors"]):
+                    go(e, dict(cmd="automap", op="allow", on=True, agree=True))
+                elif step[0] == 3 and auto.cameras and not auto.running:
+                    go(e, dict(cmd="automap", op="scan", agree=True))
+                elif step[0] == 4 and auto.working() and st["clips"] == 0:
+                    note["freed"] = st["bytes"]
+                    step[0] += 1
+                elif step[0] == 5 and not auto.running:
+                    note["phase"], note["permit"] = auto.phase, auto.permit.on
+                    step[0] += 1
+                elif step[0] == 6 and st["clips"] == 2 and st["loading"] == 0:
+                    note["back"], note["level"] = True, e.lean_map.level
+                    window.should_close = lambda: True
+                if time.monotonic() - t0 > 120:
+                    note["stuck"] = step[0], auto.words, e.live()["errors"]
+                    window.should_close = lambda: True
+            window.poll = script
+            return pipe
+    app.Engine = engine
+    try:
+        code = app.run(app.parse_args(["--library", str(tmp_path / "lib"), "--state", str(tmp_path / "state"), "--hidden", "--lean", "on", "--lean-preset", "venue11", "--no-audio",
+                                       "--no-browser", "--port", "0", "--no-midi", "--session-log", "off"]), Script())
+    finally:
+        app.Engine = real_engine
+    assert code == 0 and "stuck" not in note, note
+    assert note == dict(limit=(960, 540), freed=0, phase="review", permit=False, back=True, level=0)
