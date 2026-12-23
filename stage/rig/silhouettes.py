@@ -114,7 +114,7 @@ def _on_line(view, at, by, there, tol=1.5):
 
 def looks(views, walls, g):
     """What each view says by itself: [dict(free 0..1, light: [per wall] linear brightness there, shadow: the wall is seen without direct
-    light, body: light landed there on something off the wall)], and which wall each pixel is nearest to."""
+    light, body: light landed there on something off the wall, nearer: the way things nearer than the walls are displaced in the photo, or None)], and which wall each pixel is nearest to."""
     import cv2
     size, cell = g["size"], g["cell"]
     w, h = size
@@ -130,7 +130,7 @@ def looks(views, walls, g):
         best, light = np.zeros((h, w), np.float32), []
         shadow, body = np.zeros((h, w), bool), np.zeros((h, w), np.float32)
         sure = (gap >= 14.0) & (v["sigma"] < 2.0)                         # the stripes were read there: lit by the projector itself
-        photo = v.get("photo")
+        photo, nearer = v.get("photo"), []
         line = _on_line(v, g["at"][k], g["by"][k], g["there"][k])
         for n, wall in enumerate(walls):
             H = wall["H"][k]
@@ -170,13 +170,16 @@ def looks(views, walls, g):
             mine = home[j, i] == n
             astray = np.hypot(mx[j, i] + 0.5 - xs - 0.5, my[j, i] + 0.5 - ys - 0.5) > 7.0
             np.add.at(body, (j[mine & astray], i[mine & astray]), 1.0)
+            off_ = np.stack([xs + 0.5 - mx[j, i] - 0.5, ys + 0.5 - my[j, i] - 0.5], 1)[mine & astray]
+            if len(off_) > 200:
+                nearer.append((len(off_), np.median(off_, 0)))
             # a cloth hung before a wall lies within a few pixels of it: a place belongs to the wall whose cells (told apart by their
             # brightness too) are nearest, and only between equals to the plane it fits better
             near = away[n] + 0.5 * off
             take = (rel > 0.5) & (near < fits)
             which[take], fits[take] = n, near[take]
         body = cv2.GaussianBlur(body, (0, 0), 3.0) > 0.03                # several of them close together
-        out.append(dict(free=best, light=light, shadow=shadow, body=body))
+        out.append(dict(free=best, light=light, shadow=shadow, body=body, nearer=max(nearer, key=lambda q: q[0])[1] if nearer else None))
     return out, which
 
 
@@ -599,16 +602,57 @@ def rings(mask, fine=1.0, soft=1.5, least=60, free=None):
     return out
 
 
+def roles(walls, areas, lines, seen):
+    """What each wall is in the room: "ceiling" when everything it meets lies below it and it reaches the top of the picture; "cloth" when it lies
+    nearly in the plane of another wall beside it, but nearer; else "wall". Seen from the usual place: a projector that stands upright."""
+    import cv2
+    n, out = len(walls), []
+    h, w = areas[0].shape if n else (0, 0)
+    y, x = np.mgrid[0:h:8, 0:w:8]
+    for k in range(n):
+        role, mine = "wall", areas[k][::8, ::8]
+        met = [(q, key) for key, q in lines.items() if k in key]
+        if met and areas[k][:12].any(1).any():
+            above = []
+            for q, _ in met:
+                side = np.median((q[0] * x + q[1] * y + q[2])[mine]) if mine.any() else 0.0
+                above.append(abs(q[1]) > 0.3 and side * np.sign(q[1]) < 0)            # the smaller y lies on its side
+            if all(above):
+                role = "ceiling"
+        out.append(role)
+    for a in range(n):
+        for b in range(n):
+            if a == b or (min(a, b), max(a, b)) in lines or "ceiling" in (out[a], out[b]):
+                continue
+            touch = areas[a] & (cv2.dilate(areas[b].astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
+            ys, xs = np.nonzero(touch)
+            if len(xs) < 200:
+                continue
+            votes = []
+            for v, s in enumerate(seen):
+                Ha, Hb = walls[a]["H"][v], walls[b]["H"][v]
+                if Ha is None or Hb is None or s["nearer"] is None:
+                    continue
+                p = np.stack([xs + 0.5, ys + 0.5, np.ones(len(xs))], 1)
+                qa, qb = p @ Ha.T, p @ Hb.T
+                d = np.median(qa[:, :2] / qa[:, 2:] - qb[:, :2] / qb[:, 2:], 0)
+                if 0.4 < np.hypot(*d) < 25:                                      # beside each other in depth, not two ends of a room
+                    votes.append(float(d @ s["nearer"]) / max(np.hypot(*s["nearer"]), 1e-6))
+            if votes and np.median(votes) > 0.3:
+                out[a] = "cloth"
+    return out
+
+
 COLOURS = ((0.3, 0.5, 1.0), (0.95, 0.3, 0.25), (0.25, 0.8, 0.35), (1.0, 0.8, 0.2), (0.85, 0.3, 0.95), (0.2, 0.9, 0.9), (1.0, 0.55, 0.15), (0.6, 0.95, 0.6),
            (1.0, 0.5, 0.75), (0.7, 0.7, 1.0))
 
 
-def surfaces(walls, areas, things, size, front=0, free=None):
+def surfaces(walls, areas, things, size, front=0, free=None, what=None):
     """Stage's surfaces: a picture lies upright and undistorted on each wall as view `front` sees it, and upright in each thing's box."""
     import cv2
 
     from ..mapping import cutout as K, surfaces as S
-    out, used = [], []
+    out, used, count = [], [], {}
 
     def _colour(mask):
         """The colour least like those of what it lies on or beside."""
@@ -640,12 +684,19 @@ def surfaces(walls, areas, things, size, front=0, free=None):
         q = cv2.perspectiveTransform(np.stack([xs * 4.0 + 2, ys * 4.0 + 2], 1)[:, None], H)[:, 0]
         # a little larger than the wall, so that no edge of the picture shows
         (x0, y0), (x1, y1) = q.min(0) - 3, q.max(0) + 3
-        add(f"Wall {k}", cv2.perspectiveTransform(np.array([[(x0, y0)], [(x1, y0)], [(x1, y1)], [(x0, y1)]]), np.linalg.inv(H))[:, 0], m, 2000)
+        role = what[k - 1] if what else "wall"
+        count[role] = count.get(role, 0) + 1
+        alone = role != "wall" and what.count(role) == 1
+        before = len(out)
+        add(role.capitalize() + ("" if alone else f" {count[role]}"), cv2.perspectiveTransform(np.array([[(x0, y0)], [(x1, y0)], [(x1, y1)], [(x0, y1)]]), np.linalg.inv(H))[:, 0], m, 2000)
+        if len(out) > before:
+            out[-1]["role"] = role
     for t in things:
         ys, xs = np.nonzero(t["mask"])
         x0, y0, x1, y1 = xs.min() - 1.0, ys.min() - 1.0, xs.max() + 2.0, ys.max() + 2.0
         add(t["name"], np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]), t["mask"], 60, 0.8, 0.4, free)
         if out and out[-1]["name"] == t["name"]:
+            out[-1]["role"] = "object"
             out[-1]["look"] = "film"                                    # while a room look runs over the walls, the things keep the show
     return out
 
@@ -661,7 +712,7 @@ def scene(views, lenses=None, front=0):
     g, size = P.gather(views, lenses), tuple(views[0]["size"])
     flat = P.joined(P.planes(g), g)
     if not flat:
-        return [], dict(walls=[], areas=[], things=[], free=None, which=None)
+        return [], dict(walls=[], areas=[], things=[], free=None, which=None, roles=[], unseen=None, moves=[], seams={})
     walls, _ = walls_of(flat, g)
     seen, which = looks(views, walls, g)
     free, moves, proof = [seen[0]["free"]], [], seen[0]["shadow"] | seen[0]["body"]
@@ -675,4 +726,5 @@ def scene(views, lenses=None, front=0):
     unseen[:6], unseen[-6:], unseen[:, :6], unseen[:, -6:] = False, False, False, False
     areas, lines = grounds(which, walls, g, _brightest(seen, len(walls)), blocked)
     things = objects(blocked, flats_in(views[0], lenses and lenses[0], blocked, g["cell"]), g["cell"], picture_of(views[0], size))
-    return surfaces(walls, areas, things, size, front, _calm(np.where(unseen, 1.0, np.minimum(free[0], 1.0)))), dict(walls=walls, areas=areas, things=things, free=1.0 - strength, which=which, moves=moves, seams=lines, unseen=unseen)
+    what = roles(walls, areas, lines, seen)
+    return surfaces(walls, areas, things, size, front, _calm(np.where(unseen, 1.0, np.minimum(free[0], 1.0))), what), dict(roles=what, walls=walls, areas=areas, things=things, free=1.0 - strength, which=which, moves=moves, seams=lines, unseen=unseen)

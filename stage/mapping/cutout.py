@@ -129,13 +129,27 @@ def edit(cut, op, c):
     return dict(cut, rings=rings)
 
 
-def distance(cover):
-    """How far inside the edge each pixel lies, uint8, at most 255; for the outline's light and the soft edge. Without OpenCV everything
-    counts as far inside: the cut is drawn, its edge gets no light of its own."""
+def signed(cover):
+    """How far inside the edge each pixel lies (negative outside), in pixels, float32: exact to a small part of a pixel, so that an inset or a
+    light along the edge is as smooth as the edge itself. From each pixel to the nearest edge pixel, and from there by how much of that one is
+    covered. Without OpenCV everything counts as far in or far out: the shape is drawn, its edge gets no light of its own."""
     import numpy as np
+    c = np.ascontiguousarray(cover).astype(np.float32) / 255.0
     try:
         import cv2
     except ImportError:
-        return np.where(cover > 0, 255, 0).astype(np.uint8)
-    d = cv2.distanceTransform((np.ascontiguousarray(cover) > 127).astype(np.uint8), cv2.DIST_L2, 5)
-    return np.clip(np.rint(d), 0, 255).astype(np.uint8)
+        return np.where(c > 0, 255.0, -255.0).astype(np.float32)
+    outside = c <= 0.0
+    beside = cv2.dilate(outside.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    edge = ((c > 0) & (c < 1)) | ((c >= 1.0) & beside)
+    if not edge.any():
+        return np.where(outside, -255.0, 255.0).astype(np.float32)
+    _, lab = cv2.distanceTransformWithLabels((~edge).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(edge)                                          # the nearest edge pixel is known; its distance is measured exactly
+    at = np.zeros((int(lab.max()) + 1, 3), np.float32)
+    at[lab[edge]] = np.stack([xs, ys, c[edge] - 0.5], 1)
+    near = at[lab]
+    y, x = np.mgrid[0:c.shape[0], 0:c.shape[1]].astype(np.float32)
+    d, part = np.hypot(x - near[..., 0], y - near[..., 1]), near[..., 2]
+    s = np.where(edge, part, np.where(outside, -d + part, d + part)).astype(np.float32)
+    return cv2.GaussianBlur(s, (0, 0), 0.9)                            # the steps between neighbouring edge pixels

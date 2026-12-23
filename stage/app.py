@@ -709,6 +709,7 @@ class GlfwPipeline:
         for o in store.outputs:
             o.set.frame_aspect = program_size[0] / program_size[1]
         self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
+        self.mapping.surf.later = True                      # a new shape is worked out beside the show
         self.mapping_display = display
 
     def set_flash_limit(self, on):

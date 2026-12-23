@@ -86,6 +86,7 @@ class GlfwOpener:
             g.swap_interval(0)                                 # only the main window waits for vsync
             ctx = moderngl.create_context()
             view = OutputView.for_window(ctx, store, owner, index=k, log=self.log)
+            view.surf.later = True
             mode = dict(fullscreen=plan["fullscreen"], decorated=not plan["fullscreen"], floating=plan["fullscreen"])
             gw = GlfwWindow(g, win, ctx, ctx.info.get("GL_RENDERER", "?"), mode, None)
             gw.owns_glfw = False

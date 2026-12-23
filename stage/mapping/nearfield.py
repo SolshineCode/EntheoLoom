@@ -83,12 +83,14 @@ def rings(sset):
             continue
         spots = _spots(r) if below else []
         on = sum(any(_inside(b, *p) for b in below) for p in spots)
-        out.append((s["id"], "thing" if spots and on >= 0.6 * len(spots) else "wall", r))
+        role = s.get("role", "auto")                                  # said by a person or a scan, else worked out
+        thing = spots and on >= 0.6 * len(spots) if role == "auto" else role == "object"
+        out.append((s["id"], "thing" if thing else "wall", r))
         below.append(r)
     return out
 
 
-_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "source", "order")
+_SHAPE = ("id", "enabled", "shape", "corners", "mask", "cut", "warp", "source", "order", "role")
 
 
 def key_of(sset):

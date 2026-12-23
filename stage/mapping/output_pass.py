@@ -392,6 +392,7 @@ class OutputView:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
             self.surf.room = self._room(draw_set)
+            self.surf.level = self.store.room.level if getattr(self.store, "room", None) is not None else 1.0
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)
                 self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)

@@ -363,8 +363,8 @@ def do_merge(args):
     surf, more = SL.scene(scans)
     if not surf:
         raise ValueError("nothing flat was found in these scans")
-    for w, m in zip(more["walls"], more["areas"]):
-        print(f"  wall: {m.mean():.1%} of the picture, flat to {w['worst']:.1f} photo pixels")
+    for w, m, role in zip(more["walls"], more["areas"], more["roles"]):
+        print(f"  {role}: {m.mean():.1%} of the picture, flat to {w['worst']:.1f} photo pixels")
     for t in more["things"]:
         print(f"  {t['name']}, in front: {t['area']:.2%}")
     gone = more["unseen"]

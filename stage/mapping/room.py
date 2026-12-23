@@ -54,7 +54,7 @@ class State:
 
     def __init__(self):
         self.values = dict(DEFAULTS)
-        self.level = 0.0                                              # master, and 0 in a blackout
+        self.level = 1.0                                              # master, and 0 in a blackout
         self.phase, self.t, self.loud = 0.0, 0.0, 0.0
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 

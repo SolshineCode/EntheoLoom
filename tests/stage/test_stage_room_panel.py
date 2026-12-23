@@ -89,3 +89,23 @@ def test_browser_a_phone_photographs_the_pattern(browser, fresh, tmp_path):  # n
     assert tw(lambda: len(mock.automap.photos) == 1, 60) and mock.automap.photos[0]["markers"] > 100, mock.automap.photo_words
     assert not bad, bad
     ctx.close()
+
+
+def test_browser_what_a_surface_is_and_what_lies_round_it(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    page.get_by_role("button", name="+ Quad").click()
+    assert tw(lambda: len(map_surfaces(mock)) == 1)
+    s = lambda: map_surfaces(mock)[0]
+    page.get_by_label("What this surface is").select_option("object")
+    assert tw(lambda: s().get("role") == "object")
+    width = page.get_by_label("Width around it", exact=True)
+    assert width.is_hidden()
+    page.get_by_label("Around this surface").select_option("border")
+    assert tw(lambda: s().get("surround") == "border") and tw(lambda: width.is_visible() and page.get_by_label("Border brightness").is_visible())
+    slide(page, "Width around it", 40)
+    slide(page, "Inset", 2.5)
+    assert tw(lambda: s().get("surround_width") == 40 and s().get("inset") == 2.5)
+    page.get_by_label("Around this surface").select_option("isolated")
+    assert tw(lambda: page.get_by_label("Border brightness").is_hidden()) and "isolated" in page.locator(".msurf.on .msurf-tags").inner_text()
+    assert not bad, bad
+    page.close()

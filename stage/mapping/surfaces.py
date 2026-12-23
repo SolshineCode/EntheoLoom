@@ -56,6 +56,14 @@ MAX_POLY = 16            # clipped polygon points the renderer accepts
 UNDO_DEPTH = 20
 MAX_NAME = 40
 MAX_FEATHER = 200.0
+# What a surface is in the room. A look made for walls stops at the ceiling; auto: worked out from how the surfaces lie on each other.
+ROLES = ("auto", "wall", "ceiling", "cloth", "object")
+# Just outside a surface: nothing special, a border of light on what lies behind it, or a dark margin so that no light falls beside it.
+SURROUNDS = ("none", "border", "isolated")
+MAX_INSET, MAX_SURROUND = 60.0, 200.0
+# optional fields and what they are when not written down
+EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8)
+SURROUND_WIDTH = dict(none=0.0, border=24.0, isolated=5.0)
 MAX_BRIGHTNESS = 1.0     # Stage: a dimmer only (the root allowed 2.0), see the module notes
 OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the projector frame
 MIN_CROSS = 4.0          # px^2: smallest corner cross product of a usable quad (about 2 px x 2 px)
@@ -410,6 +418,11 @@ _FIELDS = {
     "rect": _rect,
     "color": _color,
     "look": lambda v: _choice(v, _room.LOOKS, "look"),
+    "role": lambda v: _choice(v, ROLES, "role"),
+    "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
+    "surround": lambda v: _choice(v, SURROUNDS, "surround"),
+    "surround_width": lambda v: _num(v, 0.0, MAX_SURROUND, "surround_width"),
+    "surround_level": lambda v: _num(v, 0.0, 1.0, "surround_level"),
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
@@ -548,6 +561,21 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
 
 
+def _drop_defaults(s):
+    """Defaults of the optional fields are not written down: a file without them stays as it was."""
+    for k, v in EXTRAS.items():
+        if k in s and s[k] == v:
+            s.pop(k)
+
+
+def surround(s):
+    """(mode, width in projector px, level) of what is drawn just outside a surface; None for nothing."""
+    mode = s.get("surround", "none")
+    w = s.get("surround_width")
+    w = SURROUND_WIDTH[mode] if w is None else w
+    return None if mode == "none" or w <= 0 else (mode, w, s.get("surround_level", EXTRAS["surround_level"]))
+
+
 def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
     """One surface from untrusted JSON -> normalized dict. Raises ValueError if it cannot be used.
     Optional fields fall back to their defaults (strict=True: a present but malformed field raises)."""
@@ -581,10 +609,9 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             s[dst or key] = val
 
     opt("name", _name)
-    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", "look"):
+    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
         opt(k, _FIELDS[k])
-    if s.get("look") == "auto":                            # the default is not written down
-        s.pop("look")
+    _drop_defaults(s)
     opt("order", lambda v: _int(v, -_ID, _ID, "order"))
     opt("mode", _FIELDS["src"], sub="source")
     opt("rect", _rect, sub="source")
@@ -928,11 +955,10 @@ class SurfaceSet:
             self.surfaces.insert(min(max(int(c["to"]), 0), len(self.surfaces)), s)
             return True
         if op == "set":
-            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", "look"):
+            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
                 if k in c:
                     s[k] = copy.deepcopy(c[k])
-            if s.get("look") == "auto":
-                s.pop("look")
+            _drop_defaults(s)
             s["brightness"] = min(s["brightness"], MAX_BRIGHTNESS)
             if "src" in c:
                 s["source"]["mode"] = c["src"]
@@ -1067,6 +1093,11 @@ class SurfaceSet:
                               line=min(5.0, max(1.5, 0.012 * math.sqrt(area))), selected=s["id"] == self.sel))
             if _cutout.active(s):
                 items[-1]["cut"] = s["cut"]
+            k = (sx + sy) / 2.0
+            items[-1]["inset"] = s.get("inset", 0.0) * k
+            if surround(s):
+                mode, width, level = surround(s)
+                items[-1]["surround"] = (mode, width * k, level)
             if curved:                                       # drawn by stage.mapping.warp_render
                 items[-1]["warp"] = dict(surface=s, source=matmul(flip, matmul(self.source_matrix(s), _warp.to_px_matrix(s))))
         return items

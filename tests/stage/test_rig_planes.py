@@ -279,3 +279,15 @@ def test_a_third_place_settles_the_unknown():
     c, _, _ = leaf_view((-0.8, -0.6, -0.1))
     _, d = SL.scene([a, c])
     assert d["unseen"].sum() < 0.05 * leaf_truth(r).sum()
+
+
+def test_the_ceiling_and_a_cloth_are_named():
+    h, w = 400, 640
+    y, x = np.mgrid[0:h, 0:w]
+    top, wall, cloth = y < 120, (y >= 120) & (x < 400), (y >= 120) & (x >= 400)
+    flat, near = np.eye(3), np.array([[1.0, 0, 3.0], [0, 1.0, 0], [0, 0, 1.0]])
+    walls = [dict(H=[flat]), dict(H=[near]), dict(H=[flat])]
+    line = np.array([0.0, 1.0, -120.0])
+    say = lambda way: SL.roles(walls, [wall, cloth, top], {(0, 2): line, (1, 2): line}, [dict(nearer=np.array(way))])
+    assert say([8.0, 0.0]) == ["wall", "cloth", "ceiling"], "displaced as things in front are"
+    assert say([-8.0, 0.0]) == ["cloth", "wall", "ceiling"]
