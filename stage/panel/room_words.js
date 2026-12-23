@@ -34,6 +34,8 @@ export const ROOM = {
   room_big: ['Size of the shape', 'Half its width as the viewer sees it; 1 is a very wide view.'],
   room_px: ['Shape left or right', 'Where the shape is.'],
   room_py: ['Shape low or high', 'Where the shape is.'],
+  room_stand: ['Dark round the shape', 'How far the blocks round the shape go dark. The shape itself stays plain stone, lit by the lamps.'],
+  room_colours: ['Model\'s colours', 'At 0 the 3D model is the same stone as the wall. At 1 each block takes the model\'s own colour, like pixel art, and glowing parts glow.'],
   room_turn: ['Turning', 'How fast a 3D model turns: up to half it swings to and fro, beyond that it goes round.'],
   room_ripple: ['Ripples', 'Waves that run through the blocks all the time.'],
   room_seen: ['Seen from', '0 the projector\'s place, 1 the chosen place, 0.5 halfway between.'],

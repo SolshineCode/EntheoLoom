@@ -59,6 +59,8 @@ const FALLBACK_PARAMS = {
     ['room_big', 0.1, 1.2, 0.34],
     ['room_px', -1, 1, 0.2],
     ['room_py', -1, 1, 0],
+    ['room_stand', 0, 1, 0.5],
+    ['room_colours', 0, 1, 0],
     ['room_turn', -1, 1, 0.45],
     ['room_ripple', 0, 1, 0.35],
     ['room_seen', 0, 1, 0],

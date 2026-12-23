@@ -11,7 +11,7 @@ import { nfold } from './clip_opts.js';
 
 const FIRST = ['room_strength', 'room_speed', 'room_size', 'room_music'];
 const REST = ['room_width', 'room_fine', 'room_wave', 'room_hue', 'room_range', 'room_tint', 'room_walls', 'room_film', 'room_edge', 'room_from', 'room_mix'];
-const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
+const BLOCKS = ['room_depth', 'room_block', 'room_shape', 'room_big', 'room_stand', 'room_colours', 'room_px', 'room_py', 'room_turn', 'room_ripple', 'room_gap', 'room_metal', 'room_light_x', 'room_light_y', 'room_light2'];
 const SEEN = ['room_seen', 'room_vx', 'room_vy', 'room_vz'];
 const EYES = ['room_count', 'room_blink', 'room_watch', 'room_x', 'room_y'];
 

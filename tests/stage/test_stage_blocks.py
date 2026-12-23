@@ -196,3 +196,52 @@ def test_a_place_too_near_is_refused(tmp_path):
     g = B.load(room_file(tmp_path))
     with pytest.raises(ValueError, match="further back"):
         B.film_camera(g, B.viewer(g, 1.0, -0.2, 0.3, 0.9))
+
+
+def test_the_shape_stands_out_from_the_blocks_round_it(blocks, tmp_path):
+    g = B.load(room_file(tmp_path))
+    still = dict(room_shape=1.0, room_ripple=0.0, room_blink=0.0, room_px=0.1)
+    plain, told = picture(blocks, g, room_stand=0.0, **still), picture(blocks, g, room_stand=1.0, **still)
+    paint = np.frombuffer(blocks.paints[blocks.now].read(), "f2").reshape(B.GRID, B.GRID * B.WALLS, 4)[..., 3]
+    assert paint.max() > 0.9 and (paint < 0.1).mean() > 0.5
+    lit = told.max(-1) > 90
+    assert lit.any() and told[~lit].mean() < 0.7 * plain[~lit].mean(), "the rest makes room"
+    picture(blocks, g, room_shape=0.0, secs=5.0)                      # the eye sinks back first
+    ripples = [picture(blocks, g, room_shape=0.0, room_stand=s) for s in (0.0, 1.0)]
+    assert np.abs(ripples[0] - ripples[1]).mean() < 0.5, "without a shape nothing is dimmed"
+
+
+def test_what_stands_out_from_one_wall_hides_a_part_of_the_next(blocks, tmp_path):
+    g = B.load(room_file(tmp_path))                                   # an eye high on the back wall, far out: over the ceiling's edge
+    still = dict(room_shape=1.0, room_ripple=0.0, room_blink=0.0, room_px=0.0, room_py=0.35, room_big=0.3, room_seen=1.0, room_vy=-0.4, room_stand=1.0)
+    flat, out = picture(blocks, g, room_depth=0.0, **still), picture(blocks, g, room_depth=0.3, **still)
+    ceiling = B.on_walls(g, [[2 * x + 1, 2 * y + 1] for y in range(180) for x in range(320)])[1].reshape(180, 320) == 2
+    assert (np.abs(out - flat).max(-1)[ceiling] > 30).mean() > 0.1
+
+
+def test_the_lamps_stay_before_the_furthest_block(tmp_path):
+    g, loud = B.load(room_file(tmp_path)), dict(bass=1.0, level=1.0, rings=[(9.0, 0.0)] * B.PUSHES)
+    for depth in (0.0, 0.1, 0.3):
+        s = B.settings(dict(R.DEFAULTS, room_depth=depth, room_shape=2.0), g, 0.0, 1 / 60, loud)
+        back = g.walls[0]
+        assert min((np.array(p) - back[1]) @ back[0] for p in s["lamps"]) > 1.05 * s["depth"]
+
+
+def test_a_model_is_plain_stone_or_wears_its_own_colours(ctx, tmp_path):  # noqa: F811
+    b, g = B.Blocks(ctx, tmp_path), B.load(room_file(tmp_path))
+    v = np.zeros((6, 7), np.float32)                                  # two triangles that fill the picture, deep red; the second one glows green
+    v[:, :3] = [[-1, -1, .5], [1, -1, .5], [-1, 1, .5], [1, 1, .5], [-1, 1, .5], [1, -1, .5]]
+    v[:3, 3:] = [.8, .05, .05, 0]
+    v[3:, 3:] = [.1, 1, .1, 1]
+    b.models.name, b.models._got = "x", ("x", v)
+    got = {}
+    for on in (0.0, 1.0):
+        x = dict(R.DEFAULTS, room_shape=2.0, room_turn=0.0, room_ripple=0.0, room_colours=on)
+        for i in range(60):
+            b.draw(g, (320, 180), B.settings(x, g, i / 30, 1 / 30, B.Beat().step({}, 0.03, 1.0), model="x", rays=1))
+        a = np.frombuffer(b.paints[b.now].read(), "f2").reshape(-1, 4)
+        got[on] = a[a[:, 3] > 0.9]
+    b.release()
+    assert len(got[0.0]) and np.abs(got[0.0][:, :3] - np.float32(B.STONE)).max() < 0.02
+    red, green = got[1.0][got[1.0][:, 1] < 0.2], got[1.0][got[1.0][:, 1] > 1.5]
+    assert len(red) and len(green) and red[:, 0].mean() > 0.6
