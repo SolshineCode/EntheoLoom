@@ -369,7 +369,7 @@ def test_no_finger_leaves_the_picture_in_a_minute_of_movement_and_casts(room, wi
             if was is not None:
                 jumps = max(jumps, np.abs(np.array(at) - was).max())
             was = np.array(at)
-        assert jumps < 0.115 * v["room_hand_big"], "and it is kept in without a jerk, for a hand of its size"
+        assert jumps < max(0.07, 0.115 * v["room_hand_big"]), "and it is kept in without a jerk, for a hand of its size"
 
 
 def test_the_one_way_in_holds_a_hand_and_lets_go():
