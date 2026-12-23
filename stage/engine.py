@@ -43,6 +43,7 @@ from . import morph as _morph_chain
 from . import looks as _lk
 from . import localmodel as _lm
 from . import changes as _changes
+from . import focuschart as _focus
 from . import obs as _obs
 from .roomsense import OFF_PACKET as _ROOM_OFF, ZERO_SIGNALS as _ROOM_ZERO
 from .showpilot import ShowPilot, layer_kind as _showpilot_layer_kind
@@ -70,7 +71,7 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
 # automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
@@ -261,6 +262,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        self.focus = self.mapping.focus = _focus.FocusChart()      # the chart to turn a projector's lens by: never saved, off at every start
         from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
         self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
@@ -1514,6 +1516,10 @@ class Engine(TimelineMixin, LooksMixin):
         self.outputs.command(c)
 
     _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_place = _cmd_output_add
+
+    def _cmd_focus_chart(self, cid, c, ts):
+        """{on, output?, kind?}: the focus chart on one output or on all of them (stage.focuschart). Not an edit of the show."""
+        self.focus.command(c, len(self.outputs.config()))
 
     def _cmd_spout_out(self, cid, c, ts):
         """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
@@ -3211,7 +3217,7 @@ class Engine(TimelineMixin, LooksMixin):
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
-            outputs=self.outputs.packet(), osc=self._osc_packet(),
+            outputs=self.outputs.packet(), osc=self._osc_packet(), focus_chart=self.focus.packet(),
             lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
@@ -3236,6 +3242,7 @@ _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a 
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["focus_chart"])  # the chart to focus a projector by (stage.focuschart)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)

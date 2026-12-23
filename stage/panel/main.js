@@ -15,7 +15,7 @@ import { initBrowser } from './browser.js';
 import { driversOpen, closeDrivers } from './drivers.js';
 import { importSheetOpen, closeImportSheet } from './importer.js';
 import { dialogOpen, closeDialog } from './dialog.js';
-import { initTabs, startTabs, tabKey, currentTab } from './tabs.js';
+import { initTabs, startTabs, tabKey, currentTab, backTab, pageTab } from './tabs.js';
 import { initAi } from './ai_view.js';
 import { initSound } from './sound_page.js';
 import { initHelp, helpOpen, helpKey } from './help.js';
@@ -40,6 +40,7 @@ import { initTempoHold } from './tempo_hold.js';
 import { initSetup } from './setup.js';
 import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
+import { initFocusNote } from './focus_chart.js';                 // the Focus chart: Setup card, note on every tab
 import { initPhone } from './phone.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
 import './setup_log.js';                     // the Setup sheet's Session log card
@@ -75,6 +76,7 @@ initText();                                 // the Text button under GO (text_pa
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
 initWelcome();                              // the first steps on a new installation (welcome.js)
 initSetup($('page-setup'));                 // the Setup tab (setup.js)
+initFocusNote(document.body);
 // after the panels have rebuilt themselves, refresh what stays in place
 on('structure', (comp) => { runBinders(comp); refreshControls(); });
 on('live', (live) => { liveControls(live); updateGridLive(); toastErrors(live.errors || []); });
@@ -151,7 +153,7 @@ document.addEventListener('keydown', (e) => {
   if (timelineKey(e)) { e.preventDefault(); return; }        // G switches the view; in the timeline P, Delete, Ctrl+Z and others are its own
   // on a page without the grid (AI, Sound & MIDI, Setup) the keys that act on cells and columns do nothing: what they change is out of sight
   if (k === 'Tab' && currentTab() === 'mapping') return;
-  if (['ai', 'sound', 'setup'].includes(currentTab()) && (k === 'Tab' || k === 'Delete' || /^[1-9]$/.test(k) || (e.ctrlKey && /^[cxvCXV]$/.test(k)))) return;
+  if (pageTab() && (k === 'Tab' || k === 'Delete' || /^[1-9]$/.test(k) || (e.ctrlKey && /^[cxvCXV]$/.test(k)))) return;
   if (e.ctrlKey) {
     if (k === 'z' || k === 'Z') { e.preventDefault(); if (e.shiftKey) cmd({ cmd: 'redo' }); else cmd({ cmd: 'undo' }); }
     else if (k === 'y' || k === 'Y') { e.preventDefault(); cmd({ cmd: 'redo' }); }
@@ -172,6 +174,7 @@ document.addEventListener('keydown', (e) => {
     // a Sound sheet or a menu closes first; the cue is cancelled only when nothing is open
     if (driversOpen()) closeDrivers();
     else if (popoverOpen()) closePopover();
+    else if (pageTab()) backTab();                      // from AI, Sound & MIDI and Setup back to where you were
     else cancelNow();
   }
   else if (copilotKey(k)) e.preventDefault();          // N next idea, X skip: only while a co-pilot idea is shown

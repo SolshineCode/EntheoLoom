@@ -57,6 +57,7 @@ from stage.themedesk import ThemeDesk  # noqa: E402     the real theme desk (pur
 from stage.showpilot import ShowPilot  # noqa: E402     the real Full show (pure Python): it runs here as in the engine
 from stage.humanfly import HumanFly  # noqa: E402    hands-on flying: the real switchboard (pure Python)
 from stage.changes import Changes  # noqa: E402     who changed what, as in the engine
+from stage.focuschart import FocusChart  # noqa: E402     the chart to focus a lens by
 from stage.copilot import CoPilot  # noqa: E402     the real co-pilot (pure Python): proposals in PREVIEW, as in the engine
 try:
     from .dev_looks_midi import LooksMidiMixin  # noqa: E402
@@ -78,7 +79,7 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "focus_chart",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
                "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
@@ -282,6 +283,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         # log, and do not count as the operator (select and showpilot do not either, as in the engine)
         self.showpilot, self.pilot_ops = ShowPilot(seed=0), 0
         self.who, self._cur_who = {}, None
+        self.focus = FocusChart()
         self.changes, self.pilot_ids = Changes(), set()      # who changed what (stage.changes), as the engine keeps it
         self.theme_desk = ThemeDesk(lambda: ([dict(id=r["id"], name=r["slug"], tags=r["tags"]) for r in self.clips],
                                              [dict(name=m["name"]) for m in self.models]), post=lambda fn: fn(), spawn=lambda fn: fn())
@@ -372,7 +374,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.log.append(c)
             if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
                 self.who[self.ids] = who
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place", "focus_chart")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -815,6 +817,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.outputs.command(c)
         elif name == "lights":
             self.lights.command(c)
+        elif name == "focus_chart":
+            self.focus.command(c, len(self.outputs.config()))
         elif name == "spout_out":
             self.spout_out.command(c)
         elif name == "osc_settings":
@@ -1067,7 +1071,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
             mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), changes=self.changes.packet(time.monotonic()), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(), focus_chart=self.focus.packet(),
             osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
             lights=self.lights.packet())
         self.live.update(self.lm_live())

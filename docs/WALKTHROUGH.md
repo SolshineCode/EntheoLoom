@@ -743,6 +743,11 @@ save.
 - **Duplicate** copies the selected surface. **Remove** takes it away (tap twice). **Clear all** asks first and takes
   every surface away.
 
+**First, focus the lens.** Press **Focus chart** (on the Mapping tab under Calibration aids, in Setup, or on the phone page under Status, so that you can
+stand at the projector). It covers the show with letters, rings and fine lines, sharp to the pixel. Turn the lens until the smallest letters are
+sharp in the middle and in the corners, then press it again. There is a dim one for dark rooms, a black on white one, and one with a grid and circles
+that shows keystone. It is never recorded, and Stage never starts with it on.
+
 **Line them up.** Drag a corner onto the real corner, or drag inside a surface to move the whole thing. For fine work,
 pick a corner and use the arrow keys: one pixel at a time, ten with Shift. **Undo mapping** and **Redo mapping** (or
 Ctrl+Z and Ctrl+Y while this view is open) work on the mapping only, not on your show.
@@ -1340,7 +1345,7 @@ those that change cells or columns do nothing. On a Mac, use Ctrl: the panel ign
 | Alt+1 to Alt+7 | The tabs: Stage, Timeline, Mapping, Library, AI, Sound & MIDI, Setup |
 | Space | GO, on the Launch on timing |
 | Shift+Space | NOW: launch at once |
-| Esc | Close what is open, else cancel the cue |
+| Esc | Close what is open, or leave AI, Sound & MIDI or Setup; else cancel the cue |
 | 1 to 9 | Cue column 1 to 9 |
 | T | Tap the tempo |
 | R | Resync: this moment is beat 1 |

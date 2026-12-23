@@ -386,6 +386,16 @@ with one gesture id `g` so the drag is one undo step).
 - **`#ai-control-slot`** in the lane and **`#ai-control-card`** on the AI tab are empty: the place for the AI CONTROL fader (`docs/AGENTS.md`). `whoPlays` is where its level would come in.
 - Colours: orange is live, blue is preview / next, violet (`--ai`) is an AI.
 
+### The focus chart (`stage/focuschart.py`, `focus_chart.js`)
+
+`{"cmd": "focus_chart", "on": bool, "output"?: 0.., "kind"?: "bright" | "dim" | "inverted" | "grid"}`: a still picture to turn a projector's lens by, on one output
+or (without `output`) on all. Letters from 120 to 24 px, rings, a border, and groups of lines 1, 2 and 3 real pixels thick; `grid` has square cells and
+circles to see keystone. It is made for the window's framebuffer size and drawn with `texelFetch`, one chart pixel on one projector pixel, after the mapping, the
+key list and the pairing code, and after the recorder and the monitors have their picture. Only BLACKOUT is above it. Pillow draws it on a thread of its own with the
+bundled Montserrat; the render thread uploads it once per size and kind. Never saved, off at every start, not an edit (no undo), does not pause the
+Full show, and never on an AI's allowlist. Live packet: `focus_chart: {on, outputs, kind, kinds, error}`. The panel has one row (Setup, Mapping > Calibration aids,
+the phone's Status section) and a note on every tab while it is on.
+
 ### Importing videos (`stage/importer.py`, the two library import routes)
 
 `POST /api/library/import?name=<optional>&tags=<comma list>&beats=<comma list, default 4,8,16>&bpm=<default 120>&closure=<auto|crossfade|pingpong|exact, default auto>`

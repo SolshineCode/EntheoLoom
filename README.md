@@ -201,6 +201,7 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
   no lights, and a lighting desk can drive Stage's faders. See
   [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
+- **Focus chart**: letters, rings and pixel-fine lines over the output to turn the projector's lens by, from the panel or the phone.
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
   up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
   to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.

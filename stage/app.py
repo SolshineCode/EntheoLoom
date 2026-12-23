@@ -656,6 +656,7 @@ class GlfwPipeline:
         self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
         self._painter = None                 # the help overlay's painter, made at first use
         self._qr_painter = None              # the pairing QR overlay's painter, made at first use
+        self._focus_painter = None           # the focus chart's painter, made at first use
         self.spout = None                    # the Spout output (stage.spout_out.SpoutOutput), set by the backend
         self._shown = None                   # (framebuffer, (w, h)) the last render drew its output into
         self._in_program = False             # ... and it drew the program picture into the mapping's program texture
@@ -774,6 +775,13 @@ class GlfwPipeline:
         if self._qr_painter is None:
             self._qr_painter = overlay_mod.OverlayPainter(self.ctx)
         self._qr_painter.draw(fw, fh, key, make_image)
+
+    def draw_focus(self, fw, fh, kind, charts):
+        """The focus chart over the whole window, pixel for pixel. Drawn after recorder and monitor capture: never recorded."""
+        if self._focus_painter is None:
+            from .focuschart import FocusPainter
+            self._focus_painter = FocusPainter(self.ctx, charts)
+        self._focus_painter.draw(self.ctx.screen, fw, fh, kind)
 
     def attach_mapping(self, store, program_size, log=_say, display=None):
         """Projection mapping (stage.mapping): from now on render() goes through the mapped output stage, which draws
@@ -920,6 +928,7 @@ class GlfwPipeline:
             except Exception as ex:
                 _say(f"[stage] closing renderer: {_one_line(ex)}")
         for fn in (self.release_hold, self._release_aside, self._painter.release if self._painter is not None else None,
+                   self._focus_painter.release if self._focus_painter is not None else None,
                    self._qr_painter.release if self._qr_painter is not None else None):
             try:
                 if fn is not None:
@@ -1733,6 +1742,10 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                 qr_key = (pairing.token_version, server.display_host, server.port)
                 _quiet(lambda: draw_qr(fw, fh, qr_key, lambda: pairing_mod.qr_image(
                     server.phone_url, label=pairing_mod.overlay_label(server.display_host, server.port))), warn, "qr overlay")
+            focus = getattr(engine, "focus", None)
+            draw_focus = getattr(pipeline, "draw_focus", None)
+            if visible and not dark and draw_focus is not None and focus is not None and focus.kind(0) is not None:
+                _quiet(lambda: draw_focus(fw, fh, focus.kind(0), focus.charts), warn, "focus chart")       # over everything but a blackout
             if visible and dark:                             # the last word: whatever is ever drawn over the picture, a blackout is black
                 _quiet(getattr(pipeline, "black_out", lambda: None), warn, "blackout")
             if dark and pairing is not None and pairing.overlay:

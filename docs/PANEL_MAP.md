@@ -12,7 +12,7 @@ was before the tabs is gone: `tests/stage/panel_controls_before_tabs.json` lists
 | Top right | **who plays** (you, the AI, a playlist) with **TAKE OVER** / **HAND BACK**, tempo and **TAP**, pause the beat, **master**, **FREEZE**, **BLACKOUT**. Always at the same place |
 | Bottom | the hint line, the **MIDI** lamp, **Undo** / **Redo**, the show's name with **Save**, **Load**, **New**, **?** (quick start and keys), **REC VIDEO** and its settings (record) |
 
-**Space** (GO), **Shift+B** (BLACKOUT), **T**, **R**, **N**, **X**, **V** and **Esc** work on every tab. Keys that change cells or columns (Delete, Ctrl+C / X / V, 1 to 9, Tab)
+**Space** (GO), **Shift+B** (BLACKOUT), **T**, **R**, **N**, **X**, **V** and **Esc** work on every tab (Esc on AI, Sound & MIDI and Setup first goes back to the tab you came from). Keys that change cells or columns (Delete, Ctrl+C / X / V, 1 to 9, Tab)
 do nothing on AI, Sound & MIDI and Setup, where the grid is out of sight.
 
 The tab is part of the address (`…/#mapping`): it can be linked, it survives a reload, and the browser's Back goes to the tab before.
@@ -28,7 +28,7 @@ Names: `#stage`, `#timeline`, `#mapping`, `#library`, `#ai`, `#sound`, `#setup`.
 | **Library** | the browser large, beside the grid, the Layer and the Clip panel |
 | **AI** | the AI lane, the **Assistant**, the three ways to share the show, the Theme show, **Who changed what** |
 | **Sound & MIDI** | the eight dials, large meters, the sound input and the sidechain input, controllers and MIDI learning |
-| **Setup** | output windows, OSC, lights, the flash limiter, the senses, phone and pairing, the session log |
+| **Setup** | output windows, the focus chart for the lens (also on Mapping and on the phone), OSC, lights, the flash limiter, the senses, phone and pairing, the session log |
 
 ## Where the old screens went
 

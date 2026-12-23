@@ -211,6 +211,7 @@ COMMANDS = {
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
     "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
+    "focus_chart": _e("settings", "the chart to focus a projector's lens by, over the output", "on", "output kind", allow=False, why="it covers what the audience sees: only the operator puts it up"),
     "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
@@ -473,7 +474,7 @@ UI_MAP = {
     "grid.add_layer": dict(label="+ Layer", where="grid, top left corner", what="adds a layer", find="Add a layer"),
     "grid.add_column": dict(label="+", where="grid, end of the column numbers", what="adds a column", find="Add a column"),
     "grid.stop_layer": dict(label="X", where="grid, left of each row", what="stops that layer", find="Stop layer"),
-    "midbar": dict(label="Middle bar", where="Stage tab, under the grid", what="decks, beat, launch settings, crossfader, sound meters", find="Deck, tempo and crossfader"),
+    "midbar": dict(label="Middle bar", where="Stage tab, under the grid", what="decks, beat, launch settings, crossfader, sound meters", find="Deck, launch and crossfader"),
     "midbar.showpilot": dict(label="FULL SHOW", where="AI lane under the grid, after AUTOPILOT", what="the Full show: plays the set by itself", find="Full show"),
     "midbar.copilot": dict(label="CO-PILOT", where="AI lane under the grid, beside AUTOPILOT and FULL SHOW", what="the co-pilot's settings", find="'Co-pilot'"),
     "monitors.copilot": dict(label="Co-pilot suggests", where="AI lane under the grid", what="its idea: Take (GO), Skip, Next idea", find="Co-pilot suggests: "),

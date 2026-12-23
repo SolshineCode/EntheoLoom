@@ -118,6 +118,7 @@ def contract_commands():
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
+             "focus_chart",                       # "The focus chart"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
@@ -310,7 +311,7 @@ def open_panel(browser, url, init=None, seen=True, size=(1440, 900)):
             bad.append(m.text)
 
     def on_response(r):                  # a 404 for a monitor frame is the normal "no renderer" answer; anything else is a bug
-        if r.status >= 400 and "/monitor/" not in r.url and "/thumb/" not in r.url:
+        if r.status >= 400 and "/monitor/" not in r.url and "/thumb/" not in r.url and not (r.status == 404 and r.url.endswith("/api/assistant")):       # a bare server here has no Assistant
             bad.append(f"{r.status} {r.url}")
     failed = []                          # a refused or reset request: the console line for it is filtered out above, so keep the url
     page.on("requestfailed", lambda r: failed.append(f"{r.url.rsplit('/', 1)[-1]} {r.failure}"))
@@ -435,7 +436,7 @@ def test_browser_stalled_connection_banner_and_no_late_replay(browser, fresh):
     n0 = len(mock.log)
     mock.stall = True                                   # a half-open connection: requests are never answered
     page.keyboard.press("Space")                       # GO during the outage
-    page.locator(".faders input[type=range]").nth(1).fill("0.41")
+    page.locator('[data-ui="midbar.master"] input[type=range]').fill("0.41")
     page.wait_for_selector("#banner:not([hidden])", timeout=14000)       # two timed-out polls in a row
     page.wait_for_function("document.querySelector('#toasts').innerText.includes('Not sent: GO (connection lost)')", timeout=12000)
     page.wait_for_function("document.querySelector('#toasts').innerText.includes('older than 3 s')", timeout=12000)
@@ -466,7 +467,7 @@ def test_browser_escape_closes_sheet_then_menu_then_cancels(browser, dev):
     mock = dev["mock"]
     page, bad = open_panel(browser, f"http://127.0.0.1:{dev['port']}/?k={TOKEN}")
     n0 = len(mock.log)
-    page.locator(".faders .btn.sound").first.click()
+    page.locator(".midbar .faders .btn.sound").first.click()
     page.wait_for_selector(".drv-sheet")
     page.keyboard.press("Escape")
     page.wait_for_selector(".drv-sheet", state="detached")
@@ -543,8 +544,8 @@ def test_browser_values_follow_another_panel_without_refetching_structure(browse
     b, bad_b = open_panel(browser, d["url"])
     a.wait_for_timeout(600)
     hits = mock.hits["/api/structure"]
-    b.locator(".faders input[type=range]").nth(1).fill("0.37")
-    a.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.37) < 0.01", timeout=1500)
+    b.locator('[data-ui="midbar.master"] input[type=range]').fill("0.37")
+    a.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.37) < 0.01", timeout=1500)
     assert mock.hits["/api/structure"] == hits, "a plain set must not cost a structure refetch"
     # the clip panel's controls follow too (selected clip): move one from page b through a command
     a.locator(".cell:not(.empty)").first.click()
@@ -564,7 +565,7 @@ def test_browser_slider_is_not_overwritten_while_dragging_or_just_after(browser,
     d = fresh()
     page, bad = open_panel(browser, d["url"])
     page.wait_for_timeout(400)
-    sl = page.locator(".faders input[type=range]").nth(1)
+    sl = page.locator('[data-ui="midbar.master"] input[type=range]')
     box = sl.bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] / 2)
     page.mouse.down()
@@ -577,7 +578,7 @@ def test_browser_slider_is_not_overwritten_while_dragging_or_just_after(browser,
     page.mouse.up()
     page.wait_for_timeout(150)
     assert float(sl.input_value()) == pytest.approx(mine), "the slider snapped back within 400 ms of the release"
-    page.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.95) < 0.01", timeout=2000)
+    page.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.95) < 0.01", timeout=2000)
     page.close()
 
 
@@ -613,7 +614,7 @@ def test_browser_sound_editor_refreshes_and_closes_when_drivers_shrink(browser, 
     p, mock = d["port"], d["mock"]
     spec = gj(p, "/api/meta")["drivers"]["kinds"]["lfo"]
     page, bad = open_panel(browser, d["url"])
-    page.locator(".faders .btn.sound").first.click()          # A / B
+    page.locator(".midbar .faders .btn.sound").first.click()          # A / B
     page.wait_for_selector(".drv-sheet")
     post(p, "/api/cmd", [dict(cmd="driver_add", path="comp/crossfade", spec=spec)] * 2)     # from "another panel"
     page.wait_for_function("document.querySelectorAll('.drv-card').length === 2", timeout=4000)
@@ -630,9 +631,9 @@ def test_browser_step_editor_highlights_the_playing_step(browser, fresh):
     spec = gj(p, "/api/meta")["drivers"]["kinds"]["step"]
     post(p, "/api/cmd", [dict(cmd="driver_add", path="comp/crossfade", spec=dict(spec, steps=[1, 0, 0.5, 0.25], rate_beats=0.5))])
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_selector(".faders .btn.sound")
-    page.wait_for_function("document.querySelector('.faders .btn.sound').textContent.includes('1')", timeout=4000)
-    page.locator(".faders .btn.sound").first.click()
+    page.wait_for_selector(".midbar .faders .btn.sound")
+    page.wait_for_function("document.querySelector('.midbar .faders .btn.sound').textContent.includes('1')", timeout=4000)
+    page.locator(".midbar .faders .btn.sound").first.click()
     page.wait_for_selector(".drv-card .stepbar")
     seen = set()
     for _ in range(25):
@@ -765,7 +766,7 @@ def test_browser_drag_released_outside_the_slider_does_not_freeze_it(browser, fr
     port = d["port"]
     page, bad = open_panel(browser, d["url"])
     page.wait_for_timeout(300)
-    sl = page.locator(".faders input[type=range]").nth(1)
+    sl = page.locator('[data-ui="midbar.master"] input[type=range]')
     box = sl.bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] / 2)
     page.mouse.down()
@@ -774,7 +775,7 @@ def test_browser_drag_released_outside_the_slider_does_not_freeze_it(browser, fr
     page.mouse.up()
     page.wait_for_timeout(700)
     post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.123)])
-    page.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.123) < 0.01", timeout=2500)
+    page.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.123) < 0.01", timeout=2500)
     page.close()
 
 
@@ -784,15 +785,15 @@ def test_browser_lost_pointerup_is_ended_by_blur_and_by_a_timeout(browser, fresh
     page, bad = open_panel(browser, d["url"])
     page.wait_for_timeout(300)
     # a pointerdown whose pointerup never arrives: window blur ends it
-    page.evaluate("() => { const i = document.querySelectorAll('.faders input[type=range]')[1]; i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77 })); }")
+    page.evaluate("() => { const i = document.querySelector('[data-ui=\"midbar.master\"] input[type=range]'); i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77 })); }")
     post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.456)])
     page.wait_for_timeout(700)
     page.evaluate("() => window.dispatchEvent(new Event('blur'))")
-    page.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.456) < 0.01", timeout=2500)
+    page.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.456) < 0.01", timeout=2500)
     # and one that is never ended at all is cleared by the 5 s safety timeout
-    page.evaluate("() => { const i = document.querySelectorAll('.faders input[type=range]')[1]; i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 78 })); }")
+    page.evaluate("() => { const i = document.querySelector('[data-ui=\"midbar.master\"] input[type=range]'); i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 78 })); }")
     post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.789)])
-    page.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.789) < 0.01", timeout=8000)
+    page.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.789) < 0.01", timeout=8000)
     page.close()
 
 
@@ -831,7 +832,7 @@ def test_browser_shortcuts_are_ignored_while_a_sheet_or_menu_is_open(browser, fr
     page, bad = open_panel(browser, d["url"])
     for opener in ("sheet", "menu"):
         if opener == "sheet":
-            page.locator(".faders .btn.sound").first.click()
+            page.locator(".midbar .faders .btn.sound").first.click()
             page.wait_for_selector(".drv-sheet")
         else:
             page.get_by_role("button", name="Load").click()
@@ -891,7 +892,7 @@ def test_browser_sound_editor_follows_layer_and_driver_identity(browser, fresh):
     page.wait_for_selector(".drv-sheet", state="detached", timeout=4000)
     assert "That control changed" in page.locator("#toasts").inner_text()
     # a driver removed from under an edit in progress
-    page.locator(".faders .btn.sound").first.click()
+    page.locator(".midbar .faders .btn.sound").first.click()
     post(p, "/api/cmd", [dict(cmd="driver_add", path="comp/crossfade", spec=kinds["audio"]), dict(cmd="driver_add", path="comp/crossfade", spec=kinds["lfo"])])
     page.wait_for_function("document.querySelectorAll('.drv-card').length === 2", timeout=4000)
     page.locator(".drv-card").nth(0).locator(".drv-card-head .btn.toggle").click()
@@ -929,7 +930,7 @@ def test_browser_two_quick_adjustments_do_not_reset_to_default(browser, fresh):
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
     page.wait_for_timeout(300)
-    sl = page.locator(".faders input[type=range]").nth(1)
+    sl = page.locator('[data-ui="midbar.master"] input[type=range]')
     box = sl.bounding_box()
     y = box["y"] + box["height"] / 2
     page.mouse.click(box["x"] + box["width"] * 0.2, y)
@@ -1010,7 +1011,7 @@ def test_browser_command_payloads_have_the_keys_the_contract_needs(browser, fres
     page.keyboard.press("Space")
     page.keyboard.press("t")
     page.keyboard.press("r")
-    page.locator(".faders input[type=range]").nth(1).fill("0.5")
+    page.locator('[data-ui="midbar.master"] input[type=range]').fill("0.5")
     page.locator(".p-clip .btn.sound").first.click()
     page.get_by_role("button", name="Sound band").click()
     page.wait_for_timeout(600)
@@ -1315,7 +1316,7 @@ def test_browser_against_real_server(browser, tmp_path):
         assert wait_for(lambda: json.loads(get(srv.port, "/api/live")[1])["selected"]["cell"] is not None), (posts, json.loads(get(srv.port, "/api/live")[1])["errors"], bad, page.locator("#toasts").inner_text(), page.evaluate("document.querySelectorAll('.cell').length"))
         page.wait_for_selector(".p-clip .ctl")
         # a fader drag reaches the engine's composition
-        page.locator(".faders input[type=range]").nth(1).fill("0.5")
+        page.locator('[data-ui="midbar.master"] input[type=range]').fill("0.5")
         def master_is_half():       # a plain set no longer changes the structure revision: the live packet carries the value
             live = json.loads(get(srv.port, "/api/live")[1])
             v = (live.get("values") or {}).get("comp/master")
@@ -1886,7 +1887,7 @@ def test_browser_hint_bar_and_layer_strips_fit_the_screen(browser, fresh, size):
     r = page.evaluate("""() => {
         const b = (s) => { const e = document.querySelector(s).getBoundingClientRect(); return [e.left, e.top, e.right, e.bottom]; };
         const strips = [...document.querySelectorAll('.strip')].map((e) => [e.scrollHeight, e.clientHeight]);
-        return { h: window.innerHeight, w: window.innerWidth, hint: b('#hint'), mid: b('#midbar'), bottom: b('#bottom'),
+        return { h: window.innerHeight, w: window.innerWidth, hint: b('#hint'), mid: b('#midbar'), bottom: b('#clippanel'),
                  scrollH: document.documentElement.scrollHeight, strips };
     }""")
     assert r["hint"][3] <= r["h"] + 1 and r["hint"][2] <= r["w"] + 1 and r["hint"][3] - r["hint"][1] >= 14, r
@@ -1939,7 +1940,7 @@ def test_adjust_switch_tab_key_and_which_commands_carry_it(browser, fresh):
     page.wait_for_selector(".p-clip .ctl")
     clip_ctl(page, "Opacity").locator("input").fill("0.3")
     page.locator(".p-layer .fld").filter(has_text="Blend").locator("select").select_option("alpha")
-    page.locator(".faders input[type=range]").nth(1).fill("0.5")
+    page.locator('[data-ui="midbar.master"] input[type=range]').fill("0.5")
     page.locator(".colhead").first.click()
     page.keyboard.press("Space")
     page.keyboard.press("t")
@@ -2261,7 +2262,7 @@ def test_assistant_polls_only_while_open_or_thinking(browser, fresh):
     page.wait_for_timeout(2600)
     n = mock.hits["/api/assistant"]
     assert 1 <= n <= 5, n
-    page.locator("#browser .tabs3").get_by_role("tab", name="Library").click()
+    page.locator("#tabs").get_by_role("tab", name="Library").click()
     page.wait_for_timeout(1500)
     n1 = mock.hits["/api/assistant"]
     page.wait_for_timeout(2500)
@@ -2272,7 +2273,7 @@ def test_assistant_polls_only_while_open_or_thinking(browser, fresh):
     page.locator("select.ast-mode").select_option("suggest")
     page.locator(".ast-text").fill("another")
     page.locator(".ast-text").press("Enter")
-    page.locator("#browser .tabs3").get_by_role("tab", name="Library").click()
+    page.locator("#tabs").get_by_role("tab", name="Library").click()
     base = mock.hits["/api/assistant"]
     assert wait_for(lambda: mock.hits["/api/assistant"] >= base + 2, 5.0), "polls while a request is thinking"
     assert not bad, bad
@@ -2424,7 +2425,7 @@ def test_browser_timeline_toggle_keeps_the_one_screen_layout(browser, fresh, siz
     assert all(a[1] < b[1] for a, b in zip(r["lanes"], r["lanes"][1:]))
     assert all(l[2] <= r["grid"][1] + 1 and l[1] >= r["grid"][0] and l[3] > 300 for l in r["lanes"]), r
     assert r["names"] == grid_names and len(grid_names) == 4, (r["names"], grid_names)
-    page.get_by_role("button", name="Show the clip grid").click()   # the switch, with the mouse
+    page.locator("#tab-stage").click()   # the switch, with the mouse
     page.wait_for_selector("#tlpane", state="hidden")
     tl_check_one_screen(page, "grid again")
     # G is ignored while typing
@@ -3496,7 +3497,7 @@ def test_browser_midi_sheet_ports_setup_by_touching_learn_edit_and_unbind(browse
     page.close()
 
 
-def test_browser_midi_sheet_is_a_modal_sheet_that_turns_shortcuts_off(browser, fresh):
+def test_browser_midi_screen_keeps_the_show_keys_and_escape_goes_back(browser, fresh):
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
@@ -3506,14 +3507,13 @@ def test_browser_midi_sheet_is_a_modal_sheet_that_turns_shortcuts_off(browser, f
     page.keyboard.press("Space")
     page.keyboard.press("3")
     time.sleep(0.4)
-    assert not [c for c in mock.log[n0:] if c.get("cmd") in ("tap", "go", "cue_column")], mock.log[n0:]
+    got = [c.get("cmd") for c in mock.log[n0:]]                                       # a page, not a sheet: the show goes on, only what is out of sight is left alone
+    assert "tap" in got and "go" in got and "cue_column" not in got, got
     h = page.evaluate("() => { const r = document.querySelector('.midi-sheet').getBoundingClientRect(); return [r.top, r.bottom, window.innerHeight]; }")
-    assert h[0] <= 20 and h[1] >= h[2] - 20, h                                       # full height
+    assert h[0] <= 120 and h[1] >= h[2] - 50, h                                      # all the height between the bars
     page.keyboard.press("Escape")
     page.wait_for_selector(".midi-sheet", state="detached")
     assert not [c for c in mock.log[n0:] if c.get("cmd") == "cancel"], "Escape closes the sheet and nothing else"
-    page.keyboard.press("t")
-    assert wait_for(lambda: sent(mock, "tap", n0))
     assert not bad, bad
     page.close()
 
@@ -3742,7 +3742,7 @@ def test_browser_macro_dials_start_closed_in_a_short_window_and_open_within_the_
     page.get_by_role("button", name="Dials").click()
     page.wait_for_selector(".macrobar", state="visible")
     r = page.evaluate("""() => { const b = (s) => document.querySelector(s).getBoundingClientRect();
-        return { scrollH: document.documentElement.scrollHeight, h: window.innerHeight, macros: b('#macros').bottom, bottom: b('#bottom').top, hint: b('#hint').bottom,
+        return { scrollH: document.documentElement.scrollHeight, h: window.innerHeight, macros: b('#macros').bottom, bottom: b('#clippanel').top, hint: b('#hint').bottom,
                  mh: b('#macros').height, grid: b('#grid').height }; }""")
     assert r["scrollH"] <= r["h"] + 1 and r["macros"] <= r["bottom"] + 1 and r["hint"] <= r["h"] + 1, r
     assert r["mh"] <= 48 and r["grid"] > 200, r                          # slim, and the grid keeps room (it scrolls inside itself)
@@ -3841,7 +3841,7 @@ def test_browser_blackout_uses_the_engine_command_and_restore_is_not_a_white_gla
     mock, port = d["mock"], d["port"]
     post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.7)])
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_function("Math.abs(Number(document.querySelectorAll('.faders input[type=range]')[1].value) - 0.7) < 0.01")
+    page.wait_for_function("Math.abs(Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) - 0.7) < 0.01")
     btn = black_button(page)
     n0 = len(mock.log)
     btn.click()
@@ -3970,7 +3970,7 @@ def test_browser_sound_driver_on_a_control_at_its_top_pulls_down_and_says_so(bro
     assert "top" in page.locator(".drv-note").inner_text()
     page.get_by_role("button", name="Done").click()
     # a control at the bottom keeps the plain default and says nothing
-    page.locator(".faders .btn.sound").first.click()                  # the A / B crossfader sits at 0
+    page.locator(".midbar .faders .btn.sound").first.click()                  # the A / B crossfader sits at 0
     page.get_by_role("button", name="Hit").click()
     assert wait_for(lambda: len(sent(mock, "driver_add")) == 2)
     assert sent(mock, "driver_add")[-1]["spec"]["amount"] > 0
@@ -4324,7 +4324,7 @@ def test_browser_mapping_is_the_third_view_of_the_switch_and_fits_one_screen(bro
     page.wait_for_timeout(300)
     assert page.locator(".viewsw [data-view]").all_inner_texts() == ["Stage", "Timeline", "Mapping"]
     tl_check_one_screen(page, "grid")
-    assert page.locator("#mappane").is_hidden() and page.locator("#bottom").is_visible()
+    assert page.locator("#mappane").is_hidden() and page.locator("#clippanel").is_visible()
     assert not [u for u in mock.hits if u in ("/api/mapping",)], "nothing is asked for while the view is not open"
     map_open(page, key=True)                                           # the key M
     assert page.locator("#gridpane").is_hidden() and page.locator("#tlpane").is_hidden()
@@ -4340,11 +4340,11 @@ def test_browser_mapping_is_the_third_view_of_the_switch_and_fits_one_screen(bro
         b = r[k]
         assert b[0] >= g[0] - 1 and b[1] >= g[1] - 1 and b[2] <= g[2] + 1 and b[3] <= g[3] + 1, (k, b, g)
     assert r["wrap"][4] >= 400 and r["wrap"][5] >= 250, ("the picture is large", r["wrap"])
-    assert r["sw"][2] <= r["top"][0] + 2, ("the banner does not sit under the switch", r["sw"], r["top"])
+    assert r["sw"][3] <= r["top"][1] + 2, ("the banner does not sit under the switch", r["sw"], r["top"])
     assert page.locator("#midbar").is_visible() and page.locator("#hint").is_visible() and page.locator("#monitors").is_visible()
     page.keyboard.press("m")                                           # and back
     page.wait_for_selector("#mappane", state="hidden")
-    assert page.locator("#gridpane").is_visible() and page.locator("#bottom").is_visible()
+    assert page.locator("#gridpane").is_visible() and page.locator("#clippanel").is_visible()
     tl_check_one_screen(page, "grid again")
     page.keyboard.press("m")
     page.wait_for_selector("#mappane:not([hidden])")
@@ -6083,7 +6083,7 @@ def test_browser_two_quick_taps_on_autopilot_turn_it_on_then_off(browser, fresh)
 
 def test_full_show_panel_static():
     js = (PANEL / "showpilot.js").read_text("utf-8")
-    main = (PANEL / "main.js").read_text("utf-8")
+    main = (PANEL / "ai_view.js").read_text("utf-8")
     hlp = (PANEL / "help.js").read_text("utf-8")
     assert "from './showpilot.js'" in main and "showpilotButton()" in main
     assert "autopilotButton()" in main                      # the per-layer AUTOPILOT switch stays
@@ -6322,10 +6322,10 @@ def test_full_show_in_the_mock_hears_the_made_up_vocals_and_the_status_line_can_
 def test_copilot_panel_static():
     js = (PANEL / "copilot.js").read_text("utf-8")
     main = (PANEL / "main.js").read_text("utf-8")
-    mon = (PANEL / "monitors.js").read_text("utf-8")
+    ai = (PANEL / "ai_view.js").read_text("utf-8")
     hlp = (PANEL / "help.js").read_text("utf-8")
-    assert "from './copilot.js'" in main and "copilotButton()" in main and "showpilotButton()" in main and "autopilotButton()" in main
-    assert "copilotKey(k)" in main and "copilotBar()" in mon
+    assert "from './copilot.js'" in main and "copilotButton()" in ai and "showpilotButton()" in ai and "autopilotButton()" in ai
+    assert "copilotKey(k)" in main and "copilotBar()" in ai
     assert "cmd: 'copilot'" in js and "cmd: 'copilot_skip'" in js and "cmd: 'copilot_next'" in js and "cmd: 'go'" in js
     assert "data-ui': 'midbar.copilot'" in js and "data-ui': 'monitors.copilot'" in js
     for label in ("Co-pilot", "Switch the co-pilot on or off", "Propose an idea", "Idea expires", "Take the idea", "Skip the idea", "Next idea"):
@@ -6599,7 +6599,7 @@ def test_browser_sound_driven_master_at_zero_gives_no_false_warning(browser, fre
     spec = gj(port, "/api/meta")["drivers"]["kinds"]["audio"]
     post(port, "/api/cmd", [dict(cmd="driver_add", path="comp/master", spec=spec), dict(cmd="set", path="comp/master", value=0)])
     page, bad = open_panel(browser, d["url"])
-    page.wait_for_function("Number(document.querySelectorAll('.faders input[type=range]')[1].value) < 0.01")
+    page.wait_for_function("Number(document.querySelector('[data-ui=\"midbar.master\"] input[type=range]').value) < 0.01")
     page.wait_for_timeout(1200)                                # longer than the warning's hold time
     assert page.locator('[data-ui="monitors.warn_output"]').is_hidden(), page.locator('[data-ui="monitors.warn_output"]').inner_text()
     assert page.locator(".master-down").count() == 0
@@ -6629,7 +6629,7 @@ def test_browser_double_tap_on_remove_removes_one(browser, fresh):
     page.locator(".p-layer .fx").nth(0).get_by_role("button", name="Remove", exact=True).click()      # the next one is a new button: no wait needed
     page.wait_for_function("document.querySelectorAll('.p-layer .fx').length === 1", timeout=5000)
     # Sound sources
-    page.locator(".faders .btn.sound").first.click()
+    page.locator(".midbar .faders .btn.sound").first.click()
     page.wait_for_function("document.querySelectorAll('.drv-card').length === 3", timeout=5000)
     n1 = len(mock.log)
     page.evaluate("() => { const b = [...document.querySelectorAll('.drv-card')[0].querySelectorAll('button')].find((x) => x.textContent === 'Remove'); b.click(); b.click(); }")

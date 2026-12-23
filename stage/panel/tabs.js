@@ -24,6 +24,7 @@ const PAGES = ['ai', 'sound', 'setup'];
 let cur = 'stage', prev = 'stage', ready = false;       // prev: the last tab that was not one of PAGES
 
 export const currentTab = () => cur;
+export const pageTab = () => PAGES.includes(cur);        // a page without the grid
 // fn(true) when the tab is opened, fn(false) when it is left. A page that is expensive to keep builds itself then.
 export function onTab(name, fn) { (hooks[name] = hooks[name] || []).push(fn); if (ready && cur === name) fn(true); }
 const run = (name, v) => { for (const fn of hooks[name] || []) { try { fn(v); } catch (err) { console.warn('tab', name, err); } } };
@@ -79,7 +80,7 @@ export function initTabs(nav) {
   TABS.forEach(([name, label, view, region, tip], i) => {
     const attrs = { type: 'button', role: 'tab', class: 'maintab', id: 'tab-' + name, 'data-tab': name, 'aria-controls': region, title: tip, 'data-ui': { setup: 'setup.open', ai: 'assistant' }[name] || 'tabs.' + name };
     if (view !== 'grid' || name === 'stage') attrs['data-view'] = view;
-    attrs['data-hotkey'] = 'Alt+' + (i + 1) + (name === 'timeline' ? ' or G' : name === 'mapping' ? ' or M' : '');
+    attrs['data-hotkey'] = ({ timeline: 'G or ', mapping: 'M or ' }[name] || '') + 'Alt+' + (i + 1);
     buttons[name] = h('button', attrs, label);
     nav.appendChild(buttons[name]);
   });

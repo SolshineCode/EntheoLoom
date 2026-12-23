@@ -13,6 +13,7 @@ import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
 import { wallPhotoCard } from './mapping_photo.js';
+import { focusRow } from './focus_chart.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -526,6 +527,7 @@ function buildPhoneUi(root) {
       pairInfo,
       snapBtn,
       snapImg));
+  sysAcc.querySelector('summary').after(h('div', { class: 'phone-acc-body' }, focusRow('phone')));       // held in the hand while standing at the lens
   sysAcc.addEventListener('toggle', () => {
     if (sysAcc.open) {
       refreshPairing();
