@@ -947,6 +947,10 @@ mapped, the better it looks: it draws what is really there.
 
 ![Two large hands drawn in thin lines reach out of a leaf-shaped ornament in the middle of a mirrored stage set](img/neon_hands.jpg)
 
+- **Build-up** (under **NEON**) plays the picture like a piece of music. Eight bars are a phrase: it begins nearly dark, opens beat by beat from the middle, or shape by shape, over four bars, stands, and draws a breath before the next one.
+  One group of shapes answers each beat. The hands follow over sixteen bars: they cast, let waves run through the fingers, one works alone, they come close together, reach slowly at the viewer, and hold still. At **0** everything is lit
+  all the time. It follows the bars of Stage's own tempo, so set the tempo or let it listen.
+- Large flat walls get one composed ornament in their largest free place, with lines round it.
 - **Spacing** sets the scale of all patterns. Under **NEON**: **Dashes** breaks the lines up, **Pattern** gives all shapes the same one, and **Sweeps** says how often a soft front runs over the picture and gives the shapes their next colour. With
   **Follow the music** up, fronts leave on strong beats. **Lift on dark things** helps cloth, leaves and objects, which throw back little light.
 - **Hands** (under **HANDS**) brings one hand or a mirrored pair out of the wall. The arm comes out of an ornament that the wall's pattern is drawn into. The hands hang, move in waves, gather, and cast on strong beats:

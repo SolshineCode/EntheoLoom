@@ -226,6 +226,31 @@ GATHER = np.array([0.62, 0.50, 0.57, 0.62, 0.66])
 OPEN = np.array([0.02, 0.04, 0.02, 0.05, 0.10])
 
 
+# What the hands do over sixteen bars, two at a time: (which, whether they cast, how lively, how much the fingers wave, how far they reach forwards, how close together, how open)
+SCENES = (("both", True, 1.0, 1.0, 0.0, 0.0, 0.0),       # as they are, and they cast
+          ("both", False, 0.8, 2.6, 0.0, 0.0, 0.1),      # waves run through the fingers
+          ("one", True, 1.0, 1.0, 0.0, 0.0, 0.0),        # one hand alone
+          ("both", False, 0.7, 1.2, 0.0, 1.0, 0.0),      # close together
+          ("both", True, 1.0, 1.0, 0.0, 0.0, 0.0),
+          ("both", False, 0.35, 0.4, 1.0, 0.0, 0.75),    # a slow reach at the viewer
+          ("both", False, 0.0, 0.0, 0.35, 0.0, 0.30),    # stillness
+          ("both", True, 1.0, 1.6, 0.0, 0.3, 0.0))       # and into the next round
+FREE = SCENES[0][1:]
+
+
+def scene(bar, n, much):
+    """What a hand does at this place in the music, gently from one to the next (half a bar): (there 0..1, casts, lively, waves, reach, close, open)."""
+    k = math.floor(bar / 2.0)
+    ease = _soft((bar - 2.0 * k) / 0.5)
+
+    def one(k):
+        who, *rest = SCENES[k % 8]
+        return np.array([0.0 if who == "one" and n == (k // 8) % 2 else 1.0, *map(float, rest)])
+    a, b = one(k - 1), one(k)
+    free = np.array([1.0, *map(float, FREE)])
+    return free + (a + (b - a) * ease - free) * much, SCENES[k % 8][1] or much < 0.5
+
+
 def _posed(x):
     """What `bones` needs of a goal's numbers."""
     return np.append(x[:18], x[24])
@@ -245,16 +270,18 @@ class _One:
     def pose(self):
         return _posed(self.x)
 
-    def goal(self, t, since, want, life, loud, bass):
+    def goal(self, t, since, want, life, loud, bass, play=None):
+        there, _, lively, waves, reach, close, open_wide = play if play is not None else (1.0, *map(float, FREE))
         n = self.n
         loop, clock = getattr(t, "loop", 0.0), t
         sin = lambda k, more=0.0: math.sin(k * t + more) if not loop else math.sin(rate(clock, k) * clock + more)
+        quiet = max(lively, 0.06)                                          # still, but not dead
         s = since                                                          # both the same: a pair is mirrored
         gather = 0.85 * _soft((s - 1.0) / 2.2) * (0.35 + 0.65 * sin(0.23) ** 2)
         base = REST + (GATHER - REST) * gather
         g = np.zeros(25)
         roll = (t * 0.16 if not loop else clock * rate(clock, 0.16, 1.0)) % 1.0 * 2.6                                      # now and then the fingers close and open one after the other, from the little one
-        amount = 0.09 + 0.15 * life
+        amount = (0.09 + 0.15 * life) * waves * (0.3 + 0.7 * quiet) + 0.01
         fan = 0.0
         for i in range(5):
             wave = amount * sin(1.55, -0.62 * i) + 0.4 * amount * sin(0.71, 1.9 * i + (2.4 if i == 0 else 0.0))      # the thumb goes its own way
@@ -262,16 +289,17 @@ class _One:
             go = s - 0.035 * i                                            # a cast opens them like a fan
             open_ = (1.0 if go < 0.30 else math.exp(-(go - 0.30) / 0.60)) * (go > 0) * (0.5 + 0.5 * life)
             fan = max(fan, open_)
-            c = base[i] + wave + pulse
+            c = base[i] * (1.0 - 0.75 * open_wide) + wave + pulse * quiet
             c = c + (OPEN[i] - c) * open_
             g[3 * i:3 * i + 3] = 0.62 * c, c + 0.10 * (1 - open_), 0.95 * c + 0.06
-        g[15] = 0.80 + 0.22 * sin(0.53) * life + 0.35 * fan - 0.45 * gather
-        g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * sin(0.78, 0.5) - 0.16 * bass
+        g[15] = 0.80 + 0.22 * sin(0.53) * life * quiet + 0.35 * fan - 0.45 * gather
+        g[16] = -0.52 - 0.26 * gather + (0.08 + 0.26 * life) * quiet * sin(0.78, 0.5) - 0.16 * bass * quiet + 0.62 * open_wide * reach
         g[16] += (1.35 - g[16]) * fan
-        g[17] = 0.10 * sin(0.61, 1.0) * (0.4 + life)
+        g[17] = 0.10 * sin(0.61, 1.0) * (0.4 + life) * quiet
         push = math.exp(-max(s, 0.0) / 0.40) * (0.4 + 0.6 * life)
-        g[18:24] = (1.0 if want else 0.0, push, life * (0.6 * sin(0.37) + 0.3 * sin(0.83)), life * (0.6 * sin(0.49, 2.0) + 0.25 * sin(1.13)) + 0.25 * bass,
-                  life * sin(0.41, 0.8), life * sin(0.29))
+        life = life * quiet
+        g[18:24] = (there if want else 0.0, max(push, 0.95 * reach), life * (0.6 * sin(0.37) + 0.3 * sin(0.83)), life * (0.6 * sin(0.49, 2.0) + 0.25 * sin(1.13)) + 0.25 * bass,
+                  life * sin(0.41, 0.8), life * sin(0.29) - 5.0 * close)
         return g
 
     def frame(self, goal, dt, calm, said=None, told=None):
@@ -319,6 +347,7 @@ class _Still:
 class Hands:
     def __init__(self):
         self.each, self.t, self.since, self.shown, self.v = (_One(0), _One(1)), 0.0, 9.0, 0, None
+        self.casts = True                                                 # whether this place in the music has casts
         self.live = None                                                  # see the top of this file
         self.show = None                                                  # a mudra: what stage.mapping.mudras.Player.tell gives; `live` wins
         self._wall, self._helper, self._job, self._next = {}, None, None, None
@@ -329,7 +358,8 @@ class Hands:
         self._fit, self._asked, self._to, self._search = None, None, None, None               # how the pair is moved and shrunk to stay in the picture: now, what for, where that goes
 
     def cast(self):
-        self.since = 0.0
+        if self.casts:
+            self.since = 0.0
 
     @property
     def on(self):
@@ -338,7 +368,9 @@ class Hands:
     def _drawn(self):
         return self.each if self.shown == 2 else self.each[1:]
 
-    def frame(self, v, dt, loud=0.0, bass=0.0, calm=False, loop=0.0):
+    def frame(self, v, dt, loud=0.0, bass=0.0, calm=False, loop=0.0, bar=0.0):
+        plays = [scene(bar, n, v.get("room_act", 0.0)) for n in (0, 1)]
+        self.casts = plays[0][1]
         want, life = int(round(v["room_hands"])), v["room_hand_life"]
         self.v = {k: v[k] for k in ("room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_turn")}
         if want:
@@ -352,7 +384,11 @@ class Hands:
         self.t = self.t + dt * pace if not loop else Clock((self.t + dt * pace) % (loop * pace), loop * pace)
         self.since += dt
         for o in self.each:
-            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, self.live(o.n) if self.live is not None else None, self.show(o.n) if self.show is not None else None)
+            said, told, play = self.live(o.n) if self.live is not None else None, self.show(o.n) if self.show is not None else None, plays[o.n][0]
+            if want == 1 or said is not None or told is not None:         # the only hand never leaves, and one that is told what to do is not sent away
+                play = play.copy()
+                play[0] = 1.0
+            o.frame(o.goal(self.t, self.since, want, life, loud, bass, play), dt, calm, said, told)
 
     def charge(self):
         """0..1: light that gathers in the palms before a cast and leaves with it."""
@@ -696,7 +732,7 @@ def openings(bodies, space):
         t, w, down = _back(space, wrist, d)
         if w < 0:
             continue
-        n, open_ = space.normals[w], _soft((t / long_ + 27.0) / 9.0)      # the sleeve opens first, then the hand comes through
+        n, open_ = space.normals[w], _soft((t / long_ + 23.0) / 8.0)      # the sleeve opens first, then the hand comes through; one that is wholly in the wall leaves nothing open
         u = d - down * n
         size = _long(u)
         u = u / size if size > 1e-3 else space.right - (space.right @ n) * n

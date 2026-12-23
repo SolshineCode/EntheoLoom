@@ -217,7 +217,7 @@ class State:
             self.beat = self._beat.step(sig or dict(level=loud), dt, self.values["room_music"] / 0.3 if self.values["room_music"] < 0.3 else 1.0 + (self.values["room_music"] - 0.3), limiter)
         if self.values["room_on"] > 0.002:
             self.mudras.frame(dt, self.bar, limiter)
-            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter, self.loop)
+            self.sweeps.frame(self.values, sig or dict(level=loud), dt, limiter, self.loop, self.bar)
         self._look(dt, loud)
         speed = self.values["room_speed"]
         if self.loop and speed:                                        # whole bands pass in a loop, at least one

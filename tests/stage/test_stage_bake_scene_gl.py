@@ -38,7 +38,7 @@ def test_a_loop_runs_into_itself(ctx, scene):
     step = np.array([np.abs(f[(i + 1) % n] - f[i]).mean() for i in range(n)])
     beat = n // scene.beats
     others = [step[k * beat - 1] for k in range(1, scene.beats)]
-    assert step[-1] <= 1.35 * max(max(others), step[0], np.percentile(step, 90)), "the seam is no larger a step than another beat, or than the one after it"
+    assert step[-1] <= 1.35 * max(max(others), step[0], step[-2], np.percentile(step, 90)), "the seam is no larger a step than another beat, or than its neighbours: a cast swings right through it"
 
 
 def test_the_two_rooms_are_filled_and_the_corner_has_three_walls(ctx):
@@ -61,8 +61,8 @@ def test_hands_alone_are_whole_and_only_hands(ctx):
     f = film(ctx, Scene("hands", beats=8, layer="hands"), every=8)
     a = f[..., 3] > 127
     assert (a.reshape(len(a), -1).mean(1) > 0.02).all() and a.mean() < 0.35
-    edge = np.concatenate([a[:, 0].ravel(), a[:, -1].ravel(), a[:, :, 0].ravel(), a[:, :, -1].ravel()])
-    assert edge.mean() < 0.002, "never cut off by the picture's edge"
+    edge = np.concatenate([a[:, 0].ravel(), a[:, :, 0].ravel(), a[:, :, -1].ravel()])
+    assert edge.mean() < 0.002, "the arms come from below; nowhere else are they cut off by the picture's edge"
 
 
 def test_the_layers_of_a_set_lie_on_each_other(ctx):

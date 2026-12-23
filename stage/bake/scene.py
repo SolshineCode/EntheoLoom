@@ -110,10 +110,10 @@ class Scene:
         small = size[1] < 700
         v = dict(R.DEFAULTS, room_on=1.0, room_seen=0.0)
         if self.kind == "mudra":                                         # as its makers show it: still, whole, before all else
-            v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.0, room_music=0.0, room_hue=0.55, room_range=0.42, room_lift=0.0,
+            v.update(room_act=0.0, room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.0, room_music=0.0, room_hue=0.55, room_range=0.42, room_lift=0.0,
                      room_hand_big=0.66 if self.gesture in ONE_HAND else 0.56, room_hand_skin=0.0, room_hand_life=0.35, room_speed=0.12)
         elif self.kind == "hands":
-            v.update(room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
+            v.update(room_act=0.0, room_kind=6.0, room_size=(66.0 if small else 57.0), room_width=0.62 if small else 0.46, room_strength=1.15, room_hands=2.0, room_shape=0.0, room_sweep=0.5, room_sweep_at=0.5, room_music=0.6,
                      room_hue=0.55, room_range=0.42, room_lift=0.0, room_hand_big=0.62, room_hand_life=0.6)
         else:
             v.update(room_kind=2.0, room_block=0.031 if small else 0.024, room_gap=0.11 if small else 0.09, room_depth=0.12, room_ripple=0.45, room_light_x=0.85, room_light_y=0.6, room_light2=0.45, room_strength=1.15, room_music=0.5,

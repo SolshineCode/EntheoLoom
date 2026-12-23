@@ -53,7 +53,7 @@ PART = dict(base="Calm", accent="Light", hands="Hands Alone")
 
 
 LOOK = "look"                  # the name of a scene made of the Room look as it is set now
-NOT_KEPT = ("room_on", "room_kind", "room_px", "room_py", "room_mix", "room_film", "room_rise_s", "room_rise_hold", "room_rise_again")      # these belong to the show or to its wall
+NOT_KEPT = ("room_on", "room_act", "room_kind", "room_px", "room_py", "room_mix", "room_film", "room_rise_s", "room_rise_hold", "room_rise_again")      # these belong to the show or to its wall
 
 
 def of_look(look):
