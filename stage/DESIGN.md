@@ -3673,8 +3673,8 @@ What it is for: [docs/CAPTURED_SCENES.md](../docs/CAPTURED_SCENES.md).
 | `stage/bake/job.py` | a harvest from inside Stage: another process at low priority, one at a time |
 | `tools/starter_group.py` | the starter pack's further groups: checks, zips, checksums, manifest; uploads nothing |
 
-Commands: `{cmd: loopset, id, column?, launch?}` becomes ordinary commands on the sender's thread (`engine._submit_loopset`), so each is checked, logged and undone like one
-sent by hand; `column` left out means the first one empty on the layers it needs. `{cmd: bake, op: harvest, scene, size?, bpm?, beats?, anyway?}` and `op: cancel`; the live
+Commands: `"loopset"` `{id, column?, launch?}` becomes ordinary commands on the sender's thread (`engine._submit_loopset`), so each is checked, logged and undone like one
+sent by hand; `column` left out means the first one empty on the layers it needs. `"bake"` `{op: "harvest", scene, size?, bpm?, beats?, anyway?}` and `op: cancel`; the live
 packet's `bake` says how it goes. A harvest is refused in Lean Mode, and while a show performs unless `anyway` is true.
 
 Starter pack: the manifest's `groups` are fetched only when asked for (`POST /api/library/starter/start {groups, base}`). `clips` is unchanged, so older versions work on.

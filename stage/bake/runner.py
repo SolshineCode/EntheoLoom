@@ -8,6 +8,7 @@ OpenGL context (no window opened, preview disabled, output flash limiter off unl
 Tests inject a pure-Python `frame_renderer` (or a fake `Compositor` + `fbo`) and a fake `popen` factory, so no GPU
 and no real ffmpeg binary are required during automated testing.
 """
+import hashlib
 import shutil
 import subprocess
 import time
@@ -173,6 +174,14 @@ class Unfinished(Exception):
     """The time was up. What is drawn is kept; the same call goes on from there."""
 
 
+def _drawn_by():
+    """A short name for the code that draws: pieces drawn before a change to it are not joined with pieces drawn after."""
+    here, h = Path(__file__).resolve().parent, hashlib.sha256()
+    for p in [here / "scene.py", here / "beatgrid.py", *sorted((here.parent / "mapping").glob("*.py"))]:
+        h.update(p.read_bytes())
+    return h.hexdigest()[:8]
+
+
 def render_scene(library_root, models_dir=None, keep=None, seconds=None):
     """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene).
     keep: a folder for the finished pictures, so that a long scene can be drawn in pieces of `seconds`; it is emptied when the clip is done."""
@@ -180,22 +189,19 @@ def render_scene(library_root, models_dir=None, keep=None, seconds=None):
         if keep is None:
             yield from draw(rec, size, fps, frames)
             return
-        import cv2
-        at = Path(keep) / rec.recipe_key()[:20]
+        at = Path(keep) / f"{rec.recipe_key()[:20]}-{_drawn_by()}"
         at.mkdir(parents=True, exist_ok=True)
-        path = lambda i: at / f"{i:05d}.png"      # noqa: E731
+        path = lambda i: at / f"{i:05d}.npy"      # noqa: E731                not packed: packing took longer than drawing
         have = next((i for i in range(frames) if not path(i).is_file()), frames)
         end = time.monotonic() + (1e9 if seconds is None else seconds)
         if have < frames:
             for i, f in enumerate(draw(rec, size, fps, frames, have), have):
-                tmp = at / "part.png"
-                cv2.imwrite(str(tmp), f[..., [2, 1, 0, 3]] if f.shape[2] == 4 else f[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
-                tmp.replace(path(i))
+                np.save(at / "part.npy", f if f.shape[2] == 4 and rec.alpha else f[..., :3])
+                (at / "part.npy").replace(path(i))
                 if time.monotonic() > end and i + 1 < frames:
                     raise Unfinished(f"{i + 1} of {frames} pictures")
         for i in range(frames):
-            f = cv2.imread(str(path(i)), cv2.IMREAD_UNCHANGED)
-            yield np.ascontiguousarray(f[..., [2, 1, 0, 3]] if rec.alpha else f[..., ::-1])
+            yield np.load(path(i))
         shutil.rmtree(at, ignore_errors=True)
 
     def draw(rec, size, fps, frames, start=0):

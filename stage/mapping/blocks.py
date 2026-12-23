@@ -436,6 +436,7 @@ vec3 stone(int w, ivec2 c, vec3 h, vec3 b, int side, vec3 g, vec3 n, vec3 v, flo
   vec3 paint = tone * (0.62 + 0.38 * own) * mix(0.60 + 0.62 * grain, 0.88 + 0.16 * grit(f * vec2(2.0, 90.0)), metal);
   vec4 is = abs(c.x) >= %(H)d || abs(c.y) >= %(H)d ? vec4(0.0) : texelFetch(painted, ivec2(c.x + %(H)d + w * %(G)d, c.y + %(H)d), 0);
   vec3 shine_ = max(is.rgb - 1.0, 0.0) * is.a;                                 // parts of the model that glow by themselves
+  if (side == 1 || side == 2) shine_ *= 0.7 * exp(-1.6 * max(top(w, c) / cell - b.z, 0.0));      // their fronts: a side that glowed to its end drew bright lines through the joints
   vec3 its = mix(min(is.rgb, 1.0), max(is.rgb - 1.0, 0.0) / 1.6, smoothstep(1.0, 1.02, min(is.r, min(is.g, is.b))));      // under the lamp a glowing part has its own colour, not white
   paint *= mix(vec3(1.0), its / tone, is.a);
   paint *= mix(1.0, 0.30, stand * around * (1.0 - is.a));                         // the shape itself stays plain stone: only lamps and shadows may model it

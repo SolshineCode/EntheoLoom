@@ -112,6 +112,8 @@ const TABLE = {
   copilot: (c) => (c.on === true ? 'Switch the co-pilot on' + (c.every_bars ? ', an idea every ' + num(c.every_bars) + ' bars' : '') : 'Switch the co-pilot off'),
   copilot_skip: () => 'Skip the idea the co-pilot cued',
   copilot_next: () => 'Ask the co-pilot for another idea',
+  loopset: (c) => 'Put the set of loops ' + q(c.id) + ' into ' + (c.column === undefined || c.column === null ? 'an empty column' : 'column ' + (Number(c.column) + 1)) + (c.launch === false ? '' : ' and start it'),
+  bake: (c) => (c.op === 'cancel' ? 'Stop the harvest' : 'Harvest ' + (c.scene === 'look' ? 'the Room look' : 'the scene ' + q(c.scene)) + ' as a loop (takes minutes of the graphics card)'),
   humanfly: (c) => (c.on === false ? 'Switch flying by hand off' : c.stop ? 'Stop the hand flight where it is' : c.reset ? 'Put back what was flown by hand'
     : c.axes ? 'Fly the ' + (c.mode || 'camera or model') + ' by hand' + (c.for_s ? ' for ' + num(c.for_s) + ' seconds' : '') : 'Set up flying by hand' + (c.mode ? ' (' + c.mode + ')' : '')),
   theme: (c) => ({ plan: 'Make a storyboard for the theme ' + q(c.theme) + (c.chapters ? ' in ' + num(c.chapters) + ' chapters' : '') + (c.planner === 'model' ? ', asking the local model' : ''),

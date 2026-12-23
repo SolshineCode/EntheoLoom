@@ -18,6 +18,10 @@ class Meter:
         """One picture, uint8 RGB or RGBA (over black)."""
         import cv2
         f = np.asarray(frame)
+        most = max(1, f.shape[1] // 480)                                   # every so-manieth pixel: a cell still has a hundred or more
+        if most > 1:
+            f = f[: f.shape[0] // most * most, : f.shape[1] // most * most]
+            f = f[most // 2::most, most // 2::most]
         rgb = f[..., :3].astype(np.float32) / 255.0
         if f.shape[2] == 4:
             rgb *= f[..., 3:].astype(np.float32) / 255.0
