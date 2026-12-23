@@ -11,6 +11,52 @@ Steps 1 to 20 are your first show. After them: [the timeline](#21-the-timeline),
 
 ## 1. Install
 
+### With the setup file
+
+> **Not released yet.** There is no public download of the setup file so far. Until there is, install
+> [from the source](#from-the-source).
+
+You need 64-bit Windows 10 or 11, a graphics card with a current driver, and about 500 MB of free space (about 1.8 GB more
+for the free loops).
+
+1. Download `EntheoLoom-Setup-<version>.exe` from the
+   [Releases page](https://github.com/SolshineCode/EntheoLoom/releases) and double-click it.
+2. Windows shows a blue box, **"Windows protected your PC"**. The file is not signed, so Windows does not know who made it. If
+   you downloaded it from the Releases page, press **More info**, then **Run anyway**. If you got it from anywhere else,
+   do not.
+3. Leave the box about the **faster graphics chip** ticked if you have a laptop with two (it does nothing on other computers).
+   You can change it later in Windows Settings > Display > Graphics; the uninstaller takes it away.
+   Press **Install**. It does not ask for an administrator password.
+4. **EntheoLoom** is now in the Start menu, and on the desktop if you left that box ticked.
+
+Open it. After some seconds a window with the picture appears, and the control panel opens in your browser. The first time,
+the panel shows the **first steps**:
+
+1. **Where should the picture go?** It lists your screens. **Show the numbers** puts a big number on each one, so you see which
+   is which. Press **Show the picture here** for the projector. If you do not press **Yes, keep it**, the picture goes back by
+   itself after 20 seconds. With one screen the picture stays in a window.
+2. **Get something to show.** It says how big the free loops are and how much space you have, then downloads them. You can go on
+   as soon as the first few are there, and you can stop and go on later.
+3. **Play a show.** Play some music on the computer and press the button. The [Full show](#19-full-show) does
+   the rest.
+
+**Skip** closes the first steps at any point. To open them again press **?** in the middle bar, then **First steps**.
+
+In the Start menu, in the folder EntheoLoom:
+
+| Entry | What it does |
+|---|---|
+| EntheoLoom | Opens it. When it is open already, opens its control panel again. |
+| Close EntheoLoom | Saves the show and closes it. Closing the window with the picture does the same. |
+| EntheoLoom files | Your loops, shows, recordings and settings (`%LOCALAPPDATA%\EntheoLoom`). |
+| Check this computer for EntheoLoom | Says whether anything is missing (this is `entheoloom doctor`). |
+| Uninstall EntheoLoom | Removes the program. It asks whether to delete your files too; **No** keeps them. |
+
+Where this walkthrough says `.\entheoloom ...`, type `%LOCALAPPDATA%\Programs\EntheoLoom\entheoloom.cmd ...` instead.
+The setup file has no MCP server, no voice sensor, no cut-outs or depth maps and no tests: those need the source.
+
+### From the source
+
 You need:
 
 - **Python 3.11** or newer.
@@ -51,7 +97,7 @@ Ollama model (then start with `.\entheoloom --local-model NAME`). The EntheoLoom
 
 ## 2. Get some loops
 
-Stage plays loops from the `library` folder. Pick any of these:
+Stage plays loops from the `library` folder (the first steps can fill it for you). Pick any of these:
 
 - **The starter loops.** About 50 ready-made loops, about 1 GB, free to use in your shows (CC BY-SA 4.0).
 
@@ -91,11 +137,15 @@ Then start Stage:
 
 Stage remembers the display for next time. `--windowed` forgets it and opens a window again.
 
+You can also choose the screen while Stage runs: press **?** in the middle bar, then **First steps**. The picture moves there at
+once and goes back by itself after 20 seconds unless you keep it.
+
 Stage opens the control panel in your browser. The console also prints the address, a line like
 `[stage] control panel: http://127.0.0.1:8770/?k=...`. The part after `?k=` is a token that is new every time Stage
 starts, so an old bookmark will not work. Use the new address.
 
-The first time, the panel shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
+On a new installation the panel opens the [first steps](#with-the-setup-file). In a browser that has not seen the panel
+before it shows a six-step quick start. Press **?** in the middle bar (or the ? key) to open it again. Point at any
 control and the hint bar at the bottom of the screen says what it does.
 
 ## 4. A tour of the panel
@@ -464,10 +514,11 @@ You can fly the 3D model that is playing with the keyboard, or with two pads on 
 - **If the panel or window goes away while a key is down** (the connection drops, you switch to another program),
   the keys are let go for you within a second and a half and the flight coasts to rest.
 - **Fast close-ups can flicker.** Flying is gentle at normal speed. Holding Shift with several keys at once on a
-  close-up can sweep bright bands across the whole picture; leave the flash limiter on (see
+  close-up can sweep bright bands across the whole picture; switch the flash limiter on (see
   [Performing safely](#20-performing-safely)).
-- **Stage now guards this for you.** While you fly, the flash limiter is on whatever its switch says (Setup shows
-  "on while you fly a 3D model by hand"), and it goes back to your switch a few seconds after your last move. Close
+- **The flash limiter follows your switches.** It is off by default and flying does not switch it on. With **Also
+  limit while an automatic performer plays** on in Setup, it is in force while you fly (Setup shows "on while you
+  fly a 3D model by hand") and goes back to your switch a few seconds after your last move. Close
   to a surface, Shift adds less and less, and with the camera pushed right into a corner it creeps.
 - **Put back remembers one model.** If another model becomes the one you fly (the scene changes, or you launch one
   on a higher layer), **Put back** forgets the first: it then puts back only what you moved on the new one. Undo
@@ -541,7 +592,7 @@ Things to know:
   have this: it is always drawn as a form.
 - **Safety.** Every change is continuous (nothing blinks on and off), but a fast morph with the lines, colour and
   waves turned up is as busy a picture as a fast-spinning model. What protects the audience is the same output flash
-  limiter as for everything else in Stage; leave it on.
+  limiter as for everything else in Stage; it is off by default, so switch it on in Setup for a fast morph.
 - **A morph does not sit on a mapped object.** A model with **Projector** on and a calibrated pose is drawn in the
   plain view while it morphs (any kind): the morph uses the clip's own camera, not the projector's. On a mapped
   object use a fade.
@@ -695,6 +746,80 @@ top: **Draw earlier** and **Draw later** change the order.
 | Square it up, Level it | Makes it the nearest rectangle. **Level it** also takes the tilt out. |
 | Full frame | Puts the surface back to the whole projector picture (tap twice). |
 
+**Curved surfaces.** For a column, a dome or a bent wall, first drag the four corners onto the real thing. Then, in the
+**Curve** card, set **Surface** to **Curved: a grid**.
+
+![The Mapping view: a surface bent into an arch, its grid points, and the Curve card on the right](img/walkthrough_warp.jpg)
+
+*The Curve card, with the starting shape Arch.*
+
+The starting shapes, on a clip and on the test grid:
+
+![One picture flat, as a column, a dome, an arch and a wave, with the test grid of each below](img/curved_shapes.jpg)
+
+1. Choose a **Shape** to start from: Column, Dome, Arch or Wave. **Amount** sets how strong it is, and below zero it bends
+   the other way. Skip this if you would rather start flat.
+2. Switch the **Grid** test picture on. On a curved surface it bends with the picture, so you can see on the wall whether
+   its lines look straight.
+3. Drag the round grid points until they do. **Symmetry** moves the mirror point too. **Across** and **Down** set how
+   many cells there are (1 to 16). The shape stays when you change them, so begin with few and add more.
+
+To move several points together, press **Select several** and tap them, or drag a box round them (Shift does the same).
+**Whole row** and **Whole column** choose the rest of a line. Arrow keys move the chosen points by one pixel, ten with
+Shift, and Esc lets go of them. **Reset chosen** and **Reset all** put points back on the flat grid. Moving a corner carries
+the whole curve with it. **Smooth** bends evenly through the points, **Straight** keeps straight edges between them.
+
+How many cells do you need? In a simulated room with a round pillar, four corners alone left the picture up to 58 pixels
+off, a grid of 4 x 4 cells at most 2, and 8 x 8 at most half a pixel:
+
+![Simulation: a test grid on a round pillar, with four corners, the Column shape, a 4 x 4 grid and an 8 x 8 grid](img/curved_column_simulation.jpg)
+
+If the grid folds over itself, those cells turn red. The picture is still drawn, but part of it is squeezed or hidden.
+**Flat: four corners** switches the curve off and keeps the grid for later. Not yet tried on a real projector.
+
+**Curve tools**, the card below, go further.
+
+[![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
+
+*[Watch the clip](media/curve_tools.mp4) (24 s, no sound). This is the picture Stage sends out, not a photo of a wall.*
+
+**Drag** says what dragging on the picture changes:
+
+![The Curve tools card with Drag set to Pins, and a surface bent by three pins](img/walkthrough_curve_tools.jpg)
+
+*Three pins on a curved surface. The four corners hold still.*
+
+| Drag | What it is for |
+|---|---|
+| Grid points | As above. **Soft pull** takes the neighbours along, less the further away they are. **+ Column here** or **+ Row here**, then a tap on the picture, puts a line exactly there; **- Column** and **- Row** take the chosen point's line away. **Even spacing** stops the picture from bunching up along a curve. |
+| Handles | Choose one point and drag its green handles to bend the lines that leave it. The opposite handle turns along unless **Split** is on. |
+| Fine points | **Add fine grid** puts a second, finer grid on top for small corrections. They stay when you change the big shape. |
+| Pins | Tap to put a pin, then drag pins. The picture between them bends softly and the corners hold still. Delete removes one. |
+| Outline | Press **Draw**, tap 3 to 24 points, press **Finish**: the picture is cut to that shape and the shape bends with it. |
+| Picture part | **Bend picture part**, then drag the points in the small picture to choose what the surface shows. |
+
+**Keep as B** remembers the curve as it is; **Swap A and B** switches between that and what you did since. **Keep** saves a
+curve under a name for this room, **Use** gives it to the selected surface, and **Copy** and **Paste** carry one across. All of this
+can be undone, except **Forget**, which removes a kept name.
+
+**Stretch map** colours curved surfaces by how much they enlarge the picture: green 1 to 1, yellow twice, red four times,
+blue where detail is lost. Like the calibration aids, it shows on the projector only and is not saved.
+
+![Eight pictures: handles, soft pull, fine grid, pins, free outline, picture part, and the stretch map of a column before and after Even spacing](img/curve_tools.jpg)
+
+*What each tool does to a picture, as Stage sends it out. The last two show the stretch map of a column before and after **Even
+spacing**.*
+
+**Automatic, with a webcam (optional).** Press **Automatic...** above the picture. The page explains what to set up and warns
+about the changing patterns; nothing starts until you agree. After a scan of about a minute it shows what it found on the wall:
+
+![The Choose step: a photo of a wall with a box and a round plate, each outlined, and a list to use or leave out each one](img/walkthrough_automap.jpg)
+
+*Choosing among the things a scan found. The photo is from a **simulated** room.*
+
+Take, change or leave out each one, then **Put into the mapping**. They are ordinary surfaces from then on. A later scan keeps
+what you changed by hand. Tried in a simulated room only so far. More in [Measuring a wall with a webcam](RIG.md).
+
 **Calibration aids** help you line up. **Grid** draws a test grid over the whole projector picture, **Outlines** draws
 each surface's outline, number and name on the wall, and **Surface grid** (with Outlines on) draws a grid inside each
 surface. Under **Test picture**, **Black level** shows dark bars and **Find edges** a plain white frame. These never
@@ -709,10 +834,50 @@ side** has **Span the picture**, which spreads one wide picture over two or thre
 Some of these changes take effect at the next start, and Setup says which. The MAPPING view edits the surfaces of
 the main output only. It has no control for picking another output.
 
-**An object.** The **Object** card in the MAPPING view lines a 3D model up with the real object it was made from:
-you tap points on the model and walk a crosshair onto the same points of the object. Six points are the least, ten
-are better. The steps, the numbers to look for and what to do when it goes wrong are in
-[Mapping a 3D object](MAPPING_AN_OBJECT.md). Not yet tried on a real projector.
+**An object.** The **Object** card in the MAPPING view puts pictures on the faces of a real thing: a box, a column, stairs.
+
+[![Moving preview: a loop on the faces of a box, stairs, two walls and a column, with light along their edges](media/objects_3d.webp)](media/objects_3d.mp4)
+
+*[Watch the clip](media/objects_3d.mp4) (30 s, no sound). A **simulated** projector, webcam and room.*
+
+1. **Get a model.** Open **Make a shape from measurements** and type what the tape measure says, or choose a `.glb` of your own under
+   **Model**.
+2. **Line it up.** Press **Start**. Tap points on the little model and walk a crosshair onto the same points of the real object. Six
+   points are the least, ten are better. Then **Drag edges** pulls the model's lines onto the real edges. With a webcam, **Find it in
+   the scan** can place the points for you. Press **Accept**.
+3. **Dress it.** **What each face shows** gives each face a picture, a colour or nothing.
+
+![The Mapping view with a model of stairs drawn as lines, crosshairs on its corners, three edges laid in green, and the face settings](img/walkthrough_object.jpg)
+
+*Lining up stairs. Blue lines are the model, green ones were laid by hand.*
+
+The steps in full, the numbers to look for and what to do when it goes wrong are in [Mapping a 3D object](MAPPING_AN_OBJECT.md). Not
+yet tried on a real projector.
+
+### Send the picture to another program (Spout)
+
+Other programs on the same Windows PC, such as OBS, Resolume, MadMapper or TouchDesigner, can take Stage's picture live.
+Open **Setup** (under the GO row), and in the **Outputs** card, under **To other programs on this computer (Spout)**,
+switch **Send over Spout** on. In the other program, add a Spout source and choose **EntheoLoom Stage**. (OBS needs its
+Spout plugin for that.) To start Stage with it on for one run: `--spout-out on`, and `--spout-name NAME` for another name.
+
+- **Name**: what the other program sees. If another program already uses it, Stage adds a number and says so.
+- **The clean picture** (the usual choice) is the picture before projection mapping, at the program size
+  (`--program-size`, 1280x720 unless you change it). If the output window has another shape, the whole picture is
+  fitted in with black at the sides. Start with a program size of the same shape as your output to avoid that.
+- **With projection mapping (output 1)** is what the main output window shows, at that window's size.
+
+BLACKOUT, FREEZE, Master and the flash limiter (when you have switched it on) act on the sent picture as they do on the
+output. The key list (H) and the pairing code are never in it. You can minimise the output window: the picture keeps going.
+The line under the switch says whether it is sending, or what is wrong. Switch it on before the show: the picture can
+hitch once, for about a tenth of a second, at that moment. After that it cost 1 to 2 ms a frame on the test laptop. Nothing is sent over a network.
+
+Stage does not offer its own output as a live input. Do not send it round through another program back into Stage: the
+picture would feed into itself.
+
+It is off by default and not available in Lean Mode. It needs the `SpoutGL` package (in `requirements.txt`), and both
+programs must run on the same graphics card. It has been checked with a test program only, not yet with the programs
+named here.
 
 ## 17. Recording
 
@@ -856,7 +1021,8 @@ values it had changed.
 
 It never touches Master or BLACKOUT. Between scenes it moves a layer's opacity or an effect's mix a little, never
 below 60 % opacity, and never a strobe, invert, threshold or solarize effect. The flash limiter is
-always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+off by default, also while the Full show plays: switch it on in Setup, or switch on **Also limit while an automatic
+performer plays** to have it in force only while the Full show, the co-pilot or an AI agent plays.
 
 While the Full show plays, the co-pilot (step 18) waits. Pause or stop the Full show to get its ideas again.
 
@@ -942,8 +1108,10 @@ library's own words fit the theme. It can pick nothing else, and when it picks n
 ## 20. Performing safely
 
 EntheoLoom can strobe and flash hard. The **flash limiter** holds back full-screen flashing above three flashes a
-second. It is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup: open **Setup** and switch on **Flash limiter**, or start Stage with
-`--flash-limit on`. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. It helps, but it is not a
+second. It is off by default, and nothing switches it on by itself, whoever is playing. To use it, open **Setup** and
+switch on **Flash limiter**, or start Stage with `--flash-limit on`. Optionally, switch on **Also limit while an
+automatic performer plays** (or start with `--flash-limit-auto on`): then it is in force while the Full show, the
+co-pilot, the assistant or an AI agent plays, or while you fly a 3D model by hand, and your own switch is not changed. While it holds a flash back, FLASH LIMIT shows on the OUTPUT monitor. It helps, but it is not a
 certified photosensitivity filter. Warn your audience as you would for any strobe.
 
 Two more safety nets:
@@ -1013,6 +1181,65 @@ preset buttons.
 Hyper Cube and Fractal Temple are heavy. Try them with your other layers before a show, and watch the frame rate on
 the OUTPUT monitor.
 
+### Text: names, titles and tickers
+
+**The quick way.** Press **Text** under GO, type a name or a title (several lines are fine), pick a style and press
+**Put it on** (Ctrl+Enter). It comes up over everything on your launch unit, in a layer called **Text** that is made
+on top of the others the first time. Press **Text** and **Take it off** to fade it away. Each new text goes into the
+next free cell of that layer, so you can type tonight's names beforehand and launch them like clips. Launching a
+column and the Full show leave that layer alone (its **Ignore column launches** is on), so a title stays while the scenes
+change under it. Ctrl+Z takes back the whole step.
+
+![Eight examples: a name, a title card, a ticker, outlined, hollow and glowing letters, several lines, and accents, Greek, Cyrillic and Japanese](img/text_styles.jpg)
+
+**As a clip.** Drag **Text** from the generators onto any cell. It is empty and shows nothing until you type into the
+box in the Clip panel. Set its layer's blend to **Normal** when dark letters or outlines must cover the picture (the
+quick way does this for you); on an **Add** layer black is invisible.
+
+The Clip panel has the words, the font, how the lines are aligned, the colours, and:
+
+- **Size**, **X**, **Y**, **Spacing** (letters), **Line** (lines), **Opacity**.
+- **Outline**, and **Fill**: at 0 the letters are open and only the outline shows. **Glow** and **Glow size**.
+  **Shadow**, how soft it is and where it falls.
+- **Animation**: none, ticker, scroll up, typewriter, words on the beat, one word at a time, gentle fade. **Speed** 1
+  puts a word on every beat; 0.5 every second beat. **Repeat** starts it again when it is done.
+
+Every slider has its **Sound** button: try the kick on Size, or a slow LFO on Glow. At first nothing moves.
+
+**Fonts.** The list shows the fonts of your computer. The ones marked with a star (Montserrat, Bebas Neue) come with
+EntheoLoom, so a show with them looks the same on another PC. If a show asks for a font that is not there, the standard
+one is used and the Clip panel says so. A letter your font does not have is taken from another font.
+
+**Heard lyrics** (off; experimental) shows the last sung line instead of the typed text. It needs **Lyrics** switched
+on in Setup ([The Senses settings](#the-senses-settings)).
+
+What you type stays on this computer. It is saved in your show file, left out of the session log, and not part of what
+the Assistant's AI service or an agent is told about the show. An agent you connected that may look at the output picture
+sees the text there while it is on, as your audience does.
+
+`entheoloom play --text "OPENING NIGHT"` starts with a title on.
+
+### ISF shaders: more effects and generators from files
+
+[ISF](https://isf.video) is an open format for shaders with controls, used by VDMX, MadMapper and others. Stage plays them.
+
+1. Add the free set that comes with EntheoLoom: `entheoloom isf starter`. Or put your own `.fs` files (with their `.vs`
+   and pictures, if they have any) in the `isf` folder of your library.
+2. If Stage is open, press **Refresh** beside **ISF shaders** in the **Sources** tab. The note there says how many are
+   effects, how many are generators, and names each file that is left out, with the reason.
+3. The filters are now in the **Add effect** list under **ISF shaders** and in the **Effects** tab. They work like the
+   built-in effects: on a clip, a layer or the output, with **Mix** and **Applies to**. The others are at the end of the
+   generators.
+
+![The twenty shaders of the starter set: fifteen effects on a loop, five generators](img/isf_starter_set.jpg)
+
+Every input is a slider or a switch with a **Sound** button. **Clock speed** is Stage's own: how fast the shader's time
+runs, 0 to freeze it. A button in the shader (an "event") fires each time its switch goes on, so a kick trigger works.
+
+`entheoloom isf check` draws each file and prints what a frame costs on your graphics card. Do this before a show: a
+shader is only stopped when it is very slow (over 30 ms a frame), and several cheaper ones add up. A show that uses an ISF
+shader keeps its settings when the file is missing, and plays without it.
+
 ## 23. Dials (macros)
 
 A dial is one knob that moves several controls at once. There are eight. **Dials** in the middle bar shows or hides
@@ -1028,7 +1255,7 @@ dial on a hardware knob, right-click the dial and choose **Learn MIDI**.
 ## 24. Clip autopilot
 
 The clip autopilot moves a layer along its own row of clips. It is a simpler thing than the Full show (step 19): it
-only does what you set on a layer or a clip.
+only does what you set on a layer or a clip. Think of a playlist: there is no AI in it, and it does not listen to the music.
 
 1. Select a layer. In the Layer panel open **LAUNCH OPTIONS** and set **Autopilot, this layer** to **Then: next clip**,
    **previous clip**, **random clip** or **first clip**.
@@ -1096,8 +1323,8 @@ in the output window:
 | + and - | Zoom in and out |
 | Esc | Drop the selection or picked range first |
 
-**While the mapping view is showing**, the arrow keys move the chosen corner (ten pixels with Shift), Ctrl+Z and Ctrl+Y
-undo and redo the mapping, and Delete does nothing.
+**While the mapping view is showing**, the arrow keys move the chosen corner or grid points (ten pixels with Shift), Esc
+lets go of grid points, Ctrl+Z and Ctrl+Y undo and redo the mapping, and Delete does nothing.
 
 **In the output window** (these work with the browser closed):
 
@@ -1164,7 +1391,10 @@ just before it (state, actor, action), for training. A folder means its newest s
 
 ## 27. Update to a new version
 
-You installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
+**With the setup file:** run the newer setup file. It closes EntheoLoom if it is open (your show is saved), replaces the
+program and leaves your loops, shows and settings as they are.
+
+**From the source:** you installed with `git clone`, so update the same way. Press **Save** and close Stage (`.\entheoloom stop`). Then, in
 PowerShell, in the EntheoLoom folder:
 
 ```powershell
@@ -1198,7 +1428,7 @@ and install again. You still need an ffmpeg with the Hap encoder on your PATH.
 
 Not expected to work outside Windows:
 
-- **Spout sources.**
+- **Spout sources and the Spout output.**
 - **Cameras**, and so the Room sense. Stage opens them through DirectShow, which only Windows has.
 - **Keeping the display awake.** Switch off sleep and the screen saver yourself before a show.
 - **Open folder** for recordings. Look in `stage_state/recordings/`.
@@ -1206,3 +1436,56 @@ Not expected to work outside Windows:
 
 Untested: everything else, including the output window, capturing what the computer is playing (only tried on Windows:
 if the meters stay still, choose a microphone or line input), MIDI, several projectors and recording.
+
+## 29. Stage lights (Art-Net and sACN)
+
+Stage can drive DMX lights, LED strips and LED panels over the network, so the room takes on the colours of the picture.
+It is off until you switch it on. It has not been tried on real lights yet (see the known limits in the README), so test
+your own before a show.
+
+Open **Setup** and find the **Lights** card.
+
+![The Lights card: six lamps, an LED strip and an LED panel previewed in the picture's colours](img/walkthrough_lights.jpg)
+
+1. **Try it with nothing connected.** Choose a fixture type, how many, and press **Add**. The lamps below show what each
+   light would do, live, with its channel values. Nothing is sent.
+2. **Set the addresses.** Tap a lamp to change it. **Universe** and **Channel** must match what is set on the light. Stage
+   puts new fixtures at the next free channels and refuses two that would share a channel.
+3. **Say where they are.** Under **Protocol** choose Art-Net or sACN, whichever your light or DMX interface understands,
+   and type its **Address** (it is in its menu or its manual). If your computer has more than one network, choose the one
+   the lights are on.
+4. **Switch on "Send to the lights".**
+
+**What a light follows.** *The picture: average* is the calm choice. *The picture: strongest colour* is more vivid.
+**Area** is the part of the picture it looks at: several pars added together share the picture from left to right. An LED
+strip lies on a line in the picture, a matrix on an area. *One colour* ignores the picture.
+
+**Brightness moves with** adds the music: the bass, the kick, the loudness, a slow wave, one of the dials. It starts at half
+strength; **How much** sets it.
+
+**Smoothing** is how long a colour change takes: 0.6 seconds for lamps and 0.25 for strips when you add them. Raise it if
+the lights feel nervous. **Boost** helps when the picture is dark, and **Vivid** when its
+colours come out grey.
+
+**Your own fixture.** Choose *My own channels* and write its channels in order, for example
+`dimmer16, red, green, blue, white, strobe, fixed:255`. `16` is a coarse and fine pair. `fixed:255` is a value that never
+changes, for example a mode channel. It goes to 0 in a blackout, because it could be a light; write `fixed:255:keep` if it
+must stay.
+
+**Safety.**
+
+- **BLACKOUT** darkens the picture and the lights at once. **BLACKOUT LIGHTS** darkens only the lights. **Master** dims
+  both, **Lights master** only the lights. **FREEZE** holds both.
+- A strobe channel stays at 0 until you give it a value.
+- The flash limiter is off unless you switch it on. While it is on, it also holds back lights that flash faster than three
+  times a second, and strobe channels stay at 0.
+- Switching the lights off, and closing Stage, sends a blackout first. If Stage or the computer is cut off, it cannot, and
+  most lights keep their last colour.
+- *Everyone (broadcast)* and *Everyone (multicast)* reach every device on that network. Use them only if you must.
+- `--lights off` starts Stage with nothing sent, whatever was saved.
+
+**A lighting desk can drive Stage.** Open *A lighting desk drives Stage* at the bottom of the card, choose the network it
+is on, its universe, and what each channel moves: the master, a layer's fader, a dial, GO, blackout and so on. A channel
+does nothing until it moves, so connecting a desk with its faders down does not darken the show.
+
+The patch is saved with this computer's settings, not with a show: it belongs to the room.

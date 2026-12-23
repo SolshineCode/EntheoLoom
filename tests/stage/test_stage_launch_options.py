@@ -982,14 +982,16 @@ def test_r3_b3_blackout_is_dark_when_master_base_is_zero_but_a_driver_lights_it(
         eng.close()
 
 
-def test_r3_b3_a_dark_unlit_master_is_still_not_blacked_out(tmp_path):
+def test_r3_b3_a_dark_unlit_master_is_blacked_out_by_a_press_only_and_never_raised(tmp_path):
     eng = engine(tmp_path)
     try:
         eng.submit(dict(cmd="set", path="comp/master", value=0.0))
         eng.frame(1 / 60)
-        eng.submit(dict(cmd="blackout", op="toggle"))
-        eng.frame(1 / 60)
-        assert eng.safety_state()["blackout"] is False      # unchanged rule: nothing lit, nothing stored
+        assert eng.safety_state()["blackout"] is False      # a fader at 0 is no blackout
+        for on in (True, False):                            # a press is: coloured surfaces and lights do not hang on the master
+            eng.submit(dict(cmd="blackout", op="toggle"))
+            assert eng.frame(1 / 60)["master"] == 0.0 and eng.safety_state()["blackout"] is on
+            assert eng.comp.bank.base("master") == 0.0
     finally:
         eng.close()
 

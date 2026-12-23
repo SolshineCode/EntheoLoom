@@ -37,6 +37,7 @@ from . import assistant_context as _ctx
 from . import showpilot as _sp
 from . import themedesk as _td
 from . import copilot as _cp
+from . import text as _tx
 
 # ------------------------------------------------------------------ limits
 SAY_MAX, STEP_MAX, STEPS_MAX, COMMANDS_MAX, HIGHLIGHT_MAX = 2000, 300, 12, 40, 12
@@ -103,12 +104,15 @@ COMMANDS = {
     "slot_skin": _e("edit", "wrap a LIBRARY loop onto a cell's 3D model; no clip_id removes it", "deck layer column", "clip_id"),
     "slot_morph": _e("edit", "a 3D model cell re-forms into up to 4 more MODELS in turn (its morph controls say where and how); [] removes", "deck layer column", "models"),
     "slot_scene": _e("edit", "up to 3 more MODELS share a 3D model cell's space, drifting through each other; [] removes", "deck layer column", "models"),
+    "slot_text": _e("edit", "write a text cell's words (generator text); lyrics true shows heard ones", "deck layer column", "text font lyrics"),
+    "text_show": _e("transport", "launch a title over everything; preset text_<title outline hollow glow ticker credits typewriter words one_word fade>", "text", "font preset size unit"),
+    "text_hide": _e("transport", "take the text off", "", "unit"),
     "slot_randomize_gen": _e("edit", "randomize a generator clip's controls musically", "deck layer column", "seed"),
     "slot_gen_preset": _e("edit", "apply a factory preset to a generator clip", "deck layer column preset"),
     "slot_set": _e("edit", "not used", allow=False, why="use slot_from_library to put a clip in a cell"),
     "slot_clear": _e("edit", "empty a grid cell", "deck layer column"),
-    "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot"),
-    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot"),
+    "slot_opts": _e("edit", "a clip's sync, direction, name, onset actions, CLIP OPTIONS", "deck layer column", "sync direction name actions play launch_unit transition loop_in loop_out in_beats out_beats rate trigger autopilot protect"),
+    "layer_set": _e("edit", "a layer's blend, crossfader side, name, transition, bypass, solo, fx_layer (true = an effect layer that never plays clips)", "layer", "blend side name transition bypass solo fx_layer ignore_column fader_start autopilot stable"),
     "layer_select": _e("edit", "set the layer's own selection (key) kind", "layer kind"),
     "layer_add": _e("edit", "add a layer on top (fx_layer true makes it an effect layer)", "", "fx_layer"),
     "layer_remove": _e("edit", "remove a layer and its clips", "layer"),
@@ -182,6 +186,8 @@ COMMANDS = {
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,
                  why="calibrating an object is done in the Mapping view"),
+    "automap": _e("settings", "map the wall from a webcam scan: changing patterns on the projector, pictures from the webcam", "op", allow=False,
+                  why="a scan shows changing patterns and uses the webcam: only a person starts it, in the Mapping view"),
     "tl_add": _e("timeline", "add an item: kind block|cue|point|marker|section with its fields (see TIMELINE)", "kind",
                  "layer start end length slot deck column transition path beat value curve name hold snap", adjust=False),
     "tl_move": _e("timeline", "move an item", "id", "beat start layer value snap", adjust=False),
@@ -193,12 +199,18 @@ COMMANDS = {
     "freeze": _e("safety", "freeze the output picture", "op", allow=False, why="the assistant does not freeze the output"),
     "audio_input": _e("settings", "choose the sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
     "sidechain_input": _e("settings", "choose the sidechain sound input", "device", "kind", allow=False, why="settings are never on the assistant's allowlist"),
+    "isf_rescan": _e("settings", "read the ISF shader files in the library's isf folder again (after files were added)"),
+    "vision": _e("settings", "label a clip's key moments and read its tempo from them (op analyse, show, beatmap, restore_bpm, clear)", "op", "clip backend confirm_external keep_bpm points confirm bpm apply",
+                 allow=False, why="vision events can send frames to an external service, so only the operator or an agent that confirms starts them"),
     "settings": _e("settings", "program settings such as the fallback clip and the launch unit", "", "fallback_clip launch_unit", allow=False, why="settings are never on the assistant's allowlist"),
     "output_add": _e("settings", "add an output window (projector)", "", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
     "output_remove": _e("settings", "remove an output window", "index", allow=False, why="settings are never on the assistant's allowlist"),
     "output_set": _e("settings", "change an output window", "index", "name display mode size", allow=False, why="settings are never on the assistant's allowlist"),
+    "output_place": _e("settings", "try the picture on another screen (it goes back by itself unless kept), or number the screens", "op", "display", allow=False, why="settings are never on the assistant's allowlist"),
     "output_span": _e("settings", "span one wide picture over the projectors", "overlap", "outputs unit program_size", allow=False, why="settings are never on the assistant's allowlist"),
     "osc_settings": _e("settings", "OSC in and out settings", "", "in_enabled in_host in_port out_enabled out_host out_port out_rate", allow=False, why="settings are never on the assistant's allowlist"),
+    "lights": _e("settings", "lighting fixtures over Art-Net or sACN: output, patch, their blackout", "op", "enabled protocol mode host bind rate master on id type", allow=False, why="the lights belong to the venue: only the operator patches or switches them"),
+    "spout_out": _e("settings", "send the picture to other programs over Spout", "", "enabled name picture", allow=False, why="settings are never on the assistant's allowlist"),
     "slot_motion": _e("edit", "give a clip a motion (kind from MOTIONS; its controls are clip/.../motion/<ctl>)", "deck layer column kind"),
     # saved looks and sound presets: they only emit ordinary edits (each is checked below), never touch files
     "look_apply": _e("edit", "apply a saved look to layer/<i>, clip/<deck>/<layer>/<column> or an effect (.../fx/<j>); mode replace (default) or add (keeps what is there). Only for an id the operator named", "id to", "mode"),
@@ -315,6 +327,7 @@ def allowed_commands():
 
 # ------------------------------------------------------------------ meanings (for the manual)
 _MEAN = {
+    "gen:text.repeat": "start again when done",
     "opacity": "how visible: 0 hidden, 1 full", "speed": "playback speed, 1 = normal, negative plays backwards",
     "scrub": "playhead position through the clip (wraps)", "scale": "size, 1 = normal", "x": "position across, -1 left to 1 right",
     "y": "position up, -1 bottom to 1 top", "rotate": "turn, one full turn = 0..1", "master": "overall brightness (not yours to change)",
@@ -367,9 +380,12 @@ _MODEL_MEAN = {
     "explode": "faces fly apart", "shrink": "face gaps", "twist": "-1..1", "ripple": "beat bulge",
     "copies": "1..12 ring", "spread": "0..2", "xray": "see-through", "echo": "shells fly out",
     "glow": "line bloom", "iridescence": "oil colours", "scan": "depth bands",
-    "skin": "amount", "mapping": "0..3 box sphere cylinder own", "skin_scale": "0.25..8",
+    "skin": "amount", "mapping": "0..4 box sphere cylinder own faces", "skin_scale": "0.25..8",
     "skin_scroll": "-4..4", "skin_gain": "0..4 the skin's brightness (1 as it is; up when a dark loop leaves the model dark)",
     "skin_floor": "0..1 never darker than this share of its own colour (up when a loop's black parts hide the shapes)",
+    "unlit": "no drawn shading (on a real object)", "even_light": "slanted faces as bright", "edge_glow": "soft light along edges",
+    "sweep": "band of light crossing", "face_beat": "one face at a time lights",
+    "inset": "0..8 px pulled in from a real object's outline",
     "fly": "camera inside", "fly_speed": "lengths/4 beats", "axis": "0..2 Z X Y",
     "lane_x": "-1..1 across", "lane_y": "-1..1 height", "look_x": "-1..1 steer", "look_y": "-1..1 steer up",
     "roll": "-1..1 bank (180 deg); flying: barrel roll (speed does nothing when flying)", "turn": "-1..1 heading, adds to speed spin", "fov": "0..1 wide", "fog": "0..1 far fade", "gap": "0..1 repeat space",
@@ -393,7 +409,7 @@ for _c, _w in (("r", "red"), ("g", "green"), ("b", "blue")):
 _EFFECT_WHAT = {
     "glow": "bloom around bright areas", "hue": "rotates colours around the colour wheel", "levels": "brightness, contrast, gamma",
     "kaleidoscope": "mirrors a wedge into a turning pattern", "mirror": "mirrors the picture", "displace": "warps the picture with moving noise",
-    "zoom": "pushes in or out from a point (drive it to pulse)", "trails": "fading echoes of earlier frames", "rgb_split": "pulls red, green and blue apart",
+    "zoom": "pushes in or out from a point (drive it to pulse)", "camera": "zoom, roll and shift the whole picture (the reactive preset drives it)", "trails": "fading echoes of earlier frames", "rgb_split": "pulls red, green and blue apart",
     "edges": "draws outlines", "pixelate": "big blocks", "strobe": "blinks the picture in time", "invert": "swaps light and dark",
     "fly_tunnel": "fly through the picture as a tunnel", "fly_plane": "fly over the picture as a ground", "fly_sphere": "look around inside a sphere of the picture",
     "fly_into": "fly endlessly into the picture", "fly_torus": "fly round inside a torus of the picture", "tint": "recolour between two hues",
@@ -408,6 +424,7 @@ _GEN_WHAT = {
     "solid": "one colour", "gradient": "two-colour linear gradient", "radial": "two-colour radial gradient", "noise": "moving fractal noise",
     "tunnel_lines": "lines flying down a tunnel", "rings": "expanding rings", "grid": "a scrolling grid", "stripes": "stripes or a checkerboard",
     "starfield": "stars flying past", "spectrum": "the sound's bands as bars or a line",
+    "text": "words (slot_text); align 0 left 1 centre 2 right; anim 0 none 1 ticker 2 scroll 3 typewriter 4 words on beat 5 one word 6 fade",
     "ascend_portal": "crystalline fractal portal tunnel", "glass_torus": "3D iridescent glass sphere torus",
     "hilbert_torus": "recursive Hilbert ribbon torus", "twirl_tunnel": "spiraling neon filament vortex tunnel",
     "sacred_lotus": "blooming sacred-geometry lotus mandala", "hyper_cube": "3D nested glowing tesseract lattice",
@@ -438,7 +455,7 @@ def meaning(name, scope=""):
 
 
 def effect_meaning(kind):
-    return _EFFECT_WHAT.get(kind, "")
+    return _EFFECT_WHAT.get(kind) or ("an ISF shader" if _fx.is_isf(kind) else "")       # (a file's own words never reach a prompt)
 
 
 # ------------------------------------------------------------------ the panel map
@@ -716,6 +733,7 @@ FIELD_CHECKS = {
     "rate": lambda v, cmd: (_ranged(_md.RATE_MIN, _md.RATE_MAX, "rate") if cmd == "slot_opts" else _ranged(-2, 2, "rate"))(v, cmd),
     "trigger": _choice(_md.TRIGGERS, "trigger style"), "op": _choice(("down", "up"), "op"),
     "ignore_column": _bool("ignore_column"), "fader_start": _bool("fader_start"), "on": _bool("on"),
+    "stable": _bool("stable"), "protect": lambda v, cmd: None if v is None else _bool("protect")(v, cmd),
     "autopilot": lambda v, cmd: None if v is None and cmd == "slot_opts" else _wrap(_md.clean_autopilot, "autopilot")(v, cmd),
     "spec": _wrap(_dr.validate, "spec"), "generator": _choice(lambda: _fx.GENERATORS, "generator"),
 }
@@ -805,6 +823,17 @@ def _field_check(cmd, key, v):
             return _look_target(v, cmd)
         if key == "mode":
             return _choice(_lk.MODES, "mode")(v, cmd)
+    if cmd in ("slot_text", "text_show") and key in ("text", "font", "lyrics", "preset", "size"):
+        if key in ("text", "font"):
+            try:
+                return (_tx.clean_text if key == "text" else _tx.clean_font)(v)
+            except ValueError as ex:
+                raise _Bad(str(ex)) from None
+        if key == "lyrics":
+            return _bool("lyrics")(v, cmd)
+        if key == "size":
+            return _ranged(0.02, 1, "size")(v, cmd)
+        return _choice([p["id"] for p in _fx.GEN_PRESETS["text"]], "preset")(v, cmd)
     if cmd == "slot_from_model" and key == "model":
         if not isinstance(v, str) or len(v) > 64 or any(ord(ch) < 32 for ch in v):
             raise _Bad("model must be a name from the MODELS list")
@@ -1166,7 +1195,7 @@ def build_manual():
         add("")
         add("## GENERATORS (slot_from_generator generator=<name> puts one in a cell like a clip; controls at "
             "clip/<deck>/<layer>/<column>/gen/<ctl>; speed = cycles per 4 beats)")
-        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom"]
+        scene_keys = [k for k, v in gens.items() if len(v["params"]) >= 12 and v["params"][0].name == "zoom" and not _fx.is_isf(k)]
         if len(scene_keys) > 1:
             base_gens = {k: v for k, v in gens.items() if k not in scene_keys}
             L.extend(_fmt_group(base_gens, lambda k: f"gen:{k}", lambda k: _GEN_WHAT.get(k, ""), compact=True))
@@ -1215,8 +1244,8 @@ def build_manual():
     add("cueing: cue_column or cue_cell arms the preview, go launches it. launch_cell launches at once on its unit.")
     add("CLIP OPTIONS (slot_opts): play " + "|".join(_md.PLAYS) + "; launch_unit|null (no unit on a launch: clip, "
         "column_set, global); transition|null; loop_in, loop_out 0..1 or in_beats, out_beats; rate 0.1..8; trigger "
-        "normal|toggle|gate; autopilot|null. layer_set: ignore_column, fader_start, autopilot {action "
-        + "|".join(_md.AUTOPILOT_ACTIONS) + ", after 1..256, unit loops|bars}.")
+        "normal|toggle|gate; autopilot|null; protect (play to end: your launches wait for it). layer_set: ignore_column, "
+        "fader_start, stable (base layer, same wait), autopilot {action " + "|".join(_md.AUTOPILOT_ACTIONS) + ", after 1..256, unit loops|bars}.")
     add("")
     add(f"## DRIVERS (a control can have up to {_pm.MAX_DRIVERS}; {{\"cmd\":\"driver_add\",\"path\":...,\"spec\":{{...}}}})")
     add("common fields: kind (" + ", ".join(_dr.KINDS) + "), mode (" + ", ".join(_dr.MODES) + "), amount, depth, lo, hi, curve (" + ", ".join(_dr.CURVES) +
@@ -1938,6 +1967,14 @@ class Assistant:
                 try:
                     scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
                                        **{cmd[len("slot_"):]: ["model:" + n for n in names] or None}))
+                except ValueError as ex:
+                    raise _Bad(str(ex)[:160]) from None
+            return
+        if cmd == "slot_text":                              # as the engine sends it on: a clip option
+            if scratch is not None:
+                try:
+                    scratch.apply(dict(cmd="slot_opts", deck=c["deck"], layer=c["layer"], column=c["column"],
+                                       text={k: c[k] for k in ("text", "font", "lyrics") if k in c}))
                 except ValueError as ex:
                     raise _Bad(str(ex)[:160]) from None
             return

@@ -350,9 +350,12 @@ which. JSON bodies are capped at 256 KB; a POST carries at most 64 commands.
 | `POST /api/library/user` | `{clip_id, stars?, add_tags?, remove_tags?, color?}` |
 | `GET /api/library/starter[?manifest=1]` | the starter-pack download's state; with `manifest=1`, the pack's summary for the confirm sheet (see "Starter loops" below) |
 | `POST /api/library/starter/start` | start downloading the starter pack (409 while one runs) |
+| `POST /api/library/starter/cancel` | stop that download between two pieces of a file; whole clips stay |
+| `GET /api/welcome`, `POST /api/welcome/done` | `{"pending"}`: whether the panel opens its first steps by itself (see "First steps") / they were finished or skipped |
 | `GET /thumb/<clip_id>` | the clip's thumbnail JPEG (404 when it has none) |
 | `GET /monitor/<output|preview>.jpg` | the latest monitor frame when a renderer is attached, else 404 |
 | `GET /api/recordings` | `{"recordings": [{name, bytes, mb, secs, mtime}]}`: the last 20 recordings, newest first (see "Recording a performance") |
+| `GET /api/isf` | `{"folder": "isf", "shaders": [{name, label, kind, credit, controls, state, reason?, ms?}], "issues": [{name, file, reason}]}`: the ISF shaders of the library (see "ISF shaders"); `state` is ready, checking, failed or unchecked |
 | `GET /api/models` | `{"models": [{id, name, size}]}`: the 3D model clips, `.glb` files in `<library>/models` (see "3D model clips") |
 | `GET /api/sources[?cameras=1]` | `{"sources": [{id, name, kind, size: [w, h], ok, reason?}]}`: live video inputs (see "Live sources") |
 
@@ -391,17 +394,31 @@ calls the app's callback, which refreshes the engine's clip paths and the clip c
 
 The library browser offers "Get starter loops" in its empty state and, smaller, in the Filters popover. It runs
 `entheoloom.starter.install` (the same as `entheoloom starter`) on one worker thread in the server.
-`GET /api/library/starter?manifest=1` reads only the manifest and answers `{"clips", "mb", "licence", "licence_url"}`,
+`GET /api/library/starter?manifest=1` reads only the manifest and answers `{"clips", "mb", "licence", "licence_url",
+"missing", "missing_mb", "need_mb", "free_mb"}` (what is not in the library yet, and the disk space for it),
 or `502 {"error", "offline"}` (`offline` true when the pack could not be reached at all, false when it answered with
 something that is not a starter pack); the panel shows these in a confirm sheet before anything is downloaded.
 `POST /api/library/starter/start` -> `{"ok": true}` starts the one job (`409` while it runs).
-`GET /api/library/starter` -> `{"state": "idle|running|done|failed", "done", "total", "current", "installed",
-"skipped", "failed": [[slug, why]], "licence", "licence_url", "mb", "error", "offline"}`: `current` is the slug being
+`GET /api/library/starter` -> `{"state": "idle|running|done|failed|cancelled", "done", "total", "current", "installed",
+"skipped", "failed": [[slug, why]], "licence", "licence_url", "mb", "error", "offline",
+"reason": null | "offline" | "disk" | "cancelled", "got_mb", "ready"}`: `mb` is what this run has to fetch and `got_mb` what
+has arrived, `ready` how many new loops the library lists already (it is scanned after the first four, so a show can
+start before the rest is there). A run is refused when the disk has too little room, and ends when three clips in a
+row cannot be reached or the disk fills up. `current` is the slug being
 downloaded. Clips already in the library are skipped. When clips were installed the server rescans the library (as
 after an import, callback included) and reports `done` only once that scan has finished, so the panel lists them
 straight away. The manifest address is `StageServer(starter_url=...)` (default `entheoloom.starter.DEFAULT_URL`).
 The panel polls the state once a second only while a download runs; when the pack cannot be reached it says so and
 names `entheoloom starter` as the other way.
+
+### First steps (`stage/welcome.py`, `stage/panel/welcome.js`)
+
+Three steps for someone new: the screen, the starter loops, Play a show. `stage.welcome.is_new` is asked before the app
+writes anything: no clips, models or ISF files in the library and no settings, show, autosave or mapping in the state
+folder. Then `GET /api/welcome` answers `pending: true` until the panel posts `/api/welcome/done` (finished or skipped),
+and the panel opens the first steps in place of the quick start. The next start is never new, because a running Stage
+has written its settings. The `?` card opens them at any time. They only use what exists: `output_place`, the starter
+job, `showpilot`.
 
 ### `stage.app` (the program)
 
@@ -814,7 +831,10 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
   record. Only a plain press counts (no repeat, release, Ctrl, Alt or Super); `Esc` and everything else do nothing.
 - **Blackout** is one state in the engine: `{"cmd": "blackout", "op": "toggle" | "on" | "off"}`. A press on a lit master stores it and
   sets master to 0; the next press restores the stored value; a master lit by other means forgets the stored value (so the
-  next press blacks out again); a press never raises a dark master that has nothing stored. MIDI's blackout action, the keys
+  next press blacks out again); a press on a master that is at 0 already is a blackout as well
+  (surfaces with a colour or a lit edge and the lights do not hang on the master): the next press ends it and leaves the master at 0, so a
+  press never raises a dark master that has nothing stored. A picture held by FREEZE is not shown in a blackout, nor is the FLY sign; the
+  calibration aids, the key help (H) and the pairing QR code are the operator's own and stay exactly as they were. MIDI's blackout action, the keys
   and the panel's button all send this command (MIDI toggle sends `toggle`, momentary sends `on` then `off`). Any blackout
   command also releases a freeze. The assistant may never send it.
   **Dark stays dark until the operator restores it** (2026-12-10): a `show_new` or `show_load` that lands while blacked out
@@ -827,13 +847,16 @@ Built 2026-12-06 so a dead browser tab, a missing clip or the wrong sound source
 - **`Engine.frame` never raises**: a malformed command (any `cmd` that is not text) is one error line and the rest of the
   batch still applies; the Full show, the co-pilot and each publishing step (structure, timeline, autosave, live packet)
   are guarded one by one, so a failure there costs a packet and an error line, never the plan.
-- **Flash limiter and automatic performers** (2026-12-10): `settings.flash_limit` is the performer's saved switch and
-  starts off. Whatever it says, the limiter is in force while the Full show is on and not paused, while the co-pilot is
-  on, and from a command with `submit(source=...)` "assistant", "agent" or "mcp" until `AGENT_FLASH_HOLD` (120 s) after
+- **Flash limiter and automatic performers** (2026-12-10, made opt-in 2026-12-18): `settings.flash_limit` is the
+  performer's saved switch and starts off. The limiter is never in force unless the performer switches it on: with
+  `flash_limit` off and the optional `settings.flash_limit_auto` ("Also limit while an automatic performer plays",
+  `--flash-limit-auto on|off`, also off by default) off, it is off whoever plays. With `flash_limit_auto` on, it is in
+  force while the Full show is on and not paused, while the co-pilot is on, while a hand flies a 3D model, and from a command with `submit(source=...)` "assistant", "agent" or "mcp" until `AGENT_FLASH_HOLD` (120 s) after
   the last one. The rule is `Engine.flash_limit_state()` and nowhere else; the app's loop follows
-  `Engine.flash_limit_in_force()`. The saved switch is never changed by it. Live packet:
-  `flash_limit: {on, setting, by}` (`by`: "showpilot" | "copilot" | "assistant" | null); Setup shows "Flash limiter: on
-  while the pilot plays" when `by` is set and `setting` is false. Commands that reach the engine over HTTP carry no
+  `Engine.flash_limit_in_force()`: `on = setting or (auto and by)`. Neither switch is changed by it. Live packet:
+  `flash_limit: {on, setting, auto, by}` (`by`, reported for display whatever the settings: "showpilot" | "copilot" |
+  "assistant" | "humanfly" | null); Setup shows "Flash limiter: on while ... plays (your auto setting)" when the auto
+  setting is what puts it in force. Commands that reach the engine over HTTP carry no
   source, so an MCP agent counts only once the server passes one.
 - **Freeze**: `{"cmd": "freeze", "op": "toggle" | "on" | "off"}`. The engine, clock, panel and preview keep running. The app
   loop copies the window's back buffer into a texture on the first frozen frame (after the compositor's render), then skips the
@@ -888,6 +911,8 @@ windows: see "Several output windows" below.
   1280x720, independent of the projector), and the surface pass draws each surface onto the window at the window's size.
   Everything outside the surfaces is black. With a blend set, a blend pass multiplies the edge bands and lifts the black level;
   a blend with no surfaces shows the program picture filling the window.
+- BLACKOUT (`store.dark`, set by the engine each frame) draws black in every output window: a surface with a plain colour or a lit edge, and the
+  black lifted by an edge blend, are not part of the program picture that master 0 darkens. The calibration aids are drawn after it, as before.
 - **Calibration aids** are drawn last, over everything, in the window only: never in the program target, so the preview monitor
   and the recorder (which take the compositor's final pass) keep showing the unmapped program picture, without aids.
 - A mapping pass that fails five frames running falls back to the unmapped picture and is retried every 2 s (`path: "fallback"`).
@@ -911,7 +936,8 @@ more than could be used is copied to `mapping.json.<time>.bak` before the first 
                             "surfaces": [<surface>], "blend": {"left" | "right" | "top" | "bottom": {"width", "gamma", "lift"}}}]}
 <surface> = {"id", "name", "order", "enabled", "shape": "quad" | "poly", "corners": [[x, y] x 4],      TL, TR, BR, BL
              "mask": [[x, y] x 0 or 3..8], "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},
-             "content": "main" | "solid" | "glow" | "black", "color": [r, g, b], "opacity", "brightness", "glow", "feather"}
+             "content": "main" | "solid" | "glow" | "black", "color": [r, g, b], "opacity", "brightness", "glow", "feather",
+             "warp"?: {"on", "cols", "rows", "curve", "shape", "pts"}}      only on a surface given a grid: "Curved surfaces" below
 ```
 
 An OUTPUT is one projector. Positions are projector pixels of the output's `size`, origin top left, y down; corners may sit up to
@@ -962,15 +988,49 @@ an edit that changes nothing is not an error and is not an undo step.
 | `rotate` | `id`, `deg` (-360..360) | absolute tilt, clockwise positive |
 | `reset` | `id` | back to the full frame, plain quad |
 | `replace` | `surfaces` (1..64 surface objects) | paste a whole layout (one undo step) |
+| `warp` | `id` and at least one of: `mode` (corners, grid), `cols` 1..16, `rows` 1..16, `curve` (smooth, straight) | makes the surface curved, or changes its grid; the shape is kept. `corners` keeps the grid for later |
+| `warp_points` | `id`, `pts` ([column, row, x, y], ...), `sym?` (none, lr, tb, both), `soft?` 0..4000 px, `layer?` (big, fine, input; input takes places 0..1 of the picture) | grid points to projector positions; a grid corner moves the surface's corner |
+| `warp_nudge` | `id`, `sel` ([column, row], ...), `dx`, `dy`, `sym?`, `soft?`, `layer?` | relative (px) |
+| `warp_reset` | `id`, any of `sel`, `row`, `col`, `layer?` | those points back on the flat grid; none named: all |
+| `warp_shape` | `id`, `shape` (flat, column, dome, arch, wave), `amount?` -1..1 (0.5) | replaces the points with a starting shape |
+| `warp_line` | `id`, `do` (add, remove, move), `axis` (col, row), `i` (remove, move), `at` 0..1 (move; add takes `at`, or `x`, `y`, or neither: the widest gap) | a grid line anywhere; the shape stays |
+| `warp_handle` | `id`, `i`, `j` and `axis` (h, v), `side` (in, out), `x`, `y`, `free?`; or `clear` | a Bezier handle to a projector place |
+| `warp_fine` | `id` and `cols`, `rows` (1..16), or `clear`, or `merge` | a grid of offsets on top; `merge` works it into the big grid |
+| `warp_pin` | `id`, `do` (add `x` `y`, move `i` `x` `y`, nudge `i` `dx` `dy`, remove `i`, clear) | at most 64 pins |
+| `warp_cut` | `id`, `pts` (3..24 x [x, y]) or `clear` | a free outline, kept in the picture's own places |
+| `warp_input` | `id` and `cols`, `rows` (1..16), or `clear` | bends which part of the picture is shown; not for a spanned surface |
+| `warp_even` | `id` | equal parts of the picture get equal lengths along the lines; handles go |
+| `warp_put` | `id`, `warp` | a whole warp at once |
+| `warp_ab` | `id`, `do` (keep, swap, drop) | a second warp of the same surface, to compare |
+| `warp_save`, `warp_load` | `id`, `name` | at most 64 warps kept by name in `mapping.json` (`warps`); loading is an undo step |
+| `warp_forget` | `name` | not an undo step |
+| `warp_copy`, `warp_paste` | `id` | one clipboard, not saved |
+| `heat` | `on` (bool) | the stretch map over curved surfaces: an aid like `grid` |
 | `undo`, `redo` | | per output, 20 steps |
 | `grid` | `on` (bool) | test grid over the whole output: border, centre cross, circle, lines every tenth of the height |
 | `outline` | `on` (bool), `surface_grid?` (bool) | every surface's outline in its colour, its number and name on a plate, corner dots, a big white dot on corner 1; the selected one tinted with a thicker, lighter outline; `surface_grid` adds an 8 x 8 grid inside each surface |
 | `pattern` | `kind`: none, black, white | `black`: 16 bars, top half 0..15 of 255 (set the black level, see the lift), bottom half 0..255 in steps of 17; `white`: a full-white frame to find the projector's edges |
 | `blend` | `edge` (left, right, top, bottom) and at least one of `width` 0..4096 px (cut to half the output), `gamma` 0.5..4 (default 2.2), `lift` 0..0.25 | edge blend of that edge; not an undo step |
 
-The aids (`grid`, `outline`, `pattern`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
+The aids (`grid`, `outline`, `pattern`, `heat`) are runtime switches: never saved, never recorded, not undo steps. Each fades (grid and
 outline 0.25 s, black bars 0.5 s, white frame 1 s) and can turn round only after resting 0.2 s at full or off, so however fast they
 are switched they cannot flash more than about once a second. The assistant may not send `surf` (its command table says so).
+
+### Curved surfaces
+
+`stage/mapping/warp.py` (the model, no GL), `warp_render.py` (its lookup pictures), `stage/panel/mapping_warp.js` (the Curve card
+and the points). The plan for everything that builds on it: `docs/MESH_WARPING_DESIGN.md`. Points live in the surface's own
+square; the corners' homography places them, so a moved corner carries the curve and a flat grid equals the quad. Points
+keep to the overscan; a move that would leave it, or reach behind the quad's horizon, is refused. Folds are allowed, drawn
+without holes, and listed per surface in `geometry` (`folded`: [[column, row], ...], `crossing`: the outline runs over
+itself). `reset` (Full frame) removes the grid. A mask stays in projector pixels and cuts the curved picture. In `span`
+mode the grid bends the shared picture, and the span box still follows the corners. At most 16 curved surfaces per output.
+The `grid` aid is redrawn, bent, over each curved surface; elsewhere it stays the projector's own straight grid.
+
+`warp_layers.py` holds what goes beyond an even grid (lines anywhere, handles, fine offsets, pins, cut, input side: optional keys of
+`warp`), `warp_edit.py` its commands, `stage/panel/mapping_layers.js` the Curve tools card. For such surfaces `geometry` also sends
+where things lie on the projector (`lines`, `points`, `fine`, `pins`, `cut`, `cut_points`; `handles` for the selected surface;
+`stretch` and `stretch_at` while `heat` is on), so the panel needs no second copy of that maths.
 
 ### `GET /api/mapping?rev=N`
 
@@ -1101,6 +1161,15 @@ Commands (engine queue; a bad one is rejected into `errors`, nothing changes):
 | `output_remove` | `index` (1..2) | closes that window at once and removes that output's mapping too (the outputs after it move down with their surfaces); output 0 (the main window) cannot be removed |
 | `output_set` | `index` and at least one of `name`, `display`, `mode`, `size` | an extra window is closed and reopened at once; for output 0 only `name` is live, the rest waits for the next start |
 | `output_span` | `overlap` (number), `unit?` `px` (default) or `pct` (of a projector's width, 0..50), `outputs?` 2..3 (default the number configured, at least 2), `program_size?` `"auto"` (default) or [w, h] or null (leave it) | the span helper, below |
+| `output_place` | `op`: `look`, `identify`, `try` (with `display`: a number, or null for a window), `keep`, `back` | moves the main window while Stage runs, as a trial (`stage/placement.py`), below |
+
+`output_place` `try` puts the main window full screen on a display (or back in a window) at once, and it goes back by itself after
+20 s unless `keep` comes; `back` does so at once. Only `keep` is remembered, in the `monitor` setting and, when there is an `outputs`
+setting, in its entry 0. `identify` starts `python -m stage.identify`, a process of its own that shows a number in the middle of
+every screen for 4 s without taking the focus; it is refused in BLACKOUT, and a BLACKOUT ends it at once. `look` notes which screen the panel's browser window is on, when that window is in front (Windows only). A display
+an extra output uses is refused. The live key `outputs` gains `place`: null, or `{displays: [{index, name, w, h, x, y}], on: index or
+null (a window), panel: index or null, trying: null or {display, left_s}, went_back: null or the display of a trial that ran out
+(-1: the window), identifying}`.
 
 Every accepted command sets the live notice `{seq, msg, effect: "live" | "next_start", index}`; `effect` says whether it took
 effect now. Without a running app that can open windows (tests, a failed mapping start) every change says `next_start`.
@@ -1204,6 +1273,82 @@ Live packet `osc`:
 
 `received` counts messages (a bundle counts each message in it, a packet that does not decode counts once), `dropped` the
 malformed and unknown ones, `error` is text (a busy port) or null.
+
+## Lights (`stage/lights/`, built 2026-12-21)
+
+DMX fixtures over Art-Net 4 (ArtDmx) or sACN (ANSI E1.31). Own implementation, standard library and numpy: both packets are a
+fixed header before 512 bytes, so a dependency would cost more than it saves. Off by default; not attached at all in offline
+renders.
+
+| module | what |
+|---|---|
+| `protocol.py` | the two packets, built and strictly parsed |
+| `patch.py` | fixtures and settings from untrusted input, footprints, overlap and range checks, the next free channels |
+| `look.py` | colours and levels in linear light, smoothing, the light limiter, channel bytes |
+| `sender.py` | sockets, sequence numbers, keep-alive (three repeats, then every 0.9 s), blackout frames, stream termination |
+| `inlet.py` | a desk's Art-Net input to engine commands |
+| `__init__.py` | `LightsControl`: the command, the packet, undo, saving, the thread |
+| `render/lightsample.py` | the picture's 80 x 45 colour grid |
+
+**Threads.** The render thread stores references (signals, master, dark, frozen, limiter) and, at most `rate` times a second,
+runs the final pass into 640 x 360, averages 8 x 8 blocks in linear light into 80 x 45 and starts a fenced readback; it never waits.
+One `stage-lights` thread works everything out and sends. It runs only while the output is on or the preview was asked for in the
+last 3 s; otherwise there is no thread, no socket and no GPU object.
+
+**Order.** colour (average, strongest hue, pixels along a line or area, made `vivid`, or a fixed colour) -> smoothing -> level and its driver ->
+Stage master; held by a freeze; -> lights master -> limiter -> blackout. The picture is sampled before the master, so the master
+and blackout act at once and not through the smoothing. (While the output limiter holds AND the master is below full, the lights
+come out a little darker than the picture: the held picture already has the master in it.) Faders are perceptual: x ** 2.2 of the
+light. `response` `curved` undoes that for fixtures with their own dimming curve.
+
+**The light limiter** acts only while the flash limiter is in force. It uses the same counters (`flashlimit.FlashCounter`), one per
+light; a light that flashes too fast is held near its average, moving at most `HOLD_RATE`, until calm for `RELEASE_S`. Strobe
+channels are 0 meanwhile.
+
+**Where packets go.** `unicast` to one IPv4 address (names are not looked up), without the broadcast right on the socket.
+`broadcast` (Art-Net only) and `multicast` (sACN only, 239.255.hi.lo, TTL 1) must be chosen; changing the protocol goes back to
+`unicast`. Differences from the specifications, on purpose: the source port is whatever the system gives (Art-Net asks for 6454,
+which would stop another Art-Net program on this computer), there is no ArtPoll and no sACN universe discovery (nothing is sent
+that was not asked for), and no ArtSync.
+
+Command `lights`:
+
+| op | fields |
+|---|---|
+| `set` | `enabled`, `protocol` artnet / sacn, `mode`, `host`, `broadcast`, `port` (0 = the standard one), `bind`, `rate` 1..40, `response` linear / curved, `priority` 0..200, `master` 0..1 |
+| `blackout` | `on` (none: toggle); never saved |
+| `add` | `type` dimmer, rgb, rgbw, par, strip, matrix, custom; `count`; any fixture field |
+| `edit`, `remove` | `id`; for `edit` any fixture field (`stage/lights/patch.py`). `by` takes any driver but `clip` and `transition` |
+| `undo`, `redo` | the patch |
+| `input` | `enabled`, `host`, `port`, `universe`, `maps` [{`channel`, `to`}] |
+
+Refusals change nothing and go to `errors`. The assistant and agents may not send it. Setting `lights` in `settings.json`.
+`--lights on|off` for one run, not saved.
+
+Live packet `lights`: `{on, protocol, mode, host, master, blackout, fixtures, rev, sent, error, input: {enabled, listening,
+received, dropped, source, error}}`, null when not attached. `GET /api/lights`: the patch, settings and this computer's addresses;
+`GET /api/lights/preview`: per fixture `rgb` (hex, screen colours) and `dmx` (its channel values); asking keeps the preview alive.
+
+
+## Spout output
+
+`stage/spout_out.py`: Stage's own picture as a Spout sender for other programs on the same Windows PC. Off by default.
+
+- Setting `spout_out` in `settings.json`: `{enabled: false, name: "EntheoLoom Stage", picture: "program"}` (a bad value falls back
+  to its default). Command `{"cmd": "spout_out", enabled?, name?, picture?}`: checked as a whole, saved, applied at the next frame, and
+  also "try again now" after a failure. The assistant and MCP agents may not send it. `--spout-out on|off` and `--spout-name NAME` are for one run.
+- Live packet `spout_out`: `{enabled, name, picture, state: off | starting | sending | error | unavailable, sent_as, size, message}`.
+  `error` is retried by itself (2 s); `unavailable` (no library, not Windows, a card that cannot share, Lean Mode) waits for a command.
+- `picture: "program"`: the compositor's `final_output` drawn once more at the program size, or, when the mapped or several-windows path
+  ran, the program texture itself. In the direct path a window of another shape is fitted whole on black; a window smaller than
+  the program picture (same shape) makes `MappingOutput.want_program` true, so the program is drawn at its full size and scaled to the window.
+  `picture: "mapped"`: a copy of the main window's back buffer, before the key list and the QR code; its size is the window's.
+- Taken after the output stage, so master, BLACKOUT and the flash limiter are in it. FREEZE: the last picture is sent again. A minimised
+  window: the loop goes on drawing, into a target of its own.
+- GPU only: `setAutoShare(False)` rules out Spout's copy through system memory. The library is imported on its own thread. A receiver
+  that keeps the shared texture locked costs up to 67 ms a send: after three such sends the output pauses for 2 s, doubling to 30 s.
+- Feedback: `is_own_sender(name)` keeps this Stage's sender out of `list_sources`, and a cell that names it is a failed source.
+- A name already in use gets a number (`sent_as`).
 
 ## Live sources, GO and the launch unit (wired 2026-12-06)
 
@@ -2257,6 +2402,32 @@ pass through each other. Measurements for it were taken on the test laptop (GTX 
   - Randomize now also leaves `scene_glow` and `scene_phase` to the operator.
   - Cost: `scene_phase` 1 adds no measurable GPU over the plain scene (3.25 ms both, two gate runs); the gate checks it (`GATE_GPU_PHASE`, 2.0 ms added).
 
+### 3D shapes and their faces (2026-12-22)
+
+- **Shapes** (`stage/shapes.py`): `objcal` `make` writes a `.glb` of measured sides into the models folder; from then on it is a model
+  like any other. One part a face, texture coordinates 0..1 across it (upright, seen from outside); "extras" `stage_shape`,
+  `stage_radius_mm`, `stage_faces`, `stage_landmarks`. The loader does not turn such a file inside out.
+- **Faces** (`stage/faces.py`): named by the file, else split where the surface turns by more than 30 degrees (at most 64; over
+  300,000 triangles: six by direction). `GET /api/model_points` also answers `faces`, `edges`, `edge_sides` and for a shape `radius_mm`.
+  What faces show is `wraps` per output in `mapping.json` (`objcal` `face`); a draw with `mapping` 4 carries it as `wrap`. The
+  renderer reads a model's faces on its worker the first time they are needed and applies them in the vertex shader.
+- **Controls** appended to the model bank, all 0: `unlit`, `even_light`, `edge_glow`, `sweep`, `face_beat`. `face_beat` lights one face
+  every two beats and `sweep` crosses in eight; both ease. The flash limiter sees them like any picture.
+- **`inset`** (appended after them, default 2, 0 to 8 projector pixels) acts only on a draw with a pose. The look pass finds the nearest
+  pixel where the model ends against nothing and fades surface, lines and glow in from `inset` to `inset` + 2; a part of the model in front
+  of another is no outline. Shells and bloom are left alone.
+- **Edges** (`pose.solve_edges`): `[ax, ay, az, bx, by, bz, x1, y1, x2, y2]`, "this line of the model lies along that line". Only the
+  distance across counts. Points give the start when they can, else the pose the session began with. Ops `edge_add`, `edge_move`,
+  `edge_nudge`, `edge_del`.
+- **Finding it** (`stage/mapping/objmatch.py`, op `auto`, on the worker, refused while performing): what stands off the wall in the last
+  scan; ways of standing by outline; then camera and projector solved together so that each photo pixel, seen on the model, is lit by
+  its projector pixel, with the flat wall and the outline (to part of a pixel) taking part. The answer becomes ordinary points.
+- **Measuring** (`stage/rig/edges.py`): an inset rectangle lit on one face, against the face's own edges under even light.
+  `stage/rig/object_room.py` is the simulated room with an object in it, `tools/object_sim.py` runs all of it and draws pictures.
+- **Agents**: `make`, `face` and `auto` are refused over MCP with every grant; the edge ops belong to calibrating.
+- **Not done.** Lens distortion of the projector, more than one projector on one object, one viewpoint across faces, a clip of its
+  own for each face (all share the clip's skin).
+
 ### A model on its real object: object calibration (2026-12-14)
 
 **Verified how.** Everything below is tested against a synthetic projector (pure numpy), GL read-backs and the panel
@@ -2619,7 +2790,7 @@ is made of. Modes 4 to 7 of `morph_mode`, kinds `hollow3d`, `flat3d`, `pivot3d`,
   the Cosmic Buddha: a 4 second change with a show look: hollow 0.9 %, flat 0.0 %, pivot 1.2 %, nest 7.5 %. Every
   morph control at 1 with full-scale sound, 4 s: 0.3 %, 0.2 %, 4.9 %, 12.7 %; 2 s: 0.7 %, 0.0 %, 17.9 %, 19.1 %. Worst
   frame-to-frame step of mean brightness 0.08 (pivot, 2 s). So pivot and nest need 8 beats or more; shorter and
-  everything up they come near the rule and the limiter may dim them. What was done to get there: copies are a gentle
+  everything up they come near the rule and the limiter, when switched on, may dim them. What was done to get there: copies are a gentle
   print on the first model (not bright on dark), the enlarged ground dims to a third on the way in, lines dim while
   they move, no lines on the pivot's walls. The test boxes with every line control up reach 14 % in the flat mode
   (flat faces at a small size); the guard test allows 20 %.
@@ -2770,7 +2941,7 @@ any second (the rule allows 25 %): model turn and tilt at normal speed 0.0 %; mo
 forward, lanes or look with Shift 2.6 to 10.8 %. Two things go over it: every camera axis held at once with Shift
 until close, both aims and graze are all at their ends (over 50 %: the lens then scrapes the surface at a corner, as
 it does when the same four sliders are pushed to their ends by hand), and reversing every half second with Shift in a
-fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: leave the flash limiter on, and the first
+fly-through (29 %). With the limiter on those two measure 26 % and 3 % by the same count. So: switch the flash limiter on (it is off by default), and the first
 of the two stays a picture to avoid.
 
 ### After review (2026-12-14)
@@ -2787,9 +2958,10 @@ The first build's notes above stand except where this section says otherwise.
 - **Shift near the ends.** Round an object, Shift gives less from 0.5 and nothing from 0.9 of `close`, either aim or
   `graze` (`fast_scale`). With `close`, `graze` and an aim all at their ends the camera creeps: orbit, aim and graze
   run at a fifth of the close-up speed again (`CORNER`), under 2 degrees in the first second.
-- **The flash limiter is in force while the hand holds** (`flash_limit_state` gives `by: "humanfly"`), whatever the
-  saved switch says, as for the pilots; the Setup sheet says so. It goes back to the switch `idle_s` after the last
-  move.
+- **The flash limiter and the hand** (`flash_limit_state` gives `by: "humanfly"` while the hand holds). Since
+  2026-12-18 this only puts the limiter in force with `flash_limit_auto` on, as for the pilots; the Setup sheet then
+  says so. It goes back to the switch `idle_s` after the last move. With both switches off (the default) flying
+  never switches it on.
 - **Flash, measured again** (same scan, size and count as above; 4 s unless said). Without the limiter: model turn
   and tilt 0.0 %, model turn, tilt and size with Shift 12.0 %, camera orbit and close 2.3 %, every camera axis with
   Shift 15.5 % (9.7 % over 12 s; it was over 50 %), camera reversing every half second with Shift 9.0 %, fly-through
@@ -3306,3 +3478,105 @@ over LAN, while leaving standard mode unchanged when Lean Mode is OFF:
   `.glb` decimation delegating to `stage.lean.budgets`, and checksummed Lean Pack bundler (`entheoloom bake`,
   `entheoloom lean-pack` / `entheoloom pack`). See [`docs/LEAN_BAKE.md`](../docs/LEAN_BAKE.md).
 - Unified user guide & target verification status: [`docs/LEAN_MODE.md`](../docs/LEAN_MODE.md).
+
+## Measuring a wall: `stage/rig` (2026-12-22)
+
+A program of its own (`python -m stage.rig`, `entheoloom rig`). Stage imports it only when a person starts a wall scan (next
+section). The owner's guide is `docs/RIG.md`.
+`room.py` is the interface (display, camera, clock, `Stop`), with two implementations: `devices.py` (a borderless GL window, an
+OpenCV camera read on its own thread) and `sim.py` (a short-throw projector, a distorting webcam and an uneven wall whose
+exact answer is known). Everything above works on either.
+
+- **Light** (`light.py`): the only way to put a picture up is a cross-fade of at least 0.4 s, and changes begin at least 0.55 s
+  apart. Tests read this back from the simulated display's history for a whole scan and a whole check.
+- **Scan** (`scan.py`): Gray code to 16 px with inverses, then a 32 px wave in four steps, drawn through the measured
+  brightness curve so the camera sees a true sine. Output in the format of `stage.mapping.objscan`, plus `sigma`.
+- **Capture** (`capture.py`): averaged frames taken after the measured delay. Movement (block averages) or changed light on
+  the unlit surroundings throws a photo away; work resumes after 3 s of stillness. A light that stays changed for a minute
+  starts the measurement again; the last picture of a scan is compared with the first.
+- **Fit** (`fit.py`): robust least squares for the grid's points over the scanned pixels, giving an ordinary surface with a
+  `warp`. The report uses pixels the fit did not see.
+- **Night** (`night.py`, `session.py`): a supervisor restarts a crashed or hung worker; a black window under it outlives both.
+  A run is complete once `metrics.json` is there; nothing is overwritten. The best is recomputed from the runs and is called
+  unseen until a review says keep. A second dot pattern is reported but never used to choose.
+- **Real devices open only** after a typed yes or `--yes`. The only connected screen is never used as the projector unless it is named.
+  The session folder may not lie inside a git checkout.
+
+## Automatic mapping from a webcam scan (2026-12-22)
+
+The command `"automap"` (`stage/mapping/automap.py` lists its ops), `GET /api/automap?rev=N` (phase, words, progress, findings,
+proposals, drift), `GET /api/automap/photo.jpg` (the last scan's photo) and the live key `mapping.auto` `{phase, running, rev,
+progress, preview}`. The page is `stage/panel/mapping_auto.js`. `check`, `scan` and `drift` need `agree: true`; the Assistant and
+MCP may not send any of it, with any grant. Mapping by hand imports none of it (tested).
+
+- **On the wall:** `stage/mapping/wallscreen.py`. A worker hands pictures to `WallScreen`; the output pass draws them last, one
+  picture pixel per projector pixel, faded. They never reach the program picture, so preview and recordings do not show them.
+  Other output windows are black meanwhile. BLACKOUT stops a scan.
+- **Finding things** (`stage/rig/find.py`): the scan is cut where the projector place jumps between neighbouring photo pixels; a
+  piece is flat when one perspective explains it, is split into faces when a few do, and otherwise gets the coarsest grid that
+  leaves 0.6 px. A proposal is an ordinary surface plus its outline in the photo.
+- **The lens** (`stage/rig/lens.py`): one bend, found where a flat wall gives one perspective, or on an uneven wall where every
+  projector pixel lies on its epipolar line. Without a clear answer nothing is corrected and the page says so.
+- **Memory** (`stage/mapping/measured.py`): `"auto": {"scan", "found"}` on a surface. A copy, and a surface put back to the full
+  frame, lose it. A new scan matches by overlap with `found` (at least 0.4).
+- **Drift** (`stage/rig/drift.py`): dark, white-dotted and black pictures; the old scan tells which projector pixel used to light
+  each dot's spot; one perspective puts every surface back. The room's own details tell a moved webcam from a moved projector.
+
+## Text layers (2026-12-21)
+
+A text cell is the generator `text` (clip id `gen:text`, controls `effects.GENERATORS["text"]`, styles in
+`GEN_PRESETS["text"]`) plus the slot option `text`: `{text, font, lyrics}` (`stage/text.py` `clean_slot`; at most 500 characters and 12
+lines). With no text it draws nothing and no font is read.
+
+- **Commands.** `slot_text` `{deck, layer, column, text?, font?, lyrics?}` becomes a `slot_opts` with a partial `text` in `submit`
+  (NEXT, undo, saving as for any clip option). `text_show` `{text, font?, preset?, size?, unit?, transition?}`: the model's
+  `_c_text_show` puts the text into the layer called "Text" (made on top, blend alpha, `ignore_column` on; one undo step), then the engine
+  launches the cell. `text_hide` `{unit?}` stops every layer that plays a text cell. `GET /api/fonts`:
+  `{fonts, bundled, default}`.
+- **Plan.** The draw carries `text = {text, font, id, run, ticks, since}`: the animation's clock (`text.Anim`), stepped once a tick by the
+  transport, starts at the launch line. `run` is beats times speed, integrated; `ticks` counts beat lines, so words land on
+  the beat. The preview shows the whole text at rest. `plan["text_warm"]` names the deck's texts, made ready
+  before their launch.
+- **Letters** (`stage/glyphs.py`, worker thread). Pillow draws a letter, `distances` turns its coverage into signed distances (exact near
+  the outline, half size further out) kept 0.42 em around it. Font names and character maps are read from the files (`name`,
+  `cmap` 4 and 12). A letter the font lacks: the bundled font, then `FALLBACKS`, then a box. A missing font: the bundled default.
+- **Drawing** (`stage/render/textlayer.py`). Atlases of 48, then 128 or 256 texels per em as the size on screen asks (Lean: at
+  most 128), 16-bit float, uploaded at most 1 MB a frame. One instanced draw writes four masks (fill, fill with outline, glow, shadow)
+  joined with MAX; the pass `gen_text` colours them, premultiplied with alpha. Letter and line spacing, size and place are
+  applied per frame, so driving them makes no new letters. While a new text is made the cell keeps its old one. Limits: 48 texts and
+  96 MB of atlases. An offline render sets `wait`, and the letters are made on the spot.
+- **Privacy.** `obs.without_text` keeps the words out of the session log; `assistant.summarise` never reads the option; warnings name
+  the kind of failure only.
+
+Tests: `tests/stage/test_stage_text.py`, `test_stage_text_gl.py`, `test_stage_text_panel.py`.
+
+## ISF shaders (2026-12-21)
+
+`<library>/isf/**/*.fs` (Interactive Shader Format v2, and v1 where it differs little). Modules: `stage.isf` (files to
+`Shader`s: header, controls, size expressions, imported pictures, GLSL 330 source; no GL), `stage.render.isf_gl` (`Isf`,
+owned by the compositor: programs, pass buffers, one `Instance` per use), `stage.isf_check` (the trial process and its
+queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
+
+- **Registry.** `isf.load(folder)` calls `effects.set_isf`, which replaces `EFFECTS`, `GENERATORS` and `GEN_SPECS` whole
+  (never in place: other threads iterate). Names are `isf_<slug>`; a generator's clip id is `gen:isf_<slug>`. Always read them
+  as `effects.EFFECTS`, never `from effects import EFFECTS` at module level. The engine loads the folder before it
+  restores a show; the command `isf_rescan` loads it again on the engine's worker.
+- **Controls.** Names are lower case and at most 32 characters (what MIDI can learn). A colour is four controls, a point two,
+  an event a switch whose rising edge is true for one frame. Stage adds `clock_speed` and, for a filter, `mix`.
+- **A missing file.** `Effect` and `ClipSlot` keep an `isf_` entry they do not know, draw nothing and save it as it was.
+- **Drawing.** Straight alpha, encoded values. A filter: `isf_in` (un-premultiply into X0), the shader's passes, `isf_mix` (its
+  result over the source by mix times selection). A generator: its passes, then `gen_isf` places the picture. A pass
+  buffer has two textures, so a pass can read what it drew last time. A use that was not drawn in the previous frame
+  starts afresh (time 0, empty buffers).
+- **Loops.** `guard_loops` makes every `for` and `while` also ask `isf_go()`, which says no after 16384 turns for a pixel. A
+  graphics card cannot be interrupted: before this, killing the trial of an endless shader left the card busy and the show's
+  picture frozen for half a minute. A loop it cannot read, or a macro that hides one, is refused.
+- **Safety.** Live, no shader is compiled on the render thread before the trial process (`python -m stage.isf_check`) has
+  compiled and drawn it at 16x16, 128x72, 480x270 and 1280x720 under 30 ms (a size expected to take over 80 ms is not
+  tried); then at most one a frame. No answer in 10 s: the
+  process is killed, the shader named, the next one tried. The trial shares the graphics card with the show, so a very slow file
+  can cost frames while it is tried. The show's own compile of a passed shader is on the render thread (median 15 ms, 95 %
+  under 85 ms on a GTX 1650 Ti, over 259 files); cueing does it in the preview, before GO. While live, a shader whose median over 60 frames is over 30 ms
+  is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
+  the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
+- **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.

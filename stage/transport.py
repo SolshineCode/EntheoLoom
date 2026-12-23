@@ -26,15 +26,25 @@ once_clear, once_hold), launch units with clip and column overrides, transitions
 `transition` / `comp_transition` signals for drivers, in / out points and rate, trigger styles (normal, toggle, gate),
 ignore_column and fader_start, and the deterministic autopilot (off unless `autopilot_on`).
 
+Long clips and play-to-end protection (LONG_CLIPS_DESIGN.md): while `auto` is set (the engine sets it around the
+commands of automatic drivers: the Full show, the clip autopilot, AI senders), a launch, stop or GO on a layer whose
+playing clip is protected (slot.protected) or on a `stable` layer that plays anything waits for the end of that clip's
+current pass (its out point or last frame), re-predicted every frame. A hand launch is never held, and replaces a
+waiting automatic one. once_next plays once and then launches the next filled cell of its row.
+
 What this module is not: it draws nothing and decodes nothing.
 """
 import collections
 import math
 import random
 
+from loopkit import beatmap as _bmap
+
 from . import model as _md
 from . import morph as _morph
 from . import scene_physics as _scene
+from . import tempomatch as _tm
+from . import text as _text
 from .clock import BOUNDARY_EPS, LAUNCH_UNITS, UNITS as CLOCK_UNITS, unit_beats
 from .drivers import _hash01
 
@@ -64,7 +74,8 @@ def _index(v, n, what):
     return v
 
 
-ONCE = ("once_clear", "once_hold")
+ONCE = ("once_clear", "once_hold", "once_next")
+END = "end"                      # the unit of a launch an automatic driver made wait for a protected clip's end
 TRIGGER_OPS = ("down", "up")
 
 
@@ -172,10 +183,15 @@ class _Play(_Cell):
         self.motion = dict(kind="none", values={}, phase=0.0)    # as last drawn
         self.rand_n, self.rand_off = 0, 0.0   # play mode random: the loop number last seen and the jump it chose
         self.done = False                # a once_* clip has played its loop
+        self.tm_warp_cache = None        # (key, Warp or None): the warp made for the last beat map seen
+        self.tm_warp = None              # tempo match +beatwarp: (key, Warp) of the clip's beat map, or None
+        self.tm_j = None                 # tempo match: the clip beat is 2**tm_j music beats (stage.tempomatch), None until chosen
         self.start = None                # the beat it was launched on (autopilot bars)
         self.speed = 1.0                 # the speed control as last evaluated (autopilot loops)
         self.ap_done = False             # the autopilot has scheduled the next clip for this play
         self.scene = None                # a 3D scene's simulation (stage.scene_physics), made on the first draw
+        self.text_beat = 0.0
+        self.text = None                 # a text cell's animation clock (stage.text.Anim), made on the first draw
 
 
 class _LayerState:
@@ -191,8 +207,17 @@ class Transport:
         self.seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else 0
         self.rng = random.Random(seed)
         self.beat, self.bpm, self.epoch = 0.0, 120.0, None
+        self.tempo_match = "off"          # stage.tempomatch mode: off | auto | half-double (the engine sets it)
+        self.tempo_known = False         # the music's tempo is known (tap, ctl, MIDI, Link, a soundtrack): tempo match may act
+        self.vision_of = None            # callable(clip id) -> the sidecar's `vision` block or None, used by the +vision modes
+        self.footage_at = None           # callable(clip id, beat) -> 0..1 or None: a planned video's shots (stage.footagesync, offline only)
+        self.beatmap_of = None           # callable(clip id) -> the sidecar's `beatmap` block or None, used by the +beatwarp modes
+        self.motion_of = None            # callable(clip id) -> the sidecar's `motion` block or None (the engine sets it)
+        self.wrap_for = None             # callable(model id) -> {face number: what it shows} (stage.faces), for `mapping` 4
         self.pose_for = None             # callable(model id) -> {p, size, rev} | None: the calibrated pose of a real
         #                                  object (stage.mapping.objects); the engine sets it, a draw carries the answer
+        self.lyric_line = ""             # the last heard line (stage.lyrics), for text cells that ask for it; the engine sets it
+        self._warm_texts = (None, [])
         self._layers = {}                # layer uid -> _LayerState
         self._cued = {}                  # layer uid -> _Cell
         self._cue_beat = 0.0
@@ -209,6 +234,8 @@ class Transport:
         self._go_seq, self._col_go = 0, None   # GO ids: the parts of one staggered column launch add up (H9)
         self._autopilot_on = False       # the global switch of the clip autopilot: it never runs unless this is on
         self.auto_log = collections.deque(maxlen=64)   # what the autopilot scheduled: {layer, deck, from, to, rule, unit, at_beat}
+        self.auto = False                # the command being applied comes from an automatic driver (see the module doc)
+        self.held_log = collections.deque(maxlen=64)   # automatic changes made to wait for a clip's end: {layer, beats_left}
 
     # ---------------------------------------------------------------- lookups
     def _uid(self, layer):
@@ -363,6 +390,13 @@ class Transport:
         if at is not None:
             unit = "now"                                                  # a clock jump fires it at once instead of moving it
         tr = _md.clean_transition(transition) if transition is not None else None
+        if self.auto:                                                     # protected clips play to their end first
+            cells = dict(cells)
+            for uid in list(cells):
+                if self._hold_for(uid) is not None:
+                    self._hold_until_end(uid, cells.pop(uid), target, tr)
+            if not cells:
+                return
         entry = next((p for p in self._pending if abs(p["target"] - target) < 1e-9 and p["unit"] == unit
                       and p["transition"] == tr and p.get("go") == go), None)
         if entry is None:
@@ -377,6 +411,83 @@ class Transport:
                         p["cells"].pop(uid, None)
         entry["cells"].update(cells)
         self._pending = [p for p in self._pending if p["cells"]]
+
+    # ---------------------------------------------------------------- play to the end
+    def _hold_for(self, uid):
+        """The play an automatic change of layer `uid` must wait for (its clip is protected, or the layer is stable and
+        plays something), or None. A once clip that has played its loop is free."""
+        st = self._layers.get(uid)
+        play = st.cur if st is not None else None
+        if play is None or play.done:
+            return None
+        index = self._index_of().get(uid)
+        if index is None:
+            return None
+        slot = self._slot(play, index)
+        if slot is None:
+            return None
+        if getattr(slot, "protected", False) or getattr(self.comp.layers[index], "stable", False):
+            return play
+        return None
+
+    def _remaining(self, play, slot):
+        """Clock beats until `play` ends its current pass (inf when it does not move)."""
+        length, speed = self._loop_len(slot), abs(play.speed)
+        if length <= 0.0 or speed <= 1e-9:
+            return math.inf
+        mode = play_mode(slot)
+        x = abs(play.pos)
+        if mode in ONCE:
+            if play.done:
+                return 0.0
+            left = max(length - x, 0.0)
+        else:
+            left = length - (x - math.floor(x / length) * length)
+        left /= speed
+        if slot.sync == "free":
+            left *= self.bpm / 60.0                                       # seconds -> beats at the current tempo
+        return left
+
+    def _hold_until_end(self, uid, cell, target, tr):
+        """Park an automatic change of layer `uid` until its playing clip ends (and not before `target`)."""
+        play = self._hold_for(uid)
+        for p in self._pending:                                           # one waiting change per layer, the latest
+            p["cells"].pop(uid, None)
+        self._pending = [p for p in self._pending if p["cells"]]
+        index = self._index_of()[uid]
+        left = self._remaining(play, self._slot(play, index))
+        end = max(target, self.beat + left) if math.isfinite(left) else BEAT_MAX
+        self._pending.append(dict(target=end, unit=END, cells={uid: cell}, transition=tr, column=None, go=None,
+                                  not_before=target, wait=play))
+        self.held_log.append({"layer": index, "beats_left": round(end - self.beat, 3) if end < BEAT_MAX else None})
+
+    def _retarget_held(self, base):
+        """Every frame, before launches fire: a waiting automatic change fires on the frame its clip's pass ends,
+        predicted from the playhead as last drawn (at clock beat `base`), so a tempo or speed change never makes it
+        early."""
+        index_of = None
+        for p in self._pending:
+            if p["unit"] != END:
+                continue
+            uid = next(iter(p["cells"]), None)
+            st = self._layers.get(uid)
+            play = st.cur if st is not None else None
+            if play is not p["wait"] or play is None or play.done:
+                p["target"] = max(p["not_before"], base)                  # the clip it waited for is over
+                continue
+            index_of = index_of if index_of is not None else self._index_of()
+            slot = self._slot(play, index_of[uid]) if uid in index_of else None
+            left = self._remaining(play, slot) if slot is not None else 0.0
+            p["target"] = max(p["not_before"], base + left) if math.isfinite(left) else BEAT_MAX
+
+    def protected_layers(self):
+        """Layer indexes an automatic driver must leave alone now: a protected clip that has not ended, or a stable
+        layer that plays anything."""
+        out = []
+        for uid, i in self._index_of().items():
+            if self._hold_for(uid) is not None:
+                out.append(i)
+        return sorted(out)
 
     def go(self, unit=None, transition=None):
         """Launch what is cued on the next boundary of `unit` ("now" = this frame). With no unit each cued cell waits
@@ -516,9 +627,13 @@ class Transport:
                         play.start += shift
             self._drop_auto()                                               # autopilot launches are planned again on the new grid
             for p in self._pending + self._commits:
-                p["target"] = self._target(p["unit"])
+                if p["unit"] == END:
+                    p["not_before"] = beat                                  # now it only waits for its clip's end
+                else:
+                    p["target"] = self._target(p["unit"])
 
         self._settle_auto()
+        self._retarget_held(beat if jumped else old_beat)
         index_of = self._index_of()
         for uid in [u for u in self._layers if u not in index_of]:          # the layer was removed
             del self._layers[uid]
@@ -577,7 +692,11 @@ class Transport:
             lsig = dict(sig, transition=p if p is not None else 0.0)        # this layer's own transition progress
             draws = self._layer_draws(st, layer, i, dt, dbeat, jumped, lsig)
             if self.autopilot_on:
-                self._autopilot(st, layer, i)
+                was, self.auto = self.auto, True                            # the clip autopilot is an automatic driver
+                try:
+                    self._autopilot(st, layer, i)
+                finally:
+                    self.auto = was
             lv = layer.bank.values(dt, lsig)
             opacity = lv["opacity"] * side_gain[layer.side]
             if layer.bypass or (any_solo and not layer.solo):
@@ -586,6 +705,7 @@ class Transport:
                                selection=self._selection(layer.selection, dt, lsig),
                                effects=self._effects(layer.effects, dt, lsig), draws=draws))
         return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], layers=layers, preview=self._preview(index_of, sig),
+                    text_warm=self._text_warm(),
                     comp_fx=self._effects(getattr(self.comp, "effects", []), dt, sig),      # the composition's effect chain
                     audio=dict(level=_num(sig.get("level"), 0.0),                          # for the spectrum generator
                                bands=[_num(sig.get(f"band{i}"), 0.0) for i in range(8)]))
@@ -611,7 +731,7 @@ class Transport:
             start = play.start if play.start is not None else self.beat
             remaining = start + after * self.bar_len - self.beat
         else:
-            length, speed = self._loop_len(slot), abs(play.speed)
+            length, speed = self._loop_len(slot) * 2.0 ** (play.tm_j or 0), abs(play.speed)
             if length <= 0.0 or speed <= 1e-9:
                 return
             remaining = (after * length - abs(play.pos)) / speed
@@ -697,6 +817,7 @@ class Transport:
     def _restart(play, slot):
         """Back to the start of the clip as on a launch frame (the playhead runs from this frame on)."""
         play.pos, play.fresh, play.mphase = 0.0, 0.0, 0.0
+        play.text = None
         play.rand_n, play.rand_off, play.done = 0, 0.0, False
         play.start, play.ap_done = None, False
         if slot is not None:
@@ -800,6 +921,8 @@ class Transport:
             self._apply_play(st, layer, None, None, 0.0)                    # played once: the layer clears, through its transition
             if st.tr is not None:
                 st.tr.pop("fresh", None)
+        elif cur is not None and cur.done and not cur.ap_done and any(p is cur and play_mode(s) == "once_next" for p, s, _ in plays):
+            self._advance_next(cur, layer, index)
         p = self._tr_progress(st)
         p = 1.0 if p is None else p
         kind = st.tr["kind"] if st.tr is not None else None
@@ -846,12 +969,16 @@ class Transport:
                 at = play.scene.advance(sig.get("beat"), out[-1]["gen"], sig.get("kick_n"))
                 fade = _scene.fades(sig.get("beat"), len(members), out[-1]["gen"].get("scene_phase", 0.0))
                 out[-1]["scene"] = dict(models=members, at=[list(p) + [f] for p, f in zip(at, fade)])
+            if slot.clip_id == _text.CLIP_ID:
+                out[-1]["text"] = self._text_draw(play, slot, out[-1]["gen"], sig)
             chain = _morph.members(slot)
             if chain:                    # a morph chain: the compositor places it (the `morph` control, `morph_speed`)
                 out[-1]["morph"] = dict(models=chain)
             warm = self._morph_warm(play, slot, layer, index)
             if warm:
                 out[-1]["morph_warm"] = warm
+            if self.wrap_for is not None and out[-1]["gen"].get("mapping", 0) >= 3.5:
+                out[-1]["wrap"] = self.wrap_for(slot.clip_id)
             if self.pose_for is not None and out[-1]["gen"].get("projector", 0) >= 0.5:
                 pose = self.pose_for(slot.clip_id)           # `projector` is on and this model is calibrated here:
                 if pose is not None:                        # the draw carries the pose, as it carries a scene
@@ -859,6 +986,56 @@ class Transport:
         if morphing is not None and len(out) == 2:
             out = [self._morph_draw(out[0], out[1], plays, p, morphing)]
         return out
+
+    def _text_draw(self, play, slot, gen, sig):
+        """What a text cell shows this frame: its words (or the last heard line) and its animation's clock."""
+        if play.text is None:
+            play.text = _text.Anim()
+            late = self.beat - play.start if play.start is not None else 0.0
+            play.text_beat = self.beat - (late if 0.0 <= late < 1.0 else 0.0)            # the launch line, not the frame after it
+        opt = slot.text or {}
+        shown = _text.shown_text(opt, self.lyric_line)
+        dbeat = self.beat - play.text_beat
+        play.text_beat = self.beat
+        play.text.step(self.beat, dbeat if 0.0 <= dbeat < 8.0 else 0.0, gen.get("speed", 0.0),     # (a jump of the clock is no time)
+                       (int(gen.get("anim", 0)), shown))
+        return dict(text=shown, font=opt.get("font", ""), id=slot.uid, **play.text.state())
+
+    @staticmethod
+    def _text_still(slot, lyric=""):
+        """A text cell in the preview: the whole text, at rest."""
+        if slot.clip_id != _text.CLIP_ID:
+            return {}
+        opt = slot.text or {}
+        gen = slot.gen_peek()
+        run, ticks = _text.still(int(gen.get("anim", 0)))
+        return dict(text=dict(text=_text.shown_text(opt, lyric), font=opt.get("font", ""), id=slot.uid, run=run, ticks=ticks, since=1.0))
+
+    def _text_warm(self):
+        """[(text, font)] of the deck's text cells, so a launch never waits for its letters; read again when the show changes."""
+        key = (self.comp.revision, self.comp.deck)
+        if self._warm_texts[0] != key:
+            out = []
+            for (_, _), s in sorted(self.comp.decks[self.comp.deck].slots.items()):
+                if s.clip_id == _text.CLIP_ID and s.text and s.text["text"].strip() and not s.text["lyrics"]:
+                    t = s.text["text"]
+                    out.append((_text.one_line(t) if s.gen.base("anim") == _text.A_TICKER else t, s.text["font"]))
+            self._warm_texts = (key, list(dict.fromkeys(out)))
+        return self._warm_texts[1]
+
+    def _advance_next(self, play, layer, index):
+        """once_next: the clip has played once; launch the next filled cell of its row now (it holds its last frame
+        when it is alone in the row or not in the grid). A launch already waiting for this layer is left alone."""
+        play.ap_done = True
+        if play.deck is None or not 0 <= play.deck < len(self.comp.decks) or self._pending_cell(layer.uid)[0] is not None:
+            return
+        target = self._autopilot_target("next", play, index)
+        if target is None or target == play.column:
+            return
+        tslot = self.comp.decks[play.deck].slots.get((index, target))
+        if tslot is None:
+            return
+        self._schedule({layer.uid: _Cell(play.deck, target, tslot.uid)}, "now", None)
 
     def _morph_warm(self, play, slot, layer, index):
         """The models whose distance fields should be ready: this clip's and its chain's, and (when this layer or clip
@@ -915,11 +1092,67 @@ class Transport:
         """Beat-aligned places a random jump can land on: one per whole clip beat in the window (at least one)."""
         return max(1, int(round(slot.beats * _window(slot)[1])))
 
+    def _tempo_match(self, play, slot):
+        """(scale, offset, grid) when tempo match is acting on this clip, else None (and the clip plays as before).
+
+        scale: the loop is this many times longer in clock beats (2**j); offset: clock beats added to the playhead to
+        put the clip's first motion peak on the launch beat; grid: the spacing a peak may sit on. See stage.tempomatch.
+        A clip's tempo is its sidecar's (beats * 60 * fps / frames). Only a plain forward loop of the whole clip on the
+        clip beat (sync tempo, rate 1) is touched: anything the performer set by hand is theirs."""
+        mode = self.tempo_match
+        if mode == "off" or not self.tempo_known or slot.sync != "tempo" or play.sign < 0.0:
+            play.tm_j = None
+            return None
+        cid = str(getattr(slot, "clip_id", ""))
+        if (play_mode(slot) != "loop" or slot.direction != "forward" or effective_rate(slot) != 1.0
+                or _window(slot) != (0.0, 1.0) or cid.startswith(("gen:", "model:")) or slot.frames < 2):
+            play.tm_j = None
+            return None
+        try:
+            clip_bpm = float(slot.beats) * 60.0 * float(slot.fps) / float(slot.frames)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+        if not (math.isfinite(clip_bpm) and clip_bpm > 0.0 and self.bpm > 0.0):
+            return None
+        j = _tm.fold_exponent(self.bpm / clip_bpm, mode, play.tm_j)
+        motion = None
+        if self.motion_of is not None:
+            try:
+                motion = self.motion_of(cid)
+            except Exception:
+                motion = None
+        vision = None
+        if _tm.uses_vision(mode) and self.vision_of is not None:            # opt-in: a vision anchor where motion has no peak
+            try:
+                vision = self.vision_of(cid)
+            except Exception:
+                vision = None
+        phi = _tm.phase_beats(motion, vision)
+        play.tm_warp = None
+        if _tm.uses_beatwarp(mode) and self.beatmap_of is not None:         # opt-in: every key point of the beat map on its beat
+            try:
+                bm = self.beatmap_of(cid)
+                if not (isinstance(bm, dict) and abs(float(bm.get("beats", 0)) - float(slot.beats)) < 1e-6):
+                    bm = None                                                   # made for another beat count: not this clip as loaded
+                key = (cid, id(bm))
+                warp = play.tm_warp_cache[1] if play.tm_warp_cache and play.tm_warp_cache[0] == key else _bmap.make_warp(bm, slot.frames)
+                play.tm_warp_cache = (key, warp)
+                if warp is not None:
+                    play.tm_warp, phi = warp, float(bm.get("offset_beats", 0.0)) % 1.0     # the grid's lines are the beats
+            except Exception:
+                play.tm_warp = None
+        if play.tm_j is not None and j != play.tm_j:                        # the fold changed: keep the picture where it is
+            ratio = 2.0 ** (j - play.tm_j)
+            play.pos = (play.pos + phi * 2.0 ** play.tm_j) * ratio - phi * 2.0 ** j
+        play.tm_j = j
+        return 2.0 ** j, phi * 2.0 ** j, min(1.0, 2.0 ** j)
+
     def _advance(self, play, slot, dt, dbeat, jumped, sig):
         vals = slot.bank.values(dt, dict(sig, clip_pos=play.position))
         free = slot.sync == "free"
         mode = play_mode(slot)
-        length = self._loop_len(slot)
+        tmc = self._tempo_match(play, slot)
+        length = self._loop_len(slot) * (tmc[0] if tmc else 1.0)
         mstep = dbeat if play.fresh is None else play.fresh                 # motion runs on beats in every sync mode
         if play.fresh is not None:                                          # the launch frame: time since the line
             step, play.fresh = (0.0 if free else play.fresh), None
@@ -927,7 +1160,10 @@ class Transport:
             step = dt if free else dbeat
         if jumped and not free and mode not in ONCE:
             play.pos = self.beat                                            # a resync: back in phase with the clock
-        play.pos += step * vals["speed"] * play.sign
+        swell = 1.0 + _num(sig.get("rx.pulse"), 0.0)                        # the footage pulse (stage.reactivity): +-few %, net zero
+        play.pos += step * vals["speed"] * play.sign * swell
+        if tmc and abs(vals["speed"] - 1.0) < 1e-6 and step > 0.0:         # a peak must meet a music beat: walk back to the grid
+            play.pos += _tm.relock(play.pos - self.beat, tmc[2], step)
         play.speed = vals["speed"]
         self._advance_motion(play, slot, dt, mstep, jumped, sig)
         fired = {}                                                          # each trigger is read once a frame, so
@@ -958,7 +1194,15 @@ class Transport:
         pos = play.pos
         if mode in ONCE and pos == 0.0 and play.sign * vals["speed"] < 0.0:
             pos = -0.0 if length <= 0.0 else -1e-12 * length                # a backward once clip starts on its last frame
+        if tmc:
+            pos += tmc[1]
         play.position = _in_window(_map_position(pos, length, slot.direction, vals["scrub"], mode, play.rand_off), slot)
+        if tmc and play.tm_warp is not None:                                # beat warp: the key points on their beats
+            play.position = min(max(play.tm_warp(play.position), 0.0), 1.0 - 1e-9)
+        if self.footage_at is not None:                                     # a planned shot: the clip follows the beat clock itself
+            planned = self.footage_at(str(getattr(slot, "clip_id", "")), self.beat)
+            if planned is not None:
+                play.position = planned
         return vals
 
     def _advance_motion(self, play, slot, dt, dbeat, jumped, sig):
@@ -1070,7 +1314,7 @@ class Transport:
                     motion=dict(kind=slot.motion.kind, values=pm, phase=(phase % MOTION_PERIOD) if slot.motion.kind != "none" else 0.0),
                     effects=self._effects(slot.effects, 0.0, sig, True),
                     gen=slot.gen_peek() if hasattr(slot, "gen_peek") else {},
-                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot))
+                    **_scene_preview(slot, sig.get("beat")), **self._morph_preview(slot), **self._text_still(slot, self.lyric_line))
 
     # ---------------------------------------------------------------- for the panel
     def _pending_state(self, p, index_of):
@@ -1093,6 +1337,12 @@ class Transport:
                 playing[str(index_of[uid])] = dict(cell=[st.cur.deck, st.cur.column] if st.cur.slot is None else None,
                                                    position=round(st.cur.position, 4),
                                                    name=slot.name if slot is not None else None)
+                if slot is not None and (getattr(slot, "kind", "loop") == "long" or getattr(slot, "protected", False)):
+                    left = self._remaining(st.cur, slot)                 # beats; the panel shows seconds
+                    playing[str(index_of[uid])].update(
+                        long=getattr(slot, "kind", "loop") == "long", protected=bool(slot.protected),
+                        play=play_mode(slot), length_s=round(slot.frames / slot.fps, 3) if slot.fps else None,
+                        left_s=round(left * 60.0 / self.bpm, 3) if math.isfinite(left) else None)
         # pending: the earliest launch (what the panel counts down to); pending_all: every launch, earliest first
         pend_all = [self._pending_state(p, index_of) for p in sorted(self._pending, key=lambda q: q["target"])]
         cued, cued_stops = {}, []

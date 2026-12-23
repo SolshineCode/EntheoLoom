@@ -1,0 +1,154 @@
+# Measuring a wall with a webcam
+
+A projector shows slowly changing stripes, a webcam photographs them, and from that EntheoLoom works out which projector
+pixel lights each spot of an uneven wall. It can then bend a picture so that it looks straight from where the camera stands.
+The result is an ordinary curved surface that you can go on editing by hand.
+
+You never need this: mapping by hand works without a camera (see [the walkthrough](WALKTHROUGH.md#16-projection-mapping)).
+
+**What has been tried.** Everything here was built and tested in a simulated room, and every picture on this page is from that
+simulation. The `entheoloom rig` check, scan and test grids have also run on **one real projector**, with a laptop's own webcam, in
+the corner of a room with a hanging cloth, furniture and plants:
+
+- On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
+  with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
+- The check for movement is too strict: it threw away good scans when only the brightness had changed a little.
+- Two messages can mislead. The check may say that the picture "runs out of the photo", and a scan that only part of the lit
+  picture was measured, because light that bounces off walls and ceiling is counted too.
+
+The guided steps in the control panel have not yet been tried on a real projector.
+
+There are two ways to use it: the guided steps in the control panel, for mapping a wall, and the `entheoloom rig` commands, for
+trying many mappings unattended.
+
+## Before you start
+
+- **Flashing.** The stripes fade in and out, at most two changes a second, but they are high in contrast. Do not run this
+  where anyone who is sensitive to flashing light or to stripes can see it.
+- **Privacy.** The webcam photographs whatever is in front of it. The photos stay in a folder on your computer,
+  `EntheoLoom_rig` in your user folder. No sound is recorded.
+- It needs `opencv-python` (`pip install opencv-python`; the Windows setup file brings it) and ffmpeg, which EntheoLoom uses anyway.
+
+## Set up
+
+1. Put the projector where it will stay. In its own menu switch keystone, auto keystone and digital zoom **off**.
+2. Plug it in, press **Windows+P** and choose **Extend**. In Windows' display settings give it its own resolution and 100 %
+   scale.
+3. Put the webcam to the **side** of the projector, at least 25 cm away for every metre to the wall, so that it sees the
+   whole projected picture with a dark margin all round. Fix it so that it cannot move.
+4. Switch the lights off, close the curtains, and leave the picture.
+
+## In the control panel
+
+1. Open **MAPPING** and press **Automatic...** above the picture. Nothing starts yet.
+2. Read the warning and tick the box. It asks again each time.
+
+   ![The Get ready step: three things to set up, a warning about stripes and the webcam, and a box to tick](img/automap_ready.jpg)
+
+3. **Check the room** (optional, about a minute) says what to put right.
+4. **Scan the wall** takes about a minute. The show is replaced meanwhile, and other output windows are dark. **Stop** or
+   **BLACKOUT** ends it at once and changes nothing. It refuses to start while the timeline, the Full show, the autopilot or
+   a recording is running, and while FREEZE or BLACKOUT is on.
+5. **Choose.** The photo shows what was found: the wall, and each thing that stands out from it. For each one:
+   - **Use** or **Leave out**.
+   - Drag the points of its outline.
+   - **The picture**: *Corner to corner* fits a flat face, *Straight for the webcam's place* fills it upright, and *Straight,
+     cut to its outline* suits round or odd shapes.
+   - **Grid**: how finely it follows bumps.
+   - **Show them on the wall** draws them there, so you can see whether they fit.
+
+   ![The Choose step: a simulated photo of a wall with a box and a round plate, each outlined and listed](img/walkthrough_automap.jpg)
+
+   ![What the projector then shows: the wall, the box and the plate as coloured grids](img/automap_on_the_wall.jpg)
+
+   *Above: what a scan of the simulated room found. Below: the picture **Show them on the wall** sends to the projector.*
+6. **Put into the mapping.** They are now ordinary surfaces, and one **Undo mapping** takes them all back.
+
+**Scanning again.** Things you already have are recognised. Those you changed by hand are kept unless you say otherwise: **Keep
+mine**, **Take the new one**, or **New one, with my changes**. Surfaces you made yourself are never touched.
+
+**Has anything moved?** takes a few seconds. If the projector was bumped, **Put the picture back** moves every surface back
+onto its place, also those you made by hand. If only the webcam moved, it says so and changes nothing. On a wall
+without any marks it cannot tell which of the two it was, and asks you to look.
+
+The last scan's photo and numbers are kept beside Stage's state, or in `EntheoLoom_rig` in your user folder when the state
+lies inside a copy of the code. A new scan replaces them.
+
+## Check
+
+```
+entheoloom rig check
+```
+
+It takes about a minute of projector time, and says OK, WARN or FAIL for each point with what to do about it: the projector's resolution and how smoothly
+its window runs, the camera, stillness, exposure, darkness, focus, what the camera misses, where it stands, and whether
+anything moved. The photo `check.jpg` shows the area it can use, outlined in green. Fix what failed and check again.
+
+![A photo of a lit wall outlined in green, and a list of checks: most OK, three warnings, and focus failed](img/rig_check.jpg)
+
+*A check in the simulated room with things wrong on purpose: the webcam is out of focus, misses the top of the picture, and there is
+some light in the room.*
+
+If it picks the wrong device: `entheoloom rig devices` lists them, then add `--display 1` or `--camera 1`.
+
+## Run
+
+```
+entheoloom rig run --until 06:30
+```
+
+It scans the wall, tries grids from four corners up to 16 x 9 cells, photographs test patterns through each and measures them.
+Until the time you gave, it waits for more experiments. At the end, and after any crash, the wall is **black**, not your
+desktop. Press Esc in the black window, or switch the projector off.
+
+- `entheoloom rig status` shows every result and the best so far.
+- `entheoloom rig stop` ends it early.
+- `entheoloom rig add flatten --set cols=10 --set rows=6 --why "finer across"` queues another try, also while it runs.
+- `entheoloom rig review 7 keep "lines straight, right edge soft"` records what you saw in the photos of run 7. The best result
+  is marked as unseen until somebody has looked at it.
+
+If you walk through the picture, it waits until nothing moves and takes the spoiled photos again. If the computer restarts,
+run the same command: finished work is kept. It stops by itself when the projector or the camera disappears, when the disk is
+nearly full, or when the graphics card stays too hot.
+
+## Reading the numbers
+
+All in pixels of the camera's photo, from white dots that were not used to make the mapping:
+
+| Number | Meaning |
+|---|---|
+| dots ... px off | how far the dots lie from where they belong, on average (rms), and the worst one |
+| straight | how far the dots of a row or column lie from a straight line |
+| evenly spaced | how far they lie from an even grid |
+| held-out pattern | the same for a second pattern that never decides anything. Much worse than the first: do not trust the result |
+| edges, spill | how far the picture's edge is from where it should be, and light outside it |
+
+Good numbers can still look wrong. Open `grid.jpg` in the run's folder before you believe them.
+
+![Two photos of a test grid with a circle on a bumpy wall: wavy on the left, straight on the right](img/rig_corners_vs_grid.jpg)
+
+*A **simulated** bumpy wall seen by the webcam: four corners only (left), and a grid fitted to the scan (right).*
+
+## Try it without a projector
+
+```
+entheoloom rig check --sim uneven
+entheoloom rig run --sim uneven --hours 2
+```
+
+`flat` is an even wall, `uneven` has bumps, `ledge` also a 12 cm step.
+
+## Limits
+
+- **The webcam's lens.** Webcams bend straight lines. In the control panel this is worked out from the scan and corrected; the
+  page says by how much, or that it could not be measured. Then lines are straight in the webcam's own picture and may curve
+  a little on the wall. The correction knows one simple bend, which real lenses only roughly follow. The `rig` commands correct it
+  too, and then all their numbers are of the straightened photo. `--set lens=false` on an experiment leaves it out, to compare.
+- **Do not lock the computer.** Behind the lock screen, or once Windows has switched the screens off, nothing Stage draws can be
+  seen and pictures come a few times a second. The check, the scan and the night run notice both, say so and stop.
+- "Straight" is always as seen from where the webcam stands.
+- Glossy, black or see-through surfaces return too little light to be measured.
+- One projector: the one that shows Stage's main window.
+- Things are told from the wall by standing out from it. A poster or a painted shape is not found, and something only a
+  centimetre or two thick may not be. Outlines have at most eight points.
+- 3D objects have a page of their own: [Mapping a 3D object](MAPPING_AN_OBJECT.md). The `rig` commands measure pictures on a wall, not on objects.

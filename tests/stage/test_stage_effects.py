@@ -493,7 +493,7 @@ def test_generators_are_listed_in_meta_with_ids():
     assert fx.gen_name("gen:rings") == "rings" and fx.gen_name("gen:nope") is None and fx.gen_name("rings") is None
 
 
-@pytest.mark.parametrize("name", sorted(fx.GENERATORS))
+@pytest.mark.parametrize("name", sorted(set(fx.GENERATORS) - {"text"}))          # text draws nothing until something is typed: test_stage_text_gl
 def test_every_generator_draws_without_the_clip_cache(env, name):
     cache = env["cache"]
     n_want = len(cache.wanted)

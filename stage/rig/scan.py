@@ -1,0 +1,176 @@
+"""A structured-light scan: for every camera pixel, the projector pixel that lights it, how sure that is, and why not.
+
+Coarse stripes (Gray code, each followed by its inverse) say which 16 px cell; a smooth wave of 32 px in four quarter turns
+says where inside it, to a fraction of a pixel. Comparing a picture with its inverse makes the answer independent of steady
+room light and of the wall's colour. The result is saved in the format stage.mapping.objscan and tools/room_scan.py use:
+
+    decode.npz    px, py (float32), ok (bool), size          photo.jpg     what the camera saw, projector white
+    quality.npz   sigma (projector px, one standard deviation, estimated from the noise), white, black     confidence.png
+"""
+import json
+
+import numpy as np
+
+from . import light as L
+from .room import Stop
+
+MIN_CONTRAST = 14.0            # grey levels between white and black for a camera pixel to count as lit
+SURE = 4.0                     # a stripe and its inverse must differ by this many times the noise
+LEVELS = np.array([0, 40, 80, 120, 160, 200, 255]) / 255.0
+
+
+def response(photos, black, white, lit):
+    """(levels, light 0..1) the camera sees for each projector level, both rising: projector and camera curve together."""
+    span = (white - black)[lit]
+    y = [0.0] + [float(np.median((p - black)[lit] / span)) for p in photos] + [1.0]
+    y = np.maximum.accumulate(np.clip(y, 0, 1)) + np.arange(len(y)) * 1e-6
+    return LEVELS, y / y[-1]
+
+
+def decode(black, white, codes, turns, size, noise, cell=L.COARSE, period=L.PERIOD):
+    """codes: {(axis, bit): picture minus inverse}; turns: {(axis, k): picture}; noise: of one averaged photo.
+    Returns px, py, ok, sigma."""
+    ok = (white - black) >= max(MIN_CONTRAST, 3.0 * SURE * noise)
+    out, var = [], np.zeros(black.shape, np.float32)
+    for axis, n in (("x", size[0]), ("y", size[1])):
+        value, prev = np.zeros(black.shape, np.int32), np.zeros(black.shape, np.int32)
+        for b in range(L.bits(n, cell) - 1, -1, -1):
+            prev ^= (codes[(axis, b)] > 0).astype(np.int32)     # Gray to binary, most significant first
+            value |= prev << b
+        coarse = (value + 0.5) * cell
+        c, s = turns[(axis, 0)] - turns[(axis, 2)], turns[(axis, 1)] - turns[(axis, 3)]
+        swing = np.hypot(c, s)                                  # twice the wave's height
+        fine = np.arctan2(s, c) / (2 * np.pi) * period
+        # The stripes only choose which period; the wave says where in it. At the edge of a stripe the code may name the
+        # neighbouring cell, half a period away: still the right period, unless blur or noise broke a second bit too.
+        x = fine + period * np.rint((coarse - fine) / period)
+        ok &= (np.abs(x - coarse) <= 0.75 * cell) & (x > -1.0) & (x < n + 1.0) & (swing >= 1.5 * SURE * noise)
+        var += (period / (2 * np.pi) * np.sqrt(2.0) * noise / np.maximum(swing, 1e-3)) ** 2
+        out.append(x.astype(np.float32))
+    return out[0], out[1], ok, np.sqrt(var)
+
+
+def without_outliers(px, py, ok, reach=2, slack=1.5):
+    """Drop pixels that disagree with their neighbours: farther from the local middle than `slack` px plus twice what the
+    neighbourhood itself varies, or with too few trusted neighbours."""
+    import cv2
+    k = 2 * reach + 1
+    keep = ok.copy()
+    near = cv2.blur(ok.astype(np.float32), (k, k))
+    for v in (px, py):
+        # holes pull one way in each of the two medians; where they agree the middle is certain
+        lo = cv2.medianBlur(np.where(ok, v, np.float32(-1e4)).astype(np.float32), k)
+        hi = cv2.medianBlur(np.where(ok, v, np.float32(1e4)).astype(np.float32), k)
+        dev = np.where(ok, np.maximum(np.maximum(lo - v, v - hi), 0.0), 0.0).astype(np.float32)
+        spread = cv2.blur(dev, (k, k)) / np.maximum(near, 1e-3)
+        keep &= dev <= slack + 2.0 * np.minimum(spread, 4.0)
+    # and the outermost ring: half of such a pixel's light comes from the other side of the edge
+    return cv2.erode((keep & (near > 0.5)).astype(np.uint8), np.ones((3, 3), np.uint8), borderValue=1).astype(bool) & ok
+
+
+def glow(white, black, reach=4, share=0.45):
+    """Pixels much dimmer than one close by: at the picture's edge or a shadow's, blur lights them with a neighbour's light,
+    and they would name the neighbour's place."""
+    import cv2
+    light = (np.clip(white, 0, 255) / 255) ** 2.2 - (np.clip(black, 0, 255) / 255) ** 2.2
+    return light < share * cv2.dilate(light.astype(np.float32), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8))
+
+
+def scan(cam, average=None, cell=L.COARSE, period=L.PERIOD, linear=True, tries=3):
+    """A whole scan with a Shooter: a dict with px, py, ok, sigma, white, black, photo, size, seconds, discarded, why."""
+    for _ in range(tries):
+        try:
+            r = _scan(cam, average, cell, period, linear)
+        except Stop as ex:
+            if ex.kind != "relit":
+                raise
+            cam.log(f"{ex}: scanning again")
+            continue
+        if r is not None:
+            return r
+    raise Stop("moving", "the camera, the projector, the light or something in the picture changed during every scan")
+
+
+def _scan(cam, average, cell, period, linear):
+    """One try; None when the room was another one at the end than at the start."""
+    clock, size = cam.clock, cam.light.size
+    t0, thrown = clock.now(), cam.discarded
+    cam.ring = None
+    photo = cam.photo(L.flat(size, 255), average, colour=True)
+    white = photo if photo.ndim == 2 else photo @ np.array([0.299, 0.587, 0.114], np.float32)
+    black = cam.photo(L.flat(size, 0), average)
+    lit = (white - black) >= MIN_CONTRAST
+    if lit.mean() < 0.01:
+        raise Stop("unusable", "the camera sees almost nothing of the projector's light: is it pointing at the picture, and is the room dark?")
+    cam.set_ring(white, black, lit)
+    curve = None
+    if linear:
+        curve = response([cam.photo(L.flat(size, round(v * 255)), average) for v in LEVELS[1:-1]], black, white, lit)
+    codes = {}
+    for axis, b, img, inv in L.gray_code(size, cell):
+        codes[(axis, b)] = cam.photo(img, average) - cam.photo(inv, average)
+    turns = {(axis, k): cam.photo(img, average) for axis, k, img in L.waves(size, period, curve)}
+    again = cam.photo(L.flat(size, 255), average)
+    cam.light.black()
+    noise = cam.noise / np.sqrt(average or cam.average)
+    shifted = float((np.abs(again - white) > max(6.0, 8 * noise))[lit].mean())
+    if shifted >= 0.02:
+        cam.log(f"the room is not as it was at the start ({shifted:.0%} of the picture changed): scanning again")
+        return None
+    px, py, raw, sigma = decode(black, white, codes, turns, size, noise, cell, period)
+    ok = without_outliers(px, py, raw & ~glow(white, black))
+    return dict(px=px, py=py, ok=ok, sigma=sigma.astype(np.float32), white=white, black=black, photo=photo, size=tuple(size),
+                seconds=clock.now() - t0, discarded=cam.discarded - thrown, noise=float(noise), outliers=int((raw & ~ok).sum()),
+                lit=float(lit.mean()), trusted=float(ok.sum() / max(lit.sum(), 1)), why=words(ok, lit, white, black, sigma))
+
+
+def words(ok, lit, white, black, sigma):
+    """What is wrong with a scan, in plain words, worst first; empty when nothing is."""
+    out = []
+    share = ok.sum() / max(lit.sum(), 1)
+    if share < 0.8:
+        out.append(f"only {share:.0%} of the lit picture could be measured")
+    if np.median(black[lit]) > 90:
+        out.append("the room is too bright: switch lights off or close the curtains")
+    if np.median((white - black)[lit]) < 40:
+        out.append("the projector's light is weak in the photo: darker room, longer exposure, or a lighter surface")
+    if (white[lit] >= 250).mean() > 0.02:
+        out.append("parts of the photo are burnt out: shorter exposure")
+    if ok.any() and np.median(sigma[ok]) > 0.5:
+        out.append("the stripes are faint or blurred: check the focus of projector and camera")
+    return out
+
+
+def summary(r):
+    s = r["sigma"][r["ok"]]
+    return dict(size=list(r["size"]), camera=[r["px"].shape[1], r["px"].shape[0]], seconds=round(r["seconds"], 1), lit=round(r["lit"], 4),
+                trusted=round(r["trusted"], 4), outliers=r["outliers"], discarded=r["discarded"], noise=round(r["noise"], 3),
+                sigma_px=round(float(np.median(s)), 4) if len(s) else None, why=r["why"])
+
+
+def save(r, folder):
+    import cv2
+    p = np.clip(np.rint(r["photo"]), 0, 255).astype(np.uint8)
+    cv2.imwrite(str(folder / "photo.jpg"), p if p.ndim == 2 else p[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])
+    np.savez_compressed(folder / "decode.npz", px=r["px"], py=r["py"], ok=r["ok"], size=np.array(r["size"], np.int32))
+    np.savez_compressed(folder / "quality.npz", **{k: r[k].astype(np.float16) for k in ("sigma", "white", "black")})
+    cv2.imwrite(str(folder / "confidence.png"), confidence(r)[..., ::-1])
+    (folder / "scan.json").write_text(json.dumps(summary(r), indent=1), encoding="utf-8")
+
+
+def load(folder):
+    with np.load(folder / "decode.npz", allow_pickle=False) as d:
+        r = dict(px=d["px"], py=d["py"], ok=d["ok"], size=tuple(int(v) for v in d["size"]))
+    with np.load(folder / "quality.npz", allow_pickle=False) as d:
+        r.update({k: d[k].astype(np.float32) for k in ("sigma", "white", "black")})
+    return r
+
+
+def confidence(r):
+    """RGB: green sure, yellow less so, red lit but not usable, over a dim photo."""
+    out = np.repeat((np.clip(r["white"], 0, 255) * 0.35)[..., None], 3, axis=2)
+    bad = np.clip(r["sigma"] / 0.5, 0, 1)
+    lit, ok = (r["white"] - r["black"]) >= MIN_CONTRAST, r["ok"]
+    out[ok] = 0.45 * out[ok] + 0.55 * np.stack([255 * bad, 255 - 60 * bad, 40 * (1 - bad)], axis=2)[ok]
+    out[lit & ~ok] = 0.45 * out[lit & ~ok] + 0.55 * np.array([235, 30, 30])
+    return np.clip(out, 0, 255).astype(np.uint8)

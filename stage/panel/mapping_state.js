@@ -13,8 +13,9 @@ export const M = {
   missing: false,            // the back end has no mapping (404)
   localSel: null, localSelAt: 0,
   corner: { i: 0, m: false },          // the point the arrow keys move
-  local: new Map(),          // surface id -> {corners, mask}: what a drag in progress (or just finished) draws
+  local: new Map(),          // surface id -> {corners, mask, warp?}: what a drag in progress (or just finished) draws
   pendingPoly: null,         // {known: Set of ids, until}: a new surface that is to become a polygon as soon as it exists
+  back: null,                // set by mapping_layers.js: takes the newest small picture of the program
   paint: () => {},           // set by mapping_view.js: draw the canvas
   side: () => {},            // set by mapping_view.js: bring the side cards up to date
 };
@@ -45,7 +46,7 @@ export function select(id) {
 // A surface as it is drawn: the panel's own copy of its points while a drag is running.
 export function shown(s) {
   const l = M.local.get(s.id);
-  return l ? Object.assign({}, s, { corners: l.corners, mask: l.mask }) : s;
+  return l ? Object.assign({}, s, { corners: l.corners, mask: l.mask }, l.warp ? { warp: l.warp } : null) : s;
 }
 
 export function surf(op, fields) { cmd(Object.assign({ cmd: 'surf', op }, fields || {})); }

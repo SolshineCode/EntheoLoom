@@ -22,20 +22,21 @@ import time
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
-from . import __version__
+from . import __version__, paths
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_FILE = "entheoloom.run.json"
 STOP_FILE = "entheoloom.stop"
 TEST_FOLDERS = ("stage", "loopkit", "studio", "entheoloom")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)            # helpers never flash a console over the show
 
 
 def default_library() -> Path:
-    return ROOT / "library"
+    return paths.library()
 
 
 def default_state() -> Path:
-    return ROOT / "stage_state"
+    return paths.state()
 
 
 # ---------------------------------------------------------------------------------------------------- small helpers
@@ -99,7 +100,7 @@ def read_run(state):
         return None
 
 
-def write_run(state, port, host, started=None):
+def write_run(state, port, host, started=None, url=None):
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
     try:
@@ -107,6 +108,8 @@ def write_run(state, port, host, started=None):
     except (TypeError, ValueError):
         pass
     note = dict(pid=os.getpid(), port=port, host=host, started=time.time() if started is None else started)
+    if url:                                               # the installed program only: a second start opens this panel
+        note["url"] = url
     (state / RUN_FILE).write_text(json.dumps(note), encoding="utf-8")
 
 
@@ -118,13 +121,23 @@ def _note_bound_port(state, host):
     if real is None:
         return lambda: None
 
-    def start_server(*a, **k):
-        srv = real(*a, **k)
+    def note(srv):
         try:
             old = read_run(state) or {}
-            write_run(state, port=srv.port, host=host, started=old.get("started"))
+            url = getattr(srv, "local_url", None) if paths.installed() is not None else None
+            write_run(state, port=srv.port, host=host, started=old.get("started"), url=url)
         except Exception:                                 # noqa: BLE001  the note is a convenience: never stop the show for it
             pass
+
+    def start_server(*a, **k):
+        rotated = k.get("on_token_rotated")
+        if rotated is not None and paths.installed() is not None:
+            def again(srv):                               # the old address stops working: note the new one
+                note(srv)
+                rotated(srv)
+            k["on_token_rotated"] = again
+        srv = real(*a, **k)
+        note(srv)
         return srv
     app.start_server = start_server
     return lambda: setattr(app, "start_server", real)
@@ -140,7 +153,8 @@ def clear_run(state):
 def _task_image(pid):
     """Windows: the image name of a running pid ("python.exe"), or "" when no such process."""
     try:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15).stdout
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15,
+                             creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError, ValueError):
         return ""
     for line in out.splitlines():
@@ -179,7 +193,7 @@ def is_ours(pid):
 def _end_now(pid):
     """End that process at once, with no chance to save."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, text=True, timeout=30)
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
     else:
         import signal
         os.kill(int(pid), signal.SIGKILL)
@@ -328,6 +342,14 @@ def cmd_looks(argv):
     return 0
 
 
+def cmd_demo_pilot(argv):
+    """Record a silent demo: a local model picks the clips, Stage records itself, the file is checked."""
+    from stage import demo_pilot as _dp
+    if "-h" in argv or "--help" in argv:
+        _dp.parse_args(["--help"])
+    return _dp.main(list(argv))
+
+
 def clip_row(slug, data):
     """One line of the library list from a clip's sidecar data."""
     w, h = data.get("width"), data.get("height")
@@ -467,10 +489,10 @@ def _version_of(dist):
         return None
 
 
-REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"), ("av", "av"),
+REQUIRED = (("numpy", "numpy"), ("moderngl", "moderngl"), ("glfw", "glfw"), ("PIL", "pillow"),
             ("snappy", "python-snappy"), ("OpenGL", "PyOpenGL"), ("soundcard", "SoundCard"))
 OPTIONAL = (("mido", "mido", "MIDI controllers"), ("rtmidi", "python-rtmidi", "MIDI controllers"),
-            ("SpoutGL", "SpoutGL", "Spout sources (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
+            ("SpoutGL", "SpoutGL", "Spout sources and output (Windows)"), ("cv2", "opencv-python", "cameras as live sources"),
             ("torch", "torch", "cut-outs and depth maps"), ("transformers", "transformers", "cut-outs and depth maps"),
             ("pytest", "pytest", "running the tests"), ("playwright", "playwright", "the panel's browser tests"))
 
@@ -548,7 +570,22 @@ def doctor_checks(library):
                      detail=f"{sum(d['kind'] == 'loopback' for d in devs)} outputs to listen to, {sum(d['kind'] == 'input' for d in devs)} inputs"
                      if devs else "no sound devices found: sound-driven controls stay still",
                      fix="Check the sound devices in Windows, then run: entheoloom devices"))
-    return rows
+    return _installed_words(rows) if paths.installed() is not None else rows
+
+
+def _installed_words(rows):
+    """The same checks in the installed program, where nobody runs pip or edits a PATH."""
+    parts = {m if m != "PIL" else "pillow" for m, _d in REQUIRED} | {"ffmpeg with Hap", "Python"}
+    optional = {m for m, _d, _w in OPTIONAL}
+    for r in rows:
+        if r["name"] in parts:
+            r["fix"] = "Run the EntheoLoom setup file again: it puts missing parts back."
+            r["detail"] = "missing" if r["detail"] == "ffmpeg is not on your PATH" else r["detail"]
+        elif r["name"] in optional:
+            r["fix"] = "Not part of the installed program. Everything else works without it."
+        elif r["name"] == "Loop library":
+            r["fix"] = "Open EntheoLoom and press Get starter loops."
+    return [r for r in rows if r["ok"] or r["name"] not in ("pytest", "playwright")]
 
 
 def cmd_doctor(argv):
@@ -667,6 +704,11 @@ def cmd_version(argv):
     _say(f"EntheoLoom {__version__}")
     _say(f"Python {sys.version.split()[0]} at {sys.executable}")
     _say(f"Installed at {ROOT}")
+    info = paths.installed()
+    if info is not None:
+        _say(f"Setup file {info.get('version', '?')}, built from {info.get('commit', '?')}")
+        _say(f"Your loops: {paths.library()}")
+        _say(f"Your settings and shows: {paths.state()}")
     return 0
 
 
@@ -697,7 +739,21 @@ COMMANDS = {
                     "  --allow-audio-input    opt-in to allow mic / USB mixer line-in in Lean Mode (default: off)\n"
                     "  --no-audio  --no-midi  --no-browser\n"
                     "  --flash-limit on|off   the output flash limiter for this run (off unless switched on)\n"
+                    "  --tempo-match off|auto|half-double   play clips with a tempo reading against the music's tempo\n"
+                    "                         (default off): auto folds the ratio by powers of two into 0.7-1.4x and puts the\n"
+                    "                         clip's motion peaks on the beat; needs the tempo known (tap, bpm, MIDI, Link, audio)\n"
+                    "                         auto+beatwarp / half-double+beatwarp: play a clip through its beat map so EVERY key\n"
+                    "                         point (entheoloom vision) lands on its beat, not just one anchor\n"
+                    "                         auto+vision / half-double+vision: where a clip's motion has no confident peak, lock\n"
+                    "                         to its strongest vision event instead (import it with --vision-events)\n"
+                    "  --flash-limit-auto on|off  also limit while an automatic performer plays (off unless switched on)\n"
+                    "  --reactive off|rich    install the multi-band, section-aware reactive effect chain (default off)\n"
+                    "  --reactivity 0..2      how hard it moves (default 1.0); uncapped by default. With --flash-limit on (opt-in) its\n"
+                    "                         brightness pulse is also held to a quarter of full brightness, at most 3 a second\n"
                     "  --osc-in PORT          listen for OSC for this run\n"
+                    "  --spout-out on|off     send the picture to other programs (OBS, Resolume, ...) over Spout, this run\n"
+                    "                         (off unless switched on)\n"
+                    "  --spout-name NAME      the name they see (default \"EntheoLoom Stage\")\n"
                     "Keys in the output window: B blackout, F freeze, Space GO, Enter GO now, Backspace cancel, 1-0 cue a column,\n"
                     "T tap tempo, H key list. Other names for this command: start, stage."),
     "mcp": Command("Perform", "entheoloom mcp --stage NAME=URL#TOKEN [...]",
@@ -716,6 +772,13 @@ COMMANDS = {
                    "The limits bind what goes through this server: an agent with shell or file access on this computer\n"
                    "could reach the panel directly.\n"
                    "Needs the MCP SDK (pip install mcp). See docs/AGENTS.md."),
+    "rig": Command("Perform", "entheoloom rig check|run|status|review|add|stop|devices [options]",
+                   "Measure a wall with a webcam and try mappings on it: a one-minute check, then an unattended run.", _wrap("stage.rig"),
+                   "  entheoloom rig check              is everything ready? Says what to fix and saves one photo\n"
+                   "  entheoloom rig run --until 06:30  scan and try mappings until then, then black\n"
+                   "  entheoloom rig status             what was done, what is best, what nobody has looked at yet\n"
+                   "Shows slowly changing stripes and uses the webcam, only after you agree. Add --sim uneven to try it without\n"
+                   "either. Needs opencv-python. See docs/RIG.md."),
     "status": Command("Perform", "entheoloom status [--json]", "Say whether the live program is running.", cmd_status),
     "stop": Command("Perform", "entheoloom stop [--force]", "Close the running live program.", cmd_stop,
                     "Asks the program to close the way Ctrl+Break does, so the show is saved. --force ends it at once, with no save."),
@@ -728,10 +791,40 @@ COMMANDS = {
                     "Example:  entheoloom make metatron --palettes gold,ultraviolet --seeds 1,2"),
     "import": Command("Make loops", "entheoloom import FILE [options]", "Turn a video or image into seamless loops in the library.",
                       _wrap("loopkit.ingest", True),
-                      "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut\n"
+                      "  --bpm 120  --beats 4,8,16      tempo and the loop lengths to cut. Without --bpm the tempo is read from the\n"
+                      "                                 picture's own motion (the clip has no audio) and stored with the clip's\n"
+                      "                                 beat phase; a weak reading keeps 120 and a number you give always wins\n"
                       "  --closure auto|crossfade|pingpong|exact    how the ends are joined\n"
                       "  --name NAME  --tag TAG  --max-clips 3  --codec auto|hap|hap_q|hap_alpha\n"
+                      "  --vision-events local|agy|both|off  OPT-IN (default off): a vision model labels each clip's key moments\n"
+                      "                                 and ties them to the beat grid (see: entheoloom vision). local stays on this\n"
+                      "                                 computer; agy and both SEND THE CLIP'S FRAMES to Gemini, so name them only on\n"
+                      "                                 footage you own, and add --confirm-external when no person is at the terminal\n"
+                      "                                 (a script, an AI agent). A failure never fails the import\n"
+                      "  --keep-bpm                     with --vision-events: keep the BPM you entered. By default the key points,\n"
+                      "                                 when they fix a tempo clearly, REPLACE it (yours is kept as bpm_entered)\n"
                       "Run  entheoloom import --help  for every option."),
+    "vision": Command("Make loops", "entheoloom vision CLIP_OR_FOLDER [...] [--backend local|agy|both] [--write | --show | --clear]",
+                      "Label a clip's key moments with a vision model (local, Gemini or both); show or clear what is stored.",
+                      _wrap("loopkit.vision"),
+                      "  --backend local|agy|both  local (default): the local Ollama vision model, nothing leaves this computer.\n"
+                      "                        agy: Gemini through the Antigravity CLI. both: run local and agy and store the two\n"
+                      "                        results side by side with how well they agree. agy and both SEND THE CLIP'S FRAMES to\n"
+                      "                        an external service, so they run only when you name them, per run, and need\n"
+                      "                        --confirm-external unless you are at a terminal (a script or AI agent must pass it).\n"
+                      "                        Slow to start: allow minutes\n"
+                      "  --write               store the result in the clip's additive `vision` field (otherwise it is only shown);\n"
+                      "                        run it again on an analysed clip to re-analyse\n"
+                      "  --show / --clear      print what is stored (asks no model) / remove it (the beat map too)\n"
+                      "  --keep-bpm            the key points normally set the clip's tempo when they fix one clearly (>= 4 usable points,\n"
+                      "                        confidence >= 0.7) and REPLACE the entered BPM, which is kept as bpm_entered; this keeps yours\n"
+                      "  --restore-bpm         put back the BPM entered at upload\n"
+                      "  --beatmap             show the key points on the tempo grid with each one's residual in ms; with --bpm N re-snap\n"
+                      "                        on that tempo, --drop FRAME, --add FRAME[:BEAT], --confirm, and --write to store the edit\n"
+                      "  --bpm N  --model NAME the beat grid's tempo (default: the clip's own) and the model to ask\n"
+                      "Also in the panel (a clip's menu, Key moments...), the control command `vision` and POST /api/library/vision/analyse.\n"
+                      "Then play with  --tempo-match auto+vision  to lock a clip's key moment to the music's beat when its\n"
+                      "motion has no confident peak. See docs/vision_events.md."),
     "from-recording": Command("Make loops", "entheoloom from-recording FILE [options]", "Cut loops from a recording made by the loop recorder.",
                               _wrap("loopkit.from_recording", True)),
     "bake": Command("Make loops", "entheoloom bake model|fly|morph|chapter|status|decimate|pack|verify-pack [...]",
@@ -742,7 +835,8 @@ COMMANDS = {
                     "  entheoloom bake morph SRC_A SRC_B [--mode roundtrip|ab]\n"
                     "  entheoloom bake chapter SHOW.json [--chapter NAME]\n"
                     "  entheoloom bake decimate IN.glb OUT.glb [--max-triangles 50000] [--max-texture 1024]\n"
-                    "  entheoloom bake status"),
+                    "  entheoloom bake status\n"
+                    "  add --flash-limit to any bake to turn the output flash limiter on (off unless asked; never forced)"),
     "lean-pack": Command("Make loops", "entheoloom lean-pack --out DIR [options]",
                          "Bundle baked clips, decimated models, credits and shows into a Lean target pack.",
                          cmd_lean_pack,
@@ -773,6 +867,12 @@ COMMANDS = {
                        "  --list            show what is in the pack without downloading\n"
                        "  --only a,b        just these clips\n"
                        "  --force           download again over clips you already have"),
+    "isf": Command("Perform", "entheoloom isf [list | check [FILE ...] | starter] [--json]", "ISF shaders: list them, check them, add the free set.",
+                   _wrap("stage.isf_cli", True),
+                   "Put .fs files (Interactive Shader Format) in the library's isf folder: filters become effects, the rest generators.\n"
+                   "  list              what is there, and why a file cannot be used\n"
+                   "  check [FILE ...]  compile and draw each one, and time it (exit 1 when one fails)\n"
+                   "  starter           copy the bundled free shaders into the library (--list, --only a,b, --force)"),
     "preview": Command("Make loops", "entheoloom preview looks|effects [...]", "Render contact sheets of looks or of every effect.", cmd_preview,
                        "  entheoloom preview looks [LOOK ...] [--palette NAME] [--seed N]\n"
                        "  entheoloom preview effects [--clips a,b,c,d] [--out FOLDER]"),
@@ -786,6 +886,39 @@ COMMANDS = {
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
                           _wrap("stage.tools.soundcheck")),
+    "demo-pilot": Command("Play", "entheoloom demo-pilot --clips a,b,c --out FILE [--seconds N] [options]",
+                          "Record an unattended, silent demo that a local model drives.", cmd_demo_pilot,
+                          "Starts Stage on a free local port with a temporary state folder, lets the local model pick one clip\n"
+                          "at a time from a shuffled short list, records the output, stops Stage and checks the file.\n"
+                          "Every clip named in --clips must play: the pilot picks one itself (logged as forced) when the model\n"
+                          "does not. Required clips are shown with the other layers dimmed. The file has no audio track.\n"
+                          "It ends with a report card (see report-card) and fails (exit 1) when any of its checks fails.\n"
+                          "  --clips a,b,c      required clips        --extra-clips x,y   more, for variety\n"
+                          "  --audio SONG [--bpm N] [--tempo-match auto|half-double]   a soundtrack drives the take (see README); with\n"
+                          "                     --tempo-match every clip with a tempo is folded against the song's tempo and phase-locked\n"
+                          "  --reactive rich|mv|off   with --audio: the reactive chain (default rich: kick punch and warp, snare split and\n"
+                          "                     zoom blur, hat edge sparkle, mids and brightness to colour, loudness and onset density to\n"
+                          "                     trails and kaleidoscope, a beat-locked camera, restrained in breakdowns, big on drops)\n"
+                          "  --reactivity 0..2  how hard the rich chain moves (default 1.0); with --flash-limit on its flash is also capped\n"
+                          "  --seconds N        length (default 120)  --out FILE          the MP4\n"
+                          "  --library FOLDER   --model NAME   --focus-opacity 0.25   --layers 2   --seed N   --log FILE\n"
+                          "  --no-audio (default)  --with-audio   --lean off|on (Lean Mode has no recording: 'on' is refused)"),
+    "model-bench": Command("Set up and check", "entheoloom model-bench [--models a,b,c] [--scenes N] [--constrained on|off|both]",
+                           "Compare local models as the pilot's clip picker on this machine.", _wrap("stage.model_bench"),
+                           "Asks each model the demo pilot's question over the same seeded scenes, on the processor with few\n"
+                           "threads, and reports valid answers, first-option bias, required-clip picks, latency and memory.\n"
+                           "  --models a,b,c     Ollama model names (default: the default model and small candidates)\n"
+                           "  --scenes N (40)    --constrained on|off|both (both)   --threads 2   --seed N   --out FILE.json"),
+    "report-card": Command("Play", "entheoloom report-card FILE [--log PICKS] [--library FOLDER] [--lead-in S]",
+                           "Check a recording: repeated and black frames, required clips, how visible each one was.",
+                           _wrap("stage.quality"),
+                           "Decodes the MP4 small and prints a short card. It fails (exit 1) when over 5% of the frames\n"
+                           "repeat, a freeze lasts over 30 frames, leading black lasts over --lead-in seconds (default 1),\n"
+                           "over 10% of all the frames or over 3% after the lead-in are black, black lasts over 30 frames,\n"
+                           "or under 80% of the frames are measured. With a demo-pilot pick log\n"
+                           "(--log, or FILE's .picks.jsonl) it also fails when a required clip did not play, or when a\n"
+                           "required clip's frames share under 35% of their colours with its thumbnail (a hidden clip).\n"
+                           "Exit 2: the file could not be read. The limits are constants in stage/quality.py."),
     "version": Command("Set up and check", "entheoloom version", "Print the version and where it is installed.", cmd_version),
     "help": Command("Set up and check", "entheoloom help [COMMAND]", "Show this list, or the details of one command.", lambda argv: cmd_help(argv)),
 }
@@ -828,6 +961,7 @@ def cmd_help(argv):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    paths.prepare()                                       # the installed program's folders and ffmpeg; nothing in a checkout
     if not argv:
         return cmd_play([])
     first = argv[0]

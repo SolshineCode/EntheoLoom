@@ -41,7 +41,9 @@ def blackout_step(stored, master, op, level=None):
     * a press on a lit master stores it and sets master to 0;
     * the next press, while master is still dark, restores the stored value;
     * if master was raised by any other means in between, the next press blacks out again (and stores the new level);
-    * a press never raises a dark master that has nothing stored, and never above the stored value.
+    * a press on a master that is dark already is a blackout too (the light that does not hang on the master goes out: mapped surfaces
+      with a colour of their own, the lights). It stores 0.0, so the next press ends it and leaves the master at 0: a press never raises
+      a dark master that has nothing stored, and never above the stored value.
     """
     lit = master > DARK or (level is not None and level > DARK and stored is None)
     if op == "toggle":
@@ -49,11 +51,11 @@ def blackout_step(stored, master, op, level=None):
             return stored, None
         if lit:
             return 0.0, master
-        return None, None
+        return None, 0.0
     if op == "on":
         if lit:
             return 0.0, master
-        return None, stored
+        return None, 0.0 if stored is None else stored
     # off: restore only a blackout that is still in force
     if stored is not None and not lit:
         return stored, None
@@ -152,7 +154,8 @@ class ClipProbe:
     def reason(self, cid):
         """None when the clip is fine (or only still loading), else a short reason."""
         if isinstance(cid, str) and cid.startswith(GEN_PREFIX):
-            return None                                 # a generator is drawn by the compositor itself: nothing to lose
+            fn = getattr(self, "gen_reason", None)      # an ISF generator can fail (set by the app: stage.isf_live)
+            return fn(cid) if fn is not None else None  # any other is drawn by the compositor itself: nothing to lose
         if isinstance(cid, str) and cid.startswith(MODEL_PREFIX):
             if self.models_dir is None:
                 return None
@@ -357,6 +360,9 @@ class Health:
                 self._built["memory"] = self._mem_dog.sample()
             except Exception:
                 pass
+        isf = comp.get("isf") if isinstance(comp.get("isf"), dict) else {}
+        if isf.get("issues"):                        # ISF shaders that are left out, by name (stage.render.isf_gl)
+            self._built["isf_issues"] = isf["issues"]
         models = comp.get("models") if isinstance(comp.get("models"), dict) else {}
         flying = [dict(clip_id=str(f.get("clip_id")), at=round(num(f.get("at")), 4))
                   for f in (models.get("flying") or []) if isinstance(f, dict)][:8]

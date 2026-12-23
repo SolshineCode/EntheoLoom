@@ -1,0 +1,170 @@
+# Builds the Windows setup file and tries it out on a second, fresh machine. The result is a workflow artifact only:
+# nothing here makes a release, and no job can change the repository.
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-installer.yml"
+      - ".github/workflows/ffmpeg-build.yml"
+      - "installer/**"
+      - "entheoloom/**"
+      - "stage/app.py"
+      - "stage/placement.py"
+      - "stage/identify.py"
+      - "stage/welcome.py"
+      - "stage/starter_job.py"
+      - "stage/panel/welcome.js"
+      - "stage/decode/**"
+      - "tests/installer/**"
+      - "tests/stage/test_stage_welcome_panel.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ffmpeg from pinned sources, and those sources as the artifact EntheoLoom-Setup-sources, to go next to a released setup file
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg-build.yml
+
+  build:
+    needs: ffmpeg
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ffmpeg-small
+          path: ffmpeg-small
+      - name: Build the setup file
+        run: python installer/windows/build.py --ffmpeg ffmpeg-small
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: EntheoLoom-Setup
+          path: |
+            dist/EntheoLoom-Setup-*.exe
+            dist/EntheoLoom-Setup-*.exe.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: try-setup
+          path: installer/windows/try_setup.py
+          retention-days: 7
+
+  # A machine that never saw the repository: no checkout, a PATH without Python, git and ffmpeg, no Visual C++ runtime.
+  # It has no graphics card either, so Mesa's software OpenGL stands in for one after the first checks.
+  try-it:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: EntheoLoom-Setup
+          path: setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: try-setup
+          path: kit
+      - name: Fetch what the test needs (none of it is in the setup file)
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: playwright==1.65.2 pillow==13.0.0
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash -ne 'C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08') { throw 'mesa: wrong SHA-256' }
+          7z x mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null
+          Get-ChildItem mesa\x64
+      - name: The setup file for a person without administrator rights
+        shell: pwsh
+        run: |
+          $pw = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString()) -AsPlainText -Force
+          New-LocalUser -Name visitor -Password $pw | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member visitor -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory C:\visitor | Out-Null
+          Copy-Item (Get-Item setup\EntheoLoom-Setup-*.exe) C:\visitor\setup.exe
+          @(
+            '@echo off'
+            'set USERPROFILE=C:\Users\visitor'
+            'set APPDATA=C:\Users\visitor\AppData\Roaming'
+            'set LOCALAPPDATA=C:\Users\visitor\AppData\Local'
+            'set TEMP=C:\visitor'
+            'set TMP=C:\visitor'
+            'net session >nul 2>&1 && echo ADMIN || echo not an administrator'
+            'C:\visitor\setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\visitor\setup.log'
+            'echo setup exit %errorlevel%'
+            'set PATH=%SystemRoot%\System32;%SystemRoot%'
+            'call "%LOCALAPPDATA%\Programs\EntheoLoom\entheoloom.cmd" version'
+            'call "%LOCALAPPDATA%\Programs\EntheoLoom\entheoloom.cmd" doctor'
+          ) | Set-Content C:\visitor\go.cmd
+          icacls C:\visitor /grant "visitor:(OI)(CI)F" | Out-Null
+          $c = New-Object pscredential("$env:COMPUTERNAME\visitor", $pw)
+          Start-Process cmd.exe -ArgumentList '/c C:\visitor\go.cmd > C:\visitor\out.txt 2>&1' -Credential $c -LoadUserProfile -WorkingDirectory C:\visitor -Wait
+          $out = Get-Content C:\visitor\out.txt -Raw
+          $out
+          if ($out -notmatch 'not an administrator' -or $out -notmatch 'setup exit 0' -or $out -notmatch 'ok +ffmpeg with Hap') {
+            Get-Content C:\visitor\setup.log -Tail 30 -ErrorAction SilentlyContinue
+            throw 'the install without administrator rights failed'
+          }
+      - name: Take the Visual C++ runtime away, as on a new PC
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          foreach ($n in 'msvcp140','msvcp140_1','msvcp140_2','vcruntime140','vcruntime140_1','concrt140','vcomp140') {
+            $f = "$env:SystemRoot\System32\$n.dll"
+            if (Test-Path $f) {
+              takeown /F $f | Out-Null
+              icacls $f /grant "*S-1-5-32-544:F" | Out-Null
+              Rename-Item $f "$n.dll.hidden" -ErrorAction Continue
+            }
+            "$n still there: $(Test-Path $f)"
+          }
+          exit 0
+      - name: Install, start, update, remove
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: |
+          for %%f in (setup\EntheoLoom-Setup-*.exe) do python kit\try_setup.py "%%f" --shots shots --mesa mesa\x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: try-it-pictures
+          path: shots
+          retention-days: 30
+
+  # The code behind it: the first steps screen in a real browser, screen placement, paths, the launcher, the downloads.
+  tests:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages
+        run: |
+          py -3.11 -m venv .venv
+          .venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Run the tests
+        env:
+          WELCOME_SHOTS: shots
+        run: >
+          .venv\Scripts\python -m pytest -q tests/installer tests/entheoloom tests/stage/test_stage_welcome_panel.py
+          tests/stage/test_stage_welcome.py tests/stage/test_stage_placement.py tests/stage/test_stage_starter.py
+          tests/stage/test_stage_multiout.py tests/stage/test_stage_mov.py tests/stage/test_stage_decode.py
+          tests/loopkit/test_ffmpeg_needs.py tests/stage/test_stage_server.py tests/stage/test_stage_panel_static.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: first-steps-pictures
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 30

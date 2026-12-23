@@ -33,14 +33,17 @@ import { copilotButton, copilotKey } from './copilot.js';
 import { flyKey, flyPopOpen } from './fly.js';
 import { initOutFx } from './outfx.js';
 import { initGenerators } from './gen_list.js';
+import { initText } from './text_panel.js';
 import { initTempoHold } from './tempo_hold.js';
 import { initSetup, setupOpen, closeSetup } from './setup.js';
+import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
+import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
 import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);
-const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen() || themeOpen();
+const sheetOpen = () => driversOpen() || importSheetOpen() || dialogOpen() || helpOpen() || lookDialogOpen() || midiSheetOpen() || setupOpen() || anchorsOpen() || themeOpen() || welcomeOpen();
 const modalOpen = () => sheetOpen() || popoverOpen();
 
 // Detect phone mode before starting monitors, thumbs, or telemetry so phone sessions stay low-overhead from frame 1.
@@ -63,7 +66,9 @@ initPlayback();                             // the Clip panel's PLAYBACK group a
 initLayerOpts();
 initOutFx();                                // the Output effects strip and its button under GO (outfx.js)
 initGenerators();                           // generators at the top of the Sources tab (gen_list.js)
+initText();                                 // the Text button under GO (text_panel.js)
 initTempoHold();                            // PAUSE / RESUME next to TAP (tempo_hold.js)
+initWelcome();                              // the first steps on a new installation (welcome.js)
 initSetup();                                // the Setup sheet and its button under GO (setup.js)
 // AUTOPILOT (per layer, layer_opts.js), FULL SHOW (the whole set, showpilot.js) and CO-PILOT (proposals in PREVIEW, copilot.js),
 // side by side at the end of the first row, each a full-height button (three thin rows in one button's room could not be hit by a finger)
@@ -138,7 +143,7 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat) { if (k === ' ' && !sheetOpen()) e.preventDefault(); return; }       // holding a key must not tap, GO or undo again
   if (dialogOpen()) return;                           // a dialog's own buttons and keys
   if (modalOpen()) {                                  // behind a Sound sheet or a menu only Escape works; the rest is the dialog's own
-    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); return; }
+    if (k === 'Escape') { if (lookDialogOpen()) closeLookDialog(); else if (driversOpen()) closeDrivers(); else if (importSheetOpen()) closeImportSheet(); else if (midiSheetOpen()) closeMidi(); else if (popoverOpen()) closePopover(); else if (setupOpen()) closeSetup(); else if (welcomeOpen()) closeWelcome(); return; }
     if (sheetOpen() || !showKey(e)) return;           // a menu is not a sheet: the show keys go on (Space must never press the menu's focused button)
   }
   const stop = () => { e.preventDefault(); const a = document.activeElement; if (a && (a.tagName === 'BUTTON' || a.tagName === 'SELECT')) a.blur(); };

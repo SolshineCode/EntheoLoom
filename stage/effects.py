@@ -5,6 +5,8 @@ the show files and the browser panel know every control without a GL context.
 
 A selection limits an effect (or keys a layer) to part of the picture: a 0..1 mask computed per pixel.
 """
+import re
+
 from .params import Param
 
 BLENDS = ("add", "screen", "alpha", "multiply", "lighten", "difference",      # add first: light on light
@@ -31,6 +33,9 @@ EFFECTS = {
     "displace": dict(label="Displace", params=(_p("amount", 0, 1, 0.2), _p("scale", 0.5, 32, 4.0), _p("speed", 0, 4, 0.5),
                                               _p("angle", 0, 1, 0.0, wrap=True))),
     "zoom": dict(label="Zoom pulse", params=(_p("amount", -1, 1, 0.0), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0))),
+    # camera: zoom (log2, as the zoom pulse), roll (turns), and a shift; edges mirror instead of going black. The reactive
+    # preset (stage.reactivity) drives it: scale punch, a slow-in every beat, a slow roll every bar.
+    "camera": dict(label="Camera", params=(_p("amount", -1, 1, 0.0), _p("rotate", -0.5, 0.5, 0.0), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0))),
     "trails": dict(label="Trails", params=(_p("amount", 0, 0.98, 0.7), _p("zoom", -0.1, 0.1, 0.0), _p("rotate", -0.1, 0.1, 0.0),
                                           _p("hue_drift", 0, 1, 0.0))),
     "rgb_split": dict(label="RGB split", params=(_p("amount", 0, 1, 0.1), _p("angle", 0, 1, 0.0, wrap=True))),
@@ -145,6 +150,17 @@ _SCENE_PARAMS = lambda zoom=1.0, tilt=0.0, spin=0.0, twist=0.35, speed=0.6, deta
     _p("shockwave", 0.0, 1.0, shockwave),
     _p("prism", 0.0, 1.0, prism),
 )
+# Text (stage.text, stage.render.textlayer): letters from the slot option `text`; it draws nothing until something is
+# typed. `size` is the letters' height as a share of the frame height, `align` 0 left 1 centre 2 right (the lines within the
+# block, which sits centred on x, y), `spacing` between letters and `line` between lines in em, `fill` 0 leaves only the
+# outline. `anim` 0 none, 1 ticker, 2 scroll up, 3 typewriter, 4 words on the beat, 5 one word at a time, 6 fade in (and out
+# with `repeat`); `speed` is the animation's: at 1 the ticker crosses the frame in 16 beats and a word comes on every beat.
+_TEXT = (_p("size", 0.02, 1, 0.16), _p("x", -1, 1, 0.0), _p("y", -1, 1, 0.0), _p("align", 0, 2, 1, kind="int"),
+         _p("spacing", -0.15, 1.5, 0.0), _p("line", 0.6, 3, 1.15), _p("opacity", 0, 1, 1.0)) + _RGB(1.0, 1.0, 1.0) + (
+    _p("fill", 0, 1, 1.0), _p("outline", 0, 1, 0.0), _p("outline_r", 0, 1, 0.0), _p("outline_g", 0, 1, 0.0), _p("outline_b", 0, 1, 0.0),
+    _p("glow", 0, 1, 0.0), _p("glow_size", 0, 1, 0.5), _p("glow_r", 0, 1, 0.2), _p("glow_g", 0, 1, 0.6), _p("glow_b", 0, 1, 1.0),
+    _p("shadow", 0, 1, 0.0), _p("shadow_soft", 0, 1, 0.4), _p("shadow_x", -1, 1, 0.3), _p("shadow_y", -1, 1, -0.4),
+    _p("anim", 0, 6, 0, kind="int"), _p("speed", -8, 8, 1.0), _p("repeat", 0, 1, 0, kind="bool"))
 GENERATORS = {
     "solid": dict(label="Solid colour", params=_RGB(1.0, 0.25, 0.55)),
     "gradient": dict(label="Linear gradient", params=(_p("angle", 0, 1, 0.0, wrap=True), _p("offset", -1, 1, 0.0),
@@ -178,11 +194,31 @@ GENERATORS = {
     "hyper_cube": dict(label="Hyper Cube", params=_SCENE_PARAMS(zoom=1.05, tilt=0.2, spin=0.12, twist=0.45, speed=0.5, detail=0.68, layers=5, color=0.56, kaleido=0, mirror=0, echo=0.22, shockwave=0.0, prism=0.28)),
     "plasma_nebula": dict(label="Plasma Nebula", params=_SCENE_PARAMS(zoom=1.0, tilt=0.0, spin=0.05, twist=0.6, speed=0.35, detail=0.75, layers=6, color=0.72, kaleido=0, mirror=0, echo=0.28, shockwave=0.0, prism=0.18)),
     "fractal_temple": dict(label="Fractal Temple", params=_SCENE_PARAMS(zoom=1.1, tilt=0.12, spin=0.0, twist=0.22, speed=0.45, detail=0.7, layers=6, color=0.04, kaleido=0, mirror=1, echo=0.2, shockwave=0.0, prism=0.24)),
+    "text": dict(label="Text", params=_TEXT),
 }
 
 # Curated factory presets for procedural scenes (name -> list of {id, label, values}). "model" holds the 3D scene looks
 # (values of the scene controls and a few looks; they only move models when the cell has a scene).
+def _text_preset(id_, label, **values):
+    """A text style sets every look and animation control, so one style leaves nothing of the last; the size, the place and the
+    alignment stay the operator's."""
+    base = {p.name: p.default for p in _TEXT if p.name not in ("size", "x", "y", "align")}
+    return dict(id=id_, label=label, values=dict(base, **values))
+
+
 GEN_PRESETS = {
+    "text": [
+        _text_preset("text_title", "Title", shadow=0.7, shadow_soft=0.6, shadow_x=0.0, shadow_y=-0.2),
+        _text_preset("text_outline", "Outline", outline=0.35, shadow=0.5, shadow_soft=0.5),
+        _text_preset("text_hollow", "Hollow", fill=0.0, outline=0.22, outline_r=1.0, outline_g=1.0, outline_b=1.0),
+        _text_preset("text_glow", "Glow", glow=0.85, glow_size=0.7, glow_r=0.15, glow_g=0.55, glow_b=1.0),
+        _text_preset("text_ticker", "Ticker", anim=1, outline=0.25),
+        _text_preset("text_credits", "Credits", anim=2, line=1.4, shadow=0.6),
+        _text_preset("text_typewriter", "Typewriter", anim=3, shadow=0.6),
+        _text_preset("text_words", "Words on the beat", anim=4, repeat=1, shadow=0.7, shadow_soft=0.6),
+        _text_preset("text_one_word", "One word a beat", anim=5, outline=0.3),
+        _text_preset("text_fade", "Fade in", anim=6, shadow=0.6),
+    ],
     "model": [
         dict(id="scene_drift_through", label="Drift through", values=dict(scene_bounce=0.0, scene_drift=0.3, scene_kick=0.4,
                                                                           scene_phase=0.0, scene_glow=0.0)),
@@ -325,9 +361,10 @@ MODEL = dict(label="3D model", params=(
     _p("glow", 0, 1, 0.0), _p("iridescence", 0, 1, 0.0), _p("scan", 0, 1, 0.0),
     # Skins: a library clip wrapped onto the surface (the draw's `skin`, see DESIGN.md). `skin` is how much it
     # replaces the hue colour; `mapping` 0 box (three flat projections, blended), 1 sphere, 2 cylinder about the upright
-    # axis, 3 the file's own texture coordinates (box when it has none); `skin_scale` repeats it; `skin_scroll` slides
+    # axis, 3 the file's own texture coordinates (box when it has none), 4 face by face (stage.faces: what the Mapping view's
+    # Object card says each face shows); `skin_scale` repeats it; `skin_scroll` slides
     # it along the mapping, cycles per 4 beats.
-    _p("skin", 0, 1, 1.0), _p("mapping", 0, 3, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
+    _p("skin", 0, 1, 1.0), _p("mapping", 0, 4, 0, kind="int"), _p("skin_scale", 0.25, 8, 1.0),
     _p("skin_scroll", -4, 4, 0.0),
     # Fly-through (DESIGN.md "Fly-through"): with `fly` on the camera is inside the model and flies along it, the model
     # repeated end to end without end. `fly_speed` is model lengths per 4 beats (negative flies backwards); `axis` is
@@ -408,8 +445,41 @@ MODEL = dict(label="3D model", params=(
     _p("morph_fluid", 0, 1, 0.6), _p("morph_chrome", 0, 1, 0),
     # anchors (appended 2026-12-15; stage.anchors): 1 lines the next model's three anchors (two eyes and a mouth) up with
     # this one's during a change, when both models have them; 0 never (each model in its own pose, as before)
-    _p("morph_anchor", 0, 1, 1, kind="int")))
+    _p("morph_anchor", 0, 1, 1, kind="int"),
+    # a model on its real object (appended 2026-12-22, all off by default; DESIGN.md "3D shapes and their faces"): `unlit` takes the
+    # drawn light and shade away (the real object has its own); `even_light` dims what faces the projector straight on, so that
+    # slanted and further faces look as bright. Lights that know the shape: `edge_glow` a soft light along the edges, inside the
+    # faces, swelling over two beats; `sweep` a band of light that crosses the model in eight beats; `face_beat` one face at a time
+    # comes up, a new one every two beats, while the others stand back a little.
+    _p("unlit", 0, 1, 0.0), _p("even_light", 0, 1, 0.0), _p("edge_glow", 0, 1, 0.0), _p("sweep", 0, 1, 0.0), _p("face_beat", 0, 1, 0.0),
+    # `inset` (only with `projector` and a calibrated pose; else it does nothing): the picture ends this many projector pixels inside
+    # the object's outline, fading in over two more, so that a calibration a pixel off does not draw a line on the wall behind. Only the
+    # outline against nothing: edges between faces, and one part of the object in front of another, are left whole.
+    _p("inset", 0, 8, 2.0)))
 GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}       # every bank a slot's gen/ controls can come from
+
+# ISF shaders (stage.isf) from the library's isf folder join the two registries under names that start with "isf_". The
+# dicts are replaced whole, never changed in place: other threads iterate over them.
+ISF_PREFIX = "isf_"
+_BUILT_IN = (EFFECTS, GENERATORS)
+_ISF_NAME = re.compile(r"isf_[a-z0-9_]{1,60}\Z")
+
+
+def is_isf(name):
+    """An ISF shader's name, whether or not its file is here now (a show may use one that has been taken away)."""
+    return isinstance(name, str) and _ISF_NAME.match(name) is not None
+
+
+def is_isf_clip(clip_id):
+    return isinstance(clip_id, str) and clip_id.startswith(GEN_PREFIX) and is_isf(clip_id[len(GEN_PREFIX):])
+
+
+def set_isf(effects, generators):
+    """Offer these ISF entries ({name: entry}) besides the built-in ones, in place of the ones offered before."""
+    global EFFECTS, GENERATORS, GEN_SPECS
+    EFFECTS = {**_BUILT_IN[0], **effects}
+    GENERATORS = {**_BUILT_IN[1], **generators}
+    GEN_SPECS = {**GENERATORS, MODEL_BANK: MODEL}
 
 
 def gen_name(clip_id):
@@ -459,12 +529,15 @@ def meta():
     """Everything the panel needs to build its controls: JSON-safe."""
     def plist(params):
         return [dict(name=p.name, lo=p.lo, hi=p.hi, default=p.default, kind=p.kind, wrap=p.wrap) for p in params]
+
+    def isf(v):                                   # an ISF shader says so, and whose it is
+        return dict(isf=True, credit=v["credit"], what=v["what"]) if v.get("isf") else {}
     return dict(blends=list(BLENDS), key_blends=list(KEY_BLENDS),
-                effects={k: dict(label=v["label"], params=plist(v["params"])) for k, v in EFFECTS.items()},
+                effects={k: dict(label=v["label"], params=plist(v["params"]), **isf(v)) for k, v in EFFECTS.items()},
                 selections={k: dict(label=v["label"], params=plist(v["params"])) for k, v in SELECTIONS.items()},
                 motions={k: dict(label=v["label"], params=plist(v["params"])) for k, v in MOTIONS.items()},
                 generators={k: dict(label=v["label"], id=GEN_PREFIX + k, params=plist(v["params"]),
-                                    presets=list(GEN_PRESETS.get(k, ())))
+                                    presets=list(GEN_PRESETS.get(k, ())), **isf(v))
                             for k, v in GENERATORS.items()},
                 model=dict(label=MODEL["label"], prefix=MODEL_PREFIX, params=plist(MODEL["params"]),
                            presets=list(GEN_PRESETS.get(MODEL_BANK, ()))),

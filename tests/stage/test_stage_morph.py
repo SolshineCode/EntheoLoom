@@ -93,7 +93,8 @@ def test_blend_values_glides_numbers_switches_halfway_and_keeps_the_morph_contro
 
 def test_the_morph_controls_are_appended_to_the_model_bank_and_do_nothing_by_default():
     names = [q.name for q in fx.MODEL["params"]]
-    assert tuple(names[-len(morph.CONTROLS):]) == morph.CONTROLS    # the bank is append-only
+    at = names.index("morph")
+    assert tuple(names[at:at + len(morph.CONTROLS)]) == morph.CONTROLS    # together, in this order (the bank is append-only: others came after)
     assert names[names.index("morph") - 1] == "skin_floor"          # after the bank as it was when they were merged in
     by = {q.name: q for q in fx.MODEL["params"]}
     assert (by["morph"].lo, by["morph"].hi, by["morph"].default, by["morph"].wrap) == (0, 1, 0.0, True)
@@ -240,7 +241,8 @@ def test_smoke_and_mercury_are_modes_kinds_and_two_more_controls():
     assert morph.MODES[8:] == ("smoke", "mercury") and morph.KINDS["smoke3d"] == 8 and morph.KINDS["mercury3d"] == 9
     assert morph.is_percept(8) and not morph.is_percept(9)       # smoke is made from the two pictures, mercury from the fields
     names = [p.name for p in fx.MODEL["params"]]
-    assert names[-3:] == ["morph_fluid", "morph_chrome", "morph_anchor"] and morph.CONTROLS[-3:] == ("morph_fluid", "morph_chrome", "morph_anchor")
+    at = names.index("morph_fluid")
+    assert names[at:at + 3] == ["morph_fluid", "morph_chrome", "morph_anchor"] and morph.CONTROLS[-3:] == ("morph_fluid", "morph_chrome", "morph_anchor")
     assert by_default(fx.MODEL["params"], "morph_anchor") == 1           # anchors line faces up unless switched off
     by = {p.name: p for p in fx.MODEL["params"]}
     assert by["morph_mode"].hi == 9 and by["morph_chrome"].default == 0 and 0 < by["morph_fluid"].default <= 1

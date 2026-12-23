@@ -32,7 +32,14 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**The 3D objects in these clips:**
+**Projection mapping** (new; the webcam check and scan have run on one real projector, the rest only in simulation):
+
+| Curve tools | Pictures on 3D objects |
+|---|---|
+| [![A picture bent by handles, by pins, cut to a star, and with another part chosen](docs/media/curve_tools.webp)](docs/media/curve_tools.mp4) | [![A loop on the faces of a box, stairs, two walls and a column](docs/media/objects_3d.webp)](docs/media/objects_3d.mp4) |
+| [Watch](docs/media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out | [Watch](docs/media/objects_3d.mp4) (30 s, no sound): a **simulated** projector and room |
+
+**The 3D objects in the first clips:**
 
 - **Tunnels and faces:** Abraham Lincoln's life mask, made by Leonard Volk in 1860 before Lincoln ran for president
   (scan of a 1917 cast, [Smithsonian National Portrait Gallery](https://npg.si.edu/object/npg_NPG.71.24), CC0). The
@@ -49,6 +56,16 @@ its figure belongs to the National Museum of Korea.
   the bodhisattva of compassion, a gilded wooden figure made in Korea in the 13th century. National Museum of Korea,
   Seoul; scanned by Smithsonian 3D. Not public domain.
 **[How to make them yourself, and where each 3D model came from](docs/DEMO_CLIPS.md).**
+
+### New in December 2026
+
+| Footage on the beat | Curved surfaces | Stage lights | Text | ISF shaders |
+|---|---|---|---|---|
+| [![A glass cube bursts open as the drums come in](docs/media/new_footage_sync.webp)](docs/media/new_footage_sync.mp4) | [![A picture bending from flat to column, dome, arch and wave](docs/media/new_curved.webp)](docs/media/new_curved.mp4) | [![The picture beside simulated lamps, an LED strip and an LED panel that take its colours](docs/media/new_lights.webp)](docs/media/new_lights.mp4) | [![Titles in several styles over a moving picture](docs/media/new_text.webp)](docs/media/new_text.mp4) | [![Free ISF effects and generators on a loop](docs/media/new_isf.webp)](docs/media/new_isf.mp4) |
+
+Click a picture for the video. **Footage on the beat** has sound: its music is ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika
+([CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)), so that video carries the same licence. The others are silent. The lamps are simulated from the packets Stage sent; the rest is Stage's own picture.
+**[See all of it in pictures, with how to switch each one on](docs/GALLERY.md).**
 
 > **Status: pre-alpha.** It runs, it is heavily tested, and it has been demonstrated on a projector. The Full show
 > has played unattended for a whole night (8.7 hours, no errors or restarts, on a laptop with no projector attached).
@@ -71,6 +88,9 @@ video, and real-time AI models are all part of where it is going.
 fleet of them: **[connect your agent](docs/AGENTS.md)**. Contributions toward the vision are warmly welcome, and so are new
 directions of your own: they are merged when they fit the vision and its principles (the performer stays in
 charge, the audience stays safe, the show runs offline). Looks, loop packs and docs count as much as code.
+
+**Planned, not built:** you say "make me a show for this room", and an agent looks at the wall, maps it, tries one thing at a time, and makes looks and films for it to your music. You allow each
+kind of step, you can stop it at any moment, and one fader says how much it may do by itself. [The design, with sketches](docs/AGENTS.md#an-agent-that-works-the-room-design-not-built-yet).
 
 ## What is in the box
 
@@ -109,11 +129,22 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   a **Randomize scene** button (one undo step) and **Save preset** into Looks.
   Hyper Cube and Fractal Temple are heavy: about 12 to 17 ms a frame at 1280x720 on a GTX 1650 Ti (the others 2 to
   5 ms), so with other layers playing the show drops below 60 fps on a card of that class.
+- **First steps**: a new installation opens three short steps in the panel: choose the screen (it shows which is which, and
+  a choice goes back by itself unless you keep it), get the starter loops, play a show. The **?** button opens them again.
+- **Text**: names, titles, credits and tickers over the picture. Press **Text** under GO, type, press **Put it on**. Or
+  put the generator **Text** into any cell, where it launches on the beat, fades, blends, takes effects and maps like
+  any clip. Ten styles (outline, glow, hollow, ticker, typewriter, words on the beat and more), your installed fonts
+  plus two that come with the program, and every number can follow the music. Nothing shows until you type something.
+- **ISF shaders**: put `.fs` files (the open [Interactive Shader Format](https://isf.video), of which there are
+  hundreds) in the library's `isf` folder. Filters join the effects, with Stage's wet/dry and selection; the others
+  join the generators. Their inputs become ordinary controls that can follow the music, an LFO or MIDI. Each file is
+  tried out in a process of its own first; one that does not compile or is too slow is named and left out, and the
+  show goes on. `entheoloom isf starter` adds 20 free ones by Vidvox and others (MIT).
 - **Transitions**: cut, fade, iris, aperture, dive, morph and **soup** (the new picture seeps through the old one
   along its own brightness and a drifting flow, so both are on screen at once for a while), in beats or seconds, per
   layer or per clip.
 - **Clip play modes**: loop, bounce, random, once and clear, once and hold. In and out points. Toggle and
-  hold-to-play triggers. An optional per-layer autopilot that is off at every start.
+  hold-to-play triggers. An optional per-layer autopilot (a playlist, no AI) that is off at every start.
 - **Full show**: one button and Stage plays the set by itself. It changes scenes on the phrase lines, follows the
   energy of the music and hands the controls back the moment you touch one. It needs no AI service.
 - **Co-pilot**: proposes the next look into PREVIEW once per phrase. You take it with GO or let it pass.
@@ -162,9 +193,27 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **MIDI**: learn from any control, set up a controller by touching it, clock in. Nine controller profiles are
   included; none has been verified on hardware yet.
 - **OSC** in and out, off by default.
+- **Stage lights** over **Art-Net** or **sACN (E1.31)**, off by default: pars, dimmers, LED strips and matrices that
+  take their colours from the picture and their movement from the music, smoothly. With an on-screen preview that needs
+  no lights, and a lighting desk can drive Stage's faders. See
+  [Stage lights](docs/WALKTHROUGH.md#29-stage-lights-art-net-and-sacn).
 - **Projection mapping**: corner-pinned quads and polygon masks, feathering, calibration aids, edge blending, and
-  up to three output windows from one render.
+  up to three output windows from one render. Surfaces can be **curved** for columns, domes and bent walls: a grid of up
+  to 16 x 16 cells you drag by mouse or finger, with column, dome, arch and wave as starting shapes. No camera needed.
+  **Curve tools** add Bezier handles, rows and columns anywhere, a fine grid on top of the big one, pins, free outlines,
+  bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
+  [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
+- **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
+  you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
+  quick check tells whether something moved. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
+- **Pictures on 3D objects**: make a box, column, ball, dome, stairs or room corner from tape measurements, or use your own
+  `.glb`, and line it up with the real thing by its corners, by dragging its edges, or from a webcam scan. Each face shows its
+  own part of the picture, upright. Lights that know the shape (edge glow, a sweep, one face at a time) are off until you turn
+  them up. [How to](docs/MAPPING_AN_OBJECT.md).
 - **Live sources**: Spout senders and cameras in a grid cell.
+- **Spout output**: send Stage's picture to other programs on the same Windows PC (OBS, Resolume, MadMapper,
+  TouchDesigner), straight on the graphics card. Off by default: switch it on in Setup or with `--spout-out on`. See
+  [Send the picture to another program](docs/WALKTHROUGH.md#send-the-picture-to-another-program-spout).
 - **3D models**: `.glb` files in the library's `models` folder play in a grid cell like a clip, drawn live on a
   transparent background so they float over the layers below. They turn with the beat and can lean, wobble and
   grow. They can be lit, drawn as glowing outlines of their edges and creases, given a rim glow, coloured in one hue,
@@ -187,7 +236,8 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
 - **Recording** of the output with the sound it reacted to.
 - **Safety net**: blackout and freeze that work from the output window's keyboard with no browser, a fallback clip,
   and a health readout. An output **flash limiter** holds back flashing above three per second. It is
-  always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup (or start with `--flash-limit on`).
+  off by default and never switched on by itself, whoever is playing: switch it on in Setup (or start with `--flash-limit on`),
+  and optionally also for automatic performers only (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
 - **Assistant** (off until you enable it): an AI helper that knows every control and can coach, suggest or act. It
   can never touch master brightness, blackout, the flash limiter, show files, recording or mapping.
 - **AI agents over MCP**: Claude Code, Hermes, agy or your own client can see the show and cue into PREVIEW
@@ -244,6 +294,10 @@ The show runs offline.
 *3D models: neon edges, oil-slick shimmer, a mandala of copies, faces bursting apart, a skin with glow, a skinned
 ring of copies.*
 
+![The twenty bundled ISF shaders](docs/img/isf_starter_set.jpg)
+
+*The free ISF starter set, by Vidvox and others: fifteen effects on a loop, and five generators (bottom row).*
+
 ![Procedural scenes](docs/img/scenes_1.jpg)
 
 ![More procedural scenes](docs/img/scenes_2.jpg)
@@ -266,6 +320,27 @@ The walkthrough has [a tour of the panel](docs/WALKTHROUGH.md#4-a-tour-of-the-pa
   imports, sound, MIDI and frame rate.
 
 ## Quick start
+
+### With the setup file (no terminal needed)
+
+> **Not released yet.** The setup file is built and tried out on GitHub's build machines, but there is no download for
+> everyone so far. Until there is, use the steps [from the source](#from-the-source) below.
+
+1. Download `EntheoLoom-Setup-<version>.exe` and double-click it. You need 64-bit Windows 10 or 11, about 500 MB of free
+   space (and about 1.8 GB more for the free loops) and a graphics card with a current driver. You do not need
+   administrator rights, Python or ffmpeg: what the program needs is in the file.
+2. Windows will probably say **"Windows protected your PC"**. That is because the file is not signed: a signature costs
+   money every year, and this project has not bought one. Windows cannot tell you who made the file, and neither can this
+   page if you got it from somewhere else, so download it only from this repository's Releases page. To go on, press
+   **More info**, then **Run anyway**. Your antivirus program may ask as well.
+3. Open **EntheoLoom** from the Start menu. The first time, three short steps in your browser help you choose the screen,
+   get the free loops and play a show. [More in the walkthrough](docs/WALKTHROUGH.md#1-install).
+
+Your loops, shows and settings are in `%LOCALAPPDATA%\EntheoLoom` (Start menu: **EntheoLoom files**). A newer setup file
+replaces the program and leaves them alone, and the uninstaller asks before it deletes them. Not in the setup file:
+the MCP server for AI agents, the voice sensor, cut-outs and depth maps, and the test suite. They need the source.
+
+### From the source
 
 Tested on Windows 11 (NVIDIA GTX 1650 Ti) and on Windows 10 in Lean Mode (Dell Venue 11 Pro 7130, Intel HD 4200,
 4 GB RAM) — see [Tested hardware](#tested-hardware). Nothing here is Windows-only by design except Spout and loopback
@@ -305,7 +380,7 @@ Get the free starter loops (about 1 GB: 50 ready-made loops), or make your own, 
 ```
 
 It prints the address of the control panel. Open it in a browser on the same machine. Useful options:
-`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`,
+`--monitor 1` (full screen on the second display), `--library PATH`, `--no-midi`, `--osc-in PORT`, `--lights off`, `--spout-out on`,
 `--program-size 1920x1080`. [Starting Stage on a projector](docs/WALKTHROUGH.md#3-start-stage) explains the display
 numbers.
 
@@ -338,7 +413,7 @@ run takes about 20 minutes):
 | `entheoloom make LOOK` | Render seamless loops of a look: `--beats`, `--bpm`, `--seeds 1,2,3`, `--palettes a,b`, `--size`, `--alpha`. |
 | `entheoloom starter` | Download the free starter loops into the library (`--list` to see them first, `--only a,b`, `--force`). Clips you already have are skipped. |
 | `entheoloom model` | Optional. Fetch the co-pilot's local model (LFM3-VL 2B, about 1.3 GB, from Hugging Face) through Ollama. It checks Ollama, disk and memory first and says the licence. `--check` downloads nothing, `--model NAME` picks another. Run again, it fetches nothing. |
-| `entheoloom import FILE` | Turn a video or image into loops: `--bpm`, `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
+| `entheoloom import FILE` | Turn a video or image into loops: `--bpm` (left out, the tempo is read from the picture's own motion), `--beats 4,8,16`, `--closure`, `--name`, `--tag`. Camera and phone video (29.97, 59.94, 23.976 frames a second) is cut to the nearest frame, at most 1 % off the tempo. |
 | `entheoloom from-recording FILE` | Cut loops from a recording made by the loop recorder. |
 | `entheoloom bake ...` | Bake 3D models, fly worlds, morphs or show chapters into Lean looping clips (`model`, `fly`, `morph`, `chapter`, `decimate`, `status`, `verify-pack`). |
 | `entheoloom lean-pack` / `entheoloom pack` | Bundle baked clips, decimated models, credits and shows into a verified Lean Pack folder. |
@@ -346,6 +421,10 @@ run takes about 20 minutes):
 | `entheoloom depth CLIP` or `--all` | Write depth maps for clips (needs torch and a GPU). |
 | `entheoloom library` | List the loops in the library, with size, codec, tags and whether each has alpha or depth. `--check` lists problems. |
 | `entheoloom preview looks` / `effects` | Render contact sheets of looks, or of every effect on your own clips. |
+| `entheoloom demo-pilot` | Record an unattended, silent demo that the local model drives: `--clips a,b,c --seconds 120 --out demo.mp4`. See below. |
+| `entheoloom model-bench` | Compare local models as the pilot's clip picker on this machine (valid answers, first-option bias, required-clip picks, latency, memory): `--models a,b --scenes 40 --constrained both`. See `docs/research/model_bench/`. |
+| `entheoloom rig` | Measure a wall with a webcam and try mappings on it: `check`, `run --until 06:30`, `status`, `review`. See [docs/RIG.md](docs/RIG.md). |
+| `entheoloom isf` | ISF shaders: `list` what is in the library's `isf` folder and why a file cannot be used, `check [FILE ...]` to compile, draw and time each one, `starter` to add the free set (`--list`, `--only a,b`, `--force`). |
 | `entheoloom doctor` | Check Python, packages, ffmpeg with Hap, OpenGL, the library, the drum weights and sound capture. |
 | `entheoloom devices` | List displays (for `--monitor`), sound devices and MIDI ports. |
 | `entheoloom test` | Run the tests; pytest options pass through, for example `entheoloom test -k soup`. |
@@ -357,6 +436,138 @@ run takes about 20 minutes):
 folder next to the program unless you pass `--library FOLDER`, so they work from any folder. Only one live program
 runs per state folder: a second `entheoloom` says so and stops. When something does not work,
 [Troubleshooting](docs/TROUBLESHOOTING.md) starts from `doctor` and `devices`.
+
+### Unattended demo pilot
+
+`entheoloom demo-pilot --clips a,b,c --seconds 120 --out demo.mp4 [--extra-clips x,y] [--library FOLDER] [--lean off]` starts Stage
+on a free local port with a temporary state folder, lets the local model pick one clip at a time, records the output,
+stops Stage and checks the file. It needs Ollama and the co-pilot's model (`entheoloom model`); nothing leaves the computer.
+What it does about a small model's weak habits:
+
+- **Always answering "1", or not answering at all.** Each question is a short list that is shuffled every time, with
+  "do nothing" at a random place, so a fixed answer lands on a different clip. The options are clip names and the
+  model answers through Ollama's structured output (a JSON schema whose answer must be one of the menu's names), so a
+  free-text refusal cannot be an answer. `--no-constrained` asks with a numbered list instead and reads a number, a
+  number in a sentence, or the option's own text. An invalid answer is asked once more, strictly, then the tick is
+  skipped. Every tick (menu, raw answer, pick, forced or not) is written to `demo.picks.jsonl`.
+- **Clips that never get chosen.** Every clip in `--clips` must play. One that is unseen is always on the list, and when
+  the model has not picked one for two ticks (or too few ticks remain) the pilot picks it and logs it as `forced`. The
+  run exits 1 and names any clip that did not play.
+- **A layer hiding the clip.** While a required clip shows, the other layers are set to 25% opacity
+  (`--focus-opacity 0` clears them).
+- **Sound in a silent video.** The take is recorded with audio off and Stage starts with no sound capture. Should the
+  recorder still write an audio track, it is stripped at the end (the video is copied, not re-encoded).
+- **Stutter.** The model runs on the processor on a few threads at low priority and is asked once per segment. The
+  finished file is decoded and fails the run when over 5% of its frames repeat or any freeze lasts over 30 frames.
+- **A black recording.** Before the recording starts the model is warmed, the first required clip is launched and the
+  output is looked at until it is not black; if it stays black nothing is recorded. The finished file fails with more
+  than 1 s of leading black, more than 10% black frames, or fewer than 80% of the take's frames measured.
+- **A report card.** The run ends with `entheoloom report-card demo.mp4`, which can also be run by itself on any
+  recording: repeated frames and the longest freeze, leading black (at most `--lead-in` seconds, default 1, which is
+  also left out of the other numbers), black frames in all and after the lead-in and the longest black run, frames
+  measured, and with the pick log the required clips played and a visibility score for each (its frames' colours
+  against its thumbnail, 0 to 1, min 0.35). Any failed check fails the run (exit 1); the limits are constants at the
+  top of `stage/quality.py`. The numbers are printed.
+
+**Music videos from a soundtrack.** `entheoloom demo-pilot --offline --audio song.wav --clips a,b,c --hero h
+--seconds 45 --out mv.mp4 [--bpm 158.15] [--downbeat 0.39] [--loop-audio-beats 19] [--cut-bars 2] [--hero-every 4]
+[--reactive rich|mv|off] [--reactivity 0..2] [--lookahead auto|off] [--tempo-match auto|half-double] [--flash-limit]` renders offline with the song driving Stage's own sound analysis
+frame by frame, so drivers and effects react as they would live, cuts on the bar grid from the song's first downbeat,
+brings the hero clip back on schedule (first and last cut included) and muxes the song into the file from frame 0.
+`--loop-audio-beats N` loops a short song's first N beats musically. The flash limiter stays opt-in (`--flash-limit`), never forced. The file is then measured with `python -m stage.avsync` (reactivity
+against a shuffled baseline, and beat sync in frames); see `OFFLINE_DESIGN.md`.
+
+Lean Mode (venue11) switches local recording off, so `--lean on` is refused with a message and nothing is started.
+`python -m stage --record-seconds N` records the output for N seconds from the start, writes the MP4 and exits.
+
+**Tempo match (clips follow the music's tempo).** A clip has no audio, so `entheoloom import` reads its tempo from the
+picture: the periodicity of frame-difference energy, folded by powers of two (half or double time) and stored in the
+clip's `motion` field with a confidence and the frames where the motion peaks (see `loopkit/FORMAT.md`; a number you give
+with `--bpm` always wins, and `python -m loopkit.tempo CLIP --write` reads clips already in the library). With
+`--tempo-match auto` (Stage, `entheoloom demo-pilot --offline --audio`, or `{"cmd":"settings","tempo_match":"auto"}` over the
+control channel) a clip is played so its beats land on the music's beats: the ratio of music tempo to clip tempo is folded
+by powers of two into 0.7 to 1.4x playback (`half-double` folds at most one octave), the clip starts so a motion peak lands
+on the beat, and a small slew walks it back to the grid after a speed modulation, never a jump. It acts only once the
+tempo is known (tap, typed bpm, MIDI, Link, an offline soundtrack, or in `auto` a steady audio tempo) and only on a plain
+forward loop on the clip beat; everything else, and the default, is exactly as before. Slow playback is blended between
+frames by the compositor, not repeated. The motion reading is a measurement of the picture and its usual miss is half or
+double time; see `stage/tempomatch.py`.
+
+**Vision events (opt-in: a vision model finds the key moments of a clip).** Some clips have no beat-like motion at all (a
+slow unfolding, a drifting tunnel), so the motion reading above has nothing to lock to. `entheoloom import FILE
+--vision-events local|agy|both` (or `entheoloom vision CLIP --write` for a clip already in the library, the "Label key moments"
+choice in the panel's import sheet, a clip's "Key moments..." menu, or the `vision` control command, which agents use) has a vision model look at timestamped contact sheets of the clip, label it (title, tags)
+and name its key moments (impact, reveal, transition, peak, loop seam, calm) with a strength. Cheap frame-difference
+candidates are computed first so the model ranks and labels them instead of guessing times. `local` is the local Ollama
+vision model (nothing leaves this computer, bounded by timeouts); `agy` asks Gemini through the Antigravity CLI and SENDS THE
+CLIP'S FRAMES to an external service, so it runs only when you name it for that run (a ticked consent box in the panel,
+`--confirm-external` / `confirm_external` for scripts and agents); `both` runs the two and stores them side by side. It is off by default, and a failure of
+either never fails the import (the sidecar's additive `vision` field records `status: failed` and why). Each event is put on
+the clip's beat grid (`beat_pos`, the nearest beat and the residual in milliseconds) and the strongest becomes the `anchor`.
+`--tempo-match auto+vision` (or `half-double+vision`) locks the music's beat to that anchor when the clip's motion has no
+confident peak of its own; plain `auto` ignores it. A model's labels are a reading of a picture, not a fact: see
+`docs/vision_events.md` for what was spot-checked.
+
+**Key points set the tempo and play on the beat.** With at least 4 usable key points and a clear grid the key points REPLACE the BPM entered at upload (yours is kept as `bpm_entered`, restore it with one click or `--restore-bpm`; `--keep-bpm` / the panel's "Keep my BPM" box opts out) and the clip gets a `beatmap` (each key point on the tempo grid with its residual in ms), editable in the panel (a clip's Key moments... > Beat map...), `entheoloom vision --beatmap`, the `vision` control command and `/api/library/vision/beatmap`. `--tempo-match auto+beatwarp` then plays the clip so every key point lands on its beat (a bounded, smooth time remap), where `auto+vision` only locks one anchor. Off by default; see docs/vision_events.md.
+
+**Reactivity (multi-band, section-aware).** The rich reactive chain (`--reactive rich`; the default of an offline
+`--audio` render, opt-in in Stage with `--reactive rich`) drives the whole picture from the band that should move it: the
+kick punches the scale and deepens a warp, the snare splits the colours, blurs radially and kicks the zoom out, hats light
+edges, the mids and the spectral centroid move saturation and hue, loudness and onset density feed trails (with a tunnel
+zoom) and the kaleidoscope's segments. The beat clock adds a slow-in on every beat and a slow roll every bar, so a clip
+with no motion peaks still hits the beat. Envelopes have a fast attack and a decay counted in beats. Sections are read from the
+music as it plays (a build ramps up, a drop is big, a breakdown is restrained) and bar lines accent, phrase starts more. The
+signals are `rx.*` drivers sources (`stage/reactivity.py`). `--reactivity 0..2` (default 1.0; `{"cmd":"settings","reactivity":1.5}`
+over the control channel, saved in the settings file) scales all of it: 0 leaves the picture alone, 2 doubles every move.
+**Flash safety is opt-in only:** by default the chain is uncapped, and nothing here turns the output flash limiter on
+(`--flash-limit`, or `{"cmd":"settings","flash_limit":true}`). When the limiter IS on, the chain's brightness pulse is also
+held to a quarter of full brightness and a flash starts at most 3 times a second, beside the limiter itself. The chain
+has no strobe and no invert.
+
+*Tasteful by default (offline).* The offline render can see the whole song, so with `--lookahead auto` (the default) the rich
+preset's kick, snare and hat hits come from a whole-file schedule (`stage/lookahead.py`) instead of the live analyser's causal
+counters: each hit is placed on the frame that holds it (an effect peaks within two frames of the sound and never trails it),
+sized against its own passage, kept only when it is broadband enough to be a drum (a pad swell in a drumless intro is not),
+thinned by a refractory gap, and weighted by where it falls in the bar (the bar line is the big punch, beat 3 the medium one,
+beats 2 and 4 small; a snare is texture except at the end of every second bar), so the picture has a hierarchy rather than an
+equal effect on every beat. Envelopes rise over about 14 ms, never fall faster than 150 ms (kick) and the chromatic reactions
+and the kaleidoscope are scaled down on monochrome or letterboxed footage (`stage/clipcontent.py`, read from the clip's
+thumbnail). `--lookahead off` hears the song as a live show does. `python -m stage.reactmetrics VIDEO --audio SONG --bpm N
+--downbeat S [--fx take.fx.npy --fxtypes take.fxtypes.json]` measures a finished take against onsets it detects itself from
+the audio (hit rate and latency per band, false-trigger share, events per beat, jitter and smoothness, beat lock of the
+footage's own motion). `python -m stage.reactcheck VIDEO --bpm N
+--downbeat S` measures how visibly a finished video reacts to its kicks (effect size against off-beat windows, and the share of
+kicks with a visible response).
+
+*Four-on-the-floor kicks and the footage's own motion.* Under a rolling bass the detector's kicks are ambiguous in time (a
+bass note rises like a kick), but a four-on-the-floor kick is not ambiguous in position: it is on the beat. `--kick-grid auto`
+(the default with the lookahead, and only when under half the detector's kicks sit on the grid; `on` forces it; `stage/kickgrid.py`) fits the beat grid to the audio, scores every beat for a low thump AND a
+click, snaps a kick exactly on each beat that has both, fills a masked kick inside a steady bar, treats a half-time pattern as
+half-time, and leaves off-beat hits as detected; `--kick-grid off` keeps the detector's kicks. The clips' own
+motion is not locked to the music's tempo (most have no beat map), so `--footage-pulse off|subtle|strong` (also a live
+`--footage-pulse` flag, this run only) swells every playing clip's speed on each trusted kick by +8 % or +45 % (a few ms of displacement for subtle, 40 to 80 ms for strong), back through
+0 half a beat later and as far below normal at the end of the beat (`rx.pulse`, a cosine over one beat), so the beat's net
+displacement is zero and every clip stays on its beat-clock phase. `python -m stage.reactmetrics` reports `kick_locked`, whether
+the picture's motion energy peaks within 100 ms of the kicks (run it on a `--reactive off` take to judge the footage alone).
+
+*Footage on the beat (`--footage-sync on`, music videos only, off by default; [see it](docs/GALLERY.md#footage-on-the-beat)).* Every shot is planned so the CLIP'S OWN key moments
+land on the beats that matter: a drop (the level steps up, or the drum comes in) first, then phrase starts, bar lines and beat 3 (`stage/footagesync.py`). The moments come
+from the clip's beat map or vision events, or, for the many clips that have neither, from its motion (peaks, flashes, motion
+coming to rest); a burst is aimed at its brightest instant; nothing is written to the library. Between two moments the clip runs at 0.55 to 1.8 times its own speed on average
+(up to 4 times through a stretch where little moves), always forward, and its speed kicks up on the beat and eases off after it.
+A cut that would fall on a drop comes half a cut earlier so the moment is seen coming; the pilot is offered the clips that fit each
+shot, and the best one is kept for the drop. The effects then serve the footage: a hit on a planned moment keeps its size, any other
+shrinks to a quarter and the flash and kaleidoscope step back. The finished file is judged by whether its motion locks to the
+beat (printed as Footage lock, against 400 wrong beat grids) instead of by how the effects answer each kick. It replaces `--tempo-match` for the planned clips. The render prints which frame was put on which beat.
+`--tempo-match auto+beatwarp` alone only acts on clips that have a beat map; the render now names those that do not.
+Limits: a smooth clip with no event (a steady tunnel) only gets the speed accents; moments read from motion alone are less
+meaningful than ones named by a vision model; the plan trusts `--bpm` and `--downbeat`.
+
+**Output check in live shows.** Outside Lean Mode, Stage looks at a small picture of its output every 10 seconds on a
+background thread. When the output has not changed for 30 seconds, or has been black for 20, it shows a FROZEN? or
+BLACK? badge on the panel's output monitor and writes a line to the console and the session log (`output_check`). It
+never changes the show, and the operator's own FREEZE or BLACKOUT is not a warning. Lean Mode does not start it; the
+`output_check` setting or `--output-check off` switches it off.
 
 ## How it is built
 
@@ -425,10 +636,25 @@ weights here are a later retrain with club-style synthetic data added; that page
 
 ## Known limits
 
+- **The setup file has only been tried on build machines**, with software graphics, never on a real person's new PC, on
+  AMD or Intel graphics, on Windows 10 or by somebody who has never used VJ software. It is not signed, so Windows
+  warns about it. On a laptop with two graphics chips setup asks Windows for the faster one (a box you can untick); that this
+  works has not been checked on such a laptop yet.
+- **Hap clips with a fragmented or compressed index are refused**, though earlier versions played them. EntheoLoom never makes
+  such files. Convert one with `ffmpeg -i old.mov -c copy -movflags +faststart new.mov` (nothing is re-encoded): see
+  [Troubleshooting](docs/TROUBLESHOOTING.md#a-fragmented-file-or-its-index-is-compressed).
+- **Choosing the screen in the panel** has been tried with one display and simulated ones, not with a projector.
+- **Pictures on 3D objects** have been tested in simulation only, never on a real object with a real projector and webcam.
+  Finding the object in a webcam scan came out a pixel or two off there, more at single corners: finish by hand.
+- **Curved mapping surfaces**: at most 16 per output, each using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB
+  with a bent picture part). `entheoloom rig` has been tried once, with one real projector, a laptop's webcam and one room: see
+  [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
+
 Read these before trusting it with a room full of people.
 
-- **Flashing.** This is an instrument for strobing, flashing visuals. The flash limiter is always in force while
-  Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup. When on, it
+- **Flashing.** This is an instrument for strobing, flashing visuals. The flash limiter is off by default, also while
+  the Full show, the co-pilot or an AI agent is playing: switch it on in Setup or with `--flash-limit on`, or
+  optionally only while an automatic performer plays (`--flash-limit-auto on`). When on, it
   counts flashes per pixel as well as on a coarse grid, so fine patterns that invert are caught
   too, but it is a help and not a certified photosensitivity filter. Warn your audience as you would for any strobe.
   See [Performing safely](docs/WALKTHROUGH.md#20-performing-safely).
@@ -437,12 +663,30 @@ Read these before trusting it with a room full of people.
   real tracks yet, and it fires more false kicks on rock. Until it is, prefer the bass band follower.
 - **Nothing has been verified on two real projectors.** Multi-output and edge blending are tested with hidden
   windows on one display only. A five-minute hardware checklist is in `stage/DESIGN.md`.
+- **The Spout output has not been tried in OBS, Resolume, MadMapper or TouchDesigner.** It was checked with a separate
+  test program that received it on the same NVIDIA card. It needs Windows, the `SpoutGL` package and both programs on
+  the same graphics card; it is off in Lean Mode. Stage never takes its own sender as an input, but it cannot see a
+  loop that goes through another program (Stage to OBS and back into Stage).
 - **No MIDI controller profile has been verified on hardware.**
+- **The lighting output has not been tried on a real light or DMX interface.** Its packets are checked byte for byte
+  against the Art-Net 4 and E1.31 layouts and by a separate receiving program on the same computer. Stage does not
+  search the network for fixtures (no ArtPoll, no sACN discovery): you type the address. If Stage is killed instead of
+  closed, no blackout is sent and most fixtures keep their last colour.
 - **The newest panel screens have only been tested against a practice server** in a headless browser, not yet
   against the real program on a touchscreen: clip playback options, layer options and autopilot, the blend and
   effect pickers, generators, output effects, the breath driver, and the Setup sheet for outputs, OSC and the flash
   limiter. The depth-selection warning cannot show yet, because the program does not report missing depth maps to
   the panel.
+- **Text is laid out letter by letter.** Accents, Greek, Cyrillic, Chinese, Japanese and Korean work, but scripts that join or
+  reorder their letters (Arabic, Hebrew, Hindi, Thai marks) come out wrong, and pairs such as "AV" are not kerned. Emoji
+  are drawn in one colour. Text does not wrap or shrink by itself: break long lines yourself. Vertical text and motions
+  (pass across, orbit) are not there for text, and a timeline block cannot hold a text; launch its cell instead.
+- **ISF shaders**: transitions are not supported, nor are cube maps. A filter that asks for a second picture gets the
+  same picture again; a generator that asks for one gets an empty one. An input with named choices shows numbers, and
+  a colour is four sliders. Sound inputs hear the live sound; in an offline render they get the eight bands. They are
+  off in Lean Mode. The time limit (30 ms a frame) is a limit against harm, not a promise of 60 fps: read the cost
+  with `entheoloom isf check`. The
+  first use of a shader can drop a few frames (cue it in PREVIEW first). Only tested on one NVIDIA card.
 - **Loop Studio has no screen.** It is an engine and a command line.
 - **Cut-outs** pick the wrong subject in busy scenes; point at the subject by hand.
 - A few timing-sensitive tests can fail when the machine is under heavy load and pass when run alone.
@@ -473,6 +717,10 @@ interviews are in [`docs/research/`](docs/research/).
   the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/main/LICENSE): free to use, change
   and share, also commercially, unless you or your organisation has a yearly revenue of 10 million US dollars or
   more (then commercial use is not licensed). Read the licence itself before you rely on this summary.
+- **Videos with music in `docs/media`** are not under the code's licence. `demo_gwaneum.mp4` and `new_footage_sync.mp4` are
+  CC BY-NC-SA, like the music in them: credit it, no commercial use, same licence. See
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#music-in-the-documentation-videos).
+- **The ISF starter shaders** (`stage/isf_starter`) are MIT, by Vidvox and the authors named in each file.
 - **Third-party libraries** keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Copyright (C) 2026 SolshineCode and contributors. See [NOTICE.md](NOTICE.md).

@@ -219,6 +219,7 @@ class StageServer:
                  on_imported=None, assistant=None, starter_url=None, pairing=None, on_token_rotated=None):
         self.starter_url = starter_url or _starter.DEFAULT_URL   # the starter pack's manifest (a local one in tests)
         self._starter = None
+        self.welcome = None                               # a stage.welcome.Welcome, set by the app
         self.assistant = assistant                        # a stage.assistant.Assistant, or None (the routes then answer 404)
         self.engine, self.library, self.panel_dir = engine, library, Path(panel_dir)
         self.host, self.port = host, int(port)
@@ -445,6 +446,10 @@ class StageServer:
         return ok
 
     # ------------------------------------------------------------------ routes (return (status, content_type, bytes, extra headers))
+    def r_isf(self, h, q, body):
+        fn = getattr(self.engine, "list_isf", None)                # ISF shaders of the library (stage.isf)
+        return self._json(fn() if callable(fn) else dict(folder="isf", shaders=[], issues=[]))
+
     def r_meta(self, h, q, body):
         kinds = {}
         for k in _dr.KINDS:
@@ -530,6 +535,8 @@ class StageServer:
             return "agent", agent_info(h.headers.get("X-Agent-Info"))
         if h.headers.get("X-Stage-Client") == "panel":
             return "panel", None
+        if h.headers.get("X-Stage-Client") == "demo-pilot":   # an automatic driver (play to the end), not an AI agent
+            return "demopilot", dict(via="http")
         return None, dict(via="http")
 
     def _submit(self, c, source, who):
@@ -734,7 +741,7 @@ class StageServer:
 
         try:
             jid = self.importer.begin(filename, one("name"), one("tags") or "", one("beats"), one("bpm"), one("closure"),
-                                      one("origin"), one("credit"))
+                                      one("origin"), one("credit"), one("vision_events"), one("confirm_external"), one("keep_bpm"))
         except _imp.QueueFull as ex:
             raise _Reply(429, str(ex)) from None
         except ValueError as ex:
@@ -808,6 +815,104 @@ class StageServer:
         except _sj.Busy as ex:
             raise _Reply(409, str(ex)) from None
         return self._json(dict(ok=True))
+
+    def r_starter_cancel(self, h, q, body):
+        self._starter_job().cancel()
+        return self._json(dict(ok=True))
+
+    # ---- the first steps screen (stage.welcome): shown by itself only while `pending`
+    def r_welcome(self, h, q, body):
+        return self._json(dict(pending=self.welcome is not None and self.welcome.pending))
+
+    def r_welcome_done(self, h, q, body):
+        if self.welcome is not None:
+            self.welcome.done()
+        return self._json(dict(ok=True))
+
+    # ---- vision events of clips already in the library (stage.visionjobs): the same runner the `vision` control command uses
+    def _vision(self):
+        fn = getattr(self.engine, "_vision_jobs", None)
+        if callable(fn):
+            return fn()
+        with self._lock:
+            if getattr(self, "_own_vision", None) is None:
+                from .visionjobs import VisionJobs
+                self._own_vision = VisionJobs(self.library.root)
+            return self._own_vision
+
+    def _vision_body(self, body):
+        try:
+            d = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise _bad("body is not valid JSON") from None
+        if not isinstance(d, dict) or not isinstance(d.get("clip"), str) or not d["clip"]:
+            raise _bad("expected an object with the clip's name")
+        return d
+
+    def r_vision(self, h, q, body):
+        """GET: the analysis queue and, with ?clip=NAME, what is stored for that clip (`shown`, null when nothing)."""
+        v = self._vision()
+        shown = None
+        clip = q.get("clip", [""])[0]
+        if clip:
+            try:
+                shown = v.show(clip)
+            except ValueError as ex:
+                raise _Reply(404, str(ex)[:100]) from None
+        return self._json(dict(jobs=v.jobs(), shown=shown))
+
+    def r_vision_analyse(self, h, q, body):
+        """POST {clip, backend: local | agy | both, confirm_external?}: queue an analysis (a re-analysis too). agy and both
+        send the clip's frames to an external service: refused (403) unless confirm_external is true."""
+        d = self._vision_body(body)
+        from . import visionjobs as _vj
+        try:
+            jid = self._vision().submit(d["clip"], d.get("backend", "local"), confirm_external=d.get("confirm_external"),
+                                        keep_bpm=d.get("keep_bpm"))
+        except _vj._vz.ConsentError as ex:
+            raise _Reply(403, str(ex)[:300]) from None
+        except _vj.QueueFull as ex:
+            raise _Reply(429, str(ex)) from None
+        except ValueError as ex:
+            raise _bad(str(ex)[:100]) from None
+        return self._json(dict(ok=True, job=jid))
+
+    def r_vision_beatmap(self, h, q, body):
+        """GET ?clip=NAME[&bpm=N]: the stored beat map (key points on the tempo grid, a residual for each) and the clip's tempo;
+        with bpm the same key frames re-snapped on that tempo as a preview (nothing stored). POST {clip, points?, confirm?, bpm?,
+        offset?}: edit and store it (bpm sets the clip's beat count to the nearest whole count, a person's explicit choice)."""
+        v = self._vision()
+        try:
+            if h.command == "GET":
+                clip = q.get("clip", [""])[0]
+                bpm = q.get("bpm", [""])[0]
+                return self._json(dict(beatmap=v.beatmap(clip, float(bpm) if bpm else None), tempo=v.tempo(clip)))
+            d = self._vision_body(body)
+            bm = v.set_beatmap(d["clip"], points=d.get("points"), confirm=d.get("confirm"), bpm=d.get("bpm"), offset=d.get("offset"))
+            return self._json(dict(ok=True, beatmap=bm, tempo=v.tempo(d["clip"])))
+        except ValueError as ex:
+            raise _bad(str(ex)[:160]) from None
+
+    def r_vision_restore(self, h, q, body):
+        d = self._vision_body(body)
+        try:
+            return self._json(dict(ok=True, restored=self._vision().restore_bpm(d["clip"])))
+        except ValueError as ex:
+            raise _bad(str(ex)[:100]) from None
+
+    def r_vision_strip(self, h, q, body):
+        try:
+            data = self._vision().strip(q.get("clip", [""])[0])
+        except (ValueError, OSError, RuntimeError) as ex:
+            raise _Reply(404, str(ex)[:100]) from None
+        return 200, "image/jpeg", data, {"Cache-Control": "private, max-age=600"}
+
+    def r_vision_clear(self, h, q, body):
+        d = self._vision_body(body)
+        try:
+            return self._json(dict(ok=True, cleared=self._vision().clear(d["clip"])))
+        except ValueError as ex:
+            raise _bad(str(ex)[:100]) from None
 
     def r_status(self, h, q, body):
         with self._lock:
@@ -981,7 +1086,26 @@ class StageServer:
         return self._json(fn())
 
     def _midi_routes(self):
-        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping)}
+        return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
+                "/api/automap/photo.jpg": ("GET", self.r_automap_photo),
+                "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
+
+    # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
+    def r_automap(self, h, q, body):
+        fn = getattr(self.engine, "automap_api", None)
+        if fn is None:
+            raise _Reply(404, "automatic mapping is not available")
+        rev, text = fn()
+        if q.get("rev", [""])[0] == str(rev):
+            return self._json({"unchanged": True})
+        return 200, "application/json; charset=utf-8", text.encode("utf-8"), {"Cache-Control": "no-store"}
+
+    def r_automap_photo(self, h, q, body):
+        box = getattr(self.engine, "automap", None)
+        data = box.photo() if box is not None else None
+        if not data:
+            raise _Reply(404, "no scan yet")
+        return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):
@@ -998,6 +1122,22 @@ class StageServer:
             if want == rev:
                 return self._json({"unchanged": True})
         return 200, _JSON, text.encode("utf-8"), {}
+
+    # ---- lights (stage.lights): the patch with its own revision, and what the fixtures show now
+    def _lights_of(self):
+        lt = getattr(self.engine, "lights", None)
+        if lt is None:
+            raise _Reply(404, "lights are not available")
+        return lt
+
+    def r_lights(self, h, q, body):
+        from .lights import interfaces
+        return self._json(dict(self._lights_of().api(), interfaces=interfaces()))
+
+    def r_lights_preview(self, h, q, body):
+        lt = self._lights_of()
+        lt.watch()
+        return self._json(lt.preview())
 
     # ---- sound input picker (stage.audio_input): the choice itself is the `audio_input` command
     def r_audio_devices(self, h, q, body):
@@ -1027,6 +1167,11 @@ class StageServer:
             gate = self.engine.lean_gate
             models = [dict(m, lean=gate.classify_model(m).as_dict()) for m in models]
         return self._json(dict(models=models))
+
+    def r_fonts(self, h, q, body):
+        """The fonts a text cell can use (stage.glyphs), read from the system's font folders on this HTTP thread, once."""
+        fn = getattr(self.engine, "list_fonts", None)
+        return self._json(fn() if callable(fn) else dict(fonts=[], bundled=[], default=""))
 
     def r_lean(self, h, q, body):
         """Lean Mode profile, feature states (ON/DEGRADED/OFF), and capability gate catalog."""
@@ -1156,7 +1301,7 @@ class StageServer:
     def _source_routes(self):
         return {"/api/anchors": ("GET", self.r_anchors), "/api/anchor_view": ("GET", self.r_anchor_view),
                 "/api/anchor_pick": ("GET", self.r_anchor_pick),
-                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models),
+                "/api/sources": ("GET", self.r_sources), "/api/models": ("GET", self.r_models), "/api/fonts": ("GET", self.r_fonts), "/api/isf": ("GET", self.r_isf),
                 "/api/model_points": ("GET", self.r_model_points), "/api/objscan": ("GET", self.r_objscan),
                 "/api/objscan/photo.jpg": ("GET", self.r_objscan_photo), "/api/objscan/lookup": ("GET", self.r_objscan_lookup)}
 
@@ -1221,8 +1366,13 @@ class StageServer:
                 "/api/library": ("GET", self.r_library), "/api/tags": ("GET", self.r_tags),
                 "/api/library/rescan": ("POST", self.r_rescan), "/api/library/status": ("GET", self.r_status),
                 "/api/library/user": ("POST", self.r_user), "/api/library/import": ("POST", self.r_import),
-                "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
-                "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start)}
+                "/api/library/vision": ("GET", self.r_vision), "/api/library/vision/analyse": ("POST", self.r_vision_analyse),
+                "/api/library/vision/clear": ("POST", self.r_vision_clear),
+                "/api/library/vision/beatmap": ("GET", self.r_vision_beatmap), "/api/library/vision/beatmap/edit": ("POST", self.r_vision_beatmap),
+                "/api/library/vision/restore": ("POST", self.r_vision_restore), "/api/library/vision/strip": ("GET", self.r_vision_strip), "/api/library/imports": ("GET", self.r_imports), "/api/library/imports/cancel": ("POST", self.r_import_cancel),
+                "/api/library/starter": ("GET", self.r_starter), "/api/library/starter/start": ("POST", self.r_starter_start),
+                "/api/library/starter/cancel": ("POST", self.r_starter_cancel),
+                "/api/welcome": ("GET", self.r_welcome), "/api/welcome/done": ("POST", self.r_welcome_done)}
 
 
 class _Handler(BaseHTTPRequestHandler):

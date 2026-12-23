@@ -44,6 +44,8 @@ from stage import effects as _fx  # noqa: E402
 from stage import model as _md  # noqa: E402
 from stage.mapping.outputs import MappingStore  # noqa: E402     the real pure-Python mapping model: surfaces, undo, blend, aids, autosave
 from stage.mapping.multiout import OUTPUT_CMDS, OutputsControl  # noqa: E402     the engine's output windows door (pure)
+from stage.placement import Placer  # noqa: E402     choosing the screen (pure: no window here)
+from stage.spout_out import SpoutControl  # noqa: E402     the Spout output's setting and live packet (pure Python)
 from stage import osc as _osc  # noqa: E402     OSC settings and the live packet's `osc` key (standard library only)
 from stage.pairing import PairingState  # noqa: E402     phone pairing state (standard library only)
 from stage import timeline as _tl  # noqa: E402
@@ -75,9 +77,9 @@ ORDERS = ["recent", "name", "stars"]
 MAX_STARS, COMMANDS_MAX, BODY_MAX = 5, 64, 256 * 1024
 ENGINE_CMDS = {"undo", "redo", "cue_column", "cue_cell", "cue_only", "uncue", "go", "cancel", "launch_cell", "stop_layer", "tap", "resync", "nudge",
                "bpm", "half", "double", "slot_from_library", "select", "show_save", "show_load", "show_new", "adjust_discard", "adjust_commit",
-               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "tempo_pause", "tempo_resume", "osc_settings", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
+               "rec", "blackout", "freeze", "audio_input", "settings", "surf", "slot_from_source", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "slot_text", "text_show", "text_hide", "tempo_pause", "tempo_resume", "osc_settings", "lights", "spout_out", "showpilot", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme",
                "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
-               "objcal"} | OUTPUT_CMDS
+               "objcal", "automap"} | OUTPUT_CMDS
 REC_OPS = ("toggle", "start", "stop", "set", "save_replay", "open_folder")          # stage.recorder (which needs numpy, so not imported here)
 REC_CHOICES = dict(source=("output",), res=("native", "1080p"), audio=("off", "input"), quality=("draft", "standard", "high"))
 REC_DEFAULTS = dict(source="output", fps=30, res="native", audio="input", quality="standard", replay=False, replay_s=30)
@@ -123,6 +125,33 @@ class _DevSettings:
 
     def update(self, **kw):
         self.data.update(json.loads(json.dumps(kw)))
+
+
+class DevWindow:
+    """What stage.placement asks of the output window, with two made-up screens (a test sets `infos` and calls `changed`)."""
+
+    def __init__(self):
+        self.infos = [("Generic PnP Monitor", 1920, 1080, 0, 0), ("EPSON EB-W06", 1280, 800, 1920, 0)]
+        self.at, self.changed, self.shown = None, lambda: None, 0
+
+    def displays(self):
+        return list(self.infos)
+
+    def on_displays(self, fn):
+        self.changed = fn
+
+    def on_display(self):
+        return self.at
+
+    def geometry(self):
+        return None if self.at else dict(x=60, y=60, w=1280, h=720)
+
+    def place(self, index, geometry=None):
+        self.at = None if index is None else self.infos[index]
+
+    def numbers(self):
+        self.shown += 1
+        return types.SimpleNamespace(poll=lambda: 0)
 
 
 class Mock(TimelineMixin, LooksMidiMixin):
@@ -173,10 +202,15 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.import_chunk_delay = 0.0              # seconds per 32 KB chunk read, so a test can see the upload progress
         self.import_error = None                   # an HTTP status to answer the next upload with (429, 507, ...)
         self.import_steps = (0.6, 1.2)             # seconds queued, seconds running
+        self.vision_calls, self.vision_bpm = [], 140.2    # beat-map editor calls the panel made; the tempo the fake key points gave
+        self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
+        self.starter_free_mb = 90000.0                     # the free disk space the manifest check reports
+        self.starter_stop = False                          # POST .../cancel
         self.starter = self.starter_blank("idle")
+        self.welcome_pending = False                       # GET /api/welcome (stage/welcome.py): True = a new installation
         self.no_thumbs = set()                     # clip ids whose thumbnail answers 404 (a thumbnail not generated yet)
         for layer, col, ci in [(0, 0, 8), (0, 1, 1), (0, 2, 8), (1, 0, 2), (1, 2, 5), (2, 1, 3), (2, 3, 4), (3, 2, 9)]:
             self.comp.apply(dict(cmd="slot_set", deck=0, layer=layer, column=col, clip=self.slot_clip(self.clips[ci])))
@@ -204,6 +238,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.launch_unit = "bar"
         self.paused = False                              # tempo_pause / tempo_resume
         self.flash_limit = False                         # settings.flash_limit
+        self.flash_limit_auto = False                    # settings.flash_limit_auto
         # the senses (stage.senses): a made-up voice in the second half of every four bars; the room reads as "no camera"
         # until a camera source is put in a cell (or a test sets mock.room_on); lyrics show two made-up lines when on
         self.senses = dict(_senses.DEFAULTS)
@@ -213,13 +248,23 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.mapping = MappingStore(Path(self._map_dir.name) / "mapping.json", program_size=(1280, 720))
         self.mapping.attach_output(None, (1280, 800))
         self.mapping.objcal.points_of = self.model_points       # as the engine: the calibration reads a model's points
+        self.mapping.objcal.models_dir = tempfile.mkdtemp(prefix="stage-mock-models-")     # shapes made in the panel
         self.objscan = None                                     # a test sets {size, photo}: GET /api/objscan (a stripe scan to take points from)
+        # automatic mapping: the engine's own job over a simulated room (no projector, no webcam); a test may set `wall_scene`
+        from stage.mapping.automap import AutoMap
+        self.wall_scene, self.wall_kw, self.wall_busy = "objects", {}, ""
+        self.automap = AutoMap(self.mapping, Path(self._map_dir.name) / "wall_scan", devices=self.wall_devices, names=lambda: ["Simulated webcam"], busy=lambda: self.wall_busy)
         self.mapping.publish(force=True)
         # output windows and OSC: the engine's own pure parts over a settings dict of the mock's (no window opens here, so
         # every output change says "next_start", as the engine does without a running app); tests may set the OSC counters
         self.dev_settings = _DevSettings()
         self.outputs = OutputsControl(self.dev_settings, self.mapping, program_size=(1280, 720))
+        self.dev_window = DevWindow()                            # the real stage.placement over a window that is only numbers
+        self.outputs.placer = Placer(self.dev_window, self.outputs, self.dev_settings, spawn=self.dev_window.numbers, panel_on=lambda infos: 0)
         self.osc_in_state, self.osc_out_state = {}, {}
+        from stage.lights import LightsControl                  # the real patch and look, but no socket is ever opened here
+        self.lights = LightsControl(self.dev_settings, network=False)
+        self.spout_out = SpoutControl(self.dev_settings)         # the engine's own; nothing is sent (a test sets .status)
         # live sources, the rows of GET /api/sources (the engine's shape: id, name, kind, size, ok, reason?)
         self.sources = [dict(id="live:spout:Generative Engine", name="Generative Engine", kind="spout", size=[1280, 720], ok=True),
                         dict(id="live:spout:Resolume Arena", name="Resolume Arena", kind="spout", size=[1920, 1080], ok=True),
@@ -276,9 +321,18 @@ class Mock(TimelineMixin, LooksMidiMixin):
         return dict(id=rec["id"], name=rec["slug"].replace("-", " ").title(), beats=rec["beats"], frames=rec["frames"], fps=24.0)
 
     # ---- any thread
+    def wall_devices(self, wall, size, stopped, camera):
+        from stage.rig import sim
+        self.room = sim.Room(self.wall_scene, projector=size, camera=(960, 540), **self.wall_kw)
+        return self.room.display, self.room.camera, self.room.clock
+
     def model_points(self, model):
         """GET /api/model_points for a model the mock lists (stage.meshes.model_points' shape): every model here is a box
         with its 8 corners and 6 face centres as landmarks and a few points on each face. None for any other id."""
+        from stage import meshes
+        got = meshes.PointsCache(self.mapping.objcal.models_dir).get(model)
+        if got is not None:                                     # a shape made in the panel: the real thing
+            return got
         if model not in {x["id"] for x in self.models}:
             return None
         half = [0.6694, 0.5578, 0.4912]                    # corners at radius 1
@@ -300,7 +354,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                     p[a], p[b], p[c] = s * half[a], u * half[b], v * half[c]
                     pts.append(p)
                     nrm.append([float(s) if i == a else 0.0 for i in range(3)])
-        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214)
+        return dict(model=model, points=[[round(v, 5) for v in p] for p in pts], normals=nrm, landmarks=14, total=len(pts), stamp=20261214, **self._box_about())
+
+    def _box_about(self):
+        """The faces and lines of that box."""
+        from stage import meshes, shapes
+        data = shapes.glb("box", dict(width=1338.8, height=1115.6, depth=982.4))
+        about = meshes._about(meshes.load_glb(data), meshes.glb_extras(data))
+        return {k: about[k] for k in ("faces", "edges", "edge_sides")}
 
     def submit(self, c, who=None):
         with self.lock:
@@ -309,7 +370,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.log.append(c)
             if who is not None:                              # as the engine: who sent it ("agent" for an MCP server)
                 self.who[self.ids] = who
-            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme")):
+            if not (isinstance(c, dict) and c.get("cmd") in ("showpilot", "select", "rec", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place")):
                 self.pilot_ops += 1
             return self.ids
 
@@ -319,9 +380,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.queue.append((self.ids, c))
 
     def _flash_limit_state(self):
-        """As Engine.flash_limit_state: the limiter is in force while a pilot plays, whatever the saved switch says."""
+        """As Engine.flash_limit_state: opt-in. In force with the switch on, or with the auto setting on while a pilot plays."""
         by = "showpilot" if self.showpilot.on and not self.showpilot.paused else "copilot" if self.copilot.on else None
-        return dict(on=bool(self.flash_limit or by), setting=bool(self.flash_limit), by=by)
+        auto = bool(self.flash_limit_auto)
+        return dict(on=bool(self.flash_limit or (auto and by)), setting=bool(self.flash_limit), auto=auto, by=by)
 
     def local_status(self):
         """The mock has no local model: with that source chosen it says what the real program says when none is installed."""
@@ -488,6 +550,9 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.black_stored = None                      # a master lit by anything but the restore forgets the stored level
         self.rec_tick(now)
         self.mapping.tick(now)
+        self.mapping.dark = self.black_stored is not None
+        self.automap.tick(now)
+        self.mapping.wall.frame(0, (1280, 800), self.mapping.dark)      # as the output window would, so a preview gets on
         if batch or now - self._pub_t >= 0.033:           # 30 packets a second is plenty (the panel polls at 15) and keeps the mock light
             self._pub_t = now
             self.publish_live()
@@ -589,6 +654,21 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 if k in c:
                     cmd[k] = c[k]
             self.comp.apply(cmd)
+        elif name == "slot_text":                       # as stage/engine.py: a slot_opts with the words, the font, the lyrics switch
+            cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                       text={k: c[k] for k in ("text", "font", "lyrics") if k in c})
+            for k in ("g", "target", "adjust"):
+                if k in c:
+                    cmd[k] = c[k]
+            self.comp.apply(cmd)
+        elif name == "text_show":                       # as stage/engine.py: the cell, then its launch
+            d, l, col = self.comp.apply({k: v for k, v in c.items() if k in ("cmd", "text", "font", "preset", "size")})
+            self.dispatch(dict(cmd="launch_cell", deck=d, layer=l, column=col, unit=c.get("unit", "now")))
+        elif name == "text_hide":
+            for l, p in self.transport.state()["playing"].items():
+                slot = self.comp.slot(p["cell"][0], int(l), p["cell"][1]) if p.get("cell") else None
+                if slot is not None and slot.clip_id == "gen:text":
+                    self.dispatch(dict(cmd="stop_layer", layer=int(l), unit="now"))
         elif name == "select":
             if "layer" in c:
                 v = c["layer"]
@@ -636,7 +716,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
             if not keys:
                 raise ValueError("settings: nothing to set")
-            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses")]
+            bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses")]
             if bad:
                 raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
             if "senses" in c:
@@ -647,6 +727,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 raise ValueError("launch_unit must be one of " + ", ".join(UNITS))
             if "flash_limit" in c and not isinstance(c["flash_limit"], bool):
                 raise ValueError("flash_limit must be true or false")
+            if "flash_limit_auto" in c and not isinstance(c["flash_limit_auto"], bool):
+                raise ValueError("flash_limit_auto must be true or false")
             if "fallback_clip" in c:
                 clip = c["fallback_clip"]
                 if clip is not None and not any(r["id"] == clip for r in self.clips):
@@ -656,10 +738,14 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 self.launch_unit = c["launch_unit"]
             if "flash_limit" in c:                         # the output flash limiter switch (off by default, kept between runs)
                 self.flash_limit = c["flash_limit"]
+            if "flash_limit_auto" in c:                    # also limit while a pilot plays (off by default, kept)
+                self.flash_limit_auto = c["flash_limit_auto"]
             if "senses" in c:
                 self.senses = new_senses
         elif name == "surf":
             self.mapping.command(c)
+        elif name == "automap":                         # as stage/engine.py: the job itself, in a simulated room
+            self.automap.command(c)
         elif name == "objcal":                          # as stage/engine.py: the store's own object calibration
             self.mapping.object_command(c)
         elif name == "slot_from_source":
@@ -718,6 +804,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             self.paused = name == "tempo_pause"
         elif name in OUTPUT_CMDS:
             self.outputs.command(c)
+        elif name == "lights":
+            self.lights.command(c)
+        elif name == "spout_out":
+            self.spout_out.command(c)
         elif name == "osc_settings":
             self.dev_settings.update(osc=_osc.merge_settings(self.dev_settings.get("osc"), c))
         elif name == "copilot":                         # the co-pilot (stage.copilot), off at every start, never saved
@@ -920,6 +1010,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
             pass
         return out
 
+    def lights_look(self):
+        """A made-up picture for the lights' preview: a slow drift of colours (no compositor runs here)."""
+        import numpy as np
+        from stage.lights.look import GRID
+        x, y = np.meshgrid(np.linspace(0, 1, GRID[0]), np.linspace(0, 1, GRID[1]))
+        t = time.monotonic() * 0.15
+        g = np.stack([0.5 + 0.5 * np.sin(6.283 * (0.8 * x + 0.3 * y + t + k / 3.0)) for k in range(3)], -1).astype(np.float32)
+        self.lights.push_grid(g ** 2.2)
+        dark = self.black_stored is not None
+        self.lights.frame({}, float(self.comp.bank.base("master")), dark, self.frozen, self.flash_limit)
+
     def publish_live(self):
         sig, b = self.sig, self.beat
         audio = {k: round(float(sig.get(k, 0.0)), 4) for k in ("level", "low", "mid", "high", "kick", "snare", "hat", "stale", "silence")}
@@ -948,7 +1049,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
             adjust=dict(pending=self.comp.pending_count()), values_next=values_next,
             selected=dict(layer=self.sel_layer, cell=self.sel_cell), errors=errors, timeline=self._tl_live(),
             show=dict(name=self.show, dirty=self.rev != self.clean_rev or self.val_dirty), fps=round(self.fps, 1),
-            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, senses=dict(sn)),
+            rec=json.loads(json.dumps(self.rec)), settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit, flash_limit_auto=self.flash_limit_auto, senses=dict(sn)),
             flash_limit=self._flash_limit_state(),
             room=room, lyrics=lyrics,
             obs=dict(on=bool(self.obs["on"]), dropped=0),
@@ -956,9 +1057,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
             theme=self.theme_desk.status(),
             anchors=dict(agent=self.anchor_agent, auto=False, busy=None, queued=0, recent=list(self.anchor_recent[-8:]), auto_used=self.anchor_used, auto_limit=self.anchor_limit),
             flight=dict(flying=None, move=None, reason="", on=False, holding=[]),     # the mock flies nothing (stage.flightpilot)
-            mapping=self.mapping.packet(), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
-            outputs=json.loads(json.dumps(self.outputs.packet())),
-            osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state))
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()), autopilot=dict(on=bool(self.transport.autopilot_on)), showpilot=self.showpilot.packet(), copilot=dict(self.copilot.packet(), local=self.local_status()),
+            outputs=json.loads(json.dumps((self.outputs.placer.service(), self.outputs.packet())[1])), spout_out=self.spout_out.packet(),
+            osc=_osc.packet_from_settings(self.dev_settings.get("osc"), self.osc_in_state, self.osc_out_state),
+            lights=self.lights.packet())
         self.live.update(self.lm_live())
         if self.with_safety:
             dark = self.black_stored is not None and float(self.comp.bank.base("master")) <= _DARK
@@ -1039,13 +1141,16 @@ class Mock(TimelineMixin, LooksMidiMixin):
     @staticmethod
     def starter_blank(state):
         return dict(state=state, done=0, total=0, current=None, installed=[], skipped=[], failed=[], licence=None,
-                    licence_url=None, mb=None, error=None, offline=False)
+                    licence_url=None, mb=None, error=None, offline=False, reason=None, got_mb=0.0, ready=0)
 
     def starter_manifest(self):
         if self.starter_offline:
             raise Reply(502, "could not reach the starter pack")
+        have = {c["slug"] for c in self.clips}
+        n = sum(f"starter-loop-{i + 1:02d}-8b" not in have for i in range(self.starter_n))
         return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
-                    licence_url="https://creativecommons.org/licenses/by-sa/4.0/")
+                    licence_url="https://creativecommons.org/licenses/by-sa/4.0/", missing=n, missing_mb=round(n * 20.6, 3),
+                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb)
 
     def starter_json(self):
         with self.lock:
@@ -1056,16 +1161,17 @@ class Mock(TimelineMixin, LooksMidiMixin):
             if self.starter["state"] == "running":
                 raise Reply(409, "the starter loops are already downloading")
             self.starter = self.starter_blank("running")
+            self.starter_stop = False
 
         def work():
             if self.starter_offline:
                 time.sleep(self.starter_step)
                 with self.lock:
-                    self.starter.update(state="failed", error="could not reach the starter pack", offline=True)
+                    self.starter.update(state="failed", error="could not reach the starter pack", offline=True, reason="offline")
                 return
             info = self.starter_manifest()
             with self.lock:
-                self.starter.update(total=info["clips"], mb=info["mb"], licence=info["licence"], licence_url=info["licence_url"])
+                self.starter.update(total=info["clips"], mb=info["missing_mb"], licence=info["licence"], licence_url=info["licence_url"])
             have = {c["slug"] for c in self.clips}
             for i in range(info["clips"]):
                 slug = f"starter-loop-{i + 1:02d}-8b"
@@ -1076,6 +1182,10 @@ class Mock(TimelineMixin, LooksMidiMixin):
                 with self.lock:
                     self.starter.update(current=slug, done=i)
                 time.sleep(self.starter_step)
+                if self.starter_stop:
+                    with self.lock:
+                        self.starter.update(state="cancelled", reason="cancelled", current=None)
+                    return
                 with self.lock:
                     n = len(self.clips)
                     self.clips.append(dict(id=f"clip{n:02d}-{slug}", slug=slug, video=f"{slug}/{slug}.mov", thumbnail=f"{slug}/thumb.jpg", width=1920,
@@ -1083,6 +1193,8 @@ class Mock(TimelineMixin, LooksMidiMixin):
                                            codec="hap", tags=["starter"], user_tags=[], palette=["#112233"], source="loopstudio", source_name=None,
                                            stars=0, color="none", missing=False, mtime=6000.0 + n, hue=(n * 47) % 360))
                     self.starter["installed"].append(slug)
+                    got = len(self.starter["installed"])
+                    self.starter.update(got_mb=round(got * 20.6, 3), ready=got if got >= 4 else 0)
             with self.lock:
                 self.starter.update(state="done", current=None, done=info["clips"])
         threading.Thread(target=work, daemon=True).start()
@@ -1336,6 +1448,7 @@ class Handler(BaseHTTPRequestHandler):
             job["state"] = "cancelled"
             self.close_connection = True
             return
+        job["vision"] = q.get("vision_events", ["off"])[0]
         m.run_job(job, q)
         self.js(dict(ok=True, job=job["id"]))
 
@@ -1413,6 +1526,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise Reply(404, str(ex)[:200])
             if method == "GET" and path == "/api/midi":
                 return self.js(m.midi_api())
+            if method == "GET" and path == "/api/lights":
+                return self.js(dict(m.lights.api(), interfaces=["127.0.0.1", "192.168.1.20"]))
+            if method == "GET" and path == "/api/lights/preview":
+                m.lights_look()
+                m.lights.watch()
+                return self.js(m.lights.preview())
             if method == "GET" and path == "/api/mapping":
                 rev, text = m.mapping.api()
                 raw = q.get("rev", [""])[0]
@@ -1421,6 +1540,13 @@ class Handler(BaseHTTPRequestHandler):
                 if raw != "" and int(raw) == rev:
                     return self.js({"unchanged": True})
                 return self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/automap":
+                rev, text = m.automap.api()
+                return self.js({"unchanged": True}) if q.get("rev", [""])[0] == str(rev) else self.send(200, "application/json; charset=utf-8", text.encode())
+            if method == "GET" and path == "/api/automap/photo.jpg":
+                if m.automap.photo() is None:
+                    raise Reply(404, "no scan yet")
+                return self.send(200, "image/jpeg", m.automap.photo())
             if method == "GET" and path.startswith("/api/objscan"):      # as stage/server.py; the mock's scan doubles every coordinate
                 if path == "/api/objscan":
                     return self.js(dict(m.objscan, ok=True, trusted=0.9, stamp=1) if m.objscan else dict(ok=False))
@@ -1465,7 +1591,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(dict(ok=False, error="that place is not on the model"))
                 return self.js(dict(ok=True, point=[round((x - 192) / 192, 4), round((192 - y) / 192, 4), 0.5]))
             if method == "GET" and path == "/api/models":
-                return self.js(dict(models=[dict(x) for x in m.models]))
+                from stage import meshes
+                return self.js(dict(models=[dict(x) for x in m.models] + meshes.list_models(m.mapping.objcal.models_dir)))
+            if method == "GET" and path == "/api/fonts":
+                return self.js(dict(fonts=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue", "Arial"],
+                                    bundled=["Montserrat", "Montserrat Bold", "Montserrat Black", "Bebas Neue"], default="Montserrat Bold"))
+            if method == "GET" and path == "/api/isf":
+                return self.js(dict(getattr(m, "isf", None) or dict(folder="isf", shaders=[], issues=[])))
             if method == "GET" and path == "/api/sources":
                 return self.js(dict(sources=m.list_sources(cameras=q.get("cameras", [""])[0] == "1")))
             if method == "GET" and path == "/api/audio/devices":
@@ -1485,6 +1617,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(m.tags())
             if method == "GET" and path == "/api/library/imports":
                 return self.js(dict(jobs=m.jobs_json()))
+            if method == "GET" and path == "/api/library/vision/beatmap":
+                m.vision_calls.append(("beatmap", dict(q)))
+                bpm = float(q.get("bpm", ["0"])[0] or 0) or m.vision_bpm
+                pts = []
+                for f, lab, kind, st in ((14, "opens", "reveal", 0.9), (47, "flash", "impact", 0.8), (83, "turns", "transition", 0.7), (121, "peaks", "peak", 0.85)):
+                    pos = f / 24.0 * bpm / 60.0
+                    snap = round(pos)
+                    pts.append(dict(frame=f, t=round(f / 24.0, 4), beat_pos=round(pos, 4), snap_beat=float(snap), residual_ms=round((pos - snap) * 60000.0 / bpm, 2),
+                                    label=lab, kind=kind, strength=st))
+                return self.js(dict(beatmap=dict(method="beatmap-v1", source="vision", backend="agy", bpm=bpm, beats=int(round(bpm * 168 / 24 / 60)), offset_beats=0.0,
+                                                 confirmed=False, points=pts, tempo=dict(beats=19, bpm=m.vision_bpm, confidence=0.82, points=4, usable=True,
+                                                 reason="the tempo was replaced by the one the key points sit on")),
+                                    tempo=dict(bpm=m.vision_bpm, beats=19, bpm_source="key-points", bpm_entered=158.15, beats_entered=22, frames=168, fps=24.0)))
+            if method == "GET" and path == "/api/library/vision/strip":
+                return self.send(200, "image/png", png(120, 960, 96))
+            if method == "GET" and path == "/api/library/vision":
+                now = time.monotonic()
+                out = []
+                for j in reversed(m.vision_jobs):
+                    el = now - j["t0"]
+                    st = "queued" if el < m.vision_steps[0] else ("running" if el < sum(m.vision_steps) else "done")
+                    out.append(dict(id=j["id"], clip=j["clip"], backend=j["backend"], state=st, status="ok" if st == "done" else None,
+                                    step="asking Gemini through agy (this takes a minute or two)" if j["backend"] != "local" else "asking the local model",
+                                    events=5 if st == "done" else 0, title="", note="", seconds=round(el, 1)))
+                return self.js(dict(jobs=out, shown=None))
             if method == "POST" and path == "/api/library/import":
                 return self.do_import(m, q)
             if method == "GET" and path == "/api/library/starter":
@@ -1494,6 +1651,8 @@ class Handler(BaseHTTPRequestHandler):
                     except Reply as r:
                         return self.js(dict(error=r.message, offline=True), r.status)
                 return self.js(m.starter_json())
+            if method == "GET" and path == "/api/welcome":
+                return self.js(dict(pending=m.welcome_pending))
             if method == "GET" and path == "/api/library/status":
                 return self.js(dict(m.scan))
             if method == "POST":
@@ -1578,8 +1737,28 @@ class Handler(BaseHTTPRequestHandler):
                         if j["id"] == d.get("job") and j["state"] in ("uploading", "queued", "running"):
                             j["state"] = "cancelled"
                     return self.js(dict(ok=True))
+                if path == "/api/library/vision/beatmap/edit":
+                    d = json.loads(body.decode())
+                    m.vision_calls.append(("edit", d))
+                    return self.js(dict(ok=True, beatmap=dict(points=d.get("points", [])), tempo={}))
+                if path == "/api/library/vision/restore":
+                    m.vision_calls.append(("restore", json.loads(body.decode())))
+                    return self.js(dict(ok=True, restored=True))
+                if path == "/api/library/vision/analyse":
+                    d = json.loads(body.decode())
+                    if d.get("backend") in ("agy", "both") and d.get("confirm_external") is not True:
+                        return self.js(dict(error="the agy backend sends the clip's frames to an external service: confirm_external is required"), 403)
+                    m.vision_jobs.append(dict(id=len(m.vision_jobs) + 1, clip=d.get("clip"), backend=d.get("backend"),
+                                              confirm_external=d.get("confirm_external"), t0=time.monotonic()))
+                    return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
                     m.starter_start()
+                    return self.js(dict(ok=True))
+                if path == "/api/library/starter/cancel":
+                    m.starter_stop = True
+                    return self.js(dict(ok=True))
+                if path == "/api/welcome/done":
+                    m.welcome_pending = False
                     return self.js(dict(ok=True))
                 if path == "/api/library/rescan":
                     m.start_scan()
@@ -1633,6 +1812,7 @@ def serve(port=0, token="dev-token", silent=False, monitors=False, quiet=True, s
         running.clear()
         httpd.shutdown()
         httpd.server_close()
+        mock.lights.close()
         mock.mapping.flush()
         try:
             mock._map_dir.cleanup()

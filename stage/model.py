@@ -24,6 +24,7 @@ import re
 
 from . import drivers as _dr
 from . import effects as _fx
+from . import text as _text
 from .clock import LAUNCH_UNITS
 from .params import Param, ParamBank
 
@@ -35,7 +36,9 @@ SYNCS = ("tempo", "half", "double", "free")          # how the clip's length fol
 DIRECTIONS = ("forward", "backward", "bounce")
 # Play modes (Arena's Loop / Bounce / Random / Play Once & Clear / Play Once & Hold). "bounce" as a direction is the
 # older spelling of the bounce play mode and still works. See DESIGN.md "Clip and layer launch options".
-PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold")
+# once_next: play once, then launch the next filled cell of the row at the clip's end (a long clip's "advance").
+PLAYS = ("loop", "bounce", "random", "once_clear", "once_hold", "once_next")
+KINDS = ("loop", "long")        # a clip's kind: a beat loop, or a long clip (a whole video, played on time)
 # iris: opens from the centre outward. aperture: the same, soft and fading in. dive: the view flies into the old
 # picture while the new one opens from the centre. morph: the old picture bends into the new one.
 TRANSITIONS = ("cut", "fade", "iris", "aperture", "dive", "morph", "soup", "morph3d", "melt3d", "unfold3d", "evert3d",
@@ -136,8 +139,17 @@ def clean_clip(raw):
         num, den = _finite(fps.get("num")), _finite(fps.get("den"))
         fps = num / den if num is not None and den else None
     name = raw.get("name") if isinstance(raw.get("name"), str) and raw.get("name").strip() else raw.get("slug")
-    return dict(id=cid, name=_name(name, cid[:8]), beats=_num(raw.get("beats"), 1e-3, 4096, "clip beats"),
-                frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 0.001, 1000, "clip fps"))    # a still image is under 1
+    out = dict(id=cid, name=_name(name, cid[:8]), beats=_num(raw.get("beats"), 1e-3, 4096, "clip beats"),
+               frames=int(_num(raw.get("frames", 1), 1, 10_000_000, "clip frames")), fps=_num(fps, 0.001, 1000, "clip fps"))    # a still image is under 1
+    # optional, from the library (loopkit FORMAT.md "Long clips"): what kind of clip and how it wants to be played.
+    # Only kept when present, so a beat loop's clip dict stays exactly what it was.
+    if raw.get("kind") == "long":
+        out["kind"] = "long"
+    if raw.get("play") in PLAYS:
+        out["play"] = raw["play"]
+    if isinstance(raw.get("protect"), bool):
+        out["protect"] = raw["protect"]
+    return out
 
 
 def clean_transition(raw):
@@ -276,11 +288,19 @@ def _clean_morph(v, slot=None):
     return out
 
 
+def _clean_protect(v, slot=None):
+    """Play to the end: null follows the clip (on for a long clip or a natural loop), true or false sets it."""
+    if v is None or isinstance(v, bool):
+        return v
+    raise ValueError("protect must be true, false or null")
+
+
 SLOT_OPTS = dict(play="loop", launch_unit=None, transition=None, loop_in=0.0, loop_out=1.0, rate=1.0, trigger="normal",
-                 autopilot=None, skin=None, scene=None, morph=None)
+                 autopilot=None, skin=None, scene=None, morph=None, protect=None, text=None)
 _SLOT_CLEAN = dict(play=_clean_play, launch_unit=_clean_unit, transition=_clean_slot_transition,
                    loop_in=_clean_point("loop_in"), loop_out=_clean_point("loop_out"), rate=_clean_rate,
-                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph)
+                   trigger=_clean_trigger, autopilot=_clean_slot_autopilot, skin=_clean_skin, scene=_clean_scene, morph=_clean_morph,
+                   protect=_clean_protect, text=_text.clean_slot)
 # Options of a layer (Arena's Ignore Column Trigger and Fader Start). Set with `layer_set`; NEXT stages them with the
 # rest of the layer's settings. ignore_column: a column launch skips this layer. fader_start: raising the layer's
 # opacity from 0 restarts its clip.
@@ -303,9 +323,11 @@ def clean_autopilot(v, base=None):
                 unit=_choice(v.get("unit", b["unit"]), AUTOPILOT_UNITS, "autopilot unit"))
 
 
-LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPILOT_DEFAULT))
+# stable: the steady base layer under the changing ones. Automatic drivers (the Full show, the co-pilot, the clip
+# autopilot, AI senders) never replace its clip before that clip ends; a hand always can. Long clips go there.
+LAYER_OPTS = dict(ignore_column=False, fader_start=False, autopilot=dict(AUTOPILOT_DEFAULT), stable=False)
 _LAYER_CLEAN = dict(ignore_column=lambda v: _bool(v, "ignore_column"), fader_start=lambda v: _bool(v, "fader_start"),
-                    autopilot=clean_autopilot)
+                    autopilot=clean_autopilot, stable=lambda v: _bool(v, "stable"))
 # Options of a grid column, per deck (Arena's column beat snap). Set with `column_set {deck, column, ...}`.
 COLUMN_OPTS = dict(launch_unit=None)
 _COLUMN_CLEAN = dict(launch_unit=_clean_unit)
@@ -356,13 +378,22 @@ class Effect:
         self.selection = Selection()
         self.enabled = True
         self.origin = None       # in a pending (NEXT) copy: the live Effect this one was copied from, so a commit can keep it
+        self._gone = None        # an ISF effect whose file is not here: what the show said about it, kept as it was
 
     def to_json(self):
+        if self._gone is not None:
+            return dict(copy.deepcopy(self._gone), enabled=self.enabled, selection=self.selection.to_json())
         return dict(type=self.type, enabled=self.enabled, params=self.bank.to_json(), selection=self.selection.to_json())
 
     @classmethod
     def from_json(cls, raw):
-        e = cls(raw.get("type") if isinstance(raw, dict) else None)       # ValueError: the caller skips it
+        typ = raw.get("type") if isinstance(raw, dict) else None
+        if _fx.is_isf(typ) and typ not in _fx.EFFECTS:                    # it draws nothing, and is saved again as it came
+            e = cls("invert")
+            e.type, e.bank = typ, _bank(())
+            e._gone = dict(type=typ, enabled=True, params=copy.deepcopy(raw.get("params")), selection=None)
+        else:
+            e = cls(typ)                                                  # ValueError: the caller skips it
         e.enabled = bool(raw.get("enabled", True))
         e.bank.load_json(raw.get("params"))
         e.selection = Selection.from_json(raw.get("selection"))
@@ -383,21 +414,49 @@ class ClipSlot:
     def __init__(self, clip):
         c = clean_clip(clip)
         self.clip_id, self.name, self.beats, self.frames, self.fps = c["id"], c["name"], c["beats"], c["frames"], c["fps"]
+        self.kind = c.get("kind", "loop")
+        self._clip_play, self._clip_protect = c.get("play"), c.get("protect")
         self.bank = _bank(CLIP_PARAMS)
         self.effects = []
         self.sync, self.direction, self.actions = "tempo", "forward", []
         for k, v in SLOT_OPTS.items():
             setattr(self, k, copy.deepcopy(v))
+        if self.kind == "long":          # a whole video: it runs on time at its own frame rate, played as it asks
+            self.sync = "free"
+        if self._clip_play is not None:
+            self.play = self._clip_play
         self.motion = Motion()
         self.uid = 0             # stable identity, unique across the composition (set by Composition), kept through moves
         # a generator (clip id "gen:<name>", stage.effects.GENERATORS) has its own bank of controls: clip/.../gen/<ctl>
-        if self.clip_id.startswith(_fx.GEN_PREFIX) and _fx.gen_name(self.clip_id) is None:
+        # (an ISF generator whose file is not here keeps its place, draws nothing and keeps its controls as they were)
+        if self.clip_id.startswith(_fx.GEN_PREFIX) and _fx.gen_name(self.clip_id) is None and not _fx.is_isf_clip(self.clip_id):
             raise ValueError(f"clip: unknown generator {self.clip_id!r}")
         # a 3D model (clip id "model:<name>", stage/meshes.py) has the bank stage.effects.MODEL at the same paths
         if self.clip_id.startswith(_fx.MODEL_PREFIX) and _fx.gen_name(self.clip_id) is None:
             raise ValueError(f"clip: a model name is lower case letters, digits, - and _: {self.clip_id!r}")
         gname = _fx.gen_name(self.clip_id)
         self.gen = _bank(_fx.GEN_SPECS[gname]["params"]) if gname else None
+        self._gen_gone = None
+
+    @property
+    def protected(self):
+        """Play to the end before an automatic driver may replace it: the slot's own `protect` when set, else what
+        the clip asks (on for a long clip and a natural loop)."""
+        if self.protect is not None:
+            return self.protect
+        if self._clip_protect is not None:
+            return self._clip_protect
+        return self.kind == "long"
+
+    def clip_dict(self):
+        out = dict(id=self.clip_id, name=self.name, beats=self.beats, frames=self.frames, fps=self.fps)
+        if self.kind == "long":
+            out["kind"] = "long"
+        if self._clip_play is not None:
+            out["play"] = self._clip_play
+        if self._clip_protect is not None:
+            out["protect"] = self._clip_protect
+        return out
 
     def gen_values(self, dt, sig):
         """The generator's evaluated controls (drivers stepped), {} for a clip. For the transport's plan (draw "gen")."""
@@ -407,12 +466,14 @@ class ClipSlot:
         return self.gen.peek() if self.gen is not None else {}
 
     def to_json(self):
-        out = dict(uid=self.uid, clip=dict(id=self.clip_id, name=self.name, beats=self.beats, frames=self.frames, fps=self.fps),
+        out = dict(uid=self.uid, clip=self.clip_dict(),
                    name=self.name, params=self.bank.to_json(), effects=[e.to_json() for e in self.effects],
                    sync=self.sync, direction=self.direction, actions=copy.deepcopy(self.actions),
                    motion=self.motion.to_json(), **{k: copy.deepcopy(getattr(self, k)) for k in SLOT_OPTS})
         if self.gen is not None:
             out["gen"] = self.gen.to_json()
+        elif self._gen_gone is not None:
+            out["gen"] = copy.deepcopy(self._gen_gone)
         return out
 
     @classmethod
@@ -425,6 +486,8 @@ class ClipSlot:
         s.motion = Motion.from_json(raw.get("motion"))
         if s.gen is not None:
             s.gen.load_json(raw.get("gen"))
+        elif _fx.is_isf_clip(s.clip_id) and isinstance(raw.get("gen"), dict):
+            s._gen_gone = copy.deepcopy(raw["gen"])
         s.sync = raw.get("sync") if raw.get("sync") in SYNCS else "tempo"
         s.direction = raw.get("direction") if raw.get("direction") in DIRECTIONS else "forward"
         try:
@@ -1357,6 +1420,59 @@ class Composition:
         self.layers.append(Layer(f"Layer {len(self.layers) + 1}", max(l.uid for l in self.layers) + 1))
         self.layers[-1].fx_layer = fx
         return len(self.layers) - 1
+
+    # text (stage.text)
+    def text_layer(self):
+        """The index of the layer the Text quick action uses: the uppermost one called "Text" that holds clips, or None."""
+        return next((i for i in range(len(self.layers) - 1, -1, -1)
+                     if self.layers[i].name == _text.LAYER_NAME and not self.layers[i].fx_layer), None)
+
+    def _c_text_show(self, c):
+        """{text, font?, preset?, size?, ...}: put a text into a cell of the "Text" layer of the deck on
+        view, making that layer (on top, blend alpha) the first time. ONE undo step. Returns (deck, layer, column).
+        A cell that already says the same is used again; else the first empty one; else the oldest that is not
+        playing. The size is chosen once so the text fits the frame, unless `size` is given."""
+        text = _text.clean_text(c.get("text"))
+        if not text.strip():
+            raise ValueError("text_show: type a text first")
+        font = _text.clean_font(c.get("font"))
+        presets = {p["id"]: p for p in _fx.GEN_PRESETS[_text.GEN]}
+        pid = c.get("preset")
+        if pid is not None and pid not in presets:
+            raise ValueError(f"text_show: unknown preset {str(pid)[:40]!r}; known: " + ", ".join(presets))
+        size = _num(c["size"], 0.02, 1.0, "size") if c.get("size") is not None else None
+        i = self.text_layer()
+        if i is None and len(self.layers) >= MAX_LAYERS:
+            raise ValueError(f"text_show: a text needs a layer of its own and there are {MAX_LAYERS} already; remove one, or put "
+                             "the generator Text into a cell")
+        d = self.decks[self.deck]
+        slot = ClipSlot(_fx.gen_clip(_text.GEN))
+        slot.text = _text.clean_slot(dict(text=text, font=font), slot)
+        if i is None:                                    # everything is checked: from here on nothing fails
+            i = self._c_layer_add({})
+            self.layers[i].name, self.layers[i].blend = _text.LAYER_NAME, "alpha"
+            self.layers[i].ignore_column = True          # a column launch and the Full show leave the title alone
+        mine = {col: s for (l, col), s in d.slots.items() if l == i}
+        live = self._live_uids()
+        same = [col for col, s in sorted(mine.items()) if s.clip_id == slot.clip_id and s.text == slot.text]
+        empty = [col for col in range(d.columns) if col not in mine]
+        old = sorted((col for col, s in mine.items() if s.clip_id == slot.clip_id and s.uid not in live), key=lambda col: mine[col].uid)
+        if not (same or empty or old):
+            raise ValueError("text_show: the Text layer has no free cell in this deck; clear one")
+        col = same[0] if same else empty[0] if empty else old[0]
+        if same:
+            slot = mine[col]                             # as it was left, with the operator's own settings
+        else:
+            slot.uid = self._alloc_slot_uid()
+        for k, v in (presets[pid]["values"] if pid is not None else {}).items():
+            slot.gen.set_base(k, v)
+        ticker = slot.gen.base("anim") == _text.A_TICKER
+        if size is not None or not same:
+            slot.gen.set_base("size", size if size is not None else 0.1 if ticker else _text.fit_size(text))
+        if ticker and not same:
+            slot.gen.set_base("y", -0.8)
+        d.slots[(i, col)] = slot
+        return self.deck, i, col
 
     def _c_layer_remove(self, c):
         i = self._layer_i(c.get("layer"))

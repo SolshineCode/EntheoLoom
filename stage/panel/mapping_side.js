@@ -5,6 +5,9 @@ import { h, btn, dragState, clamp } from './ui.js';
 import { sender, newGesture } from './api.js';
 import { M, out, surfaces, selected, selId, select, surf, limits, rgb, round } from './mapping_state.js';
 import { objectCard, paintObject } from './mapping_object.js';
+import { curved, warpCard, paintWarp } from './mapping_warp.js';
+import { layersCard, paintLayers } from './mapping_layers.js';
+import { autoCard, autoLive } from './mapping_auto.js';
 
 const CONTENT_WORDS = { main: 'Picture', glow: 'Edge glow', solid: 'Colour', black: 'Black' };
 const SOURCE_WORDS = { full: 'Whole frame', rect: 'Own part', span: 'Spanned' };
@@ -95,13 +98,14 @@ function tagsOf(s) {
   if (s.content === 'glow') t.push('glow'); else if (s.content === 'solid') t.push('colour'); else if (s.content === 'black') t.push('black');
   if (s.source && s.source.mode === 'rect') t.push('part'); else if (s.source && s.source.mode === 'span') t.push('span');
   if (s.shape === 'poly') t.push('mask');
+  if (curved(s)) t.push('curved');
   return t;
 }
 function paintList() {
   const list = surfaces(), sel = selId();
   el.empty.hidden = list.length > 0;
   el.order.hidden = list.length < 2;
-  const sig = JSON.stringify([sel, list.map((s) => [s.id, s.name, s.enabled, s.shape, s.content, s.source && s.source.mode, s.color])]);
+  const sig = JSON.stringify([sel, list.map((s) => [s.id, s.name, s.enabled, s.shape, s.content, s.source && s.source.mode, s.color, curved(s)])]);
   if (sig === listSig) return;
   listSig = sig;
   el.list.replaceChildren(...list.map((s, i) => h('div', { class: 'msurf' + (s.id === sel ? ' on' : '') + (s.enabled ? '' : ' off'), role: 'listitem', 'data-id': s.id },
@@ -231,8 +235,8 @@ function paintBlend() {
 
 // ---------------------------------------------------------------- the whole column
 export function buildSide(root) {
-  root.append(listCard(), selectedCard(), aidsCard(), objectCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
+  root.append(listCard(), selectedCard(), warpCard(), layersCard(), aidsCard(), objectCard(), autoCard(), blendCard());       // a number being typed is marked by ui.js, which is why refreshSide leaves it alone
 }
 export function refreshSide() {
-  paintList(); paintSelected(); paintAids(); paintObject(); paintBlend();
+  paintList(); paintSelected(); paintWarp(); paintLayers(); paintAids(); paintObject(); paintBlend(); autoLive();
 }

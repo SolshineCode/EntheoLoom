@@ -29,10 +29,13 @@ from .timeline_engine import TL_CMDS, TimelineMixin
 from .looks_engine import LOOK_CMDS, LooksMixin
 from .midi import MIDI_CMDS as _MIDI_CMDS
 from . import safety as _sf
+from . import tempomatch as _tmatch
+from . import reactivity as _rx
 from .settings import Settings
 from . import senses as _senses
 from . import flightpilot as _flight
 from . import humanfly as _humanfly
+from . import isf as _isf
 from . import anchor_desk as _anchor_desk
 from . import themedesk as _themedesk
 from . import anchors as _anchors
@@ -49,6 +52,9 @@ MAX_QUEUE = 2000
 MAX_ERRORS = 8
 AUTOSAVE_EVERY = 5.0
 MAX_FILE_BYTES = 4 * 1024 * 1024
+AUDIO_TEMPO_CONF = 0.6                 # the audio's tempo confidence from which tempo match (auto) follows it
+AUDIO_TEMPO_TOL = 0.02                 # the reading must stay within 2 % of itself ...
+AUDIO_TEMPO_HOLD = 4.0                 # ... for this many seconds, with no tempo set by hand
 STRUCTURE_EVERY = 0.1                  # seconds: the structure text is rebuilt at most this often
 PATH_RETRY = 2.0                       # seconds between two lookups of a clip path that was not found
 PATHS_TRIED_MAX = 512                  # clip ids remembered as "asked, not found"
@@ -63,10 +69,13 @@ MODEL_SIDECAR_MAX = 64 * 1024          # bytes of a model's <name>.json that are
 MODEL_PREFIX = "model:"                # a 3D model (stage.meshes): a .glb in models_dir, drawn by the compositor, never in clip_paths
 PILOT_POOL_EVERY = 30.0               # seconds: the Full show's copy of the library is refreshed at most this often
 PILOT_POOL_MAX = 400                   # library clips the Full show looks at
-PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme"))   # commands that do not count as the operator taking over the Full show
+PILOT_NOT_OPERATOR = frozenset(("showpilot", "select", "rec", "bake", "copilot", "copilot_skip", "copilot_next", "humanfly", "anchors", "theme", "output_place"))   # commands that do not count as the operator taking over the Full show
 CAMERA_PROBE_EVERY = 30.0              # seconds: cameras are probed (their LED lights) at most this often
 AGENT_SOURCES = frozenset(("assistant", "agent", "mcp"))   # submit(source=...): commands an AI sent, not a hand
-AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which the flash limiter is in force
+# automatic drivers: a protected clip plays to its end before their launches land (LONG_CLIPS_DESIGN.md). The demo
+# pilot is one, but not an AI agent to the flash limiter (that stays the performer's opt-in switch).
+AUTO_SOURCES = frozenset(("showpilot", "demopilot")) | AGENT_SOURCES
+AGENT_FLASH_HOLD = 120.0               # seconds after an AI's last command during which it counts as playing (flash_limit_auto)
 
 
 def slugify(name):
@@ -121,6 +130,9 @@ class Engine(TimelineMixin, LooksMixin):
                  autosave_interval=AUTOSAVE_EVERY, sidechain_analyzer=None):
         self.library_root, self.state_dir = Path(library_root), Path(state_dir)
         self.models_dir = self.library_root / "models"      # 3D model clips (stage.meshes): <name>.glb
+        self.isf_dir = self.library_root / _isf.FOLDER       # ISF shaders (stage.isf): effects and generators from .fs files
+        _isf.load(self.isf_dir)                              # before a show is restored: it may use them
+        self.isf_status_fn = None                            # set by the app: fn() -> {name: state} of what the renderer made of them
         self.library = library
         self._now = now
         self._own_clock = clock is None
@@ -133,6 +145,9 @@ class Engine(TimelineMixin, LooksMixin):
         self._ids = itertools.count(1)
         self._own_ids = set()                      # ids of queued commands that came from the assistant (under _lock)
         self._pilot_ids = set()                    # ids of queued commands that came from the Full show (under _lock)
+        self._auto_ids = set()                     # ids from automatic drivers (Full show, AI senders): play-to-end applies
+        self._after_end = []                       # automatic slot edits waiting for a protected clip's end:
+        #                                            (layer uid, play, cid, cmd, ts)
         self._stale_pilot = set()                  # ... of those, the ones queued for a show that has since been replaced
         self._agent_t = None                       # when the assistant or an agent last sent a command (the engine's clock)
         self._operator_cmds = 0                    # commands applied or rejected that did not come from the assistant
@@ -218,7 +233,22 @@ class Engine(TimelineMixin, LooksMixin):
         self.launch_unit = self.settings.get("launch_unit", "bar")   # what a go / launch with no unit of its own waits for
         # the output flash limiter is the performer's switch and starts off (the owner's decision, 2026-12-06); the
         # app's render loop hands it to the compositor. The assistant can never change it (`settings` is refused).
+        # flash_limit_auto, also off by default, additionally limits while an automatic performer plays (the owner's
+        # decision, 2026-12-18: nothing ever switches the limiter on by itself).
         self.flash_limit = self.settings.get("flash_limit") is True
+        # tempo match (stage.tempomatch): off unless switched on. Only acts once the music's tempo is known.
+        self.tempo_match = _tmatch.parse_mode(self.settings.get("tempo_match"))
+        # reactivity (stage.reactivity): 0..2, default 1. The Reactor turns the frame's sound and beat into the rx.* signals
+        # that the reactive preset's drivers read; it never touches the flash limiter.
+        self.reactivity = _rx.parse_level(self.settings.get("reactivity"))
+        self.reactor = _rx.Reactor(self.reactivity)
+        self._tempo_src = None                     # how the tempo became known: tap, ctl, midi, link, audio, soundtrack
+        self._audio_tempo = None                   # (bpm, since) of the steady audio reading being watched
+        self.vision = None                         # stage.visionjobs.VisionJobs, made on first use (opt-in vision events)
+        self._vision_beatmap = None                # the last `vision` op beatmap result, for the live packet
+        self._vision_shown = None                  # what the last `vision` op show printed, for the live packet
+        self._motion_cache = {}                    # clip id -> (read at, the sidecar's motion block or None)
+        self.flash_limit_auto = self.settings.get("flash_limit_auto") is True
         # Optional senses (stage.senses.Senses: voice, lyrics, the room through a camera). The app attaches one with
         # attach_senses; without it the room signals are 0 and the packet says so. The assistant cannot change them.
         self.senses = None
@@ -230,7 +260,10 @@ class Engine(TimelineMixin, LooksMixin):
         self._objects_init()                                  # calibrated real objects (stage.mapping.objects)
         from .mapping.multiout import OutputsControl          # output windows (several projectors), in settings.json
         self.outputs = OutputsControl(self.settings, self.mapping)
+        from .spout_out import SpoutControl                    # the picture as a Spout sender (off by default)
+        self.spout_out = SpoutControl(self.settings)
         self.osc = None                                        # a stage.osc.OscBridge, attached by the app (attach_osc)
+        self.lights = None                                     # a stage.lights.LightsControl, attached by the app (attach_lights)
         self.lean_selection = None                             # Lean Mode (stage.lean), attached by the app (attach_lean)
         self.lean_gate = None
         self.lean_gl_audit = None
@@ -292,6 +325,8 @@ class Engine(TimelineMixin, LooksMixin):
             cmd = self._resolve_scene_cmd(cmd)
         elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_morph":
             cmd = self._resolve_morph_cmd(cmd)
+        elif isinstance(cmd, dict) and cmd.get("cmd") == "slot_text":
+            cmd = self._resolve_text_cmd(cmd)
         with self._lock:
             cid = next(self._ids)
             if len(self._q) >= MAX_QUEUE:
@@ -316,6 +351,8 @@ class Engine(TimelineMixin, LooksMixin):
                     self._own_ids.add(cid)
                 if source == "showpilot":
                     self._pilot_ids.add(cid)
+                if source in AUTO_SOURCES:
+                    self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
 
     def _resolve_library_cmd(self, c):
@@ -501,6 +538,58 @@ class Engine(TimelineMixin, LooksMixin):
         except Exception:
             return c
 
+    def _resolve_text_cmd(self, c):
+        """`slot_text {deck, layer, column, text?, font?, lyrics?}`: what a text cell says -> a `slot_opts` with `text`, so NEXT,
+        undo and saving work as for any clip option. The fields that are given change, the rest stay."""
+        cmd = dict(cmd="slot_opts", deck=c.get("deck"), layer=c.get("layer"), column=c.get("column"),
+                   text={k: c[k] for k in ("text", "font", "lyrics") if k in c}, _as="slot_text")
+        for k in ("g", "target", "adjust"):
+            if k in c:
+                cmd[k] = c[k]
+        return cmd
+
+    def _cmd_text_show(self, cid, c, ts):
+        """The Text quick action: {text, font?, preset?, size?, unit?, transition?}. The text goes into a cell of the layer
+        "Text" (made on top of the others the first time; stage.model `_c_text_show`) and that cell is launched on `unit`,
+        else on the launch unit, like any clip. Always LIVE. The edit is one undo step."""
+        unit = c.get("unit")
+        if unit is not None and unit not in _UNITS:
+            raise ValueError(f"text_show: unknown launch unit {str(unit)[:20]!r}")
+        tr = _md.clean_transition(c["transition"]) if c.get("transition") is not None else None
+        d, l, col = self.comp.apply({k: v for k, v in c.items() if k in ("cmd", "text", "font", "preset", "size")})
+        go = dict(cmd="launch_cell", deck=d, layer=l, column=col, transition=tr)
+        if unit is not None:
+            go["unit"] = unit
+        self._cmd_launch_cell(cid, go, ts)
+
+    def _cmd_text_hide(self, cid, c, ts):
+        """Take the text off: every layer that is playing a text cell stops, on `unit` ("now" by default) through its transition."""
+        from .text import CLIP_ID
+        unit, n = c.get("unit", "now"), 0
+        for li, p in self.transport.state()["playing"].items():
+            cell = p.get("cell")
+            slot = self.comp.slot(cell[0], int(li), cell[1]) if cell else None
+            if slot is not None and slot.clip_id == CLIP_ID:
+                self._cmd_stop_layer(cid, dict(layer=int(li), unit=unit), ts)
+                n += 1
+        if not n:
+            raise ValueError("text_hide: no text is playing")
+
+    def _text_lyric(self):
+        """The last heard line for text cells that show lyrics ("" while the lyrics are off)."""
+        sn = self.senses
+        lines = sn.packet_lyrics().get("lines") if sn is not None and self.senses_config.get("lyrics") else None
+        self.transport.lyric_line = str(lines[-1]) if lines else ""
+
+    def list_fonts(self):
+        """Any thread but the render thread: the fonts a text can use, {fonts, bundled, default}. Never raises."""
+        try:
+            from .glyphs import BUNDLED, book
+            from .text import DEFAULT_FONT
+            return dict(fonts=book().names(), bundled=list(BUNDLED), default=DEFAULT_FONT)
+        except Exception as ex:
+            return dict(fonts=[], bundled=[], default="", error=type(ex).__name__)
+
     def _cmd_slot_morph(self, cid, c, ts):
         """Only reached when the models could not be used on the submitting thread (a good one arrives as slot_opts)."""
         from .model import MORPH_MAX
@@ -545,6 +634,19 @@ class Engine(TimelineMixin, LooksMixin):
         from .sources import parse
         parse(sid)                                     # raises the reason as a ValueError
         raise ValueError("the live source could not be used")
+
+    def _cmd_isf_rescan(self, cid, c, ts):
+        """`isf_rescan`: read the library's isf folder again (files added, changed or taken away while Stage runs)."""
+        self._post_job(lambda: _isf.load(self.isf_dir))
+
+    def list_isf(self):
+        """Any thread: the ISF shaders, `{folder, shaders: [{name, label, kind, credit, controls, state, reason?, ms?}],
+        issues: [{name, file, reason}]}` (stage.isf.listing). Never raises."""
+        try:
+            status = self.isf_status_fn() if self.isf_status_fn is not None else None
+        except Exception:
+            status = None
+        return _isf.listing(status)
 
     def list_sources(self, cameras=False):
         """Any thread (never the render thread): the live sources on offer, `[{id, name, kind, size, ok, reason?}]`. Spout
@@ -621,11 +723,13 @@ class Engine(TimelineMixin, LooksMixin):
         return dict(blackout=dark, blackout_restore=round(self._black, 6) if dark else None, frozen=self._frozen)
 
     def flash_limit_state(self):
-        """{on, setting, by}: the one rule for the output flash limiter. `setting` is the performer's saved switch
-        (`flash_limit`), which nothing here changes. Whatever it says, the limiter is in force (`on`) while an automatic
-        performer plays: the Full show while it is on and not paused (`by` "showpilot"), the co-pilot while it is on
-        ("copilot"), and the assistant or an agent from its last command until AGENT_FLASH_HOLD seconds later
-        ("assistant"). `by` is None when no performer forces it. Never raises."""
+        """{on, setting, auto, by}: the one rule for the output flash limiter, which is opt-in and off by default.
+        `setting` is the performer's saved switch (`flash_limit`) and `auto` the optional "also limit while an automatic
+        performer plays" setting (`flash_limit_auto`); nothing here changes either. `by` names the automatic performer
+        playing, for display: the Full show while it is on and not paused ("showpilot"), the co-pilot while it is on
+        ("copilot"), the assistant or an agent from its last command until AGENT_FLASH_HOLD seconds later
+        ("assistant"), a hand flying a 3D model ("humanfly"), else None. The limiter is in force (`on`) when
+        setting, or when auto and by: with both off it is never in force, whoever plays. Never raises."""
         by = None
         try:
             if self.showpilot.on and not self.showpilot.paused:
@@ -637,12 +741,14 @@ class Engine(TimelineMixin, LooksMixin):
             elif self._hf_held:                            # a hand is flying a 3D model (stage.humanfly): fast close-ups
                 by = "humanfly"
         except Exception:
-            by = "showpilot"                               # the rule could not be read: the safe side
+            by = "showpilot"                               # the rule could not be read: counts as a pilot playing
         setting = self.flash_limit is True
-        return dict(on=setting or by is not None, setting=setting, by=by)
+        auto = getattr(self, "flash_limit_auto", False) is True
+        return dict(on=setting or (auto and by is not None), setting=setting, auto=auto, by=by)
 
     def flash_limit_in_force(self):
-        """What the renderer follows (the app's loop asks every frame): the saved switch, or a performer playing."""
+        """What the renderer follows (the app's loop asks every frame): the saved switch, or, with the auto setting
+        on, an automatic performer playing."""
         return self.flash_limit_state()["on"]
 
     def audio_devices(self):
@@ -705,6 +811,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._autosave()
         except Exception:
             pass
+        if self.vision is not None:
+            self.vision.close()
         if self.local_model is not None:
             try:
                 self.local_model.close()
@@ -714,6 +822,7 @@ class Engine(TimelineMixin, LooksMixin):
         if self._worker is not None:
             self.flush(2.0)
         try:
+            self.automap.close()
             self.mapping.flush()                         # unsaved mapping edits, written now (after queued writes)
         except Exception:
             pass
@@ -725,6 +834,11 @@ class Engine(TimelineMixin, LooksMixin):
         if self.osc is not None:
             try:
                 self.osc.close()
+            except Exception:
+                pass
+        if self.lights is not None:                     # blackout frames to the fixtures
+            try:
+                self.lights.close()
             except Exception:
                 pass
         if self.obs is not None:                        # the session log's last line, and its file closed
@@ -777,6 +891,14 @@ class Engine(TimelineMixin, LooksMixin):
         fn = getattr(self, "monitor_jpeg_at", None)
         return fn("output") if callable(fn) else None
 
+    def _output_check(self):
+        """The background output watch (stage.quality.OutputWatch, set by the app) for the panel, or None."""
+        w = getattr(self, "output_watch", None)
+        try:
+            return w.status() if w is not None else None
+        except Exception:
+            return None
+
     def obs_status(self):
         """Any thread: the session log as the panel shows it ({available: false, on: false} without one)."""
         ob = self.obs
@@ -811,6 +933,7 @@ class Engine(TimelineMixin, LooksMixin):
             if isinstance(cmd, dict):
                 clip = cmd.get("clip") if isinstance(cmd.get("clip"), dict) else None
                 f["resolved"] = dict(cmd=cmd.get("cmd"), **(dict(clip={k: clip.get(k) for k in ("id", "name", "beats") if k in clip}) if clip else {}))
+        f["cmd"] = _obs.without_text(f["cmd"])                # the words of a text layer are not written
         if failed is not None:
             f["error"] = str(failed)[:200]
         if ts is not None and t is not None:
@@ -901,6 +1024,8 @@ class Engine(TimelineMixin, LooksMixin):
                 who = self._who.pop(cid, None) if self._who else None
                 ai = cid in self._ai_ids
                 self._ai_ids.discard(cid)
+                auto = cid in self._auto_ids
+                self._auto_ids.discard(cid)
                 sent = self._sent.pop(cid, None) if self._sent else None
             failed = None
             name = cmd.get("cmd") if isinstance(cmd, dict) else None
@@ -917,10 +1042,11 @@ class Engine(TimelineMixin, LooksMixin):
             try:
                 if ai and self._hf_held and self._hand_has(cmd):
                     raise ValueError("a human is flying this model by hand: its camera and pose are theirs until they let go")
-                if pilot:
-                    self._pilot_dispatch(cid, cmd, ts, name)
+                held = self._held_slot_edit(cmd) if auto else None
+                if held is not None:                     # it would remove a protected clip that plays: after its end
+                    self._after_end.append(held + (cid, cmd, ts))
                 else:
-                    self._dispatch(cid, cmd, ts)
+                    self._auto_dispatch(auto, pilot, cid, cmd, ts, name)
             except Exception as ex:                      # ValueError from the model or transport, or anything else
                 label = cmd.get("_as") if isinstance(cmd, dict) and isinstance(cmd.get("_as"), str) else name
                 failed = f"{type(ex).__name__}: {ex}" if not isinstance(ex, ValueError) else ex
@@ -935,6 +1061,7 @@ class Engine(TimelineMixin, LooksMixin):
                         self._obs_cp_by = who
                     self._guard("obs", self._obs_copilot, ob, who)
             self._guard("frame", self._sync_rev, name != "set")   # a plain value change is not a structural one
+        self._guard("frame", self._release_after_end, dt)
         ticked = False
         try:
             st = self.clock.update(dt)
@@ -964,12 +1091,19 @@ class Engine(TimelineMixin, LooksMixin):
                 sig.update(_ROOM_ZERO)
                 self._err(0, "senses", ex)
             sig.update(st.signals())
+            try:
+                sig.update(self.reactor.step(sig, dt, safe=self.flash_limit_in_force()))
+            except Exception as ex:
+                self._err(0, "reactivity", ex)
             self._last_signals = sig
             self._clock_state = st
+            self._guard("tempo_match", self._tempo_match_frame, st, sig)
             self._tl_frame(st)
             clk = dict(beat=st.beat, bpm=st.bpm, epoch=st.epoch, beats_per_bar=st.beats_per_bar, phrase_beats=st.phrase_beats)
             self.transport.launch_unit = self.launch_unit          # the autopilot and launches with no unit read it
+            self._guard("text", self._text_lyric)
             self.transport.pose_for = self.mapping.objcal.pose_for  # `projector` on a calibrated model (objects)
+            self.transport.wrap_for = self.mapping.objcal.wrap_for  # `mapping` 4: what each face shows
             self._plan = self.transport.tick(dt, clk, sig)
             self._master_out = float(self._plan.get("master", 0.0))   # what master shows before a blackout (B3)
             ticked = True
@@ -978,6 +1112,7 @@ class Engine(TimelineMixin, LooksMixin):
             if self._plan is None:
                 self._plan = dict(beat=0.0, master=1.0, layers=[], preview=[])
         if ticked:                                       # the performers: neither can stop the frame or the blackout below
+            self._guard("protect", self._protect_frame)
             self._guard("theme", self._theme_frame, st)
             self._guard("showpilot", self._showpilot_frame, st, sig)
             self._guard("humanfly", self._humanfly_frame, st)
@@ -994,6 +1129,8 @@ class Engine(TimelineMixin, LooksMixin):
                 self._plan["master"] = 0.0
         except Exception as ex:
             self._err(0, "frame", f"{type(ex).__name__}: {ex}")
+        if self.lights is not None:
+            self._guard("lights", self._lights_frame)
         self._guard("frame", self._frame_tail, t)        # publishing: a failure there costs a packet, never the picture
         return self._plan
 
@@ -1030,6 +1167,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._guard("autosave", self._autosave, t)
         try:
             self.mapping.tick(t)                         # mapping.json autosave and the editor's JSON
+            self.automap.tick(t)                         # BLACKOUT ends a wall scan
         except Exception as ex:
             self._err(0, "surf", f"{type(ex).__name__}: {ex}")
         self._guard("blackout", self._settle_blackout)
@@ -1130,6 +1268,7 @@ class Engine(TimelineMixin, LooksMixin):
             self._tap_off = d if self._tap_off is None else min(self._tap_off, d)
             placed = sec + self._tap_off
         self.clock.tap(placed if self._own_clock and placed is not None else None)
+        self._tempo_src = self._tempo_src or "tap"
 
     def _cmd_resync(self, cid, c, ts):
         self.clock.resync()
@@ -1139,6 +1278,130 @@ class Engine(TimelineMixin, LooksMixin):
 
     def _cmd_bpm(self, cid, c, ts):
         self.clock.set_bpm(_num(c.get("value"), "value"))
+        self._tempo_src = "ctl"
+
+    def set_music_tempo_known(self, how="soundtrack"):
+        """The caller (an offline render) has set the clock to the music's tempo: tempo match may act on it."""
+        self._tempo_src = how
+
+    def tempo_state(self):
+        """{mode, known, source}: tempo match's switch and whether the music's tempo is known (and how)."""
+        src = self._tempo_src
+        cs = getattr(self._clock_state, "source", None) if getattr(self, "_clock_state", None) is not None else None
+        if cs in ("midi", "link"):
+            src = cs
+        return dict(mode=self.tempo_match, known=src is not None, source=src)
+
+    def _clip_motion(self, clip_id):
+        """The `motion` block of a library clip's sidecar (loopkit.tempo), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "motion")
+
+    def _clip_vision(self, clip_id):
+        """The `vision` block of a library clip's sidecar (loopkit.vision), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "vision")
+
+    def _clip_beatmap(self, clip_id):
+        """The `beatmap` block of a library clip's sidecar (loopkit.beatmap), or None. Cached a few seconds."""
+        return self._clip_field(clip_id, "beatmap")
+
+    def _clip_field(self, clip_id, key):
+        now = self._now()
+        hit = self._motion_cache.get((clip_id, key))
+        if hit is not None and now - hit[0] < 5.0:
+            return hit[1]
+        block = None
+        lib = self.library
+        try:
+            rec = lib.get(clip_id) if lib is not None and isinstance(clip_id, str) else None
+            if rec is not None:
+                with open(Path(rec.video).parent / f"{rec.slug}.loop.json", "r", encoding="utf-8-sig") as f:
+                    m = json.load(f).get(key)
+                block = m if isinstance(m, dict) else None
+        except Exception:
+            block = None
+        if len(self._motion_cache) > 512:
+            self._motion_cache.clear()
+        self._motion_cache[(clip_id, key)] = (now, block)
+        return block
+
+    def _vision_jobs(self):
+        if self.vision is None:
+            from .visionjobs import VisionJobs
+
+            def resolve(clip):
+                rec = self.library.get(clip) if self.library is not None else None
+                return rec.slug if rec is not None else clip
+            self.vision = VisionJobs(self.library_root, resolve=resolve, on_done=self._vision_done)
+        return self.vision
+
+    def _vision_done(self, job):
+        """Worker thread: an analysis finished. It may have replaced a clip's beats, so the library is read again."""
+        self._motion_cache.clear()
+        if job.get("state") == "done" and self.library is not None:
+            self.library.rescan()
+            self.refresh_paths()
+
+    def vision_state(self):
+        """For the live packet: the analysis queue (newest first, a few) and what the last `show` read."""
+        v = self.vision
+        return dict(jobs=[] if v is None else v.jobs()[:6], shown=self._vision_shown, beatmap=self._vision_beatmap)
+
+    def _cmd_vision(self, cid, c, ts):
+        """{op: analyse | show | clear | status | beatmap | restore_bpm, clip?, keep_bpm?, points?, confirm?, bpm?, offset?, apply?, backend?: local | agy | both, confirm_external?}: vision events of a library
+        clip (loopkit.vision), opt-in. analyse (re-analyse too) runs in the background: its progress is the live packet's
+        `vision.jobs`. agy and both send the clip's frames to an external service, so they are refused unless
+        confirm_external is true. show puts the stored result in `vision.shown`."""
+        op = c.get("op", "status")
+        op = "analyse" if op == "analyze" else op
+        if op not in ("analyse", "show", "clear", "status", "beatmap", "restore_bpm"):
+            raise ValueError("vision: op must be analyse, show, clear, status, beatmap or restore_bpm")
+        jobs = self._vision_jobs()
+        if op == "status":
+            return
+        clip = c.get("clip")
+        if not isinstance(clip, str) or not clip:
+            raise ValueError("vision: clip must name a library clip")
+        if op == "analyse":
+            jobs.submit(clip, c.get("backend", "local"), confirm_external=c.get("confirm_external"), keep_bpm=c.get("keep_bpm"))
+        elif op == "beatmap":
+            edits = {k: c.get(k) for k in ("points", "confirm", "bpm", "offset") if k in c}
+            if c.get("apply") is True or "points" in edits or "confirm" in edits or "offset" in edits:
+                bm = jobs.set_beatmap(clip, **edits)                      # stored (a bpm alone only previews unless apply is true)
+            else:
+                bm = jobs.beatmap(clip, edits.get("bpm"))
+                if bm is None:
+                    raise ValueError(f"vision: {clip[:40]} has no beat map yet: analyse it first")
+            self._vision_beatmap = dict(bm, clip=clip)
+        elif op == "restore_bpm":
+            if not jobs.restore_bpm(clip):
+                raise ValueError(f"vision: {clip[:40]} still has the BPM that was entered")
+        elif op == "show":
+            from .visionjobs import summary
+            s = jobs.show(clip)
+            if s is None:
+                raise ValueError(f"vision: {clip[:40]} has no vision events yet")
+            self._vision_shown = dict(s, clip=clip)
+        else:
+            jobs.clear(clip)
+            self._vision_shown = None
+
+    def _tempo_match_frame(self, st, sig):
+        """Hand tempo match to the transport; in auto, follow a steady confident audio tempo until the performer sets one."""
+        if (_tmatch.base_mode(self.tempo_match) == "auto" and self._tempo_src is None and getattr(st, "source", "internal") == "internal"):
+            t, conf = float(sig.get("tempo", 0.0) or 0.0), float(sig.get("tempo_confidence", 0.0) or 0.0)
+            now = self._now()
+            if t > 0.0 and conf >= AUDIO_TEMPO_CONF:
+                if self._audio_tempo is None or abs(t - self._audio_tempo[0]) > AUDIO_TEMPO_TOL * self._audio_tempo[0]:
+                    self._audio_tempo = (t, now)
+                elif now - self._audio_tempo[1] >= AUDIO_TEMPO_HOLD:
+                    self.clock.set_bpm(self._audio_tempo[0])
+                    self._tempo_src = "audio"
+            else:
+                self._audio_tempo = None
+        known = self.tempo_state()["known"]
+        tr = self.transport
+        tr.tempo_match, tr.tempo_known, tr.motion_of, tr.vision_of = self.tempo_match, known, self._clip_motion, self._clip_vision
+        tr.beatmap_of = self._clip_beatmap
 
     def _cmd_tempo_pause(self, cid, c, ts):
         """Hold the beat (synced clips, beat drivers and pending launches wait); tempo_resume carries on from there."""
@@ -1166,8 +1429,35 @@ class Engine(TimelineMixin, LooksMixin):
         from .meshes import PointsCache
         self._points = PointsCache(self.models_dir)
         self.mapping.objcal.points_of = self._points_peek
+        from .mapping.automap import AutoMap
+        self.automap = AutoMap(self.mapping, _scan_home(self.state_dir), busy=self._performing, log=lambda m: self._err(0, "automap", m))
         from .mapping.objscan import ScanBox
         self.objscan = ScanBox(self.state_dir / "objscan")     # a stripe scan to take points from (GET /api/objscan)
+        cal = self.mapping.objcal
+        cal.models_dir, cal.scan_of, cal.busy = self.models_dir, self._last_scan, self._performing
+        cal.mesh_of = lambda model: _load_model(self.models_dir, model)
+
+    def _last_scan(self):
+        """Worker: the newest wall scan there is (the Mapping view's own, or one of tools/room_scan.py) and its webcam's lens."""
+        from .mapping import objscan
+        found = []
+        for d in (self.automap.folder / "scan", self.state_dir / "objscan"):
+            try:
+                found.append(((d / "decode.npz").stat().st_mtime_ns, d))
+            except OSError:
+                pass
+        if not found:
+            raise ValueError("there is no wall scan yet: make one with Automatic... above the picture, with the object in its place")
+        d = max(found)[1]
+        got = objscan.load(d)
+        lens = None
+        try:
+            from .rig.lens import Lens
+            raw = json.loads((d / "lens.json").read_text("utf-8"))
+            lens = Lens(float(raw["bend"]), (int(raw["size"][0]), int(raw["size"][1])))
+        except (OSError, ValueError, KeyError, TypeError, IndexError, ImportError):
+            pass
+        return dict(px=got.px, py=got.py, ok=got.ok, size=tuple(int(v) for v in got.size)), lens
 
     def _points_peek(self, model):
         """Render thread: a model's points if they have been read (GET /api/model_points reads them), else None, and
@@ -1187,11 +1477,36 @@ class Engine(TimelineMixin, LooksMixin):
         """Calibrating a real object: validated and applied by the store (stage.mapping.objects); refusals raise."""
         self.mapping.object_command(c)
 
+    def _performing(self):
+        """What is performing right now, in words, or "": a wall scan must not interrupt it."""
+        if getattr(self, "frozen", False):
+            return "FREEZE is on"
+        if self.player.playing:
+            return "the timeline is playing"
+        if self.showpilot.on:
+            return "the Full show is running"
+        if getattr(self.transport, "autopilot_on", False):
+            return "the autopilot is on"
+        rec = self.recorder_state() if self.recorder_state is not None else None
+        return "a recording is running" if isinstance(rec, dict) and rec.get("active") else ""
+
+    def _cmd_automap(self, cid, c, ts):
+        """Automatic mapping from a webcam scan (stage.mapping.automap): only ever started by a person, never by an agent."""
+        self.automap.command(c)
+
+    def automap_api(self):
+        """Any thread: (revision, json text) for GET /api/automap."""
+        return self.automap.api()
+
     def _cmd_output_add(self, cid, c, ts):
         """Output windows (stage.mapping.multiout): output_add / output_remove / output_set / output_span."""
         self.outputs.command(c)
 
-    _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_add
+    _cmd_output_remove = _cmd_output_set = _cmd_output_span = _cmd_output_place = _cmd_output_add
+
+    def _cmd_spout_out(self, cid, c, ts):
+        """The Spout output: {enabled?, name?, picture?}, checked, saved and applied live (stage.spout_out)."""
+        self.spout_out.command(c)
 
     def attach_osc(self, bridge):
         """Give the engine a stage.osc.OscBridge (or None); the engine closes it."""
@@ -1205,6 +1520,28 @@ class Engine(TimelineMixin, LooksMixin):
             return self.osc.command(c)
         from . import osc as _osc
         self.settings.update(osc=_osc.merge_settings(self.settings.get("osc"), c))
+
+    # ---- lighting fixtures over Art-Net / sACN (stage.lights)
+    def attach_lights(self, lights):
+        """Give the engine a stage.lights.LightsControl (or None); the engine closes it."""
+        old, self.lights = self.lights, lights
+        if old is not None and old is not lights:
+            old.close()
+
+    def _cmd_lights(self, cid, c, ts):
+        """The lights: output settings, the patch, their own blackout, a desk's input (stage.lights)."""
+        if self.lights is None:
+            raise ValueError("lights: not available here")
+        self.lights.command(c)
+
+    def _lights_frame(self):
+        """What the lights follow besides the picture: references only, their own thread does the work."""
+        lt = self.lights
+        sig = self._last_signals
+        if lt.active:
+            sig = dict(sig, **{k: v for k, v in self.comp.bank.peek().items() if k.startswith("macro")})
+        safe = self.safety_state()
+        lt.frame(sig, self._master_out, safe["blackout"], safe["frozen"], self.flash_limit_in_force())
 
     def _osc_packet(self):
         if self.osc is not None:
@@ -1329,6 +1666,8 @@ class Engine(TimelineMixin, LooksMixin):
         prefix = f"clip/{d}/{l}/{col}/gen"
         model = gname == "model"
         for p in GEN_SPECS[gname]["params"]:
+            if gname == "text" and p.name not in ("glow_size", "glow_r", "glow_g", "glow_b", "shadow_x", "shadow_y"):
+                continue                                  # a die roll never moves, hides or animates the words
             if model and p.name == "size":              # a 3D model stays in the frame
                 val = round(rng.uniform(0.55, 1.25), 3)
             elif model and p.name == "tilt":
@@ -1345,7 +1684,8 @@ class Engine(TimelineMixin, LooksMixin):
             elif model and p.name in ("skin", "mapping", "skin_scale", "skin_scroll", "fly", "fly_speed", "axis", "lane_x",
                                       "lane_y", "look_x", "look_y", "roll", "fov", "fog", "gap", "scene_bounce", "scene_kick",
                                       "scene_drift", "scene_glow", "scene_phase", "close", "aim_x", "aim_y", "graze", "glide",
-                                      "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor") or (model and p.name.startswith("morph")):
+                                      "cruise", "orbit", "projector", "fly_glide", "reach", "along", "skin_gain", "skin_floor", "unlit", "even_light",
+                                      "edge_glow", "sweep", "face_beat", "inset") or (model and p.name.startswith("morph")):
                 continue                                  # the skin, the fly-through and the scene are the operator's choice
             elif model and p.name in ("glow", "iridescence"):
                 val = round(rng.uniform(0.0, 0.6), 3)
@@ -1821,6 +2161,64 @@ class Engine(TimelineMixin, LooksMixin):
             sp.keep = frozenset()                # a theme show: a model is held for its chapter, and the next chapter's model
             #                                      re-forms out of it (a hand that flies still keeps its layer: _flight_frame)
 
+    # ---- play to the end (LONG_CLIPS_DESIGN.md)
+    def _auto_dispatch(self, auto, pilot, cid, cmd, ts, name):
+        """Apply one command; an automatic driver's is applied with the transport's `auto` set, so its launches on a
+        protected clip or the stable layer wait for that clip's end (stage.transport)."""
+        tp = self.transport
+        was = tp.auto
+        tp.auto = bool(auto)
+        try:
+            if pilot:
+                self._pilot_dispatch(cid, cmd, ts, name)
+            else:
+                self._dispatch(cid, cmd, ts)
+        finally:
+            tp.auto = was
+
+    def _protect_frame(self):
+        """Every frame, before the Full show and the co-pilot run: the layers they must compose around (a protected
+        clip that has not ended, or a stable layer that plays), as `ShowPilot.protect`."""
+        prot = frozenset(self.transport.protected_layers())
+        self.showpilot.protect = prot
+        self.copilot.brain.protect = prot
+
+    def _held_slot_edit(self, c):
+        """(layer uid, play) when an automatic slot_set / slot_clear would remove the slot a protected clip (or the
+        stable layer's clip) is playing from, else None."""
+        if not isinstance(c, dict) or c.get("cmd") not in ("slot_set", "slot_clear"):
+            return None
+        try:
+            deck, layer, col = int(c.get("deck")), int(c.get("layer")), int(c.get("column"))
+            slot = self.comp.decks[deck].slots.get((layer, col))
+            uid = self.comp.layers[layer].uid
+        except (TypeError, ValueError, IndexError):
+            return None
+        play = self.transport._hold_for(uid) if slot is not None else None
+        if play is None or play.uid != slot.uid:
+            return None
+        return (uid, play)
+
+    def _release_after_end(self, dt):
+        """Every frame: apply the waiting automatic slot edits whose clip has ended (or ends within this frame)."""
+        if not self._after_end:
+            return
+        tp = self.transport
+        frame_beats = max(float(dt) if isinstance(dt, (int, float)) else 0.0, 0.0) * tp.bpm / 60.0 + 1e-6
+        keep = []
+        for uid, play, cid, cmd, ts in self._after_end:
+            if tp._hold_for(uid) is play:
+                index = tp._index_of().get(uid)
+                slot = tp._slot(play, index) if index is not None else None
+                if slot is not None and tp._remaining(play, slot) > frame_beats:
+                    keep.append((uid, play, cid, cmd, ts))
+                    continue
+            try:
+                self._auto_dispatch(True, False, cid, cmd, ts, cmd.get("cmd"))
+            except Exception as ex:
+                self._err(cid, cmd.get("cmd", "?"), ex if isinstance(ex, ValueError) else f"{type(ex).__name__}: {ex}")
+        self._after_end = keep
+
     def _pilot_dispatch(self, cid, cmd, ts, name):
         """Apply one of the Full show's own commands. Its small moves are not undo steps and not edits of the show (they
         never make it dirty or start an autosave), and nothing it does is a hand on the timeline (see _tl_after_set)."""
@@ -1921,7 +2319,8 @@ class Engine(TimelineMixin, LooksMixin):
         for l in comp.layers:
             top, opens = _opacity_reach(l.bank)
             hidden = bool(l.bypass or (any_solo and not l.solo) or side_gain.get(l.side, 1.0) <= _sf.DARK)
-            layers.append(dict(uid=l.uid, fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)), opacity=float(l.bank.base("opacity")),
+            layers.append(dict(uid=l.uid, fx=bool(l.fx_layer), ignore=bool(getattr(l, "ignore_column", False)),
+                               stable=bool(getattr(l, "stable", False)), opacity=float(l.bank.base("opacity")),
                                opacity_max=top, opens_with=opens, hidden=hidden,       # uid / key: the pilot's memory follows the control
                                effects=[dict(key=id(e), kind=e.type, enabled=bool(e.enabled), mix=float(e.bank.base("mix"))) for e in l.effects]))
         cells = []
@@ -2079,6 +2478,8 @@ class Engine(TimelineMixin, LooksMixin):
         picker.log = self._local_log
         if picker.still is None:
             picker.still = self._local_still
+        if getattr(picker, "clip_folder", "") is None:
+            picker.clip_folder = self._local_clip_folder
         self.copilot_local = picker.ask
         if hasattr(picker, "pick_one"):
             self.theme_desk.chooser = picker.pick_one    # a theme's storyboard may ask it too: one pick from a short list at a time
@@ -2118,6 +2519,15 @@ class Engine(TimelineMixin, LooksMixin):
             return None
         return got[0]
 
+    def _local_clip_folder(self, clip_id):
+        """The folder of a library clip (where its thumbnail and description live), or None. On the model's thread."""
+        try:
+            rec = self._get_library().get(clip_id)
+            thumb = getattr(rec, "thumbnail", None) if rec is not None else None
+            return Path(thumb).parent if thumb else None
+        except Exception:
+            return None
+
     def _local_status(self):
         cp, p = self.copilot, self.local_model
         if p is None or not cp.on or cp.source != "local":
@@ -2140,6 +2550,7 @@ class Engine(TimelineMixin, LooksMixin):
         self._local_at = t
         on = bool(cp.on and cp.source == "local")
         p.look = bool(on and cp.look)
+        p.describe = bool(on and getattr(cp, "describe", False))
         if on and not self._local_probed:
             p.probe()                                            # so the panel says at once when the model is missing
         self._local_probed = on
@@ -2166,12 +2577,12 @@ class Engine(TimelineMixin, LooksMixin):
         p.sample(self._fps if target > 0 and self._fps > 0 else None, behind)
 
     def _cmd_settings(self, cid, c, ts):
-        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, lean?: ...}: remembered. Every
-        key is checked before any is applied."""
+        """{fallback_clip?: <library clip id> | null, launch_unit?: now | beat | bar | 4bars | phrase, flash_limit?: bool,
+        flash_limit_auto?: bool, lean?: ...}: remembered. Every key is checked before any is applied."""
         keys = [k for k in c if k not in ("cmd", "g", "target", "adjust")]
         if not keys:
             raise ValueError("settings: nothing to set")
-        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "senses", "lean")]
+        bad = [k for k in keys if k not in ("fallback_clip", "launch_unit", "flash_limit", "flash_limit_auto", "senses", "lean", "tempo_match", "reactivity")]
         if bad:
             raise ValueError(f"settings: unknown field {str(bad[0])[:32]!r}")
         clean = {}
@@ -2189,11 +2600,27 @@ class Engine(TimelineMixin, LooksMixin):
             if not isinstance(c["flash_limit"], bool):
                 raise ValueError("flash_limit must be true or false")
             clean["flash_limit"] = c["flash_limit"]
+        if "flash_limit_auto" in c:
+            if not isinstance(c["flash_limit_auto"], bool):
+                raise ValueError("flash_limit_auto must be true or false")
+            clean["flash_limit_auto"] = c["flash_limit_auto"]
         if "lean" in c:
             clean["lean"] = c["lean"]
+        if "tempo_match" in c:
+            clean["tempo_match"] = _tmatch.parse_mode(c["tempo_match"])
+        if "reactivity" in c:
+            clean["reactivity"] = _rx.parse_level(c["reactivity"])
         self.settings.update(**clean)                              # ValueError for a bad value, and then nothing changed
         if "flash_limit" in clean:
             self.flash_limit = clean["flash_limit"]
+        if "tempo_match" in clean:
+            self.tempo_match = clean["tempo_match"]
+            self._audio_tempo = None
+        if "reactivity" in clean:
+            self.reactivity = clean["reactivity"]
+            self.reactor.set_level(self.reactivity)
+        if "flash_limit_auto" in clean:
+            self.flash_limit_auto = clean["flash_limit_auto"]
         if "senses" in clean:
             self.senses_config = clean["senses"]
             if self.senses is not None:
@@ -2747,19 +3174,24 @@ class Engine(TimelineMixin, LooksMixin):
             operator_commands=self._operator_cmds, rec=rec, bake=self._bake_live(),
             safety=self.safety_state(), clip_issues=list(self.clip_issues)[:_sf.MAX_ISSUES], health=self.health,
             settings=dict(fallback_clip=self.fallback_clip, launch_unit=self.launch_unit, flash_limit=self.flash_limit,
-                          senses=dict(self.senses_config)),
+                          flash_limit_auto=self.flash_limit_auto, senses=dict(self.senses_config)),
             flash_limit=self.flash_limit_state(),
+            tempo_match=self.tempo_state(),
+            vision=self.vision_state(),
+            reactivity=dict(level=self.reactivity, section=self.reactor.section),
             room=room, lyrics=lyrics,
             autopilot=dict(on=bool(getattr(self.transport, "autopilot_on", False))),
             obs=self.obs.brief() if self.obs is not None else None,
+            output_check=self._output_check(),
             showpilot=self.showpilot.packet(),
             humanfly=self.humanfly.packet(self._now()),
             anchors=self.anchor_desk.status(),
             theme=self.theme_desk.status(),
             flight=dict(self.flight.packet(), on=bool(self.showpilot.flight and self._flight_was), holding=sorted(self.showpilot.keep)),
             copilot=dict(self.copilot.packet(), local=self._local_status()),
-            mapping=self.mapping.packet(),
+            mapping=dict(self.mapping.packet(), auto=self.automap.packet()),
             outputs=self.outputs.packet(), osc=self._osc_packet(),
+            lights=self.lights.packet() if self.lights is not None else None, spout_out=self.spout_out.packet(),
             lean=self.lean_packet(),
             errors=errors, show=dict(name=self._show, dirty=self._edit != self._clean_edit or self._write_failed),
             fps=_r(self._fps, 1))
@@ -2774,13 +3206,37 @@ _ENGINE_CMDS = frozenset(["undo", "redo", "cue_column", "cue_cell", "cue_only", 
     | frozenset(["surf", "tempo_pause", "tempo_resume", "autopilot", "slot_from_generator", "slot_from_model", "slot_skin", "slot_scene", "slot_morph", "showpilot", "copilot", "copilot_skip",
                  "copilot_next"])
 # output windows (stage.mapping.multiout) and OSC (stage.osc)
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "osc_settings",
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings", "spout_out",
                                          "sidechain_input", "slot_randomize_gen", "slot_gen_preset", "bake"])
 _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["anchors"])      # morph anchors (stage.anchors)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated theme (stage.themeshow, stage.themedesk)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+
+
+def _load_model(models_dir, model):
+    """Worker: a model's triangles as they are drawn (n x 3, radius 1)."""
+    from . import meshes
+    path = meshes.path_of(models_dir, model)
+    if path is None or not path.is_file():
+        raise ValueError("the model's file is gone")
+    return meshes.load_glb(path).positions
+
+
+def _scan_home(state_dir):
+    """Where a wall scan's photo and numbers are kept: beside the state, unless that lies in a git checkout. Photos of a
+    room do not belong in one, so then in the user's folder, apart for each state folder."""
+    import zlib
+    p = Path(state_dir).resolve()
+    if any((d / ".git").exists() for d in (p, *p.parents)):
+        return Path.home() / "EntheoLoom_rig" / f"stage-{zlib.crc32(str(p).encode()):08x}"
+    return p / "wall_scan"

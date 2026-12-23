@@ -53,6 +53,25 @@ def max_clip_vram_mb(profile: LeanProfile) -> float:
     return max(32.0, float(profile.vram_budget_mb) * 0.45)
 
 
+# ------------------------------------------------------------------ long clips (streamed, LONG_CLIPS_DESIGN.md)
+STREAM_SHARE = 0.35          # a streamed clip's ring may take this share of the clip cache budget
+STREAM_MIN_MB, STREAM_MAX_MB = 16.0, 256.0
+MIN_STREAM_SECONDS = 2.0     # less read-ahead than this and disk hiccups show: the clip is not played live
+
+
+def stream_ring_mb(vram_budget_mb: float) -> float:
+    """VRAM one streamed long clip's ring may take, for a clip cache of `vram_budget_mb` (stage.decode.cache stream_mb)."""
+    return max(STREAM_MIN_MB, min(STREAM_MAX_MB, float(vram_budget_mb) * STREAM_SHARE))
+
+
+def stream_seconds(width: int, height: int, fps: float, codec: str, ring_mb: float) -> float:
+    """Seconds of read-ahead a ring of `ring_mb` holds for a clip of that size and frame rate (0 when unknown)."""
+    frame_mb = estimate_clip_vram_mb(width, height, 1, codec)
+    if frame_mb <= 0.0 or not fps or fps <= 0.0:
+        return 0.0
+    return (ring_mb / frame_mb) / float(fps)
+
+
 # ------------------------------------------------------------------ resolution, textures, frame pacing
 
 def scaled_size(size: Tuple[int, int], scale: float, min_w: int = 160, min_h: int = 90) -> Tuple[int, int]:

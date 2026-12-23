@@ -57,8 +57,59 @@ Readers reject only a higher `version` than they know.
 | `palette` | up to 8 strings like `#ff2a6d` | authoritative | |
 | `cue_points` | list of `{"name", "beat"}` | authoritative | beat is from 0 up to (not including) `beats`; sorted by beat |
 | `control_maps` | map of name to bare file name | authoritative | files live in the clip folder; a map must not name the clip's own video or sidecar; `depth` is defined below |
+| `motion` | object, optional | measured | what was read from the picture (no audio): `source`, `method`, `bpm`, `raw_bpm`, `beats`, `confidence`, `phase_offset_beats`, `phase_strength`, `peak_frames`; see "Motion tempo" below. Older readers and files without it are unaffected |
+| `beatmap` | object, optional | measured | the clip's key points laid on its tempo grid, for beat-warp playback (see "Beat map" below): `method`, `source`, `backend`, `bpm`, `beats`, `offset_beats`, `confirmed`, `points`, `median_abs_residual_ms`, `max_abs_residual_ms`, `grid_ok`, `tempo` |
+| `bpm_entered` | number, optional | measured | the tempo entered at upload, kept when the key points replaced it, so it can be restored (`python -m loopkit.vision CLIP --restore-bpm`) |
+| `beats_entered` | number, optional | measured | the beat count entered at upload (the pair of `bpm_entered`), kept the same way |
+| `bpm_source` | text, optional | measured | where `bpm` came from: `entered` (the user's), `estimated` (read from the picture) or `key-points` (derived from the vision key points) |
+| `vision` | object, optional | measured | what a vision model said about the picture (opt-in, see "Vision events" below): `status`, `method`, `backend`, `model`, `title`, `description`, `tags`, `events`, `bpm`, `beat_events`, `anchor`, `latency_s`, `note`, and for a `both` run `other`, `agreement`. Older readers and files without it are unaffected |
 | `thumbnail` | bare file name or null | authoritative | |
 | `provenance` | object | informational | `program`, `preset`, `seed`, `code_version`, `source_hash`, `source_name` (base name only, never a path), `closure_detail`, `created` (ISO time), `extra` (optional free-form object of plain JSON, for example a scene name and engine parameters), `cutout` (optional object: how the background was removed, see "Cut-outs"), `control_maps` (optional object: per map name, the model and settings that made it), `origin` (optional: `made`, `owned` or `external`, see "Where a clip came from"), `credit` (optional text up to 200 characters) |
+
+### Motion tempo
+
+`motion` is written by `python -m loopkit.ingest` (and `python -m loopkit.tempo FILE --write`) and is additive: a
+file without it is complete, a reader that does not know it keeps it as it is, and `beats`, `bpm` and `frames` are
+never derived from it. It records the tempo of the *picture's own motion*, read from the clip's frames (a clip has
+no audio): the periodicity of frame-difference energy, whole picture and 3 x 3 regions, by autocorrelation.
+
+| Key | Meaning |
+|---|---|
+| `source` | who chose the clip's tempo: `estimated` (this reading), `supplied` (the user's `--bpm`, the reading is only recorded), `default` (the reading was too weak to act on, 120 BPM was kept) or `measured` (read later from a clip that already had its tempo: `python -m loopkit.tempo FILE --write`; the clip's tempo is not changed) |
+| `method` | the reader, `autocorr-v1` |
+| `bpm` | the reading, folded by powers of two into 80 to 165 (a pulse every other beat reads as half time); null when nothing was read |
+| `raw_bpm` | the reading before folding |
+| `beats` | the loop's length in beats at `bpm` (whole for a loop) |
+| `confidence` | 0 to 1; 0.4 and up is believed (ingest then uses `bpm`) |
+| `phase_offset_beats` | 0 up to 1: where, inside a beat, the first motion peak falls after frame 0 |
+| `phase_strength` | 0 to 1: how sharply the motion peaks on that beat grid |
+| `peak_frames` | up to 64 frame numbers where the motion peaks, one per beat; a player starts the clip so one of them lands on a music beat |
+
+A reading is a measurement of the picture, not a fact about it: smooth motion with no beat-like events gives a low
+confidence, and the usual miss is half or double time.
+
+### Vision events
+
+`vision` is written only when asked for: `python -m loopkit.ingest SOURCE --vision-events local|agy|both` or, for clips already in
+a library, `python -m loopkit.vision CLIP --backend local|agy|both --write`. It never changes `frames`; it changes `beats` (and so `bpm`) only when
+the key points fix a tempo clearly (see "Beat map"), and keeps the entered one as `bpm_entered`. A vision model looks at timestamped contact sheets of the clip, labels it and names its key moments; cheap
+frame-difference candidates (cuts, motion peaks, the steepest rise, the calmest point, the loop seam) are computed first so
+the model ranks and labels instead of guessing times.
+
+| Key | Meaning |
+|---|---|
+| `status` | `ok`, `failed` (the reason is in `note`; ingest never fails because of it) or `skipped` |
+| `method`, `backend`, `model` | the reader (`vision-v1`), `local` (the Ollama vision model on this computer) or `agy` (Gemini through the Antigravity CLI: the frames were sent to an external service), and the model name |
+| `title`, `description`, `tags` | a few words, one sentence and up to 8 lowercase words |
+| `events` | up to 24 key moments, in time order: `t` (seconds), `frame`, `label`, `kind` (`impact`, `reveal`, `transition`, `peak`, `loop-seam`, `calm`), `strength` (0 to 1), `refined` (true when moved to a motion candidate within a quarter second) and `t_model` (the time the model gave before refining) |
+| `bpm` | the tempo of the beat grid the events were put on (the clip's own, or the one given) |
+| `beat_events` | each event again with `beat_pos` (beats from `downbeat_frame`), `snap` (the nearest whole beat), `offset_beats` (-0.5 to 0.5) and `offset_ms` (how far the event is from that beat) |
+| `other`, `agreement` | only for a `both` run: `other` is the second backend's whole result (same fields, no further `other`) and `agreement` is `compared`, `within_0_25s`, `within_0_5s`, `median_dt_s`, `same_anchor`, how the two lists of events line up (they saw the same candidates, so not independent). The top-level result is agy's, or local's when agy failed |
+| `anchor` | the strongest non-calm event of at least 0.4: its `frame`, `t`, `label`, `kind`, `strength`, `beat_pos`, `phase_beats` (0 up to 1, where inside a beat it falls, like `motion.phase_offset_beats`) and `confidence`; null when there is none. Stage's `--tempo-match auto+vision` locks the music's beat to it when the clip's motion has no confident peak |
+| `latency_s`, `note` | seconds the analysis took, and anything worth knowing (a time budget reached, no events named) |
+
+It is a model's reading of a picture, not a fact about it: a small local model mostly confirms the motion candidates it is
+shown, so check the events (see docs/vision_events.md).
 
 ### The seam object
 
@@ -145,6 +196,33 @@ Without a HAP encoder the clip is made the old way, opaque. `provenance.closure_
 - On an image clip with transparency, the depth of fully transparent pixels means nothing.
 - `provenance.control_maps.depth` records the model, its version, the map size, the smoothing used and timings.
 
+## Long clips
+
+`python -m loopkit.ingest video.mp4 --library library --full` (or `entheoloom import video.mp4 --full`) keeps a
+whole video as one clip instead of cutting beat loops out of it. Two optional top-level fields describe it. They were
+added after version 1 shipped, so `version` stays 1: an older reader keeps them as unknown fields, and a sidecar
+without them (every clip made before) reads as `kind` `loop` with the default `playback` below.
+
+| Field | Type and units | Status | Notes |
+|---|---|---|---|
+| `kind` | `loop` or `long` | authoritative, optional | absent means `loop` (a beat loop); `long` is a whole video that plays at its own frame rate, not stretched to a beat length; an unknown value is dropped |
+| `playback` | object | authoritative, optional | `{"mode", "protect", "natural_loop"}`, see below; a bad part falls back to its default |
+
+- `playback.mode`: `loop` (play the whole clip again and again), `once_hold` (play it once, then hold the last
+  frame) or `once_next` (play it once, then go on to the next clip of its row). Default `loop` for a beat loop and
+  `once_hold` for a long clip.
+- `playback.protect`: true asks players to let the clip play to its end (or its out point) before an automatic
+  driver replaces it; a person can always replace it by hand. Default true for a long clip, false otherwise.
+- `playback.natural_loop`: null, or `{"verdict", "score", "accel", "stall", "wrap", "crossfade_frames"}` from
+  `loopkit/natural.py`, measured from the last frame back to the first with the seam metric above (`wrap` is the
+  plain mean luma difference, 0 to 255). `verdict` is `match` (the ends already meet: played end to end as a loop,
+  no crossfade, nothing cut), `close` (a short crossfade of `crossfade_frames` frames was made at the very end only)
+  or `different` (the ends differ: played once).
+- `beats` of a long clip is its nominal length at the tempo given on import (`frames / fps * bpm / 60`); players run
+  a long clip on time, not on beats. `loop_closure` is `exact` for a match, `crossfade` for a close one and `none`
+  otherwise, and `seam` is measured on the clip as written. The tags hold `long`, and `natural-loop` for a match.
+- The video never has an audio track. A source longer than `--max-seconds` (default 600) is refused.
+
 ## Example
 
 ```json
@@ -204,16 +282,176 @@ Without a HAP encoder the clip is made the old way, opaque. `provenance.closure_
   "control_maps": {
     "energy": "kaleido-beads.energy.json"
   },
+  "motion": {
+    "source": "estimated",
+    "method": "autocorr-v1",
+    "bpm": 120.0,
+    "raw_bpm": 240.0,
+    "beats": 8.0,
+    "confidence": 0.82,
+    "phase_strength": 0.7,
+    "phase_offset_beats": 0.25,
+    "peak_frames": [
+      3,
+      18,
+      33,
+      48,
+      63,
+      78,
+      93,
+      108
+    ]
+  },
+  "vision": {
+    "status": "ok",
+    "backend": "local",
+    "method": "vision-v1",
+    "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+    "title": "Kaleidoscope of beads",
+    "description": "Glass beads spin, then burst open on the second bar.",
+    "note": "",
+    "tags": [
+      "beads",
+      "kaleidoscope"
+    ],
+    "events": [
+      {
+        "t": 1.7,
+        "frame": 51,
+        "label": "beads burst open",
+        "kind": "reveal",
+        "strength": 0.9,
+        "refined": true,
+        "t_model": 1.6667
+      },
+      {
+        "t": 3.2,
+        "frame": 96,
+        "label": "calm settles",
+        "kind": "calm",
+        "strength": 0.4,
+        "refined": false,
+        "t_model": 3.2
+      }
+    ],
+    "beat_events": [
+      {
+        "t": 1.7,
+        "frame": 51,
+        "label": "beads burst open",
+        "kind": "reveal",
+        "strength": 0.9,
+        "refined": true,
+        "t_model": 1.6667,
+        "beat_pos": 3.4,
+        "offset_beats": 0.4,
+        "offset_ms": 200.0,
+        "snap": 3
+      },
+      {
+        "t": 3.2,
+        "frame": 96,
+        "label": "calm settles",
+        "kind": "calm",
+        "strength": 0.4,
+        "refined": false,
+        "t_model": 3.2,
+        "beat_pos": 6.4,
+        "offset_beats": 0.4,
+        "offset_ms": 200.0,
+        "snap": 6
+      }
+    ],
+    "bpm": 120.0,
+    "latency_s": 41.5,
+    "anchor": {
+      "t": 1.7,
+      "frame": 51,
+      "label": "beads burst open",
+      "kind": "reveal",
+      "strength": 0.9,
+      "beat_pos": 3.4,
+      "phase_beats": 0.4,
+      "confidence": 0.9
+    }
+  },
+  "beatmap": {
+    "method": "beatmap-v1",
+    "source": "vision",
+    "backend": "local",
+    "bpm": 120.0,
+    "beats": 8,
+    "offset_beats": 0.0,
+    "confirmed": false,
+    "points": [
+      {
+        "frame": 51,
+        "t": 2.125,
+        "beat_pos": 4.25,
+        "snap_beat": 4.0,
+        "residual_ms": 125.0,
+        "label": "beads burst open",
+        "kind": "reveal",
+        "strength": 0.9,
+        "snap_half": 4.0,
+        "snap_bar": 4.0,
+        "residual_half_ms": 125.0,
+        "residual_bar_ms": 125.0
+      },
+      {
+        "frame": 84,
+        "t": 3.5,
+        "beat_pos": 7.0,
+        "snap_beat": 7.0,
+        "residual_ms": 0.0,
+        "label": "petals snap shut",
+        "kind": "impact",
+        "strength": 0.8,
+        "snap_half": 7.0,
+        "snap_bar": 8.0,
+        "residual_half_ms": 0.0,
+        "residual_bar_ms": -500.0
+      }
+    ],
+    "median_abs_residual_ms": 125.0,
+    "max_abs_residual_ms": 125.0,
+    "grid_ok": false,
+    "tempo": {
+      "beats": 8,
+      "bpm": 120.0,
+      "confidence": 0.0,
+      "points": 2,
+      "usable": false,
+      "reason": "only 2 usable key points (at least 4 are needed to read a tempo)"
+    }
+  },
+  "bpm_entered": 120.0,
+  "beats_entered": 8,
+  "bpm_source": "entered",
   "thumbnail": "kaleido-beads.jpg",
   "provenance": {
     "program": "loopstudio",
     "preset": "beads_07",
     "code_version": "abcd123",
     "source_hash": null,
-    "closure_detail": "periodic time",
     "source_name": null,
+    "closure_detail": "periodic time",
     "seed": 42,
     "created": "2026-12-06T12:00:00+00:00"
   }
 }
 ```
+
+
+### Beat map
+
+When a vision analysis finds at least 4 usable key points (not calm, not the loop seam, strength 0.4 or more), `python -m
+loopkit.vision` / `loopkit.ingest --vision-events` read the clip's tempo from them (`loopkit/beatmap.py`): the loop is a whole
+number of beats long, so its tempo is `beats * 60 / duration` for some whole `beats`, and each candidate count is scored by how
+tightly the key points sit on its grid (with the best phase offset), chance-corrected so a finer grid cannot win by fitting
+anything. A candidate with confidence of at least 0.7 REPLACES the entered tempo (`beats`, so `bpm`); the entered one is kept as
+`bpm_entered` / `beats_entered` and `bpm_source` becomes `key-points`. With fewer points or a lower confidence the entered
+tempo stays and `beatmap.tempo.reason` says why; `--keep-bpm` always keeps it. `beatmap.points` are the key points on the
+grid whose lines fall at `offset_beats + k`: `beat_pos` (the point's time in beats), `snap_beat` (its grid line),
+`residual_ms` (the distance to it), the nearest half-beat and bar lines (`snap_half`, `snap_bar`, `residual_half_ms`,
+`residual_bar_ms`). Stage's `--tempo-match auto+beatwarp` plays the clip so each point lands exactly on its line.

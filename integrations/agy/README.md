@@ -31,5 +31,7 @@ could find that token and reach the panel directly, past every limit. If that ma
 and file access or on another machine, connected over `--http`. A scoped agent token, checked by Stage itself, is
 planned.
 
-The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing
-you switch it on in Setup.
+The flash limiter is off by default, and nothing switches it on by itself, whoever is playing (the Full show,
+the co-pilot, the assistant and AI agents included). Switch it on in Setup or start Stage with `--flash-limit on`.
+Optionally, switch on **Also limit while an automatic performer plays** in Setup (or `--flash-limit-auto on`) to
+have it in force only while one of them plays.

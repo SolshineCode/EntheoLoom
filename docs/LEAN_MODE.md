@@ -93,7 +93,7 @@ entheoloom --lean on --lean-preset venue11 --headless --qr-overlay --library ven
 ```
 
 What this single command does:
-- Activates the `venue11` Lean profile (`854x480`, `30 fps` cap, `224 MB` VRAM cache cap, `RGBA8` working targets, preview/monitor/MIDI/assistant/senses/recorder/extras off, microphone and webcam strictly blocked, output flash limiter preserved).
+- Activates the `venue11` Lean profile (`854x480`, `30 fps` cap, `224 MB` VRAM cache cap, `RGBA8` working targets, preview/monitor/MIDI/assistant/senses/recorder/extras off, microphone and webcam strictly blocked, output flash limiter left as the performer set it, opt-in and off by default).
 - Applies `--headless`: binds `--host 0.0.0.0`, disables local browser launch (`--no-browser`), disables MIDI (`--no-midi`), and opens fullscreen on the external projector (or sole display).
 - Prints the unencrypted-LAN security warning, the LAN phone URL, and a terminal QR code, and draws the pairing QR overlay on the projector output (`--qr-overlay`).
 
@@ -150,7 +150,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 
 | Feature / Item | Status in `venue11` | Class | Notes |
 |---|---|---|---|
-| **Output flash limiter** | **ON** | `live-ok` | **Never weakened or disabled.** Keeps floating-point measurement targets. |
+| **Output flash limiter** | unchanged | `live-ok` | Lean never switches it on or off: it stays the performer's opt-in switch (off by default). When on, Lean never weakens it and keeps its floating-point measurement targets. |
 | **Hap / baked video loops** (<= 480p, within clip VRAM cap) | **ON** | `live-ok` | Up to `3` active layers, `224 MB` texture cache cap (`RGBA8` working targets). |
 | **Output resolution & frame rate** | **DEGRADED** | `live-ok` | Capped to `854x480` at `30 fps` (or `--fps-cap 24`). |
 | **Cheap single-pass post-FX** (color/key/hue/etc.) | **DEGRADED** (`cheap-only`) | `live-ok` | Max `2` effects per owner; multi-pass & feedback effects blocked. |
@@ -165,7 +165,7 @@ Every feature and item below is classified by `stage.lean.gate.CapabilityGate` a
 | **Depth selections & depth maps** | **OFF** (`-> all`) | `unavailable` | Degrades to `all` selection to save depth-map VRAM. |
 | **Local preview & monitor thumbnails** | **OFF** | `unavailable` | Disabled to avoid extra FBO passes and GPU readbacks; phone panel skips `/monitor/*.jpg` and `/thumb/*` polling. |
 | **MSAA** | **OFF** | `unavailable` | Stage uses `samples=0`; kept `0` in Lean Mode. |
-| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
+| **MIDI, local LLM / Assistant, Senses, Recorder, Extra outputs, Spout output** | **OFF** | `unavailable` | Disabled by default in `venue11` to keep RAM under `1200 MB` and CPU free. |
 | **Microphone & webcam access** | **OFF (strictly blocked by default)** | `unavailable` | Webcams are never opened in Lean Mode. Microphones/line-in are blocked by default (saved mic inputs are sanitized to `none`); pass `--allow-audio-input` explicitly to enable external USB DJ mixer line-in. |
 
 ---

@@ -37,8 +37,11 @@ from . import overlay as overlay_mod
 from . import pairing as pairing_mod
 from . import cpu_speed
 from . import safety as safety_mod
+from . import welcome as welcome_mod
 from . import awake
 from . import gpu_wait
+from . import isf_live
+from entheoloom import paths as _paths
 from .audio_input import AudioInput
 from .engine import Engine
 from .keys import HELP_LINES, FlyKeys, HelpState, key_commands
@@ -59,10 +62,36 @@ DEFAULT_SIZE = "1280x720"
 REMEMBER_EVERY = 2.0                   # seconds between two looks at where the output window sits
 
 
+def apply_flash_flags(engine, args):
+    """--flash-limit and --flash-limit-auto: for this run only; the setting file is not changed. Both start off."""
+    if getattr(args, "flash_limit", None) in ("on", "off"):
+        engine.flash_limit = args.flash_limit == "on"
+    if getattr(args, "flash_limit_auto", None) in ("on", "off"):
+        engine.flash_limit_auto = args.flash_limit_auto == "on"
+
+
+def apply_spout_flags(control, args, lean_gate=None):
+    """--spout-out and --spout-name: for this run only. Lean Mode's capability table can rule the output out."""
+    if getattr(args, "spout_out", None) in ("on", "off"):
+        control.override(enabled=args.spout_out == "on")
+    if getattr(args, "spout_name", None):
+        control.override(name=args.spout_name)
+    row = lean_gate.features().get("spout_output") if lean_gate is not None else None
+    if row is not None and row["state"] == "OFF":
+        control.blocked = row["reason"]
+        if control.config()["enabled"]:
+            _say(f"[stage] {control.blocked}")
+
+
+def _tm_modes():
+    from .tempomatch import MODES            # off, auto, half-double and the +vision forms
+    return MODES
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="stage", description="Stage: live loop player")
-    ap.add_argument("--library", default=str(ROOT / "library"), help="the loop library folder")
-    ap.add_argument("--state", default=str(ROOT / "stage_state"), help="where shows and the autosave are kept")
+    ap.add_argument("--library", default=str(_paths.library()), help="the loop library folder")
+    ap.add_argument("--state", default=str(_paths.state()), help="where shows and the autosave are kept")
     ap.add_argument("--port", type=int, default=8770, help="panel port (0 = any free port)")
     ap.add_argument("--host", default="127.0.0.1", help="panel address; 0.0.0.0 lets a phone or tablet connect")
     ap.add_argument("--monitor", type=int, default=None, help="show the output full screen on this display (0 = first); remembered for next time")
@@ -75,6 +104,27 @@ def parse_args(argv=None):
     ap.add_argument("--no-midi", action="store_true", help="do not open MIDI controllers")
     ap.add_argument("--flash-limit", choices=("on", "off"), default=None,
                     help="the output flash limiter for this run (default: the saved setting, which starts off)")
+    ap.add_argument("--tempo-match", choices=_tm_modes(), default=None,
+                    help="play clips that have a tempo reading against the music's tempo (default: the saved setting, "
+                         "which starts off): auto folds each clip's tempo by powers of two into 0.7-1.4x and puts its "
+                         "motion peaks on the beat; half-double folds at most one octave. Acts once the tempo is known "
+                         "(tap, ctl bpm, MIDI, Link, or a steady audio tempo in auto)")
+    ap.add_argument("--reactive", choices=("off", "rich"), default=None,
+                    help="rich: install the multi-band, section-aware reactive effect chain on the composition (kick: scale punch "
+                         "and warp; snare: RGB split, zoom blur, zoom-out; hats: edge glow; mids and spectral centroid: hue and "
+                         "saturation; loudness and onset density: trails, tunnel zoom, kaleidoscope; a slow-in on every beat and a "
+                         "roll every bar from the beat clock; restrained in a breakdown, bigger on a drop). Default: off")
+    ap.add_argument("--reactivity", type=float, default=None, metavar="0..2",
+                    help="how strongly the reactive chain moves, 0 (still) to 2 (double), default 1.0 or the saved setting; also "
+                         "ctl {\"cmd\":\"settings\",\"reactivity\":1.5}. The chain is uncapped by default; "
+                         "with the opt-in --flash-limit on, its brightness pulse is also held to a quarter of full brightness "
+                         "and at most 3 a second. Neither this nor the chain ever turns the limiter on")
+    ap.add_argument("--footage-pulse", choices=("off", "subtle", "strong"), default=None,
+                    help="a small speed swell of every playing clip on each detected kick (subtle +8 %%, strong +45 %%), zero net "
+                         "displacement per beat so the clips stay on the beat clock's phase (default off, this run only)")
+    ap.add_argument("--flash-limit-auto", choices=("on", "off"), default=None,
+                    help="also limit flashes while an automatic performer plays (Full show, co-pilot, assistant or agent, "
+                         "flying a model by hand) for this run (default: the saved setting, which starts off)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the panel in the browser")
     ap.add_argument("--headless", action="store_true",
                     help="headless projector run: bind LAN 0.0.0.0, no browser, no MIDI, fullscreen on projector")
@@ -86,6 +136,14 @@ def parse_args(argv=None):
     ap.add_argument("--frames", type=int, default=0, help="run this many frames and exit (tests)")
     ap.add_argument("--osc-in", type=int, default=None, metavar="PORT",
                     help="listen for OSC on this UDP port for this run (127.0.0.1 unless the osc setting names another address)")
+    ap.add_argument("--lights", choices=("on", "off"), default=None,
+                    help="the lighting output (Art-Net or sACN, patched in Setup > Lights) on or off for this run; default: as it "
+                         "was left, off at first. off also makes sure nothing is sent to any fixture")
+    ap.add_argument("--spout-out", choices=("on", "off"), default=None,
+                    help="send the picture to other programs on this PC (OBS, Resolume, MadMapper, TouchDesigner) as a Spout "
+                         "sender, for this run (Windows; default: the saved setting, which starts off)")
+    ap.add_argument("--spout-name", default=None, metavar="NAME",
+                    help="the sender name other programs see, for this run (default: the saved name, else \"EntheoLoom Stage\")")
     ap.add_argument("--lean", choices=("on", "off", "auto"), default=None,
                     help="Lean Mode for low-power hardware (default: auto, stays off unless the machine is weak)")
     ap.add_argument("--lean-preset", choices=("venue11", "lean-generic", "off"), default=None,
@@ -106,8 +164,22 @@ def parse_args(argv=None):
                          "Setup sheet's switch was left, on at first")
     ap.add_argument("--session-thumbs", action="store_true",
                     help="keep a small picture of the output in the session log every 10 seconds (off by default)")
+    ap.add_argument("--output-check", choices=("on", "off"), default=None,
+                    help="look at the output every 10 seconds and warn (panel, console, session log) when it is frozen "
+                         "or black; never changes the show. Default: on, except in Lean Mode; the `output_check` "
+                         "setting can switch it off")
+    ap.add_argument("--text", default=None, metavar="WORDS",
+                    help="start with this text over the picture, in a layer of its own (\\n starts a new line); off unless given")
+    ap.add_argument("--record-seconds", type=float, default=None, metavar="N",
+                    help="record the output for N seconds from the start, write the MP4, then exit (no one at the panel needed)")
     ap.add_argument("--test-tone", type=float, default=None, help=argparse.SUPPRESS)   # tests: capture a generated sine
     args = ap.parse_args(argv)
+    if args.spout_name is not None:
+        from .spout_out import clean_name
+        try:
+            args.spout_name = clean_name(args.spout_name)
+        except ValueError as ex:
+            ap.error(f"--spout-name: {ex}")
     raw = sys.argv[1:] if argv is None else list(argv)
     args.program_size_given = any(a == "--program-size" or a.startswith("--program-size=") for a in raw)
     args.vram_given = any(a == "--vram" or a.startswith("--vram=") for a in raw)
@@ -239,11 +311,22 @@ def _find_display(infos, remembered):
     return _mo.find_remembered(infos, remembered)
 
 
-def monitor_action(before, after, remembered):
+def _find_ours(infos, remembered, others):
+    """_find_display, passing over the displays in `others`: a screen of the same make and size is not ours."""
+    return _find_display([i if tuple(i) not in others else (None, 0, 0, i[3], i[4]) for i in infos], remembered)
+
+
+def monitor_action(before, after, remembered, at=None):
     """What to do with the output window when the display list changes: ("park", None) when its display went away,
     ("restore", info) when it came back, ("move", info) when it is still there but sits elsewhere or has another
-    size, else ("none", None)."""
-    was, now = _find_display(before, remembered), _find_display(after, remembered)
+    size, else ("none", None). `at` is the display (name, w, h, x, y) the window was put on, when that is known: it
+    tells two screens of the same make apart (a laptop screen and a projector are both "Generic PnP Monitor")."""
+    if at is None:
+        was, now = _find_display(before, remembered), _find_display(after, remembered)
+    else:
+        seen = [tuple(i) for i in before]
+        was = seen.index(tuple(at)) if tuple(at) in seen else None
+        now = _find_ours(after, remembered, set(seen) - {tuple(at)})
     if was is not None and now is None:
         return "park", None
     if was is None and now is not None:
@@ -293,7 +376,9 @@ def plan_window(args, remembered, infos):
         elif i is not None:
             at = (infos[i][3] + 60, infos[i][4] + 60)
     elif rm and not getattr(args, "windowed", False):
-        i = _find_display(infos, (rm["name"], rm["w"], rm["h"]))
+        i, n = _find_display(infos, (rm["name"], rm["w"], rm["h"])), rm.get("index")
+        if isinstance(n, int) and 0 <= n < len(infos) and tuple(infos[n][:3]) == (rm["name"], rm["w"], rm["h"]):
+            i = n                                                   # two screens of the same make and size: the number decides
         if i is not None:
             mon = i
         else:
@@ -344,9 +429,16 @@ class GlfwWindow:
         self.remembered, self._check, self._parked = remembered, False, False
         self.help = HelpState()                      # the key list drawn over the picture (H)
         self.monitor_choice = None                   # {index, name, w, h} when the output is full screen on a display
+        self.at = None                               # the display (name, w, h, x, y) it is full screen on, when known
         self._infos = self._monitor_infos() if remembered is not None else []
+        self._watching = False
         if remembered is not None:
-            on_monitors(glfw, lambda: setattr(self, "_check", True))
+            self._watch_displays()
+
+    def _watch_displays(self):
+        if not self._watching:
+            self._watching = True
+            on_monitors(self.glfw, lambda: setattr(self, "_check", True))
 
     def _monitor_infos(self):
         out = []
@@ -382,13 +474,16 @@ class GlfwWindow:
             return
         self._check = False
         after = self._monitor_infos()
+        if self.remembered is None:                        # an ordinary window (again): it stays where it is
+            self._infos = after
+            return
         taken = getattr(self, "taken", None)               # displays the extra output windows sit on: never ours
         try:
             held = {tuple(i) for i in taken()} if taken is not None else set()
         except Exception:
             held = set()
         action, info = monitor_action([i for i in self._infos if tuple(i) not in held],
-                                      [i for i in after if tuple(i) not in held], self.remembered)
+                                      [i for i in after if tuple(i) not in held], self.remembered, self.at)
         self._infos = after
         g = self.glfw
         if action == "park":
@@ -398,6 +493,8 @@ class GlfwWindow:
             self._parked = True
         elif action in ("restore", "move"):
             _name, w, h, x, y = info
+            if self.at is not None:
+                self.at = tuple(info)
             if action == "restore":
                 _say(f"[stage] output display is back: window restored at {x},{y} {w}x{h}")
                 g.restore_window(self.win)
@@ -405,6 +502,46 @@ class GlfwWindow:
                 self._parked = False
             g.set_window_pos(self.win, x, y)
             g.set_window_size(self.win, w, h)
+
+    # ---- another screen while running (stage.placement)
+    def displays(self):
+        return self._monitor_infos()
+
+    def on_displays(self, fn):
+        on_monitors(self.glfw, fn)
+
+    def on_display(self):
+        """The display (name, w, h, x, y) the output is full screen on, or None (a window)."""
+        if not self.mode["fullscreen"]:
+            return None
+        if self.at is not None:
+            return self.at
+        i = _find_display(self._infos, self.remembered) if self.remembered is not None else None
+        return tuple(self._infos[i]) if i is not None else None
+
+    def place(self, index, geometry=None):
+        """Move the output: borderless full screen on display `index`, or (None) into an ordinary window at `geometry`
+        {x, y, w, h}, else on the first display. As open_window does it, without opening another window."""
+        g, infos = self.glfw, self._monitor_infos()
+        if g.get_window_attrib(self.win, g.ICONIFIED):
+            g.restore_window(self.win)
+        full = index is not None
+        g.set_window_attrib(self.win, g.DECORATED, not full)
+        g.set_window_attrib(self.win, g.FLOATING, full)
+        self.mode = dict(fullscreen=full, decorated=not full, floating=full)
+        self._infos, self._parked = infos, False
+        if full:
+            name, w, h, x, y = self.at = tuple(infos[index])
+            self.remembered = (name, w, h)
+            self.monitor_choice = dict(index=index, name=name, w=w, h=h)
+            self._watch_displays()
+        else:
+            self.at = self.remembered = self.monitor_choice = None
+            geo = geometry if geometry and _on_a_display(infos, geometry["x"], geometry["y"], geometry["w"]) else None
+            w, h = (geometry["w"], geometry["h"]) if geometry else _size(DEFAULT_SIZE)
+            x, y = (geo["x"], geo["y"]) if geo else (infos[0][3] + 60, infos[0][4] + 60) if infos else (60, 60)
+        g.set_window_pos(self.win, x, y)
+        g.set_window_size(self.win, w, h)
 
     def geometry(self):
         """{x, y, w, h} of a windowed output worth remembering, else None (full screen, minimised, parked, no size)."""
@@ -519,6 +656,10 @@ class GlfwPipeline:
         self._hold = None                    # (texture, framebuffer, (w, h)): the picture a freeze holds
         self._painter = None                 # the help overlay's painter, made at first use
         self._qr_painter = None              # the pairing QR overlay's painter, made at first use
+        self.spout = None                    # the Spout output (stage.spout_out.SpoutOutput), set by the backend
+        self._shown = None                   # (framebuffer, (w, h)) the last render drew its output into
+        self._in_program = False             # ... and it drew the program picture into the mapping's program texture
+        self._aside = None                   # (texture, framebuffer): the output's place while the window is minimised
 
     def capture(self, drawn):
         """Right after the screen render, before the preview (which may reuse the output's buffers): hand the
@@ -527,6 +668,19 @@ class GlfwPipeline:
             return
         fo = self.comp.final_output if drawn else None
         self.recorder.frame({"output": fo} if fo is not None else {})
+
+    lights = None                            # a stage.lights.LightsControl (start_lights sets it)
+    _light_sampler = None
+
+    def sample_lights(self, dt):
+        """After the screen render: a tiny copy of the picture for the lights, read back without waiting. Nothing is done
+        (or made) while no light follows the picture."""
+        if self._light_sampler is None:
+            if not self.lights.wants_picture():
+                return
+            from .render.lightsample import LightSampler
+            self._light_sampler = LightSampler(self.ctx, self.lights)
+        self._light_sampler.step(self.comp.final_output, dt, self.ctx.screen)
 
     def pin(self, ids):
         self.cache.pin(ids)
@@ -559,9 +713,14 @@ class GlfwPipeline:
         if self._shared():
             return
         self.release_hold()
+        src = self.ctx.screen
+        if fw <= 0 or fh <= 0:                              # minimised, drawn for the Spout output only
+            if self._shown is None:
+                return
+            src, (fw, fh) = self._shown
         tex = self.ctx.texture((fw, fh), 4)
         fbo = self.ctx.framebuffer([tex])
-        self.ctx.copy_framebuffer(tex, self.ctx.screen)
+        self.ctx.copy_framebuffer(tex, src)
         self._hold = (tex, fbo, (fw, fh))
 
     def present_held(self, fw, fh):
@@ -572,10 +731,15 @@ class GlfwPipeline:
             if not m.program_frames:
                 return False
             m.redraw(self.ctx.screen, fw, fh, getattr(self, "_dt", 1.0 / 60.0))
+            if fw > 0 and fh > 0:
+                self._shown = (self.ctx.screen, (fw, fh))
             return True
         h = self._hold
         if h is None:
             return False
+        if fw <= 0 or fh <= 0:
+            return True                                     # minimised: held, and there is no window to show it in
+        self._shown = (self.ctx.screen, (fw, fh))
         if h[2] != (fw, fh):
             from OpenGL import GL as gl
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, h[1].glo)
@@ -623,16 +787,102 @@ class GlfwPipeline:
         if fn is not None:
             fn(bool(on))
 
+    # ---- the Spout output (stage.spout_out): off unless switched on, and then none of this runs
+    @property
+    def spout_active(self):
+        s = getattr(self, "spout", None)
+        return s is not None and s.active
+
+    def _render_aside(self, plan, dt):
+        """The window is minimised (it has no size) and the Spout output is on: the same picture, drawn into a target
+        of its own of the size the window had."""
+        m, size = getattr(self, "mapping", None), None
+        if self._shown is not None:
+            size = self._shown[1]
+        elif m is not None:
+            size = m.program_size
+        else:
+            size = (1280, 720)
+        if self._aside is None or self._aside[1].size != tuple(size):
+            self._release_aside()
+            tex = self.ctx.texture(tuple(size), 4)
+            self._aside = (tex, self.ctx.framebuffer([tex]))
+        fbo = self._aside[1]
+        fbo.use()
+        fbo.viewport = (0, 0) + tuple(size)
+        if m is not None:
+            m.want_program = self._want_program(m, *size)
+            n = m.program_frames
+            m.render(self.comp, plan, fbo, size[0], size[1], dt)
+            self._in_program = m.program_frames != n
+        else:
+            self.comp.render(plan, fbo, dt=dt)
+        self._shown = (fbo, tuple(size))
+
+    def _release_aside(self):
+        a, self._aside = self._aside, None
+        for part in (a[1], a[0]) if a else ():
+            try:
+                part.release()
+            except Exception:
+                pass
+
+    def _want_program(self, m, fw, fh):
+        """A window smaller than the program picture: draw the program at its full size (the window shows it scaled
+        down), so what is sent is not the small window's picture enlarged."""
+        if not self.spout_active:
+            return False
+        from .spout_out import same_shape
+        pw, ph = m.program_size
+        return self.spout.picture == "program" and fw < pw and fh < ph and same_shape((fw, fh), (pw, ph))
+
+    def send_spout(self, drawn):
+        """Right after capture(): this frame's picture to the Spout output. drawn False: the output is held (freeze)."""
+        s = getattr(self, "spout", None)
+        if s is None or not s.tick():
+            return
+        kind, m = s.picture, getattr(self, "mapping", None)
+        size = m.program_size if m is not None else None
+        try:
+            if kind == "mapped":
+                if self._shown is not None and (drawn or self._shown[0] is self.ctx.screen):
+                    s.from_framebuffer(kind, self._shown[0].glo, self._shown[1])     # held: the window has it again
+                elif s.has(kind):
+                    s.repeat()
+                elif self._hold is not None:
+                    s.from_framebuffer(kind, self._hold[1].glo, self._hold[2])
+            elif not drawn and s.has(kind):
+                s.repeat()
+            elif self._in_program:                          # the program target is this picture, finished
+                s.from_texture(kind, m.program_tex.glo, size)
+            elif drawn:
+                fo = self.comp.final_output
+                if fo is not None:
+                    s.from_final(fo[0], fo[1], size)
+                else:
+                    s.repeat()
+            elif self._hold is not None:                    # switched on during a freeze
+                s.from_framebuffer(kind, self._hold[1].glo, self._hold[2], size)
+        finally:
+            self.ctx.screen.use()
+
     def render(self, plan, fw, fh, dt):
         m = getattr(self, "mapping", None)
         self._dt = dt
+        if (fw <= 0 or fh <= 0) and self.spout_active:
+            self._render_aside(plan, dt)
+            return
+        self._shown, self._in_program = (self.ctx.screen, (fw, fh)), False
         if m is not None:
+            m.want_program = self._want_program(m, fw, fh)
+            n = getattr(m, "program_frames", 0)
             if getattr(m, "extra_outputs", None):            # several windows: window 0 shows output 0
                 if fw > 0 and fh > 0:
                     m.store.attach_window(0, (fw, fh))
             else:
                 m.store.attach_output(self.mapping_display, (fw, fh))
             m.render(self.comp, plan, self.ctx.screen, fw, fh, dt)
+            self._in_program = getattr(m, "program_frames", 0) != n
             return
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, fw, fh)
@@ -656,14 +906,14 @@ class GlfwPipeline:
         self._forget = True
 
     def release(self):
-        parts = [getattr(self, "mapping", None), self.comp, self.cache, self.preview_fbo, self.preview_tex]
+        parts = [self._light_sampler, getattr(self, "mapping", None), self.comp, self.cache, self.preview_fbo, self.preview_tex]
         for part in parts:
             try:
                 if part is not None:
                     part.release()
             except Exception as ex:
                 _say(f"[stage] closing renderer: {_one_line(ex)}")
-        for fn in (self.release_hold, self._painter.release if self._painter is not None else None,
+        for fn in (self.release_hold, self._release_aside, self._painter.release if self._painter is not None else None,
                    self._qr_painter.release if self._qr_painter is not None else None):
             try:
                 if fn is not None:
@@ -748,6 +998,7 @@ class GlfwBackend:
             window = GlfwWindow(glfw, win, ctx, ctx.info.get("GL_RENDERER", "?"), mode, remembered)
             window.size = (width, height)
             window.monitor_choice = choice
+            window.at = (*remembered, *pos) if remembered is not None else None
             return window
         except BaseException:
             if win:
@@ -766,7 +1017,10 @@ class GlfwBackend:
         lean_gate = getattr(args, "_lean_gate", None)
         preview_on = getattr(getattr(lean_gate, "profile", None), "preview_enabled", True) if lean_gate is not None else True
         try:
-            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram), ctx, lean=lean_gate)   # clips and live sources, one cache
+            from .lean.budgets import stream_ring_mb
+            # clips and live sources, one cache; a clip too big to hold whole (a long clip) streams through a ring
+            cache = SourceCache(ClipCache(ctx, loader, vram_budget_mb=args.vram, stream_mb=stream_ring_mb(args.vram)),
+                                ctx, lean=lean_gate)
             comp = Compositor(ctx, cache, size=window.size, resolve_path=resolve_path,
                               flash_limit=bool(getattr(args, "flash_limit_start", False)), lean=lean_gate)
             if preview_on:
@@ -793,6 +1047,12 @@ class GlfwBackend:
                           deck_info=deck_info, rec=rec, on_monitors=lambda fn: on_monitors(window.glfw, fn))
         pipeline.extras = ex
         return ex
+
+    def make_spout(self, window, pipeline, control):
+        """The picture as a Spout sender (stage.spout_out). It opens nothing until it is switched on."""
+        from .spout_out import SpoutOutput
+        pipeline.spout = SpoutOutput(window.ctx, control, log=_say)
+        return pipeline.spout
 
     def make_recorder(self, window, pipeline, args, source):
         """The performance recorder (stage.recorder): files in <state>/recordings/, sound from the analyser's capture
@@ -903,6 +1163,7 @@ def run(args, backend):
     stack, step = [], "start"
     code = 0
     try:
+        new = welcome_mod.is_new(library_root, args.state)              # asked before anything here writes a file
         early = Settings(Path(args.state) / "settings.json", log=lambda m: None)    # read once: the window and the sound input
         try:
             backend.settings = early
@@ -1041,15 +1302,31 @@ def run(args, backend):
             return path
 
         step = "renderer"
-        if getattr(args, "flash_limit", None) in ("on", "off"):    # this run only; the setting file is not changed
-            engine.flash_limit = args.flash_limit == "on"
+        apply_flash_flags(engine, args)
+        if getattr(args, "tempo_match", None):                      # this run only; the setting file is not changed
+            from .tempomatch import parse_mode
+            engine.tempo_match = parse_mode(args.tempo_match)
+        if getattr(args, "reactivity", None) is not None:           # this run only; the setting file is not changed
+            from .reactivity import parse_level
+            engine.reactivity = parse_level(args.reactivity)
+            engine.reactor.set_level(engine.reactivity)
+        if getattr(args, "footage_pulse", None):                    # this run only; the setting file is not changed
+            engine.reactor.set_footage_pulse(args.footage_pulse)
+        if getattr(args, "reactive", None) == "rich":
+            from .reactivity import preset as _rx_preset
+            for _c in _rx_preset("rich"):
+                engine.submit(_c, source="startup")
         args.flash_limit_start = bool(getattr(engine, "flash_limit", False))
         pipeline = backend.make_pipeline(window, args, resolve_path)
         stack.append(("renderer", pipeline.release, False))
         if getattr(pipeline, "comp", None) is not None and getattr(engine, "models_dir", None) is not None:
             pipeline.comp.models_dir = engine.models_dir           # 3D model clips are read from the library's models folder
+        _quiet(lambda: isf_live.attach(engine, pipeline, analyzer, _say), warn, "ISF shaders")
         engine.monitor_jpeg = pipeline.monitor_jpeg
         engine.monitor_jpeg_at = getattr(pipeline, "monitor_jpeg_at", None)     # the session log's pictures (never an old one)
+        watch = make_output_watch(engine, args, lean_prof)          # frozen or black output: a warning, never a change
+        if watch is not None:
+            stack.append(("output watch", watch.close, True))
         _attach_local_model(engine, args, warn)
         _attach_anchor_agent(engine, args, warn)
         live_sources = getattr(getattr(pipeline, "cache", None), "sources", None)
@@ -1067,6 +1344,14 @@ def run(args, backend):
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
                 engine.outputs.program_size = tuple(psize)
+        control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
+        if control is not None:
+            apply_spout_flags(control, args, lean_gate)
+            make_spout = getattr(backend, "make_spout", None)
+            spout = _quiet(lambda: make_spout(window, pipeline, control), warn, "Spout output") if make_spout else None
+            if spout is not None:
+                stack.append(("Spout output", spout.close, False))  # GL: on this thread, before the renderer goes
+        placer = _quiet(lambda: make_placer(window, engine, pipeline), warn, "choosing a screen")
         guard = make_guard(engine, pipeline, args)
         if hasattr(pipeline, "forget_failed"):
             engine.on_paths_changed = pipeline.forget_failed
@@ -1082,6 +1367,13 @@ def run(args, backend):
             on_key = getattr(window, "on_record_key", None)
             if on_key is not None:
                 on_key(lambda: by_key({"cmd": "rec", "op": "toggle"}))
+        if (getattr(args, "text", None) or "").strip():            # --text: a title from the start, as the Text button would
+            engine.submit({"cmd": "text_show", "text": args.text.replace("\\n", "\n"), "unit": "now"}, source="startup")
+        if getattr(args, "record_seconds", None):
+            if recorder is None:
+                raise RuntimeError("--record-seconds needs the recorder, and it is switched off in this mode "
+                                   "(Lean Mode turns local video recording off): run with --lean off")
+            engine.submit({"cmd": "rec", "op": "start", "seconds": float(args.record_seconds)})
         keys = getattr(window, "on_key_commands", None)               # B F Space ... work with no browser connected
         deck_info = lambda: (engine.comp.deck, len(engine.comp.decks))   # noqa: E731
         if keys is not None and hasattr(engine, "submit"):
@@ -1100,6 +1392,8 @@ def run(args, backend):
             osc_bridge = start_osc(engine, args, deck_info, warn)
             if osc_bridge is not None:
                 stack.append(("osc", osc_bridge.close, True))
+        if hasattr(engine, "attach_lights"):                          # lighting fixtures (off unless switched on)
+            start_lights(engine, args, pipeline, warn)
         step = "control panel"
         def imported():
             """Videos were imported and the library rescanned: find their paths and let failed clips try again."""
@@ -1131,6 +1425,7 @@ def run(args, backend):
         server = start_server(engine, library, HERE / "panel", args.host, args.port, on_imported=imported,
                               assistant=assistant, pairing=pairing_state, on_token_rotated=on_rotated)
         stack.append(("server", server.stop, True))
+        server.welcome = welcome_mod.Welcome(new)
         for line in format_pairing_banner(server, show_qr=show_qr):
             _say(line)
         if not (args.no_browser or args.hidden):
@@ -1139,8 +1434,11 @@ def run(args, backend):
             _quiet(lambda: webbrowser.open(open_url), warn, "open browser")
         if not args.hidden:                                           # the screen timeout must not stall a show
             stack.append(("keep awake", awake.keep_awake(), False))    # False: Windows releases on the asking thread only
+        lights = getattr(pipeline, "lights", None)
+        if lights is not None:
+            stack.append(("lights", lights.close, True))             # on the way out: the fixtures go dark first
         step = "running"
-        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server)
+        _loop(args, window, engine, pipeline, warn, guard, remember, pairing=pairing_state, server=server, placer=placer)
     except KeyboardInterrupt:
         _say("[stage] stopping (Ctrl+C)")
     except StartupError as ex:
@@ -1152,6 +1450,22 @@ def run(args, backend):
     finally:
         _unwind(stack)
     return code
+
+
+def make_placer(window, engine, pipeline):
+    """Choosing the screen from the panel (stage.placement), for a window that can be moved."""
+    control = getattr(engine, "outputs", None)
+    if control is None or not hasattr(window, "place"):
+        return None
+    from .placement import Placer
+
+    def moved(name):                                         # the mapping output shown is chosen by the display's name
+        if hasattr(pipeline, "mapping_display"):
+            pipeline.mapping_display = name
+    control.placer = Placer(window, control, getattr(engine, "settings", None), on_moved=moved,
+                            busy=lambda: bool(getattr(getattr(engine, "automap", None), "running", None)),
+                            dark=lambda: _blacked_out(engine))
+    return control.placer
 
 
 class RememberWindow:
@@ -1243,6 +1557,7 @@ def make_guard(engine, pipeline, args):
     probe = safety_mod.ClipProbe(cache, paths.get, request=getattr(engine, "request_path", None), background=True,
                                  models_dir=getattr(engine, "models_dir", None)) \
         if cache is not None and paths is not None else None
+    isf_live.watch(probe, pipeline)
     lean_prof = getattr(args, "_lean_profile", None)
     p95_lim = None
     late_lim = None
@@ -1291,10 +1606,20 @@ class FrameLog:
         self.acc, self.n, self.t0 = {}, 0, now
 
 
-def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None):
+def _blacked_out(engine):
+    """Is BLACKOUT on? False when the engine cannot say (it never raises for this)."""
+    state = getattr(engine, "safety_state", None)
+    try:
+        return bool(state()["blackout"]) if state is not None else False
+    except Exception:
+        return False
+
+
+def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None, placer=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
     follow_limiter = Follow(getattr(pipeline, "set_flash_limit", None), log=_say)   # the flash limiter switch
+    rec_timed, rec_seen = bool(getattr(args, "record_seconds", None)), False       # --record-seconds: leave when the take is written
     lean_prof = getattr(args, "_lean_profile", None)
     preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
     fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
@@ -1336,10 +1661,13 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
         fw, fh = window.framebuffer_size()
         visible = fw > 0 and fh > 0                         # a minimised window has no size: draw nothing, do not spin
         capture = getattr(pipeline, "capture", None)
-        frozen = bool(getattr(engine, "frozen", False))     # F: the last picture is held, the engine keeps running
+        dark = _blacked_out(engine)
+        frozen = bool(getattr(engine, "frozen", False)) and not dark     # F: the last picture is held, the engine keeps running; a blackout shows no held picture
         if not frozen and getattr(pipeline, "holding", False):
             _quiet(pipeline.release_hold, warn, "freeze")
-        shown_any = shared and extras.any_visible()          # an extra window shows something (not minimised, not parked)
+        spout_on = bool(getattr(pipeline, "spout_active", False))   # the picture goes to other programs: drawn even minimised
+        send_spout = getattr(pipeline, "send_spout", None)
+        shown_any = spout_on or (shared and extras.any_visible())   # an extra window shows something (not minimised, not parked)
         note = getattr(pipeline, "note_dt", None)
         if note is not None:
             _quiet(lambda: note(dt), warn, "freeze")        # a frozen frame's aids fade with THIS frame's time step
@@ -1354,10 +1682,12 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             if held:
                 if capture is not None:                     # the recorder keeps time and repeats its last picture
                     _quiet(lambda: capture(False), warn, "recording")
+                if send_spout is not None:
+                    _quiet(lambda: send_spout(False), warn, "Spout output")
             else:
                 drew = True
                 try:
-                    in_force = getattr(engine, "flash_limit_in_force", None)   # the saved switch, or a pilot playing
+                    in_force = getattr(engine, "flash_limit_in_force", None)   # the saved switch (or the auto setting and a pilot)
                     follow_limiter(in_force() if in_force is not None else getattr(engine, "flash_limit", False))
                     pipeline.render(shown, fw, fh, dt)
                 except Exception as ex:
@@ -1369,7 +1699,12 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     _quiet(lambda: hold(fw, fh), warn, "freeze")
                 if capture is not None:                     # after the screen render, before the preview
                     _quiet(lambda: capture(True), warn, "recording")
+                if getattr(pipeline, "lights", None) is not None and drew:   # the colours the lights follow
+                    _quiet(lambda: pipeline.sample_lights(dt), warn, "lights")
                 mark("record")
+                if send_spout is not None:                  # after the output stage: blackout and the limiter are in it
+                    _quiet(lambda: send_spout(drew), warn, "Spout output")
+                    mark("spout")
             if preview_on:
                 try:
                     pipeline.render_preview(plan)
@@ -1380,7 +1715,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
-            elif visible and draw_help is not None:
+            elif visible and draw_help is not None and not dark:  # the sign comes by itself with the flying: not in a blackout
                 hfly = getattr(engine, "humanfly", None)          # the FLY sign: only when its setting puts it on the output
                 if hfly is not None and hfly.on and hfly.on_output:
                     sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")
@@ -1399,17 +1734,21 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             mark("swap")
         elif capture is not None:                           # no picture: the recorder still keeps time
             _quiet(lambda: capture(False), warn, "recording")
+        if send_spout is not None and not (visible or shown_any):
+            _quiet(lambda: send_spout(False), warn, "Spout output")     # nothing is drawn: it still notices being switched off
         try:
             window.service()
         except Exception as ex:
             warn("display change", ex)
         if extras is not None:
             _quiet(extras.service, warn, "display change")
+        if placer is not None:
+            _quiet(placer.service, warn, "choosing a screen")     # a screen that was only tried goes back by itself
         if guard is not None:
             guard.frame(raw, visible and frames > 0)         # the time between two frames, as the audience sees it
         if remember is not None:
             _quiet(remember.tick, warn, "window place")      # a glfw error while displays change must not end the show
-        others = shared and not visible and extras.any_visible()   # the main window is minimised, an extra one is not
+        others = not visible and (spout_on or (shared and extras.any_visible()))   # the main window is minimised, an extra one is not
         window.poll(None if visible or others else IDLE_WAIT)
         mark("poll")
         if (pace and visible) or others:                    # no vsync to wait on: do not spin a whole core
@@ -1420,6 +1759,12 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
         frames += 1
         if args.frames and frames >= args.frames:
             break
+        recorder = getattr(pipeline, "recorder", None)
+        if rec_timed and recorder is not None:
+            if recorder.auto_pending():
+                rec_seen = True
+            elif rec_seen:
+                break
 
 
 def _attach_anchor_agent(engine, args, warn):
@@ -1508,6 +1853,38 @@ def make_session_log(engine, args):
         return None
 
 
+def make_output_watch(engine, args, lean_prof=None):
+    """The background look at the output (stage.quality.OutputWatch), as `engine.output_watch`. Off in Lean Mode (no
+    monitor pictures there), when the `output_check` setting is false, or with --output-check off (this run only; the
+    command line wins over the setting). None when it is off or this renderer makes no monitor pictures."""
+    if lean_prof is not None and (getattr(lean_prof, "active", False) or not getattr(lean_prof, "monitor_enabled", True)):
+        return None
+    saved = getattr(engine, "settings", None)
+    on = saved is None or saved.get("output_check") is not False
+    if getattr(args, "output_check", None) in ("on", "off"):
+        on = args.output_check == "on"
+    grab = getattr(engine, "monitor_jpeg_at", None)
+    if not on or not callable(grab):
+        return None
+    try:
+        from .quality import OutputWatch
+
+        def paused():
+            st = engine.safety_state()
+            return bool(st.get("frozen") or st.get("blackout"))
+
+        def emit(kind, who=None, **f):
+            ob = getattr(engine, "obs", None)
+            if ob is not None:
+                ob.emit(kind, who, **f)
+        watch = OutputWatch(lambda: grab("output"), paused=paused, emit=emit, log=_say)
+        engine.output_watch = watch
+        return watch
+    except Exception as ex:
+        _say(f"[stage] the output watch could not start: {_one_line(ex)}")
+        return None
+
+
 def start_osc(engine, args, deck_info=None, warn=None):
     """OSC in and out (stage.osc), from the `osc` setting and --osc-in. The bridge is attached even when both are off,
     so the panel's osc_settings command can switch them on live. None when it could not be made."""
@@ -1520,6 +1897,26 @@ def start_osc(engine, args, deck_info=None, warn=None):
     except Exception as ex:
         if warn is not None:
             warn("osc", ex)
+        return None
+
+
+def start_lights(engine, args, pipeline=None, warn=None):
+    """The lighting output (stage.lights), attached even when it is off so the Setup sheet can switch it on. None when it
+    could not be made (the show goes on without it)."""
+    try:
+        from .lights import LightsControl
+        flag = getattr(args, "lights", None)
+        lights = LightsControl(engine.settings, submit=labelled(engine, "artnet"), override=None if flag is None else flag == "on", log=_say)
+        engine.attach_lights(lights)
+        if lights.on():
+            p = lights.packet()
+            _say(f"[stage] lights: sending {p['protocol']} ({p['mode']}), {p['fixtures']} fixtures")
+        if pipeline is not None:
+            pipeline.lights = lights
+        return lights
+    except Exception as ex:
+        if warn is not None:
+            warn("lights", ex)
         return None
 
 

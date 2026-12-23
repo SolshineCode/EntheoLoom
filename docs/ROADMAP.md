@@ -28,7 +28,9 @@ These hold for every change, human-made or AI-made:
 
 1. **The performer stays in charge.** AI proposes in PREVIEW and the human's GO makes it live, unless the human has
    chosen to hand over. Touching any control takes the controls back at once.
-2. **Nothing may harm the audience.** The flash limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+2. **Nothing may harm the audience.** The flash limiter is off by default and never switched on by itself, whoever is playing; switch it on in Setup
+   (or `--flash-limit on`), and optionally have it limit only while the Full show, the co-pilot or an AI agent plays
+   (**Also limit while an automatic performer plays**, `--flash-limit-auto on`).
    Black means no light.
 3. **Live never waits.** The render thread never waits on a network, a model or a file. Slow minds (cloud models)
    plan ahead; fast minds (local models, shaders) react on the beat.
@@ -44,10 +46,10 @@ The seeds of the vision are already in the code:
 - **Human pilot:** the clip grid, cue and GO, layers, effects, sound-driven controls, tempo and MIDI clock,
   controllers, the timeline, looks, projection mapping, recording.
 - **AI co-pilot, first steps:** the **Assistant** knows every control and can coach ("where is...?"), suggest (a plan
-  you apply) or act. Its actions land in PREVIEW first. Its AI **autopilot** ("keep changing scenes every 8 bars in
+  you apply) or act. Its actions land in PREVIEW first. It can repeat a wish by itself ("keep changing scenes every 8 bars in
   this style") stops by itself the moment you touch a control. It works through your own logged-in AI command-line
   tools (Claude Code, Antigravity).
-- **Rule-based autopilot:** each layer can advance through its clips by loops or bars.
+- **AUTO PILOT, a playlist:** each layer can advance through its clips by loops or bars. There is no AI in it.
 - **Full show:** press one button and Stage plays the set by itself, with no AI service. It changes scenes on the
   phrase lines (every 4, 8, 16 or 32 bars), follows the energy of the music (calmer loops when it is quiet, a bigger
   change on a drop), launches only what can be seen, avoids repeats and lets the picture breathe. Three styles: calm,
@@ -63,6 +65,11 @@ The seeds of the vision are already in the code:
 - **3D models:** `.glb` models, made elsewhere (for example by an AI agent driving a CAD tool such as
   [Sculta](https://github.com/wrong-nebula/sculta)), play live with looks that follow the music, and any library
   loop can be wrapped onto them as a skin. Next: a separate workspace where an agent builds models to order.
+- **Out into the room and to other programs:** curved mapping for columns, domes and bent walls, stage lights over Art-Net or
+  sACN, and Stage's picture sent on over Spout. None of these has met real hardware or a real room yet.
+- **Text and shared shaders:** titles and tickers over the picture, and effects and generators in the open ISF format.
+- **Music videos:** an offline render that times the clips' own key moments to the beat. See
+  [the pictures](GALLERY.md).
 - **Generated media:** Loop Studio renders looks from shaders. Video loops cut from AI video (for example Veo) and
   your own footage. AI cut-outs and depth maps for library clips.
 - **Sister engine:** [EntheoControl](https://github.com/SolshineCode/EntheoControl) makes pictures from code and sound
@@ -85,12 +92,14 @@ Make every possibility reachable by an agent as cleanly as by a hand.
   *Started (December 2026):* the **co-pilot** proposes one look per phrase into PREVIEW, labelled with who made it and
   why; GO takes it, Skip or Next idea answer it, playing on lets it expire, and it never overwrites the human's cue.
 - **Pilot hand-over rules:** who may change what, how far and how fast (for example "the AI may move colour and
-  effects, I keep the scenes"), shown clearly in the panel.
+  effects, I keep the scenes"), shown clearly in the panel. Planned: see
+  [1c](#1c-an-agent-that-works-the-room-planned-not-built).
 
 ### 1b. A fully autonomous autopilot
 
 **Built:** the Full show (see "Where it is today" and the [walkthrough](WALKTHROUGH.md#19-full-show)). The flash
-limiter is always in force while Full show, the co-pilot or an AI agent is playing; for your own playing you switch it on in Setup.
+limiter is off by default, also while the Full show plays; switch it on in Setup (`--flash-limit on`), or switch on
+**Also limit while an automatic performer plays** (`--flash-limit-auto on`) to have it in force only while one plays.
 
 Still ahead:
 
@@ -99,6 +108,21 @@ Still ahead:
 - **Choosing by ear:** song structure (item 2) in place of level and kick alone.
 - **A scoped agent token**, checked by Stage itself, so the limits on an AI agent hold even when the agent has
   other access to the computer (today they are enforced in the MCP server only).
+
+### 1c. An agent that works the room (planned, not built)
+
+You say "make me a show for this room", and an agent does what a patient technician does. **None of this exists yet.** The design, with its rules and sketches, is in
+[AGENTS.md](AGENTS.md#an-agent-that-works-the-room-design-not-built-yet). In the planned order:
+
+1. **Keys of their own for agents, and a permission desk** in Stage itself: webcam, stripes on the wall, sound, photos to an online model, long renders and the network each need your yes. A **Stop agents** button.
+2. **One AI CONTROL fader**, from *Off* to *Runs the show*: it says what may reach the wall without your GO. The three buttons of today stay. Whether each area gets a fader of its own is still open.
+3. **Tools to see and map:** a photo of the wall, a scan from several places, and plain words on where to put the camera next.
+4. **Tools to choose looks and improve in rounds:** one change, a photo, a measurement, keep or undo, and an honest log.
+5. **The same in plain words** through the Assistant, the co-pilot and the Full show.
+6. **Films for a mapped room:** planned to the beats of a track, rendered with Blender where it is installed, checked for flicker before they are played. Rendered in layers,
+   so that their light and their drop follow the music that is playing: [design](ROOM_FILMS_DESIGN.md).
+7. **"Make me a show for this room":** a guided way from a dark wall to a show, with a few plain questions; the **room as a 3D view** in the panel, and 3D models standing in it.
+8. **The panel on the network** by request, for one session.
 
 ### 2. Hearing the music as a musician does
 

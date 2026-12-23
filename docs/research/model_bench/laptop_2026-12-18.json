@@ -1,0 +1,9991 @@
+{
+ "scenes": 40,
+ "seed": 2026,
+ "threads": 2,
+ "timestamp": "2026-12-18T18:19:31",
+ "machine": {
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+  "logical_cpus": 16
+ },
+ "results": [
+  {
+   "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.325,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 1.477272727272727,
+   "required_rate": 0.525,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.325,
+    0.15,
+    0.175,
+    0.175,
+    0.175
+   ],
+   "latency_p50": 4.476389199960977,
+   "latency_p95": 5.816817219910443,
+   "peak_mem_gb": 1.56,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"crystal_cave\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"crystal_cave\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.275,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 1.25,
+   "required_rate": 0.45,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.275,
+    0.325,
+    0.125,
+    0.175,
+    0.1
+   ],
+   "latency_p50": 3.233557200001087,
+   "latency_p95": 4.6494213499594474,
+   "peak_mem_gb": 1.17,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"city_street\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"city_street\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"ocean_glass\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-2.6B-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.7,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 3.181818181818181,
+   "required_rate": 0.6,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.7,
+    0.225,
+    0.025,
+    0.05,
+    0.0
+   ],
+   "latency_p50": 5.494927650026511,
+   "latency_p95": 6.973702649946789,
+   "peak_mem_gb": 1.79,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"spiral_drift\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"spiral_drift\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"mandala_bloom\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{ \"choice\": \"ring_tunnel\" }",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\n  \"choice\": \"mandala_bloom\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"ocean_glass\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"city_street\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"metatron\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"neon_grid\"\n}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"metatron\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"neon_grid\"\n}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"mandala_bloom\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"mandala_bloom\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"metatron\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"metatron\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"ring_tunnel\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\n  \"choice\": \"mandala_bloom\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\n  \"choice\": \"metatron\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"fire_lotus\"\n}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\n  \"choice\": \"star_field\"\n}",
+     "pick": 1
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.15,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 0.6818181818181817,
+   "required_rate": 0.6,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.15,
+    0.125,
+    0.5,
+    0.15,
+    0.075
+   ],
+   "latency_p50": 1.8156514500151388,
+   "latency_p95": 2.050035339966416,
+   "peak_mem_gb": 0.83,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"soft_smoke\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.2,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 0.9090909090909091,
+   "required_rate": 0.625,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.2,
+    0.2,
+    0.5,
+    0.075,
+    0.025
+   ],
+   "latency_p50": 1.201101400074549,
+   "latency_p95": 1.3933330099971497,
+   "peak_mem_gb": 0.55,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"soft_smoke\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"soft_smoke\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-350M-GGUF:Q4_K_M",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.4,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 1.8181818181818181,
+   "required_rate": 0.625,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.4,
+    0.2,
+    0.175,
+    0.2,
+    0.025
+   ],
+   "latency_p50": 0.6293317500385456,
+   "latency_p95": 0.7360402500198688,
+   "peak_mem_gb": 0.29,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ocean_glass\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"city_street\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"mandala_bloom\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 4
+    }
+   ]
+  },
+  {
+   "model": "gemma3:270m",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.55,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 2.5,
+   "required_rate": 0.5,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.55,
+    0.05,
+    0.15,
+    0.2,
+    0.05
+   ],
+   "latency_p50": 0.7076079999678768,
+   "latency_p95": 0.8953332699777091,
+   "peak_mem_gb": 0.32,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\n\"choice\": \"do nothing\"\n}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ocean_glass\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ocean_glass\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ocean_glass\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"aurora\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"star_field\"}",
+     "pick": 1
+    }
+   ]
+  },
+  {
+   "model": "qwen3.5:0.8b",
+   "constrained": true,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.35,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 1.5909090909090906,
+   "required_rate": 0.575,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.35,
+    0.125,
+    0.2,
+    0.175,
+    0.15
+   ],
+   "latency_p50": 1.9927823000471108,
+   "latency_p95": 2.1682699949888047,
+   "peak_mem_gb": 1.06,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"soft_smoke\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"soft_smoke\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"spiral_drift\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"city_street\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"neon_grid\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"do nothing\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"city_street\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"ring_tunnel\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "{\"choice\": \"metatron\"}",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "{\"choice\": \"fire_lotus\"}",
+     "pick": 2
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM3-VL-2B-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 25,
+   "valid_rate": 0.625,
+   "first_rate": 0.16,
+   "first_chance": 0.2020000000000001,
+   "first_bias": 0.7920792079207917,
+   "required_rate": 0.32,
+   "required_chance": 0.42800000000000005,
+   "position_rates": [
+    0.16,
+    0.04,
+    0.12,
+    0.28,
+    0.4
+   ],
+   "latency_p50": 2.0597005499876104,
+   "latency_p95": 2.824936255009379,
+   "peak_mem_gb": 1.56,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "I'm sorry, but I don't have any information about \"metatron",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "I'm ready to help you choose the next clip for your live visuals show",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "I'm sorry, but I don't have any information about these clips or what",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "I'm sorry, but I don't have enough information to make a choice between",
+     "pick": null
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 12,
+   "valid_rate": 0.3,
+   "first_rate": 1.0,
+   "first_chance": 0.25,
+   "first_bias": 4.0,
+   "required_rate": 0.6666666666666666,
+   "required_chance": 0.7083333333333334,
+   "position_rates": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "latency_p50": 1.7402091500116512,
+   "latency_p95": 1.984551790030673,
+   "peak_mem_gb": 1.17,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "",
+     "pick": null
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-2.6B-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 0,
+   "valid_rate": 0.0,
+   "first_rate": null,
+   "first_chance": null,
+   "first_bias": null,
+   "required_rate": null,
+   "required_chance": null,
+   "position_rates": null,
+   "latency_p50": 4.275406050030142,
+   "latency_p95": 4.795742745039751,
+   "peak_mem_gb": 1.79,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "The user is presenting a scenario: \"You choose the next clip for a live",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show based",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show based",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "The user is presenting a scenario: \"You choose the next clip for a live",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "The user is presenting a scenario: \"You choose the next clip for a live",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.",
+     "pick": null
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show.\n",
+     "pick": null
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "The user wants me to choose the next clip for a live visuals show from",
+     "pick": null
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.025,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 0.11363636363636363,
+   "required_rate": 0.55,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.025,
+    0.0,
+    0.1,
+    0.525,
+    0.35
+   ],
+   "latency_p50": 1.2670977999805473,
+   "latency_p95": 1.379047459963476,
+   "peak_mem_gb": 0.83,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "4",
+     "pick": 4
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2-700M-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.575,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 2.6136363636363633,
+   "required_rate": 0.5,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.575,
+    0.0,
+    0.3,
+    0.075,
+    0.05
+   ],
+   "latency_p50": 0.7984131500124931,
+   "latency_p95": 0.9098542349645866,
+   "peak_mem_gb": 0.55,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    }
+   ]
+  },
+  {
+   "model": "hf.co/LiquidAI/LFM2.5-350M-GGUF:Q4_K_M",
+   "constrained": false,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.0,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 0.0,
+   "required_rate": 0.5,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.0,
+    0.125,
+    0.625,
+    0.225,
+    0.025
+   ],
+   "latency_p50": 0.4105326500139199,
+   "latency_p95": 0.4859827450534794,
+   "peak_mem_gb": 0.29,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "5",
+     "pick": 5
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    }
+   ]
+  },
+  {
+   "model": "gemma3:270m",
+   "constrained": false,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.0,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 0.0,
+   "required_rate": 0.675,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.0,
+    0.875,
+    0.125,
+    0.0,
+    0.0
+   ],
+   "latency_p50": 0.36569824995240197,
+   "latency_p95": 0.42133395501296034,
+   "peak_mem_gb": 0.32,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "3\n",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "3\n",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3\n",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3\n",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "3\n",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "2\n",
+     "pick": 2
+    }
+   ]
+  },
+  {
+   "model": "qwen3.5:0.8b",
+   "constrained": false,
+   "n": 40,
+   "valid": 40,
+   "valid_rate": 1.0,
+   "first_rate": 0.475,
+   "first_chance": 0.22000000000000003,
+   "first_bias": 2.1590909090909087,
+   "required_rate": 0.6,
+   "required_chance": 0.53,
+   "position_rates": [
+    0.475,
+    0.25,
+    0.225,
+    0.05,
+    0.0
+   ],
+   "latency_p50": 1.381299099943135,
+   "latency_p95": 1.674590860074386,
+   "peak_mem_gb": 1.06,
+   "error": "",
+   "picks": [
+    {
+     "menu": [
+      "metatron",
+      "spiral_drift",
+      "crystal_cave",
+      "city_street",
+      "do nothing"
+     ],
+     "required": [
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "metatron",
+      "fire_lotus",
+      "ring_tunnel",
+      "mandala_bloom"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "star_field",
+      "ring_tunnel",
+      "metatron",
+      "soft_smoke",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "city_street",
+      "aurora",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "spiral_drift",
+      "ocean_glass",
+      "star_field",
+      "do nothing",
+      "soft_smoke"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "spiral_drift",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "mandala_bloom",
+      "neon_grid",
+      "ocean_glass",
+      "metatron"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "star_field",
+      "fire_lotus",
+      "do nothing",
+      "spiral_drift"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "metatron",
+      "star_field"
+     ],
+     "required": [
+      "ring_tunnel",
+      "metatron",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "do nothing",
+      "metatron",
+      "ring_tunnel",
+      "spiral_drift"
+     ],
+     "required": [
+      "ring_tunnel"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "ring_tunnel",
+      "fire_lotus",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ring_tunnel",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "city_street",
+      "mandala_bloom",
+      "soft_smoke",
+      "do nothing",
+      "ring_tunnel"
+     ],
+     "required": [
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ocean_glass",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "required": [
+      "fire_lotus",
+      "metatron",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "fire_lotus",
+      "ring_tunnel"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "neon_grid",
+      "fire_lotus",
+      "do nothing",
+      "aurora"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "do nothing",
+      "star_field",
+      "metatron",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "do nothing",
+      "ocean_glass",
+      "spiral_drift",
+      "star_field"
+     ],
+     "required": [
+      "fire_lotus",
+      "ocean_glass",
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom",
+      "fire_lotus",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "mandala_bloom",
+      "do nothing",
+      "neon_grid",
+      "star_field"
+     ],
+     "required": [
+      "mandala_bloom",
+      "star_field"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "fire_lotus",
+      "do nothing",
+      "ring_tunnel",
+      "ocean_glass"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "aurora",
+      "city_street",
+      "ocean_glass"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "do nothing",
+      "star_field",
+      "fire_lotus",
+      "crystal_cave",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "ocean_glass",
+      "do nothing",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron",
+      "fire_lotus",
+      "mandala_bloom"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "do nothing",
+      "spiral_drift",
+      "ocean_glass",
+      "aurora",
+      "ring_tunnel"
+     ],
+     "required": [
+      "ocean_glass"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "mandala_bloom",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "ocean_glass",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "required": [
+      "ring_tunnel",
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "city_street",
+      "do nothing",
+      "aurora",
+      "mandala_bloom"
+     ],
+     "required": [
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass",
+      "metatron",
+      "mandala_bloom"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "metatron",
+      "ocean_glass",
+      "star_field",
+      "fire_lotus"
+     ],
+     "required": [
+      "star_field"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "mandala_bloom",
+      "ring_tunnel"
+     ],
+     "required": [
+      "fire_lotus"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "ring_tunnel",
+      "star_field",
+      "do nothing",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "required": [
+      "ring_tunnel",
+      "star_field",
+      "mandala_bloom",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "fire_lotus",
+      "star_field",
+      "crystal_cave",
+      "ocean_glass",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "ocean_glass"
+     ],
+     "raw": "1",
+     "pick": 1
+    },
+    {
+     "menu": [
+      "star_field",
+      "neon_grid",
+      "mandala_bloom",
+      "metatron",
+      "do nothing"
+     ],
+     "required": [
+      "star_field",
+      "mandala_bloom",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "mandala_bloom",
+      "metatron",
+      "fire_lotus",
+      "do nothing",
+      "crystal_cave"
+     ],
+     "required": [
+      "mandala_bloom",
+      "fire_lotus"
+     ],
+     "raw": "2",
+     "pick": 2
+    },
+    {
+     "menu": [
+      "metatron",
+      "star_field",
+      "ring_tunnel",
+      "fire_lotus"
+     ],
+     "required": [
+      "metatron",
+      "star_field"
+     ],
+     "raw": "4",
+     "pick": 4
+    },
+    {
+     "menu": [
+      "aurora",
+      "ocean_glass",
+      "fire_lotus",
+      "do nothing",
+      "metatron"
+     ],
+     "required": [
+      "ocean_glass",
+      "metatron"
+     ],
+     "raw": "3",
+     "pick": 3
+    },
+    {
+     "menu": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "required": [
+      "star_field",
+      "fire_lotus",
+      "ring_tunnel",
+      "metatron"
+     ],
+     "raw": "1",
+     "pick": 1
+    }
+   ]
+  }
+ ]
+}

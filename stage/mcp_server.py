@@ -78,7 +78,7 @@ THEME_POLL_S = 0.25            # ...looking at the stage's theme state this ofte
 # Commands an agent may always send: they only touch the PREVIEW (the cue) or what the panel shows. `cancel` and
 # `adjust_discard` are not here: they also drop launches and NEXT edits the human made.
 PREVIEW_CMDS = _as.CUE_CMDS
-_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source", "slot_skin", "slot_scene", "slot_morph", "slot_opts", "slot_motion",
+_CELL_CMDS = ("slot_clear", "slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source", "slot_skin", "slot_scene", "slot_morph", "slot_text", "slot_opts", "slot_motion",
               "slot_randomize_gen", "slot_gen_preset")
 _FILL_CMDS = ("slot_from_library", "slot_from_generator", "slot_from_model", "slot_from_source")     # a preview-only agent may use these on an EMPTY cell
 _CELL_PATH = re.compile(r"clip/(\d+)/(\d+)/(\d+)(?:/|\Z)")
@@ -430,7 +430,10 @@ class Hub:
                              "An agent may do it only on a stage started with the mapping grant (!mapping or --allow-mapping).")
         try:
             from .mapping.objects import validate_cmd
-            return validate_cmd(raw)
+            c = validate_cmd(raw)
+            if c["op"] in ("make", "face", "auto"):          # files, what the faces show, a minute of the processor: the operator's
+                raise StageError(f"objcal: '{c['op']}' belongs to the operator (the Mapping view's Object card)")
+            return c
         except ImportError:
             raise StageError("objcal: this MCP server runs without numpy, which checking a calibration command needs", category="other") from None
         except ValueError as ex:
@@ -1533,7 +1536,8 @@ def make_hub(argv=None, environ=None):
         token = a.token or env.get(TOKEN_ENV, "")
         if not token:
             raise ValueError(f"--local needs the panel token: --token=TOKEN or the environment variable {TOKEN_ENV}")
-        state = a.state or str(Path(__file__).resolve().parents[1] / "stage_state")
+        from entheoloom import paths as _paths
+        state = a.state or str(_paths.state())
         s = discover_local(state, token)
         if s is None:
             raise SystemExit(f"--local: no running Stage found ({RUN_FILE} in {state}); start it with: entheoloom play")

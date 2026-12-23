@@ -6,6 +6,7 @@ import { S, selectedSlot, select, pushError, on, emit, refuseFill } from './stat
 import { thumbInto, tint, forgetMissingThumbs } from './thumbs.js';
 import { pretty } from './fxlist.js';
 import { createImporter, attachDrop } from './importer.js';
+import { createVisionStatus, openClipVision } from './vision.js';
 import { assistantPane } from './assistant.js';
 import { looksPane } from './looks.js';
 
@@ -64,6 +65,7 @@ function libraryPane() {
   fillOrders();
   orderSel.addEventListener('change', () => { q.order = orderSel.value; search(); });
   rescanStatus = h('span', { class: 'dim', text: '' });
+  visionStatus = createVisionStatus();
   tagBox = h('div', { class: 'chips' });
   results = h('div', { class: 'lib-grid' });
   delegateCards(results);
@@ -71,7 +73,7 @@ function libraryPane() {
   box.append(
     // one row: search, Filters (length and sort live in its popover), rescan, add video or image
     h('div', { class: 'libbar' }, h('label', { class: 'fld grow' }, input), filtersBtn, btn('↻', rescan, 'sq', { 'aria-label': 'Rescan the library', title: 'Rescan: look again for loops in the library folder.' }), imp.button, imp.input),
-    imp.statusEl, imp.listBox, starterStrip(), rescanStatus, tagBox, armedNote, results,
+    imp.statusEl, imp.listBox, starterStrip(), rescanStatus, visionStatus.el, tagBox, armedNote, results,
     h('p', { class: 'dim hint', text: 'Drag a loop onto a grid cell, or tap a loop and then tap a cell.' }));
   return box;
 }
@@ -177,9 +179,11 @@ const fallbackId = () => (S.live && S.live.settings && S.live.settings.fallback_
 function openClipMenu(anchor, c) {
   const on_ = fallbackId() === c.id;
   popover(anchor, h('div', { class: 'menu' },
+    btn('Key moments...', () => openClipVision(anchor, c, visionStatus), '', { 'data-ui': 'browser.keymoments', title: 'Have a vision model label this loop\'s key moments (local, Gemini via agy, or both) so one can be put on the beat. Opt-in.' }),
     on_ ? btn('Stop using as fallback', () => { closePopover(); cmd({ cmd: 'settings', fallback_clip: null }); }, '', { title: 'Go back to showing nothing when a clip fails.' })
       : btn('Use as fallback when a clip fails', () => { closePopover(); cmd({ cmd: 'settings', fallback_clip: c.id }); }, '', { title: 'If a playing clip cannot be shown (its file is missing or it will not load), this loop plays on that layer instead.' })));
 }
+let visionStatus;
 let lastFallback;
 function paintFallback() {
   const id = fallbackId();
@@ -280,9 +284,9 @@ function starterStrip() {
   return st.box;
 }
 
-const sizeText = (mb) => (mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB');
+export const sizeText = (mb) => (mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB');
 
-async function starterManifest() {
+export async function starterManifest() {
   let r, d = {};
   try {
     r = await fetch('/api/library/starter?manifest=1', { cache: 'no-store', headers: { 'X-Token': TOKEN }, signal: AbortSignal.timeout(30000) });
@@ -291,6 +295,19 @@ async function starterManifest() {
   if (!r.ok) throw Object.assign(new Error(d.error || ('code ' + r.status)), { offline: d.offline !== false });
   return d;
 }
+
+// For the first steps screen (welcome.js), which shows the same download: its state, and the two buttons.
+export const starterState = () => st.last;
+export async function startStarter() {
+  try { await postJson('/api/library/starter/start', {}); }
+  catch (err) { if (err.status !== 409) { pushError('starter', 'Could not start the download: ' + err.message); return false; } }
+  st.watching = true;
+  st.last = Object.assign({}, st.last, { state: 'running', mb: null, got_mb: 0, ready: 0, installed: [], skipped: [], failed: [], reason: null, offline: false });
+  emit('starter', st.last);
+  pollStarter();
+  return true;
+}
+export function cancelStarter() { postJson('/api/library/starter/cancel', {}).catch(() => {}); }
 
 async function getStarter() {
   if (st.asking || (st.last && st.last.state === 'running')) return;
@@ -307,12 +324,7 @@ async function getStarter() {
       'Licence: ' + (m.licence || 'see the release page') + '.' + (/BY-SA/.test(m.licence || '') ? ' You may use, share and change them if you credit the pack and share changes under the same licence.' : ''),
       'Clips you already have are skipped.'],
     ok: 'Download', danger: false,
-    onOk: async () => {
-      try { await postJson('/api/library/starter/start', {}); }
-      catch (err) { if (err.status !== 409) { pushError('starter', 'Could not start the download: ' + err.message); return; } }
-      st.watching = true;
-      pollStarter();
-    },
+    onOk: startStarter,
   });
 }
 
@@ -321,11 +333,13 @@ async function pollStarter() {
   let s;
   try { s = await getJson('/api/library/starter'); }
   catch { if (st.watching) st.timer = setTimeout(pollStarter, 2000); return; }
-  const was = st.last && st.last.state;
+  const was = st.last && st.last.state, ready = st.last && st.last.ready;
   st.last = s;
   if (s.state === 'running') st.watching = true;
-  if (was === 'running' && s.state === 'done') onImported(s.installed || []);
+  if (was === 'running' && s.state !== 'running' && (s.installed || []).length) onImported(s.installed);
+  else if (s.state === 'running' && s.ready && !ready) onImported([]);        // the first loops are there: list them
   paintStarter(st.watching ? s : null);
+  emit('starter', s);
   if (s.state === 'running') st.timer = setTimeout(pollStarter, 1000);
 }
 
@@ -335,7 +349,8 @@ function starterText(s) {
     if (s.current) return 'Downloading ' + Math.min(s.done + 1, s.total) + ' / ' + s.total + ': ' + s.current;
     return (s.installed || []).length ? 'Adding the loops to the library...' : 'Getting the list of starter loops...';
   }
-  if (s.state === 'failed') return s.offline ? STARTER_OFFLINE : 'The starter loops could not be downloaded: ' + (s.error || 'something went wrong') + '.';
+  if (s.state === 'cancelled') return 'Download stopped: ' + (s.installed || []).length + ' loops arrived. Press Get starter loops to go on.';
+  if (s.state === 'failed') return s.reason === 'disk' ? 'Not enough free space on the disk for the starter loops.' : s.offline ? STARTER_OFFLINE : 'The starter loops could not be downloaded: ' + (s.error || 'something went wrong') + '.';
   const parts = [(s.installed || []).length + ' added'];
   if ((s.skipped || []).length) parts.push(s.skipped.length + ' already there');
   if ((s.failed || []).length) parts.push(s.failed.length + ' failed');
@@ -350,7 +365,8 @@ function paintStarter(s) {
   st.box.replaceChildren(h('div', { class: 'imp-row starter-row ' + s.state },
     h('span', { class: 'imp-state' + (s.state === 'failed' ? ' bad' : ''), text: starterText(s) }),
     s.state === 'running' ? h('span', { class: 'imp-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-label': 'Starter loops downloaded' }, h('i', { style: 'width:' + pct + '%' })) : null,
-    s.state === 'done' || s.state === 'failed' ? btn('Dismiss', null, 'sq wide', { 'data-act': 'starter-dismiss' }) : null));
+    s.state === 'running' ? btn('Cancel', cancelStarter, 'sq wide', { title: 'Stop the download. What has arrived is kept.' }) : null,
+    ['done', 'failed', 'cancelled'].includes(s.state) ? btn('Dismiss', null, 'sq wide', { 'data-act': 'starter-dismiss' }) : null));
 }
 
 // ---------------------------------------------------------------- effects

@@ -2,7 +2,7 @@
 
 What it is: `parse_frame` turns one Hap packet (Hap, Hap Alpha or Hap Q, single section or the chunked "decode
 instructions" layout, snappy or uncompressed) into raw DXT blocks ready for a compressed texture upload, and
-`open_hap` demuxes a .mov with PyAV and yields those blocks frame by frame. Anything malformed raises ValueError.
+`open_hap` reads a .mov (stage.decode.mov) and yields those blocks frame by frame. Anything malformed raises ValueError.
 
 What it is not: it never decodes DXT blocks to RGB, never touches the GPU, and does not support Hap Q Alpha or the
 RGTC1 variant (those raise ValueError as unsupported formats).
@@ -15,9 +15,12 @@ compressor (0xA none, 0xB snappy, 0xC complex) and the low nibble is the texture
 chunk data.
 """
 import os
+import struct
 from fractions import Fraction
 
 import snappy
+
+from .mov import Movie
 
 TEXTURE_FORMATS = {0xB: "hap", 0xE: "hap_alpha", 0xF: "hap_q"}
 BLOCK_BYTES = {"hap": 8, "hap_alpha": 16, "hap_q": 16}
@@ -161,6 +164,13 @@ def _u32s(body):
     return [int.from_bytes(body[i:i + 4], "little") for i in range(0, len(body), 4)]
 
 
+def _movie(path, what):
+    try:
+        return Movie(path)
+    except (ValueError, OSError, struct.error, IndexError) as e:      # the last two: a box shorter than its own fields
+        raise ValueError(f"{what} {path} ({e})") from None
+
+
 class HapReader:
     """A Hap .mov: properties plus `iter_frames()` yielding raw DXT bytes. Each iteration demuxes the file afresh,
     so it can be iterated more than once and nothing is held open between iterations."""
@@ -173,48 +183,43 @@ class HapReader:
         self.actual_frames = None       # packets really delivered by the last complete `iter_frames`
         self.dxt_size = dxt_size(width, height, texture_format)
 
-    def iter_frames(self):
+    def iter_frames(self, start=0):
         """Yield up to `frames` DXT frames. The file is opened afresh and checked against what `open_hap` saw
         (it may have been replaced). If it holds fewer packets than `frames`, or more, `actual_frames` and `warning`
-        say so once the iteration has run to the end."""
-        import av
+        say so once the iteration has run to the end. `start` > 0 (a long clip's stream, after a seek) yields
+        frames start .. frames-1 only: every Hap frame stands alone, so it starts reading there."""
+        movie = _movie(self.path, "cannot open")
+        if movie.codec is None:
+            raise ValueError(f"{self.path} changed on disk: it no longer has a video stream")
+        if movie.codec != "hap" or (movie.width, movie.height) != (self.width, self.height):
+            raise ValueError(f"{self.path} changed on disk: now {movie.codec} {movie.width}x{movie.height}, "
+                             f"was hap {self.width}x{self.height}")
+        i, extra = int(start), False
+        if i >= self.frames:
+            return
         try:
-            container = av.open(str(self.path))
-        except (av.error.FFmpegError, OSError) as e:
-            raise ValueError(f"cannot open {self.path}: {e}") from None
-        try:
-            if not container.streams.video:
-                raise ValueError(f"{self.path} changed on disk: it no longer has a video stream")
-            stream = container.streams.video[0]
-            cc = stream.codec_context
-            if cc.name != "hap" or (cc.width, cc.height) != (self.width, self.height):
-                raise ValueError(f"{self.path} changed on disk: now {cc.name} {cc.width}x{cc.height}, "
-                                 f"was hap {self.width}x{self.height}")
-            produced, extra = 0, False
-            for pkt in container.demux(stream):
-                if not pkt.size:
-                    continue
-                if produced >= self.frames:     # more packets than the count taken at open (or than the cap)
+            for pkt in movie.packets(i):
+                if i >= self.frames:            # more packets than the count taken at open (or than the cap)
                     extra = True
                     break
-                fmt, data = parse_frame(bytes(pkt), self.width, self.height)
+                fmt, data = parse_frame(pkt, self.width, self.height)
                 if fmt != self.texture_format:
                     raise ValueError("texture format changes inside the file")
                 if len(data) != self.dxt_size:
-                    raise ValueError(f"frame {produced} decoded to {len(data)} bytes, expected {self.dxt_size} "
+                    raise ValueError(f"frame {i} decoded to {len(data)} bytes, expected {self.dxt_size} "
                                      f"for {self.width}x{self.height}")
-                produced += 1
+                i += 1
                 yield data
-            self.actual_frames = produced
-            if produced < self.frames:
-                self.warning = f"file declares {self.frames} frames but contains {produced}, using {produced}"
-            elif extra and not self.warning:
-                self.warning = (f"file has more packets than the {self.frames} frames declared, "
-                                f"only the first {self.frames} are used")
-        except av.error.FFmpegError as e:
+        except OSError as e:
             raise ValueError(f"cannot read {self.path}: {e}") from None
-        finally:
-            container.close()
+        if start:
+            return
+        self.actual_frames = i
+        if i < self.frames:
+            self.warning = f"file declares {self.frames} frames but contains {i}, using {i}"
+        elif extra and not self.warning:
+            self.warning = (f"file has more packets than the {self.frames} frames declared, "
+                            f"only the first {self.frames} are used")
 
     def close(self):
         """Nothing to release (kept so readers and loaders share one interface)."""
@@ -233,65 +238,55 @@ def open_hap(path, max_total_bytes=None):
     not exist. Only the first packet is read here: the frame count is the one the file declares (counted by reading
     every packet only when the file does not declare one). `iter_frames` then reconciles it with the packets it
     really finds and says so in `reader.warning` / `reader.actual_frames` (a difference is not a failure)."""
-    import av
     if not os.path.exists(path):
         raise FileNotFoundError(str(path))
+    movie = _movie(path, "not a readable media file:")
+    if movie.codec is None:
+        raise ValueError(f"{path} has no video stream, so it is not a Hap file")
+    if movie.codec != "hap":
+        raise ValueError(f"{path} is {movie.codec!r} video, not Hap")
+    width, height = movie.width, movie.height
+    if width <= 0 or height <= 0:
+        raise ValueError("Hap file with no picture size")
+    if width > MAX_DIMENSION or height > MAX_DIMENSION or width % 4 or height % 4:
+        raise ValueError(f"Hap picture size {width}x{height} is not allowed: each side must be a multiple of 4 "
+                         f"and at most {MAX_DIMENSION}")
+    declared = movie.declared
+    if declared > MAX_FRAMES:
+        raise ValueError(f"Hap file declares {declared} frames, more than the limit of {MAX_FRAMES}")
+    if not movie.rate:
+        raise ValueError("Hap file with no frame rate")
+    first, count, capped = None, 0, False
     try:
-        container = av.open(str(path))
-    except (av.error.FFmpegError, OSError) as e:
-        raise ValueError(f"not a readable media file: {path} ({e})") from None
-    try:
-        if not container.streams.video:
-            raise ValueError(f"{path} has no video stream, so it is not a Hap file")
-        s = container.streams.video[0]
-        name = s.codec_context.name
-        if name != "hap":
-            raise ValueError(f"{path} is {name!r} video, not Hap")
-        width, height = s.codec_context.width, s.codec_context.height
-        if width <= 0 or height <= 0:
-            raise ValueError("Hap file with no picture size")
-        if width > MAX_DIMENSION or height > MAX_DIMENSION or width % 4 or height % 4:
-            raise ValueError(f"Hap picture size {width}x{height} is not allowed: each side must be a multiple of 4 "
-                             f"and at most {MAX_DIMENSION}")
-        declared = int(s.frames or 0)
-        if declared > MAX_FRAMES:
-            raise ValueError(f"Hap file declares {declared} frames, more than the limit of {MAX_FRAMES}")
-        rate = s.average_rate or s.base_rate
-        if not rate:
-            raise ValueError("Hap file with no frame rate")
-        first, count, capped = None, 0, False
-        for pkt in container.demux(s):
-            if pkt.size:
-                if first is None:
-                    first = bytes(pkt)
-                    count = 1
-                    if declared:                # start decoding at once on the declared count; iter_frames
-                        break                   # reconciles it with the packets it really finds
-                    continue
-                if count >= MAX_FRAMES:
-                    capped = True
-                    break
-                count += 1
-        if first is None:
-            raise ValueError("Hap file with no frames")
-        if declared:
-            count = declared
-        _, typ, _ = _header(first, 0, len(first))
-        tex = typ & 0x0F
-        if tex not in TEXTURE_FORMATS:
-            raise ValueError(f"unsupported Hap texture format 0x{tex:X}")
-        if max_total_bytes is not None:
-            total = dxt_size(width, height, TEXTURE_FORMATS[tex]) * count
-            if total > max_total_bytes:
-                raise ValueError(f"Hap clip decodes to {total} bytes ({count} frames of "
-                                 f"{dxt_size(width, height, TEXTURE_FORMATS[tex])} bytes, {width}x{height}), "
-                                 f"more than the limit of {int(max_total_bytes)} bytes")
-        fmt, _ = parse_frame(first, width, height)
-        warning = None
-        if capped:
-            warning = f"file has more than {MAX_FRAMES} frames, only the first {MAX_FRAMES} are used"
-        return HapReader(path, width, height, Fraction(rate), count, fmt, declared or None, warning)
-    except av.error.FFmpegError as e:
+        for pkt in movie.packets():
+            if first is None:
+                first = pkt
+                count = 1
+                if declared:                # start decoding at once on the declared count; iter_frames
+                    break                   # reconciles it with the packets it really finds
+                continue
+            if count >= MAX_FRAMES:
+                capped = True
+                break
+            count += 1
+    except OSError as e:
         raise ValueError(f"cannot read {path}: {e}") from None
-    finally:
-        container.close()
+    if first is None:
+        raise ValueError("Hap file with no frames")
+    if declared:
+        count = declared
+    _, typ, _ = _header(first, 0, len(first))
+    tex = typ & 0x0F
+    if tex not in TEXTURE_FORMATS:
+        raise ValueError(f"unsupported Hap texture format 0x{tex:X}")
+    if max_total_bytes is not None:
+        total = dxt_size(width, height, TEXTURE_FORMATS[tex]) * count
+        if total > max_total_bytes:
+            raise ValueError(f"Hap clip decodes to {total} bytes ({count} frames of "
+                             f"{dxt_size(width, height, TEXTURE_FORMATS[tex])} bytes, {width}x{height}), "
+                             f"more than the limit of {int(max_total_bytes)} bytes")
+    fmt, _ = parse_frame(first, width, height)
+    warning = None
+    if capped:
+        warning = f"file has more than {MAX_FRAMES} frames, only the first {MAX_FRAMES} are used"
+    return HapReader(path, width, height, Fraction(movie.rate), count, fmt, declared or None, warning)

@@ -144,7 +144,7 @@ def auto_program_size(wall, lines=720):
 
 # ---------------------------------------------------------------------------------------------- the commands
 
-OUTPUT_CMDS = frozenset(["output_add", "output_remove", "output_set", "output_span"])
+OUTPUT_CMDS = frozenset(["output_add", "output_remove", "output_set", "output_span", "output_place"])
 
 
 def _index(v, n):
@@ -177,6 +177,7 @@ class OutputsControl:
         self.windows = []
         self.notice = None
         self._seq = 0
+        self.placer = None                       # a stage.placement.Placer, set by the app: moves the main window live
 
     def config(self):
         try:
@@ -188,6 +189,15 @@ class OutputsControl:
         if self.settings is not None:
             self.settings.update(outputs=outs)
         self.rev += 1
+
+    def remember_main(self, display, mode):
+        """The main window was put on a display (or in a window) and is to stay there: an `outputs` setting that names
+        its place is brought into line. Without one nothing is written (the `monitor` setting says it)."""
+        if self.settings is None or self.settings.get("outputs") is None:
+            return
+        outs = self.config()
+        outs[0] = clean_output(dict(outs[0], display=display, mode=mode), 0)
+        self._save(outs)
 
     def _say(self, msg, effect, index=None):
         self._seq += 1
@@ -239,6 +249,10 @@ class OutputsControl:
             return self._say(f"output {i + 1} ({new['name']}) changed" + ("" if eff == "live" else ": at the next start"), eff, i)
         if name == "output_span":
             return self._span(c, outs)
+        if name == "output_place":
+            if self.placer is None:
+                raise ValueError("this Stage cannot move its picture while it runs")
+            return self.placer.command(c)
         raise ValueError(f"unknown command {str(name)[:32]!r}")
 
     def _span(self, c, outs):
@@ -288,7 +302,7 @@ class OutputsControl:
         return dict(config=self.config(), windows=list(self.windows), max=MAX_WINDOWS,
                     program=dict(current=list(self.program_size), saved=saved,
                                  restart=bool(saved) and tuple(saved) != self.program_size),
-                    notice=self.notice)
+                    notice=self.notice, place=self.placer.packet() if self.placer is not None else None)
 
 
 # ---------------------------------------------------------------------------------------------- displays and parking

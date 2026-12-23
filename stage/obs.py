@@ -25,6 +25,7 @@ video file while a recording runs. `kind` says what the rest is:
     autopilot              a launch the clip autopilot scheduled, with its rule
     rec                    a recording started or stopped (file name, and the session time of the video's first frame)
     thumb                  a small picture of the output was saved (off unless asked for)
+    output_check           the background output watch (stage.quality) saw frozen or black output, or saw it move again
     logging                the log was switched on or off, and by whom
     error                  an engine error that belongs to no command
 
@@ -125,6 +126,23 @@ def _last_name(m):
     if len(part) < 2 or name.endswith(":") or name in ("~", "file:"):
         return "[path]"
     return name
+
+
+def without_text(cmd):
+    """A command with the words of a text layer (slot_text, text_show, slot_opts text) replaced by their number of letters."""
+    if not isinstance(cmd, dict):
+        return cmd
+    out = dict(cmd)
+    if isinstance(out.get("text"), dict):
+        out["text"] = without_text(dict(out["text"], cmd="slot_text"))
+        out["text"].pop("cmd")
+    elif cmd.get("cmd") in ("slot_text", "text_show") and "text" in out:
+        out["text"] = f"[{len(out['text'])} letters]" if isinstance(out["text"], str) else LEFT_OUT
+    if isinstance(out.get("cmds"), list):
+        out["cmds"] = [without_text(c) for c in out["cmds"]]
+    if isinstance(out.get("commands"), list):
+        out["commands"] = [without_text(c) for c in out["commands"]]
+    return out
 
 
 def hush(v, key=None):

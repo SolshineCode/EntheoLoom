@@ -69,13 +69,13 @@ const MAX_AGE_MS = 3000;          // an edit older than this is never sent late
 export const PERFORMANCE = new Set(['go', 'launch_cell', 'cue_column', 'cue_cell', 'cue_only', 'uncue', 'cancel', 'stop_layer', 'tap', 'resync', 'nudge']);
 // Safe to send twice (the same value or the same settings again). Everything else (add, remove, move, undo, ...)
 // could be applied twice if the first POST reached the server and only the answer was lost, so it is not re-sent.
-const RETRY_OK = new Set(['set', 'driver_update', 'layer_set', 'layer_select', 'fx_set', 'fx_select', 'slot_opts', 'select', 'deck_select', 'deck_rename', 'bpm']);
+const RETRY_OK = new Set(['set', 'driver_update', 'layer_set', 'layer_select', 'fx_set', 'fx_select', 'slot_opts', 'slot_text', 'select', 'deck_select', 'deck_rename', 'bpm']);
 
 // ADJUST: LIVE | NEXT. In NEXT every edit command carries `adjust: "next"` (the key the model reads on every command: the
 // fx_* commands already use `target` for the effect's owner path). Performance controls never carry it: master, the
 // crossfader and macros (comp/ paths), cueing and launching, tempo, undo, selection, deck tabs.
 export const adjustMode = { next: false };
-const EDITS = new Set(['set', 'driver_add', 'driver_update', 'driver_remove', 'slot_from_library', 'slot_set', 'slot_clear', 'slot_opts', 'slot_skin', 'slot_scene', 'slot_morph', 'slot_motion',
+const EDITS = new Set(['set', 'driver_add', 'driver_update', 'driver_remove', 'slot_from_library', 'slot_set', 'slot_clear', 'slot_opts', 'slot_skin', 'slot_scene', 'slot_morph', 'slot_text', 'slot_motion',
   'slot_randomize_gen', 'slot_gen_preset',
   'layer_set', 'layer_select', 'layer_add', 'layer_remove', 'layer_move', 'column_add', 'column_remove', 'deck_add',
   'fx_add', 'fx_remove', 'fx_move', 'fx_set', 'fx_select']);

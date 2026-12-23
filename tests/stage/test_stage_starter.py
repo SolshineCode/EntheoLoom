@@ -228,3 +228,116 @@ def test_the_routes_need_the_header_token(web):
     assert call(web, "GET", "/api/library/starter", token=False)[0] == 403
     assert call(web, "POST", "/api/library/starter/start", b"{}", token=False)[0] == 403
     assert state(web)["state"] == "idle"
+
+
+# ------------------------------------------------------------------ room, cancel, a lost connection (the first steps screen)
+
+def test_the_check_says_what_is_missing_and_how_much_room_there_is(web, monkeypatch):
+    out = call(web, "GET", "/api/library/starter?manifest=1")[1]
+    assert out["missing"] == 3 and out["missing_mb"] == out["mb"] and out["free_mb"] > 0 and out["need_mb"] >= 200
+    (web.lib.root / "clips" / "aurora-8b").mkdir()
+    out = call(web, "GET", "/api/library/starter?manifest=1")[1]
+    assert out["missing"] == 2 and out["missing_mb"] < out["mb"]
+
+
+def test_a_full_disk_is_said_before_anything_is_downloaded(web, monkeypatch):
+    from stage import starter_job
+    monkeypatch.setattr(starter_job, "free_bytes", lambda folder: 1000)
+    call(web, "POST", "/api/library/starter/start", b"{}")
+    wait_for(lambda: state(web)["state"] == "failed")
+    s = state(web)
+    assert s["reason"] == "disk" and s["offline"] is False and "space" in s["error"]
+    assert list((web.lib.root / "clips").iterdir()) == []
+
+
+def test_cancel_stops_in_the_middle_of_a_clip_and_a_new_start_goes_on(web):
+    web.site.gate = threading.Event()
+    call(web, "POST", "/api/library/starter/start", b"{}")
+    wait_for(lambda: state(web)["current"] == "aurora-8b")
+    assert call(web, "POST", "/api/library/starter/cancel", b"{}")[0] == 200
+    web.site.gate.set()
+    wait_for(lambda: state(web)["state"] == "cancelled")
+    assert list((web.lib.root / "clips").iterdir()) == [] and not list(web.lib.root.glob(".starter-*"))   # no half clip, no leftovers
+    call(web, "POST", "/api/library/starter/start", b"{}")
+    wait_for(lambda: state(web)["state"] == "done")
+    assert len(state(web)["installed"]) == 3
+
+
+def test_cancel_with_nothing_running_is_harmless_and_needs_the_token(web):
+    assert call(web, "POST", "/api/library/starter/cancel", b"{}")[0] == 200
+    assert state(web)["state"] == "idle"
+    assert call(web, "POST", "/api/library/starter/cancel", b"{}", token=False)[0] == 403
+
+
+def test_the_progress_counts_bytes(web):
+    call(web, "POST", "/api/library/starter/start", b"{}")
+    wait_for(lambda: state(web)["state"] == "done")
+    s = state(web)
+    assert s["got_mb"] == pytest.approx(s["mb"], abs=0.01) and s["reason"] is None
+
+
+def test_a_connection_that_is_lost_ends_the_run_instead_of_trying_every_clip(tmp_path, monkeypatch):
+    import urllib.error
+    from entheoloom import starter as st
+    site = Site()
+    try:
+        url = site.add_pack(tmp_path, [f"loop-{i}" for i in range(9)])
+        real, tried = st._get, []
+
+        def get(u, limit, **kw):
+            if u.endswith(".zip"):
+                tried.append(u)
+                if len(tried) > 2:
+                    raise urllib.error.URLError("no route")
+            return real(u, limit, **kw)
+        monkeypatch.setattr(st, "_get", get)
+        from stage.starter_job import StarterJob
+        job = StarterJob(tmp_path / "lib", url)
+        (tmp_path / "lib").mkdir()
+        job.start()
+        wait_for(lambda: job.state()["state"] != "running")
+        s = job.state()
+        assert s["state"] == "failed" and s["reason"] == "offline" and s["offline"] and len(s["installed"]) == 2
+        assert len(tried) == 5                                              # three in a row is enough to know
+    finally:
+        site.close()
+
+
+def test_a_disk_that_fills_up_on_the_way_ends_the_run(tmp_path, monkeypatch):
+    import errno
+    from entheoloom import starter as st
+    from stage.starter_job import StarterJob
+    site = Site()
+    try:
+        url = site.add_pack(tmp_path, [f"loop-{i}" for i in range(5)])
+        real, tried = st._install_one, []
+
+        def one(*a, **k):
+            tried.append(1)
+            if len(tried) == 2:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(*a, **k)
+        monkeypatch.setattr(st, "_install_one", one)
+        (tmp_path / "lib").mkdir()
+        job = StarterJob(tmp_path / "lib", url)
+        job.start()
+        wait_for(lambda: job.state()["state"] == "failed")
+        s = job.state()
+        assert s["reason"] == "disk" and not s["offline"] and len(s["installed"]) == 1 and len(tried) == 2
+    finally:
+        site.close()
+
+
+def test_the_first_loops_are_listed_while_the_rest_still_comes(tmp_path):
+    from stage.starter_job import FIRST_LIST, StarterJob
+    site = Site()
+    try:
+        url = site.add_pack(tmp_path, [f"loop-{i}" for i in range(FIRST_LIST + 2)])
+        seen = []
+        (tmp_path / "lib").mkdir()
+        job = StarterJob(tmp_path / "lib", url, after=lambda: seen.append(len(list((tmp_path / "lib" / "clips").iterdir()))))
+        job.start()
+        wait_for(lambda: job.state()["state"] == "done")
+        assert seen == [FIRST_LIST, FIRST_LIST + 2] and job.state()["ready"] == FIRST_LIST + 2
+    finally:
+        site.close()

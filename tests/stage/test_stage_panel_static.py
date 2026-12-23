@@ -105,14 +105,19 @@ def contract_commands():
     # `surf` is the engine's mapping command (DESIGN.md: Projection mapping) and `slot_from_source` its live-source command (Live sources)
     # the engine commands of DESIGN.md "Clip and layer launch options" (autopilot, tempo_pause / tempo_resume), "Renderer additions"
     # (slot_from_generator), "Several output windows" (output_*) and "OSC in and out" (osc_settings)
-    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "osc_settings",
+    later = {"autopilot", "tempo_pause", "tempo_resume", "slot_from_generator", "output_add", "output_remove", "output_set", "output_span", "output_place", "osc_settings",
+             "spout_out",                         # "Spout output"
              "showpilot",                         # "Full show (show pilot)"
              "copilot", "copilot_skip", "copilot_next",   # "Co-pilot (proposals in PREVIEW)"
              "sidechain_input", "slot_randomize_gen", "slot_gen_preset",
              "slot_from_model", "slot_skin", "slot_scene", "slot_morph",  # "3D model clips"
+             "slot_text", "text_show", "text_hide",                      # "Text layers"
              "objcal",                            # "A model on its real object: object calibration"
+             "automap",                           # "Automatic mapping from a webcam scan"
+             "lights",                            # "Lights"
              "humanfly",                          # "Hands-on flying"
              "anchors",                           # "Morph anchors"
+             "isf_rescan",                        # "ISF shaders"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:
@@ -3825,6 +3830,28 @@ def test_browser_blackout_uses_the_engine_command_and_restore_is_not_a_white_gla
     page.close()
 
 
+@pytest.mark.parametrize("phone", [False, True])
+def test_browser_blackout_with_the_master_at_0_reads_restore_and_a_second_press_ends_it(browser, fresh, phone):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    post(port, "/api/cmd", [dict(cmd="set", path="comp/master", value=0.0)])
+    if phone:                                                          # its own page: no clip grid for open_panel to wait for
+        page, bad = browser.new_page(viewport={"width": 390, "height": 844}), []
+        page.on("pageerror", lambda e: bad.append(str(e)))
+        page.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
+    else:
+        page, bad = open_panel(browser, d["url"])
+    css = ".phone-blackout" if phone else "button.black"
+    says = lambda text: page.wait_for_function("([c, t]) => document.querySelector(c)?.textContent === t", arg=[css, text], timeout=6000)
+    says("BLACKOUT")
+    for text in ("RESTORE", "BLACKOUT") * 2:
+        page.locator(css).click()
+        says(text)
+        assert master_base(mock) == 0
+    assert not bad, bad
+    page.close()
+
+
 def test_browser_a_single_tap_cues_at_once(browser, fresh):
     d = fresh()
     mock = d["mock"]
@@ -5049,7 +5076,7 @@ def test_browser_generators_listed_placed_and_their_controls_in_the_clip_panel(b
     page.locator("#browser [role=tab]", has_text="Sources").click()
     rows = page.locator(".genlist .genrow")
     rows.first.wait_for()
-    assert rows.count() == len(gens) == 18                  # the 10 simple generators and the 8 procedural scenes
+    assert rows.count() == len(gens) == 19                  # the 10 simple generators, the 8 procedural scenes and text
     assert sorted(rows.evaluate_all("(r) => r.map((x) => x.dataset.gen)")) == sorted(gens)
     for r in rows.all():
         assert (r.get_attribute("title") or "").strip()
@@ -5093,7 +5120,7 @@ def test_browser_3d_models_listed_placed_and_their_controls_in_the_clip_panel(br
     rows = page.locator(".modellist .modelrow")
     rows.first.wait_for()
     assert rows.evaluate_all("(r) => r.map((x) => x.dataset.model)") == ["lattice", "temple"]
-    assert page.locator(".genlist .genrow").count() == 18                    # the generators are listed apart
+    assert page.locator(".genlist .genrow").count() == 19                    # the generators are listed apart
     cell_at(page, 3, 0).click()
     n0 = len(mock.log)
     page.locator('.modelrow[data-model="lattice"]').click()
@@ -5359,7 +5386,7 @@ def test_browser_tempo_pause_and_resume_next_to_tap(browser, fresh, size):
     page.close()
 
 
-def test_browser_setup_sheet_says_the_flash_limiter_is_on_while_a_pilot_plays(browser, fresh):
+def test_browser_setup_sheet_flash_limiter_is_not_forced_by_a_pilot_unless_the_auto_setting_is_on(browser, fresh):
     d = fresh()
     mock = d["mock"]
     page, bad = open_panel(browser, d["url"])
@@ -5367,14 +5394,27 @@ def test_browser_setup_sheet_says_the_flash_limiter_is_on_while_a_pilot_plays(br
     sheet = page.locator(".setup-sheet[role=dialog]")
     sheet.wait_for()
     note = sheet.locator(".flash-forced")
-    assert note.is_hidden()
+    auto = sheet.locator('button[aria-label="Flash limiter for automatic performers"]')
+    assert note.is_hidden() and auto.get_attribute("aria-pressed") == "false"
+    assert "automatic performer" in (auto.get_attribute("title") or "")
+    mock.submit(dict(cmd="showpilot", on=True))                     # the default: a pilot playing forces nothing
+    page.wait_for_timeout(600)
+    assert note.is_hidden() and mock._flash_limit_state() == dict(on=False, setting=False, auto=False, by="showpilot")
+    mock.submit(dict(cmd="showpilot", on=False))
+    n0 = len(mock.log)
+    auto.click()                                                    # a settings command (the operator's own)
+    assert wait_for(lambda: [c for c in sent(mock, "settings", n0) if c == {"cmd": "settings", "flash_limit_auto": True}])
+    assert wait_for(lambda: mock.flash_limit_auto is True)
+    page.wait_for_selector('.setup-sheet button[aria-label="Flash limiter for automatic performers"][aria-pressed="true"]', timeout=5000)
     mock.submit(dict(cmd="showpilot", on=True))
     note.wait_for(state="visible", timeout=5000)
-    assert "on while the pilot plays" in note.inner_text()
+    assert "on while the Full show plays" in note.inner_text()
     assert sheet.locator('button[aria-label="Flash limiter"]').get_attribute("aria-pressed") == "false"   # the switch is yours
     assert mock.flash_limit is False
     mock.submit(dict(cmd="showpilot", on=False))
     note.wait_for(state="hidden", timeout=5000)
+    auto.click()
+    assert wait_for(lambda: mock.flash_limit_auto is False)
     assert not bad, bad
 
 
@@ -5505,6 +5545,101 @@ def test_browser_setup_sheet_outputs_card(browser, fresh):
     dialog_ok(page)
     assert wait_for(lambda: [c for c in sent(mock, "output_remove", n2) if c == {"cmd": "output_remove", "index": 1}])
     page.wait_for_function("document.querySelectorAll('.setup-card[aria-label=\"Outputs\"] .out-row').length === 1", timeout=5000)
+    for el in card.locator("input, select, button").all():
+        assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_spout_output(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    part = page.locator('.setup-card[aria-label="Outputs"] .out-spout')
+    part.wait_for()
+    state = "document.querySelector('.out-spout-state').textContent"
+    page.wait_for_function(state + " === 'Off.'", timeout=5000)
+    n0 = len(mock.log)
+    part.get_by_role("button", name="Send over Spout").click()
+    assert wait_for(lambda: [c for c in sent(mock, "spout_out", n0) if c == {"cmd": "spout_out", "enabled": True}])
+    page.wait_for_selector('.out-spout button[aria-pressed="true"]', timeout=5000)
+    mock.spout_out.status = dict(state="sending", sent_as="EntheoLoom Stage", size=[1280, 720], message=None)
+    page.wait_for_function(state + ".includes('1280 x 720')", timeout=5000)
+    part.get_by_label("Spout name").fill("Wall")
+    part.get_by_label("Spout name").press("Enter")
+    assert wait_for(lambda: mock.spout_out.config()["name"] == "Wall")
+    mock.spout_out.status = dict(state="sending", sent_as="Wall 2", size=[1280, 720], message=None)
+    page.wait_for_function(state + ".includes('already uses')", timeout=5000)
+    part.get_by_label("Picture to send").select_option("mapped")
+    assert wait_for(lambda: mock.spout_out.config()["picture"] == "mapped")
+    mock.spout_out.status = dict(state="unavailable", sent_as=None, size=None, message="Spout works on Windows only")
+    page.wait_for_function(state + " === 'Not available: Spout works on Windows only.'", timeout=5000)
+    n1 = len(mock.log)
+    part.get_by_label("Spout name").fill("")
+    part.get_by_label("Spout name").press("Enter")
+    page.wait_for_timeout(300)
+    assert not sent(mock, "spout_out", n1), "an empty name is not sent"
+    part.get_by_role("button", name="Send over Spout").click()
+    assert wait_for(lambda: mock.spout_out.config()["enabled"] is False)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_setup_sheet_lights_card(browser, fresh):
+    d = fresh()
+    mock = d["mock"]
+    page, bad = open_panel(browser, d["url"])
+    page.locator('button[data-ui="setup.open"]').click()
+    card = page.locator('.setup-card[aria-label="Lights"]')
+    card.wait_for()
+    api = lambda: mock.lights.api()                                                 # noqa: E731
+    assert card.locator('button[aria-label="Send to the lights"]').get_attribute("aria-pressed") == "false"
+    card.get_by_label("How many").fill("3")
+    card.get_by_label("Add fixture").click()
+    assert wait_for(lambda: [f["address"] for f in api()["fixtures"]] == [1, 4, 7])
+    card.locator(".lt-tile").nth(2).wait_for()
+    # the preview lives with nothing sent: the lamps take the made-up picture's colours and show their channels
+    page.wait_for_function("[...document.querySelectorAll('.lt-dmx')].every((e) => /[1-9]/.test(e.textContent))", timeout=5000)
+    assert mock.lights.packet()["sent"] == 0 and not mock.lights.on()
+    # the editor changes the selected fixture; an address that is taken is refused with a reason and nothing changes
+    card.locator(".lt-tile").nth(1).click()
+    card.get_by_label("Colour from").select_option("colour")
+    assert wait_for(lambda: api()["fixtures"][1]["follow"] == "colour")
+    page.wait_for_selector('.setup-card[aria-label="Lights"] input[type="color"]')
+    card.get_by_label("Channel", exact=True).fill("2")
+    card.get_by_label("Channel", exact=True).press("Enter")
+    assert wait_for(lambda: any("share channel" in e["error"] for e in mock.live["errors"]))
+    assert api()["fixtures"][1]["address"] == 4
+    card.get_by_label("Brightness moves with").select_option("kick")
+    assert wait_for(lambda: (api()["fixtures"][1]["by"] or {}).get("source") == "kick" and api()["fixtures"][1]["by"]["depth"] == 0.5)
+    # a strip has pixels and a line, and no strobe is ever set by itself
+    card.get_by_label("Fixture type").select_option("strip")
+    n0 = len(mock.log)
+    page.wait_for_timeout(450)                    # Add ignores a second press within 400 ms (a double tap); a quick machine got here sooner
+    card.get_by_label("Add fixture").click()
+    assert wait_for(lambda: len(api()["fixtures"]) == 4), (sent(mock, "lights", n0), mock.live["errors"][-2:], page.locator(".toast").all_inner_texts())
+    try:
+        page.wait_for_selector(".lt-tile canvas.lt-pixels", timeout=15000)
+    except Exception:
+        raise AssertionError(([f["type"] for f in api()["fixtures"]], card.locator(".lt-list").inner_html()[:1500], bad)) from None
+    assert all(f["strobe"] == 0 for f in api()["fixtures"])
+    card.locator('button[aria-label="Lights blackout"]').click()
+    page.wait_for_function("[...document.querySelectorAll('.lt-dmx')].slice(0, 3).every((e) => /^[0 ]+$/.test(e.textContent))", timeout=5000)
+    card.locator('button[aria-label="Lights blackout"]').click()
+    # sending to everyone is a choice of its own, with a warning
+    assert card.locator(".osc-warn").first.is_hidden()
+    card.get_by_label("Protocol").select_option("sacn")
+    assert wait_for(lambda: api()["config"]["protocol"] == "sacn" and api()["config"]["mode"] == "unicast")
+    page.wait_for_function("[...document.querySelector('select[aria-label=\"Send to\"]').options].some((o) => o.value === 'multicast')", timeout=5000)
+    card.get_by_label("Send to", exact=True).select_option("multicast")
+    page.wait_for_selector('.setup-card[aria-label="Lights"] .osc-warn', state="visible", timeout=5000)
+    card.locator(".lt-input summary").click()
+    card.get_by_role("button", name="Add channel").click()
+    assert wait_for(lambda: api()["input"]["maps"] == [dict(channel=1, to="comp/master")])
+    card.get_by_label("Undo patch change").click()
+    assert wait_for(lambda: len(api()["fixtures"]) == 3)
+    page.wait_for_timeout(300)
     for el in card.locator("input, select, button").all():
         assert (el.get_attribute("title") or "").strip(), el.evaluate("(e) => e.outerHTML.slice(0, 120)")
     assert not bad, bad

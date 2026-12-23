@@ -1,6 +1,44 @@
 # Third-party notices
 
-EntheoLoom does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
+## Bundled fonts
+
+In `stage/textfonts/`, unmodified, from the Google Fonts repository. Both under the **SIL Open Font License 1.1**; the full
+licence text is beside each file.
+
+| Font | Files | Copyright |
+|---|---|---|
+| Montserrat (variable) | `Montserrat-wght.ttf`, `Montserrat-OFL.txt` | 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git) |
+| Bebas Neue | `BebasNeue-Regular.ttf`, `BebasNeue-OFL.txt` | 2010 Dharma Type |
+
+Text can also use the fonts installed on your computer; none of those are included or copied.
+
+## Inside the Windows setup file
+
+The setup file (`installer/windows`) redistributes the following, unmodified except for leaving out parts the program does
+not use. The exact versions, addresses and checksums are in `installer/windows/pins.json` and `requirements.lock`; every
+licence text is installed in the folder `licences` of the program. The source code repository contains none of it.
+
+| Part | Licence | Source code |
+|---|---|---|
+| EntheoLoom itself | AGPL-3.0-or-later; the drum weights in `stage/models` CC BY-NC-SA 4.0 | installed as readable source, and https://github.com/SolshineCode/EntheoLoom at the commit named in `app/installed.json` |
+| CPython 3.11 (python-build-standalone build), with OpenSSL 3, SQLite, libffi, zlib, bzip2, xz, expat | PSF-2.0 and the licences in its LICENSE.txt; OpenSSL Apache-2.0 | https://www.python.org/downloads/source/ and https://github.com/astral-sh/python-build-standalone (release 20261215) |
+| FFmpeg 8.1.3 (`ffmpeg.exe`, `ffprobe.exe` and its libraries), built by this project with x264, libvpx, dav1d, snappy, zlib and NVIDIA's nv-codec-headers, and the runtimes of GCC and mingw-w64. A separate program that EntheoLoom starts | **GPL-2.0-or-later**, because of x264. libvpx BSD-3-Clause, dav1d BSD-2-Clause, snappy BSD-3-Clause, zlib Zlib, nv-codec-headers MIT, GCC runtime GPL-3.0 with the runtime exception, mingw-w64 runtime its own permissive terms | `EntheoLoom-Setup-sources.zip`, published with the setup file: every archive it was built from, and the build script (`installer/windows/ffmpeg/build.sh`) |
+| opencv-python (cameras, and the webcam scan of the mapping), without its FFmpeg library, which is left out | Apache-2.0; others in its LICENSE-3RD-PARTY.txt | https://github.com/opencv/opencv-python |
+| numpy with OpenBLAS and the GCC runtime | BSD-3-Clause and the licences in its LICENSE.txt | https://github.com/numpy/numpy |
+| glfw (pyGLFW) and GLFW | MIT / zlib | https://github.com/FlorianRhiem/pyGLFW, https://github.com/glfw/glfw |
+| SpoutGL and Spout | BSD-3-Clause / BSD-2-Clause | https://github.com/jlai/Python-SpoutGL, https://github.com/leadedge/Spout2 |
+| moderngl, glcontext, cffi, cramjam, mido, python-rtmidi (with RtMidi) | MIT (cffi MIT-0) | their pages on https://pypi.org |
+| Pillow, PyOpenGL, SoundCard, python-snappy, pycparser, packaging | MIT-CMU, BSD, BSD, BSD, BSD, Apache-2.0 or BSD-2-Clause | their pages on https://pypi.org |
+| Microsoft Visual C++ runtime files (`vcruntime140*.dll`, `msvcp140.dll`, `msvcr120.dll`), as they come with CPython, numpy and glfw | Microsoft's redistributable terms | not open source; redistribution with a program is allowed |
+
+If you pass the setup file on, pass on these notices and `EntheoLoom-Setup-sources.zip` with it: the GPL asks everyone who
+distributes FFmpeg and x264 to offer the source they were built from. The workflow that builds the setup file makes that archive from
+the very files it built ffmpeg from. The setup program itself is
+made with Inno Setup by Jordan Russell and Martijn Laan (https://jrsoftware.org/files/is/license.txt).
+
+## Packages
+
+Apart from the ISF starter shaders below, the EntheoLoom source does not bundle any of these. They are installed by `pip` (or by you) and keep their own licences. The
 licences below are as declared by each project when this file was written (December 2026); check the project for
 the current terms before you redistribute anything.
 
@@ -10,26 +48,52 @@ the current terms before you redistribute anything.
 | glfw (pyGLFW) and GLFW | windows and input | MIT / zlib |
 | numpy | arrays, the drum classifier | BSD-3-Clause |
 | Pillow | images | MIT-CMU (HPND) |
-| PyAV (`av`) | reading and writing video | BSD-3-Clause |
+| PyAV (`av`) (tests and two drawing tools only) | FFmpeg's own reader, to compare Stage's with | BSD-3-Clause; its wheels contain FFmpeg under the GPL |
 | python-snappy | Hap frame decompression | BSD-3-Clause |
 | PyOpenGL | compressed texture uploads | BSD-style |
 | SoundCard | loopback and microphone capture | BSD-3-Clause |
 | mido, python-rtmidi | MIDI | MIT |
 | SpoutGL (optional) | Spout texture sharing on Windows | see the project |
-| opencv-python (optional) | cameras as live sources | Apache-2.0 |
+| opencv-python (optional) | cameras as live sources, mapping with a webcam | Apache-2.0 |
 | pywinpty (optional) | one assistant back end on Windows | MIT |
 | torch, transformers (optional) | cut-outs and depth maps at import | BSD-3-Clause / Apache-2.0 |
 | pytest, playwright (tests only) | test suite | MIT / Apache-2.0 |
 
 ## External programs
 
-- **FFmpeg** (LGPL or GPL depending on the build) is called as a separate program for encoding. EntheoLoom needs a
+- **FFmpeg** (LGPL or GPL depending on the build; the one in the Windows setup file is GPL-2.0-or-later) is called as a separate program for encoding. EntheoLoom needs a
   build that includes the Hap encoder.
 
 ## Formats
 
 - **Hap** is an open video codec by Vidvox (https://hap.video). EntheoLoom contains its own reader for Hap frames,
   written from the public specification.
+
+- **Art-Net**: Art-Net(TM) Designed by and Copyright Artistic Licence. EntheoLoom builds and reads ArtDmx packets with
+  its own code (`stage/lights/protocol.py`), written from the public Art-Net 4 specification.
+- **sACN / ANSI E1.31** (ESTA): own code as well. The packet layout was checked against the constants of ETC's open
+  sACN library (Apache-2.0); none of its code is included.
+
+## ISF starter shaders (bundled)
+
+`stage/isf_starter/` holds 20 shader files copied unchanged from Vidvox's ISF-Files collection
+(https://github.com/Vidvox/ISF-Files, commit 395072d): MIT License, "Copyright (c) 2018" (the notice names no holder; the
+repository is Vidvox's). The licence text is in `stage/isf_starter/LICENSE.txt`, and who wrote each file in
+`stage/isf_starter/CREDITS.md`. One of them contains the simplex noise function of Ashima Arts and Stefan Gustavson
+(https://github.com/ashima/webgl-noise), also MIT; its notice is in the same licence file.
+
+ISF, the Interactive Shader Format, is an open specification by Vidvox (https://github.com/mrRay/ISF_Spec). EntheoLoom has its
+own reader, written from the specification.
+
+## Music in the documentation videos
+
+These two videos contain other people's music. They are for non-commercial use only and carry the licence of their music, not
+the licence of the code. Leave them out of a commercial copy of this repository.
+
+| Video | Music | Licence | Changes |
+|---|---|---|---|
+| `docs/media/new_footage_sync.mp4` | ["Devoid Of Gravity"](https://ektoplazm.com/free-music/cybernetika-colossus) by Cybernetika, from *Colossus* (Ektoplazm, 2011) | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) | 20-second excerpt, fades at both ends |
+| `docs/media/demo_gwaneum.mp4` | ["24 Ghosts III"](https://archive.org/details/nine-inch-nails-ghosts-i-iv-2008-web) by Nine Inch Nails, from *Ghosts I-IV* | [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/) | see [DEMO_CLIPS.md](docs/DEMO_CLIPS.md) |
 
 ## Models downloaded at import time (optional features)
 

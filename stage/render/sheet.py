@@ -21,10 +21,11 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from entheoloom import paths as _paths  # noqa: E402
 from stage.render import Compositor  # noqa: E402
 
 CW, CH = 384, 216                    # one cell
-OUT = ROOT / "test_frames" / "stage"
+OUT = _paths.work() / "test_frames" / "stage"
 FRAME = 20
 ORB = "test-orb"                     # a one-frame Hap Alpha image clip: the object of the motions sheet
 
@@ -170,7 +171,7 @@ class Sheet:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--library", default=str(ROOT / "library"))
+    ap.add_argument("--library", default=str(_paths.library()))
     ap.add_argument("--clips", default="", help="comma-separated clip names to use first (the main clip, then three more)")
     ap.add_argument("--out", default="", help="folder for the PNGs (default test_frames/stage)")
     args = ap.parse_args()

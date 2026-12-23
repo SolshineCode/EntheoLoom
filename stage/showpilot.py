@@ -63,6 +63,7 @@ QUIET_LEVEL = 0.01             # a beat whose mean level is below this is silent
 QUIET_BARS = 2                 # bars of silence before the pilot calls it "no sound"
 QUIET_SLOW = 4                 # with no sound, scenes come this many times slower
 MIN_SCENE_BARS = 4                                           # a drop does not cut a scene younger than this
+NOTHING_TO_PLAY = "nothing to play: put clips in the grid, or in the library"
 NOTHING_SHOWS = ("no clip would show: every clip it may use is on a layer that is dark (opacity 0, bypassed, soloed out, "
                  "or on the far side of the crossfader)")
 EMITS = frozenset(("cue_column", "cue_cell", "cue_only", "uncue", "go", "set", "slot_from_library"))
@@ -390,6 +391,7 @@ class ShowPilot:
         self.rng = random.Random(seed)
         self.on, self.style, self.scene_bars, self.layers, self.resume_after_bars, self.ai = False, "flow", 8, None, 0, False
         self.keep = frozenset()        # layers the engine asks it to leave alone for now (a 3D model in flight)
+        self.protect = frozenset()     # layers whose clip plays to its end first (a protected clip, the stable layer)
         self.flight = True                         # may it fly playing 3D models (stage.flightpilot)? The panel's switch
         self.morph = True                          # may a 3D model re-form into the next one (a 3D morph, not a fade)?
         self.theme = None                          # a theme show's chapter (set_theme): its columns, style and words
@@ -565,6 +567,8 @@ class ShowPilot:
             out += self._scene(get_state(), self._drop_pending)
             self._scene_bar, self._was_drop = self._next_change, self._drop_pending
             self._emitted_for, self._drop_pending = self._next_change, False
+            if self.reason == NOTHING_TO_PLAY:                       # the library may be read, or a clip added, any moment:
+                self._next_change, self._emitted_for = bar + 2, None      # look again on the next bar, not a whole scene later
         elif ev is not None:
             every = BREATHE_EVERY[self.effective_style()]
             if self._last_breathe is None or bi - self._last_breathe >= every:
@@ -636,7 +640,7 @@ class ShowPilot:
         for i, l in enumerate(s.get("layers") or ()):
             if not isinstance(l, dict) or l.get("fx") or l.get("ignore"):
                 continue
-            if i in self.keep:                                  # a 3D model in flight: its layer is left as it is
+            if i in self.keep or i in self.protect:             # a 3D model in flight, or a clip that plays to its end
                 continue
             if self.layers is None or i in self.layers:
                 out.append(i)
@@ -717,7 +721,7 @@ class ShowPilot:
                 cells[cell] = info
                 self._placed += 1
         if not cells:
-            self.reason = "nothing to play: put clips in the grid, or in the library"
+            self.reason = NOTHING_TO_PLAY
             return [], placed_cmd
         cands = []
         if len(prepared) >= 2 or chapter:
@@ -795,7 +799,7 @@ class ShowPilot:
         return "*" in w or any(self._sig_peak.get(x, 0.0) >= ACCENT_ALIVE for x in w)
 
     def _cue_cmds(self, s, deck, allowed, key, sc):
-        if key[0] == "col" and self.layers is None and not self.keep:
+        if key[0] == "col" and self.layers is None and not self.keep and not self.protect:
             return [dict(cmd="cue_column", deck=deck, column=key[1])]
         out = [dict(cmd="cue_only", deck=deck, layer=sc[0][0], column=sc[0][1])]
         for l, c in sc[1:]:
@@ -877,8 +881,8 @@ class ShowPilot:
             if col is not None:
                 cell = (l, col)
                 break
-        if cell is None:
-            return None
+        stable = [i for i, l in enumerate(s.get("layers") or ()) if isinstance(l, dict) and l.get("stable")
+                  and not l.get("fx")]
         best, best_s = None, -1e9
         for r in sorted(recs, key=lambda x: x["id"]):
             info = clip_info(r["id"], r.get("tags") or (), r.get("palette") or (), r.get("name"))
@@ -890,6 +894,12 @@ class ShowPilot:
             score += self.rng.random() * 0.2
             if score > best_s:
                 best, best_s = info, score
+        if stable and (lib.get(best["id"], {}).get("clip") or {}).get("kind") == "long":
+            for l in stable:                                          # a long clip goes to the stable layer when it has room
+                col = next((c for c in range(ncols) if (l, c) not in all_cells), None)
+                if col is not None:
+                    cell = (l, col)
+                    break
         return dict(cmd="slot_from_library", deck=deck, layer=cell[0], column=cell[1], clip_id=best["id"]), cell, best
 
     # ---------------------------------------------------------------- breathing

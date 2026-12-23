@@ -133,6 +133,15 @@ def test_names_tags_beats_bpm_and_closure_are_cleaned_and_clamped():
 
 # ------------------------------------------------------------------ jobs
 
+def test_an_upload_without_a_tempo_leaves_it_to_be_read_from_the_picture(mk):
+    """No bpm typed: ingest estimates it (loopkit.tempo); a typed one is passed on and wins."""
+    im = mk()
+    im.fakes.script.append(dict(lines=["a-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0"]))
+    jid, _ = upload(im, "Plain.mp4")
+    wait_for(lambda: state(im, jid)["state"] == "done")
+    assert "--bpm" not in im.fakes.procs[0].args
+
+
 def test_a_job_runs_the_ingest_tool_with_safe_arguments(mk):
     im = mk()
     im.fakes.script.append(dict(lines=["neon-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0",
@@ -154,7 +163,7 @@ def test_a_job_runs_the_ingest_tool_with_safe_arguments(mk):
     j = state(im, jid)
     assert j["clips"] == ["neon-1", "neon-2"] and len(j["lines"]) == 2 and j["error"] is None
     assert j["filename"] == "Veo Clip.mp4" and j["name"] == "rf evil" and j["seconds"] >= 0
-    assert set(j) == {"id", "filename", "name", "state", "clips", "lines", "error", "seconds"}
+    assert set(j) == {"id", "filename", "name", "state", "clips", "lines", "error", "seconds", "vision", "keep_bpm"}
     assert not path.exists()                                                       # the temp file is gone
     wait_for(lambda: len(im.done) == 1)
     assert im.done[0]["state"] == "done"
@@ -746,3 +755,83 @@ def test_the_upload_route_passes_origin_and_credit(web):
 
 def test_the_upload_route_refuses_a_bad_origin(web):
     assert post_video(web, query="?origin=stolen")[0] == 400
+
+
+# ------------------------------------------------------------------ vision events (opt-in, per import)
+
+def test_vision_events_is_off_unless_named():
+    assert imp.parse_vision(None) == "off" and imp.parse_vision("") == "off" and imp.parse_vision("off") == "off"
+    assert imp.parse_vision("local") == "local" and imp.parse_vision("agy") == "agy"
+    assert imp.parse_vision("both") == "both"
+    for bad in ("cloud", "LOCAL ", "-rf", "on"):
+        with pytest.raises(ValueError, match="vision"):
+            imp.parse_vision(bad)
+
+
+def test_a_job_passes_vision_events_to_the_tool_only_when_asked(mk):
+    im = mk()
+    upload(im, "a.mp4")
+    upload(im, "b.mp4", vision_events="local")
+    upload(im, "c.mp4", vision_events="agy", confirm_external="1")
+    upload(im, "d.mp4", vision_events="both", confirm_external=True)
+    wait_for(lambda: len(im.fakes.procs) >= 4)
+    flags = [a[a.index("--vision-events") + 1] if "--vision-events" in a else None for a in (p.args for p in im.fakes.procs)]
+    assert sorted(map(str, flags)) == ["None", "agy", "both", "local"]
+    ext = [a for a in (p.args for p in im.fakes.procs) if "--vision-events" in a and a[a.index("--vision-events") + 1] in ("agy", "both")]
+    assert len(ext) == 2 and all("--confirm-external" in a for a in ext)
+    assert not any("--confirm-external" in p.args for p in im.fakes.procs if "local" not in p.args and "--vision-events" not in p.args)
+
+
+def test_the_importer_refuses_agy_or_both_without_confirm_external(mk):
+    im = mk()
+    for v in ("agy", "both"):
+        for c in (None, "", "no", False):
+            with pytest.raises(ValueError, match="confirm_external"):
+                upload(im, "a.mp4", vision_events=v, confirm_external=c)
+    assert not im.fakes.procs
+    upload(im, "ok.mp4", vision_events="local")                         # local needs none
+
+
+def test_the_panel_offers_vision_events_off_by_default_and_says_agy_leaves_the_computer():
+    js = (Path(__file__).resolve().parents[2] / "stage" / "panel" / "importer.js").read_text("utf-8")
+    shared = (Path(__file__).resolve().parents[2] / "stage" / "panel" / "vision.js").read_text("utf-8")
+    assert "vision_events" in js and "visionPicker()" in js                      # the picker starts at its default, off
+    assert "initial = 'off'" in shared and "leave this computer" in shared
+
+
+def test_upload_route_passes_vision_and_the_consent_gate(web):
+    s, out = post_video(web, query="?name=a&vision_events=agy")
+    assert s == 400 and "confirm_external" in out["error"]
+    s, out = post_video(web, query="?name=a&vision_events=both&confirm_external=1")
+    assert s == 200
+    wait_for(lambda: web.fakes.procs)
+    a = web.fakes.procs[0].args
+    assert a[a.index("--vision-events") + 1] == "both" and "--confirm-external" in a
+
+
+def test_keep_bpm_is_passed_through_only_when_asked(web):
+    post_video(web, query="?name=a&vision_events=local")
+    wait_for(lambda: web.fakes.procs)
+    assert "--keep-bpm" not in web.fakes.procs[0].args                       # the default: the key points may set the tempo
+    s, _ = post_video(web, query="?name=b&vision_events=local&keep_bpm=1")
+    assert s == 200
+    wait_for(lambda: len(web.fakes.procs) >= 2)
+    assert "--keep-bpm" in web.fakes.procs[1].args
+    assert call(web, "GET", "/api/library/imports")[1]["jobs"][0]["vision"] in ("local",)
+
+
+def test_only_clip_lines_become_clip_names_not_indented_or_label_lines(mk):
+    im = mk()
+    im.fakes.script.append(dict(lines=[
+        "note: vision events skipped for neon-1: timed out",
+        "neon-1 beats=4 frames=48 fps=24 closure=exact seam_before=0.1 seam_after=0.0",
+        "  vision neon-1: 5 key moments",
+        "  uiup-whole: 3 points",
+        "  tempo: kept your entered tempo",
+        "tempo: 120 BPM",
+        "neon-2 long frames=96 duration=4s fps=24 closure=exact",
+        "",
+        "error: something"]))
+    jid, _ = upload(im, "Clip.mp4")
+    wait_for(lambda: state(im, jid)["state"] == "done")
+    assert state(im, jid)["clips"] == ["neon-1", "neon-2"]
