@@ -26,13 +26,14 @@ KIND, LOOK = 6, 17             # room_kind, and the surface shader's number
 MOST = 128                     # parts
 FRONTS = 4                     # fronts under way at once
 REACH = 220                    # px beyond the frame that outlines still count
-PATTERNS = ("own", "nested", "rosettes", "rings", "strands")
-NESTED, ROSETTES, RINGS, STRANDS = 1, 2, 3, 4
+PATTERNS = ("own", "nested", "rosettes", "rings", "strands", "ornament")
+NESTED, ROSETTES, RINGS, STRANDS, ORNAMENT = 1, 2, 3, 4, 5
 FAR = 4000.0
 
 CONTROLS = (
     ("room_dash",     0.0, 1.0, 0.6, "Dashes", "0 whole lines, 1 lines broken into short dashes that run along the shapes"),
-    ("room_pattern",  0.0, 4.0, 0.0, "Pattern", "0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along"),
+    ("room_pattern",  0.0, 5.0, 0.0, "Pattern", "0 each shape its own, 1 nested lines, 2 rosettes, 3 rings across, 4 strands along, 5 one large ornament"),
+    ("room_act",      0.0, 1.0, 0.7, "Build-up", "how much the picture is played like a piece of music: it opens from the middle over four bars, stands, and draws a breath before the next eight; 0 everything is lit all the time"),
     ("room_sweep",    0.0, 1.0, 0.5, "Sweeps", "how often a soft front runs out and switches shapes to their next colour; 0 never"),
     ("room_sweep_at", 0.0, 1.0, 0.5, "Sweep from", "0 each shape's own middle, 0.5 the point the eyes watch, 1 where the 3D shape is"),
     ("room_lift",     0.0, 1.0, 0.8, "Lift on dark things", "on cloth, leaves and objects the lines are thicker, whiter and less broken, and the bright walls step back a little: dark things throw back far less light"),
@@ -233,6 +234,10 @@ def build(output, parts, dark=()):
         deep, share = float(d.max()), len(d) / (W * H)
         if kind == "wall":
             pattern = (ROSETTES, NESTED, STRANDS)[walls % 3]
+            if share > 0.07 and deep > 85:                             # a large flat wall gets one composed ornament, in the middle of its largest free place, not a wallpaper
+                pattern, free = ORNAMENT, d > 0.985 * deep
+                ys, xs = np.nonzero(mask)
+                mid = np.array([x0 + xs[free].mean() + 0.5, y0 + ys[free].mean() + 0.5])
             walls += 1
         else:
             pattern = RINGS if long_ > 1.9 else NESTED if deep < 42 else (ROSETTES, STRANDS, NESTED)[things % 3]
@@ -336,6 +341,7 @@ class Sweeps:
     def __init__(self):
         self.hands = Hands()
         self.step, self.fronts, self._since, self._was, self.t, self.loud, self.bass = 0, [], 0.0, 0.0, 0.0, 0.0, 0.0
+        self.bar, self.act = 0.0, (0.0, 2.0, 0.0, 0.0)
 
     def cast(self):
         """Sends a front out now, if there is room for one."""
@@ -346,15 +352,31 @@ class Sweeps:
             return True
         return False
 
-    def frame(self, v, sig, dt, calm=False):
-        """v: the controls by name; sig: the music's signals, 0..1."""
+    BUILD = (0.16, 0.22, 0.22, 0.28, 0.28, 0.34, 0.34, 0.40, 0.46, 0.46, 0.54, 0.54, 0.62, 0.62, 0.74, 0.74)      # how far from the middle it is lit, beat by beat, in picture widths
+
+    def played(self, much, bar, calm):
+        """(how much, how far it is lit, 0 from the middle or 1 shape by shape, the beat in small quick steps): eight bars are a phrase."""
+        beat = bar * 4.0
+        n = math.floor(beat)
+        ease = min((beat - n) / (1.0 if calm else 0.32), 1.0)
+        ease = ease * ease * (3 - 2 * ease)
+
+        def far(k):
+            k %= 32
+            return self.BUILD[k] if k < 16 else 1.6 if k < 30 or calm else (0.60, 0.22)[k - 30]
+        return min(max(much, 0.0), 1.0), far(n - 1) + (far(n) - far(n - 1)) * ease, float((n // 32) % 2), (n - 1 + ease) % 4096.0
+
+    def frame(self, v, sig, dt, calm=False, bar=None):
+        """v: the controls by name; sig: the music's signals, 0..1; bar: where the music is (without one it counts by itself, 120 beats a minute)."""
+        self.bar = float(bar) if bar is not None else self.bar + 0.5 * dt
+        self.act = self.played(v["room_act"], self.bar, calm)
         get = lambda k: min(max(float((sig or {}).get(k) or 0.0), 0.0), 1.0)
         much, often = v["room_music"], v["room_sweep"]
         self.t = (self.t + dt * v["room_speed"]) % 4096.0
         for name, goal, up, down in (("loud", get("level"), 0.30, 0.8), ("bass", max(get("low"), 0.8 * get("kick")), 0.08, 0.35)):
             x = getattr(self, name)
             setattr(self, name, x + (goal * min(1.0, much * 2) - x) * (1 - math.exp(-dt / (1.2 if calm else up if goal > x else down))))
-        self.hands.frame(v, dt, self.loud, self.bass, calm)
+        self.hands.frame(v, dt, self.loud, self.bass, calm, self.bar)
         self._since += dt
         hit, was, self._was = max(get("snare"), get("kick")), self._was, max(get("snare"), get("kick"))
         if often > 0.01:
@@ -368,7 +390,7 @@ class Sweeps:
             self.step = (self.step + 1) % 4096
 
     def uniforms(self):
-        return dict(steps=self.step, fronts=[(a / self.CROSS) for a in self.fronts] + [-9.0] * (FRONTS - len(self.fronts)), soft=self.SOFT / self.CROSS, clock=self.t)
+        return dict(act=self.act, steps=self.step, fronts=[(a / self.CROSS) for a in self.fronts] + [-9.0] * (FRONTS - len(self.fronts)), soft=self.SOFT / self.CROSS, clock=self.t)
 
 
 # ------------------------------------------------------------------ things in 3D
@@ -480,6 +502,7 @@ uniform vec4 from_;                                                  // the chos
 uniform vec4 holeC[2]; uniform vec3 holeU[2], holeV[2]; uniform int holeW[2];      // where the arms come out: the middle, how open; the way the arm goes and across it; the wall (-1 none)
 uniform vec4 wn[4]; uniform int walls; uniform vec3 lens, eye_; uniform float unit;            // the walls as planes; the projector's lens, in the output's px; the viewer, and 1 / the distance to the middle of the walls
 vec3 on_wall = vec3(0.0);                                            // the spot of the wall that is lit here
+uniform vec4 act; uniform vec2 heart;                                // how it is played (Sweeps.played); where it opens from, px
 uniform float held;                                                  // 0..1: the hands hold a gesture, which has to be known at a glance: an outline, more light, a colour of its own
 uniform vec4 fronts; uniform int steps;                              // how far each front is, in picture widths; states passed for good
 
@@ -498,12 +521,32 @@ float dash(float s, float d, float n, float own){                    // px to li
   float gap = (abs(fract(x) - 0.5) - 0.5 * (1.0 - open)) * P + 0.5 * line.y;
   return length(vec2(max(gap, 0.0), d));
 }
+float wave(float n){                                                 // light walks from line to line, a step a beat
+  float x = fract((n - act.w) / 8.0); return mix(1.0, 0.30 + 0.95 * exp(-3.2 * x), act.x);
+}
 void nested(float d, float s, float own, float upto){                // the outline again and again, further in; every third line whole
   float n = floor(d / line.x + 0.5);
   if (n < 1.0 || n > upto) return;
   float a = abs(d - n * line.x);
   float whole = mod(n, 3.0);
-  put(whole < 0.5 ? a : dash(s, a, n, own), line.y * (1.0 + 0.9 * dark) * (whole < 0.5 ? 1.0 : 0.85), whole < 0.5 ? 0.85 : 0.72);
+  put(whole < 0.5 ? a : dash(s, a, n, own), line.y * (1.0 + 0.9 * dark) * (whole < 0.5 ? 1.0 : 0.85), (whole < 0.5 ? 0.85 : 0.72) * wave(n));
+}
+bool petals(float r, float a, float N, float off, float r0, float r1, float fat, float w, float s){      // a ring of them, each with a smaller one inside and a vein; whether this spot is in one
+  float seg = 6.2831853 / N, x = abs(mod(a + off * seg + 0.5 * seg, seg) - 0.5 * seg), t = (r - r0) / (r1 - r0);
+  if (t < -0.02 || t > 1.02) return false;
+  float u = clamp(t, 0.0, 1.0), wide = fat * 0.5 * seg * sin(3.1415927 * pow(u, 0.72)), k = 0.86;
+  put(abs(x - wide) * r * k, w, s); put(abs(x - wide * 0.62) * r * k, w * 0.7, s * 0.62 * step(0.10, u) * step(u, 0.90)); put(abs(x - wide * 0.30) * r * k, w * 0.6, s * 0.45 * step(0.22, u) * step(u, 0.74));
+  return x < wide;
+}
+void ornament(vec2 q, float R, float w, float own){                  // our own: four rings round a flower, mirrored, drawn to the free place it stands in
+  float r = length(q), a = atan(abs(q.x), -q.y), N = 6.0 + 2.0 * floor(3.0 * own), e = 6.2831853 / (4.0 * N);
+  put(abs(r - 0.97 * R), w * 1.2, 0.95 * wave(9.0)); put(abs(r - 0.93 * R), w * 0.7, 0.6 * wave(9.0));
+  if (!petals(r, a, N, 0.0, 0.57 * R, 0.90 * R, 0.96, w * 1.1, wave(7.0))) petals(r, a, N, 0.5, 0.57 * R, 0.92 * R, 0.90, w * 0.8, 0.6 * wave(8.0));
+  put(abs(r - 0.56 * R), w * 1.1, 0.9 * wave(6.0));
+  float x = abs(mod(a + 0.5 * e, e) - 0.5 * e); put(abs(length(vec2(x * r, r - 0.525 * R)) - 0.016 * R), w * 0.8, 0.9 * wave(5.0)); put(abs(r - 0.49 * R), w * 0.8, 0.7 * wave(5.0));
+  if (!petals(r, a, 2.0 * N, 0.5, 0.27 * R, 0.48 * R, 0.96, w, 0.9 * wave(4.0))) petals(r, a, 2.0 * N, 0.0, 0.27 * R, 0.48 * R, 0.9, w * 0.8, 0.5 * wave(3.0));
+  put(dash(a * r, abs(r - 0.25 * R), 3.0, own), w, 0.9 * wave(3.0)); put(abs(r - 0.225 * R), w * 0.8, 0.7 * wave(2.0));
+  petals(r, a, N, 0.0, 0.05 * R, 0.215 * R, 1.0, w, wave(1.0)); put(abs(r - 0.035 * R), w * 1.2, wave(0.0));
 }
 float hexa(vec2 p, float r){                                         // px outside a hexagon with soft corners, below 0 inside
   p = abs(p); float k = 0.22 * r; r -= k;
@@ -617,15 +660,18 @@ void main(){
     own = p0.w; mid = p0.xy; big = p1.w; dark = p1.z * lift.x; w *= 1.0 + 0.9 * dark; kind = line.w > 0.5 ? line.w : p0.z;
     float d = fd.x, s = fd.y, S = line.x;
     put(abs(d - w - 0.5), w * 1.15, 1.0); rim_ = smoothstep(3.0 * w, 1.5 * w, d);                            // the outline itself, whole and brightest
-    if (kind > 2.5) {
+    if (kind > 4.5) {
+      vec2 q = px - mid; float R = 0.99 * p1.y;                          // round it, and in the corners, the outline again and again
+      if (p1.y > 60.0 && length(q) < R) ornament(q, R, w, own); else nested(d, s, own, 400.0);
+    } else if (kind > 2.5) {
       nested(d, s, own, 1.0);
       // rings bow as they would round an arm; strands gather at the ends, as the sides do
       float half_ = max(p1.x, 8.0), b = clamp(fd.w, -1.0, 1.0), num = max(floor(half_ / (S * 1.15)), 2.0);
       float t = kind < 3.5 ? (fd.z + 0.75 * half_ * sqrt(max(1.0 - b * b, 0.0))) / (S * 1.55) - beat.x * 0.8 : b * num;
       vec2 gr = vec2(dFdx(t), dFdy(t)); float grad = clamp(length(gr) / view_.x, 1e-4, 2.0), n = floor(t + 0.5), way = abs(t - n) / grad;
       float clear_ = smoothstep(1.45 * S, 1.75 * S, d) * smoothstep(2.0 * w, 3.6 * w, 1.0 / grad);
-      if (kind < 3.5) put(way, w * (mod(n, 4.0) < 0.5 ? 1.2 : 0.85), clear_ * (mod(n, 4.0) < 0.5 ? 1.0 : 0.72));
-      else put(mod(abs(n), 2.0) < 0.5 ? way : dash(abs(fd.z), way, abs(n), own), w * 0.9, clear_ * (mod(abs(n), 2.0) < 0.5 ? 0.85 : 0.7));
+      if (kind < 3.5) put(way, w * (mod(n, 4.0) < 0.5 ? 1.2 : 0.85), clear_ * (mod(n, 4.0) < 0.5 ? 1.0 : 0.72) * wave(n));
+      else put(mod(abs(n), 2.0) < 0.5 ? way : dash(abs(fd.z), way, abs(n), own), w * 0.9, clear_ * (mod(abs(n), 2.0) < 0.5 ? 0.85 : 0.7) * wave(abs(n)));
     } else if (kind > 1.5) {
       // rosettes on a honeycomb round the part's middle; between them, and round them, lines that repeat both the outline and the rosettes
       float P = S * 5.0; vec2 q = px - mid, c = vec2(1.0, 1.7320508) * P;
@@ -634,8 +680,8 @@ void main(){
       ivec2 cp = ivec2(spot + mid); bool in_ = all(greaterThanEqual(cp, ivec2(0))) && all(lessThanEqual(cp, last)) && int(texelFetch(ids, cp, 0).r) == id
                && texelFetch(field, clamp(cp, ivec2(0), last), 0).x > R + 1.3 * S;
       if (in_) {
-        float h = hexa(l, R), h2 = hexa(l.yx, R * 0.62), h3 = hexa(l, R * 0.26), an = atan(abs(l.x), l.y) * R;
-        put(abs(h), w * 1.05, 0.95); put(dash(an, abs(h2), 1.0, fract(n * 7.0)), w * 0.9, 0.9); put(abs(h3), w, 1.0);
+        w *= mix(1.0, 0.75 + 0.5 * wave(floor(length(spot) / P)), act.x); float glow_ = mix(1.0, wave(floor(length(spot) / P)), 0.8), h = hexa(l, R), h2 = hexa(l.yx, R * 0.62), h3 = hexa(l, R * 0.26), an = atan(abs(l.x), l.y) * R;
+        put(abs(h), w * 1.05, 0.95 * glow_); put(dash(an, abs(h2), 1.0, fract(n * 7.0)), w * 0.9, 0.9 * glow_); put(abs(h3), w, glow_);
         if (h > 0.0) { float m = min(h, d), k = floor(m / (S * 0.95) + 0.5); if (k > 0.5) { float e = abs(m - k * S * 0.95); put(h < d ? dash(an * 1.4, e, k, n) : dash(s, e, k, own), w * 0.8, 0.62); } }
       } else nested(d, s, own, 40.0);
     } else nested(d, s, own, 400.0);
@@ -663,14 +709,21 @@ void main(){
   float loud = 0.72 + 0.40 * beat.y + 0.25 * beat.z;
   vec3 core = mix(col, vec3(1.0), (body ? 0.60 : 0.42) + (body ? 0.35 : 0.25) * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + (body ? 2.4 : 0.8) * dark) + col * sum.y * (0.30 + 0.12 * beat.z + 0.10 * dark) * loud;
   if (sliced && cast.y > 0.5) c *= 1.0 + 1.6 * cast.x * exp(-palm / 0.11);      // the light in the palms falls on the fingers
-  if (sliced) c *= 1.45;                                              // the hands are the brightest thing there is
-  c = c * lit + (body ? vec3(0.0) : col * (0.022 + 0.20 * fill));
+  if (sliced) {                                                       // the hands are the brightest thing there is: a clear light from above on whatever looks up
+    float up = smoothstep(0.15, 0.95, dot(sn.xyz, vec3(0.0, 0.92, 0.39))) * risen;
+    c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0)); }
+  if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
+    float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
+    float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
+    lit *= mix(1.0, (0.012 + 0.988 * there) * (0.60 + 0.68 * beat_ + 0.30 * rim_), a_); fill *= mix(1.0, there, a_);
+  }
+  c = c * lit + (body ? vec3(0.0) : col * (0.022 * mix(1.0, 0.12, act.x) + 0.20 * fill));
   if (dark < 0.01) c *= body ? mix(lift.y, 1.0, 0.4) : lift.y;             // one hand over wall, plant and cloth: less on the wall, all there is on what is dark
   if (solids > 0 && !body) {                                            // round a model and the hands the pattern steps back, and their shadow lies on it
     float sh = 0.0, rim2 = 0.0; vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.2 / vec2(textureSize(shade, 0));
     for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; sh += textureLod(shade, u + vec2(cos(a), sin(a)) * e * (i % 2 == 0 ? 1.0 : 0.5), 0.0).r; rim2 = max(rim2, textureLod(shade, u + vec2(cos(a), sin(a)) * e * 0.9, 0.0).g); }
     float by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
-    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - mix(0.72, 0.86, cast.y) * by) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
+    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - mix(0.72, 0.86, cast.y) * by) * mix(1.0, 0.34 + 0.66 * smoothstep(0.10, 0.42, palm), cast.y * act.x) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
   }
   if (max(out_.x, out_.y) > 0.0) c += (mix(col_, vec3(1.0), 0.45) * out_.x * 1.1 + col_ * out_.y * 0.30) * loud;      // an opening is drawn over what steps back round the hands
   if (cast.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
@@ -943,7 +996,8 @@ class Neon:
                 self.show["wn"].write(room["wn"].tobytes())
                 self.show["walls"].value, self.show["lens"].value = room["walls"], (g.centre[0], g.centre[1], g.focal)
                 self.show["eye_"].value, self.show["unit"].value = room["eye_"], room["unit"]
-            values = dict(held=s["held"], field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
+            heart = (0.25 * (s["palms"][0] + s["palms"][2]) * 2 * out[0], 0.25 * (s["palms"][1] + s["palms"][3]) * 2 * out[1]) if s["cast"][1] > 0.5 else (0.5 * out[0], 0.5 * out[1])
+            values = dict(held=s["held"], act=s["act"], heart=heart, field=0, ids=1, parts=2, solid=3, facing_=4, shade=6, round_=7, palms=tuple(p * out[k % 2] for k, p in enumerate(s["palms"])), cast=s["cast"], lift=(s["lift"], 1.0 - 0.3 * s["lift"] if self.dim else 1.0), form=5, solids=n, view_=(out[0] / size[0], float(size[1]), float(out[0]), float(out[1])),
                           formK=(1.0 / form[1], 1.0 / form[2], 1.0, s["true"] if self.drawn else 2.0) if form is not None else (1.0, 1.0, 0.0, 0.0), formL=form[3] if form is not None else (0.0, 0.0, 1.0, 0.0), line=s["line"], tone=s["tone"],
                           beat=s["beat"], from_=(x * out[0], y * out[1], s["one"], s["soft"]), fronts=tuple(s["fronts"]), steps=s["steps"])
             for k, v in values.items():
@@ -980,6 +1034,6 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
     lamp = space.g.middle + space.over * 0.55 * space.half(thing) * 2 - space.ahead * 0.8 * float(np.linalg.norm(space.g.middle - space.eye))
     return dict(lift=v["room_lift"], true=min(float(math.floor(2 * v["room_true"] + 0.5)), 2.0), line=(gap, thick, v["room_dash"], float(round(v["room_pattern"]))), tone=(v["room_hue"], v["room_range"], v["room_strength"], 0.0),
                 rings=(0.5 * width / (gap * 1.5) * v["room_big"], 9.5 / gap),      # rings of a model stand about as far apart as the lines; a hand has about five to a finger
-                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], fronts=u["fronts"], steps=u["steps"],
+                beat=(u["clock"] * 4.0, sweeps.loud, sweeps.bass, v["room_fine"]), one=min(2 * at, 1.0), soft=u["soft"], act=u["act"], fronts=u["fronts"], steps=u["steps"],
                 space=space, lamp=lamp, model=model, place=(stands, wall, radius, (t, v["room_turn"]), math.pi * v["room_front"], v["room_across"]),
                 bodies=bodies, palms=palms, cast=cast, holes=holes, held=max((o.told[2] for o in hands.each if o.told is not None), default=0.0) if bodies else 0.0, skin=(1, 0, 2)[int(round(v["room_hand_skin"]))], slices=(0.0, -0.80, 0.60, 15.0 / max(v["room_hand_big"] * space.half(thing), 1e-6)), **{"from": (x, y)})

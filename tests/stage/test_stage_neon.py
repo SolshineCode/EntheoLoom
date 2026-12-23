@@ -16,7 +16,7 @@ from test_stage_room_look import ON, SIZE, Show, box, ctx, store  # noqa: E402,F
 W, H = SIZE
 WALL = dict(corners=box(0, 0, *SIZE))
 THING = dict(corners=box(120, 60, 200, 140), role="object")
-NEON = dict(ON, room_kind=6.0, room_size=40.0)
+NEON = dict(ON, room_kind=6.0, room_size=40.0, room_act=0.0)      # everything lit: how it is played has tests of its own
 
 
 def ring(cx, cy, r, n=80):
@@ -279,7 +279,7 @@ def test_a_hand_holds_together_in_every_pose():
 
 def moving(secs, start=None, beat=30, **v):
     """The hands' numbers frame by frame."""
-    s, v, out = start or N.Sweeps(), {**R.DEFAULTS, 'room_hands': 2.0, 'room_sweep': 0.7, **v}, []
+    s, v, out = start or N.Sweeps(), {**R.DEFAULTS, "room_act": 0.0, 'room_hands': 2.0, 'room_sweep': 0.7, **v}, []
     for k in range(int(secs * 60)):
         s.frame(v, dict(level=0.6, kick=float(k % beat < 4)), 1 / 60)
         out.append(np.stack([o.x.copy() for o in s.hands.each]))
@@ -552,3 +552,41 @@ def test_the_helpers_hands_follow_what_is_worked_out_in_every_frame_and_never_st
     for at in (seen, held):
         step = np.linalg.norm(np.diff(at, axis=0), axis=1)
         assert (step > 0).mean() > 0.98 and step.max() < 0.05, "they move in every frame, whoever asks"
+
+
+def played(bars, act=1.0, hands=2.0, live=None, show=None):
+    s, v, out = N.Sweeps(), {**R.DEFAULTS, "room_hands": hands, "room_sweep": 0.5, "room_act": act}, []
+    s.hands.live, s.hands.show = live, show
+    for k in range(int(bars * 120)):
+        bar = k / 120
+        s.frame(v, dict(level=0.6, kick=float(k % 30 < 4)), 1 / 60, bar=bar)
+        out.append((bar, s.act, [o.x.copy() for o in s.hands.each], s.hands.since))
+    return s, out
+
+
+def test_eight_bars_are_a_phrase_that_opens_and_draws_a_breath():
+    _, out = played(16)
+    reach = np.array([o[1][1] for o in out])
+    bar = np.array([o[0] for o in out])
+    assert reach[(bar > 0.1) & (bar < 1)].max() < 0.3 and reach[(bar > 4.3) & (bar < 7.4)].min() > 1.5 and reach[(bar > 7.8) & (bar < 8)].min() < 0.3
+    grows = reach[(bar > 0.1) & (bar < 4.2)]
+    assert (np.diff(grows) > -1e-9).all(), "it only opens, in small steps"
+    assert np.abs(np.diff(reach[(bar > 0.1) & (bar < 3.9)])).max() < 0.02, "without a jump"
+    assert {o[1][2] for o in out} == {0.0, 1.0}, "one phrase from the middle, one shape by shape"
+    assert played(1, act=0.0)[0].act[0] == 0.0
+
+
+def test_the_hands_do_different_things_over_sixteen_bars():
+    _, out = played(16)
+    bar, x = np.array([o[0] for o in out]), np.array([o[2] for o in out])
+    at = lambda a, b: (bar > a) & (bar < b)
+    assert x[at(5.0, 5.8), 0, 18].max() < 0.35 and x[at(5.0, 5.8), 1, 18].min() > 0.9, "one hand alone"
+    assert np.ptp(x[at(12.8, 13.9)], axis=0)[:, 16].max() < 0.35 * np.ptp(x[at(0.8, 1.9)], axis=0)[:, 16].max(), "stillness"
+    assert x[at(11.0, 11.9), :, 19].min() > 0.8, "a slow reach"
+    assert np.abs(np.diff(x[120:], axis=0)).max() < 0.25, "and nothing jumps in between"
+    _, out = played(6, hands=1.0)
+    assert min(o[2][1][18] for o in out if o[0] > 2) > 0.9, "the only hand stays"
+    goal = np.zeros(24)
+    goal[18] = 1.0
+    _, out = played(6, live=lambda n: (goal, 1.0, (0.0,) * 4))
+    assert min(o[2][0][18] for o in out if o[0] > 2) > 0.9, "somebody's own hands stay, too"
