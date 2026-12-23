@@ -881,6 +881,13 @@ COMMANDS = {
                     "With no folder named it runs every suite. Examples:\n"
                     "  entheoloom test -k soup\n"
                     "  entheoloom test tests/studio"),
+    "speed-test": Command("Set up and check", "entheoloom speed-test [--no-questions] [--out FILE]", "Can this small computer play a mapped show in Lean Mode? About ten minutes.",
+                          _wrap("stage.lean.speedtest"),
+                          "Plays patterns it makes itself with more and more projection mapping, times every picture, and writes one text\n"
+                          "file to send back. Asks at the start whether to test the camera too (no, unless you say yes). It keeps its own\n"
+                          "temporary library and settings and removes them. Esc or two quick taps on the picture end it.\n"
+                          "  --no-questions    part 1 only, nothing to answer\n"
+                          "  --quick           a minute, only to see that it runs"),
     "bench": Command("Set up and check", "entheoloom bench [...]", "Time how fast Loop Studio renders on this machine.", _wrap("studio.bench")),
     "drums": Command("Sound tools", "entheoloom drums ...", "Train and score the kick, snare and hat detector.", _wrap("stage.tools.drumeval")),
     "soundcheck": Command("Sound tools", "entheoloom soundcheck ...", "Measure what the sound analysis hears from the laptop's output.",
