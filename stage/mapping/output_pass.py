@@ -47,13 +47,17 @@ What is NOT covered: the operator's own edits (dragging a corner, undo / redo, a
 picture at the speed of the hands. A person hammering undo / redo between two very different layouts faster than
 three times a second could make a flash the limiter never sees.
 """
+import math
 import time
 
 import moderngl
 import numpy as np
 
+from ..safety import DARK
 from . import coverage as _cov
+from . import nearfield as _near
 from . import outputs as _out
+from . import room as _room
 from . import surfaces as S
 from . import warp as _warp
 from .surface_render import SurfaceRenderer
@@ -258,10 +262,14 @@ class OutputView:
 
     def __init__(self, ctx, store, program_tex, program_size, index=None, log=print, now=time.monotonic):
         self.ctx, self.store, self.log, self._now = ctx, store, log, now
+        self.owner = self                                  # the view whose `master` this one follows: the main window's
+        self.master = 1.0                                  # the show's, of the last program picture: a freeze holds it with that picture
         self.index = index                                 # None: the store's active output (the main window)
         self.program_size = (int(program_size[0]), int(program_size[1]))
         self.program_tex = program_tex
         self.surf = SurfaceRenderer(ctx)
+        self._ways_tex = None                              # ... and of the insides of the things
+        self._near = self._near_tex = None                 # the room look's distances: made when it is first switched on
         self.blend_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=BLEND_FS)
         self.aids_prog = ctx.program(vertex_shader=FULL_VS, fragment_shader=AIDS_FS)
         self.blend_vao = ctx.vertex_array(self.blend_prog, [])
@@ -287,6 +295,7 @@ class OutputView:
         ext.repeat_x = ext.repeat_y = False
         v = cls(ctx, store, ext, owner.program_size, index=index, log=log)
         v._wrapped = ext
+        v.owner = owner
         return v
 
     def output(self):
@@ -302,7 +311,7 @@ class OutputView:
             return "skip"
         sset = o.set
         blend_on = _out.blend_active(o.blend)
-        if sset.surfaces or blend_on:
+        if sset.surfaces or blend_on or self._room_on():
             mode = self._draw_mapped(o, target, fw, fh, blend_on, self._now())
         else:
             self._blend(self.program_tex, target, fw, fh, ((0.0,) * 4, (1.0,) * 4, (0.0,) * 4))
@@ -316,6 +325,10 @@ class OutputView:
         for obj in (self.surf, self.painter):
             if obj is not None:
                 obj.release()
+        if self._near_tex is not None:
+            self._near_tex[0].release()
+            self._near_tex = None
+        self._load_ways(None)
         if self.mapped is not None:
             self.mapped[2].release()
             self.mapped[1].release()
@@ -336,6 +349,64 @@ class OutputView:
             self._cross = aid
         return dict(store.aids, cross=mine and not getattr(store, "dark", False))
 
+    def _room_on(self):
+        r = getattr(self.store, "room", None)
+        return r is not None and r.on
+
+    def _room(self, sset):
+        """This frame's room look for the surface pass, or None. The distances are worked out beside the show; until the first ones are
+        ready the surfaces show the picture as they would without it."""
+        if not self._room_on():
+            return None
+        if self._near is None:
+            self._near = _near.NearField()
+        v = self.store.room.values
+        eyes = v["room_kind"] > 0.5 or any(s.get("look") == "eyes" for s in sset.surfaces)
+        inside = v["room_things"] > 0.5 or any(s.get("look") in _room.INSIDE for s in sset.surfaces)
+        self._near.want(sset, v["room_size"] * _room.EYE_WIDE if eyes else 0.0, _room.MOST_EYES, inside)
+        f = self._near.ready()
+        if f is not None:
+            h, w = f.near.shape[:2]
+            if self._near_tex is not None and self._near_tex[0].size != (w, h):
+                self._near_tex[0].release()
+                self._near_tex = None
+            data = f.near.astype("f2").tobytes()
+            if self._near_tex is None:
+                tex = self.ctx.texture((w, h), 2, data, dtype="f2")
+                tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                tex.repeat_x = tex.repeat_y = False
+            else:
+                tex = self._near_tex[0]
+                tex.write(data)
+            self._near_tex = (tex, f)
+            self._load_ways(f.ways)
+        if self._near_tex is None:
+            return None
+        tex, f = self._near_tex
+        kinds = dict(f.kinds)
+        looks = {s["id"]: _room.shown(s, kinds.get(s["id"], "wall"), v["room_kind"], v["room_things"]) for s in sset.enabled()}
+        if self._ways_tex is None:                         # not ready, no things, or no OpenCV: they keep the film
+            looks = {k: 0 if x > 3 else x for k, x in looks.items()}
+        spots, W, H = dict(f.spots), *f.output
+        seen = (self.store.room.watch[0] * W, (1.0 - self.store.room.watch[1]) * H)
+        eyed = {s["id"]: _room.eye_uniforms(self.store.room, S.size(s["corners"]), spots.get(s["id"], ()), _on_square(sset, s, seen), grand=s.get("role") == "cloth")
+                for s in sset.enabled() if looks.get(s["id"]) == 3}
+        return dict(_room.uniforms(self.store.room, f.counts), walls={k for k, x in kinds.items() if x == "wall"} if v["room_things"] > 0.5 else (), step_back=v["room_walls"],
+                    tex=tex, ways=self._ways_tex, output=f.output, looks={k: v for k, v in looks.items() if v}, eyes=eyed)
+
+    def _load_ways(self, a):
+        t = self._ways_tex
+        if t is not None and (a is None or t.size != (a.shape[1], a.shape[0])):
+            t.release()
+            t = None
+        if a is not None:
+            if t is None:
+                t = self.ctx.texture((a.shape[1], a.shape[0]), 4, a.tobytes(), dtype="f4")
+                t.filter, t.repeat_x, t.repeat_y = (moderngl.LINEAR, moderngl.LINEAR), False, False
+            else:
+                t.write(a.tobytes())
+        self._ways_tex = t
+
     def _draw_set(self, o):
         return o.set if o.set.surfaces else self._full_set(o.size)
 
@@ -348,13 +419,19 @@ class OutputView:
             target.clear(0.0, 0.0, 0.0, 1.0)
             return "mapped"
         draw_set = self._draw_set(o)
+        self.surf.level = level = self.owner.master
         try:
             if self.gate.fails >= self.gate.MAX_FAILS and now < self.gate.retry_at:
                 raise _Waiting()
+            self.surf.room = self._room(draw_set)
+            self.surf.steady = bool(getattr(self.store, "limited", False))
             if blend_on:
                 tex, fbo = self._mapped_target(fw, fh)
                 self.surf.render(draw_set, self.program_tex, fbo, (fw, fh), self.t)
-                self._blend(tex, target, fw, fh, blend_uniforms(o, fw, fh))
+                w, g, lift = blend_uniforms(o, fw, fh)
+                if level <= DARK:                          # at master 0 the audience sees nothing: the lifted black goes out too
+                    lift = (0.0,) * 4
+                self._blend(tex, target, fw, fh, (w, g, lift))
             else:
                 self.surf.render(draw_set, self.program_tex, target, (fw, fh), self.t)
             self.gate.ok()
@@ -397,7 +474,9 @@ class OutputView:
 
     def _safe_aids(self, target, fw, fh, levels, sset):
         """The aids and outlines never take the output down (fonts or Pillow missing, a texture refused): logged once
-        per kind of error, the picture under them is already drawn."""
+        per kind of error, the picture under them is already drawn. None of them in a BLACKOUT."""
+        if getattr(self.store, "dark", False):
+            return
         try:
             self._aids(target, fw, fh, levels, sset)
         except Exception as ex:
@@ -485,6 +564,18 @@ class OutputView:
         p["line_pts"].write(a.tobytes())
 
 
+def _on_square(sset, s, at):
+    """A point of the output on a surface's own square, v up; far to that side when the square's plane never gets there."""
+    try:
+        u, v = S.apply_h(sset.local_matrix(s), at)
+        if -40 < u < 40 and -40 < v < 40:
+            return (float(u), float(1.0 - v))
+    except (ValueError, ZeroDivisionError):
+        pass
+    cx, cy = (sum(p[k] for p in s["corners"]) / 4 for k in (0, 1))
+    return (0.5 + (at[0] - cx) / 300.0, 0.5 - (at[1] - cy) / 300.0)
+
+
 class _Waiting(Exception):
     """The gate is waiting to retry the mapped pass (after MAX_FAILS failures)."""
 
@@ -512,6 +603,8 @@ class MappingOutput(OutputView):
     # ------------------------------------------------------------------ public
     def render(self, comp, plan, target, fw, fh, dt):
         """One frame into `target` (the window's framebuffer; an fbo in tests) of size fw x fh. Returns the path taken."""
+        m = plan.get("master", 1.0)
+        self.master = min(max(float(m), 0.0), 1.0) if isinstance(m, (int, float)) and math.isfinite(m) else 1.0
         if self.extra_outputs or self.want_program:
             return self._render_shared(comp, plan, target, fw, fh, dt)
         dt = float(dt) if dt is not None else 1.0 / 60.0
@@ -522,7 +615,7 @@ class MappingOutput(OutputView):
         sset = o.set
         blend_on = _out.blend_active(o.blend)
         now = self._now()
-        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on, True, now)
+        path = self.gate.plan((fw, fh), bool(sset.surfaces) or blend_on or self._room_on(), True, now)
         if path == "skip":
             return "skip"
         if path == "mapped":

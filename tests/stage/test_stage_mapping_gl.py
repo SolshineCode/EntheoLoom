@@ -797,8 +797,7 @@ def test_a_second_window_shows_the_crosshair_only_on_its_own_output(ctx, cache):
 
 @pytest.mark.parametrize("what", ["solid", "glow", "blend"])
 def test_blackout_reaches_what_mapping_lights_by_itself(ctx, cache, what):
-    """A plain colour, a lit edge and the black lifted by an edge blend are not part of the show's picture, which is all that master = 0
-    darkens. While the engine's BLACKOUT is on (store.dark) none of them may be lit; afterwards everything is as before."""
+    """A plain colour, a lit edge and the black lifted by an edge blend are not part of the show's picture. While the engine's BLACKOUT is on (store.dark) none of them may be lit; afterwards everything is as before."""
     comp, st, fb = Compositor(ctx, cache, size=(PW, PH)), mstore(), window(ctx)
     mo = MappingOutput(ctx, st)
     if what == "blend":
@@ -806,17 +805,17 @@ def test_blackout_reaches_what_mapping_lights_by_itself(ctx, cache, what):
     else:
         st.command(cmd("add"))
         st.command(cmd("set", id=1, content=what, color=[1, 1, 1], glow=1.0))
-    dark = dict(plan_pat(), master=0.0)
+    bright, dark = dict(plan_pat(), layers=[], master=1.0), dict(plan_pat(), layers=[], master=0.0)
     try:
-        mo.render(comp, dark, fb, OW, OH, 1 / 60)
+        mo.render(comp, bright, fb, OW, OH, 1 / 60)
         lit = rd(fb)
-        assert lit.max() > 0.15, "the fault: light although the show is dark"
+        assert lit.max() > 0.15, "light of its own, without any picture"
         st.dark = True
         for _ in range(3):
             assert mo.render(comp, dark, fb, OW, OH, 1 / 60) == "mapped"
             assert rd(fb).max() == 0.0
         st.dark = False
-        mo.render(comp, dark, fb, OW, OH, 1 / 60)
+        mo.render(comp, bright, fb, OW, OH, 1 / 60)
         assert abs(rd(fb) - lit).max() < 0.05
     finally:
         for o in (comp, mo, fb):
@@ -824,9 +823,7 @@ def test_blackout_reaches_what_mapping_lights_by_itself(ctx, cache, what):
 
 
 @pytest.mark.parametrize("on", [False, True])
-def test_blackout_leaves_the_operators_grid_as_it_was(ctx, cache, on):
-    """The calibration grid is switched on by hand, also to line up a projector in the dark: a blackout neither takes it
-    away nor brings it up, and neither does its end."""
+def test_the_grid_is_dark_in_a_blackout_and_comes_back_if_it_was_on(ctx, cache, on):
     comp, st, fb = Compositor(ctx, cache, size=(PW, PH)), mstore(), window(ctx)
     mo = MappingOutput(ctx, st)
     st.command(cmd("add"))
@@ -840,7 +837,63 @@ def test_blackout_leaves_the_operators_grid_as_it_was(ctx, cache, on):
                 mo.render(comp, dict(plan_pat(), master=0.0), fb, OW, OH, 1 / 30)
             seen.append(rd(fb).max())
             assert dict(st.aids) == aids
-        assert [s > 0.05 for s in seen] == [on] * 3
+        assert [s > 0.05 for s in seen] == [on, False, on]
     finally:
         for o in (comp, mo, fb):
             o.release()
+
+
+AIDS = [dict(op="grid", on=True), dict(op="outline", on=True, surface_grid=True), dict(op="pattern", kind="white"), dict(op="pattern", kind="black")]
+
+
+@pytest.mark.parametrize("aid", AIDS)
+@pytest.mark.parametrize("path", ["window", "extra"])
+def test_an_aid_switched_on_in_a_blackout_appears_when_it_ends(ctx, cache, aid, path):
+    comp, st, fb = Compositor(ctx, cache, size=(PW, PH)), mstore(), window(ctx)
+    mo = MappingOutput(ctx, st)
+    st.command(cmd("add"))
+    dark = dict(plan_pat(), master=0.0)
+    show = (lambda: mo.render(comp, dark, fb, OW, OH, 1 / 30)) if path == "window" else (lambda: mo.draw(fb, OW, OH, 1 / 30))
+    try:
+        mo.render(comp, dark, fb, OW, OH, 1 / 30)
+        st.dark = True
+        st.command(dict(aid, cmd="surf"))
+        for _ in range(40):
+            show()
+            assert rd(fb).max() == 0.0
+        st.dark = False
+        show()
+        assert rd(fb).max() > 0.05
+    finally:
+        for o in (comp, mo, fb):
+            o.release()
+
+
+@pytest.mark.parametrize("path", ["window", "extra"])
+def test_plain_colour_and_edge_glow_follow_the_master_and_raised_black_goes_out_at_0(ctx, cache, path):
+    comp, fb = Compositor(ctx, cache, size=(PW, PH)), window(ctx)
+
+    def shown(st, master):
+        mo = MappingOutput(ctx, st)
+        try:
+            mo.render(comp, dict(plan_pat(), layers=[], master=master), fb, OW, OH, 0.0)
+            if path == "extra":                                              # also a frozen show: the picture and its master stay
+                mo.draw(fb, OW, OH, 0.0)
+            return rd(fb).astype(float)
+        finally:
+            mo.release()
+    try:
+        for look in (dict(content="solid", color=[1.0, 0.5, 0.25]), dict(content="glow", glow=0.5, color=[0.8, 0.4, 0.2])):
+            st = mstore()
+            st.command(cmd("add"))
+            st.command(cmd("set", id=1, **look))
+            full, half, off = (shown(st, m) for m in (1.0, 0.5, 0.0))
+            on = (full > 0.1) & (full < 0.95)
+            assert on.any() and np.abs(half[on] / full[on] - 0.5).max() < 0.06 and off.max() == 0.0, look
+        st = mstore()
+        st.command(cmd("blend", edge="left", width=40, lift=0.2))
+        full, low, off = (shown(st, m) for m in (1.0, 0.05, 0.0))
+        assert full.max() > 0.05 and np.abs(full - low).max() < 0.01 and off.max() == 0.0, "the lifted black hides the overlap at every other level"
+    finally:
+        comp.release()
+        fb.release()

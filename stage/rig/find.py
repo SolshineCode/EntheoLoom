@@ -242,7 +242,7 @@ def build(scan, lens, p):
         if not S.is_simple(pts):
             raise ValueError("the outline crosses itself on the projector")
         surf.update(shape="poly", mask=pts)
-    lit = inside(p["outline"], use.shape) & (scan["white"] - scan["black"] >= 14.0)
+    lit = inside(p["outline"], use.shape) & scan.get("direct", scan["white"] - scan["black"] >= 14.0)
     share = float((lit & scan["ok"]).sum() / max(lit.sum(), 1))
     sigma = float(np.median(scan["sigma"][use])) if use.any() else 9.9
     p.update(area=np.array(area, float).tolist(), surface=surf, report=dict(rep, measured=round(share, 3), sigma=round(sigma, 3)))

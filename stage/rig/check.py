@@ -6,9 +6,9 @@ import json
 
 import numpy as np
 
-from . import light as L
-from .capture import moved, blocks
+from . import aim, light as L
 from .room import Stop, grey
+from .steady import compare
 
 CELL = 64                     # projector px: enough to see which parts of the picture the camera misses
 THROW, LENS_DROP = 0.9, 1.05  # a common short throw: distance / width, and the lens at the lower edge of the picture
@@ -40,21 +40,6 @@ def coarse(cam, white, black):
         code[axis] = code[axis] | (prev[axis] << b)
         lit = lit & (np.abs(d) > 5.0)
     return (code["x"] + 0.5) * CELL, (code["y"] + 0.5) * CELL, lit
-
-
-def missing(px, py, ok, size):
-    """Words for the parts of the projector's picture that no camera pixel sees, and the share seen."""
-    cols, rows = int(np.ceil(size[0] / CELL)), int(np.ceil(size[1] / CELL))
-    n = np.zeros((rows, cols))
-    i, j = (px[ok] // CELL).astype(int), (py[ok] // CELL).astype(int)
-    good = (i < cols) & (j < rows)
-    np.add.at(n, (j[good], i[good]), 1)
-    seen = n >= 6
-    out = []
-    for name, part in (("left", seen[:, 0]), ("right", seen[:, -1]), ("top", seen[0]), ("bottom", seen[-1])):
-        if part.mean() < 0.7:
-            out.append(name)
-    return out, float(seen.mean())
 
 
 def offset(px, py, ok, size, camera, view=0.72):
@@ -170,27 +155,24 @@ def run(cam, report, native=None):
         report.add("bands", "ok", "no flicker between photos", band=band)
 
     px, py, ok = coarse(cam, white, black)
-    gone, share = missing(px, py, ok, size)
-    h, w = lit.shape
-    out = [n for n, v in (("left", lit[:, :3]), ("right", lit[:, -3:]), ("top", lit[:3]), ("bottom", lit[-3:])) if v.mean() > 0.02]
-    side = dict(left="to the left", right="to the right", top="up", bottom="down")
-    if gone or share < 0.85:
-        where = " and ".join(gone) if gone else "middle (shadows?)"
-        report.add("view", "fail" if share < 0.6 else "warn", f"the camera sees {share:.0%} of the projector's picture; missing: {where}",
-                   (f"Turn the camera {side[out[0]]}, or move it back. " if out else "") + "Parts the camera cannot see cannot be mapped automatically.", share=share, missing=gone)
-    elif out:
-        report.add("view", "warn", f"the projector's picture runs out of the photo at the {' and '.join(out)}", f"Turn the camera {side[out[0]]}, or move it back, until there is a dark "
-                   "margin all round.", share=share, missing=out)
-    elif lit.mean() < 0.12:
-        report.add("view", "warn", f"the picture fills only {lit.mean():.0%} of the photo", "Move the camera closer, so that the projector's picture nearly fills its view.", share=share, fills=float(lit.mean()))
-    else:
-        report.add("view", "ok", f"the camera sees the whole picture, which fills {lit.mean():.0%} of the photo", share=share, fills=float(lit.mean()))
-
-    sharp = {}
+    sharp, swing = {}, {}
     for width in (4, 32):
         a = cam.photo(L.stripes(size, width), 4)
         b = cam.photo(255 - L.stripes(size, width), 4)
+        swing[width] = a - b
         sharp[width] = float(np.percentile(np.abs(a - b)[ok] / np.maximum(span[ok], 1), 75)) if ok.any() else 0.0
+    h, w = lit.shape
+    by_itself = aim.grown(aim.direct(swing[32], span)) if ok.any() else lit
+    a = aim.advise(px, py, ok, by_itself, size)
+    share, fills = a["share"], float(by_itself.mean())
+    if a["share"] < 0.85 or a["hidden"] or a["out"]:
+        fix = (a["turn"] + " " if a["turn"] else "") + ("What it cannot see is not mapped automatically; a phone photo from another place can add it." if share < 0.97 else "")
+        report.add("view", "fail" if share < 0.6 else "warn", a["words"], fix.strip(), share=share, missing=a["missing"], out=a["out"], hidden=a["hidden"], fills=fills)
+    elif fills < 0.12:
+        report.add("view", "warn", f"the picture fills only {fills:.0%} of the photo", "Move the camera closer, so that the projector's picture nearly fills its view.", share=share, fills=fills)
+    else:
+        report.add("view", "ok", f"the camera sees {share:.0%} of the projector's picture, which fills {fills:.0%} of the photo", share=share, fills=fills)
+
     focus = sharp[4] / max(sharp[32], 0.05)
     words = f"stripes of 4 pixels keep {focus:.0%} of their contrast"
     if focus >= 0.45:
@@ -213,11 +195,14 @@ def run(cam, report, native=None):
             report.add("angle", "ok", words, offset=b)
 
     cam.light.black()
-    again = blocks(cam.photo(L.flat(size, 255), 2))
-    if moved(again, blocks(white)) > 0.02:
-        report.add("steadiness", "fail", "the picture moved, or its light changed, during the check", "Nothing may touch the projector or the camera. Screw or tape them down, then check again.")
+    s = compare(white, cam.photo(L.flat(size, 255), 2), by_itself if by_itself.mean() > 0.01 else lit)
+    numbers = {k: s[k] for k in ("light", "shift", "dx", "dy", "changed", "where")}
+    if not s["ok"]:
+        report.add("steadiness", "fail", f"during the check {s['words']}", "Nothing may touch the projector or the camera: screw or tape them down. Keep people, curtains and plants still. Then check again.", **numbers)
+    elif s["words"]:
+        report.add("steadiness", "ok", f"nothing moved; {s['words']}", **numbers)
     else:
-        report.add("steadiness", "ok", "nothing moved during the check")
+        report.add("steadiness", "ok", "nothing moved during the check", **numbers)
     cam.light.black()
     return dict(photo=first_photo(white), white=white, black=black, lit=lit, ok=ok)
 

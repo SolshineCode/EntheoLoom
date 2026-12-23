@@ -78,6 +78,9 @@ def lit_area(photo, dark, white, rect, gamma=2.2, lens=None):
     err, span = [], 14
     yy, xx = np.mgrid[0:h, 0:w] + 0.5
     inner = (xx > x0 + 3) & (xx < x1 - 3) & (yy > y0 + 3) & (yy < y1 - 3)
+    # `white` also has the light the rest of the lit room throws back, which one small surface does not get: its own middle is the measure
+    usual = float(np.median(share[inner])) if inner.any() else 1.0
+    share = share / max(usual, 0.05)
     for lines, edge, flip in ((share, x0, False), (share, x1, True), (share.T, y0, False), (share.T, y1, True)):
         lo, hi = (y0, y1) if lines is share else (x0, x1)
         a = int(edge - span)

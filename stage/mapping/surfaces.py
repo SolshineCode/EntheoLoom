@@ -30,7 +30,7 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
    "shape": "quad" | "poly",            poly = the quad's picture cut by `mask`
    "corners": [[x, y] x 4],             TL, TR, BR, BL
    "mask": [[x, y] x 3..8],             projector pixels, straight edges (used when shape is "poly")
-   "source": {"mode": "full" | "rect" | "span", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
+   "source": {"mode": "full" | "rect" | "span" | "place", "rect": [x, y, w, h]},   rect in 0..1 of the program, y down
    "content": "main" | "solid" | "glow" | "black",
    "color": [r, g, b],                  0..1: identification colour, solid fill, edge-glow tint
    "opacity": 0..1, "brightness": 0..1, "glow": 0..1, "feather": px,
@@ -43,7 +43,9 @@ A surface (as saved in mapping.json, one list per output; see stage.mapping.outp
 import copy
 import math
 
+from . import cutout as _cutout
 from . import measured as _measured
+from . import room as _room
 from . import warp as _warp
 
 VERSION = 1
@@ -54,12 +56,21 @@ MAX_POLY = 16            # clipped polygon points the renderer accepts
 UNDO_DEPTH = 20
 MAX_NAME = 40
 MAX_FEATHER = 200.0
+# What a surface is in the room. A look made for walls stops at the ceiling; auto: worked out from how the surfaces lie on each other.
+ROLES = ("auto", "wall", "ceiling", "cloth", "object")
+# Just outside a surface: nothing special, a border of light on what lies behind it, or a dark margin so that no light falls beside it.
+SURROUNDS = ("none", "border", "isolated")
+MAX_INSET, MAX_SURROUND = 60.0, 200.0
+# optional fields and what they are when not written down
+EXTRAS = dict(look="auto", role="auto", inset=0.0, surround="none", surround_width=None, surround_level=0.8, boost=1.0)
+MAX_BOOST = 4.0
+SURROUND_WIDTH = dict(none=0.0, border=24.0, isolated=5.0)
 MAX_BRIGHTNESS = 1.0     # Stage: a dimmer only (the root allowed 2.0), see the module notes
 OVERSCAN = 0.5           # corners may sit this far (in frame sizes) outside the projector frame
 MIN_CROSS = 4.0          # px^2: smallest corner cross product of a usable quad (about 2 px x 2 px)
 CORNER_NAMES = ("TL", "TR", "BR", "BL")
 SHAPES = ("quad", "poly")
-SOURCE_MODES = ("full", "rect", "span")
+SOURCE_MODES = ("full", "rect", "span", "place")
 CONTENTS = ("main", "solid", "glow", "black")       # order = shader index
 # distinct, projector-friendly identification colours (assigned by id)
 COLORS = [(1.0, 0.25, 0.70), (0.10, 0.85, 1.0), (1.0, 0.80, 0.10), (0.35, 1.0, 0.35), (0.65, 0.40, 1.0), (1.0, 0.45, 0.15),
@@ -407,10 +418,17 @@ _FIELDS = {
     "src": lambda v: _choice(v, SOURCE_MODES, "src"),
     "rect": _rect,
     "color": _color,
+    "look": lambda v: _choice(v, _room.LOOKS, "look"),
+    "role": lambda v: _choice(v, ROLES, "role"),
+    "inset": lambda v: _num(v, 0.0, MAX_INSET, "inset"),
+    "surround": lambda v: _choice(v, SURROUNDS, "surround"),
+    "surround_width": lambda v: _num(v, 0.0, MAX_SURROUND, "surround_width"),
+    "boost": lambda v: _num(v, 1.0, MAX_BOOST, "boost"),
+    "surround_level": lambda v: _num(v, 0.0, 1.0, "surround_level"),
 }
 _ID = 1 << 30
 EDIT_OPS = ("add", "dup", "remove", "clear", "rename", "move", "set", "move_corner", "nudge", "corners", "shift", "mask",
-            "mask_add", "mask_del", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
+            "mask_add", "mask_del", "cut", "square", "angle", "edge", "rotate", "reset", "replace") + _warp.OPS
 # runtime ops, handled by the store (stage.mapping.outputs): selection, history, calibration aids, edge blending
 STORE_OPS = ("select", "undo", "redo", "grid", "outline", "pattern", "blend", "heat")
 NAMED_OPS = ("warp_save", "warp_load", "warp_forget", "warp_copy", "warp_paste")     # warps kept by name, and the clipboard
@@ -510,6 +528,16 @@ def validate_cmd(c, output=DEFAULT_OUTPUT):
             out["i"] = _int(c["i"], 0, MAX_MASK - 1, "i")
     elif op == "mask_del":
         out["i"] = _int(c.get("i"), 0, MAX_MASK - 1, "i")
+    elif op == "cut":
+        out["do"] = _choice(c.get("do"), _cutout.OPS, "do")
+        if out["do"] == "on":
+            out["on"] = _flag(c.get("on"), "on")
+        else:
+            out["r"] = _int(c.get("r"), 0, _cutout.MAX_RINGS - 1, "r")
+            if out["do"] != "ring_del":
+                out["i"] = _int(c.get("i"), 0, _cutout.MAX_POINTS - 1, "i")
+            if out["do"] == "move":
+                out["x"], out["y"] = _num(c.get("x"), -BIG, BIG, "x"), _num(c.get("y"), -BIG, BIG, "y")
     elif op == "square":
         out["level"] = bool(c.get("level", False)) if isinstance(c.get("level", False), bool) else False
     elif op == "angle":
@@ -533,6 +561,21 @@ def new_surface(sid, output=DEFAULT_OUTPUT, name=None, corners=None):
                 corners=[list(map(float, p)) for p in (corners or full_quad(output))], mask=[],
                 source=dict(mode="full", rect=[0.0, 0.0, 1.0, 1.0]), content="main",
                 color=list(COLORS[(int(sid) - 1) % len(COLORS)]), opacity=1.0, brightness=1.0, glow=0.0, feather=0.0)
+
+
+def _drop_defaults(s):
+    """Defaults of the optional fields are not written down: a file without them stays as it was."""
+    for k, v in EXTRAS.items():
+        if k in s and s[k] == v:
+            s.pop(k)
+
+
+def surround(s):
+    """(mode, width in projector px, level) of what is drawn just outside a surface; None for nothing."""
+    mode = s.get("surround", "none")
+    w = s.get("surround_width")
+    w = SURROUND_WIDTH[mode] if w is None else w
+    return None if mode == "none" or w <= 0 else (mode, w, s.get("surround_level", EXTRAS["surround_level"]))
 
 
 def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
@@ -568,8 +611,9 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
             s[dst or key] = val
 
     opt("name", _name)
-    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color"):
+    for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
         opt(k, _FIELDS[k])
+    _drop_defaults(s)
     opt("order", lambda v: _int(v, -_ID, _ID, "order"))
     opt("mode", _FIELDS["src"], sub="source")
     opt("rect", _rect, sub="source")
@@ -580,6 +624,12 @@ def clean_surface(raw, output=DEFAULT_OUTPUT, strict=False):
         s["mask"] = []
     if s["shape"] == "poly" and not s["mask"]:
         s["mask"] = [list(p) for p in corners]
+    if raw.get("cut") is not None:                         # a free shape with holes (stage.mapping.cutout)
+        try:
+            s["cut"] = _cutout.clean(raw["cut"], output)
+        except ValueError:
+            if strict:
+                raise
     if raw.get("warp") is not None:                        # a grid that cannot be used leaves the plain quad
         try:
             s["warp"] = _warp.clean(raw["warp"])
@@ -693,8 +743,8 @@ class SurfaceSet:
     def source_matrix(self, s):
         """3x3 M: projector pixel (x, y down) -> source (u, v) with (0, 0) the TOP-left of the program picture."""
         mode = s["source"]["mode"]
-        if mode == "span":
-            x0, y0, cw, ch = self.span_box()
+        if mode in ("span", "place"):                      # place: a film made from the projector's place (stage.rig.roomout) lies over its whole picture
+            x0, y0, cw, ch = self.span_box() if mode == "span" else (0.0, 0.0, *map(float, self.output))
             return [[1.0 / cw, 0.0, -x0 / cw], [0.0, 1.0 / ch, -y0 / ch], [0.0, 0.0, 1.0]]
         H = homography(s["corners"], [(0, 0), (1, 0), (1, 1), (0, 1)])
         if mode == "rect":
@@ -709,6 +759,8 @@ class SurfaceSet:
     def pick(self, x, y):
         """Topmost enabled surface under a projector pixel -> (surface, (u, v) in the source frame) or None."""
         for s in reversed(self.enabled()):
+            if _cutout.active(s) and not _cutout.inside(s["cut"], x, y):
+                continue
             if _warp.active(s):
                 st = _warp.pick(s, x, y)
                 cut = s["warp"].get("cut")
@@ -886,6 +938,8 @@ class SurfaceSet:
                 offs.append(o)
             d["corners"] = [[p[0] + offs[0], p[1] + offs[1]] for p in d["corners"]]
             d["mask"] = [[p[0] + offs[0], p[1] + offs[1]] for p in d["mask"]]
+            if d.get("cut"):
+                d["cut"] = _cutout.moved(d["cut"], *offs)
             self.surfaces.insert(self.surfaces.index(s) + 1, d)
             self.sel = d["id"]
             return True
@@ -903,9 +957,10 @@ class SurfaceSet:
             self.surfaces.insert(min(max(int(c["to"]), 0), len(self.surfaces)), s)
             return True
         if op == "set":
-            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color"):
+            for k in ("enabled", "opacity", "brightness", "glow", "feather", "content", "shape", "color", *EXTRAS):
                 if k in c:
                     s[k] = copy.deepcopy(c[k])
+            _drop_defaults(s)
             s["brightness"] = min(s["brightness"], MAX_BRIGHTNESS)
             if "src" in c:
                 s["source"]["mode"] = c["src"]
@@ -939,6 +994,8 @@ class SurfaceSet:
                 if any(self._clamp(p) != p for p in moved):
                     return False
                 s[key] = moved
+            if s.get("cut"):
+                s["cut"] = _cutout.moved(s["cut"], dx, dy)
             return not _warp.active(s) or _warp.inside_overscan(s, self._clamp)
         if op == "mask_add":
             if len(s["mask"]) < 3:
@@ -957,6 +1014,12 @@ class SurfaceSet:
                 return False
             trial = [p for k, p in enumerate(s["mask"]) if k != c["i"]]
             return self._put(s, trial, True)
+        if op == "cut":
+            new = _cutout.edit(s["cut"], c["do"], dict(c, **(dict(zip("xy", self._clamp([c["x"], c["y"]]))) if "x" in c else {}))) if s.get("cut") else None
+            if new is None or new == s["cut"]:
+                return False
+            s["cut"] = new
+            return True
         if op == "square":
             return self._put(s, [self._clamp(p) for p in square_up(s["corners"], bool(c.get("level")))], False)
         if op == "angle":
@@ -973,6 +1036,7 @@ class SurfaceSet:
             s.pop("warp", None)
             s.pop("warp_b", None)
             s.pop("auto", None)
+            s.pop("cut", None)
             return True
         if op in _warp.OPS:
             return _warp.edit(self, s, op, c)
@@ -1029,6 +1093,14 @@ class SurfaceSet:
                               feather=s["feather"] * (sx + sy) / 2.0,
                               perimeter=sum(edge_lengths(gl)), area=area, center=centroid(gl),
                               line=min(5.0, max(1.5, 0.012 * math.sqrt(area))), selected=s["id"] == self.sel))
+            if _cutout.active(s):
+                items[-1]["cut"] = s["cut"]
+            k = (sx + sy) / 2.0
+            items[-1]["inset"] = s.get("inset", 0.0) * k
+            items[-1]["boost"] = s.get("boost", 1.0)
+            if surround(s):
+                mode, width, level = surround(s)
+                items[-1]["surround"] = (mode, width * k, level)
             if curved:                                       # drawn by stage.mapping.warp_render
                 items[-1]["warp"] = dict(surface=s, source=matmul(flip, matmul(self.source_matrix(s), _warp.to_px_matrix(s))))
         return items

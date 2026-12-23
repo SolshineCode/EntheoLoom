@@ -758,6 +758,11 @@ class GlfwPipeline:
             except Exception:
                 pass
 
+    def black_out(self):
+        """The window's back buffer black, whatever was drawn into it: the last thing before the swap in a BLACKOUT."""
+        self.ctx.screen.use()
+        self.ctx.screen.clear(0.0, 0.0, 0.0, 1.0)
+
     def draw_help(self, fw, fh, lines):
         """The key list over the picture. Called after the recorder and the monitor have their frame: never recorded."""
         if self._painter is None:
@@ -778,6 +783,7 @@ class GlfwPipeline:
         for o in store.outputs:
             o.set.frame_aspect = program_size[0] / program_size[1]
         self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
+        self.mapping.surf.later = True                      # a new shape is worked out beside the show
         self.mapping_display = display
 
     def set_flash_limit(self, on):
@@ -1344,6 +1350,8 @@ def run(args, backend):
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
                 engine.outputs.program_size = tuple(psize)
+            if lean_prof.active and getattr(store, "room", None) is not None:
+                store.room.lean = {"off": "off", "cheap-only": "simple"}.get(lean_prof.post_fx_mode, "")
         control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
         if control is not None:
             apply_spout_flags(control, args, lean_gate)
@@ -1623,7 +1631,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
     lean_prof = getattr(args, "_lean_profile", None)
     preview_on = getattr(lean_prof, "preview_enabled", True) if lean_prof is not None else True
     fps_cap = getattr(lean_prof, "fps_cap", None) if lean_prof is not None else getattr(args, "fps_cap", None)
-    frames, prev = 0, time.perf_counter()
+    frames, prev, qr_said = 0, time.perf_counter(), False
     if fps_cap:
         pace = 1.0 / float(fps_cap)
     else:
@@ -1713,7 +1721,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             mark("preview")
             help_ = getattr(window, "help", None)
             draw_help = getattr(pipeline, "draw_help", None)
-            if visible and draw_help is not None and help_ is not None and help_.visible:
+            if visible and draw_help is not None and help_ is not None and help_.visible and not dark:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
             elif visible and draw_help is not None and not dark:  # the sign comes by itself with the flying: not in a blackout
                 hfly = getattr(engine, "humanfly", None)          # the FLY sign: only when its setting puts it on the output
@@ -1721,10 +1729,19 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
                     sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")
                     _quiet(lambda: draw_help(fw, fh, (sign,)), warn, "fly sign")
             draw_qr = getattr(pipeline, "draw_qr", None)
-            if visible and draw_qr is not None and pairing is not None and pairing.overlay and server is not None:
+            if visible and not dark and draw_qr is not None and pairing is not None and pairing.overlay and server is not None:
                 qr_key = (pairing.token_version, server.display_host, server.port)
                 _quiet(lambda: draw_qr(fw, fh, qr_key, lambda: pairing_mod.qr_image(
                     server.phone_url, label=pairing_mod.overlay_label(server.display_host, server.port))), warn, "qr overlay")
+            if visible and dark:                             # the last word: whatever is ever drawn over the picture, a blackout is black
+                _quiet(getattr(pipeline, "black_out", lambda: None), warn, "blackout")
+            if dark and pairing is not None and pairing.overlay:
+                if not qr_said:
+                    qr_said = True
+                    _say("[stage] the pairing QR code is hidden while BLACKOUT is on. It appears when the blackout ends (B in the output window, or "
+                         "BLACKOUT in a panel). To pair now, use the link printed above.")
+            else:
+                qr_said = False
             if shared:
                 _quiet(lambda: extras.frame(dt), warn, "output windows")          # each extra draws and swaps (no vsync)
             if visible:

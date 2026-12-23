@@ -3862,11 +3862,6 @@ def test_browser_blackout_uses_the_engine_command_and_restore_is_not_a_white_gla
     assert master_base(mock) == 0, "a plain b does nothing"
     page.keyboard.press("Shift+B")
     assert wait_for(lambda: abs(master_base(mock) - 0.7) < 1e-6)
-    # a Sound source on the master can defeat the engine's blackout: the panel says so
-    post(port, "/api/cmd", [dict(cmd="driver_add", path="comp/master", spec=dict(kind="lfo"))])
-    page.wait_for_function("document.querySelectorAll('.faders .btn.sound')[1].textContent.includes('1')", timeout=4000)
-    btn.click()
-    page.wait_for_function("document.querySelector('#toasts').innerText.includes('master follows sound')", timeout=4000)
     assert not bad, bad
     page.close()
 
@@ -3891,6 +3886,32 @@ def test_browser_blackout_with_the_master_at_0_reads_restore_and_a_second_press_
         assert master_base(mock) == 0
     assert not bad, bad
     page.close()
+
+
+def test_browser_says_beside_every_aid_that_a_blackout_hides_it(browser, fresh):
+    d = fresh()
+    mock, port = d["mock"], d["port"]
+    page, bad = open_panel(browser, d["url"])
+    page.evaluate("document.querySelector('[data-view=mapping], button[title*=apping]')?.click()")
+    page.wait_for_selector('[data-aid="grid"]', state="attached")
+    seen = lambda: page.evaluate("[...document.querySelectorAll('.dark-note')].map((e) => [e.closest('section')?.getAttribute('aria-label'), !e.hidden])")
+    assert {"Calibration aids", "Curve tools"} <= {n for n, _ in seen()} and not any(on for _, on in seen())
+    post(port, "/api/cmd", [dict(cmd="blackout", op="on")])
+    assert wait_for(lambda: all(on for _, on in seen()))
+    page.evaluate("document.querySelector('[data-aid=grid]').click()")             # the switch works in the dark: it appears afterwards
+    assert wait_for(lambda: mock.mapping.aids["grid"] is True)
+    post(port, "/api/cmd", [dict(cmd="blackout", op="off")])
+    assert wait_for(lambda: not any(on for _, on in seen())) and mock.mapping.aids["grid"] is True
+    phone = browser.new_page(viewport={"width": 390, "height": 844})
+    phone.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
+    phone.wait_for_selector(".phone-blackout")
+    note = "!document.querySelector('[data-ui=\"phone.qr_overlay\"]').parentElement.nextElementSibling.hidden"
+    assert phone.evaluate(note) is False
+    post(port, "/api/cmd", [dict(cmd="blackout", op="on")])
+    assert wait_for(lambda: phone.evaluate(note) is True)
+    assert not bad, bad
+    page.close()
+    phone.close()
 
 
 def test_browser_a_single_tap_cues_at_once(browser, fresh):

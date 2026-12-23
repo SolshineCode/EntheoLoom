@@ -34,7 +34,7 @@ def test_soft_pull_in_the_panel_is_the_engines(tmp_path):
         pytest.skip("no node")
     here = [[100 + 90 * i + 7 * j, 80 + 70 * j + 5 * i] for j in range(5) for i in range(7)]
     goals = [[2, 1, 300, 120], [4, 3, 480, 330], [0, 0, 10, 10]]
-    for f, text in (("ui.js", "export const h=0,btn=0,clamp=0;"), ("api.js", "export const cmd=0,sender=0,newGesture=0;"), ("mapping_warp.js", "export const curved=0,chosenPoint=0;"),
+    for f, text in (("ui.js", "export const h=0,btn=0,clamp=0;"), ("api.js", "export const cmd=0,sender=0,newGesture=0;"), ("mapping_warp.js", "export const curved=0,chosenPoint=0;"), ("dark_note.js", "export const darkNote=0;"),
                     ("mapping_state.js", "export const M={},out=0,selected=0,selId=0,surf=0,gestureFor=0,limits=0,round=0;"), ("package.json", '{"type": "module"}'),
                     ("mapping_layers.js", (PANEL / "mapping_layers.js").read_text("utf-8")),
                     ("t.js", f"import {{softened}} from './mapping_layers.js';console.log(JSON.stringify(softened({json.dumps(goals)},{json.dumps(here)},6,4,210)));")):

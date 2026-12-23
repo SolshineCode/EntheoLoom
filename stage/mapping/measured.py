@@ -18,8 +18,9 @@ TOUCHED = 0.5                  # projector px: less is rounding, not an edit
 def shape_of(s):
     """The geometry of a surface, without its looks."""
     out = {k: copy.deepcopy(s[k]) for k in KEYS}
-    if s.get("warp"):
-        out["warp"] = copy.deepcopy(s["warp"])
+    for k in ("warp", "cut"):
+        if s.get(k):
+            out[k] = copy.deepcopy(s[k])
     return out
 
 
@@ -34,7 +35,7 @@ def clean(raw, output):
     from . import surfaces as S
     if not isinstance(raw, dict) or not isinstance(raw.get("scan"), str) or not isinstance(raw.get("found"), dict) or "auto" in raw["found"]:
         raise ValueError("'auto' must hold a scan and what it found")
-    s = S.clean_surface(dict({k: raw["found"][k] for k in (*KEYS, "warp") if k in raw["found"]}, id=1), output, strict=True)
+    s = S.clean_surface(dict({k: raw["found"][k] for k in (*KEYS, "warp", "cut") if k in raw["found"]}, id=1), output, strict=True)
     return dict(scan="".join(c for c in raw["scan"] if c.isprintable())[:32], found=shape_of(s))
 
 
@@ -52,6 +53,8 @@ def edited(s):
         return len(a) != len(b) or any(abs(x - y) > TOUCHED for p, q in zip(a, b) for x, y in zip(p, q))
     if s["shape"] != f["shape"] or off(s["corners"], f["corners"]) or (s["shape"] == "poly" and off(s["mask"], f["mask"])):
         return True
+    if (s.get("cut") or {}).get("rings") != (f.get("cut") or {}).get("rings"):
+        return True
     a, b = _px(s), _px(f)
     if a is None or b is None:
         return a is not b
@@ -62,7 +65,7 @@ def edited(s):
 
 def put(s, shape):
     """The surface with another shape; looks, name and order stay."""
-    out = {k: v for k, v in s.items() if k not in (*KEYS, "warp", "auto")}
+    out = {k: v for k, v in s.items() if k not in (*KEYS, "warp", "cut", "auto")}
     out.update(copy.deepcopy(shape))
     return out
 
@@ -93,5 +96,9 @@ def merged(s, new, output):
             pts = [(z[0] + x[0] - y[0], z[1] + x[1] - y[1]) for x, y, z in zip(a["pts"], b["pts"], c["pts"])]
             out["warp"] = dict(c, on=mine["on"], curve=mine["curve"], shape=None, pts=W.Points(pts))
             out["warp"].update({k: copy.deepcopy(mine[k]) for k in ("fine", "pins", "cut", "input") if mine.get(k)})      # a scan makes none of these
+    # a free shape a person changed stays theirs; else the new one is taken
+    theirs = (s.get("cut") or {}).get("rings") != (f.get("cut") or {}).get("rings")
+    if (s if theirs else new).get("cut"):
+        out["cut"] = copy.deepcopy((s if theirs else new)["cut"])
     probe = S.clean_surface(dict(out, id=1), output, strict=True)
     return shape_of(probe)

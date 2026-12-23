@@ -86,6 +86,7 @@ class GlfwOpener:
             g.swap_interval(0)                                 # only the main window waits for vsync
             ctx = moderngl.create_context()
             view = OutputView.for_window(ctx, store, owner, index=k, log=self.log)
+            view.surf.later = True
             mode = dict(fullscreen=plan["fullscreen"], decorated=not plan["fullscreen"], floating=plan["fullscreen"])
             gw = GlfwWindow(g, win, ctx, ctx.info.get("GL_RENDERER", "?"), mode, None)
             gw.owns_glfw = False
@@ -255,8 +256,11 @@ class ExtraOutputs:
                     g.make_context_current(x.gw.win)
                     wait_fence(fence)
                     x.path = x.view.draw(x.gw.ctx.screen, fw, fh, dt)
-                    if x.gw.help.visible:
+                    if x.gw.help.visible and not getattr(self.store, "dark", False):       # nothing is lit in a BLACKOUT
                         self._help(x, fw, fh)
+                    if getattr(self.store, "dark", False):       # the last word, as in the main window
+                        x.gw.ctx.screen.use()
+                        x.gw.ctx.screen.clear(0.0, 0.0, 0.0, 1.0)
                     x.gw.swap()
                     self.store.attach_window(k, (fw, fh))
                 except Exception as ex:

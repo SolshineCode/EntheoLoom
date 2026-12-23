@@ -47,6 +47,7 @@ IMPORT_HEADROOM = 1024 ** 3            # free space wanted beyond three times th
 REQUEST_TIMEOUT = 10.0                 # seconds a connection may sit idle or stall mid-request
 MAX_CONNECTIONS = 32
 BODY_MAX = 256 * 1024
+PHOTO_MAX = 120 * 1024 * 1024           # a photo of the wall for automatic mapping (stage.rig.photos.MAX_BYTES)
 COMMANDS_MAX = 64
 DRAIN_MAX = 4 * 1024 * 1024
 THUMB_MAX = 8 * 1024 * 1024
@@ -1087,7 +1088,7 @@ class StageServer:
 
     def _midi_routes(self):
         return {"/api/midi": ("GET", self.r_midi), "/api/mapping": ("GET", self.r_mapping), "/api/automap": ("GET", self.r_automap),
-                "/api/automap/photo.jpg": ("GET", self.r_automap_photo),
+                "/api/automap/photo.jpg": ("GET", self.r_automap_photo), "/api/automap/view": ("POST", self.r_automap_view),
                 "/api/lights": ("GET", self.r_lights), "/api/lights/preview": ("GET", self.r_lights_preview)}
 
     # ---- automatic mapping (stage.mapping.automap): where a wall scan stands, its proposals and its photo
@@ -1102,10 +1103,42 @@ class StageServer:
 
     def r_automap_photo(self, h, q, body):
         box = getattr(self.engine, "automap", None)
-        data = box.photo() if box is not None else None
+        i = q.get("i", ["0"])[0]
+        which = -1 if i == "room" else int(i) if i.isascii() and i.isdigit() and len(i) < 3 else 0      # room: the picture of several scans
+        data = box.photo(which) if box is not None else None
         if not data:
             raise _Reply(404, "no scan yet")
         return 200, "image/jpeg", data, {"Cache-Control": "no-store"}
+
+    def r_automap_view(self, h, q, body):
+        """A photo of the still pattern from another place: the file itself as the body. It is opened in memory, only its pixels are
+        kept, and what it shows is worked out in the background (stage.mapping.automap.AutoMap.add_photo)."""
+        raw = (h.headers.get("Content-Length") or "").strip()
+        if not raw.isdigit():
+            raise _Reply(411, "a Content-Length is required")
+        size = int(raw)
+        if size > PHOTO_MAX:
+            raise _Reply(413, f"the photo is larger than {PHOTO_MAX // 1024 ** 2} MB")
+        box = getattr(self.engine, "automap", None)
+        if box is None:
+            raise _Reply(404, "automatic mapping is not available")
+        h.server.unwatch(h.connection)                    # a phone's upload over Wi-Fi takes a while: only a stall ends it
+        h.connection.settimeout(self.import_timeout)
+        parts, left = [], size
+        while left > 0:
+            chunk = h.rfile.read(min(UPLOAD_CHUNK, left))
+            if not chunk:
+                raise ConnectionError("client closed during the upload")
+            parts.append(chunk)
+            left -= len(chunk)
+        h._unread = False
+        try:
+            box.add_photo(b"".join(parts))
+        except ImportError:
+            raise _Reply(503, "this needs the package opencv-python, which is not installed") from None
+        except ValueError as ex:
+            raise _Reply(422, str(ex)[:300]) from None
+        return self._json(dict(ok=True))
 
     # ---- projection mapping (stage.mapping): the full surface set for the Mapping tab, with its own revision
     def r_mapping(self, h, q, body):
@@ -1505,7 +1538,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._error(403, "forbidden", close=True)
             if is_page:
                 if method != "GET":
-                    return self._error(405, "method not allowed", {"Allow": "GET"})
+                    return self._error(405, "method not allowed", {"Allow": "GET"}, close=True)
                 if path == "/":
                     if query.get("k"):                   # the link's token: set the cookie and drop it from the address bar
                         kept = [(k, v) for k, vs in query.items() if k != "k" for v in vs]
@@ -1526,10 +1559,10 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "/api/obs" and method == "POST":  # the one path with a GET (the status) and a POST (the switch)
                 route = ("POST", srv.r_obs_set)
             if route is None:
-                return self._error(404, "not found")
+                return self._error(404, "not found", close=method == "POST")          # its body is not read: a plain close would reset the connection
             if method != route[0]:
-                return self._error(405, "method not allowed", {"Allow": route[0]})
-            streamed = path == "/api/library/import"
+                return self._error(405, "method not allowed", {"Allow": route[0]}, close=method == "POST")
+            streamed = path in ("/api/library/import", "/api/automap/view")
             self._unread = streamed                      # an upload's body is still on the wire when we refuse it
             body = self._read_body() if method == "POST" and not streamed else b""
             status, ctype, data, extra = route[1](self, query, body)

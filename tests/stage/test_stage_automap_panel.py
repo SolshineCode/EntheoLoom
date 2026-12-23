@@ -153,3 +153,29 @@ def test_the_routes_need_the_token(fresh):
             urllib.request.urlopen(f"http://127.0.0.1:{d['port']}{path}", timeout=5)
     r = urllib.request.Request(f"http://127.0.0.1:{d['port']}/api/automap", headers={"X-Token": TOKEN})
     assert json.loads(urllib.request.urlopen(r, timeout=5).read())["phase"] == "idle"
+
+
+def test_browser_the_whole_room_from_kept_scans_with_its_unseen_part(browser, fresh, tmp_path):
+    """The page for several webcam positions: how many scans there are, putting them together, and the room as the projector sees it."""
+    import os
+    from test_stage_automap_room import shelve
+    mock, page, bad = page_of(browser, fresh)
+    shelve(mock.automap.folder)
+    mock.mapping.attach_output(None, (1280, 800))
+    mock.automap.scans = mock.automap._stored()
+    mock.automap._changed()
+    page.get_by_role("button", name="Automatic...").click()
+    block = page.locator("details.auto-more", has_text="The whole room (2 scans)")
+    block.wait_for()
+    assert block.get_by_role("button", name="Scan from here too").is_disabled(), "it asks again before it shows stripes"
+    block.get_by_role("button", name="Put the room together").click()
+    page.wait_for_selector(".auto-review", timeout=120000)
+    assert page.get_by_role("button", name="The room, from the projector").get_attribute("aria-pressed") == "true"
+    page.wait_for_selector('.auto-svg image[href^="blob:"]')
+    assert "no scan has seen" in page.locator(".auto-fix").inner_text() and page.locator(".auto-row").count() == 2
+    if os.environ.get("ROOM_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "room_from_scans.png"))
+    page.get_by_role("button", name="Put 2 into the mapping").click()
+    assert tw(lambda: [s.get("role") for s in map_surfaces(mock)] == ["wall", "object"])
+    assert not bad, bad
+    page.close()

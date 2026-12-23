@@ -215,6 +215,7 @@ class CapabilityGate:
             put("monitor_thumbs", ON, LIVE_OK)
             put("msaa", OFF, LIVE_OK, "Stage renders without MSAA by default")
             put("post_fx", ON, LIVE_OK)
+            put("room_look", ON, LIVE_OK)
             put("model_shading", ON, LIVE_OK)
             put("model_budget", ON, LIVE_OK)
             put("sdf_morph", ON, LIVE_OK)
@@ -245,6 +246,11 @@ class CapabilityGate:
             if p.post_fx_mode == "cheap-only" else "Post-FX disabled in Lean Mode",
             degraded_to="cheap-only" if p.post_fx_mode == "cheap-only" else None,
             baked_alternative=_DEFAULT_BAKED_HINT)
+        put("room_look", OFF if p.post_fx_mode == "off" else DEGRADED if p.post_fx_mode == "cheap-only" else ON,
+            LIVE_OK if p.post_fx_mode != "off" else BAKED_ONLY,
+            "The room look is off in Lean Mode; the surfaces show the film" if p.post_fx_mode == "off"
+            else "The room look without waves and fine lines" if p.post_fx_mode == "cheap-only" else "",
+            degraded_to="simple" if p.post_fx_mode == "cheap-only" else None)
         put("model_shading", DEGRADED if p.single_pass_shading else ON, LIVE_OK,
             "Single-pass 3D shading only (model bloom and aura shells disabled)" if p.single_pass_shading else "",
             degraded_to="single-pass" if p.single_pass_shading else None)

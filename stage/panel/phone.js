@@ -9,8 +9,10 @@ import { goNow, goImmediately, cancelNow, setMonitorsEnabled } from './monitors.
 import { setThumbsEnabled, tint } from './thumbs.js';
 import { confirmDialog } from './dialog.js';
 import { addSetupCard, closeSetup } from './setup.js';
+import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
+import { wallPhotoCard } from './mapping_photo.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -114,6 +116,7 @@ export function initPhone(root) {
       return h('section', { class: 'setup-card', 'aria-label': 'Phone and pairing' },
         h('h3', { text: 'Phone & Pairing' }),
         h('div', { class: 'setup-line' }, cardQrBtn, h('span', { text: 'Show pairing QR code on projector output (Q key also toggles it)' })),
+        darkNote(),
         cardInfo,
         h('div', { class: 'setup-line' }, phoneBtn, rotBtn));
     },
@@ -180,6 +183,8 @@ function buildPhoneUi(root) {
   const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Safety and master' },
     h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn),
     masterWrap);
+
+  const wallPhoto = wallPhotoCard();          // hidden unless automatic mapping has its still pattern on the wall
 
   // ---------------------------------------------------------------- 4. Launch (GO / Scenes / Clips) & Transitions
   const goSub = h('small', { text: 'nothing cued' });
@@ -517,7 +522,7 @@ function buildPhoneUi(root) {
       statusDetail,
       leanGateBox,
       h('label', { class: 'fld' }, h('span', { class: 'clabel', text: 'Telemetry rate (slower when hidden)' }), rateSel.el),
-      h('div', { class: 'phone-row' }, qrOverlayBtn, rotateBtn),
+      h('div', { class: 'phone-row' }, qrOverlayBtn, rotateBtn), darkNote(),
       pairInfo,
       snapBtn,
       snapImg));
@@ -528,7 +533,7 @@ function buildPhoneUi(root) {
     }
   });
 
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';
@@ -621,6 +626,7 @@ function buildPhoneUi(root) {
 
   function paintLive(live) {
     if (!active || !live) return;
+    wallPhoto.paint(live);
     const ck = live.clock || {};
     const hl = live.health && typeof live.health === 'object' ? live.health : null;
     const tr = live.transport || {};
@@ -664,6 +670,7 @@ function buildPhoneUi(root) {
 
     // Panic & Master
     const dark = sf.blackout === true;
+    paintDark(live);
     blackBtn.classList.toggle('on', dark);
     blackBtn.setAttribute('aria-pressed', String(dark));
     blackBtn.textContent = dark ? 'RESTORE' : 'BLACKOUT';
