@@ -6,8 +6,17 @@ The result is an ordinary curved surface that you can go on editing by hand.
 
 You never need this: mapping by hand works without a camera (see [the walkthrough](WALKTHROUGH.md#16-projection-mapping)).
 
-**What has been tried.** Everything here was built and tested in a simulated room. It has **not yet run on a real projector
-and camera**.
+**What has been tried.** Everything here was built and tested in a simulated room, and every picture on this page is from that
+simulation. The `entheoloom rig` check, scan and test grids have also run on **one real projector**, with a laptop's own webcam, in
+the corner of a room with a hanging cloth, furniture and plants:
+
+- On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
+  with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
+- The check for movement is too strict: it threw away good scans when only the brightness had changed a little.
+- Two messages can mislead. The check may say that the picture "runs out of the photo", and a scan that only part of the lit
+  picture was measured, because light that bounces off walls and ceiling is counted too.
+
+The guided steps in the control panel have not yet been tried on a real projector.
 
 There are two ways to use it: the guided steps in the control panel, for mapping a wall, and the `entheoloom rig` commands, for
 trying many mappings unattended.
@@ -33,6 +42,9 @@ trying many mappings unattended.
 
 1. Open **MAPPING** and press **Automatic...** above the picture. Nothing starts yet.
 2. Read the warning and tick the box. It asks again each time.
+
+   ![The Get ready step: three things to set up, a warning about stripes and the webcam, and a box to tick](img/automap_ready.jpg)
+
 3. **Check the room** (optional, about a minute) says what to put right.
 4. **Scan the wall** takes about a minute. The show is replaced meanwhile, and other output windows are dark. **Stop** or
    **BLACKOUT** ends it at once and changes nothing. It refuses to start while the timeline, the Full show, the autopilot or
@@ -44,6 +56,12 @@ trying many mappings unattended.
      cut to its outline* suits round or odd shapes.
    - **Grid**: how finely it follows bumps.
    - **Show them on the wall** draws them there, so you can see whether they fit.
+
+   ![The Choose step: a simulated photo of a wall with a box and a round plate, each outlined and listed](img/walkthrough_automap.jpg)
+
+   ![What the projector then shows: the wall, the box and the plate as coloured grids](img/automap_on_the_wall.jpg)
+
+   *Above: what a scan of the simulated room found. Below: the picture **Show them on the wall** sends to the projector.*
 6. **Put into the mapping.** They are now ordinary surfaces, and one **Undo mapping** takes them all back.
 
 **Scanning again.** Things you already have are recognised. Those you changed by hand are kept unless you say otherwise: **Keep
@@ -65,6 +83,11 @@ entheoloom rig check
 It takes about a minute of projector time, and says OK, WARN or FAIL for each point with what to do about it: the projector's resolution and how smoothly
 its window runs, the camera, stillness, exposure, darkness, focus, what the camera misses, where it stands, and whether
 anything moved. The photo `check.jpg` shows the area it can use, outlined in green. Fix what failed and check again.
+
+![A photo of a lit wall outlined in green, and a list of checks: most OK, three warnings, and focus failed](img/rig_check.jpg)
+
+*A check in the simulated room with things wrong on purpose: the webcam is out of focus, misses the top of the picture, and there is
+some light in the room.*
 
 If it picks the wrong device: `entheoloom rig devices` lists them, then add `--display 1` or `--camera 1`.
 
@@ -123,6 +146,10 @@ All in pixels of the camera's photo, from white dots that were not used to make 
 
 Good numbers can still look wrong. Open `grid.jpg` in the run's folder before you believe them.
 
+![Two photos of a test grid with a circle on a bumpy wall: wavy on the left, straight on the right](img/rig_corners_vs_grid.jpg)
+
+*A **simulated** bumpy wall seen by the webcam: four corners only (left), and a grid fitted to the scan (right).*
+
 ## Try it without a projector
 
 ```
@@ -145,4 +172,4 @@ entheoloom rig run --sim uneven --hours 2
 - One projector: the one that shows Stage's main window.
 - Things are told from the wall by standing out from it. A poster or a painted shape is not found, and something only a
   centimetre or two thick may not be. Outlines have at most eight points.
-- Comparing a 3D model's edges with the real object's is not built yet.
+- 3D objects have a page of their own: [Mapping a 3D object](MAPPING_AN_OBJECT.md). The `rig` commands measure pictures on a wall, not on objects.

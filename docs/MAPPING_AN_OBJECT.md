@@ -4,8 +4,12 @@ Putting a 3D model's picture exactly onto the real thing it was made from: a box
 works out where the projector stands relative to the object, then draws the model from that very spot, so every edge
 of the picture lands on the matching edge of the object.
 
+[![Moving preview: a loop on the faces of a box, stairs, two walls and a column, with light along their edges](media/objects_3d.webp)](media/objects_3d.mp4)
+
+*[Watch the clip](media/objects_3d.mp4) (30 s, no sound). A **simulated** projector, webcam and room.*
+
 **What has and has not been tried.** Everything on this page was built and tested against a simulated projector and
-a simulated camera. It has **not yet been tried on a real projector**. The numbers below come from the simulation;
+a simulated camera, and every picture is from that simulation. It has **not yet been tried on a real projector**. The numbers below come from the simulation;
 the first real session will show how well they hold. Each claim says which it is.
 
 ## What you need
@@ -25,19 +29,16 @@ it will stay.
 A box comes first because its shape is certain: you can measure it.
 
 1. Pick a cardboard or wooden box, 20 to 50 cm a side. Measure width, height and depth to the millimetre.
-2. Make its model:
+2. Make its model: start Stage on the projector, press **MAPPING**, and find the **Object** card on the right. Open **Make a shape
+   from measurements**, choose **Box**, type the three sides in millimetres and press **Make this shape**.
 
-   ```
-   python tools/make_box_model.py 300 200 150 library/models
-   ```
-
-   This writes `box_300x200x150.glb` (sides in millimetres: width, height, depth).
+   (The same without Stage: `python tools/make_box_model.py 300 200 150 library/models`.)
 3. **Mark the centre of each face** on the real box with two pencil diagonals. In the simulation, seven corners
    alone were not enough for the accuracy wanted; the seven corners plus the three face centres the projector sees
    were. (Measured: with one pixel of placing error, 2.1 px typical error from 7 corners, 1.6 px from 10 points.)
 4. Stand the box 1.5 to 2.5 m from the lens, turned so the projector sees three faces, one corner towards it.
-5. Start Stage on the projector. In the panel press **MAPPING**, and find the **Object** card on the right.
-6. Choose the box under **Model** and press **Start**. The show dims and crosshairs can now appear on the projector.
+5. Choose the box under **Model**, if it is not chosen already.
+6. Press **Start**. The show dims and crosshairs can now appear on the projector.
 7. For each point: tap a ringed dot on the little model in the card (drag to turn it). A crosshair appears on the
    projector. **Look at the real box, not the screen**, and walk the crosshair onto the same corner or face centre:
    - tap on the big picture of the projector for the rough place,
@@ -52,11 +53,17 @@ A box comes first because its shape is certain: you can measure it.
 After **Accept**, do not touch the projector or the object. One centimetre at two metres is about five pixels.
 Draw a pencil outline round the object's base so you can put it back.
 
-## Other shapes, without a tool
+## Other shapes
 
-In the Object card, open **Make a shape from measurements**: box, column, ball, dome, two walls (a room's corner) or stairs, in
-millimetres. **Make this shape** puts it into the library's 3D models and chooses it. Then press **Start** as above. A `.glb` of your
-own works the same way.
+**Make a shape from measurements** also makes a column, a ball, a dome, two walls (a room's corner) and stairs. **Make this shape** puts
+it into the library's 3D models and chooses it. Then press **Start** as above. A `.glb` of your own works the same way.
+
+![Make a shape from measurements: stairs of 800 by 600 by 900 millimetres with 3 steps, just made](img/object_make_shape.jpg)
+
+![A white box, stairs, a column and a dome, each also with a test card and with a glowing loop on its faces](img/objects_simulated.jpg)
+
+*Four objects in the **simulated** room, found by themselves in a webcam scan: under plain light, with a test card on every face, and with a
+loop and light along the edges. The labels say how far the picture lies from its place, in projector pixels.*
 
 ## Putting it right by its edges
 
@@ -64,6 +71,10 @@ Once Stage knows roughly where the object is (from six points, a scan, or an ear
 projector and on the big picture. Press **Drag edges** and pull each line onto the real edge, looking at the object: near its middle
 to move it, near an end to turn it. How far *along* the edge a line lies does not matter. Arrow keys move the chosen line by one
 pixel, Shift ten, Ctrl a tenth. Delete takes it out.
+
+![The Mapping view with a model of stairs drawn as lines, crosshairs on its corners, and three edges laid in green](img/walkthrough_object.jpg)
+
+*Blue lines are the model where Stage thinks it is. Green lines were laid by hand.*
 
 This is the quick way back when an object was put down again a little beside its old place: **Start**, drag a few edges, **Accept**.
 (Simulated, with each line end placed one pixel off: the picture then lay 0.4 to 0.9 px from its place on a box, stairs and two walls.)
@@ -93,11 +104,15 @@ A clip of the model uses this when its **mapping** control is 4. The picture is 
 - **Stand at the projector** on, `speed` 0, `fill` 1.
 - `unlit` 1: no drawn light and shade, the real object has its own.
 - `even_light` up, if faces turned away from the projector look too dark beside the others.
-
 - `inset` (2 as it comes): the picture ends this many projector pixels inside the object's outline and fades in over two more. A
   calibration is never perfect, and without this the light that misses the object draws a line on the wall behind. Turn it up
   if you still see one, or to 0 to light right up to the outline. Edges between faces are not touched. The bloom (`glow`) and the shells
   (`echo`, `xray`) are meant to leave the object and still do.
+
+![A box and stairs with glowing edges. Without the inset a thin line of light runs along the wall behind; with it the line is gone, but for short faint pieces behind the stairs](img/objects_inset.jpg)
+
+*Why the inset is there, in the **simulated** room. Left: 0. Right: 2. The stairs were matched less well, so three faint pieces are left:
+4 clears them, and so does dragging the edges.*
 
 Three lights know the shape, all off until you turn them up: `edge_glow` (soft light along the edges), `sweep` (a band of light
 that crosses the object in eight beats) and `face_beat` (one face at a time comes up, a new one every two beats). They rise and fall

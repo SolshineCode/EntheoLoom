@@ -8,8 +8,23 @@ Three ways lead to a curved surface: bending it by hand, starting from a shape, 
 - automatic mapping is a full feature, and its result is a starting point you can edit like any other;
 - both can be used side by side in one room.
 
-Status words below: **built** (in the code, tested), **planned** (not in the code yet). Nothing here has been checked on
-a real projector yet, only in simulation.
+Status words below: **built** (in the code, tested), **planned** (not in the code yet). Only the
+webcam check, the scan and its test grids have run on a real projector ([what has been tried](RIG.md)); the rest only in simulation.
+
+| Part | Status | How to |
+|---|---|---|
+| Curved surfaces, starting shapes, curve tools | built | [Walkthrough, section 16](WALKTHROUGH.md#16-projection-mapping) |
+| Automatic mapping, room check, unattended runs | built | [Measuring a wall with a webcam](RIG.md) |
+| 3D shapes, pictures on their faces | built | [Mapping a 3D object](MAPPING_AN_OBJECT.md) |
+| Warps that move with the music | planned | |
+| A clip of its own for each surface or face | planned | |
+| Lining up several projectors from one scan | planned, may stay a design | |
+
+[![Moving preview: a picture bent by handles, by pins, cut to a star, and with another part of the picture chosen](media/curve_tools.webp)](media/curve_tools.mp4)
+
+*[The curve tools](media/curve_tools.mp4) (24 s, no sound): the picture Stage sends out.*
+
+![The four starting shapes, on a clip and on the test grid](img/curved_shapes.jpg)
 
 ## One model
 
@@ -95,7 +110,7 @@ geometry, noise, room light and lens distortion, so its error is known in pixels
 
 **3. 3D shapes.** Built, tested in simulation only: box, column, ball, dome, stairs and room corner from measurements, or a `.glb`
 ([how to](MAPPING_AN_OBJECT.md)); matched by points, by dragging edges, or found in a webcam scan; every face with its own part of the
-picture; brightness evened out for slant and distance. Not built: a picture drawn right for one viewpoint across several faces.
+picture; brightness evened out for slant and distance; an inset that keeps light off the wall behind. Not built: a picture drawn right for one viewpoint across several faces.
 
 **4. Warps as performance (planned).** Morphs between saved warps on the beat; slow breathing, ripples and twists that follow
 the music; wipes that follow the surfaces. Off by default, bounded, and never written into the saved calibration: they are a
