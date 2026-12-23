@@ -65,8 +65,8 @@ def the_set(name, clips, bpm=120.0, beats=None, private=False):
     return dict(format=LS.FORMAT, version=LS.VERSION, id=f"{name}-{int(bpm)}", name=s["title"], bpm=bpm, beats=beats or s["beats"], tags=list(s["tags"]), size="small", private=private, layers=layers)
 
 
-def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None):
-    """Bakes what is missing of one scene into a library and writes its set. Gives {(size, part): slug}. `only`: parts to make."""
+def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_dir=None, private=False, say=print, only=None, keep=None, seconds=None):
+    """Bakes what is missing of one scene into a library and writes its set. Gives {(size, part): slug}. `only`: parts to make. `keep`, `seconds`: draw in pieces (stage.bake.runner.render_scene); runner.Unfinished says that there is more to do."""
     from loopkit import library as L
     from .library_entry import find_existing_by_key
     got, root = {}, Path(library_root)
@@ -77,7 +77,7 @@ def harvest(name, library_root, sizes=("small",), bpm=120.0, beats=None, models_
                 continue
             slug = find_existing_by_key(root, rec.recipe_key())
             if slug is None:
-                meter, draw = Meter(), runner.render_scene(root, models_dir)
+                meter, draw = Meter(), runner.render_scene(root, models_dir, keep, seconds)
 
                 def watched(*a):
                     for f in draw(*a):

@@ -114,13 +114,14 @@ class Scene:
         v.update(self.values)
         return v
 
-    def frames(self, size, fps, models_dir=None, over=0, every=1, ctx=None):
-        """The loop's pictures. `over`: drawn so many times larger; 0: twice for a large picture, four times for a small one. `every`: only each so-manieth, to look at."""
+    def frames(self, size, fps, models_dir=None, over=0, every=1, ctx=None, start=0):
+        """The loop's pictures. `over`: drawn so many times larger; 0: twice for a large picture, four times for a small one. `every`: only each so-manieth, to look at.
+        `start`: begin with that one; those before it are gone through without drawing them in full, so it is the same picture as in one go."""
         import moderngl
         own = ctx is None
         ctx = ctx or moderngl.create_standalone_context(require=330)
         try:
-            yield from _Player(self, ctx, size, fps, models_dir, over or (2 if size[1] >= 900 else 3 if size[1] >= 600 else 4)).run(every)
+            yield from _Player(self, ctx, size, fps, models_dir, over or (2 if size[1] >= 900 else 3 if size[1] >= 600 else 4)).run(every, start)
         finally:
             if own:
                 ctx.release()
@@ -135,7 +136,8 @@ class _Player:
         self.v = scene.controls(size)
         self._small = None                                             # what makes the pictures smaller
 
-    def run(self, every):
+    def run(self, every, start=0):
+        self.start = start
         yield from (self._hands if self.s.kind == "hands" else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
 
     # ---- parts
@@ -205,7 +207,7 @@ class _Player:
             for i in range(-before, self.n):
                 beat = (i % self.n) * self.s.beats / self.n
                 st.frame(v, self.dt, sig=self._music(beat), loud=self._music(beat)["level"])
-                show = i >= 0 and i % every == 0
+                show = i >= self.start and i % every == 0
                 if i < -before + 1 or show or i > -1.6 / self.dt:           # what stands before that is only needed by the followers
                     p = self._block_picture(b, g, st, v, beat, show)
                     if show:
@@ -250,9 +252,13 @@ class _Player:
             for i in range(self.n):
                 beat = i * self.s.beats / self.n
                 st.frame(v, self.dt, sig=self._music(beat), loud=self._music(beat)["level"])
+                if i < self.start:
+                    size = (64, 36)
+                else:
+                    size = self.big
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
-                b.draw(g, self.big, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), None, run=run)
-                if i % every == 0:
+                b.draw(g, size, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), None, run=run)
+                if i >= self.start and i % every == 0:
                     yield self._done(self._read(b.target[2]), True)
         finally:
             b.release()
@@ -290,7 +296,7 @@ class _Player:
                                 raise RuntimeError(f"the set's shapes could not be worked out: {n.fields.error or 'it took too long'}")
                             time.sleep(0.02)
                     continue
-                if i % every:
+                if i < self.start or i % every:
                     continue
                 yield self._done(*self._neon_picture(N, n, sset, st, v, space))
         finally:

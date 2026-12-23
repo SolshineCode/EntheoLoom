@@ -88,3 +88,10 @@ def test_a_scene_becomes_a_clip_with_what_belongs_to_it(ctx, tmp_path):
 
 def test_the_rise_and_the_beat_need_no_graphics():
     assert G.rise(8, 16) == 1.0 and G.rise(0, 16) == 0.0
+
+
+@pytest.mark.parametrize("scene", [Scene("blocks", room="corner", beats=4), Scene("wipe", beats=4), Scene("hands", beats=4)])
+def test_a_scene_drawn_in_two_pieces_is_the_same(ctx, scene):
+    whole = film(ctx, scene)
+    second = film(ctx, scene, start=40)
+    assert len(second) == len(whole) - 40 and np.abs(whole[40:].astype(int) - second.astype(int)).max() <= 1

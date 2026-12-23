@@ -169,13 +169,40 @@ class StageCompositorRenderer:
             ctx.release()
 
 
-def render_scene(library_root, models_dir=None):
-    """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene)."""
+class Unfinished(Exception):
+    """The time was up. What is drawn is kept; the same call goes on from there."""
+
+
+def render_scene(library_root, models_dir=None, keep=None, seconds=None):
+    """The renderer for recipes of kind "scene": the live looks themselves, full screen, without any mapping (stage.bake.scene).
+    keep: a folder for the finished pictures, so that a long scene can be drawn in pieces of `seconds`; it is emptied when the clip is done."""
     def run(rec, size, fps, frames):
+        if keep is None:
+            yield from draw(rec, size, fps, frames)
+            return
+        import cv2
+        at = Path(keep) / rec.recipe_key()[:20]
+        at.mkdir(parents=True, exist_ok=True)
+        path = lambda i: at / f"{i:05d}.png"      # noqa: E731
+        have = next((i for i in range(frames) if not path(i).is_file()), frames)
+        end = time.monotonic() + (1e9 if seconds is None else seconds)
+        if have < frames:
+            for i, f in enumerate(draw(rec, size, fps, frames, have), have):
+                tmp = at / "part.png"
+                cv2.imwrite(str(tmp), f[..., [2, 1, 0, 3]] if f.shape[2] == 4 else f[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+                tmp.replace(path(i))
+                if time.monotonic() > end and i + 1 < frames:
+                    raise Unfinished(f"{i + 1} of {frames} pictures")
+        for i in range(frames):
+            f = cv2.imread(str(path(i)), cv2.IMREAD_UNCHANGED)
+            yield np.ascontiguousarray(f[..., [2, 1, 0, 3]] if rec.alpha else f[..., ::-1])
+        shutil.rmtree(at, ignore_errors=True)
+
+    def draw(rec, size, fps, frames, start=0):
         s = _rec.scene_of(rec.params, rec.beats, rec.bpm)
         if s.count(fps) != frames:
             raise ValueError("the recipe and the scene count different frames")
-        for f in s.frames(size, fps, models_dir or Path(library_root) / "models"):
+        for f in s.frames(size, fps, models_dir or Path(library_root) / "models", start=start):
             yield f if rec.alpha else f[..., :3]
     return run
 
