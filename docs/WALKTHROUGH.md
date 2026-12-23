@@ -1301,7 +1301,7 @@ dial on a hardware knob, right-click the dial and choose **Learn MIDI**.
 ## 24. Clip autopilot
 
 The clip autopilot moves a layer along its own row of clips. It is a simpler thing than the Full show (step 19): it
-only does what you set on a layer or a clip.
+only does what you set on a layer or a clip. Think of a playlist: there is no AI in it, and it does not listen to the music.
 
 1. Select a layer. In the Layer panel open **LAUNCH OPTIONS** and set **Autopilot, this layer** to **Then: next clip**,
    **previous clip**, **random clip** or **first clip**.
