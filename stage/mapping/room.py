@@ -18,6 +18,7 @@ belongs to the mapping. With `room_on` at 0, its default, nothing of this is com
 It is drawn after the show's picture, so what guards that picture is applied here again: master and blackout (level), freeze (the clock
 stands still) and, while the flash limiter is on, a ceiling on how fast any spot may change. `State` is the one place for that."""
 import math
+import time
 
 from . import neon as _neon
 
@@ -104,7 +105,7 @@ class State:
         self.watch, self._goal, self._hit, self._since = [0.5, 0.5], [0.5, 0.5], 0.0, 9.0      # where the eyes look, 0..1 of the picture, y up
         self.dt, self.beat, self._beat = 0.0, dict(bass=0.0, level=0.0, rings=[(9.0, 0.0)] * 4), None      # for the living wall
         self.model, self.room_file, self._geometry = "", None, None    # the 3D model that pushes it; the measured room (room.json), if there is one
-        self.sweeps, self._space = _neon.Sweeps(), None
+        self.sweeps, self._space, self._again = _neon.Sweeps(), None, 0.0
         self.lean = ""                                                # "simple": no waves, no fine lines; "off": never drawn (stage.lean.gate)
 
     @property
@@ -114,7 +115,10 @@ class State:
     def geometry(self, size):
         """The measured room, or one flat wall when there is none. Read again when the file changes."""
         from . import blocks as B
-        stamp = None
+        now = time.monotonic()
+        if self._geometry is not None and self._geometry[0][1] == size and now < self._again:      # asking for the file in every frame costs milliseconds on a busy machine
+            return self._geometry[1]
+        self._again, stamp = now + 1.0, None
         try:
             stamp = self.room_file.stat().st_mtime_ns if self.room_file is not None else None
         except OSError:

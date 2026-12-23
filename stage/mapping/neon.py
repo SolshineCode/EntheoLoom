@@ -13,13 +13,14 @@ All lengths are the output's pixels, so a line has the same width wherever it ru
 in: then rings round it, its rim and its folds are drawn, and nothing beside it."""
 import math
 import threading
+import time
 from typing import NamedTuple
 
 import numpy as np
 
 from .blocks import _FULL, _bound
 from .facing import DEFAULT, record, swing
-from .hands import CONTROLS as _HAND_CONTROLS, Hands, palms as palms_of
+from .hands import CONTROLS as _HAND_CONTROLS, Hands
 
 KIND, LOOK = 6, 17             # room_kind, and the surface shader's number
 MOST = 128                     # parts
@@ -84,43 +85,46 @@ def outline_points(rings):
     return np.concatenate(pts), np.concatenate(way), spans
 
 
-def distances(x0, y0, w, h, pts, way, spans):
-    """(distance, way along) for the pixels of a box: the nearest point by a transform, then exact to the pieces of outline beside it."""
+def distances(x0, y0, mask, pts, way, spans):
+    """(distance, way along) for the pixels of a box that are in `mask`, one after the other: the nearest point by a transform, then exact to the pieces of outline beside it."""
     import cv2
+    h, w = mask.shape
+    ys, xs = np.nonzero(mask)
     pad = REACH
-    m = np.ones((h + 2 * pad, w + 2 * pad), np.uint8)
-    i = np.floor(pts - (x0, y0)).astype(int) + pad
-    ok = (i >= 0).all(1) & (i[:, 0] < m.shape[1]) & (i[:, 1] < m.shape[0])
+    i = np.floor(pts - (x0, y0)).astype(np.int32) + pad
+    ok = (i >= 0).all(1) & (i[:, 0] < w + 2 * pad) & (i[:, 1] < h + 2 * pad)
     if not ok.any():
-        return np.full((h, w), FAR, np.float32), np.zeros((h, w), np.float32)
-    which = np.full(m.shape, -1, np.int32)
-    which[i[ok, 1], i[ok, 0]] = np.nonzero(ok)[0]
-    m[which >= 0] = 0
+        return np.full(len(ys), FAR, np.float32), np.zeros(len(ys), np.float32)
+    m = np.ones((h + 2 * pad, w + 2 * pad), np.uint8)
+    m[i[ok, 1], i[ok, 0]] = 0
     _, lab = cv2.distanceTransformWithLabels(m, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-    of = np.zeros(int(lab.max()) + 1, np.int32)
-    of[lab[m == 0]] = which[m == 0]
-    near = of[lab[pad:-pad, pad:-pad]]
-    after, before = np.arange(len(pts)) + 1, np.arange(len(pts)) - 1
+    of = np.zeros(int(lab[i[ok, 1], i[ok, 0]].max()) + 1, np.int32)
+    of[lab[i[ok, 1], i[ok, 0]]] = np.nonzero(ok)[0]
+    after, before = np.arange(1, len(pts) + 1, dtype=np.int32), np.arange(-1, len(pts) - 1, dtype=np.int32)
     for a, b in spans:
         after[b - 1], before[a] = a, b - 1
-    P, W = pts.astype(np.float32), way.astype(np.float32)
-    out, along = np.empty((h, w), np.float32), np.empty((h, w), np.float32)
-    xs = (np.arange(w) + 0.5 + x0).astype(np.float32)
-    for r in range(0, h, 64):
-        k = near[r:r + 64]
-        ys = (np.arange(r, r + len(k)) + 0.5 + y0).astype(np.float32)[:, None]
-        best, got = np.full(k.shape, np.inf, np.float32), np.zeros(k.shape, np.float32)
-        b = before[k]
-        for j in (before[b], b, k, after[k]):
-            e = after[j]
-            a, d = P[j], P[e] - P[j]
-            qx, qy = xs - a[..., 0], ys - a[..., 1]
-            t = np.clip((qx * d[..., 0] + qy * d[..., 1]) / np.maximum((d * d).sum(-1), 1e-9), 0, 1)
-            dd = (qx - t * d[..., 0]) ** 2 + (qy - t * d[..., 1]) ** 2
-            less = dd < best
-            best = np.where(less, dd, best)
-            got = np.where(less, W[j] + t * (W[e] - W[j]), got)
-        out[r:r + 64], along[r:r + 64] = np.sqrt(best), got
+    X, Y, W = (np.asarray(v, np.float32) for v in (pts[:, 0] - x0, pts[:, 1] - y0, way))
+    DX, DY, DW = X[after] - X, Y[after] - Y, W[after] - W
+    L = 1.0 / np.maximum(DX * DX + DY * DY, 1e-9)
+    out, along = np.empty(len(ys), np.float32), np.empty(len(ys), np.float32)
+    for r in range(0, len(ys), 1 << 17):                                  # in pieces that fit the processor's cache; the show gets its turn between them
+        y, x = ys[r:r + (1 << 17)], xs[r:r + (1 << 17)]
+        k = of[lab[y + pad, x + pad]]
+        y, x = y.astype(np.float32) + 0.5, x.astype(np.float32) + 0.5
+        best = got = None
+        for j in (before[k], k):
+            dx, dy, qx, qy = DX[j], DY[j], x - X[j], y - Y[j]
+            t = np.clip((qx * dx + qy * dy) * L[j], 0, 1)
+            qx -= t * dx
+            qy -= t * dy
+            dd, at = qx * qx + qy * qy, W[j] + t * DW[j]
+            if best is None:
+                best, got = dd, at
+            else:
+                less = dd < best
+                best, got = np.where(less, dd, best), np.where(less, at, got)
+        out[r:r + (1 << 17)], along[r:r + (1 << 17)] = np.sqrt(best), got
+        time.sleep(0.001)
     return out, along
 
 
@@ -139,25 +143,32 @@ def _axis(mask, x0, y0, centre):
 
 
 def _across(mask, x0, y0, mid, a):
-    """For every pixel of a part: px along its axis, and -1..1 across it (its sides are the part's own, smoothed along the way)."""
+    """For every pixel of a part, one after the other: px along its axis, and -1..1 across it (its sides are the part's own, smoothed along the way)."""
     h, w = mask.shape
-    x, y = (np.arange(w) + 0.5 + x0 - mid[0]).astype(np.float32), (np.arange(h) + 0.5 + y0 - mid[1]).astype(np.float32)[:, None]
-    along, side = x * a[0] + y * a[1], y * a[0] - x * a[1]
+    ys, xs = np.nonzero(mask)
+    x, y = xs.astype(np.float32) + (0.5 + x0 - mid[0]), ys.astype(np.float32) + (0.5 + y0 - mid[1])
+    along, side = (x * a[0] + y * a[1]).astype(np.float32), (y * a[0] - x * a[1]).astype(np.float32)
     lo = math.floor(float(along.min()))
-    bins = ((along - lo) / 4).astype(int)
+    bins = ((along - lo) * 0.25).astype(np.int32)
     n = int(bins.max()) + 1
-    b, s = bins[mask], side[mask]
+    few = max(1, len(bins) // 60000)                                      # its sides are smooth: some of its pixels tell them
+    order = np.argsort(bins[::few], kind="stable")
+    b, s = bins[::few][order], side[::few][order]
+    first = np.flatnonzero(np.r_[True, b[1:] != b[:-1]])
     hi_, lo_ = np.full(n, -1e9), np.full(n, 1e9)
-    np.maximum.at(hi_, b, s)
-    np.minimum.at(lo_, b, s)
+    hi_[b[first]], lo_[b[first]] = np.maximum.reduceat(s, first), np.minimum.reduceat(s, first)
     has = hi_ > -1e8
     k = np.exp(-0.5 * (np.arange(-8, 9) / 3.0) ** 2)
     k /= k.sum()
     line = lambda v: np.convolve(np.pad(np.interp(np.arange(n), np.nonzero(has)[0], v[has]), 8, mode="edge"), k, "valid")
     c, half = line(0.5 * (hi_ + lo_)), np.maximum(line(0.5 * (hi_ - lo_)), 1.0)
-    at = (along - lo) / 4 - 0.5
-    across = (side - np.interp(at, np.arange(n), c)) / np.interp(at, np.arange(n), half)
-    return along, np.clip(across, -1.2, 1.2).astype(np.float32), float(np.median(half[has]))
+    fine = (np.arange(4 * n + 1) / 4 - 0.5)                                # looked up, not worked out, for every pixel
+    c4, h4 = np.interp(fine, np.arange(n), c).astype(np.float32), (1 / np.interp(fine, np.arange(n), half)).astype(np.float32)
+    at = np.clip(along - lo, 0, 4 * n - 1e-3)
+    i0 = at.astype(np.int32)
+    f = at - i0
+    across = (side - (c4[i0] + f * (c4[i0 + 1] - c4[i0]))) * (h4[i0] + f * (h4[i0 + 1] - h4[i0]))
+    return along, np.clip(across, -1.2, 1.2), float(np.median(half[has]))
 
 
 def _number(k):
@@ -215,12 +226,11 @@ def build(output, parts, dark=()):
             P.append(shapes[k][0])
             S.append(shapes[k][1])
             sp += [(a + at, b + at) for a, b in shapes[k][2]]
-        d, s = distances(x0, y0, w, h, np.concatenate(P), np.concatenate(S), sp)
+        d, s = distances(x0, y0, mask, np.concatenate(P), np.concatenate(S), sp)
         mid, axis, long_ = _axis(mask, x0, y0, centre)
         along, across, half = _across(mask, x0, y0, mid, axis)
-        got = np.stack([d, s, along, across], -1)
-        data[y0:y1, x0:x1][mask], ids[y0:y1, x0:x1][mask] = got[mask], n + 1
-        deep, share = float(d[mask].max()), float(mask.sum()) / (W * H)
+        data[y0:y1, x0:x1][mask], ids[y0:y1, x0:x1][mask] = np.stack([d, s, along, across], -1), n + 1
+        deep, share = float(d.max()), len(d) / (W * H)
         if kind == "wall":
             pattern = (ROSETTES, NESTED, STRANDS)[walls % 3]
             walls += 1
@@ -393,9 +403,15 @@ void main(){ if (d > 1.0 || d < 0.02) discard; only();                 // what i
   float t = o_.x * rings, g = max(length(vec2(dFdx(t), dFdy(t))), 1e-6); vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
   a = vec4(t, g, floor(o_.y + 0.5) + 1.0, length(dir - eye_) * unit); b = vec4(m, 1.0); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
-in float d; uniform vec2 what; out vec2 o;                          // the shadow, the things themselves
+in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
 """ + _WALL + """
-void main(){ if (d > 0.995 || d < 0.02) discard; only(); o = what; }"""
+void main(){ if (d > 0.995 || d < 0.02) discard; only(); o = vec2(1.0); }"""
+SMALL_FS = """#version 330
+uniform sampler2D solid; out vec2 o;
+void main(){ vec2 k = vec2(textureSize(solid, 0)) / vec2(480.0, 270.0), p = gl_FragCoord.xy * k; float n = 0.0;
+  for (int i = 0; i < 4; i++) n += step(0.5, texelFetch(solid, ivec2(p + k * (vec2(i % 2, i / 2) - 0.5) * 0.5), 0).z);
+  o = vec2(0.0, n * 0.25); }"""
+_BALL = np.array([[x, y, z, 0.0] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])      # the corners of a box round a ball
 
 
 def solid_vertices(mesh):
@@ -509,9 +525,9 @@ void main(){
     // rings across the form, of even width whichever way it is turned; where they would run together they fade
     float t = g.x - 0.15 * beat.x, grad = g.y, n = floor(t + 0.5), after = t - floor(t);
     float ring = abs(t - n) / max(grad, 1e-5), room = 1.0 / max(grad, 1e-5);
-    put(ring, w * 1.35, smoothstep(2.0 * w, 4.0 * w, room));
+    put(ring, w * 1.35, smoothstep(2.6 * w, 6.0 * w, room));                                                     // where the skin folds they would run together: they thin out
     put(abs(after - 0.17) / max(grad, 1e-5), 0.7 * w, smoothstep(5.0 * w, 9.0 * w, room) * 0.6);                 // each has a thin companion where there is room
-    sum.y = max(sum.y, 0.62 * pow(1.0 - after, 3.0) * smoothstep(1.5 * w, 5.0 * w, room));      // light falls off to one side of a ring only: the form steps down from ring to ring
+    sum.y = max(sum.y, 0.62 * pow(1.0 - after, 3.0) * smoothstep(4.0 * w, 9.0 * w, room));      // light falls off to one side of a ring only: the form steps down from ring to ring
     // outline and creases: what the pixels round this one are
     float edge = 0.0, fold = 0.0;
     for (int i = 0; i < 12; i++) {
@@ -582,14 +598,14 @@ void main(){
     if (i > 0) ride += k * (1.0 - k) * 4.0;
   }
   float loud = 0.72 + 0.40 * beat.y + 0.25 * beat.z;
-  vec3 core = mix(col, vec3(1.0), (body ? 0.60 : 0.42) + (body ? 0.35 : 0.25) * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + (body ? 2.4 : 1.5) * dark) + col * sum.y * (0.30 + 0.12 * beat.z + 0.10 * dark) * loud;
+  vec3 core = mix(col, vec3(1.0), (body ? 0.60 : 0.42) + (body ? 0.35 : 0.25) * dark) * (1.05 + 0.5 * min(ride, 1.0)), c = core * sum.x * loud * (1.0 + (body ? 2.4 : 0.8) * dark) + col * sum.y * (0.30 + 0.12 * beat.z + 0.10 * dark) * loud;
   c = c * lit + (body ? vec3(0.0) : col * (0.022 + 0.20 * fill));
   if (dark < 0.01) c *= body ? mix(lift.y, 1.0, 0.4) : lift.y;             // one hand over wall, plant and cloth: less on the wall, all there is on what is dark
   if (solids > 0 && !body) {                                            // round a model and the hands the pattern steps back, and their shadow lies on it
     float sh = 0.0, rim2 = 0.0; vec2 u = gl_FragCoord.xy / vec2(textureSize(solid, 0)), e = 2.2 / vec2(textureSize(shade, 0));
     for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398 + 0.3; sh += textureLod(shade, u + vec2(cos(a), sin(a)) * e * (i % 2 == 0 ? 1.0 : 0.5), 0.0).r; rim2 = max(rim2, textureLod(shade, u + vec2(cos(a), sin(a)) * e * 0.9, 0.0).g); }
     float by = smoothstep(0.02, 0.55, 0.5 * (textureLod(shade, u, 3.0).g + textureLod(shade, u, 4.5).g));
-    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - 0.6 * by) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
+    c *= (1.0 - 0.82 * sh * 0.125) * (1.0 - 0.72 * by) * (1.0 - 0.96 * smoothstep(0.15, 0.75, rim2));      // and a dark margin sets them apart
   }
   if (cast.y > 0.5) {                                                   // light gathers in the palms; a cast throws it: a ring of light runs ahead of the new colour, bright at first
     c += (0.4 * col + 0.35) * cast.x * (body ? 0.45 : 1.0) * (0.55 * exp(-pow(palm / 0.030, 2.0)) + 0.16 * exp(-palm / 0.045));
@@ -611,13 +627,15 @@ class Neon:
         self.show = ctx.program(vertex_shader=_FULL, fragment_shader=NEON_FS)
         skin = _VS.replace("#version 330\n", "#version 330\n#define SKIN\n", 1)
         self.solid, self.skin = ctx.program(vertex_shader=_VS, fragment_shader=SOLID_FS), ctx.program(vertex_shader=skin, fragment_shader=SOLID_FS)
-        self.dark, self.plain = ctx.program(vertex_shader=skin, fragment_shader=SHADE_FS), ctx.program(vertex_shader=_VS, fragment_shader=SHADE_FS)
+        self.dark, self.small = ctx.program(vertex_shader=skin, fragment_shader=SHADE_FS), ctx.program(vertex_shader=_FULL, fragment_shader=SMALL_FS)
+        self.small_vao, self._told = ctx.vertex_array(self.small, []), {}      # which room each program was told about last
         self.vao = ctx.vertex_array(self.show, [])
         self.fields = Fields()
         self.models = Models(models_dir) if models_dir else None
         self.field = self.mesh = self.hand = self.target = self.space = self.shade = self.rounds = None
         self.drawn = self.dim = False
         self._round = None                                             # (which form, where it is round), worked out in a thread
+        self._look, self._there = 0.0, False                           # when to look for the measured form again; whether it was there
         self._seen = {}                                                # what `_walls` worked out
         self._forms = None                                             # (the source of measured forms, their textures)
 
@@ -630,13 +648,16 @@ class Neon:
 
     def release(self):
         self._drop("field", "mesh", "hand", "target", "space", "shade", "rounds")
-        for o in (self.vao, self.show, self.solid, self.skin, self.dark, self.plain):
+        for o in (self.vao, self.show, self.solid, self.skin, self.dark, self.small_vao, self.small):
             o.release()
 
     def measured_form(self, room_file, sset):
         """(texture, its px across, down, its lens) of the form measured for organic things, or None. It lies beside the room's file."""
         path = room_file.with_name("form.npz") if room_file is not None else None
-        if path is None or not path.exists():
+        now = time.monotonic()
+        if now > self._look:                                             # asking for a file in every frame costs milliseconds on a busy machine
+            self._look, self._there = now + 1.0, path is not None and path.exists()
+        if not self._there:
             return None
         try:
             from . import forms as F
@@ -704,28 +725,49 @@ class Neon:
 
     def _through(self, vao, prog, space, size, reach, eye=None, **values):
         """Draws one thing by way of every wall it can be seen on. reach: (its middle, its radius) in the world."""
-        for i, near, fixed in self._walls(space, size, None if eye is None else tuple(eye)):
-            if near @ np.append(reach[0], 1.0) - reach[1] * math.sqrt(near[:3] @ near[:3]) > 1.0:
+        key, rows, both = self._walls(space, size, None if eye is None else tuple(eye))
+        if self._told.get(id(prog)) != key:
+            self._told[id(prog)] = key
+            self._put(prog, **both)
+        self._put(prog, **values)
+        middle, radius = np.append(reach[0], 1.0), reach[1]
+        for i, near, size_, window, box in rows:
+            if near @ middle - radius * size_ > 1.0:
                 continue                                               # it is behind this wall altogether
-            self._put(prog, **fixed, **values)
-            values = {}
+            if len(rows) > 1:                                          # or beside it: a ball round it is not seen on what the projector lights of this wall
+                q = window @ (_BALL * radius + middle).T
+                if (q[3] > 1e-4).all():
+                    x, y = q[0] / q[3], q[1] / q[3]
+                    if x.max() < box[0] or x.min() > box[2] or y.max() < box[1] or y.min() > box[3]:
+                        continue
+            prog["mine"].value, prog["near_"].value = i, tuple(near)
+            prog["window"].write(window.T.astype("f4").tobytes())
             vao.render(self.mgl.TRIANGLES)
 
     def _walls(self, space, size, eye):
-        """[(wall, how near, what the programs need of it), ...]: the same in every frame until the room, the viewer or the window changes."""
+        """(a key, [(wall, how near, its scale, the matrix to the window, which part of the window it takes), ...], what the programs need of the room): the same in every frame
+        until the room, the viewer or the window changes."""
         key = (id(space), size, eye)
         got = self._seen.get(key)
         if got is None or got[0] is not space:
+            from .blocks import on_walls
             g, scale, planes = space.g, size[0] / space.g.size[0], np.zeros((WALLS, 4), "f4")
             for i, (n, p, _, _) in enumerate(g.walls):
                 planes[i] = (*n, float(np.dot(n, p)))
             both = dict(wn=planes, walls=len(g.walls), eyeL=(g.centre[0] * scale, g.centre[1] * scale, g.focal * scale, float(size[1])), eye_=tuple(space.eye if eye is None else eye), unit=1.0 / float(np.linalg.norm(space.g.middle - space.eye)),
                         look=np.stack([space.right, space.over, -space.ahead]).T)
-            rows = [(i, space.nearness(i, eye), space.matrix(i, eye).T) for i in range(len(g.walls))]
+            x, y = np.meshgrid(np.linspace(0, 1, 65), np.linspace(0, 1, 37))
+            _, who = on_walls(g, np.stack([x.ravel() * g.size[0], y.ravel() * g.size[1]], 1))
+            who, x, y, rows = who.reshape(x.shape), 2 * x - 1, 1 - 2 * y, []
+            for i in range(len(g.walls)):
+                m = who == i
+                if m.any():
+                    near = space.nearness(i, eye)
+                    rows.append((i, near, float(np.linalg.norm(near[:3])), space.matrix(i, eye), (x[m].min() - 0.04, y[m].min() - 0.06, x[m].max() + 0.04, y[m].max() + 0.06)))
             if len(self._seen) > 16:
                 self._seen.clear()
-            got = self._seen[key] = (space, [(i, near, dict(both, mine=i, window=m, near_=tuple(near))) for i, near, m in rows])
-        return got[1]
+            got = self._seen[key] = (space, key, rows, both)
+        return got[1:]
 
     def _solids(self, size, s):
         """The things in 3D, as what lies nearest at every pixel. Gives how many there are."""
@@ -737,7 +779,7 @@ class Neon:
                 self._drop("mesh")
                 if got[0] is not None and len(got[0]):
                     vbo = ctx.buffer(got[0].tobytes())
-                    self.mesh = (ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")]), ctx.vertex_array(self.plain, [(vbo, "3f 20x", "pos")]), vbo)
+                    self.mesh = (ctx.vertex_array(self.solid, [(vbo, "3f 3f 2f", "pos", "nrm", "of")]), vbo)
         model = self.mesh is not None and bool(s["model"])
         if not model and not s["bodies"]:
             return 0
@@ -767,25 +809,27 @@ class Neon:
                 self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, rings=s["rings"][0])
             from .hands import LONG
             reach = [(m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))) for _, m in s["bodies"]]
-            for (bones, m), r in zip(s["bodies"], reach):
-                self._through(self._hand()[0], self.skin, space, size, r, place=m.T, bones=bones.transpose(0, 2, 1), rings=s["rings"][1])
+            posed = [dict(place=m.T, bones=bones.transpose(0, 2, 1)) for bones, m in s["bodies"]]
+            for vao_args, r in zip(posed, reach):
+                self._through(self._hand()[0], self.skin, space, size, r, rings=s["rings"][1], **vao_args)
             ctx.disable(self.mgl.DEPTH_TEST)
             self.shade[1].use()
             ctx.viewport = (0, 0, *self.shade[0].size)
             self.shade[1].clear()
-            ctx.enable(self.mgl.BLEND)
-            ctx.blend_equation, ctx.blend_func = self.mgl.MAX, (self.mgl.ONE, self.mgl.ONE)
             small = self.shade[0].size
-            for (bones, m), r in zip(s["bodies"], reach):
-                pose = dict(place=m.T, bones=bones.transpose(0, 2, 1))
-                self._through(self._hand()[1], self.dark, space, small, r, eye=s["lamp"], what=(1.0, 0.0), **pose)
-                self._through(self._hand()[1], self.dark, space, small, r, what=(0.0, 1.0), **pose)
-            if model:
-                self._through(self.mesh[1], self.plain, space, small, (at, radius), place=placed.T, what=(0.0, 1.0))
+            self.space[0].use(3)                                       # the things themselves, small, from the picture that is there already
+            self.small["solid"].value = 3
+            self.shade[1].color_mask = False, True, True, True
+            self.shade[1].use()
+            self.small_vao.render(self.mgl.TRIANGLES, vertices=3)
+            self.shade[1].color_mask = True, False, True, True                     # and the shadow the hands throw
+            self.shade[1].use()
+            for vao_args, r in zip(posed, reach):
+                self._through(self._hand()[1], self.dark, space, small, r, eye=s["lamp"], **vao_args)
+            self.shade[1].color_mask = True, True, True, True
             self.shade[0].build_mipmaps()
         finally:
-            ctx.disable(self.mgl.DEPTH_TEST | self.mgl.BLEND)
-            ctx.blend_equation, ctx.blend_func = self.mgl.FUNC_ADD, self.mgl.DEFAULT_BLENDING
+            ctx.disable(self.mgl.DEPTH_TEST)
         return 1
 
     def draw(self, sset, size, s, form=None):
@@ -844,8 +888,7 @@ def settings(v, sweeps, t, space, watch=(0.5, 0.5), model="", hands=None):
     bodies, palms, cast = (), (0.0,) * 4, (0.0, 0.0)
     if hands is not None and hands.on:                                 # beside the 3D shape, or the middle of the set
         middle = (v["room_px"], v["room_py"]) if model else (0.0, 0.0)
-        bodies = hands.bodies(space, middle)
-        p = palms_of(bodies, space)
+        bodies, p = hands.ahead(space, middle)
         palms, cast = (*p[0], *p[-1]), (hands.charge(), 1.0)
     thick = min(max(gap * v["room_width"] * 0.36 * (1.0 + 0.25 * sweeps.bass), 1.0), 0.6 * gap)
     u = sweeps.uniforms()
