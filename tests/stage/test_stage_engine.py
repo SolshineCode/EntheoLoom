@@ -2665,3 +2665,14 @@ def test_a_blackout_with_the_master_at_0_is_never_saved(env):
     send(env, dict(cmd="blackout", op="off"), dict(cmd="show_new"))
     load(env, "dark")
     assert master(env) == 0.0 and env.live()["safety"]["blackout"] is False and env.mapping.dark is False
+
+
+@pytest.mark.parametrize("level", [1.0, 0.0])
+def test_the_room_look_goes_out_with_every_blackout_and_comes_back(env, level):
+    room = env.mapping.room
+    send(env, dict(cmd="set", path="comp/room_on", value=1.0), dict(cmd="set", path="comp/master", value=level), dict(cmd="freeze", op="on"))
+    assert room.level == level
+    send(env, dict(cmd="blackout", op="on"), dict(cmd="freeze", op="on"))      # both at once, over a held picture
+    assert room.level == 0.0 and env.mapping.dark is True
+    send(env, dict(cmd="blackout", op="off"))
+    assert room.level == level and env.mapping.dark is False and errors(env) == []

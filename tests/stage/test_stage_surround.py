@@ -125,3 +125,23 @@ def test_in_a_running_show_a_new_shape_never_holds_up_a_frame(ctx, monkeypatch):
         time.sleep(0.02)
     after, _ = step()
     assert after[100, 232] == 200 and before[100, 232] == 0
+
+
+@pytest.mark.parametrize("path", ["main window", "extra window"])
+@pytest.mark.parametrize("what", ["lines", "eyes", "border"])
+def test_a_blackout_takes_every_light_of_our_own_and_gives_it_back_unchanged(ctx, what, path):  # noqa: F811
+    st = store(WALL, DISC)
+    show = Show(ctx, st, grey=0)                                            # nothing but our own light
+    if what == "border":
+        st.command(dict(cmd="surf", op="set", id=2, surround="border", surround_width=30))
+    values = {} if what == "border" else dict(ON, room_kind=float(what == "eyes"), room_blink=0.0)
+
+    def seen(dark):
+        st.dark = dark
+        a = show.frame(values=values, dark=dark)
+        if path == "extra window":                                          # it draws the finished picture again by itself
+            show.out.draw(show.fbo, *SIZE, 0.0)
+            a = np.frombuffer(show.fbo.read(components=3), np.uint8).reshape(SIZE[1], SIZE[0], 3)[::-1].astype(int)
+        return a
+    before = seen(False)
+    assert before.max() > 80 and seen(True).max() == 0 and np.abs(seen(False) - before).max() <= 1
