@@ -3684,3 +3684,46 @@ queue), `stage.isf_live` (hooks the app calls), `stage.isf_cli`.
   is switched off until the next rescan. All pass buffers together stay under 512 MB. Failures are in `stats()["isf"]["issues"]`,
   the health packet's `isf_issues`, a grid cell's warning mark and one log line each.
 - **Untrusted text.** Header text is shown in the panel as text only, and never put into a prompt.
+
+## Figures that play with the room (`stage/play/`, tab **Figures**; design 2026-12-23, in work)
+
+Figures (hands, a fairy, a jaguar, any 3D model) live in the really mapped scene: they hide behind a leaf, knock on the wall, sit down on the table. A person makes this by tapping, an AI by
+writing the same rules. Six words are enough for all of it:
+
+| Word | What it is | Where |
+|---|---|---|
+| **Thing** | what is mapped: wall, cloth, leaf, plant, pot, table; with a name, an outline, a place in the order from back to front | `stage/mapping/things.py`, from the surfaces |
+| **Figure** | who acts: kind, size, look, colour, and where it is when nothing happens | `stage/play/figures/<kind>.py`, one small file each |
+| **Act** | a move towards a thing for some beats: peek out from behind, hide behind, fly to, land on, knock on, push out of, look at the audience ... | `stage/play/acts.py` and `register()`: a function of progress 0..1, no clock of its own |
+| **Answer** | the light a thing gives when touched: its own way (cloth ripples, a leaf trembles, rings run over a wall), glow, sparks, nothing | `stage/mapping/touches.py` |
+| **Moment** | when: every n beats, bars or phrases; kick, snare, the bass drops, it gets loud or quiet; a gesture of one's own hand; a key or MIDI; now and then; after another rule; only when told to | `stage/play/moments.py` |
+| **Rule** | one sentence of these five: *Every 4 bars the fairy peeks out from behind a leaf, and it trembles.* | the scene |
+
+**A scene** is a name, its figures and its rules, as JSON:
+
+```
+{"v": 1, "name": "Fairies in the leaves",
+ "figures": [{"id": "fairy", "kind": "fairy", "size": 1.0, "hue": 0.12, "home": {"kind": "leaf"}}],
+ "rules":   [{"id": "r1", "when": {"on": "bars", "every": 4}, "who": "fairy", "act": "peek", "to": {"kind": "leaf", "pick": "any"}, "beats": 6, "answer": "own"}]}
+```
+
+- **Targets by kind first.** `{"kind": "leaf", "pick": "any" | "largest" | "nearest" | "next"}` finds its thing in any room. `{"name": "Big leaf", "kind": "leaf"}` means that one, and where no thing has the name, another of the same kind. A room without leaves
+  gives the act the nearest useful thing and the panel says so; nothing stops.
+- **It sits in a clip cell** as a generator, `gen:room_scene`, with the scene beside the cell's other fields (as a text cell keeps its `text`). So cueing, GO, columns, layers, blends, transitions, NEXT, undo, saving, the timeline, autopilot and baking are those that exist.
+- **One engine**, `stage/play/engine.py`, no graphics: `Player(scene).frame(beat, dt, signals, things, events)` gives where every figure is (`At`), and which things were touched (`Touch`). Everything random comes from the scene's seed and the beat, so a baked loop repeats
+  itself and PREVIEW shows what the wall will show. Under 1 ms.
+- **One figure does one act at a time.** A new act takes over from where the figure is, so nothing jumps. A rule that would interrupt waits for the end of the act, or is dropped after a bar; `now: true` interrupts. A person's own hands (Live hands) are above every rule.
+- **Drawing** is the figures' matter: hands by the neon look, fairies by theirs, any model by `stage/play/draw.py`. Things in front hide a figure exactly to their outline. Nothing mapped: the made-up room (`stage/play/testroom.py`) in PREVIEW and the panel, and on the wall one
+  plain wall, so what was built at home plays anywhere.
+- **Commands.** `slot_play {deck, layer, column, scene}` puts a scene into a cell or changes it, in NEXT where a clip plays; `play_fire {deck, layer, column, rule}` lets one rule happen now. The assistant and MCP get the same two and one tool that explains the words. What an AI
+  writes comes as a suggestion in violet with the same sentences; accepted, it is an ordinary scene. While a person edits a scene, an AI's change to it waits as a suggestion.
+- **Lean Mode** plays a baked loop, or the scene without glow and shadows.
+
+**The tab.** Left the figures and ready-made scenes, moving; in the middle the room, where one taps a figure, then a thing, then what it shall do and when; right the rules as sentences, every underlined word a choice. **PREVIEW** (blue) plays at once; **Put it on the wall** uses the
+normal launch. The first rule takes five taps: figure, thing, act, moment, wall. The rest (size, look, own keys) is under **More**.
+
+![Sketch: the Figures tab on a computer](../docs/img/figures_sketch_desktop.jpg)
+![Sketch: on a tablet, after a tap on a leaf](../docs/img/figures_sketch_tablet.jpg)
+![Sketch: on a phone, a word of a rule is open, and an AI's suggestion](../docs/img/figures_sketch_phone.jpg)
+
+*Sketches, not screenshots.*
