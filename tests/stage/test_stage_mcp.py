@@ -958,3 +958,14 @@ def test_anchors_tool_reads_anywhere_and_writes_only_with_the_live_grant_and_nev
     assert "more" not in ms.ANCHOR_ACTIONS                              # allowing more agent placings is the operator's
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", model="lattice", op="clear")]}))    # only by its own tool
     assert err(call(hub, "stage_command", {"commands": [dict(cmd="anchors", op="more", confirm=True)]}))
+
+
+def test_hands_play_needs_a_live_stage_and_says_what_it_can_touch(mocks):
+    hub = make_hub(mocks, live=("main",))
+    assert "do not play" in text_of(call(hub, "stage_hands_play"))
+    n = len(mocks[0][1].log)
+    assert not err(call(hub, "stage_hands_play", {"on": True, "things": []}))
+    sent = [c for c in mocks[0][1].log[n:] if c.get("cmd") == "hands_play"]
+    assert sent and sent[-1]["on"] is True and sent[-1]["things"] == []
+    assert err(call(hub, "stage_hands_play", {"do": "punch"}))
+    assert err(call(make_hub(mocks), "stage_hands_play", {"on": True})), "a stage that is not live-allowed"

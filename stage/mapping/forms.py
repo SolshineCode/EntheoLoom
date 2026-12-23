@@ -263,7 +263,7 @@ void main(){
   float d = abs(fract(x) - 0.5) * 2.0, on = smoothstep(1.0 - band.z - 0.03 - w, 1.0 - band.z + 0.03 + w, d);      // crisp, and more than half of it dark
   float y = (q.z * 1.0) / (band.x * 0.42), wy = clamp(fwidth(y), 1e-4, 0.5), line = smoothstep(0.09 + wy, 0.05, abs(fract(y) - 0.5)) * (1.0 - smoothstep(0.25, 0.5, wy)) * band.w;
   float round_ = 0.20 + 0.80 * pow(max(dot(n, v), 0.0), 1.4), side = 0.50 + 0.50 * dot(n, normalize(vec3(0.9 * sin(T * 0.23), -0.6, -0.4)));
-  float h = hue.x + hue.y * (0.05 * sin(2.4 * floor(x + band.y + 0.5)) + 0.10 * q.y);
+  float h = hue.x + hue.y * (0.05 * sin(2.4 * floor(x + 0.5)) + 0.10 * q.y);
   vec3 a = mix(pure(h), vec3(1.0, 0.85, 0.6), 0.06);
   vec3 c = a * on * (0.60 + 0.40 * smoothstep(1.0 - band.z, 1.0, d)) * 1.35 + a * line * (1.0 - on) * 0.16;
   c *= round_ * (0.25 + 1.15 * side * side) * (0.85 + 0.45 * hue.w);
