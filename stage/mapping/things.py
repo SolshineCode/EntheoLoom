@@ -55,6 +55,7 @@ class Thing(NamedTuple):
     area: float                # share of the picture
     dark: float                # 0 throws back light like a wall .. 1 hardly any
     top: tuple                 # its upper edge, ((x, y), ...) from left to right, () when it has none to speak of
+    spots: tuple = ()          # (x, y, px to the nearest edge): places on it that can be seen, spread out, the freest first
     leaves: tuple = ()         # Leaf ...: what a plant that was drawn as one shape consists of
 
 
@@ -114,6 +115,20 @@ def _top(mask, x0, y0):
     xs, ys = xs[ok], ys[ok]
     k = np.linspace(0, len(xs) - 1, min(24, len(xs))).astype(int)
     return tuple((float(xs[i] + x0 + 0.5), float(ys[i] + y0)) for i in k)
+
+
+def _spots(pts, deep, most):
+    """Places spread over a shape, away from its edges."""
+    out, left = [], np.minimum(deep, 0.6 * float(deep.max())) + 1e-3
+    free = left.copy()
+    for _ in range(most):
+        i = int(np.argmax(free))
+        if free[i] <= 0.25 * left.max():
+            break
+        out.append((float(pts[i, 0]), float(pts[i, 1]), float(deep[i])))
+        far = np.hypot(*(pts - pts[i]).T)
+        free = np.where(far < 1.3 * left[i], 0.0, free)
+    return tuple(out)
 
 
 def _leaves(mask, x0, y0):
@@ -321,7 +336,7 @@ def find(sset):
         name, role = str(s.get("name") or ""), s.get("role", "auto")
         k = _kind(name, wall, role, long_, box[2] - box[0], box[3] - box[1], area, len(leaves), top)
         out.append(Thing(n, sid, name, k, tuple(np.asarray(r, float) for r in rs), box, tuple(map(float, centre)), order[sid], not wall, tuple(map(float, a)), tuple(map(float, foot)),
-                         tuple(map(float, tip)), float(long_), area, _DARK[k], top, leaves if k in ("plant", "leaf") else ()))
+                         tuple(map(float, tip)), float(long_), area, _DARK[k], top, _spots(pts, deep, 40 if wall else 12), leaves if k in ("plant", "leaf") else ()))
     return Things([t for t in out if t.hides], [t for t in out if not t.hides], label, dist, (W, H))
 
 

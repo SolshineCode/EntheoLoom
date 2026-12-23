@@ -119,6 +119,7 @@ def contract_commands():
              "anchors",                           # "Morph anchors"
              "isf_rescan",                        # "ISF shaders"
              "room_go",                           # "The living wall"
+             "hands_play",                        # "Hands that play with the room"
              "theme"}                             # "Theme show"
     design = (ROOT / "stage" / "DESIGN.md").read_text("utf-8")
     for c in later:

@@ -1590,6 +1590,30 @@ class Engine(TimelineMixin, LooksMixin):
         self.transport.launch_unit = self.launch_unit
         self.transport.launch_look(look, c.get("unit"), c.get("transition"))
 
+    def _cmd_hands_play(self, cid, c, ts):
+        """The drawn hands play with the real room (stage.mapping.handplay): {on?: bool, things?: [names or ids, [] for all], do?: an action now, at?: thing, when?, hand?}."""
+        room, want = self.mapping.room, {}
+        if not any(k in c for k in ("on", "things", "do")):
+            raise ValueError("hands_play needs on, things or do")
+        if "on" in c:
+            if not isinstance(c["on"], bool):
+                raise ValueError("on is true or false")
+            want = dict(room_play=1.0 if c["on"] else 0.0)
+            if c["on"]:
+                if self.comp.bank.base("room_on") <= 0.5:
+                    want["room_on"] = 1.0
+                if int(round(self.comp.bank.base("room_kind"))) not in (2, 6):
+                    want["room_kind"] = 6.0
+        ids = room.play.meant(c["things"]) if "things" in c else None
+        if "do" in c and not c.get("on"):
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"))
+        elif "do" in c:                                    # switched on with it: it waits until the hands are out
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), early=True)
+        if ids is not None:
+            self.mapping.play_with(ids)
+        for k, v in want.items():
+            self.comp.apply(dict(cmd="set", path="comp/" + k, value=v))
+
     def _wall_shows(self):
         """Is the living wall on the projector now?"""
         r = self.mapping.room
@@ -1853,6 +1877,11 @@ class Engine(TimelineMixin, LooksMixin):
             return
         for c in cmds:
             self._pilot_submit(c)
+        if self.mapping.room.play.on and any(c.get("cmd") == "go" for c in cmds):      # hands that play knock the new scene in
+            try:
+                self.mapping.room.play.ask("knock", when="bar")
+            except ValueError:
+                pass
         want = sp.wants_direction()
         hook = self.showpilot_ai
         if want is not None:
@@ -3280,7 +3309,7 @@ _HF_LAYER = re.compile(r"clip/\d+/(\d+)/\d+/gen\Z")
 _HF_LAYER_CELL = re.compile(r"clip/(\d+)/(\d+)/(\d+)/gen\Z")
 _HF_TL_RUN = frozenset(("tl_play", "tl_seek", "tl_jump", "tl_loop", "tl_rec", "tl_release", "tl_hold_release"))   # they start or move the playhead
 _HF_KEYS_ONLY = frozenset(("cmd", "g", "axes", "for_s", "fast", "slow"))    # a humanfly command that is only key state: not a session log line
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go"])       # another Room look, through a transition (stage.transport.launch_look)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["room_go", "hands_play"])       # another Room look, through a transition (stage.transport.launch_look)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["lights"])        # lighting fixtures (stage.lights)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["vision"])        # vision events of a library clip (stage.visionjobs)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["humanfly"])     # hands-on flying (stage.humanfly)

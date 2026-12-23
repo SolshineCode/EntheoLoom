@@ -121,6 +121,7 @@ const TABLE = {
   showpilot: (c) => (c.on === true ? 'Start the Full show' + (c.style ? ' (' + c.style + ')' : '') + (c.scene_bars ? ', a new scene every ' + num(c.scene_bars) + ' bars' : '') : 'Stop the Full show'),
   column_set: (c) => 'Make column ' + n1(c.column) + ' of deck ' + n1(c.deck) + (has(c, 'launch_unit') ? ' launch' + unitWords(c.launch_unit) : has(c, 'room') ? (c.room ? ' bring a Room look along' : ' leave the Room look as it is') : ' follow the launch unit of the whole show'),
   room_go: () => 'Change the Room look, through a transition',
+  hands_play: (c) => (c.do ? `Hands: ${c.do}${c.at ? ' on ' + c.at : ''}` : c.on === false ? 'Hands stop playing with the room' : 'Hands play with the room'),
   slot_from_generator: (c) => 'Put the generated picture ' + q(c.generator) + ' in ' + cellOf(c),
   slot_from_model: (c) => 'Put the 3D model ' + q(c.model) + ' in ' + cellOf(c),
   slot_skin: (c) => (c.clip_id ? 'Wrap the loop ' + q(c.clip_id) + ' onto the 3D model in ' : 'Take the skin off the 3D model in ') + cellOf(c),
