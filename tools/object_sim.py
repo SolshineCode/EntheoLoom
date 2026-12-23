@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from stage import faces as F, meshes, shapes  # noqa: E402
 from stage.mapping import objects as OB, outputs as O, pose as P  # noqa: E402
+from tools.warp_sim import read_clip  # noqa: E402
 from stage.rig import capture, edges as E, fit, lens as LN, light as L, object_room as OR, scan as SC  # noqa: E402
 
 PROJECTOR, CAMERA = (1280, 800), (1280, 720)
@@ -341,9 +342,7 @@ def main():
     ap.add_argument("--no-video", action="store_true")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    import av
-    with av.open(str(a.clip)) as box:
-        frames = [f.reformat(width=640, height=360, format="rgb24").to_ndarray() for f, _ in zip(box.decode(video=0), range(120))]
+    frames, _ = read_clip(a.clip, (640, 360), 120)
     pairs = zip(frames, frames[1:] + frames[:1])                  # a picture between every two: the film runs at 60 a second
     frames = [g for x, y in pairs for g in (x, ((x.astype(np.uint16) + y) // 2).astype(np.uint8))]
     folder = a.out / "models"

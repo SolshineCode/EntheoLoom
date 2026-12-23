@@ -48,7 +48,7 @@ the current terms before you redistribute anything.
 | glfw (pyGLFW) and GLFW | windows and input | MIT / zlib |
 | numpy | arrays, the drum classifier | BSD-3-Clause |
 | Pillow | images | MIT-CMU (HPND) |
-| PyAV (`av`) (tests and two drawing tools only) | FFmpeg's own reader, to compare Stage's with | BSD-3-Clause; its wheels contain FFmpeg under the GPL |
+| PyAV (`av`) (tests only) | FFmpeg's own reader, to compare Stage's with | BSD-3-Clause; its wheels contain FFmpeg under the GPL |
 | python-snappy | Hap frame decompression | BSD-3-Clause |
 | PyOpenGL | compressed texture uploads | BSD-style |
 | SoundCard | loopback and microphone capture | BSD-3-Clause |
