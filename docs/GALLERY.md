@@ -5,6 +5,7 @@ video. The first video has sound, the others are silent. All of it is off, or do
 
 - [Footage on the beat](#footage-on-the-beat)
 - [Curved surfaces](#curved-surfaces)
+- [Light that follows the room](#light-that-follows-the-room)
 - [Stage lights](#stage-lights)
 - [Text](#text)
 - [ISF shaders](#isf-shaders)
@@ -47,6 +48,20 @@ In a **simulated** room with a round pillar, a finer grid straightens what four 
 ![Simulation: a test grid on a round pillar, with four corners, the Column shape, a 4 x 4 grid and an 8 x 8 grid](img/curved_column_simulation.jpg)
 
 **Where:** MAPPING, the **Curve** card. [Projection mapping](WALKTHROUGH.md#16-projection-mapping). *Not yet tried on a real projector.*
+
+## Light that follows the room
+
+![Eyes all over two walls and the ceiling, and one great eye with golden rays on the cloth](img/room_look_eyes.jpg)
+
+![Leaves with veins, stripes, contour lines, running light and an eye, a vase with scales, and dimmed walls](img/room_look_things.jpg)
+
+Once walls and things are mapped, by hand or from webcam scans, light can follow their real outlines: bands of colour, eyes that all watch one point,
+and a look of its own for every leaf and object. A dark cloth gets one great eye, with the film as its iris.
+
+*The pictures show what Stage sends to the projector, on an **invented** room.*
+
+**Where:** MAPPING, the **Room look** card. [How to](WALKTHROUGH.md#light-that-follows-the-real-things). *Tried on one real projector, at 60 frames a second on
+the test laptop; not yet in a show.*
 
 ## Stage lights
 

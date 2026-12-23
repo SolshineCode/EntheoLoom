@@ -12,6 +12,7 @@ import { addSetupCard, closeSetup } from './setup.js';
 import { darkNote, paintDark } from './dark_note.js';
 import { statusText as showpilotStatusText } from './showpilot.js';
 import { createFlyControl } from './fly.js';
+import { wallPhotoCard } from './mapping_photo.js';
 import { detectPhoneMode, parseTelemetryRate, formatLeanState, formatCapabilityGate } from './phone_logic.js';
 
 let active = false;
@@ -182,6 +183,8 @@ function buildPhoneUi(root) {
   const panicCard = h('section', { class: 'phone-card', 'aria-label': 'Safety and master' },
     h('div', { class: 'phone-panic-row' }, blackBtn, freezeBtn),
     masterWrap);
+
+  const wallPhoto = wallPhotoCard();          // hidden unless automatic mapping has its still pattern on the wall
 
   // ---------------------------------------------------------------- 4. Launch (GO / Scenes / Clips) & Transitions
   const goSub = h('small', { text: 'nothing cued' });
@@ -530,7 +533,7 @@ function buildPhoneUi(root) {
     }
   });
 
-  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
+  root.replaceChildren(staleBanner, topBar, leanBox, panicCard, wallPhoto.card, launchCard, flyAcc, themeAcc, tempoAcc, sysAcc);
 
   // ---------------------------------------------------------------- structure & live painting
   let lastStructSig = '';
@@ -623,6 +626,7 @@ function buildPhoneUi(root) {
 
   function paintLive(live) {
     if (!active || !live) return;
+    wallPhoto.paint(live);
     const ck = live.clock || {};
     const hl = live.health && typeof live.health === 'object' ? live.health : null;
     const tr = live.transport || {};

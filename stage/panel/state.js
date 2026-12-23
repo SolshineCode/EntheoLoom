@@ -24,7 +24,31 @@ export function emit(ev, data) { for (const fn of handlers[ev] || []) { try { fn
 
 // Fallbacks for controls the registry does not list (the model's own banks); /api/meta may override with meta.params.
 const FALLBACK_PARAMS = {
-  comp: [['master', 0, 1, 1], ['crossfade', 0, 1, 0], ...Array.from({ length: 8 }, (_, i) => ['macro' + i, 0, 1, 0])],
+  comp: [['master', 0, 1, 1], ['crossfade', 0, 1, 0], ...Array.from({ length: 8 }, (_, i) => ['macro' + i, 0, 1, 0]),
+    // the room look (stage/mapping/room.py CONTROLS)
+    ['room_on', 0, 1, 0],
+    ['room_kind', 0, 1, 0],
+    ['room_strength', 0, 2, 1],
+    ['room_speed', -1, 1, 0.24],
+    ['room_size', 10, 300, 57],
+    ['room_width', 0.05, 1, 0.42],
+    ['room_fine', 0, 1, 0.65],
+    ['room_wave', 0, 1, 0.5],
+    ['room_hue', 0, 1, 0],
+    ['room_range', 0, 1, 0.6],
+    ['room_film', 0, 1, 0],
+    ['room_edge', 0, 1, 0.7],
+    ['room_music', 0, 1, 0.3],
+    ['room_from', 0, 1, 0.5],
+    ['room_count', 1, 28, 24],
+    ['room_blink', 0, 1, 0.4],
+    ['room_watch', 0, 1, 0],
+    ['room_x', 0, 1, 0.5],
+    ['room_y', 0, 1, 0.5],
+    ['room_things', 0, 1, 0],
+    ['room_tint', 0, 1, 0.67],
+    ['room_walls', 0, 1, 0.3],
+    ['room_mix', 0, 1, 1]],
   layer: [['opacity', 0, 1, 1]],
   clip: [['speed', -4, 4, 1], ['scrub', 0, 1, 0, 'wrap'], ['opacity', 0, 1, 1], ['scale', 0.1, 4, 1], ['x', -1, 1, 0], ['y', -1, 1, 0], ['rotate', 0, 1, 0, 'wrap']],
 };

@@ -783,6 +783,7 @@ class GlfwPipeline:
         for o in store.outputs:
             o.set.frame_aspect = program_size[0] / program_size[1]
         self.mapping = MappingOutput(self.ctx, store, program_size, log=log)
+        self.mapping.surf.later = True                      # a new shape is worked out beside the show
         self.mapping_display = display
 
     def set_flash_limit(self, on):
@@ -1349,6 +1350,8 @@ def run(args, backend):
                    warn, "mapping")
             if getattr(engine, "outputs", None) is not None:
                 engine.outputs.program_size = tuple(psize)
+            if lean_prof.active and getattr(store, "room", None) is not None:
+                store.room.lean = {"off": "off", "cheap-only": "simple"}.get(lean_prof.post_fx_mode, "")
         control = getattr(engine, "spout_out", None)             # the picture to other programs over Spout (off by default)
         if control is not None:
             apply_spout_flags(control, args, lean_gate)

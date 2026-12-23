@@ -7,14 +7,23 @@ The result is an ordinary curved surface that you can go on editing by hand.
 You never need this: mapping by hand works without a camera (see [the walkthrough](WALKTHROUGH.md#16-projection-mapping)).
 
 **What has been tried.** Everything here was built and tested in a simulated room, and every picture on this page is from that
-simulation. The `entheoloom rig` check, scan and test grids have also run on **one real projector**, with a laptop's own webcam, in
-the corner of a room with a hanging cloth, furniture and plants:
+simulation. The `entheoloom rig` check, scan, test grids, `merge` and `show` have also run on **one real projector**, with a laptop's own
+webcam, in the corner of a room with a hanging cloth, furniture and plants:
 
 - On the cloth, the largest clear area, test dots landed about 0.2 camera pixels from their places with an 8 x 8 grid, and 0.4
   with four corners alone. In an earlier run something had shifted after the scan, and they were 3 pixels off.
-- The check for movement is too strict: it threw away good scans when only the brightness had changed a little.
-- Two messages can mislead. The check may say that the picture "runs out of the photo", and a scan that only part of the lit
-  picture was measured, because light that bounces off walls and ceiling is counted too.
+- One map from three scans, made from two camera places, put every wall and nearly every thing in its place: 98 to 100% of each place was lit, with 0.0 to
+  0.1% beside it, as the webcam saw it. The corner of two walls and the ceiling closed in one point.
+- That first map also had false stems on bare wall, where a leaf had hidden the wall from every camera position. Since then a thing needs
+  proof (its shadow, or light that landed on it), and `merge` says what no camera saw. The new map has been on the wall: no false stems.
+- A webcam's picture creeps while it warms up, about 0.2 photo pixels a minute here. Scans follow that now. A camera that is knocked is still
+  noticed, and the scan is made again.
+- With only the plants lit and a dark margin round them, the wall beside them got about a tenth of the light that an earlier hand-made mask let through.
+- The Room look (lines, eyes, looks for leaves and objects) ran at 60 frames a second on that map. That was for short tests, not a show.
+- Plants moved by up to 10 projector pixels between scans an hour apart. Scan again shortly before a show.
+
+Not tried on a real wall: the coded pattern for phone photos (`pattern`, `photo`), and the changes since the first session to the check for
+movement and to its advice on aiming.
 
 The guided steps in the control panel have not yet been tried on a real projector.
 
@@ -110,6 +119,27 @@ desktop. Press Esc in the black window, or switch the projector off.
 If you walk through the picture, it waits until nothing moves and takes the spoiled photos again. If the computer restarts,
 run the same command: finished work is kept. It stops by itself when the projector or the camera disappears, when the disk is
 nearly full, or when the graphics card stays too hot.
+
+## One map from several camera positions
+
+Scan, move the camera (not the projector and not the things), scan again. Then:
+
+```
+entheoloom rig merge RUN1 RUN2 --out room.json      # the folders of the finished scans
+entheoloom rig show room.json                       # on the wall: colours, a grid, each surface alone; photographed and checked
+```
+
+`merge` first checks that the scans belong together, then finds the walls and, from the light that does not reach them, the outlines of
+what stands in front: leaves with their holes, stems, furniture. `room.png` beside the file shows the result. Name the **newest** scan
+first: things that moved since the older ones are put where it has them. What no camera could see is treated as wall, reported, and
+hatched in red in the picture; a scan from another side settles it.
+
+## A phone photo from another place
+
+`entheoloom rig pattern` puts a still pattern of small squares on the wall. Photograph it from anywhere, without flash, and give the
+photos to `entheoloom rig photo a.jpg b.jpg`. It says whether they fit the last scan and what they add. JPEG, PNG and WebP up to 200
+megapixels work; HEIC does not. Only the picture is kept, not where or with what it was taken. The same is on the panel's automatic
+mapping page, also on a phone when Stage was started for phones.
 
 ## Reading the numbers
 

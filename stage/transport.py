@@ -704,7 +704,7 @@ class Transport:
             layers.append(dict(layer=i, uid=layer.uid, fx_layer=layer.fx_layer, blend=layer.blend, opacity=opacity, values=lv,
                                selection=self._selection(layer.selection, dt, lsig),
                                effects=self._effects(layer.effects, dt, lsig), draws=draws))
-        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], layers=layers, preview=self._preview(index_of, sig),
+        return dict(beat=beat, bpm=self.bpm, dt=dt, master=comp_vals["master"], room={k: v for k, v in comp_vals.items() if k.startswith("room_")}, layers=layers, preview=self._preview(index_of, sig),
                     text_warm=self._text_warm(),
                     comp_fx=self._effects(getattr(self.comp, "effects", []), dt, sig),      # the composition's effect chain
                     audio=dict(level=_num(sig.get("level"), 0.0),                          # for the spectrum generator

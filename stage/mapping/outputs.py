@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 from . import objects as _obj
+from . import room as _room
 from . import surfaces as S
 from . import warp as _warp
 from . import warp_edit as _edit
@@ -281,6 +282,7 @@ class MappingStore:
         self.can_save, self.backup_first, self.status = True, False, "empty"
         self.outputs = []
         self.active = 0
+        self.room = _room.State()                       # the room look: set once a frame by the engine, drawn by every window
         self.wall = WallScreen()                        # a scan's pictures, over everything (stage.mapping.automap)
         self.objcal = _obj.ObjectCal(self)              # calibrating real objects (the `objcal` command)
         self._load()

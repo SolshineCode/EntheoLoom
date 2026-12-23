@@ -1,0 +1,121 @@
+"""The room look's controls in the panel, in a real browser against the panel's dev server."""
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+
+from stage.mapping import room as R  # noqa: E402
+from stage import midi  # noqa: E402
+from test_stage_panel_static import SEEN, browser, fresh, map_surfaces, tw  # noqa: E402,F401
+from test_stage_automap_panel import page_of  # noqa: E402
+
+PANEL = ROOT / "stage" / "panel"
+
+
+def test_the_panel_knows_every_control_with_its_range_and_words():
+    words, state = (PANEL / "room_words.js").read_text("utf-8"), (PANEL / "state.js").read_text("utf-8")
+    for name, lo, hi, default, label, meaning in R.CONTROLS:
+        assert f"['{name}', {lo:g}, {hi:g}, {default:g}]" in state, name
+        assert re.search(rf"{name}: \['{re.escape(label)}'", words), name
+        assert midi.target_label(f"comp/{name}") == (label if name == "room_on" else f"Room look: {label.lower()}")
+    assert set(re.findall(r"^  (\w+): \[", words, re.M)) == set(R.NAMES)
+    assert set(re.findall(r"(\w+): '", words.split("LOOK_WORDS = {")[1].split("}")[0])) == set(R.LOOKS)
+
+
+def slide(page, label, value):
+    page.get_by_label(label, exact=True).evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }", str(value))
+
+
+def test_browser_one_switch_the_sliders_and_the_choice_of_a_surface(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    page.get_by_role("button", name="+ Quad").click()
+    assert tw(lambda: len(map_surfaces(mock)) == 1)
+    base = lambda n: mock.comp.bank.base(n)
+    card = page.get_by_role("region", name="Room look", exact=True)
+    sw = card.get_by_role("button", name="Flowing lines on the mapping")
+    assert sw.get_attribute("aria-pressed") == "false" and base("room_on") == 0
+    sw.click()
+    assert tw(lambda: base("room_on") == 1) and tw(lambda: sw.get_attribute("aria-pressed") == "true")
+    slide(page, "Room look: spacing", 120)
+    card.locator("summary").first.click()
+    slide(page, "Room look: waviness", 0.9)
+    assert tw(lambda: abs(base("room_size") - 120) < 1 and abs(base("room_wave") - 0.9) < 0.02)
+    card.get_by_role("button", name="Room shows eyes").click()
+    card.locator("summary").nth(1).click()
+    slide(page, "Room look: how many eyes", 4)
+    assert tw(lambda: base("room_kind") == 1 and abs(base("room_count") - 4) < 0.1)
+    card.get_by_role("button", name="Leaves and objects get looks too").click()
+    assert tw(lambda: base("room_things") == 1)
+    page.get_by_label("Look of this surface").select_option("veins")
+    assert tw(lambda: map_surfaces(mock)[0].get("look") == "veins") and tw(lambda: "veins" in page.locator(".msurf.on .msurf-tags").inner_text())
+    page.get_by_label("Look of this surface").select_option("eyes")
+    assert tw(lambda: map_surfaces(mock)[0].get("look") == "eyes")
+    page.get_by_label("Look of this surface").select_option("both")
+    assert tw(lambda: map_surfaces(mock)[0].get("look") == "both")
+    assert tw(lambda: "film + lines" in page.locator(".msurf.on .msurf-tags").inner_text())
+    folder = os.environ.get("ROOM_SHOTS")
+    if folder:
+        card.scroll_into_view_if_needed()
+        page.screenshot(path=str(Path(folder) / "room_look_panel.png"))
+        card.screenshot(path=str(Path(folder) / "room_look_card.png"))
+    sw.click()
+    assert tw(lambda: base("room_on") == 0)
+    assert not bad, bad
+    page.close()
+
+
+def test_browser_a_phone_photographs_the_pattern(browser, fresh, tmp_path):  # noqa: F811
+    """The phone page: the card is there only while the pattern is on the wall, and a photo taken with it is read."""
+    pytest.importorskip("cv2")
+    from PIL import Image
+    from stage.rig import markers as MK
+    d = fresh()
+    mock = d["mock"]
+    ctx = browser.new_context(viewport=dict(width=412, height=915), device_scale_factor=2, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    page.add_init_script(SEEN)                                    # the welcome sheet of a first visit was closed
+    bad = []
+    page.on("pageerror", lambda e: bad.append(str(e)))
+    page.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
+    card = page.get_by_role("region", name="Photo of the wall", exact=True)
+    page.get_by_role("region", name="Safety and master").wait_for()
+    assert card.is_hidden()
+    mock.automap.command(dict(cmd="automap", op="still", on=True))
+    card.wait_for(state="visible", timeout=8000)
+    size = tuple(mock.mapping.output().size)
+    Image.fromarray(np.repeat(MK.pattern(size)[..., None], 3, 2)).save(tmp_path / "wall.jpg", quality=92)
+    if os.environ.get("ROOM_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "phone_photo_card.png"))
+    with page.expect_file_chooser() as fc:
+        card.get_by_role("button", name="Photograph the wall").tap()
+    fc.value.set_files(str(tmp_path / "wall.jpg"))
+    assert tw(lambda: "Sent." in card.inner_text())
+    assert tw(lambda: len(mock.automap.photos) == 1, 60) and mock.automap.photos[0]["markers"] > 100, mock.automap.photo_words
+    assert not bad, bad
+    ctx.close()
+
+
+def test_browser_what_a_surface_is_and_what_lies_round_it(browser, fresh):  # noqa: F811
+    mock, page, bad = page_of(browser, fresh)
+    page.get_by_role("button", name="+ Quad").click()
+    assert tw(lambda: len(map_surfaces(mock)) == 1)
+    s = lambda: map_surfaces(mock)[0]
+    page.get_by_label("Role in the room").select_option("object")
+    assert tw(lambda: s().get("role") == "object")
+    width = page.get_by_label("Width around it", exact=True)
+    assert width.is_hidden()
+    page.get_by_label("Around this surface").select_option("border")
+    assert tw(lambda: s().get("surround") == "border") and tw(lambda: width.is_visible() and page.get_by_label("Border brightness").is_visible())
+    slide(page, "Width around it", 40)
+    slide(page, "Inset", 2.5)
+    assert tw(lambda: s().get("surround_width") == 40 and s().get("inset") == 2.5)
+    page.get_by_label("Around this surface").select_option("isolated")
+    assert tw(lambda: page.get_by_label("Border brightness").is_hidden()) and "isolated" in page.locator(".msurf.on .msurf-tags").inner_text()
+    assert not bad, bad
+    page.close()

@@ -32,7 +32,7 @@ All recorded with Stage's record button (the fourth clip's closing credit card w
 ([CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/)), so that video carries the same licence;
 its figure belongs to the National Museum of Korea.
 
-**Projection mapping** (new; the webcam check and scan have run on one real projector, the rest only in simulation):
+**Projection mapping** (new; the webcam scan, one map from several scans and the Room look have run on one real projector, the rest only in simulation):
 
 | Curve tools | Pictures on 3D objects |
 |---|---|
@@ -203,9 +203,15 @@ a quiet passage never sits dead still. Up to four drivers per control, combined 
   **Curve tools** add Bezier handles, rows and columns anywhere, a fine grid on top of the big one, pins, free outlines,
   bending which part of the picture is shown, warps kept by name, A/B compare and a stretch map.
   [How it is built, and what is still to come](docs/MESH_WARPING_DESIGN.md).
+- **Room look**: light that follows the real things, off until you use it. Bands of colour flow round their outlines, or eyes open wherever one fits
+  whole and all watch one moving point. Every leaf and object can get a look of its own (veins, scales, stripes, running light and more).
+  [How to](docs/WALKTHROUGH.md#light-that-follows-the-real-things).
+- **What a surface is**: wall, ceiling, cloth or object, so that looks respect it; a border of light or a dark margin round a thing; extra light for a
+  dark cloth.
 - **Automatic mapping with a webcam** (optional): guided steps in the MAPPING view. A webcam scan finds the things on the wall,
   you accept, change or reject each, and they become ordinary surfaces. A later scan keeps what you changed by hand, and a
-  quick check tells whether something moved. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
+  quick check tells whether something moved. Scans from several webcam places make one map of the walls and of each thing in front of
+  them, with its true outline. [How to](docs/RIG.md). `entheoloom rig` tries mappings unattended.
 - **Pictures on 3D objects**: make a box, column, ball, dome, stairs or room corner from tape measurements, or use your own
   `.glb`, and line it up with the real thing by its corners, by dragging its edges, or from a webcam scan. Each face shows its
   own part of the picture, upright. Lights that know the shape (edge glow, a sweep, one face at a time) are off until you turn
@@ -649,6 +655,9 @@ weights here are a later retrain with club-style synthetic data added; that page
 - **Curved mapping surfaces**: at most 16 per output, each using up to about 33 MB of graphics memory at 1920 x 1080 (50 MB
   with a bent picture part). `entheoloom rig` has been tried once, with one real projector, a laptop's webcam and one room: see
   [what has been tried](docs/RIG.md). The curve tools and automatic mapping in the control panel have only been tested in simulation.
+- **Room look, borders and maps from several scans** have been used with one real projector in one room, for short tests and not in a show. The eyes
+  and the looks for objects need OpenCV. They are drawn on the projector only: the preview, recordings and the clean Spout picture show the film without them.
+- **Plants droop and move.** A map of them was up to 10 projector pixels off an hour later: scan again shortly before a show.
 
 Read these before trusting it with a room full of people.
 
