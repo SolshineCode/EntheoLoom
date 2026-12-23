@@ -22,6 +22,7 @@ from .budgets import (
     clamp_texture_size,
     decimate_mesh,
     enforce_model_budget,
+    late_ms_for_fps,
     p95_limit_for_fps,
     process_rss_mb,
     scaled_size,

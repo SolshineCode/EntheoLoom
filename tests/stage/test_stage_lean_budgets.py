@@ -220,9 +220,25 @@ def test_health_accepts_lean_p95_limit_and_memory_watchdog_without_changing_defa
         h.record(1.0 / 30.0)
         snap = h.snapshot(lambda: {}, lambda: {})
     assert logs == []
+    assert snap["late_frames"] == 0  # 33.3 ms frames at 30 fps must not trip the 60 fps 25 ms threshold
     assert snap["memory"]["rss_mb"] == 800.0
     assert snap["memory"]["budget_mb"] == 1200
     assert snap["memory"]["state"] == "ok"
+    # Genuinely late frames (> 50 ms at 30 fps) must still increment late_frames
+    h.record(0.060)
+    t[0] += 0.6
+    snap2 = h.snapshot(lambda: {}, lambda: {})
+    assert snap2["late_frames"] == 1
+
+
+def test_late_ms_for_fps_and_process_rss_mb_on_current_platform():
+    assert lb.late_ms_for_fps(None) == 25.0
+    assert lb.late_ms_for_fps(60) == 25.0
+    assert lb.late_ms_for_fps(30) == 50.0
+    assert lb.late_ms_for_fps(24) == 62.5
+    if sys.platform == "win32":
+        rss = lb.process_rss_mb()
+        assert rss > 5.0, f"expected real Windows process RSS > 5 MB, got {rss}"
 
 
 def test_subsystem_policy_disables_unused_and_privacy_sensitive_subsystems_in_lean():
