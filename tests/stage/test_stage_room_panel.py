@@ -7,9 +7,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+
 from stage.mapping import room as R  # noqa: E402
 from stage import midi  # noqa: E402
-from test_stage_panel_static import browser, fresh, map_surfaces, tw  # noqa: E402,F401
+from test_stage_panel_static import SEEN, browser, fresh, map_surfaces, tw  # noqa: E402,F401
 from test_stage_automap_panel import page_of  # noqa: E402
 
 PANEL = ROOT / "stage" / "panel"
@@ -55,3 +58,34 @@ def test_browser_one_switch_the_sliders_and_the_choice_of_a_surface(browser, fre
     assert tw(lambda: base("room_on") == 0)
     assert not bad, bad
     page.close()
+
+
+def test_browser_a_phone_photographs_the_pattern(browser, fresh, tmp_path):  # noqa: F811
+    """The phone page: the card is there only while the pattern is on the wall, and a photo taken with it is read."""
+    pytest.importorskip("cv2")
+    from PIL import Image
+    from stage.rig import markers as MK
+    d = fresh()
+    mock = d["mock"]
+    ctx = browser.new_context(viewport=dict(width=412, height=915), device_scale_factor=2, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    page.add_init_script(SEEN)                                    # the welcome sheet of a first visit was closed
+    bad = []
+    page.on("pageerror", lambda e: bad.append(str(e)))
+    page.goto(d["url"] + ("&" if "?" in d["url"] else "?") + "phone=1")
+    card = page.get_by_role("region", name="Photo of the wall", exact=True)
+    page.get_by_role("region", name="Safety and master").wait_for()
+    assert card.is_hidden()
+    mock.automap.command(dict(cmd="automap", op="still", on=True))
+    card.wait_for(state="visible", timeout=8000)
+    size = tuple(mock.mapping.output().size)
+    Image.fromarray(np.repeat(MK.pattern(size)[..., None], 3, 2)).save(tmp_path / "wall.jpg", quality=92)
+    if os.environ.get("ROOM_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["ROOM_SHOTS"]) / "phone_photo_card.png"))
+    with page.expect_file_chooser() as fc:
+        card.get_by_role("button", name="Photograph the wall").tap()
+    fc.value.set_files(str(tmp_path / "wall.jpg"))
+    assert tw(lambda: "Sent." in card.inner_text())
+    assert tw(lambda: len(mock.automap.photos) == 1, 60) and mock.automap.photos[0]["markers"] > 100, mock.automap.photo_words
+    assert not bad, bad
+    ctx.close()
