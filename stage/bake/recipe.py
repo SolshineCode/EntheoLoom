@@ -296,7 +296,7 @@ def _validate_params(kind: str, params: Any) -> None:
 def scene_of(params: dict, beats=16, bpm=120.0):
     """The stage.bake.scene.Scene a recipe of kind "scene" stands for. ValueError when it cannot be one."""
     from .scene import Scene
-    known = ("scene", "room", "model", "colours", "layer", "values")
+    known = ("scene", "room", "model", "colours", "layer", "calm", "values")
     if set(params) - set(known):
         raise ValueError(f"a scene does not know {sorted(set(params) - set(known))[0]!r}")
     if params.get("model"):
@@ -308,7 +308,7 @@ def scene_of(params: dict, beats=16, bpm=120.0):
     if beats != int(beats) or int(beats) % 4:
         raise ValueError("a scene lasts whole bars: 4, 8, 16 or 32 beats")
     return Scene(params.get("scene"), room=params.get("room", "front"), model=params.get("model", ""), colours=_num(params.get("colours", 0.0), "colours", 0.0, 1.0),
-                 beats=int(beats), bpm=float(bpm), layer=params.get("layer", "whole"), values=values)
+                 beats=int(beats), bpm=float(bpm), layer=params.get("layer", "whole"), calm=params.get("calm") is True, values=values)
 
 
 def _preset_defaults(preset: str, size=None, fps=None, beats=None, bpm=None, codec=None):

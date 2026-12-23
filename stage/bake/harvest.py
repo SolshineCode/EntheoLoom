@@ -13,7 +13,8 @@ from .flashes import Meter
 
 JAGUAR = "jaguar_painted"
 CREDIT = dict(name="EntheoLoom", role="scene, made with EntheoLoom's own shaders and models", licence="CC BY-SA 4.0")
-SIZES = dict(full=((1920, 1080), 60), small=((852, 480), 30))
+SIZES = dict(full=((1920, 1080), 60), hd=((1280, 720), 30), small=((852, 480), 30))
+END = dict(full="", hd="-hd", small="-small")
 _B = ("blocks", "depth", "3d")
 
 
@@ -24,6 +25,7 @@ def _blocks(title, room, model="", colours=0.0, beats=16, tags=()):
 SCENES = {
     "blocks-front": _blocks("Moving Blocks, Wall", "front", beats=8),
     "blocks-corner": _blocks("Moving Blocks, Room Corner", "corner", beats=8),
+    "blocks-corner-calm": dict(_blocks("Moving Blocks, Room Corner, Calm", "corner", beats=8, tags=("calm",)), scene=dict(scene="blocks", room="corner", calm=True)),
     "jaguar-pixel-front": _blocks("Jaguar in the Blocks, Pixel Art, Wall", "front", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
     "jaguar-pixel-corner": _blocks("Jaguar in the Blocks, Pixel Art, Corner", "corner", JAGUAR, 1.0, tags=("jaguar", "pixel-art")),
     "jaguar-stone-front": _blocks("Jaguar in the Blocks, Stone, Wall", "front", JAGUAR, 0.0, tags=("jaguar", "stone")),
@@ -45,10 +47,10 @@ def recipes(name, size, bpm=120.0, beats=None, private=False):
     for part in parts:
         params = dict(s["scene"], layer=part)
         alpha = params["scene"] == "wipe" or part == "hands"
-        title = s["title"] + (f", {PART[part]}" if part in PART else "") + (" (small)" if size == "small" else "")
+        title = s["title"] + (f", {PART[part]}" if part in PART else "") + dict(full="", hd=" (720p)", small=" (small)")[size]
         out.append((part, R.BakeRecipe(kind="scene", title=title, params=params, size=(w, h), fps=fps, beats=beats or s["beats"], bpm=bpm, codec="hap_alpha" if alpha else "hap", alpha=alpha,
                                        tags=("baked", *s["tags"], *(("lean",) if size == "small" else ()), *(("layer",) if part not in ("whole", "hands") else ())), credits=(CREDIT,), licence=CREDIT["licence"], commercial=True,
-                                       private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{'-small' if size == 'small' else ''}")))
+                                       private=private, slug_hint=f"{name}{'' if part == 'whole' else '-' + part}-{int(bpm)}{END[size]}")))
     return out
 
 

@@ -24,7 +24,7 @@ from . import queue as _queue
 from . import recipe as _rec
 from . import runner as _runner
 
-ENGINE_OPS = ("enqueue", "start", "cancel", "status", "pack")
+ENGINE_OPS = ("enqueue", "start", "cancel", "status", "pack", "harvest")
 
 
 def _validate_safe_rel_path(value, label: str) -> str:
@@ -60,6 +60,9 @@ def validate_cmd(c) -> dict:
             if isinstance(b, bool) or not isinstance(b, int) or b <= 0:
                 raise ValueError("budget_bytes must be a positive whole number")
             out["budget_bytes"] = b
+    elif op == "harvest":
+        from .job import clean
+        out.update(clean(c))
     elif op == "pack":
         out["out"] = _validate_safe_rel_path(c.get("out"), "out")
         for key in ("clips", "models", "shows", "themes"):
@@ -191,7 +194,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_sc = sub.add_parser("scene", parents=[common], help="captured scenes with depth, full screen: moving blocks, the jaguar in them, the brick transition, neon hands")
     p_sc.add_argument("names", nargs="*", help="which ones (none: list them)")
-    p_sc.add_argument("--size", default="small", choices=("small", "full", "both"), help="small: 852x480 at 30 fps, for Lean Mode, with a set that listens; full: 1920x1080 at 60 fps")
+    p_sc.add_argument("--size", default="small", choices=("small", "hd", "full", "both"), help="small: 852x480 at 30 fps, for Lean Mode, with a set that listens; hd: 1280x720 at 30 fps; full: 1920x1080 at 60 fps; both: small and full")
     p_sc.add_argument("--bpm", type=float, default=120.0)
     p_sc.add_argument("--beats", type=int, default=None, help="whole bars: 4, 8, 16, 32 (default: as each scene is meant)")
     p_sc.add_argument("--models", default=None, help="folder with the 3D models (default: the library's own)")

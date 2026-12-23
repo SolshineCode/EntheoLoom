@@ -298,8 +298,9 @@ export async function starterManifest() {
 
 // For the first steps screen (welcome.js), which shows the same download: its state, and the two buttons.
 export const starterState = () => st.last;
-export async function startStarter() {
-  try { await postJson('/api/library/starter/start', {}); }
+// `what`: {groups: [ids], base: false to leave the pack itself out}; nothing: the pack itself.
+export async function startStarter(what) {
+  try { await postJson('/api/library/starter/start', what && Array.isArray(what.groups) ? what : {}); }
   catch (err) { if (err.status !== 409) { pushError('starter', 'Could not start the download: ' + err.message); return false; } }
   st.watching = true;
   st.last = Object.assign({}, st.last, { state: 'running', mb: null, got_mb: 0, ready: 0, installed: [], skipped: [], failed: [], reason: null, offline: false });

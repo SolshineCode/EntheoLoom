@@ -40,6 +40,7 @@ import './setup_lights.js';                  // the Setup sheet's Lights card
 import './setup_outputs.js';                 // the Setup sheet's Outputs and OSC cards
 import { initPhone } from './phone.js';
 import { initWelcome, welcomeOpen, closeWelcome } from './welcome.js';
+import './setup_loops.js';                   // the Setup sheet's card for sets of loops and harvesting
 import './setup_log.js';                     // the Setup sheet's Session log card
 
 const $ = (id) => document.getElementById(id);

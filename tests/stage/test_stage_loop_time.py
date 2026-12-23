@@ -92,8 +92,23 @@ def test_flashes_are_counted_as_the_guidelines_do():
             m.add(p)
         return m.result(fps)
     strobe = run(lambda t: (t * 5) % 1 < 0.5)
-    assert strobe["area"] == 1.0 and 4.5 <= strobe["most"] <= 5.5 and not strobe["safe"]
+    assert strobe["area"] == 1.0 and 4.5 <= strobe["most"] <= 5.5 and strobe["flashes"] >= 4.5 and not strobe["safe"]
     assert run(lambda t: (t * 2) % 1 < 0.5)["area"] == 0.0, "two a second"
     assert run(lambda t: 0.5 + 0.05 * math.sin(60 * t))["most"] == 0.0, "too small to count"
     small = run(lambda t: (t * 5) % 1 < 0.5, half=True)
     assert 0.08 < small["area"] < 0.14 and small["safe"]
+    m = Meter()                                                          # every spot flickers, but never together: snow, not a flash
+    rng = np.random.default_rng(1)
+    phase = rng.random((27, 48))
+    for i in range(120):
+        on = ((i / 60 * 4 + phase) % 1 < 0.5).astype(np.uint8) * 200
+        m.add(np.repeat(np.repeat(on, 2, 0), 2, 1)[..., None].repeat(3, 2))
+    r = m.result(60)
+    assert r["area"] > 0.9 and r["flashes"] == 0.0 and r["safe"]
+
+
+def test_the_calm_beat_swells_and_never_strikes():
+    hard, soft = ([G.signals(b / 100, calm=c)["low"] for b in range(401)] for c in (False, True))
+    jump = lambda v: max(b - a for a, b in zip(v, v[1:]))      # noqa: E731
+    assert jump(hard) > 0.5 and jump(soft) < 0.05 and soft[100] == max(soft[60:140]) and abs(soft[0] - soft[400]) < 1e-9
+    assert max(G.signals(b / 100, calm=True)["snare"] for b in range(400)) == 0.0

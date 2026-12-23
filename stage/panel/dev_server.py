@@ -206,6 +206,7 @@ class Mock(TimelineMixin, LooksMidiMixin):
         self.vision_jobs, self.vision_steps = [], (0.4, 1.6)   # fake key-moment analyses (stage.visionjobs): what was asked; seconds queued, running
         # the starter pack ("Get starter loops"): GET /api/library/starter, POST /api/library/starter/start; fake downloads
         self.starter_n, self.starter_step = 50, 0.25       # how many fake clips, seconds per clip
+        self.starter_groups, self.starter_groups_got, self.starter_asked = [], set(), None      # further groups: [{id, title, words, lean, clips, mb}]; what the last start asked for
         self.starter_offline = False                       # True: the pack cannot be reached (the manifest check is 502, a run fails)
         self.starter_free_mb = 90000.0                     # the free disk space the manifest check reports
         self.starter_stop = False                          # POST .../cancel
@@ -1155,18 +1156,19 @@ class Mock(TimelineMixin, LooksMidiMixin):
         n = sum(f"starter-loop-{i + 1:02d}-8b" not in have for i in range(self.starter_n))
         return dict(clips=self.starter_n, mb=round(self.starter_n * 20.6, 3), licence="CC BY-SA 4.0",
                     licence_url="https://creativecommons.org/licenses/by-sa/4.0/", missing=n, missing_mb=round(n * 20.6, 3),
-                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb)
+                    need_mb=round(n * 23.7 + 240, 1) if n else 0, free_mb=self.starter_free_mb, groups=[dict(g, missing=0 if g["id"] in self.starter_groups_got else g["clips"], missing_mb=0 if g["id"] in self.starter_groups_got else g["mb"]) for g in self.starter_groups])
 
     def starter_json(self):
         with self.lock:
             return {k: (list(v) if isinstance(v, list) else v) for k, v in self.starter.items()}
 
-    def starter_start(self):
+    def starter_start(self, asked=None):
         with self.lock:
             if self.starter["state"] == "running":
                 raise Reply(409, "the starter loops are already downloading")
             self.starter = self.starter_blank("running")
-            self.starter_stop = False
+            self.starter_stop, self.starter_asked = False, asked
+            self.starter_groups_got |= set((asked or {}).get("groups", []))
 
         def work():
             if self.starter_offline:
@@ -1766,7 +1768,7 @@ class Handler(BaseHTTPRequestHandler):
                                               confirm_external=d.get("confirm_external"), t0=time.monotonic()))
                     return self.js(dict(ok=True, job=len(m.vision_jobs)))
                 if path == "/api/library/starter/start":
-                    m.starter_start()
+                    m.starter_start(json.loads(body.decode("utf-8")) if body else {})
                     return self.js(dict(ok=True))
                 if path == "/api/library/starter/cancel":
                     m.starter_stop = True

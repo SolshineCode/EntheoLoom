@@ -158,6 +158,7 @@ COMMANDS = {
     "theme": _e("transport", "a show on a stated theme; RULE: only when asked. op plan (theme, chapters 3-8) makes the storyboard, "
                 "then start; also stop skip hold reorder", "op", "theme chapters chapter_bars planner by on order",
                 adjust=False),
+    "loopset": _e("edit", "put a set of loops that belong together into an empty column, with their mix and what they listen to; ids: GET /api/loopsets", "id", "column launch"),
     "humanfly": _e("transport", "the operator flies the playing 3D model by hand; RULE: only when asked. axes {x y z lx ly} -1..1 "
                    "for for_s s", "", "on mode idle_s on_output axes for_s fast slow stop reset toggle", adjust=False),
     "copilot_skip": _e("transport", "skip the co-pilot's idea", adjust=False),
@@ -184,7 +185,7 @@ COMMANDS = {
     "tl_undo": _e("timeline", "undo the last timeline edit"), "tl_redo": _e("timeline", "redo the last timeline edit"),
     "tl_rec": _e("timeline", "arm recording", "on", allow=False, why="the assistant does not record arrangements"),
     "rec": _e("files", "record the output to a video file", "op", allow=False, why="the assistant does not start or stop recordings"),
-    "bake": _e("files", "offline scene baking and Lean Pack bundling", "op", allow=False, why="the assistant does not start offline bakes or pack builds"),
+    "bake": _e("files", "op harvest: draw a captured scene as a loop into the library (ids: GET /api/loopsets); minutes of work on the graphics card, RULE: only when asked", "op", "scene size bpm beats", adjust=False),
     "surf": _e("settings", "projection mapping: surfaces, edge blend and calibration aids", "op", allow=False,
                why="mapping belongs to the venue: the assistant never moves surfaces or switches calibration patterns"),
     "objcal": _e("settings", "calibrate a real object for a 3D model: crosshairs on the projector, the saved pose", "op", allow=False,

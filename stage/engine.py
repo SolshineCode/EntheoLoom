@@ -315,6 +315,8 @@ class Engine(TimelineMixin, LooksMixin):
             t = self._now()
         except Exception:
             t = None
+        if isinstance(cmd, dict) and cmd.get("cmd") == "loopset" and "steps" not in cmd:
+            return self._submit_loopset(cmd, source, who)
         sent = cmd                                        # as it was sent: the session log writes this, not what it became
         if isinstance(cmd, dict) and cmd.get("cmd") == "slot_from_library":
             cmd = self._resolve_library_cmd(cmd)
@@ -359,6 +361,39 @@ class Engine(TimelineMixin, LooksMixin):
                 if source in AUTO_SOURCES:
                     self._auto_ids.add(cid)              # an automatic driver: protected clips play to their end first
         return cid
+
+    def _submit_loopset(self, c, source, who):
+        """Sender's thread: {cmd: loopset, id, column?, launch?} becomes the ordinary commands that put a set of loops into an empty column, each clip with its
+        mix and what it listens to (stage.loopsets), so each is checked, logged and undone like one sent by hand."""
+        from . import loopsets as LS
+        try:
+            d = LS.get(self.library_root, c.get("id"))
+            layers = [i for i, l in enumerate(self.comp.layers) if not l.fx_layer][:len(d["layers"])]
+            deck = self.comp.deck
+            col = c.get("column")
+            if col is None:
+                col = LS.free_column(self.comp, layers, deck)
+                if col is None:
+                    raise ValueError("no column is empty on these layers: say which one")
+            elif isinstance(col, bool) or not isinstance(col, int) or not 0 <= col < self.comp.decks[deck].columns:
+                raise ValueError("there is no such column")
+            steps = LS.commands(d, layers, col, deck, launch=c.get("launch", True) is True)
+        except (ValueError, IndexError, AttributeError) as ex:
+            return self.submit(dict(cmd="loopset", steps=0, error=str(ex)[:200]), source, who)
+        return [self.submit(s, source, who) for s in steps][-1]
+
+    def _cmd_loopset(self, cid, c, ts):
+        """Only reached when a set could not be put in place; what went well arrived as ordinary commands."""
+        raise ValueError(c.get("error") or "the set could not be loaded")
+
+    def list_loopsets(self):
+        """Any thread: the sets of loops in the library, with how many of their clips are missing. Never raises."""
+        from . import loopsets as LS
+        try:
+            lib = self._get_library()
+            return LS.listed(self.library_root, has=lambda i: lib.get(i) is not None)
+        except Exception:                                      # noqa: BLE001
+            return []
 
     def _resolve_library_cmd(self, c):
         """HTTP thread: look the clip up in the library and turn the command into a `slot_set` the render thread can
@@ -3289,7 +3324,7 @@ _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["theme"])        # a show on a stated t
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["text_show", "text_hide"])      # the Text quick action (stage.text)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["isf_rescan"])   # ISF shaders from the library's isf folder (stage.isf)
 _ENGINE_CMDS = _ENGINE_CMDS | frozenset(["objcal"])       # calibrating a real object (stage.mapping.objects), next to surf
-_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap"])      # mapping from a webcam scan (stage.mapping.automap)
+_ENGINE_CMDS = _ENGINE_CMDS | frozenset(["automap", "loopset"])      # mapping from a webcam scan (stage.mapping.automap)
 
 
 def _load_model(models_dir, model):

@@ -78,6 +78,7 @@ class Scene:
     beats: int = 16
     bpm: float = 120.0
     layer: str = "whole"
+    calm: bool = False             # the beat swells instead of striking
     values: dict = field(default_factory=dict)      # controls of the Room look that differ from the scene's own
 
     def __post_init__(self):
@@ -138,6 +139,9 @@ class _Player:
         yield from (self._hands if self.s.kind == "hands" else self._wipe if self.s.kind == "wipe" else self._blocks)(every)
 
     # ---- parts
+    def _music(self, beat):
+        return G.signals(beat, calm=self.s.calm)
+
     def _state(self):
         from ..mapping import room as R
         st = R.State()
@@ -200,7 +204,7 @@ class _Player:
             before = max(self.n, int(math.ceil(6.0 / self.dt / self.n)) * self.n)
             for i in range(-before, self.n):
                 beat = (i % self.n) * self.s.beats / self.n
-                st.frame(v, self.dt, sig=G.signals(beat), loud=G.signals(beat)["level"])
+                st.frame(v, self.dt, sig=self._music(beat), loud=self._music(beat)["level"])
                 show = i >= 0 and i % every == 0
                 if i < -before + 1 or show or i > -1.6 / self.dt:           # what stands before that is only needed by the followers
                     p = self._block_picture(b, g, st, v, beat, show)
@@ -214,12 +218,12 @@ class _Player:
         up = G.rise(beat, self.s.beats) if self.s.model else 1.0
 
         def one(strength, dt):
-            s = B.settings(dict(v, room_strength=strength), g, st.t, dt, st.beat, model=st.model, rise=up)
+            s = B.settings(dict(v, room_strength=strength), g, st.t, dt, st.beat, model=st.model, rise=up, rays=1)                 # four or sixteen samples a pixel come from the size
             if self.s.model:                                                # the head sinks away; the wall goes on breathing
                 s["depth"] = v["room_depth"] * (1.0 + 0.55 * st.beat["bass"] + 0.25 * st.beat["level"])
                 s["push"] = up
             self._stage(s, g)
-            b.draw(g, self.big, s)
+            b.draw(g, self.big if show else (64, 36), s)                 # nobody sees the run-up, only the blocks' places count
             return self._read(b.target[2]) if show else None
         k = dict(whole=1.0, base=0.78, accent=0.78)[self.s.layer]
         p = one(v["room_strength"] * k, self.dt)
@@ -242,12 +246,12 @@ class _Player:
         try:
             b.flat()
             for i in range(-int(2.0 / self.dt), 0):
-                st.frame(v, self.dt, sig=G.signals(i * self.dt * self.s.bpm / 60.0), loud=0.6)
+                st.frame(v, self.dt, sig=self._music(i * self.dt * self.s.bpm / 60.0), loud=0.6)
             for i in range(self.n):
                 beat = i * self.s.beats / self.n
-                st.frame(v, self.dt, sig=G.signals(beat), loud=G.signals(beat)["level"])
+                st.frame(v, self.dt, sig=self._music(beat), loud=self._music(beat)["level"])
                 run = dict(phase=i / max(self.n - 1, 1), shows=False, soft=0.35, x=0.0, y=0.0, dir=1)
-                b.draw(g, self.big, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run), None, run=run)
+                b.draw(g, self.big, B.settings(v, g, st.t, self.dt, st.beat, model=st.model, run=run, rays=1), None, run=run)
                 if i % every == 0:
                     yield self._done(self._read(b.target[2]), True)
         finally:
@@ -276,7 +280,7 @@ class _Player:
                     st.sweeps.fronts.append(-0.09)
                 if now(casts):
                     st.sweeps.hands.cast()
-                sig = G.signals(beat)
+                sig = self._music(beat)
                 st.frame(v, self.dt, sig=sig, loud=sig["level"])
                 if i < 0:
                     if n.field is None:                                    # the shapes are worked out beside the show: here it waits for them

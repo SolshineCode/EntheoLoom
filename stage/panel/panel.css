@@ -525,3 +525,5 @@ body.adj-next #layerpanel, body.adj-next #clippanel { background: #131d2a; }
 .wl-foot { border-top: 1px solid var(--line); padding-top: 12px; }
 .wl-gap { flex: 1; }
 @media (max-width: 480px) { .wl-overlay { padding: 0; } .wl { height: 100%; border-radius: 0; border-width: 0; padding: 14px; } .wl-slot { flex: 1 0 auto; } .wl-row .btn { width: 100%; } }
+.wl-pick { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; padding: 6px 0; cursor: pointer; }
+.wl-pick input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
