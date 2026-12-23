@@ -1505,6 +1505,15 @@ class FrameLog:
         self.acc, self.n, self.t0 = {}, 0, now
 
 
+def _blacked_out(engine):
+    """Is BLACKOUT on? False when the engine cannot say (it never raises for this)."""
+    state = getattr(engine, "safety_state", None)
+    try:
+        return bool(state()["blackout"]) if state is not None else False
+    except Exception:
+        return False
+
+
 def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairing=None, server=None):
     flog = FrameLog(os.environ["STAGE_FRAME_LOG"]) if os.environ.get("STAGE_FRAME_LOG") else None
     mark = flog.mark if flog is not None else (lambda name: None)
@@ -1551,7 +1560,8 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
         fw, fh = window.framebuffer_size()
         visible = fw > 0 and fh > 0                         # a minimised window has no size: draw nothing, do not spin
         capture = getattr(pipeline, "capture", None)
-        frozen = bool(getattr(engine, "frozen", False))     # F: the last picture is held, the engine keeps running
+        dark = _blacked_out(engine)
+        frozen = bool(getattr(engine, "frozen", False)) and not dark     # F: the last picture is held, the engine keeps running; a blackout shows no held picture
         if not frozen and getattr(pipeline, "holding", False):
             _quiet(pipeline.release_hold, warn, "freeze")
         spout_on = bool(getattr(pipeline, "spout_active", False))   # the picture goes to other programs: drawn even minimised
@@ -1604,7 +1614,7 @@ def _loop(args, window, engine, pipeline, warn, guard=None, remember=None, pairi
             draw_help = getattr(pipeline, "draw_help", None)
             if visible and draw_help is not None and help_ is not None and help_.visible:
                 _quiet(lambda: draw_help(fw, fh, HELP_LINES), warn, "help")      # last: never in a recording or the monitor
-            elif visible and draw_help is not None:
+            elif visible and draw_help is not None and not dark:  # the sign comes by itself with the flying: not in a blackout
                 hfly = getattr(engine, "humanfly", None)          # the FLY sign: only when its setting puts it on the output
                 if hfly is not None and hfly.on and hfly.on_output:
                     sign = "FLY: " + ("MODEL" if hfly.mode == "model" else "CAMERA")

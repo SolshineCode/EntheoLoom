@@ -1332,3 +1332,14 @@ def test_anchor_routes_list_show_and_pick(rig):
     an.save(folder, "face", dict(eye_l=[-0.25, 0.3, 0.6], eye_r=[0.25, 0.3, 0.6], mouth=[0.0, -0.2, 0.65]))
     body = req(rig, "/api/anchors?model=model:face")[2]
     assert body["anchored"] and body["provenance"]["method"] == "hand" and body["points"]["eye_l"] == [-0.25, 0.3, 0.6]
+
+
+def test_a_blackout_with_the_master_at_0_shows_as_on_to_every_client(rig):
+    """What the panel, the phone page, agents and any program on the command line read."""
+    req(rig, "/api/cmd", "POST", [dict(cmd="set", path="comp/master", value=0.0)])
+    for op, on in (("toggle", True), ("toggle", False), ("on", True), ("on", True), ("off", False), ("off", False)):
+        assert req(rig, "/api/cmd", "POST", [dict(cmd="blackout", op=op)])[0] == 200
+        frame(rig, 2)
+        live = req(rig, "/api/live")[2]
+        assert live["safety"] == dict(blackout=on, blackout_restore=0.0 if on else None, frozen=False) and live["errors"] == []
+        assert rig.eng.comp.bank.base("master") == 0.0
