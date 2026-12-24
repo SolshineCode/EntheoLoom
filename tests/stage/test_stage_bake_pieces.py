@@ -56,3 +56,9 @@ def test_a_picture_is_kept_in_one_go(tmp_path, monkeypatch):
     rec = replace(H.recipes("blocks-corner", "small")[0][1], size=(16, 8), beats=4, alpha=False)
     list(runner.render_scene(tmp_path, keep=tmp_path / "keep")(rec, rec.size, rec.fps, rec.frames()))
     assert len(whole) == rec.frames() and all(whole)
+
+
+def test_a_picture_without_alpha_is_whole_and_has_the_same_colours():
+    f = np.random.default_rng(3).integers(0, 256, (6, 5, 4), np.uint8)
+    got = runner._without_alpha(f)
+    assert got.flags.c_contiguous and np.array_equal(got, f[..., :3])
