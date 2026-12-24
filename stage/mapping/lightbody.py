@@ -6,6 +6,7 @@ Put GLSL into a fragment shader (after its #version line), fill a LightBody for 
     b.way = direction_of_the_form;             // its LENGTH, 0..1, says how sure it is: veins fade into the round body where it drops
     b.along = a; b.inner = i;                  // 0..1 along a line of the mesh's own (root to tip), 0..1 how near the spot is to it
     b.heart = h;                               // 0..1, how near it is to the light in its heart (a flower's throat, a skull's hollow)
+    b.span = 1.;                               // how far through the colours it goes from root to tip; .3 stays with gold and crimson
     b.px = size_of_a_pixel;                    // in the thing's own coordinates: what is finer than two of them fades out and does not flicker
     vec3 light = lb_body(b, age) + lb_veins(b, age);
 
@@ -26,9 +27,9 @@ def _v(c):
 
 GLSL = """
 const vec3 LB_GOLD = """ + _v(GOLD) + """, LB_BLUE = """ + _v(BLUE) + """, LB_ROSE = """ + _v(ROSE) + """;
-struct LightBody { vec3 at, n, v, way; float along, inner, heart, thick, bend, shade, px; };
+struct LightBody { vec3 at, n, v, way; float along, inner, heart, thick, bend, shade, px, span; };
 
-LightBody lb_spot(vec3 P, vec3 N, vec3 V) { return LightBody(P, N, V, vec3(0.), 0., 0., 0., .5, 0., 1., .002); }
+LightBody lb_spot(vec3 P, vec3 N, vec3 V) { return LightBody(P, N, V, vec3(0.), 0., 0., 0., .5, 0., 1., .002, 1.); }
 float lb_hash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float lb_wave(float x) { float s = .5 + .5 * cos(6.2831853 * x); return s * s * s; }
 float lb_surge(float x) { x = fract(x); return exp(-26. * x * x) + exp(-90. * (1. - x) * (1. - x)); }  // comes quickly, goes slowly                 // one soft swell a round
@@ -67,13 +68,13 @@ vec3 lb_body(LightBody b, float age) {
     if (way > .02) { float t = dot(b.way / way, normalize(K + v)); sheen = pow(max(1. - t * t, 0.), 9.) * smoothstep(-.1, .9, dot(n, K)) * min(way, 1.); }
     float back = pow(max(dot(-n, B) * .5 + .5, 0.), 3.) * through;      // a lamp behind it: thin places glow where they face away from it
     float sh = b.shade * b.shade * b.shade, h = b.heart * b.heart;
-    vec3 skin = lb_hue(b.along);                                      // warm at the root, violet in the middle, blue at the tips
+    vec3 skin = lb_hue(b.along * b.span);                                      // warm at the root, violet in the middle, blue at the tips
     vec3 c = skin * (.0012 + .0035 * sh + .003 * through);                                   // the deep of it, nearly night
     c += skin * (.030 * back + .075 * key * sh) * (.4 + .6 * through);
     c += mix(vec3(1., .34, .10), LB_GOLD, h) * h * h * (.10 + .55 * through) * (.35 + .65 * b.shade);  // the light in its heart
     c += LB_BLUE * side * .012 * sh + skin * sheen * .05 * sh;
     c += mix(skin, LB_BLUE, .4) * shell * .022 * (.3 + .7 * b.shade);
-    c += mix(LB_BLUE, skin, .25) * (pow(e, 7.) * .70 + pow(e, 3.5) * .035) * (.25 + .75 * b.shade);
+    c += mix(LB_BLUE, skin, 1. - .75 * clamp(b.span, 0., 1.)) * (pow(e, 7.) * .70 + pow(e, 3.5) * .035) * (.25 + .75 * b.shade);
     c += LB_GOLD * ridge * .03 * sh;
     c *= 1. - .6 * b.inner;                                           // a line lies in a dark furrow of its own
     return min(c, vec3(1.));
@@ -100,13 +101,13 @@ vec3 lb_veins(LightBody b, float age) {
 
 // fine rings across the way from root to tip, close together, which only the passing light shows: with the lines along the form they make a lattice
 vec3 lb_rings(LightBody b, float count, float age) {
-    if (dot(b.n, b.n) < .01) return vec3(0.);
+    if (dot(b.n, b.n) < .01 || count < .5) return vec3(0.);
     float r = b.along * count, w = fwidth(r), x = abs(fract(r) - .5), many = abs(fract(r / 8.) - .5) * 8.;
     float fine = (1. - smoothstep(.0, 1.3 * w, .5 - x)) * (1. - smoothstep(.12, .34, w));
     float big = (1. - smoothstep(.0, 1.6 * w, 4. - many)) * (1. - smoothstep(.3, .8, w));
     float run = lb_surge(age - b.along * 1.25);
     float e = 1. - abs(dot(normalize(b.n), normalize(b.v))), where = clamp(smoothstep(.35, .85, e) + .8 * b.heart + smoothstep(.9, 1., b.along) + .8 * clamp(-b.bend * .05, 0., 1.), 0., 1.);  // at rims, at the root and in the folds; not over open places
-    return where * min((mix(lb_hue(b.along), LB_BLUE, .4) * fine * (.004 + .20 * run) + LB_GOLD * big * (.012 + .42 * run)) * (.25 + .75 * b.shade), vec3(1.));
+    return where * min((mix(lb_hue(b.along * b.span), LB_BLUE, .4) * fine * (.004 + .20 * run) + LB_GOLD * big * (.012 + .42 * run)) * (.25 + .75 * b.shade), vec3(1.));
 }
 
 // light that runs along the mesh's own baked lines and gathers at the tip
