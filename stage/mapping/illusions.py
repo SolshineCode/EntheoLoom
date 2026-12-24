@@ -370,6 +370,7 @@ class Illusions:
             m = m | np.roll(m, -1, 0) | np.roll(m, -1, 1) | np.roll(np.roll(m, -1, 0), -1, 1)
             cells = np.flatnonzero(m[:-1, :-1])
             if len(cells):
+                self.leaves = places(sp.form)[:-1, :-1].reshape(-1, 3)[cells[::max(len(cells) // 4000, 1)]]
                 b = self.ctx.buffer((cells[:, None] * 6 + np.arange(6)).astype("i4").tobytes())
                 self.plant = (self.ctx.vertex_array(self.cast, [], index_buffer=b), b, len(cells) * 6)
         for k, t in enumerate(self.texs):
@@ -395,7 +396,7 @@ class Illusions:
         ctx.enable(self.mgl.DEPTH_TEST)
         casts, opens = [], []
         for k in (0, 1):
-            M, half = lamp_matrix(s["lamp"][k], s["aim"][k], sp.some)
+            M, half = lamp_matrix(s["lamp"][k], s["aim"][k], self.leaves, 0.12) if s["turned"] and self.plant is not None else lamp_matrix(s["lamp"][k], s["aim"][k], sp.some)      # fitted to the plant: finer, and most of the wall is done at once
             casts.append(M.T)
             opens.append(0.5 / half)
             if s["power"][k] <= 0:
@@ -429,8 +430,8 @@ class Illusions:
         return self.target[2]
 
 
-def lamp_matrix(at, to, points=None):
-    """(clip space of what the lamp sees, half its width and height as tangents), cut to `points`. w is the distance along its view."""
+def lamp_matrix(at, to, points=None, pad=0.03):
+    """(clip space of what the lamp sees, half its width and height as tangents), cut to `points` and `pad` round them. w is the distance along its view."""
     at, to = np.asarray(at, float), np.asarray(to, float)
     f = to - at
     f /= np.linalg.norm(f)
@@ -444,7 +445,7 @@ def lamp_matrix(at, to, points=None):
         w = q @ f
         q = np.stack([q @ r, q @ u], 1)[w > 0.02] / w[w > 0.02][:, None]
         if len(q):
-            lo, hi = np.clip(q.min(0) - 0.03, -WIDE, WIDE - 0.2), np.clip(q.max(0) + 0.03, -WIDE + 0.2, WIDE)
+            lo, hi = np.clip(q.min(0) - pad, -WIDE, WIDE - 0.2), np.clip(q.max(0) + pad, -WIDE + 0.2, WIDE)
     half, mid = np.maximum((hi - lo) / 2, 0.1), (hi + lo) / 2
     row = lambda v, k, m: np.append((v - f * m) * k, -((v - f * m) @ at) * k)
     depth = np.append(f, -(f @ at)) * (far + near) / (far - near) - np.array([0, 0, 0, 2 * far * near / (far - near)])
