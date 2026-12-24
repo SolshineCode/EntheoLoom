@@ -59,6 +59,11 @@ def main(argv=None):
     pics = [[P.picture([(P.POSES[k], "right", P.PALM, (0.3, 0.85), 0.55), (P.POSES[k], "left", P.PALM, (0.7, 0.85), 0.55)], size=(640, 480), seed=i) for i in range(6)] for k in ("open", "fist")]
     changes, drawn, box = [], [], {}
     camera.cv2_opener = lambda *x: Cap(pics, changes)
+
+    def never(*x, **k):
+        raise RuntimeError("this measurement opens no real camera")
+    import cv2
+    cv2.VideoCapture = never
     real = E.Engine.attach_livehands
 
     def attach(self, desk):
@@ -84,7 +89,7 @@ def main(argv=None):
         time.sleep(8)
         box["before"] = e.live()["fps"]                               # what the drawing does without Live hands
         from stage.livehands import desk as D, track as T
-        see, fit, marks, spent = T.Tracker.see, D.R.fit, T.Tracker._marks, box.setdefault("spent", dict(see=[], one=[], fit=[]))
+        see, fit, marks, spent = T.Tracker.see, D.R.fit, T.Tracker._marks, box.setdefault("spent", dict(see=[], one=[], fit=[], take=[]))
 
         def clocked(fn, name):
             def run(*x, **k):
@@ -94,7 +99,21 @@ def main(argv=None):
                 finally:
                     spent[name].append((time.perf_counter() - t) * 1000)
             return run
-        T.Tracker.see, D.R.fit, T.Tracker._marks = clocked(see, "see"), clocked(fit, "fit"), clocked(marks, "one")
+        T.Tracker.see, D.R.fit, T.Tracker._marks, D._Person.take = clocked(see, "see"), clocked(fit, "fit"), clocked(marks, "one"), clocked(D._Person.take, "take")
+        desk, steps = box["desk"], box.setdefault("steps", [])
+        read, show = desk.read, desk.frame
+
+        def reading(tracker, bgr, t):                                 # when a picture came, when work on it began and ended, and when a frame first used it
+            begin = time.monotonic()
+            read(tracker, bgr, t)
+            steps.append([t, begin, time.monotonic(), None])
+
+        def shown(*x, **k):
+            now, last = time.monotonic(), steps[-1] if steps else None
+            if last is not None and last[3] is None:
+                last[3] = now
+            return show(*x, **k)
+        desk.read, desk.frame = reading, shown
         e.submit(dict(cmd="livehands", on=True), source="panel")
         time.sleep(a.seconds)
         box["packet"], box["fps"], box["errors"], box["work"] = e.live()["livehands"], e.live()["fps"], e.live()["errors"], box["desk"].work_ms
@@ -126,6 +145,10 @@ def main(argv=None):
     print(f"frames a second {box.get('fps')}; readings a second {p.get('readings_per_s')}; work on a picture {box.get('work', 0):.0f} ms; a reading is {p.get('delay_ms')} ms old when it is drawn (median)")
     print("frames a second before Live hands was on:", box.get("before"), "| medians:", ", ".join(f"{k} {np.median(v[5:]):.0f} ms ({len(v)})" for k, v in box.get("spent", {}).items() if len(v) > 5),
           " (see: a whole picture; one: the network for one hand; fit: the pose of one hand)")
+    st = np.array([x for x in box.get("steps", [])[10:] if x[3] is not None], float)
+    if len(st):
+        part = lambda a, b: f"{np.median((st[:, b] - st[:, a]) * 1000):.0f} / {np.percentile((st[:, b] - st[:, a]) * 1000, 95):.0f}"
+        print(f"one picture, median / worst twentieth in ms ({len(st)}): waits until the last one is done {part(0, 1)}, worked on {part(1, 2)}, waits for the next frame {part(2, 3)}, in all {part(0, 3)}")
     print("the drawn fingers begin to move after:", row(begun))
     print("the drawn fingers are half way after: ", row(half))
     print("status:", p.get("status"), "| hands:", {k: v.get("gesture") for k, v in (p.get("hands") or {}).items()}, "| errors:", box.get("errors"))

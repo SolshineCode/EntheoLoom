@@ -113,8 +113,10 @@ is given only to a browser on the computer that runs Stage, not to a phone and n
   How that is with real hands is what *Check my hands* measures.
 
 The whole way through the real Stage is measured by `tools/eval/livehands_delay.py`: from a picture's arrival until the drawn fingers are half way. The aim is under 100 ms. **That
-has not been shown yet.** It could only be measured on a badly overloaded computer so far (processor 70 to 94 % busy and slowed to a third or half of its clock, Stage at 15 to 18 pictures
-a second). Three runs there gave 330 to 460 ms in the middle and 5 to 7 readings a second. Of the 155 ms of work on a picture the network took 106 ms for one hand, the pose 12 ms,
-and Google's own program was just as slow. On a slow computer the hands are looked at in turns. The view always says how many readings a second there are and how old a reading is
+is not reached yet.** With nothing else of ours running (processor 48 % busy, at about half of its clock): 265 ms in the middle, 362 ms for the slowest twentieth, 11 readings a second.
+A picture is worked on for 94 ms, of which the network needs 61 ms for one hand; the smoothing and the drawn hand's springs add about 33 ms. While Live hands was on, Stage drew 30
+pictures a second instead of 59. On a badly overloaded computer it was 330 to 460 ms, and Google's own program was just as slow there. Not in these numbers: the webcam, and one or two frames
+until the hand is on the wall.
+On a slow computer the hands are looked at in turns. The view always says how many readings a second there are and how old a reading is
 when it is drawn; if the hands trail behind, close other programs first.
 A webcam's own delay comes on top.
