@@ -87,8 +87,12 @@ def new_scan(folder, save):
     part, old = folder.with_name(folder.name + ".part"), folder.with_name(folder.name + KEEP)
     for p in (part, old):
         shutil.rmtree(p, ignore_errors=True)
-    shutil.copytree(folder, part)
-    save(part)
+    try:
+        shutil.copytree(folder, part)
+        save(part)
+    except Exception:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
     os.replace(folder, old)
     os.replace(part, folder)
 
@@ -106,20 +110,21 @@ def unsure(surfs, doubt, size):
 
 
 def surfaces(surfs, turn, size):
-    """All of them moved, or ValueError with the name of the one that cannot be."""
+    """(all of them moved, names of those that would lie outside the picture now: these stay as they were, but switched off)."""
     from ..rig.drift import turned
-    out = []
+    out, gone = [], []
     for s in surfs:
         t = turned(s, turn, size)
         if t is None:
-            raise ValueError(f"'{s['name']}' would leave the projector's picture: put the projector back by hand, or scan again")
+            gone.append(str(s["name"]))
+            t = dict(json.loads(json.dumps(s)), enabled=False)
         out.append(t)
-    return out
+    return out, gone
 
 
 def files(state, scans, turn, save=None):
     """The files that go along. (paths that were changed, words). A file that cannot be read is left alone and named; nothing is half written."""
-    done, say = [], []
+    done, say = [], []                                         # when one fails for good, all are as before
     for path, fn in ((Path(state) / "room3d.json", room), (Path(state) / "form.npz", form)):
         if not path.exists():
             continue
@@ -131,12 +136,16 @@ def files(state, scans, turn, save=None):
             say.append(words)
         else:
             done.append(path)
-    if save is not None:                                       # a scan was made just now: it is the truth, the old one need not be carried
-        new_scan(scans, save)
-        done.append(Path(scans))
-    elif (Path(scans) / "decode.npz").exists():
-        scan(scans, turn)
-        done.append(Path(scans) / "decode.npz")
+    try:
+        if save is not None:                                   # a scan was made just now: it is the truth, the old one need not be carried
+            new_scan(scans, save)
+            done.append(Path(scans))
+        elif (Path(scans) / "decode.npz").exists():
+            scan(scans, turn)
+            done.append(Path(scans) / "decode.npz")
+    except Exception:
+        undo(done)
+        raise
     return done, say
 
 

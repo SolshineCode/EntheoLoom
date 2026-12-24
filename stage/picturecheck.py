@@ -334,10 +334,21 @@ class PictureCheck:
             raise ValueError("there is nothing to put back: check first")
         o = am.store.output()
         before = json.loads(json.dumps(o.set.surfaces))
+        moved, gone = PB.surfaces(o.set.surfaces, self._turn, o.size)
+        new, self._then_fix = self._scan_now, False
+        try:                                                           # the files first: when one cannot be written, nothing has moved yet
+            files, say = PB.files(self.state_dir, am.folder / "scan", self._turn, None if new is None else lambda folder: _saved(new, folder))
+        except (OSError, ValueError, KeyError) as ex:
+            raise ValueError(f"the picture was not put back, nothing was changed: {ex}") from None
         if before:
-            am._replace(o, PB.surfaces(o.set.surfaces, self._turn, o.size), o.set.sel)
-        new, self._scan_now, self._then_fix = self._scan_now, None, False
-        files, say = PB.files(self.state_dir, am.folder / "scan", self._turn, None if new is None else lambda folder: _saved(new, folder))
+            try:
+                am._replace(o, moved, o.set.sel)
+            except ValueError:
+                PB.undo(files)
+                raise
+        self._scan_now = None
+        if gone:
+            say = [f"{', '.join(gone[:4])}{' and more' if len(gone) > 4 else ''} would lie outside the picture now and {'is' if len(gone) == 1 else 'are'} switched off.", *say]
         am.scan = None
         self._fixed = (before, json.loads(json.dumps(o.set.surfaces)), files)
         self._turn, vague, self._vague = None, self._vague, []
@@ -429,6 +440,9 @@ def _saved(r, folder):
 
 def summary(lights):
     bad = [x for x in lights if x["state"] in ("look", "stop") and x["name"] != "webcam"]
+    fits = next((x for x in lights if x["name"] == "fits"), None)
+    if not bad and fits is not None and fits["state"] == "none":
+        return "What could be checked is fine, but not whether the map fits. " + fits["words"]
     if not bad:
         return "All is well." if any(x["state"] == "good" for x in lights) else "Nothing could be checked."
     first = max(bad, key=lambda x: x["state"] == "stop")

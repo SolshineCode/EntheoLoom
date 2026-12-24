@@ -384,21 +384,6 @@ def projector_view(scan, wide=WIDE):
     return np.clip(a / max(top, 1e-3), 0, 1).astype(np.float32), known
 
 
-def check(cam, scan, average=None):
-    """Three pictures: dark, even grey, coded squares. dict(moved: bool or None (cannot tell), who: nothing | projector | camera | both | unknown, turn, typical, worst, way, agree, of, parts,
-    webcam: photo px, view: what was seen now (never kept), words)."""
-    from . import light as L, markers as MK
-    size = tuple(cam.light.size)
-    if size != tuple(scan["size"]):
-        raise ValueError("the projector's picture has another size than when it was scanned: scan again")
-    n = average or max(cam.average, 5)
-    dark = cam.photo(L.flat(size, 0), n)
-    even = cam.photo(L.flat(size, MK.LEVEL), n)
-    coded = cam.photo(MK.pattern(size, "large"), n)
-    cam.light.black()
-    return answer(scan, dark, even, coded, size)
-
-
 def answer(scan, dark, even, coded, size):
     """What `check` says, from its three photos: dict(moved: bool or None (cannot be told), who: nothing | projector | camera | both | unknown, turn: only when it is sure enough to put
     the picture back, typical, worst, way, agree, of: parts of the picture, marks, edges, loose, webcam: photo px, view: what was seen now, read: the coded squares, words)."""

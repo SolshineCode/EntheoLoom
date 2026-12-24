@@ -86,3 +86,19 @@ def test_files_all_go_or_are_named(tmp_path):
     with np.load(tmp_path / "scan" / "decode.npz") as d:
         assert (d["px"] == 100).all()
     assert json.loads((tmp_path / "room3d.json").read_text())["version"] == 1
+
+
+def test_a_scan_that_cannot_be_saved_leaves_everything_as_it_was(tmp_path):
+    import pytest
+
+    from stage.mapping import putback as PB
+    scan = tmp_path / "wall_scan" / "scan"
+    scan.mkdir(parents=True)
+    (scan / "decode.npz").write_bytes(b"old")
+
+    def full(folder):
+        (folder / "decode.npz").write_bytes(b"half")
+        raise OSError("the disk is full")
+    with pytest.raises(OSError):
+        PB.files(tmp_path, scan, [[1, 0, 5], [0, 1, 0], [0, 0, 1]], full)
+    assert (scan / "decode.npz").read_bytes() == b"old" and [p.name for p in scan.parent.iterdir()] == ["scan"]
