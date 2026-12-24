@@ -70,3 +70,12 @@ def test_every_mudra_is_a_scene_that_says_what_it_is_and_asks_for_respect():
             assert part == "whole" and rec.alpha is alpha and {"mudra", n, "calm"} <= set(rec.tags) and ({"yoga", "buddhist"} & set(rec.tags))
             assert "MUDRAS.md" in rec.licence_notes and "living traditions" in rec.licence_notes and MUDRAS[n].tradition in rec.credits[1]["role"]
             assert rec.frames() / rec.fps >= 16 and H.the_set(f"mudra-{n}{end}", {}) is None
+
+
+def test_the_mudras_with_the_soft_hands_stand_beside_the_older_ones():
+    for n in H.MUDRA_NAMES:
+        (_, old), = H.recipes(f"mudra-{n}-set", "hd")
+        (_, new), = H.recipes(f"mudra-{n}-soft-set", "hd")
+        assert "Soft Hands" in new.title and new.slug_hint == f"mudra-{n}-soft-set-120-hd" and new.slug_hint != old.slug_hint
+        assert new.recipe_key() != old.recipe_key(), "or the bake would hand out the older clip"
+        assert set(old.tags) == set(new.tags) and new.licence_notes == old.licence_notes and new.credits == old.credits
