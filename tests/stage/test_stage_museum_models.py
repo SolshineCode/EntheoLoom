@@ -48,3 +48,10 @@ def test_a_wrong_file_licence_or_place_leaves_nothing(tmp_path, change):
 
 def test_no_model_file_is_in_the_repository():
     assert not [p for p in HERE.rglob("*") if p.suffix in (".glb", ".npz", ".ply", ".obj")]
+
+
+def test_the_tools_can_be_read_and_name_no_folder_of_anybody():
+    for p in HERE.glob("*.py"):
+        text = p.read_text("utf-8")
+        compile(text, p.name, "exec")
+        assert "Users" not in text and ":/" not in text.replace("https:/", ""), p.name
