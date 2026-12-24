@@ -138,8 +138,8 @@ class Answers:
         d = a.to - a.at
         return d if a.held else d * math.exp(-4.0 * a.age) * math.cos(2 * math.pi * (1.6 if self.calm else 3.2) * a.age)
 
-    def uniforms(self, output):
-        """For SWAY_GLSL: places in the output's px."""
+    def uniforms(self, output, spacing=14.0):
+        """For SWAY_GLSL: places in the output's px. spacing: from line to line."""
         w, h = output
         A, B, C = (np.zeros((MOST, 4), "f4") for _ in range(3))
         marks, trail, ends = np.zeros((MARKS, 4), "f4"), np.zeros((TRAIL, 4), "f4"), [0, 0]
@@ -152,7 +152,7 @@ class Answers:
             elif a.code == "tremble":
                 C[i] = a.long / (0.9 if self.calm else 0.45), a.wide, 1.2 if self.calm else 3.4, 0
             else:
-                C[i] = (0.16 if self.calm else 0.30) * w, float(t.finger), 0, 0
+                C[i] = min(0.16 * w, 1.6 * 5.6 * spacing) if self.calm else 0.30 * w, float(t.finger), 0, 0
             if a.code == "print" and t.marks:
                 marks[:] = 0
                 for j, (p, q, r) in enumerate(t.marks[:MARKS]):
@@ -201,6 +201,7 @@ def _to_line(p, a, b):
 SWAY_GLSL = """
 uniform int touches; uniform vec4 tA[%(M)d], tB[%(M)d], tC[%(M)d];      // place (px), seconds since it (-1: it lasts), strength | what, which part, the way along it | see touches.py
 uniform vec4 marks[%(K)d], trail[%(T)d]; uniform float duck; uniform ivec2 ends; uniform vec4 ball;      // a palm's shape; where a finger went; how many of each; a ball of light: place, radius, strength
+float sq_(float x){ return x * x; }                                   // pow of what may be below 0 is undefined
 bool of_(int i, int id){ return tB[i].y < 0.5 || abs(tB[i].y - float(id)) < 0.5; }
 float crest(int i, float r, float S){ float x = (tA[i].z * tC[i].x - r) / (5.6 * S);      // rings that run outwards, the first the highest
   return tA[i].z < 0.0 || x < -0.6 || x > 3.6 ? 0.0 : cos(6.2831853 * x) * exp(-0.8 * max(x, 0.0)) * smoothstep(-0.6, 0.0, x) * smoothstep(3.6, 2.6, x); }
@@ -237,12 +238,12 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
         float h = hash(vec2(float(j) + 1.0, tA[i].x)), h2 = hash(vec2(tA[i].y, float(j) + 4.0)), u = t / (0.55 + 0.45 * h);
         if (u < 1.0) { vec2 at = vec2((h2 - 0.5) * 18.0 * u, -(16.0 + 14.0 * h) * u + 19.0 * u * u) * S; float e = length(q - at) / (0.42 * S); o.y += (exp(-e * e) * 1.8 + 0.12 * exp(-0.5 * e)) * (1.0 - u) * tA[i].w / max(exp(-1.3 * t * 2.36), 0.1); }
       }
-      if (in_) o += vec3(5.0, 0.35, 0.50) * L * exp(-pow((r - t * tC[i].x) / (4.0 * S), 2.0));
+      if (in_) o += vec3(5.0, 0.35, 0.50) * L * exp(-sq_((r - t * tC[i].x) / (4.0 * S)));
     } else if (k == 5) {
       float e = 1e4; for (int j = 0; j < ends.x; j++) e = min(e, line_(px, marks[j].xy, marks[j].zw) - (j == 0 ? tC[i].z : tC[i].w));
-      float in2 = smoothstep(0.35 * S, -0.35 * S, e + 1.2 * S * (1.0 - L)); o += vec3(-0.93 * in2 * L, 1.0 * L * exp(-pow(e / (0.34 * S), 2.0)), 0.10 * in2 * L);
+      float in2 = smoothstep(0.35 * S, -0.35 * S, e + 1.2 * S * (1.0 - L)); o += vec3(-0.93 * in2 * L, 1.0 * L * exp(-sq_(e / (0.34 * S))), 0.10 * in2 * L);
     } else if (k == 6) { vec2 D = tC[i].xy; q -= D; float w = 3.0 * S + 0.95 * length(D); o += vec3(2.6, 0.06, 0.1) * L * exp(-dot(q, q) / (2.0 * w * w)); }
-    else if (k == 7) for (int j = 1; j < ends.y; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-pow(e / (0.22 * S), 2.0)) + 0.16 * exp(-e / (0.9 * S)))); }
+    else if (k == 7) for (int j = 1; j < ends.y; j++) { float e = line_(px, trail[j - 1].xy, trail[j].xy); o.y = max(o.y, trail[j].z * L * (exp(-sq_(e / (0.22 * S))) + 0.16 * exp(-e / (0.9 * S)))); }
   }
   if (ball.w > 0.0) { float e = length(px - ball.xy) / ball.z; o.y += ball.w * (smoothstep(1.0, 0.75, e) * 0.9 + 0.35 * exp(-max(e - 1.0, 0.0) * 1.3)) * (body ? 0.7 : 1.0); }
   return o;
@@ -251,16 +252,17 @@ vec3 answer(vec2 px, int id, float d, float S, bool body){             // how mu
 
 BLOCKS_GLSL = """
 uniform int touches, marksN; uniform vec4 tW[%(M)d], tV[%(M)d], marksW[%(K)d];      // place in the room, what | seconds since it (-1: it lasts), strength, how fast the wave runs | a palm's shape, radius
+float sq_(float x){ return x * x; }
 vec2 dented(vec3 c){                                                  // how far a block is pushed in, and how far the wave lifts it
   vec2 o = vec2(0.0);
   for (int i = 0; i < touches; i++) {
     float r = length(c - tW[i].xyz), L = tV[i].y, t = tV[i].x; int k = int(tW[i].w + 0.5);
     if (k == 5) { float e = 1e4; for (int j = 0; j < marksN; j++) { vec3 a = marksW[2 * j].xyz, d = marksW[2 * j + 1].xyz - a, p = c - a; e = min(e, length(p - d * clamp(dot(p, d) / max(dot(d, d), 1e-9), 0.0, 1.0)) - marksW[2 * j].w); }
       o.x = max(o.x, L * smoothstep(0.6 * cell, -0.1 * cell, e)); o.y += L * 0.42 * smoothstep(0.0, 1.4 * cell, e) * exp(-max(e, 0.0) / (3.0 * cell)); continue; }
-    if (k == 8) { float R = max(tV[i].z, 1.3 * cell); o.x = max(o.x, L * smoothstep(R + 0.7 * cell, R, r)); o.y += L * 0.75 * exp(-pow((r - R - 1.6 * cell) / (1.3 * cell), 2.0)); continue; }      // an arm comes out: they part round it
+    if (k == 8) { float R = max(tV[i].z, 1.3 * cell); o.x = max(o.x, L * smoothstep(R + 0.7 * cell, R, r)); o.y += L * 0.75 * exp(-sq_((r - R - 1.6 * cell) / (1.3 * cell))); continue; }      // an arm comes out: they part round it
     if (k == 3 || k == 4) continue;
     float w = k == 7 ? 1.3 * cell : 3.2 * cell;
-    if (t < 0.0) { o.x = max(o.x, L * exp(-r * r / (2.0 * w * w))); o.y += L * 0.30 * exp(-pow((r - 2.6 * w) / (1.3 * w), 2.0)); continue; }
+    if (t < 0.0) { o.x = max(o.x, L * exp(-r * r / (2.0 * w * w))); o.y += L * 0.30 * exp(-sq_((r - 2.6 * w) / (1.3 * w))); continue; }
     o.x = max(o.x, L * exp(-2.4 * t) * exp(-r * r / (2.0 * w * w)));
     float x = (t * tV[i].z - r) / (6.0 * cell);
     if (x > -0.7 && x < 2.8) { float s = cos(6.2831853 * x) * exp(-0.7 * max(x, 0.0)) * smoothstep(-0.7, 0.0, x) * smoothstep(2.8, 1.8, x) * L; o.y += max(s, 0.0) * 1.9 * (1.0 - exp(-r * r / (1.5 * w * w))); o.x = max(o.x, -s * 0.8); }

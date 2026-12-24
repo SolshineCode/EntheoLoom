@@ -346,7 +346,10 @@ class Hands:
         want, life = int(round(v["room_hands"])), v["room_hand_life"]
         self.v = {k: v[k] for k in ("room_hand_big", "room_hand_reach", "room_hand_apart", "room_hand_y", "room_hand_turn")}
         if want:
-            self.shown = 2 if self.show is not None and self.show(0) is not None else want      # while they withdraw, as many as there were; a gesture may need both, or the right one
+            two = want > 1 or self.show is not None and self.show(0) is not None
+            if two and self.shown == 1:                                   # the second hand comes out of the wall like the first one did
+                self.each[0].x[18:], self.each[0].speed[:] = 0.0, 0.0
+            self.shown = 2 if two or self.shown == 2 and self.each[0].x[18] > 0.004 else 1      # while they withdraw, as many as there were; a gesture may need both, or the right one
         if not want and not self.on:
             for o in self.each:
                 o.x[18:], o.speed[:] = 0, 0
@@ -359,7 +362,7 @@ class Hands:
             if self.play is not None and (said is None or said[1] <= 0.02):
                 said = self.play.said(o.n) or said
                 o.played = True
-            o.frame(o.goal(self.t, self.since, want, life, loud, bass), dt, calm, said, self.show(o.n) if self.show is not None else None)
+            o.frame(o.goal(self.t, self.since, want if o.n or not want or two else 0, life, loud, bass), dt, calm, said, self.show(o.n) if self.show is not None else None)
 
     def charge(self):
         """0..1: light that gathers in the palms before a cast and leaves with it."""
@@ -498,10 +501,10 @@ class Hands:
             M = np.stack([self._place(o, space, middle, (*fit[:3], scale)) for o in drawn])
             at = self._keys(B, M)                                        # both hands at once: this runs in every frame
             cm = [_long(m[:3, 1]) for m in M]
-            free = np.ones(len(drawn))                                       # how far the rules of the room hold for a hand
+            free, play = np.ones(len(drawn)), self.play                                       # how far the rules of the room hold for a hand
             for i, o in enumerate(drawn):
-                if self.play is not None and o.played and o.told is None and o.x[18] > 0.9:
-                    M[i], sure = self.play.placed(o.n, B[i], M[i], space)    # its fingertip lies on a thing, and it has seen to it that the hand is whole
+                if play is not None and o.played and o.told is None and o.x[18] > 0.9:
+                    M[i], sure = play.placed(o.n, B[i], M[i], space)    # its fingertip lies on a thing, and it has seen to it that the hand is whole
                     free[i] = 1.0 - sure
             if free.min() < 1.0:
                 at, cm = self._keys(B, M), [_long(m[:3, 1]) for m in M]

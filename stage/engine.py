@@ -1622,15 +1622,16 @@ class Engine(TimelineMixin, LooksMixin):
                     want["room_kind"] = 6.0
                 if self.comp.bank.base("room_shape") >= 0.5:
                     want["room_shape"] = 0.0                      # hands stand alone, as in _hands_alone
-        ids = room.play.meant(c["things"]) if "things" in c else None
+        surfaces = self.mapping.output(None).set.enabled()
+        ids = room.play.meant(c["things"], surfaces) if "things" in c else None
         if "do" in c and not c.get("on"):
-            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"))
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), surfaces=surfaces)
         elif "do" in c:                                    # switched on with it: it waits until the hands are out
-            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), early=True)
+            room.play.ask(c["do"], c.get("at"), c.get("when") or "bar", c.get("hand"), early=True, surfaces=surfaces)
         if ids is not None:
             self.mapping.play_with(ids)
-        for k, v in want.items():
-            self.comp.apply(dict(cmd="set", path="comp/" + k, value=v))
+        for k in sorted(want, key=lambda k: k == "room_play"):              # the play itself last: the first undo takes it off again
+            self.comp.apply(dict(cmd="set", path="comp/" + k, value=want[k]))
 
     def _wall_shows(self):
         """Is the living wall on the projector now?"""

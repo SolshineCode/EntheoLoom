@@ -89,7 +89,7 @@ function changeRow() {
 
 // Drawn hands that touch the real things (stage/mapping/handplay.py): the switch, one action now, and which things.
 function paintPlay() {
-  const only = (M.data && M.data.play_with) || [], list = surfaces(), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
+  const list = surfaces(), only = ((M.data && M.data.play_with) || []).filter((i) => list.some((s) => s.id === i)), key = JSON.stringify([only, list.map((s) => [s.id, s.name])]);
   if (key === playKey) return;
   playKey = key;
   const was = playAt.value;

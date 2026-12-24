@@ -153,7 +153,7 @@ def test_gestures_follow_each_other_with_the_music_and_without_a_jump():
             was = at
     assert seen[:4] == ["abhaya", "gyan", "varada", "abhaya"] and worst < 0.035
     p.play([])
-    for _ in range(120):
+    for _ in range(360):                                                 # the second hand goes back into the wall, it does not vanish
         p.frame(1 / 60)
         s.frame(v, {}, 1 / 60)
     assert p.tell(0) is None and s.hands.shown == 1, "free again, and as many hands as were wanted"

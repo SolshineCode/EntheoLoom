@@ -287,7 +287,7 @@ class Player:
         self.plans, self.shots, self.goals = {}, [None, None], [None, None]
         self.rest = [0.0, 0.0]                                         # 0..1: how far a hand rests because the other one plays
         self._spin = [None, None]                                      # belongs to `placed`
-        self._after, self._idle, self._dt = 0.0, 0.0, 0.0
+        self._after, self._idle, self._dt, self._calm, self._told = 0.0, 0.0, 0.0, False, None
         self.only = ()                                                 # surface ids; none: it chooses by itself
         self.asked, self.error = [], ""
         self.much, self.beat, self.spb, self.turn = 0.0, None, 0.5, 1
@@ -338,19 +338,32 @@ class Player:
     def _names(t):
         return ", ".join(dict.fromkeys(x.name or x.kind for x in t.all))[:240]
 
-    def meant(self, things):
+    @staticmethod
+    def _one(x, t, surfaces):
+        """The surface id that somebody means, or None. surfaces: the mapping's, for when the things are not worked out yet."""
+        if isinstance(x, bool) or not isinstance(x, (int, str)):
+            return None
+        if isinstance(x, int) or t is None:
+            return next((s["id"] for s in surfaces if s["id"] == x or isinstance(x, str) and (s.get("name") or "").strip().lower() == x.strip().lower()), None)
+        got = t.named(x)
+        return got.id if got is not None else None
+
+    def _known(self, t, surfaces):
+        return self._names(t) if t is not None else ", ".join(dict.fromkeys(s.get("name") or f"surface {s['id']}" for s in surfaces))[:240] or "nothing yet"
+
+    def meant(self, things, surfaces=()):
         """Surface ids of things given by id or in words. ValueError for one that is not there."""
         if not isinstance(things, (list, tuple)) or len(things) > 64:
             raise ValueError("things is a list of names or ids; an empty one means all")
         t, out = self.room.things.now, []
         for x in things:
-            got = t.named(x) if t is not None and isinstance(x, (str, int)) and not isinstance(x, bool) else None
+            got = self._one(x, t, surfaces)
             if got is None:
-                raise ValueError(f"no such thing: {str(x)[:40]!r}; there is {self._names(t) if t is not None else 'nothing yet: switch the hands on first'}")
-            out.append(got.id)
+                raise ValueError(f"no such thing: {str(x)[:40]!r}; there is {self._known(t, surfaces)}")
+            out.append(got)
         return out
 
-    def ask(self, do, at=None, when="bar", hand=None, early=False):
+    def ask(self, do, at=None, when="bar", hand=None, early=False, surfaces=()):
         """One act, soon. at: a thing by id, name or words; None: it chooses. early: it is only just being switched on. ValueError says what is wrong."""
         if do not in ACTIONS:
             raise ValueError("an action is one of " + ", ".join(ACTIONS))
@@ -362,12 +375,12 @@ class Player:
             raise ValueError("the hands do not play: switch on comp/room_play (with room_on 1 and room_kind 6 neon or 2 blocks)")
         t, thing = self.room.things.now, None
         if at not in (None, ""):
-            thing = t.named(at) if t is not None else None
+            thing = self._one(at, t, surfaces or [dict(id=x.id) for x in (t.all if t is not None else ())])
             if thing is None:
-                raise ValueError(f"no such thing: {str(at)[:40]!r}; there is {self._names(t) if t is not None else 'nothing yet'}")
+                raise ValueError(f"no such thing: {str(at)[:40]!r}; there is {self._known(t, surfaces)}")
         if len(self.asked) >= 4:
             raise ValueError("four actions wait already")
-        self.asked.append((do, thing.id if thing is not None else None, when, dict(left=0, right=1).get(hand)))
+        self.asked.append((do, thing, when, dict(left=0, right=1).get(hand)))
 
     def pick(self, ids):
         """Only these things (surface ids); empty: all."""
@@ -376,7 +389,7 @@ class Player:
     # ---- once a frame
 
     def frame(self, dt, sig=None, calm=False):
-        room, sig, self._dt = self.room, sig or {}, dt
+        room, sig, self._dt, self._calm = self.room, sig or {}, dt, calm
         hands, on = room.sweeps.hands, self.on
         self.much += ((1.0 if on else 0.0) - self.much) * (1 - math.exp(-dt / 0.35))
         if not on and self.much < 0.02:
@@ -391,7 +404,9 @@ class Player:
         hands.play = self
         self._clock(dt, sig)
         t = room.things.now
-        if t is None:
+        if t is None:                                                  # not known yet, or no longer: nothing may stay as it was
+            if self.plans or self._ball or self._felt:
+                self._stop()
             return
         space = room.space(tuple(t.output))
         if on:
@@ -403,6 +418,12 @@ class Player:
             self.rest[n] += (goal - self.rest[n]) * (1 - math.exp(-dt / 0.55))
         self._throwing(t)
         self._feel(dt, hands, t)
+
+    def off(self):
+        """The room look is off: nothing is held, nothing goes on where it was."""
+        if self.much > 0 or self.plans or self.room.sweeps.hands.play is self:
+            self._stop()
+            self.much, self.rest, self.room.sweeps.hands.play = 0.0, [0.0, 0.0], None
 
     def _stop(self):
         for p in self.plans.values():
@@ -428,13 +449,14 @@ class Player:
                 p.hit += self.beat - was
             if self.next is not None:
                 self.next += self.beat - was
+            self._after += self.beat - was
             if self._ball:
                 self._ball["flights"] = [(b + self.beat - was, *x) for b, *x in self._ball["flights"]]
 
     # ---- who does what next
 
     def _schedule(self, t, space, hands):
-        if min(o.x[18] for o in hands.each) < 0.93 or any(o.told is not None for o in hands.each):      # they are still coming out of the wall, or hold a mudra
+        if min(o.x[18] for o in hands.each) < 0.93 or self._mudra(hands):      # they are still coming out of the wall, or hold a mudra, or shall
             self.next = None
             return
         life = self.room.values["room_play_life"]
@@ -553,7 +575,7 @@ class Player:
         at = np.concatenate([(b[_KB] @ _KP[:, :, None])[:, :3, 0], [[0.0, -9.0, 0.0]]]) - _tip_of(b, reach.tip)
         thick = np.append(_KR, 2.5)
         turns = np.arange(16) * math.pi / 8 + math.atan2(prefer[1], prefer[0])
-        places = [(target.x, target.y)] + ([target.path[-1]] if target.path and name in ("stroke", "draw", "pinch") else [])
+        places = [(target.x, target.y)] + ([_along(((target.x, target.y), *target.path), k) for k in (0.33, 0.66, 1.0)] if target.path and name in ("stroke", "draw", "pinch") else [])
         wall, best = target.thing is not None and not target.thing.hides, None      # at the wall it rather goes round the things than behind them
         for size in (1.0, 0.8, 0.64, 0.5, 0.4):
             cost, hidden = np.zeros(16), np.zeros(16)
@@ -670,6 +692,7 @@ class Player:
     # ---- one act, now
 
     def _go(self, p, space, hands, t):
+        calm = self._calm
         s, touches = (self.beat - p.hit) * p.beat, self.room.touches
         w, h = t.output
         if s >= p.end or not hands.on and s > 0:
@@ -687,12 +710,13 @@ class Player:
             p.plane = (id(space), wall), front, _unit(p.ahead[0] * u + p.ahead[1] * v)
         _, front, ahead = p.plane
         k = self._scale(space, X, hands) * p.size
-        at = X + (_unit(space.eye - X) - 0.22 * ahead) * r.out * k * LONG      # it comes from a little behind, not straight down
+        at = X + (_unit(space.eye - X) - (0.0 if p.name == "throw" else 0.22) * ahead) * r.out * k * LONG      # it comes from a little behind, not straight down
         shot = self.shots[p.hand] = Shot(sure, at, ahead, front, r.tip, p.size)
         self.goals[p.hand] = (r.goal, min(sure * 1.4, 1.0), (0.0,) * 4)
         own = not hands.each[p.hand].played                            # a person moves this hand: hand play leaves it alone
         while p.done < len(p.hits) and s >= p.hits[p.done]:
-            if s - p.hits[p.done] < 0.25 and p.name != "throw" and not own and self.much > 0.5:
+            soon = calm and self._told is not None and 0 <= (self.beat - self._told) * self.spb < 0.5      # the flash limiter: fingers may drum, the light answers twice a second
+            if not soon and s - p.hits[p.done] < 0.25 and p.name != "throw" and not own and self.much > 0.5:
                 self._contact(p, now, shot, k, p.done, space, hands, w, h)
             p.done += 1
         if p.key is not None:
@@ -703,6 +727,7 @@ class Player:
                 p.key = None
 
     def _contact(self, p, r, shot, k, i, space, hands, w, h):
+        self._told = self.beat
         x, y, finger, marks = r.x, r.y, finger_of(p.name, i), ()
         if p.name in ("drum", "press"):                                # where that fingertip truly is; the palm's whole shape
             b = bones(_posed(hands.each[p.hand].x))[0]
@@ -800,10 +825,14 @@ class Player:
 
     # ---- what Hands asks
 
+    @staticmethod
+    def _mudra(hands):
+        return hands.show is not None and (hands.show(0) is not None or hands.show(1) is not None)
+
     def said(self, n):
         """What a hand does: its act; while the other one plays, a quiet pose lower down."""
         act, q = self.goals[n], 0.7 * self.rest[n] * self.much
-        if q < 0.004:
+        if q < 0.004 or act is None and self._mudra(self.room.sweeps.hands):
             return act
         goal, w = (act[0], act[1]) if act is not None else (RESTING, 0.0)
         hold = w + (1 - w) * q

@@ -221,6 +221,8 @@ class State:
             self.mudras.frame(dt, self.bar, limiter)
             self.play.frame(dt, sig, limiter)
             self.sweeps.frame(self.play.values(self.values), sig or dict(level=loud), dt, limiter)
+        else:
+            self.play.off()
         self.touches.frame(dt, self.things.now, limiter)
         self._look(dt, loud)
         speed = self.values["room_speed"]
@@ -542,7 +544,7 @@ vec3 thing_look(vec2 p, vec3 film){
 }
 vec3 room_wall(vec2 p, vec3 behind){                                            // the wall while blocks come or go: light, and what it hides
   vec2 uv = p * nearK; vec4 c = texture(wallover, uv);
-  if (wallOver > 1.5) return c.rgb * wallLight + behind * (1.0 - c.a);      // not a wall: drawn hands that play with the room
+  if (wallOver > 1.5) return mix(behind, c.rgb * wallLight + behind * (1.0 - c.a), clamp(wallOver - 2.0, 0.0, 1.0) * ra.x);      // not a wall: drawn hands that play with the room
   return mix(behind, c.rgb * smoothstep(1.5, 5.0, texture(near, uv).r) * wallLight + behind * (1.0 - c.a), wallOver);
 }
 vec3 room_blocks(vec2 p, vec3 film){                                            // the living wall, drawn beforehand for the whole output

@@ -56,3 +56,16 @@ def test_the_assistants_rules_let_the_whole_command_through_and_nothing_strange(
     for bad in ("pot", [True], [1.5], ["x" * 200], [{}]):
         with pytest.raises(A._Bad):
             A._field_check("hands_play", "things", bad)
+
+
+def test_a_thing_can_be_picked_and_asked_for_before_the_things_are_known_and_undo_takes_the_play_off_first(env):  # noqa: F811
+    m = furnished(env)
+    m.room.things = T.Finder(threaded=False)
+    send(env, dict(cmd="hands_play", things=[3]))
+    send(env, dict(cmd="hands_play", on=True, do="knock", at=1))
+    assert errors(env) == [] and m.room.play.only == (3,) and m.room.play.asked == [("knock", 1, "bar", None)]
+    send(env, dict(cmd="undo"))
+    base = env.comp.bank.base
+    assert (base("room_play"), base("room_on")) == (0.0, 1.0)
+    send(env, dict(cmd="undo"), dict(cmd="undo"))
+    assert (base("room_on"), base("room_kind")) == (0.0, 0.0)
