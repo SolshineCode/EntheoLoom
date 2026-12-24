@@ -104,7 +104,8 @@ def test_flashes_are_counted_as_the_guidelines_do():
         on = ((i / 60 * 4 + phase) % 1 < 0.5).astype(np.uint8) * 200
         m.add(np.repeat(np.repeat(on, 2, 0), 2, 1)[..., None].repeat(3, 2))
     r = m.result(60)
-    assert r["area"] > 0.9 and r["flashes"] == 0.0 and r["safe"]
+    assert r["area"] > 0.9 and r["flashes"] == 0.0, "as much up as down is no flash of the picture as a whole"
+    assert r["swings"] > 3 and not r["safe"], "but a quarter of it and more turns with every step, and that counts"
 
 
 def test_the_calm_beat_swells_and_never_strikes():
@@ -180,3 +181,24 @@ def test_a_head_that_faces_the_viewer_stays_within_ten_degrees_and_looks_straigh
     c = P(SC.Scene("blocks", room="corner", model="m", beats=16, facing=True))
     assert abs(math.degrees(c._look(0, 9.9)) + 14) < 0.01 and abs(c._look(0, 0) - c._look(16, 0)) < 1e-9
     assert P(SC.Scene("blocks", room="corner", model="m", beats=16))._look(3, 0.3) == 0.3, "the older clips can be made again as they were"
+
+
+@pytest.mark.parametrize("fps", [24, 30, 60])
+def test_no_rate_of_strobe_hides_from_the_swings(fps):
+    """Pictures exactly a fifth of a second apart look alike in a strobe of 5, 10 or 15 a second: every point has to remember its own last high and low instead."""
+    import numpy as np
+    from stage.bake.flashes import Meter
+
+    def swings(value, seconds=3, loops=False):
+        m = Meter()
+        for i in range(seconds * fps):
+            m.add(np.full((90, 160, 3), value(i), np.uint8))
+        return m.result(fps, loops=loops)
+    for hz in (1, 2, 3, 4, 5, 6, 7.5, 10, 15, 30):
+        if 2 * hz > fps:
+            continue                                                       # faster than the pictures come
+        r = swings(lambda i: 230 if int(i * 2 * hz / fps + 1e-6) % 2 else 20)
+        assert abs(r["swings"] - 2 * hz) <= 1, (hz, r)
+        assert r["safe"] is (r["swings"] <= 3)
+    assert swings(lambda i: 128)["swings"] == 0
+    assert swings(lambda i: 250 * i // (3 * fps))["swings"] <= 1, "one slow way up is one swing, not many"
