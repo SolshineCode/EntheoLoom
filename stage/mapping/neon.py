@@ -427,14 +427,15 @@ WALLS = 4
 _VS = """#version 330
 in vec3 pos; in vec3 nrm; in vec2 of;          // of: the way along the form (rings are drawn across it), its number
 #ifdef SKIN
-in vec4 bone; in vec4 much; in vec2 skin; uniform mat4 bones[17];
+in vec4 bone; in vec4 much; in vec2 skin; uniform vec4 bones[34];      // hands.duals: for each bone its turn, and its way
 #endif
 uniform mat4 place, window; uniform vec4 near_; uniform mat3 look;      // to the world; to the window by way of one wall (stage.mapping.facing.Space); 0 the viewer .. 1 that wall; how the viewer sees directions
 out vec3 n; out vec3 dir; out vec2 o_; out vec2 skin_; out float d;
 void main(){
 #ifdef SKIN
-  mat4 m = mat4(0.0); for (int i = 0; i < 4; i++) m += bones[int(bone[i] + 0.5)] * much[i];
-  vec4 p = place * m * vec4(pos, 1.0); vec3 q = mat3(place) * mat3(m) * nrm; skin_ = skin;
+  vec4 t = vec4(0.0), e = vec4(0.0); for (int i = 0; i < 4; i++) { int k = int(bone[i] + 0.5); t += bones[2 * k] * much[i]; e += bones[2 * k + 1] * much[i]; }
+  float l = length(t); t /= l; e /= l;                                  // by dual quaternions: a finger keeps its thickness where it bends
+  vec4 p = place * vec4(pos + 2.0 * cross(t.xyz, cross(t.xyz, pos) + t.w * pos) + 2.0 * (t.w * e.xyz - e.w * t.xyz + cross(t.xyz, e.xyz)), 1.0); vec3 q = mat3(place) * (nrm + 2.0 * cross(t.xyz, cross(t.xyz, nrm) + t.w * nrm)); skin_ = skin;
 #else
   skin_ = vec2(0.0);
   vec4 p = place * vec4(pos, 1.0); vec3 q = mat3(place) * nrm;
@@ -455,14 +456,15 @@ bool veiled(){                                  // a real thing stands before th
   if (veil <= 0.0 || d < 1.0 - veil) return false;
   int id = int(texelFetch(ids, clamp(ivec2(vec2(gl_FragCoord.x, eyeL.w - gl_FragCoord.y) * outK), ivec2(0), textureSize(ids, 0) - 1), 0).r);
   float k = id > 0 ? texelFetch(parts, ivec2(1, id - 1), 0).z : 0.0; return k > 0.6 && k < 0.9; }
-void main(){                                     // how close the lines lie is measured first: beside a pixel that is let go (the next wall's, at a corner) it cannot be told any more
+void main(){ float edge_ = 0.0;                 // how close the lines lie is measured first: beside a pixel that is let go (the next wall's, at a corner) it cannot be told any more
   float t = kind == 2 ? dot(look * (dir - from), slices.xyz) * slices.w : kind == 1 ? skin_.x : o_.x * rings, g = max(length(vec2(dFdx(t), dFdy(t))), 1e-6);
   if (d > 1.0 || d < 0.02) discard; only(); if (o_.x < root || veiled()) discard;                 // what is still inside the wall is not seen
   if (kind == 1) { int r = int(floor(t / 32.0)) * 10; float x = t - 3.2 * float(r) - 16.0, per = cuts[r + 1] - cuts[r]; t = (x - cuts[r]) / per;      // which line it is, laid out unevenly
     for (int i = 0; i < 9; i++) if (x >= cuts[r + i]) { per = cuts[r + i + 1] - cuts[r + i]; t = float(i) + (x - cuts[r + i]) / per; }
-    g /= per; }
+    g /= per;
+    float f = o_.y, h = max(length(vec2(dFdx(f), dFdy(f))), 1e-6); if (abs(f) < 0.13) { t = 0.5 * f; g = 0.5 * h; edge_ = 1.0; } }      // the rim of a nail
   vec3 m = normalize(n); if (dot(m, look * (dir - eye_)) > 0.0) m = -m;
-  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(skin_.y, 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
+  a = vec4(t, g, kind == 0 ? floor(o_.y + 0.5) + 1.0 : 1000.0 + 4.0 * whose + (kind == 1 ? clamp(max(skin_.y, 0.75 * edge_), 0.0, 1.0) : 1.0), length(dir - eye_) * unit); b = vec4(m, bright * smoothstep(root + 1.0, max(min(root + 11.0, -1.0), root + 3.0), o_.x)); gl_FragDepth = clamp(d, 0.0, 1.0); }"""
 SHADE_FS = """#version 330
 in float d; out vec2 o;                                              // the shadow; the things themselves are put beside it by SMALL_FS
 """ + _WALL + """
@@ -689,7 +691,8 @@ void main(){
     if (sliced) {                                                      // one family of planes cuts the whole hand; a lamp stands above it; what it does not reach is black
       float t = g.x, n = floor(t), after = t - n, room = 1.0 / max(g.y, 1e-5), top = max(smoothstep(0.02, 0.80, dot(sn.xyz, vec3(0.0, 0.62, 0.78))), 0.95 * smoothstep(0.25, 0.80, dot(sn.xyz, vec3(0.0, -0.42, 0.91)))) * (g.z - 1000.0);      // and a softer one from in front and below: a raised palm looks there, and it is what one wants to see
       top = max(top, 0.62 * held * (g.z - 1000.0));
-      float a = smoothstep(1.7 * w, 4.0 * w, room) * smoothstep(0.0, 0.25, g.z - 1000.0), many = smoothstep(6.0 * w, 11.0 * w, room), wd = w * (0.40 + 0.45 * top);
+      float a = smoothstep(1.7 * w, 4.0 * w, room) * smoothstep(0.0, 0.25, g.z - 1000.0), many = smoothstep(6.0 * w, 11.0 * w, room), wd = w * (0.40 + 0.45 * top) * mix(0.62, 1.12, smoothstep(0.15, 0.95, g.z - 1000.0));      // (a line that leads is a little thicker)
+     
       put(min(after, 1.0 - after) * room, wd * 1.15, a * (0.10 + 1.05 * top));
       put(abs(after - 0.15) * room, wd * 0.75, many * top * 0.85); put(abs(after - 0.31) * room, wd * 0.55, smoothstep(11.0 * w, 20.0 * w, room) * top * 0.55);
       sum.y = max(sum.y * (0.35 + 0.65 * top), 0.34 * exp(-after * room / (5.0 * w)) * top * top + 0.05 * top * top * top);
@@ -799,7 +802,9 @@ void main(){
     c = c * (1.7 + 0.7 * up) + (0.75 * col + 0.25) * up * up * 0.12 * (0.35 + 0.65 * smoothstep(0.0, 0.25, g.z - 1000.0));
     // and the skin itself glows in its colour, deep where it turns away, palm and back alike: the hands lead
     c = min(c, vec3(1.6)) + col * (0.04 + 0.20 * pow(clamp(dot(sn.xyz, vec3(-0.42, 0.18, 0.89)), 0.0, 1.0), 3.0) + 0.05 * up)      // from a little to the side, so that knuckles and tendons show
-        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen; }
+        * (0.80 + 0.30 * beat.y + 0.35 * beat.z) * risen * (kin >= 0.0 ? 0.30 : 1.0);
+    if (kin >= 0.0) {                                                  // hands that play are dark within: light lies on what turns away, so that one sees their form and not a coat of paint
+      float f_ = clamp(sn.z, 0.0, 1.0); c = c * (1.0 - 0.50 * smoothstep(0.30, 0.95, f_)) + mix(col, vec3(1.0), 0.30) * (0.95 * pow(1.0 - f_, 2.4)) * risen * smoothstep(0.0, 0.25, g.z - 1000.0); } }
   if (!body && act.x > 0.0) {                                          // played: it opens from the middle, or shape by shape; one group of shapes answers each beat
     float r0 = act.z < 0.5 || big > 0.12 ? length(px - heart) / W : 0.08 + 0.80 * hash(vec2(own * 47.0, 5.0)), there = smoothstep(0.0, 0.09, act.y - r0), a_ = min(1.45 * act.x, 1.0);
     float turn = mod(act.w - floor(4.0 * hash(vec2(own * 71.0, 8.0))), 4.0), beat_ = exp(-1.1 * turn);
@@ -824,7 +829,7 @@ void main(){
     for (int i = 0; i < 4; i++) if (fronts[i] > 0.0 && fronts[i] < 0.6) { float k = (fronts[i] - palm) * W / (2.5 * w);
       c += (0.6 * col + 0.4) * exp(-k * k) * pow(1.0 - fronts[i] / 0.6, 1.5) * 0.85; }
   }
-  if (touches > 0 || ball.w > 0.0) { vec3 l = answer(px, id, body ? 1e4 : texelFetch(field, at, 0).x, line.x, body);
+  if (touches > 0 || ball.w > 0.0 || told.x + fill_.z > 0.0) { vec3 l = answer(px, id, body ? 1e4 : texelFetch(field, at, 0).x, line.x, body);
     c = c * max(1.0 + l.x, 0.0) + (body ? 0.0 : max(l.x, 0.0)) * (0.35 * col + 0.65) * (0.55 * sum.x + 0.10 * sum.y) + (0.45 * col + 0.55) * l.y * (1.0 + 0.8 * dark) + col * l.z * (1.0 + 1.2 * dark); }      // lines that are bright already can only turn whiter
   c = 1.0 - exp(-c * 1.7 * tone.z);
   if (body) { vec3 s_ = 1.0 - exp(-1.7 * tone.z * (mix(col_, vec3(1.0), 0.45) * under_.x * 1.1 + col_ * under_.y * 0.30)); c = c * there_ + s_ * (1.0 - there_); }
@@ -1056,9 +1061,9 @@ class Neon:
                 rec = self.models.facing if self.models else DEFAULT
                 placed = space.model(at, wall, radius, rec, swing(*clock, rec["swing"]), front, across)
                 self._through(self.mesh[0], self.solid, space, size, (at, radius), place=placed.T, kind=0, rings=s["rings"][0], veil=0.0, bright=1.0, ids=1, parts=2, root=-1e6)
-            from .hands import LONG
+            from .hands import LONG, duals
             reach = [(m[:3, 3], 1.15 * LONG * math.sqrt(float(m[:3, 1] @ m[:3, 1]))) for _, m in s["bodies"]]
-            posed = [dict(place=m.T, bones=bones.transpose(0, 2, 1)) for bones, m in s["bodies"]]
+            posed = [dict(place=m.T, bones=duals(bones)) for bones, m in s["bodies"]]
             self.field[1].use(1)
             self.field[2].use(2)
             whose = self._whose(s["bodies"], s["holes"])
@@ -1120,9 +1125,9 @@ class Neon:
             ctx.viewport = (0, 0, *self.stamp[0].size)
             self.stamp[1].clear()
             if shape is not None:
-                from .hands import LONG
+                from .hands import LONG, duals
                 b, m = shape
-                self._through(self._hand()[1], self.dark, space, self.stamp[0].size, (m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))), place=m.T, bones=b.transpose(0, 2, 1))
+                self._through(self._hand()[1], self.dark, space, self.stamp[0].size, (m[:3, 3], 1.15 * LONG * float(np.linalg.norm(m[:3, 1]))), place=m.T, bones=duals(b))
             self.stamp[0].build_mipmaps()
             if back is not None:
                 back.use()
