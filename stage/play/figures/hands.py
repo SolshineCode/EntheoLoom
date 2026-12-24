@@ -118,10 +118,8 @@ class Troupe:
 
     def _shape(self, space):
         """(bodies, where their arms come out of the wall)."""
-        h = self.hands
-        bodies = h.bodies(space)
-        rows = iter(h.sleeves(bodies, space))
-        return bodies, [next(rows, None) if H.openings([b], space) else None for b in bodies]
+        bodies = self.hands.bodies(space)
+        return bodies, [next(iter(H.openings([b], space)), None) for b in bodies]      # here the arms go far from one thing to the next: the sleeve always lies along its arm
 
     @staticmethod
     def _between(a, b):
