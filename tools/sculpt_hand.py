@@ -13,7 +13,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from stage.mapping.hands import ARM_END, DIGITS, THUMB, THUMB_FLESH  # noqa: E402
+from stage.mapping.hands import ARM_END, DIGITS, THUMB, THUMB_FLESH, lay_lines, lay_nails  # noqa: E402
 
 V = lambda *a: np.array(a, float)
 
@@ -292,6 +292,7 @@ def main():
         tri = tri[:, ::-1]
     bones, w, way = weights(p, tri)
     np.savez_compressed(a.out, version=1, pos=p.astype(np.float16), nrm=np.rint(nrm * 127).astype(np.int8), way=way.astype(np.float16), bones=bones, weights=w,
+                        lines=lay_lines(p, nrm, tri), nails=lay_nails(p).astype(np.float16),
                         tri=tri.astype(np.uint16 if len(p) < 65536 else np.uint32))
     print(len(p), "points,", len(tri), "triangles,", Path(a.out).stat().st_size // 1024, "KB")
 

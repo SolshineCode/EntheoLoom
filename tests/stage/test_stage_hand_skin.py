@@ -63,3 +63,22 @@ def test_every_point_belongs_to_somebody_and_lines_meet_no_edge():
     mixed = (region[tri] != region[tri[:, :1]]).any(1)
     assert on[tri[mixed].ravel(), 1].max() < 0.02, "no line is drawn where two regions meet"
     assert (rows[:, 7] < 0).sum() > 60, "there are nails"
+
+
+def test_dual_quaternions_say_the_same_as_the_matrices():
+    rng = np.random.default_rng(1)
+    for _ in range(40):
+        q = np.r_[rng.uniform(0, 1.1, 15), rng.uniform(0, 1), rng.uniform(-0.8, 0.8), rng.uniform(-0.3, 0.3), rng.uniform(0, 1)]
+        b, p = H.bones(q)[0], rng.normal(size=(17, 3)) * 8
+        d = H.duals(b).astype(float)
+        v, w, e, f = d[:, 0, :3], d[:, 0, 3:], d[:, 1, :3], d[:, 1, 3:]
+        got = p + 2 * np.cross(v, np.cross(v, p) + w * p) + 2 * (w * e - f * v + np.cross(v, e))
+        assert np.abs(got - np.einsum("nij,nj->ni", b[:, :3, :3], p) - b[:, :3, 3]).max() < 1e-4
+
+
+def test_the_lines_and_nails_in_the_file_are_the_ones_that_are_laid():
+    """They are worked out by tools/sculpt_hand.py, not when hands first appear: that would hold up the picture."""
+    from pathlib import Path
+    with np.load(Path(H.__file__).with_name("hand.npz")) as d:
+        laid = H.lay_lines(d["pos"], d["nrm"].astype(float), d["tri"])
+        assert np.percentile(np.abs(laid - H.arcs()[0]), 99) < 0.05 and np.abs(H.lay_nails(d["pos"].astype(float)) - d["nails"]).max() < 0.05
